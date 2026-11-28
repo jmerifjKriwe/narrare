@@ -12,7 +12,8 @@ on:
           Run `just test-cov`, stage coverage.xml as the backend-coverage
           artifact the caller's SonarCloud scan imports, and upload the
           reports to Codecov on a main push only. Default: plain
-          `just test`, no uploads.
+          `just test` for callers that do not scan; `ci.yml` passes true on
+          every event because its SonarCloud scan imports the artifact.
         type: boolean
         required: false
         default: false
@@ -86,9 +87,9 @@ jobs:
           # freshly installed 17.x client; put the versioned directory first so
           # pg_dump/pg_restore match the pg17 service (issue #503).
           echo "/usr/lib/postgresql/17/bin" >> "$GITHUB_PATH"
-      # One suite, run once. A PR keeps `just test`, so nothing instruments a
-      # PR; the covered recipe below replaces the plain one on a main push,
-      # where the Codecov dashboard expects its report.
+      # One suite, run once. `ci.yml` passes coverage=true on every event
+      # because SonarCloud imports the artifact; the plain recipe remains the
+      # reusable default for callers that do not scan.
       - name: Test
         if: ${{ !inputs.coverage }}
         run: just test

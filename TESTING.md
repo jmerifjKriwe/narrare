@@ -35,7 +35,8 @@ unit and integration tests exist to make failures cheap to find and fix.
 | Routing params and validation | Frontend unit | Type-level plus runtime checks |
 | Pub/sub seams (proposal bus, active chapter) | Frontend unit | Stateful, easy to regress, hard to observe in E2E |
 | Repository queries, service logic, provider streaming | Backend integration | Needs real SQL and real HTTP shapes |
-| User flows (writing, chat, setup, extraction, review) | E2E | The gate; covers wiring across all layers |
+| User flows (writing, setup, extraction, review) | E2E | The gate; covers wiring across all layers |
+| Built shell, source upload, retrieval and SSE answer (chat) | E2E | Proves the image's shell, API, database and streaming contract; chat has no screen of its own |
 
 ## What is not tested
 
@@ -76,8 +77,8 @@ Pure rendering and wiring do not require unit tests.
   `scripts/tests/`.
 - `just test-frontend` — vitest unit suite.
 - `just test-e2e` — the E2E suites the change touches (`all`, or a capability name, for more).
-  Two workers when the machine has 6 GB available, one below that (`NARRE_E2E_WORKERS`
-  or the second argument overrides); each worker owns its own port pair and database.
+  Two workers when the machine has 6 GB available, one below that; the second argument
+  overrides. An attached run always uses `-n 0` because one image has one database.
 
 A CI-harness change runs the smoke suite `settings`; it does not owe every
 capability suite, because it can break the harness, not a capability's code.
@@ -98,15 +99,11 @@ change touches and runs in parallel per capability behind one `e2e` check. A pus
 to `main` owes no E2E — the merge tree is the tree the PR tested — and the nightly
 runs every suite, covering direct pushes too, when `main` moved.
 
-**The rebuild interim (W0).** The capability UIs were demolished for the
-frontend rebuild, and their E2E suites left with them — a suite tests a
-screen, and the screens are gone. Each rebuilt screen ships its own suite
-again as it lands: setup's returned first (W2), the rest follow with their
-waves. Until every suite is back, the resolver owes only the suites that
-exist; the zero-suite interim answer remains for a checkout that holds
-none at all. The gate's rules were suspended, not rewritten: the
-narrowing, the workers and the fake-provider rule are unchanged and
-returned with the setup suite.
+**Suite discovery.** All seven capability suites are back: `chat`, `knowledge`,
+`planning`, `prompts`, `settings`, `setup` and `writing`. Chat's suite is not a
+chat screen; it proves the built shell, API, database, retrieval and SSE
+contract. The zero-suite interim answer remains only for a checkout that holds
+no capability E2E suite at all.
 
 All of them must pass. No new gate or
 tool is introduced by this document — it states expectations, not mechanisms.
@@ -127,9 +124,10 @@ tool is introduced by this document — it states expectations, not mechanisms.
   The default 1 s budget is a load allowance only for light components; relying
   on it for a heavy render is a flake source under the full suite. See
   `docs/superpowers/plans/2026-11-22-web-unit-flakes.md`.
-- E2E suites create their own databases and their own port pair per xdist worker;
-  see the capability conftests — setup's is the first one back, more return with
-  each rebuilt suite — and `app/kernel/testing/stack.py`.
+- Each capability conftest owns its database and spawned port pair; see
+  `app/kernel/testing/stack.py`. Chat can also attach to a running image through
+  `NARRE_E2E_ATTACH`, where it uses the image's one database and no spawned
+  API or Vite process.
 
 ## Naming and structure
 

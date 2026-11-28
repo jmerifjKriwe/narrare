@@ -1,28 +1,17 @@
 """Decide which E2E suites a set of changed paths owes.
 
-One resolver, one answer: a shared surface (kernel, api, generated client,
-web shell, i18n, the locks) owes every suite; CI definition files (the
-workflows, the composite actions) owe the harness smoke suite — proof the
-harness works, nothing more; a path under a known capability owes that
-capability's suite; docs, tooling and release
-bookkeeping owe nothing; and anything the tables do not recognize owes every
-suite — an unrecognized change is a reason to run more, never less. Every
-resolution, including every fallback, prints its reason to stderr and exits
-0, except when the script cannot do its job: bad usage exits 2, an import
-error fails on its own, and an every-suite answer with no nameable suite
-exits 3 — a green gate while every suite is owed and none can be named is
-the design's anti-goal. One state answers differently on purpose: while the
-frontend rebuild runs (W0), the repo holds no capability e2e directory at
-all, so no suite can be owed — every answer, the every-suite fallbacks
-included, is then the empty set with the interim reason and exit 0; a green
-gate over nothing owed is honest, and the first rebuilt suite (W2, setup)
-brings the old contract back with no further change. Exit 3 stays reserved
-for suites owed but unnameable, a state the interim itself cannot produce.
-This closes two holes the previous
-per-capability rules had:
-`app/conftest.py` owed nothing, so fixture changes silently slipped under
-every suite, and `app/capabilities/conftest.py` produced a suite path that
-did not exist. Stdlib only: CI resolves affected suites before `uv sync`.
+A capability is known by its ``capability.yaml`` and owes a browser suite only
+when it also carries ``e2e/``. A known capability without a suite owes none.
+Shared surfaces (kernel, api, generated client, web shell, i18n and locks) owe
+every suite. CI definitions owe the ``settings`` harness smoke. The narrow
+``web/scripts/`` and ``web/lib/test/`` tooling paths are checked before the
+shared web surface and owe nothing. Docs, other tooling and release bookkeeping
+owe nothing. Unknown changed paths fail open to every suite; an explicitly
+unknown ``--paths`` scope is bad usage and exits 2.
+
+Every resolution prints its reason to stderr. A checkout with no capability
+E2E suite answers with the empty set and the interim reason. Stdlib only: CI
+resolves affected suites before ``uv sync``.
 """
 
 import argparse
@@ -36,6 +25,11 @@ from pathlib import Path
 from typing import NamedTuple
 
 CAPABILITIES: Path = Path("app/capabilities")
+CAPABILITY_MARKER = "capability.yaml"
+
+# Build- and test-tooling under the web root cannot break a capability suite.
+# These narrow exceptions are checked before the shared web/ surface.
+TOOLING: tuple[str, ...] = ("web/scripts/", "web/lib/test/")
 
 # A change here can break any suite, so it owes all of them.
 SHARED: tuple[str, ...] = (
@@ -57,8 +51,8 @@ SHARED: tuple[str, ...] = (
 # it owes one fast real suite — the smoke — as proof the harness still
 # works same day, not next nightly.
 SMOKE: str = "settings"
-# Fastest of the six suites on PR #594's CI: settings 1m33s vs setup 1m54s,
-# chat 1m58s, knowledge 4m6s, writing 7m48s, prompts 13m12s.
+# Settings was fastest in the pre-rebuild PR #594 measurement. The tree now
+# carries seven suites; those old per-suite timings are history, not a table.
 HARNESS: tuple[str, ...] = (".github/workflows/", ".github/actions/")
 
 # A change here cannot break a suite, so it owes none of them.
@@ -127,7 +121,11 @@ def _is_harness(path: str) -> bool:
 
 
 def resolve(
-    paths: Sequence[str], *, known: set[str] | None = None, release: bool = False
+    paths: Sequence[str],
+    *,
+    known: set[str] | None = None,
+    suites: set[str] | None = None,
+    release: bool = False,
 ) -> Resolution:
     """Map changed paths to the suites they owe: None is every suite, [] is none.
 
@@ -138,9 +136,16 @@ def resolve(
     suites) never runs fewer than the harness's smoke.
     """
     names = known_capabilities() if known is None else set(known)
+    if suites is not None:
+        suite_names = set(suites)
+    elif known is not None:
+        # Mapping callers historically passed the suite set as `known`.
+        suite_names = set(names)
+    else:
+        suite_names = suite_capabilities(names)
     if release and paths and all(path in RELEASE for path in paths):
         return Resolution([], "release PR: only release-please files changed")
-    suites: set[str] = set()
+    owed_suites: set[str] = set()
     owed_everywhere: list[str] = []
     inert: list[str] = []
     harness: list[str] = []
@@ -149,43 +154,55 @@ def resolve(
         path = raw.removeprefix("./")
         if _is_harness(path):
             harness.append(path)
+        elif any(_matches(path, entry) for entry in TOOLING):
+            inert.append(path)
         elif any(_matches(path, entry) for entry in SHARED):
             owed_everywhere.append(f"{path} is a shared surface")
         elif path.startswith(prefix):
             name = path.removeprefix(prefix).split("/", 1)[0]
-            if name in names:
-                suites.add(name)
+            if name in names and name in suite_names:
+                owed_suites.add(name)
+            elif name in names:
+                inert.append(f"{path} is a known capability without an e2e suite")
             else:
                 owed_everywhere.append(f"app/capabilities/{name}/ is not a known capability")
         elif any(_matches(path, entry) for entry in INERT):
             inert.append(path)
         else:
             owed_everywhere.append(f"{path} is not recognized")
-    if harness and not owed_everywhere and not suites:
-        if SMOKE in names:
+    if harness and not owed_everywhere and not owed_suites:
+        if SMOKE in suite_names:
             return Resolution([SMOKE], "harness change: smoke suite only")
         return Resolution(None, "harness change: smoke suite not found — all suites")
     if owed_everywhere:
         return Resolution(None, "all suites — " + "; ".join(owed_everywhere))
-    if suites:
-        return Resolution(sorted(suites), "changed capabilities: " + ", ".join(sorted(suites)))
+    if owed_suites:
+        return Resolution(
+            sorted(owed_suites), "changed capabilities: " + ", ".join(sorted(owed_suites))
+        )
     detail = "; ".join(f"{path} owes nothing" for path in inert) or "nothing changed"
     return Resolution([], f"no suites — {detail}")
 
 
-def known_capabilities() -> set[str]:
-    """Capability directory names that carry an E2E suite.
-
-    Anchored at the repository root — the same toplevel `changed` reads — so
-    a caller standing in a subdirectory still sees every suite. Outside a
-    repository the cwd-relative table is used, which is also what lets tests
-    point the script at a tree of their own.
-    """
+def _capabilities_root() -> Path:
+    """Anchor capability discovery at the repository root when one exists."""
     root = _toplevel()
-    capabilities = Path(root) / CAPABILITIES if root else CAPABILITIES
+    return Path(root) / CAPABILITIES if root else CAPABILITIES
+
+
+def known_capabilities() -> set[str]:
+    """Capability directory names identified by their capability.yaml."""
+    capabilities = _capabilities_root()
     if not capabilities.is_dir():
         return set()
-    return {entry.name for entry in capabilities.iterdir() if (entry / "e2e").is_dir()}
+    return {entry.name for entry in capabilities.iterdir() if (entry / CAPABILITY_MARKER).is_file()}
+
+
+def suite_capabilities(known: set[str] | None = None) -> set[str]:
+    """Known capability names that own an e2e/ directory."""
+    names = known_capabilities() if known is None else set(known)
+    capabilities = _capabilities_root()
+    return {name for name in names if (capabilities / name / "e2e").is_dir()}
 
 
 def _toplevel() -> str | None:
@@ -271,7 +288,7 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     source = parser.add_mutually_exclusive_group()
     source.add_argument("--base", metavar="REF", help="diff against REF, not the default base")
-    source.add_argument("--all", action="store_true", help="every known capability")
+    source.add_argument("--all", action="store_true", help="every capability with an e2e suite")
     source.add_argument("--none", action="store_true", help="no suites at all")
     parser.add_argument(
         "--release-pr", action="store_true", help="only release-please files changed"
@@ -288,28 +305,22 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = _build_parser()
     args = parser.parse_args(argv)
     known = known_capabilities()
+    suites = suite_capabilities(known)
     json_mode: bool = args.json
     scope: str = args.paths if args.paths is not None else "affected"
-    if not known:
-        # The rebuild interim (W0): with no capability e2e suite in the
-        # repo, nothing can be owed — not by the shared surfaces, not by
-        # the harness smoke, not by the every-suite fallbacks. One rule at
-        # the front door, ahead of every mode dispatch; the first rebuilt
-        # suite (W2, setup) makes `known` non-empty and this branch never
-        # runs again. Exit 3 below stays reserved for suites owed but
-        # unnameable, which the interim cannot produce.
+    if args.paths is not None and scope not in {"affected", "all"} and scope not in known:
+        parser.error(f"scope {scope!r} is not a known capability")
+    if not suites:
+        # A checkout with no capability e2e suite owes no browser suite,
+        # including when known suite-less capabilities exist.
         resolution = Resolution(
             [],
-            "rebuild interim: no capability carries an e2e suite (the UIs "
-            "left in W0) — nothing owes a suite until the first rebuilt "
-            "screen ships its own",
+            "rebuild interim: no capability carries an e2e suite — nothing owes a suite",
         )
     elif args.none:
         resolution = Resolution([], "--none: no suites owed")
     elif args.all:
-        # Only a repo with suites reaches this branch — the interim rule
-        # above owns empty discovery — so this is always a nameable list.
-        resolution = Resolution(sorted(known), "--all: every suite")
+        resolution = Resolution(sorted(suites), "--all: every suite")
     elif json_mode or scope == "affected":
         base: str | None = args.base or default_base()
         paths = changed(base, worktree=bool(args.worktree))
@@ -317,15 +328,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         resolution = (
             Resolution(None, f"{why}: all suites")
             if paths is None
-            else resolve(paths, known=known, release=bool(args.release_pr))
+            else resolve(paths, known=known, suites=suites, release=bool(args.release_pr))
         )
     elif scope == "all":
-        resolution = Resolution(sorted(known), "scope all: every suite")
-    elif scope in known:
+        resolution = Resolution(sorted(suites), "scope all: every suite")
+    elif scope in suites:
         resolution = Resolution([scope], f"scope {scope}: {_suite_dir(scope)}")
     else:
-        resolution = Resolution(None, f"scope {scope} is not a known capability: all suites")
-    names = resolution.capabilities if resolution.capabilities is not None else sorted(known)
+        resolution = Resolution([], f"scope {scope}: known capability without an e2e suite")
+    names = resolution.capabilities if resolution.capabilities is not None else sorted(suites)
     if json_mode:
         print(json.dumps(names))
     else:
