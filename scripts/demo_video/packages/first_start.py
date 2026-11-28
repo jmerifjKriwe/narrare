@@ -12,6 +12,7 @@ from scripts.demo_video.recorder import Recorder
 from scripts.demo_video_manifest import (
     CaptureError,
     Clip,
+    band_marker,
     paint_marker,
     viewport_marker,
 )
@@ -30,6 +31,18 @@ LIVE_MINIMUMS: dict[str, float] = {
     "provisioning": 4.3,
     "library": 5.0,
 }
+# The shelf paints up to half a second after its route shell, and the recorded 5.0 s
+# library hold exists to absorb exactly that lag (the caption needs 7.1 s either
+# way). The marker's post-alignment floor therefore accepts the lag: a 0.5 s shift
+# still passes, a larger one fails loudly instead of shipping a too-short chapter.
+LIBRARY_PAINT_LAG_SECONDS = 0.5
+# The structure step's outgoing band: the wizard's sticky header plus the strip of
+# stable surface beneath it, stopping above the form cards that scroll and change
+# hover state while the pointer glides to the continue control. The top-60% viewport
+# crop this replaces matched the flat blank a route swap leaves at the click (MAD
+# 7.80 against the 8.0 threshold); this 144-device-row band measures 3.35-3.66 on
+# painted frames and 12.28 on that blank, 4.3 points above the threshold.
+STRUCTURE_OUTGOING_BAND_BOTTOM_CSS = 96.0
 
 
 def first_start_copy(locale: str) -> dict[str, tuple[str, str]]:
@@ -162,10 +175,11 @@ def capture(page: Page, api: httpx.Client, novel_id: str, locale: str) -> Clip:
         handle.click(form)
         expect(form).to_be_checked()
         handle.hold(2.95)
-        structure_out = viewport_marker(
+        structure_out = band_marker(
             page.screenshot(),
             "structure",
             edge="outgoing",
+            bottom_css=STRUCTURE_OUTGOING_BAND_BOTTOM_CSS,
             min_live=LIVE_MINIMUMS["structure"],
         )
         handle.click(continue_step_3, leaves=True)
@@ -244,7 +258,7 @@ def capture(page: Page, api: httpx.Client, novel_id: str, locale: str) -> Clip:
         marker_png,
         marker_box,
         "library",
-        min_live=LIVE_MINIMUMS["library"],
+        min_live=LIVE_MINIMUMS["library"] - LIBRARY_PAINT_LAG_SECONDS,
     )
     with recorder.chapter("library", book) as handle:
         expect(page).to_have_url(re.compile(r"/$"))

@@ -116,7 +116,8 @@ class Chapter:
 
 PaintEdge = Literal["incoming", "outgoing"]
 VALID_PAINT_EDGES: tuple[PaintEdge, ...] = ("incoming", "outgoing")
-# The outgoing sentinel's fixed viewport crop: chrome plus visible page content. A
+# The outgoing sentinel's fixed viewport crop: the app's in-page header plus the
+# visible page content beneath it (a page screenshot carries no browser chrome). A
 # header-only shell cannot match it, and it does not depend on a scrollable locator.
 VIEWPORT_MARKER_FRACTION = 0.6
 
@@ -129,9 +130,10 @@ class PaintMarker:
     visible; ``crop`` is that region's (left, top, right, bottom) in the
     screenshot's device pixels, padded and clamped. ``edge`` says whether the crop
     anchors the chapter's first painted frame or the last frame before a leaving
-    click. ``min_live`` is the chapter's package live-time floor, re-asserted after
-    alignment. All three are reference data for the post-capture alignment, never
-    part of the rendered props.
+    click. ``min_live`` is the chapter's post-alignment live-time floor, re-asserted
+    after alignment; a package may pass a value below its recorded live time to
+    accept a documented paint lag. All three are reference data for the post-capture
+    alignment, never part of the rendered props.
     """
 
     chapter_id: str
@@ -178,13 +180,51 @@ def viewport_marker(
     edge: PaintEdge = "incoming",
     min_live: float | None = None,
 ) -> PaintMarker:
-    """Build a fixed top-of-viewport crop: chrome and visible content, no locator."""
+    """Build a fixed top-of-viewport crop: app header and visible content, no locator."""
     width = round(CAPTURE_WIDTH * CAPTURE_SCALE)
     height = round(CAPTURE_HEIGHT * CAPTURE_SCALE)
     return PaintMarker(
         chapter_id=chapter_id,
         png=png,
         crop=(0, 0, width, round(height * VIEWPORT_MARKER_FRACTION)),
+        edge=edge,
+        min_live=min_live,
+    )
+
+
+def band_marker(
+    png: bytes,
+    chapter_id: str,
+    *,
+    bottom_css: float,
+    edge: PaintEdge = "incoming",
+    min_live: float | None = None,
+) -> PaintMarker:
+    """Build a fixed full-width band from the frame's top to ``bottom_css``.
+
+    The band is geometry, not a locator: the sticky app header plus the strip of
+    surface beneath it, stopping above page content that scrolls or changes hover
+    state while the pointer glides to a leaving click. A deep viewport crop cannot
+    separate a painted page from the flat blank a fast route swap leaves at the
+    click — the app's parchment background averages close enough to the painted
+    page that the blank scores under the match threshold — while the header band
+    measures 3.35-3.66 on painted frames and 12.28 on that blank, 4.3 points above
+    the 8.0 threshold.
+    """
+    width = round(CAPTURE_WIDTH * CAPTURE_SCALE)
+    height = round(CAPTURE_HEIGHT * CAPTURE_SCALE)
+    bottom = round(bottom_css * CAPTURE_SCALE)
+    if bottom <= 0:
+        raise CaptureError(f"the band for {chapter_id!r} has no height below {bottom_css!r} css px")
+    if bottom > height:
+        raise CaptureError(
+            f"the band for {chapter_id!r} ends at {bottom_css!r} css px, outside the "
+            f"{CAPTURE_HEIGHT} css px frame"
+        )
+    return PaintMarker(
+        chapter_id=chapter_id,
+        png=png,
+        crop=(0, 0, width, bottom),
         edge=edge,
         min_live=min_live,
     )

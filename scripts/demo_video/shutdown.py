@@ -1,9 +1,9 @@
 """A fail-fast watchdog for Playwright's shutdown calls.
 
-A page close, context close or video save can stall inside Chromium/CDP with no
-Python timeout of its own. The watchdog runs a daemon timer; when it expires it
-names the stage, dumps every thread's stack and exits 124, so a stalled session
-cannot hang the capture indefinitely.
+A page close, context close, video save, browser close or the driver's own stop can
+stall inside Chromium/CDP with no Python timeout of its own. The watchdog runs a
+daemon timer; when it expires it names the stage, dumps every thread's stack and
+exits 124, so a stalled session cannot hang the capture indefinitely.
 """
 
 from __future__ import annotations

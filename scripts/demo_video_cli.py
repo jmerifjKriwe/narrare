@@ -259,13 +259,22 @@ def ensure_isolated_stack() -> None:
 
 
 def _log_shutdown(
-    stage: str, package: str, page_url: str, browser: Browser, video_path: Path
+    stage: str,
+    package: str,
+    page_url: str,
+    browser_connected: bool,
+    raw: Path,
+    destination: Path,
 ) -> None:
-    """Name the shutdown stage and its local state before the call can stall."""
+    """Name the shutdown stage and its local state before the call can stall.
+
+    The raw recording directory and the saved destination are separate fields, so
+    a stall in any stage names both paths.
+    """
     print(
         f"shutdown package={package} stage={stage} url={page_url} "
-        f"browser_connected={browser.is_connected()} video={video_path} "
-        f"at={time.monotonic():.3f}",
+        f"browser_connected={browser_connected} raw={raw} "
+        f"destination={destination} at={time.monotonic():.3f}",
         file=sys.stderr,
         flush=True,
     )
@@ -289,6 +298,8 @@ def isolated_database() -> Generator[str]:
 
 def capture(recipe: Recipe, staging: Path) -> tuple[Clip, ...]:
     """Run every package against one fresh demo instance and save its WebM."""
+    if not recipe.packages:
+        raise DemoVideoError(f"recipe {recipe.id!r} has no packages to capture")
     ensure_isolated_stack()
     capture_packages = {package: load_capture(package) for package in recipe.packages}
     public = staging / "public"
@@ -309,73 +320,114 @@ def capture(recipe: Recipe, staging: Path) -> tuple[Clip, ...]:
             },
         ),
         httpx.Client(base_url=API_URL, timeout=30.0) as api,
-        sync_playwright() as playwright,
-        playwright.chromium.launch(
-            args=[
-                "--force-color-profile=srgb",
-                "--font-render-hinting=none",
-                "--disable-lcd-text",
-                "--disable-font-subpixel-positioning",
-                "--disable-gpu",
-                # Playwright's screencast source is the CSS-sized window; both
-                # this window scale and the context's device scale factor must
-                # agree, or the 1920x1080 canvas is grey-padded around a
-                # 1280x720 raster instead of recorded natively.
-                "--force-device-scale-factor=1.5",
-                "--num-raster-threads=1",
-            ]
-        ) as browser,
     ):
-        novel_id = "" if recipe.setup else _seed(api, recipe)
-        for package in recipe.packages:
-            capture_package = capture_packages[package]
-            raw = staging / "raw" / package
-            raw.mkdir(parents=True, exist_ok=True)
-            context = browser.new_context(**context_options(recipe.locale, raw))
-            page = context.new_page()
-            page.add_init_script(init_script(recipe.locale))
-            clip = capture_package(page, api, novel_id, recipe.locale)
-            video = page.video
-            if video is None:
-                raise DemoVideoError(f"package {package!r} produced no browser video")
-            page_url = page.url
-            destination = captures / f"{package}.webm"
-            _log_shutdown("page.close", package, page_url, browser, raw)
-            with shutdown_watchdog(f"page.close {package}", timeout=DEFAULT_SHUTDOWN_TIMEOUT):
-                page.close()
-            _log_shutdown("context.close", package, page_url, browser, raw)
-            with shutdown_watchdog(f"context.close {package}", timeout=DEFAULT_SHUTDOWN_TIMEOUT):
-                context.close()
-            _log_shutdown("video.save_as", package, page_url, browser, destination)
-            with shutdown_watchdog(f"video.save_as {package}", timeout=DEFAULT_SHUTDOWN_TIMEOUT):
-                video.save_as(destination)
-            _log_shutdown("video.saved", package, page_url, browser, destination)
-            if clip.id != package:
-                raise DemoVideoError(
-                    f"package {package!r} returned clip id {clip.id!r}; names must match"
-                )
-            if clip.paint_markers:
-                ffmpeg = shutil.which("ffmpeg")
-                if ffmpeg is None:
-                    raise DemoVideoError(
-                        f"package {package!r} needs the painted-frame alignment; "
-                        "system ffmpeg is not installed"
+        # Playwright and its browser are closed explicitly, each stage inside its own
+        # watchdog, because a Chromium/CDP stall in any of them must not hang the
+        # capture: the context managers would otherwise close unbounded. Starting the
+        # driver waits for its first protocol message, so it is bounded too.
+        browser: Browser | None = None
+        last_package = recipe.packages[-1]
+        page_url = ""
+        raw = staging / "raw" / last_package
+        destination = captures / f"{last_package}.webm"
+        with shutdown_watchdog("playwright.start", timeout=DEFAULT_SHUTDOWN_TIMEOUT):
+            playwright = sync_playwright().start()
+        try:
+            browser = playwright.chromium.launch(
+                args=[
+                    "--force-color-profile=srgb",
+                    "--font-render-hinting=none",
+                    "--disable-lcd-text",
+                    "--disable-font-subpixel-positioning",
+                    "--disable-gpu",
+                    # Playwright's screencast source is the CSS-sized window; both
+                    # this window scale and the context's device scale factor must
+                    # agree, or the 1920x1080 canvas is grey-padded around a
+                    # 1280x720 raster instead of recorded natively.
+                    "--force-device-scale-factor=1.5",
+                    "--num-raster-threads=1",
+                ]
+            )
+            try:
+                novel_id = "" if recipe.setup else _seed(api, recipe)
+                for package in recipe.packages:
+                    capture_package = capture_packages[package]
+                    last_package = package
+                    raw = staging / "raw" / package
+                    raw.mkdir(parents=True, exist_ok=True)
+                    context = browser.new_context(**context_options(recipe.locale, raw))
+                    page = context.new_page()
+                    page.add_init_script(init_script(recipe.locale))
+                    clip = capture_package(page, api, novel_id, recipe.locale)
+                    video = page.video
+                    if video is None:
+                        raise DemoVideoError(f"package {package!r} produced no browser video")
+                    page_url = page.url
+                    destination = captures / f"{package}.webm"
+                    _log_shutdown(
+                        "page.close", package, page_url, browser.is_connected(), raw, destination
                     )
-                clip = align_marked_clip(clip, destination, Path(ffmpeg))
-            if recipe.setup and not novel_id:
-                response = api.get("/api/writing/novels")
-                response.raise_for_status()
-                novels = response.json()
-                rows = cast("list[object]", novels) if isinstance(novels, list) else []
-                first = rows[0] if rows else None
-                created_id = (
-                    cast("dict[str, object]", first).get("id") if isinstance(first, dict) else None
-                )
-                if not isinstance(created_id, str) or not created_id:
-                    raise DemoVideoError("setup capture did not create a novel")
-                novel_id = created_id
-            clips.append(clip)
-            print(f"captured {destination}")
+                    with shutdown_watchdog(
+                        f"page.close {package}", timeout=DEFAULT_SHUTDOWN_TIMEOUT
+                    ):
+                        page.close()
+                    _log_shutdown(
+                        "context.close", package, page_url, browser.is_connected(), raw, destination
+                    )
+                    with shutdown_watchdog(
+                        f"context.close {package}", timeout=DEFAULT_SHUTDOWN_TIMEOUT
+                    ):
+                        context.close()
+                    _log_shutdown(
+                        "video.save_as", package, page_url, browser.is_connected(), raw, destination
+                    )
+                    with shutdown_watchdog(
+                        f"video.save_as {package}", timeout=DEFAULT_SHUTDOWN_TIMEOUT
+                    ):
+                        video.save_as(destination)
+                    _log_shutdown(
+                        "video.saved", package, page_url, browser.is_connected(), raw, destination
+                    )
+                    if clip.id != package:
+                        raise DemoVideoError(
+                            f"package {package!r} returned clip id {clip.id!r}; names must match"
+                        )
+                    if clip.paint_markers:
+                        ffmpeg = shutil.which("ffmpeg")
+                        if ffmpeg is None:
+                            raise DemoVideoError(
+                                f"package {package!r} needs the painted-frame alignment; "
+                                "system ffmpeg is not installed"
+                            )
+                        clip = align_marked_clip(clip, destination, Path(ffmpeg))
+                    if recipe.setup and not novel_id:
+                        response = api.get("/api/writing/novels")
+                        response.raise_for_status()
+                        novels = response.json()
+                        rows = cast("list[object]", novels) if isinstance(novels, list) else []
+                        first = rows[0] if rows else None
+                        created_id = (
+                            cast("dict[str, object]", first).get("id")
+                            if isinstance(first, dict)
+                            else None
+                        )
+                        if not isinstance(created_id, str) or not created_id:
+                            raise DemoVideoError("setup capture did not create a novel")
+                        novel_id = created_id
+                    clips.append(clip)
+                    print(f"captured {destination}")
+            finally:
+                # This finally only runs after launch returned, so the browser exists;
+                # pyright narrows the assignment above to Browser here.
+                connected = browser.is_connected()
+                _log_shutdown("browser.close", last_package, page_url, connected, raw, destination)
+                with shutdown_watchdog("browser.close", timeout=DEFAULT_SHUTDOWN_TIMEOUT):
+                    browser.close()
+        finally:
+            connected = browser.is_connected() if browser is not None else False
+            _log_shutdown("playwright.stop", last_package, page_url, connected, raw, destination)
+            with shutdown_watchdog("playwright.stop", timeout=DEFAULT_SHUTDOWN_TIMEOUT):
+                playwright.stop()
     return tuple(clips)
 
 

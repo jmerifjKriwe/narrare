@@ -20,6 +20,7 @@ from scripts.demo_video_manifest import (
     RecipeError,
     RelationRow,
     TimelineError,
+    band_marker,
     build_video_props,
     entity_suggestion,
     hold_frames,
@@ -846,6 +847,35 @@ def test_write_video_props_emits_close_keep_clear_and_camera(tmp_path: Path) -> 
     assert chapter["gapFrames"] == 15
     assert chapter["keepClear"] == {"x": 0.1, "y": 0.1, "width": 0.2, "height": 0.2}
     assert chapter["camera"] == "cut"
+
+
+def test_band_marker_crops_a_fixed_header_band_in_device_pixels() -> None:
+    # The structure step's outgoing reference: full width, from the frame's top to a
+    # CSS-defined bottom. 96 CSS px is the sticky app header plus the strip of stable
+    # surface beneath it: 96 * CAPTURE_SCALE device rows.
+    marker = band_marker(
+        b"screenshot",
+        "structure",
+        bottom_css=96.0,
+        edge="outgoing",
+        min_live=2.8,
+    )
+
+    assert marker.chapter_id == "structure"
+    assert marker.edge == "outgoing"
+    assert marker.min_live == 2.8
+    assert marker.png == b"screenshot"
+    assert marker.crop == (0, 0, 1920, 144)
+
+
+def test_band_marker_refuses_a_band_without_height() -> None:
+    with pytest.raises(CaptureError, match="band for 'structure' has no height"):
+        band_marker(b"screenshot", "structure", bottom_css=0.0, edge="outgoing")
+
+
+def test_band_marker_refuses_a_band_past_the_frame() -> None:
+    with pytest.raises(CaptureError, match="outside the 720 css px frame"):
+        band_marker(b"screenshot", "structure", bottom_css=800.0, edge="outgoing")
 
 
 def _serialized_keys(value: object) -> object:

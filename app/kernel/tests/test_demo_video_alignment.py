@@ -575,6 +575,72 @@ def test_a_match_after_the_close_is_refused(
         align_marked_clip(_clip(freeze_from=10.9), Path("captures/demo.webm"), FFMPEG)
 
 
+def _library_clip() -> Clip:
+    """The library chapter's real shape: a 5.0 s recorded live, closed at its hold."""
+    return Clip(
+        id="first_start",
+        src="captures/first_start.webm",
+        duration=16.0,
+        chapters=(
+            Chapter("provisioning", "Provisioning", "Bound.", 8.0, 10.0, None, freeze_from=9.4),
+            Chapter(
+                "library",
+                "Your library is ready",
+                "The shelf waits.",
+                10.0,
+                16.0,
+                None,
+                freeze_from=15.0,
+            ),
+        ),
+        trim_before=2.0,
+    )
+
+
+def test_the_library_floor_accepts_a_half_second_paint_lag(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The shelf paints up to half a second after its route, so the package records a
+    # 5.0 s hold (10.0 to 15.0) and puts a 4.5 s floor on the marker. An alignment
+    # that lands the start 0.5 s late leaves exactly 4.5 s of live and must pass.
+    # Window 11.5, frame 30 is at 12.5 -> aligned start 10.5.
+    frames = _write_frames(tmp_path / "frames", 60, first_match=30)
+    decode, _calls = _decode_sequence(frames)
+    monkeypatch.setattr(alignment, "_decode_window", decode)
+    clip = replace(
+        _library_clip(),
+        paint_markers=(PaintMarker("library", _screenshot(), CROP, min_live=4.5),),
+    )
+
+    aligned = align_marked_clip(clip, Path("captures/first_start.webm"), FFMPEG)
+
+    library = aligned.chapters[1]
+    assert library.start == pytest.approx(10.5)
+    freeze_from = library.freeze_from
+    assert freeze_from is not None
+    assert freeze_from == pytest.approx(15.0)
+    assert freeze_from - library.start == pytest.approx(4.5)
+    assert aligned.chapters[0].end == pytest.approx(10.5)
+
+
+def test_a_paint_lag_beyond_the_library_floor_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # 0.6 s late: live 4.4 s, below the 4.5 s floor the package recorded, so the
+    # capture must fail loudly rather than ship a too-short chapter. Frame 33 is at
+    # 12.6 -> aligned start 10.6.
+    frames = _write_frames(tmp_path / "frames", 60, first_match=33)
+    decode, _calls = _decode_sequence(frames)
+    monkeypatch.setattr(alignment, "_decode_window", decode)
+    clip = replace(
+        _library_clip(),
+        paint_markers=(PaintMarker("library", _screenshot(), CROP, min_live=4.5),),
+    )
+
+    with pytest.raises(CaptureError, match=r"below its 4\.500s minimum"):
+        align_marked_clip(clip, Path("captures/first_start.webm"), FFMPEG)
+
+
 def test_an_unmarked_clip_is_returned_unchanged() -> None:
     clip = Clip(
         id="demo",

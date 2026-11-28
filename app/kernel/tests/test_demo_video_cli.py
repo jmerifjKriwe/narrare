@@ -13,6 +13,7 @@ from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
 from scripts import demo_video_cli
 from scripts.demo_video.overlay import OVERLAY_SCRIPT
+from scripts.demo_video.shutdown import DEFAULT_SHUTDOWN_TIMEOUT
 from scripts.demo_video_cli import (
     DemoVideoError,
     browser_locale,
@@ -135,6 +136,8 @@ def _capture_fakes(
     launch_args: list[list[str]] = []
     contexts: list[dict[str, object]] = []
     shutdown_order: list[str] = []
+    watchdog_trace: list[tuple[str, str]] = []
+    watchdog_timeouts: list[float] = []
 
     class Response:
         def __init__(self, payload: object) -> None:
@@ -168,6 +171,7 @@ def _capture_fakes(
     class Video:
         def save_as(self, destination: Path) -> None:
             shutdown_order.append("video")
+            watchdog_trace.append(("call", "video"))
             destination.write_bytes(b"webm")
 
     class Page:
@@ -181,6 +185,7 @@ def _capture_fakes(
 
         def close(self) -> None:
             shutdown_order.append("page")
+            watchdog_trace.append(("call", "page"))
 
     class Context:
         def new_page(self) -> Page:
@@ -188,12 +193,7 @@ def _capture_fakes(
 
         def close(self) -> None:
             shutdown_order.append("context")
-
-        def __enter__(self) -> Context:
-            return self
-
-        def __exit__(self, *_args: object) -> bool:
-            return False
+            watchdog_trace.append(("call", "context"))
 
     class Browser:
         def new_context(self, **options: object) -> Context:
@@ -203,11 +203,9 @@ def _capture_fakes(
         def is_connected(self) -> bool:
             return True
 
-        def __enter__(self) -> Browser:
-            return self
-
-        def __exit__(self, *_args: object) -> bool:
-            return False
+        def close(self) -> None:
+            shutdown_order.append("browser")
+            watchdog_trace.append(("call", "browser"))
 
     browser = Browser()
     api = API()
@@ -226,11 +224,27 @@ def _capture_fakes(
         launch_args.append(cast("list[str]", args))
         return browser
 
+    class FakePlaywright:
+        """The sync API's shape: start() yields the driver, stop() ends it."""
+
+        chromium = SimpleNamespace(launch=fake_launch)
+
+        def start(self) -> FakePlaywright:
+            watchdog_trace.append(("call", "playwright.start"))
+            return self
+
+        def stop(self) -> None:
+            shutdown_order.append("playwright")
+            watchdog_trace.append(("call", "playwright"))
+
     @contextmanager
-    def fake_sync_playwright():
-        yield SimpleNamespace(
-            chromium=SimpleNamespace(launch=fake_launch),
-        )
+    def fake_watchdog(stage: str, *, timeout: float = DEFAULT_SHUTDOWN_TIMEOUT):
+        watchdog_timeouts.append(timeout)
+        watchdog_trace.append(("enter", stage))
+        try:
+            yield
+        finally:
+            watchdog_trace.append(("exit", stage))
 
     def load_capture(name: str):
         def package(
@@ -257,7 +271,8 @@ def _capture_fakes(
     monkeypatch.setattr(demo_video_cli, "isolated_database", fake_isolated_database)
     monkeypatch.setattr(demo_video_cli, "run_stack", fake_run_stack)
     monkeypatch.setattr(demo_video_cli.httpx, "Client", fake_client)
-    monkeypatch.setattr(demo_video_cli, "sync_playwright", fake_sync_playwright)
+    monkeypatch.setattr(demo_video_cli, "sync_playwright", lambda: FakePlaywright())
+    monkeypatch.setattr(demo_video_cli, "shutdown_watchdog", fake_watchdog)
     monkeypatch.setattr(demo_video_cli, "load_capture", load_capture)
     return SimpleNamespace(
         seed_calls=seed_calls,
@@ -265,6 +280,8 @@ def _capture_fakes(
         launch_args=launch_args,
         contexts=contexts,
         shutdown_order=shutdown_order,
+        watchdog_trace=watchdog_trace,
+        watchdog_timeouts=watchdog_timeouts,
     ), package_ids
 
 
@@ -292,6 +309,17 @@ def test_setup_capture_fails_when_no_novel_was_created(
     assert package_ids == [""]
 
 
+def test_an_empty_recipe_is_refused_before_playwright_starts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls, _package_ids = _capture_fakes(monkeypatch, [{"id": "seeded"}])
+
+    with pytest.raises(DemoVideoError, match="has no packages to capture"):
+        demo_video_cli.capture(_capture_recipe(False, ()), tmp_path)
+
+    assert calls.shutdown_order == []
+
+
 def test_default_capture_still_seeds_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     calls, package_ids = _capture_fakes(monkeypatch, [{"id": "seeded"}])
 
@@ -307,7 +335,7 @@ def test_default_capture_still_seeds_once(tmp_path: Path, monkeypatch: pytest.Mo
     assert package_ids == ["seeded", "seeded"]
 
 
-def test_capture_logs_local_shutdown_diagnostics_and_page_context_video_order(
+def test_every_shutdown_call_runs_inside_its_own_stage_watchdog(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
@@ -316,15 +344,48 @@ def test_capture_logs_local_shutdown_diagnostics_and_page_context_video_order(
 
     demo_video_cli.capture(_capture_recipe(False, ("entity_interview",)), tmp_path)
 
-    assert calls.shutdown_order == ["page", "context", "video"]
+    # Every watchdog-wrapped call is proven inside its stage: each call token sits
+    # strictly between its stage's enter and exit, and nothing else does. Startup is
+    # bounded with the same stages.
+    assert calls.watchdog_trace == [
+        ("enter", "playwright.start"),
+        ("call", "playwright.start"),
+        ("exit", "playwright.start"),
+        ("enter", "page.close entity_interview"),
+        ("call", "page"),
+        ("exit", "page.close entity_interview"),
+        ("enter", "context.close entity_interview"),
+        ("call", "context"),
+        ("exit", "context.close entity_interview"),
+        ("enter", "video.save_as entity_interview"),
+        ("call", "video"),
+        ("exit", "video.save_as entity_interview"),
+        ("enter", "browser.close"),
+        ("call", "browser"),
+        ("exit", "browser.close"),
+        ("enter", "playwright.stop"),
+        ("call", "playwright"),
+        ("exit", "playwright.stop"),
+    ]
+    assert calls.shutdown_order == ["page", "context", "video", "browser", "playwright"]
+    # Every stage runs on the one fail-fast bound, never a widening one.
+    assert calls.watchdog_timeouts == [DEFAULT_SHUTDOWN_TIMEOUT] * 6
+
     err = capsys.readouterr().err
-    assert "stage=page.close" in err
-    assert "stage=context.close" in err
-    assert "stage=video.save_as" in err
-    assert "stage=video.saved" in err
+    for stage in (
+        "stage=page.close",
+        "stage=context.close",
+        "stage=video.save_as",
+        "stage=video.saved",
+        "stage=browser.close",
+        "stage=playwright.stop",
+    ):
+        assert stage in err
     assert "url=http://127.0.0.1:3100/novels/seeded/knowledge/graph" in err
-    assert f"video={tmp_path / 'raw' / 'entity_interview'}" in err
-    assert f"video={tmp_path / 'public' / 'captures' / 'entity_interview.webm'}" in err
+    # The raw recording directory and the saved destination are logged as separate
+    # fields on every stage line, so a stall names both paths.
+    assert f"raw={tmp_path / 'raw' / 'entity_interview'}" in err
+    assert f"destination={tmp_path / 'public' / 'captures' / 'entity_interview.webm'}" in err
     assert "browser_connected=True" in err
     lowered = err.lower()
     for secret in ("token", "secret", "password", "authorization"):
