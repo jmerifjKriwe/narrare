@@ -188,6 +188,156 @@ def test_markers_must_name_chapters_in_order() -> None:
         align_marked_clip(clip, Path("captures/demo.webm"), FFMPEG)
 
 
+def _write_marked_frames(directory: Path, count: int, matches: set[int]) -> list[Path]:
+    """Write ``count`` frames; only the indices in ``matches`` show the marker."""
+    directory.mkdir(parents=True, exist_ok=True)
+    shelf = Image.open(BytesIO(_screenshot())).convert("RGB")
+    shell = Image.new("RGB", SIZE, SHELL)
+    frames: list[Path] = []
+    for index in range(count):
+        path = directory / f"{index:04d}.png"
+        (shelf if index in matches else shell).save(path)
+        frames.append(path)
+    return frames
+
+
+def _outgoing_clip() -> Clip:
+    """A two-chapter clip whose first chapter carries an outgoing marker."""
+    return Clip(
+        id="demo",
+        src="captures/demo.webm",
+        duration=12.0,
+        chapters=(
+            Chapter("a", "A", "A.", 0.0, 6.0, None, freeze_from=5.0),
+            Chapter("b", "B", "B.", 6.0, 12.0, None, freeze_from=11.0),
+        ),
+        trim_before=2.0,
+        paint_markers=(PaintMarker("a", _screenshot(), CROP, edge="outgoing"),),
+    )
+
+
+def test_an_outgoing_marker_chooses_the_last_painted_frame_before_the_close(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Nominal 2.0 + 5.0 = 7.0; the window opens at 5.5. Matches at frames 30, 36, 40,
+    # 44 (6.967 s) and 46 (7.033 s, after the close). The last pre-close one is 44.
+    frames = _write_marked_frames(tmp_path / "frames", 48, {30, 36, 40, 44, 46})
+    decode, calls = _decode_sequence(frames)
+    monkeypatch.setattr(alignment, "_decode_window", decode)
+    clip = _outgoing_clip()
+
+    aligned = align_marked_clip(clip, Path("captures/demo.webm"), FFMPEG)
+
+    first = aligned.chapters[0]
+    assert first.freeze_from == pytest.approx(5.5 + 44 / 30 - 2.0)
+    assert (first.start, first.end) == (0.0, 6.0)
+    assert aligned.chapters[1] == clip.chapters[1]
+    assert aligned.paint_markers == ()
+    assert calls[0]["window_start"] == pytest.approx(5.5)
+    assert calls[0]["seconds"] == pytest.approx(1.6)
+
+
+def test_an_outgoing_marker_with_no_pre_close_match_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Only frames after the close match; they must not be accepted.
+    frames = _write_marked_frames(tmp_path / "frames", 48, {46, 47})
+    decode, _calls = _decode_sequence(frames)
+    monkeypatch.setattr(alignment, "_decode_window", decode)
+
+    with pytest.raises(CaptureError, match=r"no captured frame before .* close"):
+        align_marked_clip(_outgoing_clip(), Path("captures/demo.webm"), FFMPEG)
+
+
+def test_incoming_and_outgoing_markers_on_one_chapter_run_outgoing_first(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Outgoing c: nominal 2 + 11 = 13.0, window 11.5, last match frame 44 -> 11.467.
+    # Incoming c: nominal 2 + 8 = 10.0, window 9.5, first match frame 24 -> 8.3.
+    outgoing = _write_marked_frames(tmp_path / "outgoing", 48, {30, 40, 44, 46})
+    incoming = _write_frames(tmp_path / "incoming", 60, first_match=24)
+    decode, calls = _decode_sequence(outgoing, incoming)
+    monkeypatch.setattr(alignment, "_decode_window", decode)
+    clip = _four_clip(
+        PaintMarker("c", _screenshot(), CROP, edge="incoming"),
+        PaintMarker("c", _screenshot(), CROP, edge="outgoing"),
+    )
+
+    aligned = align_marked_clip(clip, Path("captures/demo.webm"), FFMPEG)
+    a, b, c, d = aligned.chapters
+
+    assert [call["window_start"] for call in calls] == [pytest.approx(11.5), pytest.approx(9.5)]
+    assert c.freeze_from == pytest.approx(11.5 + 44 / 30 - 2.0)
+    assert (b.end, c.start) == (pytest.approx(8.3), pytest.approx(8.3))
+    assert c.end == pytest.approx(12.0)
+    assert (d.start, d.end, d.freeze_from) == (12.0, 20.0, 19.0)
+    assert (a.start, a.end) == (0.0, 4.0)
+    assert aligned.duration == pytest.approx(20.0)
+    assert aligned.paint_markers == ()
+
+
+@pytest.mark.parametrize(
+    ("marker", "message"),
+    [
+        (PaintMarker("b", _screenshot(), CROP, edge="incoming"), "more than one incoming"),
+        (PaintMarker("b", _screenshot(), CROP, edge="outgoing"), "more than one outgoing"),
+    ],
+)
+def test_one_marker_per_edge_and_chapter(
+    marker: PaintMarker, message: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clip = _four_clip(
+        PaintMarker("b", _screenshot(), CROP, edge=marker.edge),
+        marker,
+    )
+
+    with pytest.raises(CaptureError, match=message):
+        align_marked_clip(clip, Path("captures/demo.webm"), FFMPEG)
+
+
+def test_outgoing_markers_must_name_chapters_in_order() -> None:
+    clip = _four_clip(
+        PaintMarker("d", _screenshot(), CROP, edge="outgoing"),
+        PaintMarker("b", _screenshot(), CROP, edge="outgoing"),
+    )
+
+    with pytest.raises(CaptureError, match=r"outgoing paint markers .* chapter order"):
+        align_marked_clip(clip, Path("captures/demo.webm"), FFMPEG)
+
+
+def test_an_outgoing_marker_may_align_the_first_chapter(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    frames = _write_marked_frames(tmp_path / "frames", 48, {44})
+    decode, _calls = _decode_sequence(frames)
+    monkeypatch.setattr(alignment, "_decode_window", decode)
+
+    aligned = align_marked_clip(_outgoing_clip(), Path("captures/demo.webm"), FFMPEG)
+
+    assert aligned.chapters[0].start == 0.0
+
+
+def test_an_outgoing_match_outside_the_chapter_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A close at 11.0 opens its window at 9.5; the only match is at 9.5, before the
+    # chapter's 10.0 s start, so it is outside (start, end] and must be refused.
+    frames = _write_marked_frames(tmp_path / "frames", 48, {0})
+    decode, _calls = _decode_sequence(frames)
+    monkeypatch.setattr(alignment, "_decode_window", decode)
+    clip = Clip(
+        id="demo",
+        src="captures/demo.webm",
+        duration=12.0,
+        chapters=(Chapter("a", "A", "A.", 10.0, 12.0, None, freeze_from=11.0),),
+        trim_before=2.0,
+        paint_markers=(PaintMarker("a", _screenshot(), CROP, edge="outgoing"),),
+    )
+
+    with pytest.raises(CaptureError, match="outside chapter"):
+        align_marked_clip(clip, Path("captures/demo.webm"), FFMPEG)
+
+
 def test_adjacent_markers_align_as_a_chain_and_only_extend_the_earlier_gap(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

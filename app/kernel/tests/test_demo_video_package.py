@@ -365,8 +365,13 @@ def test_capture_records_the_interview_in_six_ordered_chapters(
         ("entity-interview-save", False),
         ("entity-create-save", True),
     ]
-    # The handover's leaving click adds 150 ms to its hold so its live does not shrink.
+    # The handover's leaving click adds 150 ms to its hold so its live does not shrink,
+    # and its outgoing crop is the prefilled dialog frozen before the save navigation.
     assert captured.holds == [0.3, 3.8, 0.8, 1.2, 1.6, 1.6, 1.6, 4.0, 3.75, 4.0]
+    assert [(marker.chapter_id, marker.edge) for marker in clip.paint_markers] == [
+        ("handover", "outgoing")
+    ]
+    assert clip.paint_markers[0].crop == (138, 138, 462, 222)
     # The panel click is the page's own click in the never-shown tail, so the spy does
     # not record it; the recorder's filmed clicks follow in the same order.
     assert [event[1] for event in page.events if event[0] == "click"] == [

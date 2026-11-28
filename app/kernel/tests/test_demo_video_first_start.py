@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
@@ -350,36 +351,34 @@ def test_library_records_a_paint_marker_and_starts_immediately(
     assert captured.page.visible_delays["book"] == pytest.approx(LIBRARY_CONTENT_SECONDS)
     assert first_visible["book"] == pytest.approx(provisioning_close + LIBRARY_CONTENT_SECONDS)
 
-    # Content visible -> screenshot/marker -> chapter start, with nothing in between:
-    # no settle, no animation-frame or CDP handshake. The basis form and the ai_rules
-    # role card are the same handshake on their own chapters, captured before they open.
-    assert shots == [
-        pytest.approx(first_visible["title"]),
-        pytest.approx(first_visible["typology"]),
-        pytest.approx(first_visible["role"]),
-        pytest.approx(first_visible["provisioning"]),
-        pytest.approx(first_visible["book"]),
-    ]
+    # Content visible -> screenshot/marker -> chapter start. The outgoing crop is taken
+    # after the hold and before the leaving click; the five incoming crops are taken
+    # before their chapters open. The sequence is chapter order, incoming before
+    # outgoing within each chapter, with the library incoming last.
+    assert len(shots) == 10
+    assert shots[1] == pytest.approx(first_visible["title"])
+    assert shots[3] == pytest.approx(first_visible["typology"])
+    assert shots[5] == pytest.approx(first_visible["role"])
+    assert shots[7] == pytest.approx(first_visible["provisioning"])
+    assert shots[9] == pytest.approx(first_visible["book"])
     assert library_start == pytest.approx(first_visible["book"])
-    assert not any(event[0] in {"evaluate", "cdp", "cdp-session"} for event in captured.page.events)
+    assert all(left < right for left, right in itertools.pairwise(shots))
 
-    # The markers carry the screenshots and the cards' padded, clamped device-pixel crops.
     markers = captured.clip.paint_markers
-    assert [marker.chapter_id for marker in markers] == [
-        "basis",
-        "structure",
-        "ai_rules",
-        "provisioning",
-        "library",
+    assert [(marker.chapter_id, marker.edge) for marker in markers] == [
+        ("welcome", "outgoing"),
+        ("basis", "incoming"),
+        ("basis", "outgoing"),
+        ("structure", "incoming"),
+        ("structure", "outgoing"),
+        ("ai_rules", "incoming"),
+        ("ai_rules", "outgoing"),
+        ("provisioning", "incoming"),
+        ("provisioning", "outgoing"),
+        ("library", "incoming"),
     ]
     assert all(marker.png == b"" for marker in markers)
-    assert [marker.crop for marker in markers] == [
-        (138, 138, 462, 222),
-        (138, 138, 462, 222),
-        (138, 138, 462, 222),
-        (138, 138, 462, 222),
-        (138, 138, 462, 222),
-    ]
+    assert [marker.crop for marker in markers] == [(138, 138, 462, 222)] * 10
 
 
 def test_library_hold_survives_a_half_second_paint_alignment() -> None:

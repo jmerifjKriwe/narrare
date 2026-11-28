@@ -13,7 +13,10 @@ import math
 import re
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import TypedDict, cast
+from typing import TYPE_CHECKING, Literal, TypedDict, cast
+
+if TYPE_CHECKING:
+    from playwright.sync_api import FloatRect
 
 _SLUG = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 _PACKAGE = re.compile(r"[a-z][a-z0-9_]*")
@@ -27,6 +30,8 @@ CAPTURE_HEIGHT = 720
 # native 1920x1080 instead of being padded or upscaled.
 CAPTURE_SCALE = 1.5
 CAMERA_MODES = ("ease", "cut")
+# A paint crop carries a little context around the marked region, in CSS pixels.
+MARKER_PAD_CSS = 8
 # A viewer reads roughly fifteen characters a second and needs a beat to look at the
 # frame before the caption fades; a hold may not exceed three seconds nor the chapter's
 # own live part, and copy that cannot be read in that window is refused, not sped up.
@@ -109,19 +114,48 @@ class Chapter:
     camera: str = "ease"
 
 
+PaintEdge = Literal["incoming", "outgoing"]
+
+
 @dataclass(frozen=True)
 class PaintMarker:
     """One painted region a capture wants aligned to its recorded frame.
 
     ``png`` is the compositor screenshot taken right after the region became
     visible; ``crop`` is that region's (left, top, right, bottom) in the
-    screenshot's device pixels, padded and clamped. It is reference data for the
-    post-capture alignment, never part of the rendered props.
+    screenshot's device pixels, padded and clamped. ``edge`` says whether the crop
+    anchors the chapter's first painted frame or the last frame before a leaving
+    click. It is reference data for the post-capture alignment, never part of the
+    rendered props.
     """
 
     chapter_id: str
     png: bytes
     crop: tuple[int, int, int, int]
+    edge: PaintEdge = "incoming"
+
+
+def paint_marker(
+    png: bytes,
+    box: FloatRect | None,
+    chapter_id: str,
+    *,
+    edge: PaintEdge = "incoming",
+) -> PaintMarker:
+    """Build the padded, clamped reference crop for one marked region."""
+    if box is None:
+        raise CaptureError(f"the marked region {chapter_id!r} has no box to align against")
+    width = round(CAPTURE_WIDTH * CAPTURE_SCALE)
+    height = round(CAPTURE_HEIGHT * CAPTURE_SCALE)
+    left = max(0, round((box["x"] - MARKER_PAD_CSS) * CAPTURE_SCALE))
+    top = max(0, round((box["y"] - MARKER_PAD_CSS) * CAPTURE_SCALE))
+    right = min(width, round((box["x"] + box["width"] + MARKER_PAD_CSS) * CAPTURE_SCALE))
+    bottom = min(height, round((box["y"] + box["height"] + MARKER_PAD_CSS) * CAPTURE_SCALE))
+    if right <= left or bottom <= top:
+        raise CaptureError(
+            f"the marked region {chapter_id!r} is outside the captured frame: {box!r}"
+        )
+    return PaintMarker(chapter_id=chapter_id, png=png, crop=(left, top, right, bottom), edge=edge)
 
 
 @dataclass(frozen=True)

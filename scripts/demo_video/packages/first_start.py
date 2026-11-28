@@ -9,38 +9,11 @@ from typing import TYPE_CHECKING, cast
 from playwright.sync_api import expect
 
 from scripts.demo_video.recorder import Recorder
-from scripts.demo_video_manifest import (
-    CAPTURE_HEIGHT,
-    CAPTURE_SCALE,
-    CAPTURE_WIDTH,
-    CaptureError,
-    Clip,
-    PaintMarker,
-)
+from scripts.demo_video_manifest import CaptureError, Clip, paint_marker
 
 if TYPE_CHECKING:
     import httpx
-    from playwright.sync_api import FloatRect, Page
-
-
-# The marker's box is padded in CSS pixels (then clamped to the screenshot) so the
-# reference crop carries a little context around the Dead Signal card.
-MARKER_PAD_CSS = 8
-
-
-def _paint_marker(png: bytes, box: FloatRect | None, chapter_id: str) -> PaintMarker:
-    """Build the padded, clamped reference crop for one painted region."""
-    if box is None:
-        raise CaptureError("the Dead Signal card has no box to align against")
-    width = round(CAPTURE_WIDTH * CAPTURE_SCALE)
-    height = round(CAPTURE_HEIGHT * CAPTURE_SCALE)
-    left = max(0, round((box["x"] - MARKER_PAD_CSS) * CAPTURE_SCALE))
-    top = max(0, round((box["y"] - MARKER_PAD_CSS) * CAPTURE_SCALE))
-    right = min(width, round((box["x"] + box["width"] + MARKER_PAD_CSS) * CAPTURE_SCALE))
-    bottom = min(height, round((box["y"] + box["height"] + MARKER_PAD_CSS) * CAPTURE_SCALE))
-    if right <= left or bottom <= top:
-        raise CaptureError("the Dead Signal card's box is outside the captured frame")
-    return PaintMarker(chapter_id=chapter_id, png=png, crop=(left, top, right, bottom))
+    from playwright.sync_api import Page
 
 
 def first_start_copy(locale: str) -> dict[str, tuple[str, str]]:
@@ -107,6 +80,10 @@ def capture(page: Page, api: httpx.Client, novel_id: str, locale: str) -> Clip:
 
     page.goto("/")
     welcome = page.get_by_role("heading", name="Step in. Your unwritten work awaits.")
+    # The app's wordmark is fixed on every setup screen and does not scroll with the
+    # form. It is the outgoing paint sentinel: the last frame showing it is the last
+    # painted frame before the leaving click's navigation.
+    brand = page.get_by_text("Atelier Narrare").first
     expect(welcome).to_be_visible()
     page.get_by_role("radio", name="English").check()
     recorder.hold(0.3)
@@ -115,6 +92,9 @@ def capture(page: Page, api: httpx.Client, novel_id: str, locale: str) -> Clip:
     dead_signal_link = page.get_by_role("link", name="»Dead Signal«")
     with recorder.chapter("welcome", welcome) as handle:
         handle.hold(3.55)
+        welcome_out = paint_marker(
+            page.screenshot(), brand.bounding_box(), "welcome", edge="outgoing"
+        )
         handle.click(dead_signal_link, leaves=True)
 
     basis = page.get_by_role("heading", name="How would you like to begin your literary work?")
@@ -125,7 +105,7 @@ def capture(page: Page, api: httpx.Client, novel_id: str, locale: str) -> Clip:
     # field is the content that only exists once the form paints; keep its crop for the
     # post-capture alignment, before the chapter opens.
     expect(title).to_be_visible()
-    basis_marker = _paint_marker(page.screenshot(), title.bounding_box(), "basis")
+    basis_marker = paint_marker(page.screenshot(), title.bounding_box(), "basis")
     with recorder.chapter("basis", title, ready=basis) as handle:
         expect(page).to_have_url(re.compile(r"/setup/basis\?demo=dead-signal$"))
         expect(title).to_be_disabled()
@@ -133,6 +113,7 @@ def capture(page: Page, api: httpx.Client, novel_id: str, locale: str) -> Clip:
         expect(genre).to_be_disabled()
         expect(genre).to_have_value("Science Fiction")
         handle.hold(3.95)
+        basis_out = paint_marker(page.screenshot(), brand.bounding_box(), "basis", edge="outgoing")
         handle.click(continue_step_2, leaves=True)
 
     structure = page.get_by_role("heading", name="Dramaturgic framework & narrative architecture")
@@ -144,13 +125,16 @@ def capture(page: Page, api: httpx.Client, novel_id: str, locale: str) -> Clip:
     # The structure route can also open on its shell; the typology card is the content
     # the shell does not have, and its screenshot is the chapter's paint reference.
     expect(typology).to_be_visible()
-    structure_marker = _paint_marker(page.screenshot(), typology.bounding_box(), "structure")
+    structure_marker = paint_marker(page.screenshot(), typology.bounding_box(), "structure")
     with recorder.chapter("structure", form, ready=structure) as handle:
         handle.click(typology)
         expect(typology).to_be_checked()
         handle.click(form)
         expect(form).to_be_checked()
         handle.hold(2.95)
+        structure_out = paint_marker(
+            page.screenshot(), brand.bounding_box(), "structure", edge="outgoing"
+        )
         handle.click(continue_step_3, leaves=True)
 
     rules = page.get_by_role("heading", name="How should your AI partner work with you?")
@@ -161,12 +145,15 @@ def capture(page: Page, api: httpx.Client, novel_id: str, locale: str) -> Clip:
     # Wait for the target card, then keep its screenshot and padded crop as the
     # post-capture alignment reference, exactly as the library does.
     expect(role).to_be_visible()
-    rules_marker = _paint_marker(page.screenshot(), role.bounding_box(), "ai_rules")
+    rules_marker = paint_marker(page.screenshot(), role.bounding_box(), "ai_rules")
     with recorder.chapter("ai_rules", role, ready=rules) as handle:
         handle.click(role)
         expect(role).to_be_checked()
         expect(canon).to_have_value("3")
         handle.hold(3.95)
+        rules_out = paint_marker(
+            page.screenshot(), brand.bounding_box(), "ai_rules", edge="outgoing"
+        )
         with page.expect_response(
             lambda response: (
                 response.url.endswith("/api/setup") and response.request.method == "POST"
@@ -185,7 +172,7 @@ def capture(page: Page, api: httpx.Client, novel_id: str, locale: str) -> Clip:
     # it starts the chapter on the painted page rather than the navigation frame.
     expect(provisioning).to_be_visible()
     expect(page.get_by_text("Novel basis & metadata")).to_be_visible()
-    provisioning_marker = _paint_marker(
+    provisioning_marker = paint_marker(
         page.screenshot(), provisioning.bounding_box(), "provisioning"
     )
     with recorder.chapter("provisioning", provisioning, ready=provisioning) as handle:
@@ -193,6 +180,9 @@ def capture(page: Page, api: httpx.Client, novel_id: str, locale: str) -> Clip:
         expect(provisioning).to_be_visible()
         expect(page.get_by_text("Ready (100%)", exact=True)).to_be_visible()
         handle.hold(4.45)
+        provisioning_out = paint_marker(
+            page.screenshot(), brand.bounding_box(), "provisioning", edge="outgoing"
+        )
         handle.click(back_to_library, leaves=True)
 
     library = page.get_by_role("heading", name="The Bookshelf")
@@ -203,7 +193,7 @@ def capture(page: Page, api: httpx.Client, novel_id: str, locale: str) -> Clip:
     expect(book).to_be_visible()
     marker_box = book.bounding_box()
     marker_png = page.screenshot()
-    marker = _paint_marker(marker_png, marker_box, "library")
+    marker = paint_marker(marker_png, marker_box, "library")
     with recorder.chapter("library", book) as handle:
         expect(page).to_have_url(re.compile(r"/$"))
         expect(library).to_be_visible()
@@ -235,10 +225,15 @@ def capture(page: Page, api: httpx.Client, novel_id: str, locale: str) -> Clip:
     return replace(
         clip,
         paint_markers=(
+            welcome_out,
             basis_marker,
+            basis_out,
             structure_marker,
+            structure_out,
             rules_marker,
+            rules_out,
             provisioning_marker,
+            provisioning_out,
             marker,
         ),
     )

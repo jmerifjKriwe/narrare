@@ -9,14 +9,21 @@ decoded to PNGs, scaled to the screenshot's size, cropped and compared by mean
 absolute difference (MAD). The match is conservative: the first frame at or after
 the nominal start whose MAD is under the threshold.
 
-A marker may name any chapter after the first. Aligning it moves that chapter's
-start and the previous chapter's end only: the marked chapter's own end and
+A marker may name any chapter after the first. An incoming marker aligns that
+chapter's start and the previous chapter's end only: the marked chapter's own end and
 ``freeze_from`` stay, every later chapter stays, the clip's last end stays, and the
 camera is recomputed from the new close-to-start gap. Markers are listed in chapter
 order and may be adjacent: a later marker then moves the earlier marked chapter's
 end, which only extends that chapter's raw gap (``gap_frames``); its ``freeze_from``,
-output length and every later chapter stay valid. Final contiguity and the clip's
-duration are validated after all markers.
+output length and every later chapter stay valid.
+
+An outgoing marker is the content crop taken immediately before a leaving click. It is
+searched backwards from the recorded close and the last matching frame at or before
+that close becomes ``freeze_from``, so the hold freezes the painted control instead of
+the navigation frame that follows the click. Outgoing markers change only
+``freeze_from``; a chapter may carry one incoming and one outgoing marker. Outgoing
+markers are processed before incoming ones. Final contiguity, duration and every close
+are validated after all markers.
 """
 
 from __future__ import annotations
@@ -39,6 +46,11 @@ from scripts.demo_video_manifest import CaptureError, Chapter, Clip, PaintMarker
 MATCH_MAD = 8.0
 WINDOW_BEFORE_SECONDS = 0.5
 WINDOW_AFTER_SECONDS = 1.5
+# An outgoing crop is searched backwards from the close: enough source to cover the
+# capture lag, and a tenth of a second after the nominal close so a match just past it
+# can be rejected rather than silently accepted.
+OUTGOING_WINDOW_BEFORE_SECONDS = 1.5
+OUTGOING_WINDOW_AFTER_SECONDS = 0.1
 ALIGNMENT_FPS = 30
 _EPSILON = 1e-6
 
@@ -97,7 +109,16 @@ def _camera(previous_freeze: float | None, start: float) -> str:
 
 
 def _validate(chapters: tuple[Chapter, ...], clip: Clip) -> None:
-    """The aligned chapters must stay contiguous and cover the clip."""
+    """The aligned chapters must stay contiguous, close inside, and cover the clip."""
+    for chapter in chapters:
+        if chapter.freeze_from is not None and not (
+            chapter.start < chapter.freeze_from <= chapter.end
+        ):
+            raise CaptureError(
+                f"alignment broke {chapter.id!r}'s close: it is at "
+                f"{chapter.freeze_from:.3f}s outside ({chapter.start:.3f}, "
+                f"{chapter.end:.3f}]"
+            )
     for left, right in itertools.pairwise(chapters):
         if not math.isclose(left.end, right.start, abs_tol=_EPSILON):
             raise CaptureError(
@@ -161,30 +182,114 @@ def _match_start(
     return match_time - clip.trim_before, match_score, len(frames)
 
 
+def _match_freeze(
+    clip: Clip,
+    webm: Path,
+    ffmpeg: Path,
+    chapter: Chapter,
+    marker: PaintMarker,
+) -> tuple[float, float, int]:
+    """Find the last recorded frame at or before the chapter's close that matches."""
+    freeze = chapter.freeze_from
+    if freeze is None:
+        raise CaptureError(f"chapter {chapter.id!r} has no close to align an outgoing marker")
+    with Image.open(BytesIO(marker.png)) as opened:
+        reference = opened.convert("RGB")
+        size = reference.size
+        reference = reference.crop(marker.crop)
+    nominal = clip.trim_before + freeze
+    window_start = max(0.0, nominal - OUTGOING_WINDOW_BEFORE_SECONDS)
+    seconds = OUTGOING_WINDOW_BEFORE_SECONDS + OUTGOING_WINDOW_AFTER_SECONDS
+
+    with tempfile.TemporaryDirectory(prefix=".demo-align-") as scratch:
+        frames = _decode_window(
+            ffmpeg,
+            webm,
+            window_start=window_start,
+            seconds=seconds,
+            size=size,
+            destination=Path(scratch),
+        )
+        best_score = math.inf
+        best_time = window_start
+        match_time: float | None = None
+        match_score = math.inf
+        for index in range(len(frames)):
+            when = window_start + index / ALIGNMENT_FPS
+            if when > nominal + _EPSILON:
+                continue
+            score = _mad(frames, index, reference, marker.crop)
+            if score < best_score:
+                best_score, best_time = score, when
+            if score <= MATCH_MAD:
+                # The last painted frame before the click wins, not the first.
+                match_time, match_score = when, score
+
+    if match_time is None:
+        raise CaptureError(
+            f"no captured frame before chapter {chapter.id!r}'s close at {freeze:.3f}s "
+            f"matches the painted marker; best MAD {best_score:.2f} at "
+            f"{best_time - clip.trim_before:.3f}s (threshold {MATCH_MAD:.1f})"
+        )
+    return match_time - clip.trim_before, match_score, len(frames)
+
+
 def align_marked_clip(clip: Clip, webm: Path, ffmpeg: Path) -> Clip:
     """Return the clip with every marked chapter aligned, or raise by score."""
     if not clip.paint_markers:
         return clip
     chapters = list(clip.chapters)
     index_by_id = {chapter.id: index for index, chapter in enumerate(chapters)}
-    planned: list[tuple[int, PaintMarker]] = []
-    last_index = -1
+    planned_incoming: list[tuple[int, PaintMarker]] = []
+    planned_outgoing: list[tuple[int, PaintMarker]] = []
+    last_edge_index = {"incoming": -1, "outgoing": -1}
+    seen: set[tuple[int, str]] = set()
     for marker in clip.paint_markers:
         index = index_by_id.get(marker.chapter_id)
         if index is None:
             raise CaptureError(
                 f"paint marker names unknown chapter {marker.chapter_id!r} in clip {clip.id!r}"
             )
-        if index <= last_index:
+        key = (index, marker.edge)
+        if key in seen:
             raise CaptureError(
-                f"paint markers in clip {clip.id!r} must name chapters in chapter order"
+                f"clip {clip.id!r} has more than one {marker.edge} marker for "
+                f"chapter {marker.chapter_id!r}"
             )
-        if index == 0:
-            raise CaptureError("a paint marker cannot align the clip's first chapter")
-        planned.append((index, marker))
-        last_index = index
+        if index <= last_edge_index[marker.edge]:
+            raise CaptureError(
+                f"{marker.edge} paint markers in clip {clip.id!r} must name chapters "
+                "in chapter order"
+            )
+        if marker.edge == "incoming" and index == 0:
+            raise CaptureError("an incoming paint marker cannot align the clip's first chapter")
+        if marker.edge == "outgoing":
+            planned_outgoing.append((index, marker))
+        else:
+            planned_incoming.append((index, marker))
+        last_edge_index[marker.edge] = index
+        seen.add(key)
 
-    for index, marker in planned:
+    for index, marker in planned_outgoing:
+        chapter = chapters[index]
+        prior_freeze = chapter.freeze_from
+        if prior_freeze is None:
+            raise CaptureError(f"chapter {chapter.id!r} has no close to align")
+        aligned_freeze, match_score, decoded = _match_freeze(clip, webm, ffmpeg, chapter, marker)
+        if not (chapter.start < aligned_freeze <= chapter.end):
+            raise CaptureError(
+                f"outgoing match {aligned_freeze:.3f}s is outside chapter {chapter.id!r}'s "
+                f"({chapter.start:.3f}, {chapter.end:.3f}]"
+            )
+        if not math.isclose(aligned_freeze, prior_freeze, abs_tol=_EPSILON):
+            chapters[index] = replace(chapter, freeze_from=aligned_freeze)
+        print(
+            f"aligned {clip.id}/{chapter.id} close: {prior_freeze:.2f}s -> "
+            f"{aligned_freeze:.2f}s, MAD {match_score:.2f} "
+            f"(threshold {MATCH_MAD:.1f}); {decoded} frames decoded"
+        )
+
+    for index, marker in planned_incoming:
         chapter = chapters[index]
         previous = chapters[index - 1]
         aligned_start, match_score, decoded = _match_start(clip, webm, ffmpeg, chapter, marker)

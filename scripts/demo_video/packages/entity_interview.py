@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import TYPE_CHECKING, TypedDict
 
 from playwright.sync_api import Page, expect
 
 from scripts.demo_video.recorder import Recorder
-from scripts.demo_video_manifest import CaptureError, Clip, entity_suggestion
+from scripts.demo_video_manifest import CaptureError, Clip, entity_suggestion, paint_marker
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping, Sequence
@@ -218,6 +219,9 @@ def capture(page: Page, api: httpx.Client, novel_id: str, locale: str) -> Clip:
             RELATION_TARGET
         )
         handle.hold(3.75)
+        handover_out = paint_marker(
+            page.screenshot(), dialog.bounding_box(), "handover", edge="outgoing"
+        )
         # Saving closes the dialog, so its focus is measured before this click.
         handle.click(page.get_by_test_id("entity-create-save"), leaves=True)
 
@@ -249,4 +253,5 @@ def capture(page: Page, api: httpx.Client, novel_id: str, locale: str) -> Clip:
     )
     suggestion = entity_suggestion(saved, target, relation)
 
-    return recorder.clip("entity_interview", (suggestion,))
+    clip = recorder.clip("entity_interview", (suggestion,))
+    return replace(clip, paint_markers=(handover_out,))
