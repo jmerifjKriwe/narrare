@@ -1,0 +1,635 @@
+"""Boundary contracts for capture-package loading and Remotion rendering."""
+
+import subprocess
+from contextlib import contextmanager
+from pathlib import Path
+from types import SimpleNamespace
+from typing import cast
+
+import httpx
+import pytest
+from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
+
+from scripts import demo_video_cli
+from scripts.demo_video_cli import (
+    DemoVideoError,
+    browser_locale,
+    load_capture,
+    render_argv,
+    validate_demo,
+)
+from scripts.demo_video_manifest import Chapter, Clip, Recipe
+
+
+def test_browser_locale_uses_real_regions_for_every_supported_language() -> None:
+    assert browser_locale("de") == "de-DE"
+    assert browser_locale("en") == "en-US"
+    assert browser_locale("fr") == "fr-FR"
+
+
+def test_transcript_time_uses_each_ui_locales_clock_style() -> None:
+    assert demo_video_cli.transcript_time("de") == "12:00"
+    assert demo_video_cli.transcript_time("en") == "12:00 PM"
+    assert demo_video_cli.transcript_time("fr") == "12:00"
+
+
+def test_browser_context_rasterises_the_css_viewport_at_native_output_resolution() -> None:
+    raw = Path("raw")
+
+    options = demo_video_cli.context_options("en", raw)
+
+    viewport = options["viewport"]
+    scale = options["device_scale_factor"]
+    assert options["locale"] == "en-US"
+    assert viewport == {"width": 1280, "height": 720}
+    assert scale == 1.5
+    # The recorded frame must be the viewport's own pixels times the scale:
+    # no upscaled 1280x720 raster may masquerade as native 1920x1080.
+    assert options["record_video_size"] == {
+        "width": int(viewport["width"] * scale),
+        "height": int(viewport["height"] * scale),
+    }
+    assert options["record_video_size"] == {"width": 1920, "height": 1080}
+    assert options["record_video_dir"] == raw
+
+
+def _capture_recipe(setup: bool, packages: tuple[str, ...]) -> Recipe:
+    return Recipe(
+        id="demo",
+        title="Demo",
+        subtitle="A demo.",
+        demo="dead-signal",
+        locale="en",
+        packages=packages,
+        output=Path("demo.mp4"),
+        setup=setup,
+    )
+
+
+def _capture_fakes(
+    monkeypatch: pytest.MonkeyPatch,
+    novels: list[dict[str, str]],
+) -> tuple[SimpleNamespace, list[str]]:
+    package_ids: list[str] = []
+    seed_calls: list[tuple[str, dict[str, object]]] = []
+    settings_calls: list[tuple[str, dict[str, object]]] = []
+    launch_args: list[list[str]] = []
+    contexts: list[dict[str, object]] = []
+
+    class Response:
+        def __init__(self, payload: object) -> None:
+            self.payload = payload
+
+        def raise_for_status(self) -> None:
+            return None
+
+        def json(self) -> object:
+            return self.payload
+
+    class API:
+        def __enter__(self) -> API:
+            return self
+
+        def __exit__(self, *_args: object) -> bool:
+            return False
+
+        def post(self, path: str, *, json: dict[str, object]) -> Response:
+            seed_calls.append((path, json))
+            return Response({"novel_id": "seeded"})
+
+        def patch(self, path: str, *, json: dict[str, object]) -> Response:
+            settings_calls.append((path, json))
+            return Response({})
+
+        def get(self, path: str) -> Response:
+            assert path == "/api/writing/novels"
+            return Response(novels)
+
+    class Video:
+        def save_as(self, destination: Path) -> None:
+            destination.write_bytes(b"webm")
+
+    class Page:
+        video = Video()
+
+        def add_init_script(self, _script: str) -> None:
+            return None
+
+    class Context:
+        def new_page(self) -> Page:
+            return Page()
+
+        def close(self) -> None:
+            return None
+
+        def __enter__(self) -> Context:
+            return self
+
+        def __exit__(self, *_args: object) -> bool:
+            return False
+
+    class Browser:
+        def new_context(self, **options: object) -> Context:
+            contexts.append(options)
+            return Context()
+
+        def __enter__(self) -> Browser:
+            return self
+
+        def __exit__(self, *_args: object) -> bool:
+            return False
+
+    browser = Browser()
+    api = API()
+
+    @contextmanager
+    def fake_isolated_database():
+        yield "run-database"
+
+    @contextmanager
+    def fake_run_stack(**_kwargs: object):
+        yield None
+
+    def fake_launch(**kwargs: object) -> Browser:
+        args = kwargs.get("args")
+        assert isinstance(args, list)
+        launch_args.append(cast("list[str]", args))
+        return browser
+
+    @contextmanager
+    def fake_sync_playwright():
+        yield SimpleNamespace(
+            chromium=SimpleNamespace(launch=fake_launch),
+        )
+
+    def load_capture(name: str):
+        def package(
+            _page: object,
+            _api: object,
+            novel_id: str,
+            _locale: str,
+        ) -> Clip:
+            package_ids.append(novel_id)
+            return Clip(
+                id=name,
+                src=f"captures/{name}.webm",
+                duration=1.0,
+                chapters=(Chapter(name, name, "Recorded.", 0.0, 1.0, None),),
+            )
+
+        return package
+
+    def fake_client(**_kwargs: object) -> API:
+        return api
+
+    monkeypatch.setattr(demo_video_cli, "ATTACH", False)
+    monkeypatch.setattr(demo_video_cli, "isolated_database", fake_isolated_database)
+    monkeypatch.setattr(demo_video_cli, "run_stack", fake_run_stack)
+    monkeypatch.setattr(demo_video_cli.httpx, "Client", fake_client)
+    monkeypatch.setattr(demo_video_cli, "sync_playwright", fake_sync_playwright)
+    monkeypatch.setattr(demo_video_cli, "load_capture", load_capture)
+    return SimpleNamespace(
+        seed_calls=seed_calls,
+        settings_calls=settings_calls,
+        launch_args=launch_args,
+        contexts=contexts,
+    ), package_ids
+
+
+def test_setup_capture_skips_seed_and_refreshes_the_created_novel(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls, package_ids = _capture_fakes(monkeypatch, [{"id": "created"}])
+
+    clips = demo_video_cli.capture(_capture_recipe(True, ("first_start", "later")), tmp_path)
+
+    assert calls.seed_calls == []
+    assert calls.settings_calls == []
+    assert package_ids == ["", "created"]
+    assert tuple(clip.id for clip in clips) == ("first_start", "later")
+
+
+def test_setup_capture_fails_when_no_novel_was_created(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _calls, package_ids = _capture_fakes(monkeypatch, [])
+
+    with pytest.raises(DemoVideoError, match="did not create a novel"):
+        demo_video_cli.capture(_capture_recipe(True, ("first_start",)), tmp_path)
+
+    assert package_ids == [""]
+
+
+def test_default_capture_still_seeds_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    calls, package_ids = _capture_fakes(monkeypatch, [{"id": "seeded"}])
+
+    demo_video_cli.capture(_capture_recipe(False, ("entity_interview", "later")), tmp_path)
+
+    assert calls.seed_calls == [
+        ("/api/setup", {"novel_title": "Dead Signal", "demo": "dead-signal"})
+    ]
+    assert calls.settings_calls == [
+        ("/api/settings", {"locale": "en"}),
+        ("/api/settings/theme", {"theme": "light"}),
+    ]
+    assert package_ids == ["seeded", "seeded"]
+
+
+def test_capture_pairs_the_context_scale_with_the_window_scale_flag(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls, _package_ids = _capture_fakes(monkeypatch, [{"id": "seeded"}])
+
+    demo_video_cli.capture(_capture_recipe(False, ("entity_interview",)), tmp_path)
+
+    # The screencast's source size follows the window scale; the page's pixels
+    # follow the context scale. Only both together record 1920x1080 natively;
+    # the context alone leaves a grey-padded 1280x720 raster in the frame.
+    assert "--force-device-scale-factor=1.5" in calls.launch_args[0]
+    assert calls.contexts[0]["device_scale_factor"] == 1.5
+    assert calls.contexts[0]["record_video_size"] == {"width": 1920, "height": 1080}
+
+
+def test_isolated_database_mints_and_drops_one_run(monkeypatch: pytest.MonkeyPatch) -> None:
+    events: list[tuple[str, ...]] = []
+
+    def mint(prefix: str) -> str:
+        events.append(("mint", prefix))
+        return "run-database"
+
+    def stop() -> None:
+        events.append(("stop",))
+
+    def drop(name: str) -> None:
+        events.append(("drop", name))
+
+    monkeypatch.setattr(demo_video_cli, "test_database", mint)
+    monkeypatch.setattr(demo_video_cli, "stop_shared_web", stop)
+    monkeypatch.setattr(demo_video_cli, "drop_database", drop)
+
+    with demo_video_cli.isolated_database() as database:
+        assert database == "run-database"
+
+    assert events == [
+        ("mint", "narrare_v2_demo_video"),
+        ("stop",),
+        ("drop", "run-database"),
+    ]
+
+
+def test_isolated_database_drops_after_a_failed_capture(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    dropped: list[str] = []
+
+    def mint(prefix: str) -> str:
+        return "run-database"
+
+    def stop() -> None:
+        pass
+
+    def drop(name: str) -> None:
+        dropped.append(name)
+
+    monkeypatch.setattr(demo_video_cli, "test_database", mint)
+    monkeypatch.setattr(demo_video_cli, "stop_shared_web", stop)
+    monkeypatch.setattr(demo_video_cli, "drop_database", drop)
+
+    with pytest.raises(RuntimeError, match="capture failed"), demo_video_cli.isolated_database():
+        raise RuntimeError("capture failed")
+
+    assert dropped == ["run-database"]
+
+
+def _render_fixture(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    payload: dict[str, object],
+    *,
+    render_error: Exception | None = None,
+) -> tuple[Path, Path, list[object]]:
+    output = tmp_path / "demo.mp4"
+    output.write_bytes(b"previous render")
+    recipe_path = tmp_path / "recipe.json"
+    recipe_path.write_text(
+        """{
+          "id": "demo",
+          "title": "Demo",
+          "subtitle": "A demo.",
+          "demo": "dead-signal",
+          "locale": "en",
+          "packages": ["entity_interview"],
+          "output": "demo.mp4"
+        }""",
+        encoding="utf-8",
+    )
+    clip = Clip(
+        id="entity_interview",
+        src="captures/entity_interview.webm",
+        duration=1.0,
+        chapters=(
+            Chapter(
+                id="graph",
+                title="Graph",
+                caption="The canon is ready.",
+                start=0.0,
+                end=1.0,
+                focus=None,
+            ),
+        ),
+    )
+    events: list[object] = []
+
+    def fake_capture(recipe: Recipe, staging: Path) -> tuple[Clip, ...]:
+        return (clip,)
+
+    def fake_which(name: str) -> str:
+        return "/usr/bin/pnpm"
+
+    def fake_run(command: list[str], **kwargs: object) -> None:
+        events.append("render")
+        if render_error is not None:
+            raise render_error
+
+    def fake_probe(pnpm: Path, root: Path, video: Path) -> dict[str, object]:
+        events.append("probe")
+        return payload
+
+    def fake_replace(source: Path, destination: Path) -> None:
+        events.append(Path(destination).name)
+
+    monkeypatch.setattr(demo_video_cli, "capture", fake_capture)
+    monkeypatch.setattr(demo_video_cli.shutil, "which", fake_which)
+    monkeypatch.setattr(demo_video_cli.subprocess, "run", fake_run)
+    monkeypatch.setattr(demo_video_cli, "probe_video", fake_probe)
+    monkeypatch.setattr(demo_video_cli.os, "replace", fake_replace)
+    return output, recipe_path, events
+
+
+def test_produce_validates_the_render_before_replacing_the_output(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    output, recipe_path, events = _render_fixture(
+        tmp_path,
+        monkeypatch,
+        {
+            "streams": [
+                {"width": 1920, "height": 1080, "avg_frame_rate": "30/1", "nb_frames": "180"}
+            ],
+            "format": {"duration": "6.0"},
+        },
+    )
+
+    assert demo_video_cli.produce(recipe_path, output) == output
+    assert events[:2] == ["render", "probe"]
+    assert events[2:] == ["demo.mp4", "demo.suggestions.json"]
+
+
+def test_produce_leaves_the_previous_output_when_render_metadata_is_wrong(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    output, recipe_path, events = _render_fixture(
+        tmp_path,
+        monkeypatch,
+        {
+            "streams": [
+                {"width": 1280, "height": 720, "avg_frame_rate": "30/1", "nb_frames": "180"}
+            ],
+            "format": {"duration": "6.0"},
+        },
+    )
+
+    with pytest.raises(DemoVideoError, match="1920x1080"):
+        demo_video_cli.produce(recipe_path, output)
+
+    assert output.read_bytes() == b"previous render"
+    assert events == ["render", "probe"]
+
+
+def _probe_payload(
+    *,
+    frame_rate: str = "30/1",
+    frames: str = "180",
+    duration: str = "6.0",
+) -> dict[str, object]:
+    return {
+        "streams": [
+            {
+                "width": 1920,
+                "height": 1080,
+                "avg_frame_rate": frame_rate,
+                "nb_frames": frames,
+            }
+        ],
+        "format": {"duration": duration},
+    }
+
+
+def test_produce_leaves_the_previous_output_when_the_render_frame_rate_is_wrong(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    output, recipe_path, events = _render_fixture(
+        tmp_path, monkeypatch, _probe_payload(frame_rate="24/1")
+    )
+
+    with pytest.raises(DemoVideoError, match="24 fps"):
+        demo_video_cli.produce(recipe_path, output)
+
+    assert output.read_bytes() == b"previous render"
+    assert events == ["render", "probe"]
+
+
+def test_produce_leaves_the_previous_output_when_the_render_frame_count_is_wrong(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    output, recipe_path, events = _render_fixture(
+        tmp_path, monkeypatch, _probe_payload(frames="200")
+    )
+
+    with pytest.raises(DemoVideoError, match="200 frames"):
+        demo_video_cli.produce(recipe_path, output)
+
+    assert output.read_bytes() == b"previous render"
+    assert events == ["render", "probe"]
+
+
+def test_produce_leaves_the_previous_output_when_the_render_duration_is_wrong(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    output, recipe_path, events = _render_fixture(
+        tmp_path, monkeypatch, _probe_payload(duration="7.0")
+    )
+
+    with pytest.raises(DemoVideoError, match="7s"):
+        demo_video_cli.produce(recipe_path, output)
+
+    assert output.read_bytes() == b"previous render"
+    assert events == ["render", "probe"]
+
+
+def test_produce_leaves_the_previous_output_when_the_render_process_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    output, recipe_path, events = _render_fixture(
+        tmp_path,
+        monkeypatch,
+        _probe_payload(),
+        render_error=subprocess.CalledProcessError(1, ["remotion"]),
+    )
+
+    with pytest.raises(subprocess.CalledProcessError):
+        demo_video_cli.produce(recipe_path, output)
+
+    assert output.read_bytes() == b"previous render"
+    assert events == ["render"]
+    assert list(tmp_path.glob(".demo-video-*")) == []
+
+
+def test_validate_demo_rejects_an_unknown_slug_before_capture() -> None:
+    with pytest.raises(DemoVideoError, match="unknown demo"):
+        validate_demo("not-a-demo")
+
+
+def test_load_capture_does_not_hide_a_package_import_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def fail_import(name: str) -> None:
+        raise ModuleNotFoundError("missing dependency", name="missing_dependency")
+
+    monkeypatch.setattr(demo_video_cli.importlib, "import_module", fail_import)
+
+    with pytest.raises(DemoVideoError, match="cannot import capture package"):
+        load_capture("entity_interview")
+
+
+def test_capture_refuses_an_attached_stack(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(demo_video_cli, "ATTACH", True)
+
+    with pytest.raises(DemoVideoError, match="fresh isolated"):
+        demo_video_cli.ensure_isolated_stack()
+
+
+def test_load_capture_resolves_a_reusable_package_module() -> None:
+    capture = load_capture("entity_interview")
+
+    assert capture.__module__ == "scripts.demo_video.packages.entity_interview"
+    assert callable(capture)
+
+
+def test_load_capture_rejects_an_unknown_package_with_a_named_error() -> None:
+    with pytest.raises(DemoVideoError, match="unknown capture package"):
+        load_capture("missing_package")
+
+
+def test_failed_capture_leaves_the_previous_mp4_untouched(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    output = tmp_path / "demo.mp4"
+    output.write_bytes(b"previous render")
+    recipe_path = tmp_path / "recipe.json"
+    recipe_path.write_text(
+        """{
+          "id": "demo",
+          "title": "Demo",
+          "subtitle": "A demo.",
+          "demo": "dead-signal",
+          "locale": "de",
+          "packages": ["entity_interview"],
+          "output": "demo.mp4"
+        }""",
+        encoding="utf-8",
+    )
+
+    def fail_capture(recipe: object, staging: Path) -> tuple[object, ...]:
+        raise DemoVideoError("capture failed")
+
+    monkeypatch.setattr(demo_video_cli, "capture", fail_capture)
+
+    with pytest.raises(DemoVideoError, match="capture failed"):
+        demo_video_cli.produce(recipe_path, output)
+
+    assert output.read_bytes() == b"previous render"
+    assert list(tmp_path.glob(".demo-video-*")) == []
+
+
+def test_main_formats_a_failed_render_without_a_traceback(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fail_render(*args: object, **kwargs: object) -> None:
+        raise subprocess.CalledProcessError(1, ["remotion"])
+
+    monkeypatch.setattr(demo_video_cli, "produce", fail_render)
+
+    with pytest.raises(SystemExit) as raised:
+        demo_video_cli.main([])
+
+    assert raised.value.code == 1
+    assert "demo video:" in capsys.readouterr().err
+
+
+def test_main_formats_an_http_failure_without_a_traceback(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    request = httpx.Request("POST", "http://narrare.test/api/setup")
+    failure = httpx.HTTPStatusError(
+        "500 Internal Server Error",
+        request=request,
+        response=httpx.Response(500, request=request),
+    )
+
+    def fail_produce(*args: object, **kwargs: object) -> None:
+        raise failure
+
+    monkeypatch.setattr(demo_video_cli, "produce", fail_produce)
+
+    with pytest.raises(SystemExit) as raised:
+        demo_video_cli.main([])
+
+    captured = capsys.readouterr()
+    assert raised.value.code == 1
+    assert captured.err.startswith("demo video: 500 Internal Server Error")
+    assert "Traceback" not in captured.err
+
+
+def test_main_formats_a_playwright_timeout_without_a_traceback(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fail_produce(*args: object, **kwargs: object) -> None:
+        raise PlaywrightTimeoutError("Timeout 30000ms exceeded.")
+
+    monkeypatch.setattr(demo_video_cli, "produce", fail_produce)
+
+    with pytest.raises(SystemExit) as raised:
+        demo_video_cli.main([])
+
+    captured = capsys.readouterr()
+    assert raised.value.code == 1
+    assert "demo video:" in captured.err
+    assert "Timeout 30000ms exceeded." in captured.err
+    assert "Traceback" not in captured.err
+
+
+def test_render_argv_passes_props_public_dir_and_h264_output() -> None:
+    argv = render_argv(
+        pnpm=Path("/usr/bin/pnpm"),
+        root=Path("/repo"),
+        composition="DemoVideo",
+        output=Path("/repo/assets/video/demo.mp4"),
+        props=Path("/repo/.demo-video/props.json"),
+        public_dir=Path("/repo/.demo-video/public"),
+    )
+
+    assert argv == [
+        "/usr/bin/pnpm",
+        "--dir",
+        "/repo/video",
+        "exec",
+        "remotion",
+        "render",
+        "DemoVideo",
+        "/repo/assets/video/demo.mp4",
+        "--props=/repo/.demo-video/props.json",
+        "--public-dir=/repo/.demo-video/public",
+        "--codec=h264",
+        "--overwrite",
+    ]

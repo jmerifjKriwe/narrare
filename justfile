@@ -1,5 +1,5 @@
 # Narrare v2. One backend under app/, one web app under web/.
-# 28 public recipes; private helpers start with `_`.
+# Public recipes; private helpers start with `_`.
 # .env is the whole configuration surface; a missing file is fine.
 set dotenv-load := true
 
@@ -156,6 +156,17 @@ build:
 # Capture the README's images from the real app (needs dev-services + playwright chromium).
 screenshots *args:
     uv run python -m scripts.screenshots {{args}}
+
+# Capture and render a maintainer demo from a reusable recipe (advisory, not a gate).
+demo-video *args:
+    uv run python -m scripts.demo_video_cli {{args}}
+
+# Optional checks for the standalone demo-video renderer (not part of verify).
+video-check:
+    uv run pyright scripts/demo_video_cli.py scripts/demo_video_manifest.py scripts/demo_video
+    pnpm --dir video exec biome lint --config-path=biome.video.json --error-on-warnings
+    pnpm --dir video typecheck
+    pnpm --dir video test
 
 # Bring the development database to the migration history's head. A missing
 # schema is created; an existing one keeps its tables and is upgraded.

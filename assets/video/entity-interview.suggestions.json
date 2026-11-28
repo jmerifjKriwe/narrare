@@ -1,0 +1,16 @@
+{
+  "schema": 2,
+  "demo": "dead-signal",
+  "status": "review-required",
+  "entities": [
+    {
+      "name": "Resonance Transponder LC-89",
+      "type": "object",
+      "content": "A relay that responds to the station's pressure curve.",
+      "aliases": [],
+      "tags": [],
+      "relationTarget": "Dr. Maya Chen",
+      "relationType": "connected to"
+    }
+  ]
+}

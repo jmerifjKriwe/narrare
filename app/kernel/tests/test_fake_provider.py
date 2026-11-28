@@ -41,6 +41,17 @@ def _bundled_interview(**variables: str) -> str:
     )
 
 
+def _bundled_continuation(**variables: str) -> str:
+    """The bundled continuation template rendered with the named variables overridden."""
+    registry = get_registry()
+    spec = registry.spec("writing.continuation")
+    return render_source(
+        spec.template,
+        {**spec.sample_variables(), **variables},
+        include=lambda name: registry.spec(name).template,
+    )
+
+
 async def _events(prompt: str) -> list[CompletionEvent]:
     """Every event of one completion, in order — the protocol a consumer sees."""
     return [event async for event in FakeProvider().stream(CompletionRequest.user(prompt))]
@@ -267,6 +278,43 @@ async def test_a_name_with_one_reading_is_no_finding() -> None:
     )
 
     assert json.loads(await _answer(prompt)) == {"items": []}
+
+
+@pytest.mark.parametrize(
+    ("user", "reply", "slot", "value"),
+    [
+        ("Entity name: Jona", "Noted. What does it do or open?", "name", "Jona"),
+        (
+            "Description: Jona lives by the lake.",
+            "Noted. Who made or owns it?",
+            "content",
+            "Jona lives by the lake.",
+        ),
+        ("Nom : Jona", "Bien noté.", "name", "Jona"),
+        (
+            "Description : Jona habite au bord du lac.",
+            "Bien noté.",
+            "content",
+            "Jona habite au bord du lac.",
+        ),
+    ],
+)
+async def test_fake_interview_accepts_localized_key_lines(
+    user: str, reply: str, slot: str, value: str
+) -> None:
+    answered = json.loads(await _answer(_interview_prompt(user=user)))
+
+    assert answered["reply"] == reply
+    assert answered["slots"] == {slot: value}
+
+
+async def test_fake_interview_asks_the_next_english_question_after_a_relation() -> None:
+    answered = json.loads(
+        await _answer(_interview_prompt(user="Relation: Dr. Maya Chen | connected to"))
+    )
+
+    assert answered["reply"] == "Noted. Where did it begin?"
+    assert answered["relations"] == [{"target": "Dr. Maya Chen", "type": "connected to"}]
 
 
 async def test_fake_interview_answers_each_act() -> None:
@@ -711,6 +759,38 @@ async def test_an_unmarked_prompt_keeps_the_chat_answer() -> None:
         "SOURCE: Der Leuchtturm war dunkel.\n"
     )
     assert await _answer(with_source) == "Der Leuchtturm war dunkel."
+
+
+async def test_exact_english_demo_instruction_streams_an_english_continuation() -> None:
+    # The production continuation template, not a hand-written copy of it: a
+    # change to its wording fails here instead of silently falling back to the
+    # chat answer while this test stays green.
+    prompt = _bundled_continuation(
+        novel_title="Dead Signal",
+        chapter_title="Ghost in the Machine",
+        tail="Lila was out there. And I was going to bring her home.",
+        entities_section="",
+        predecessors_section="",
+        style_section="",
+        instruction=(
+            "\n\nWriter's instruction:\nContinue in English with a relay beneath the station."
+        ),
+    )
+    assert "Text so far:" in prompt
+    assert "Continue the chapter" in prompt
+    assert "Writer's instruction:" in prompt
+
+    events = await _events(prompt)
+    deltas = [event.text for event in events if isinstance(event, Delta)]
+
+    assert "".join(deltas) == "Somewhere behind the console a relay clicked, once."
+    assert len(deltas) > 1
+
+    near_miss = prompt.replace(
+        "Continue in English with a relay beneath the station.",
+        "Continue in English.",
+    )
+    assert await _answer(near_miss) == "".join(FakeProvider.CHUNKS)
 
 
 async def test_an_unmarked_prompt_with_many_sources_quotes_the_first() -> None:

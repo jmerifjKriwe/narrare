@@ -330,23 +330,68 @@ def _split_labels(raw: str) -> list[str]:
     return [part.strip() for part in raw.split(",") if part.strip()]
 
 
+_INTERVIEW_KEYS: tuple[tuple[tuple[str, ...], str], ...] = (
+    (("Name: ", "Entity name: ", "Nom : "), "name"),
+    (("Beschreibung: ", "Description: ", "Description : "), "content"),
+    (("Schlagworte: ", "Tags: ", "Mots-clés : "), "tags"),
+    (("Alias: ", "Aliases: "), "aliases"),
+    (("Beziehung: ", "Relation: ", "Relation : "), "relation"),
+)
+
+
+def _interview_language(text: str) -> str:
+    """The acknowledgement language follows the writer's recognized key line."""
+    if text.startswith(("Nom : ", "Description : ", "Mots-clés : ", "Relation : ")):
+        return "Bien noté."
+    if text.startswith(("Entity name: ", "Description: ", "Tags: ", "Aliases: ", "Relation: ")):
+        return "Noted."
+    return _INTERVIEW_NOTED
+
+
+def _interview_reply(text: str) -> str:
+    """Acknowledge one English object-track answer and ask the next question."""
+    if text.startswith("Entity name: "):
+        return "Noted. What does it do or open?"
+    if text.startswith("Description: "):
+        return "Noted. Who made or owns it?"
+    if text.startswith("Relation: "):
+        return "Noted. Where did it begin?"
+    return _interview_language(text)
+
+
+_DEMO_CONTINUATION_INSTRUCTION = "Continue in English with a relay beneath the station."
+_DEMO_CONTINUATION_TEXT = "Somewhere behind the console a relay clicked, once."
+
+
+def _demo_continuation(prompt: str) -> tuple[str, ...] | None:
+    """The maintainer demo's exact English continuation, streamed in visible pieces."""
+    if "Text so far:" not in prompt or "Continue the chapter" not in prompt:
+        return None
+    _, marker, instruction = prompt.rpartition("Writer's instruction:")
+    if not marker or instruction.strip() != _DEMO_CONTINUATION_INSTRUCTION:
+        return None
+    return _pieces(_DEMO_CONTINUATION_TEXT)
+
+
 def _apply_interview_line(
     text: str, slots: dict[str, object], relations: list[dict[str, str]]
 ) -> None:
     """Apply the one recognized key line a writer's turn may carry."""
-    if text.startswith("Name: "):
-        slots["name"] = text.removeprefix("Name: ").strip()
-    elif text.startswith("Beschreibung: "):
-        slots["content"] = text.removeprefix("Beschreibung: ").strip()
-    elif text.startswith("Schlagworte: "):
-        slots["tags"] = _split_labels(text.removeprefix("Schlagworte: "))
-    elif text.startswith("Alias: "):
-        slots["aliases"] = _split_labels(text.removeprefix("Alias: "))
-    elif text.startswith("Beziehung: "):
-        target, _, label = text.removeprefix("Beziehung: ").partition("|")
-        target, label = target.strip(), label.strip()
-        if target and label:
-            relations.append({"target": target, "type": label})
+    for prefixes, field in _INTERVIEW_KEYS:
+        for prefix in prefixes:
+            if not text.startswith(prefix):
+                continue
+            value = text.removeprefix(prefix).strip()
+            if field == "relation":
+                target, _, label = value.partition("|")
+                target, label = target.strip(), label.strip()
+                if target and label:
+                    relations.append({"target": target, "type": label})
+            elif field in {"tags", "aliases"}:
+                slots[field] = _split_labels(value)
+            else:
+                slots[field] = value
+            return
 
 
 def _fill_open_slots(slots: dict[str, object]) -> None:
@@ -418,7 +463,7 @@ def _interview_answer(prompt: str) -> str:
         slots["content"] = f"{body} {user_text}".strip() if body else user_text
         return _interview_json(_INTERVIEW_NOTED, slots, relations, None)
     _apply_interview_line(user_text, slots, relations)
-    return _interview_json(_INTERVIEW_NOTED, slots, relations, None)
+    return _interview_json(_interview_reply(user_text), slots, relations, None)
 
 
 class FakeProvider:
@@ -483,7 +528,12 @@ class FakeProvider:
             yield DONE
             return
         source = _first_source(prompt)
-        chunks = _pieces(source) if source else self.CHUNKS
+        demo_continuation = _demo_continuation(prompt)
+        chunks = (
+            demo_continuation
+            if demo_continuation is not None
+            else (_pieces(source) if source else self.CHUNKS)
+        )
         for chunk in chunks:
             # Yield to the loop between pieces: the server flushes each event
             # instead of collapsing the whole completion into one write.

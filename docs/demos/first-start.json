@@ -1,0 +1,14 @@
+{
+  "id": "first-start",
+  "title": "From first open to ready",
+  "subtitle": "Set up Dead Signal in Narrare and arrive at a library ready for writing.",
+  "demo": "dead-signal",
+  "locale": "en",
+  "packages": ["first_start"],
+  "setup": true,
+  "output": "assets/video/first-start.mp4",
+  "outro": {
+    "title": "Your atelier is ready.",
+    "body": "Dead Signal is set up, and you keep the final say."
+  }
+}

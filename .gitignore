@@ -48,6 +48,7 @@ pyrightcache/
 node_modules/
 web/.next*
 web/out/
+video/out/
 web/.turbo/
 *.tsbuildinfo
 
@@ -60,6 +61,7 @@ web/.turbo/
 # Any non-canonical output or index parent, including one inside the
 # repository, is outside these patterns.
 assets/.screenshots-*
+assets/video/.demo-video-*
 docs/screenshots/.README.md-backup-*
 
 # Browser test artifacts

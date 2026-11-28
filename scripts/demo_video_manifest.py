@@ -1,0 +1,465 @@
+"""Validated recipes and frame-accurate timelines for maintainer demo videos.
+
+A recipe names reusable capture packages in playback order. Each package returns
+one real browser recording and the chapters inside it; this module turns those
+clips into the JSON props consumed by the Remotion composition. Keeping the
+frame math here makes it testable without a browser or a video renderer.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import re
+from dataclasses import asdict, dataclass
+from pathlib import Path
+from typing import TypedDict, cast
+
+_SLUG = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
+_PACKAGE = re.compile(r"[a-z][a-z0-9_]*")
+_CONTROL = re.compile(r"[\x00-\x1f\x7f]")
+BROWSER_LOCALES = {"de": "de-DE", "en": "en-US", "fr": "fr-FR"}
+_LOCALES = frozenset(BROWSER_LOCALES)
+CAPTURE_WIDTH = 1280
+CAPTURE_HEIGHT = 720
+# The context's device scale factor; the CLI pairs it with the window's
+# --force-device-scale-factor so the 1280x720 CSS viewport rasterises at a
+# native 1920x1080 instead of being padded or upscaled.
+CAPTURE_SCALE = 1.5
+_EPSILON = 1e-9
+
+
+class RecipeError(ValueError):
+    """A recipe cannot be captured safely or reproducibly."""
+
+
+class TimelineError(ValueError):
+    """A captured clip cannot be turned into a contiguous video timeline."""
+
+
+class CaptureError(RuntimeError):
+    """A reusable capture package cannot satisfy its documented preconditions."""
+
+
+@dataclass(frozen=True)
+class OutroCopy:
+    """Recipe-owned closing copy; the locale still supplies eyebrow and footer."""
+
+    title: str
+    body: str
+
+
+@dataclass(frozen=True)
+class Recipe:
+    """One maintainer video: its framing and ordered capture packages."""
+
+    id: str
+    title: str
+    subtitle: str
+    demo: str
+    locale: str
+    packages: tuple[str, ...]
+    output: Path
+    outro: OutroCopy | None = None
+    setup: bool = False
+
+
+@dataclass(frozen=True)
+class Focus:
+    """A normalized rectangle in the CSS-pixel browser viewport."""
+
+    x: float
+    y: float
+    width: float
+    height: float
+
+
+@dataclass(frozen=True)
+class Chapter:
+    """One narrated moment inside a package's continuous browser recording."""
+
+    id: str
+    title: str
+    caption: str
+    start: float
+    end: float
+    focus: Focus | None
+
+
+@dataclass(frozen=True)
+class Clip:
+    """One package capture, its chapters and optional demo-promotion suggestions."""
+
+    id: str
+    src: str
+    duration: float
+    chapters: tuple[Chapter, ...]
+    suggestions: tuple[EntitySuggestion, ...] = ()
+    trim_before: float = 0.0
+
+
+class EntityIdentity(TypedDict):
+    """The identity fields shared by a new entity and its relation target."""
+
+    id: str
+    name: str
+
+
+class EntityRow(EntityIdentity):
+    """The full entity record a promotion suggestion preserves."""
+
+    type: str
+    content: str
+    aliases: list[str]
+    tags: list[str]
+
+
+class RelationRow(TypedDict):
+    """The relation fields a promotion suggestion needs from the real API."""
+
+    from_entity_id: str
+    to_entity_id: str
+    relation_type: str
+
+
+@dataclass(frozen=True)
+class EntitySuggestion:
+    """One reviewable proposal; it never mutates the bundled demo archive."""
+
+    name: str
+    entity_type: str
+    content: str
+    aliases: tuple[str, ...]
+    tags: tuple[str, ...]
+    relation_target: str
+    relation_type: str
+
+
+@dataclass(frozen=True)
+class PlacedChapter:
+    """A chapter with its frame offset inside its package clip."""
+
+    id: str
+    title: str
+    caption: str
+    focus: Focus | None
+    local_start_frame: int
+    duration_frames: int
+
+
+@dataclass(frozen=True)
+class PlacedClip:
+    """A clip with its absolute position in the finished composition."""
+
+    id: str
+    src: str
+    from_frame: int
+    duration_frames: int
+    trim_before_frames: int
+    chapters: tuple[PlacedChapter, ...]
+
+
+@dataclass(frozen=True)
+class VideoProps:
+    """JSON-serializable input props for the Remotion composition."""
+
+    title: str
+    subtitle: str
+    locale: str
+    fps: int
+    width: int
+    height: int
+    intro_frames: int
+    outro_frames: int
+    total_frames: int
+    clips: tuple[PlacedClip, ...]
+    outro: OutroCopy | None = None
+
+
+def _text(value: object, *, field: str) -> str:
+    if not isinstance(value, str) or not value.strip() or _CONTROL.search(value):
+        raise RecipeError(f"{field} must be non-empty text without control characters")
+    return value.strip()
+
+
+def _relative_path(value: object, *, field: str, suffix: str) -> Path:
+    if not isinstance(value, str) or not value.strip():
+        raise RecipeError(f"{field} must be a relative path")
+    path = Path(value)
+    if path.is_absolute() or ".." in path.parts or path.suffix != suffix:
+        raise RecipeError(f"{field} must be a relative path ending in {suffix}")
+    return path
+
+
+def _outro(raw: object) -> OutroCopy | None:
+    if raw is None:
+        return None
+    if not isinstance(raw, dict):
+        raise RecipeError("outro must be an object or null")
+    outro_data = cast("dict[str, object]", raw)
+    unknown = set(outro_data) - {"title", "body"}
+    if unknown:
+        raise RecipeError(f"unknown outro fields: {', '.join(sorted(unknown))}")
+    return OutroCopy(
+        title=_text(outro_data.get("title"), field="outro title"),
+        body=_text(outro_data.get("body"), field="outro body"),
+    )
+
+
+def _recipe(data: object) -> Recipe:
+    if not isinstance(data, dict):
+        raise RecipeError("recipe must be a JSON object")
+    recipe_data = cast("dict[str, object]", data)
+    allowed = {"id", "title", "subtitle", "demo", "locale", "packages", "output", "outro", "setup"}
+    unknown = set(recipe_data) - allowed
+    if unknown:
+        raise RecipeError(f"unknown recipe fields: {', '.join(sorted(unknown))}")
+
+    setup = recipe_data.get("setup", False)
+    if not isinstance(setup, bool):
+        raise RecipeError("setup must be a boolean")
+
+    identifier = _text(recipe_data.get("id"), field="id")
+    demo = _text(recipe_data.get("demo"), field="demo")
+    if _SLUG.fullmatch(identifier) is None or _SLUG.fullmatch(demo) is None:
+        raise RecipeError("id and demo must be lowercase hyphenated slugs")
+    locale = _text(recipe_data.get("locale"), field="locale")
+    if locale not in _LOCALES:
+        raise RecipeError(f"locale must be one of {', '.join(sorted(_LOCALES))}")
+
+    raw_packages = recipe_data.get("packages")
+    if not isinstance(raw_packages, list) or not raw_packages:
+        raise RecipeError("packages must be a non-empty list")
+    packages: list[str] = []
+    for raw in cast("list[object]", raw_packages):
+        package = _text(raw, field="package")
+        if _PACKAGE.fullmatch(package) is None:
+            raise RecipeError(f"package {package!r} is not a safe module name")
+        if package in packages:
+            raise RecipeError(f"duplicate package {package!r}")
+        packages.append(package)
+
+    return Recipe(
+        id=identifier,
+        title=_text(recipe_data.get("title"), field="title"),
+        subtitle=_text(recipe_data.get("subtitle"), field="subtitle"),
+        demo=demo,
+        locale=locale,
+        packages=tuple(packages),
+        output=_relative_path(recipe_data.get("output"), field="output", suffix=".mp4"),
+        outro=_outro(recipe_data.get("outro")),
+        setup=setup,
+    )
+
+
+def load_recipe(path: Path) -> Recipe:
+    """Read and validate one recipe from disk."""
+    try:
+        data: object = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as error:
+        raise RecipeError(f"cannot read recipe {path}: {error}") from error
+    return _recipe(data)
+
+
+def _focus(raw: object) -> Focus | None:
+    if raw is None:
+        return None
+    if not isinstance(raw, dict):
+        raise TimelineError("focus must be an object or null")
+    focus_data = cast("dict[str, object]", raw)
+    try:
+        focus = Focus(
+            x=float(cast("float", focus_data["x"])),
+            y=float(cast("float", focus_data["y"])),
+            width=float(cast("float", focus_data["width"])),
+            height=float(cast("float", focus_data["height"])),
+        )
+    except (KeyError, TypeError, ValueError) as error:
+        raise TimelineError("focus needs numeric x, y, width and height") from error
+    values = (focus.x, focus.y, focus.width, focus.height)
+    if not all(math.isfinite(value) for value in values):
+        raise TimelineError("focus values must be finite")
+    if focus.width <= 0 or focus.height <= 0:
+        raise TimelineError("focus width and height must be positive")
+    if (
+        focus.x < 0
+        or focus.y < 0
+        or focus.x + focus.width > 1 + _EPSILON
+        or focus.y + focus.height > 1 + _EPSILON
+    ):
+        raise TimelineError("focus must stay inside the recorded frame")
+    return focus
+
+
+def _validate_chapters(clip: Clip) -> None:
+    expected_start = 0.0
+    seen: set[str] = set()
+    for chapter in clip.chapters:
+        if chapter.id in seen:
+            raise TimelineError(f"duplicate chapter {chapter.id!r} in clip {clip.id!r}")
+        seen.add(chapter.id)
+        if not math.isfinite(chapter.start) or not math.isfinite(chapter.end):
+            raise TimelineError(f"chapter {chapter.id!r} times must be finite")
+        if chapter.end <= chapter.start:
+            raise TimelineError(f"chapter {chapter.id!r} must move forward in time")
+        if not math.isclose(chapter.start, expected_start, abs_tol=_EPSILON):
+            raise TimelineError(f"clip {clip.id!r} chapters must be contiguous")
+        expected_start = chapter.end
+    if not math.isclose(expected_start, clip.duration, abs_tol=_EPSILON):
+        raise TimelineError(f"clip {clip.id!r} chapters must cover its full duration")
+
+
+def build_video_props(
+    recipe: Recipe,
+    clips: tuple[Clip, ...],
+    *,
+    fps: int = 30,
+    intro_frames: int = 60,
+    outro_frames: int = 90,
+    width: int = 1920,
+    height: int = 1080,
+) -> VideoProps:
+    """Place validated package clips and chapters on one frame-accurate timeline."""
+    if fps <= 0 or intro_frames < 0 or outro_frames < 0 or width <= 0 or height <= 0:
+        raise TimelineError(
+            "fps and dimensions must be positive; intro and outro cannot be negative"
+        )
+    if tuple(clip.id for clip in clips) != recipe.packages:
+        raise TimelineError("captured clips must match the recipe's package order")
+
+    placed: list[PlacedClip] = []
+    cursor = intro_frames
+    for clip in clips:
+        if clip.src != f"captures/{clip.id}.webm":
+            raise TimelineError(f"clip {clip.id!r} src must be captures/{clip.id}.webm")
+        if not math.isfinite(clip.trim_before) or clip.trim_before < 0:
+            raise TimelineError(f"clip {clip.id!r} trim_before must be non-negative and finite")
+        _validate_chapters(clip)
+        for chapter in clip.chapters:
+            _focus(asdict(chapter.focus) if chapter.focus is not None else None)
+        duration_frames = math.ceil(clip.duration * fps - _EPSILON)
+        if duration_frames <= 0:
+            raise TimelineError(f"clip {clip.id!r} is shorter than one frame")
+        placed_chapters: list[PlacedChapter] = []
+        for chapter in clip.chapters:
+            local_start = round(chapter.start * fps)
+            local_end = round(chapter.end * fps)
+            chapter_frames = local_end - local_start
+            if chapter_frames <= 0:
+                raise TimelineError(f"chapter {chapter.id!r} is shorter than one frame")
+            placed_chapters.append(
+                PlacedChapter(
+                    id=chapter.id,
+                    title=chapter.title,
+                    caption=chapter.caption,
+                    focus=chapter.focus,
+                    local_start_frame=local_start,
+                    duration_frames=chapter_frames,
+                )
+            )
+        placed.append(
+            PlacedClip(
+                id=clip.id,
+                src=clip.src,
+                from_frame=cursor,
+                duration_frames=duration_frames,
+                trim_before_frames=round(clip.trim_before * fps),
+                chapters=tuple(placed_chapters),
+            )
+        )
+        cursor += duration_frames
+
+    return VideoProps(
+        title=recipe.title,
+        subtitle=recipe.subtitle,
+        locale=recipe.locale,
+        fps=fps,
+        width=width,
+        height=height,
+        intro_frames=intro_frames,
+        outro_frames=outro_frames,
+        total_frames=cursor + outro_frames,
+        clips=tuple(placed),
+        outro=recipe.outro,
+    )
+
+
+def entity_suggestion(
+    created: EntityRow, target: EntityIdentity, relation: RelationRow
+) -> EntitySuggestion:
+    """Describe one newly created entity and the real relation it received."""
+    if relation["from_entity_id"] != created["id"] or relation["to_entity_id"] != target["id"]:
+        raise ValueError("relation does not connect the suggested entity to its target")
+    return EntitySuggestion(
+        name=created["name"],
+        entity_type=created["type"],
+        content=created["content"],
+        aliases=tuple(created["aliases"]),
+        tags=tuple(created["tags"]),
+        relation_target=target["name"],
+        relation_type=relation["relation_type"],
+    )
+
+
+def write_promotion_suggestions(
+    path: Path, demo: str, suggestions: tuple[EntitySuggestion, ...]
+) -> None:
+    """Write a review-only report beside the finished video."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "schema": 2,
+        "demo": demo,
+        "status": "review-required",
+        "entities": [
+            {
+                "name": suggestion.name,
+                "type": suggestion.entity_type,
+                "content": suggestion.content,
+                "aliases": list(suggestion.aliases),
+                "tags": list(suggestion.tags),
+                "relationTarget": suggestion.relation_target,
+                "relationType": suggestion.relation_type,
+            }
+            for suggestion in suggestions
+        ],
+    }
+    path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
+def write_video_props(path: Path, props: VideoProps) -> None:
+    """Write the exact JSON object passed to ``remotion render --props``."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "title": props.title,
+        "subtitle": props.subtitle,
+        "locale": props.locale,
+        "fps": props.fps,
+        "width": props.width,
+        "height": props.height,
+        "introFrames": props.intro_frames,
+        "outroFrames": props.outro_frames,
+        "totalFrames": props.total_frames,
+        "outro": asdict(props.outro) if props.outro is not None else None,
+        "clips": [
+            {
+                "id": clip.id,
+                "src": clip.src,
+                "fromFrame": clip.from_frame,
+                "durationFrames": clip.duration_frames,
+                "trimBeforeFrames": clip.trim_before_frames,
+                "chapters": [
+                    {
+                        "id": chapter.id,
+                        "title": chapter.title,
+                        "caption": chapter.caption,
+                        "focus": asdict(chapter.focus) if chapter.focus is not None else None,
+                        "localStartFrame": chapter.local_start_frame,
+                        "durationFrames": chapter.duration_frames,
+                    }
+                    for chapter in clip.chapters
+                ],
+            }
+            for clip in props.clips
+        ],
+    }
+    path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

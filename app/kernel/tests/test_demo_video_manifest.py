@@ -1,0 +1,503 @@
+"""Contracts for reusable demo-video recipes and their rendered timelines."""
+
+import json
+from pathlib import Path
+
+import pytest
+
+from scripts.demo_video_manifest import (
+    Chapter,
+    Clip,
+    EntityIdentity,
+    EntityRow,
+    EntitySuggestion,
+    Focus,
+    OutroCopy,
+    Recipe,
+    RecipeError,
+    RelationRow,
+    TimelineError,
+    build_video_props,
+    entity_suggestion,
+    load_recipe,
+    write_promotion_suggestions,
+    write_video_props,
+)
+
+
+def test_entity_suggestion_carries_the_full_created_record() -> None:
+    target = EntityIdentity(id="maya", name="Dr. Maya Chen")
+    created = EntityRow(
+        id="relay",
+        name="Resonanz-Transponder LC-89",
+        type="object",
+        content="Ein Relais, das auf den Druckverlauf der Station reagiert.",
+        aliases=["LC-89"],
+        tags=["Relais"],
+    )
+    relation = RelationRow(
+        from_entity_id="relay",
+        to_entity_id="maya",
+        relation_type="verbunden mit",
+    )
+
+    suggestion = entity_suggestion(created, target, relation)
+
+    assert suggestion == EntitySuggestion(
+        name="Resonanz-Transponder LC-89",
+        entity_type="object",
+        content="Ein Relais, das auf den Druckverlauf der Station reagiert.",
+        aliases=("LC-89",),
+        tags=("Relais",),
+        relation_target="Dr. Maya Chen",
+        relation_type="verbunden mit",
+    )
+
+
+def test_write_promotion_suggestions_is_review_only_json(tmp_path: Path) -> None:
+    suggestion = EntitySuggestion(
+        name="Resonanz-Transponder LC-89",
+        entity_type="object",
+        content="Ein Relais, das auf den Druckverlauf der Station reagiert.",
+        aliases=("LC-89",),
+        tags=("Relais",),
+        relation_target="Dr. Maya Chen",
+        relation_type="verbunden mit",
+    )
+    path = tmp_path / "entity-interview.suggestions.json"
+
+    write_promotion_suggestions(path, "dead-signal", (suggestion,))
+
+    written = json.loads(path.read_text(encoding="utf-8"))
+    assert written == {
+        "schema": 2,
+        "demo": "dead-signal",
+        "status": "review-required",
+        "entities": [
+            {
+                "name": "Resonanz-Transponder LC-89",
+                "type": "object",
+                "content": "Ein Relais, das auf den Druckverlauf der Station reagiert.",
+                "aliases": ["LC-89"],
+                "tags": ["Relais"],
+                "relationTarget": "Dr. Maya Chen",
+                "relationType": "verbunden mit",
+            }
+        ],
+    }
+
+
+def recipe_data() -> dict[str, object]:
+    return {
+        "id": "entity-interview",
+        "title": "Build an entity with the assistant",
+        "subtitle": "A guided interview becomes a reviewed entity and relation.",
+        "demo": "dead-signal",
+        "locale": "de",
+        "packages": ["entity_interview"],
+        "output": "assets/video/entity-interview.mp4",
+    }
+
+
+def write_recipe(tmp_path: Path, **overrides: object) -> Path:
+    path = tmp_path / "recipe.json"
+    path.write_text(json.dumps(recipe_data() | overrides), encoding="utf-8")
+    return path
+
+
+def test_load_recipe_preserves_package_order_and_output(tmp_path: Path) -> None:
+    path = tmp_path / "demo-recipe.json"
+    path.write_text(json.dumps(recipe_data()), encoding="utf-8")
+
+    loaded = load_recipe(path)
+
+    assert loaded == Recipe(
+        id="entity-interview",
+        title="Build an entity with the assistant",
+        subtitle="A guided interview becomes a reviewed entity and relation.",
+        demo="dead-signal",
+        locale="de",
+        packages=("entity_interview",),
+        output=Path("assets/video/entity-interview.mp4"),
+    )
+
+
+def test_recipe_defaults_to_seeded_mode(tmp_path: Path) -> None:
+    assert load_recipe(write_recipe(tmp_path)).setup is False
+
+
+def test_recipe_accepts_explicit_setup_mode(tmp_path: Path) -> None:
+    assert load_recipe(write_recipe(tmp_path, setup=True)).setup is True
+
+
+def test_recipe_rejects_a_non_boolean_setup_mode(tmp_path: Path) -> None:
+    with pytest.raises(RecipeError, match="setup must be a boolean"):
+        load_recipe(write_recipe(tmp_path, setup="true"))
+
+
+def test_recipe_rejects_an_unknown_setup_field(tmp_path: Path) -> None:
+    with pytest.raises(RecipeError, match="unknown recipe fields"):
+        load_recipe(write_recipe(tmp_path, setup_mode=True))
+
+
+def test_recipe_rejects_duplicate_packages(tmp_path: Path) -> None:
+    data = recipe_data()
+    data["packages"] = ["entity_interview", "entity_interview"]
+    path = tmp_path / "demo-recipe-duplicate.json"
+    path.write_text(json.dumps(data), encoding="utf-8")
+
+    with pytest.raises(RecipeError, match="duplicate package"):
+        load_recipe(path)
+
+
+def test_recipe_rejects_output_outside_the_repository(tmp_path: Path) -> None:
+    data = recipe_data()
+    data["output"] = "../outside.mp4"
+    path = tmp_path / "demo-recipe-escape.json"
+    path.write_text(json.dumps(data), encoding="utf-8")
+
+    with pytest.raises(RecipeError, match="relative path"):
+        load_recipe(path)
+
+
+def test_recipe_rejects_unknown_package_names(tmp_path: Path) -> None:
+    data = recipe_data()
+    data["packages"] = ["../entity_interview"]
+    path = tmp_path / "demo-recipe-module.json"
+    path.write_text(json.dumps(data), encoding="utf-8")
+
+    with pytest.raises(RecipeError, match="package"):
+        load_recipe(path)
+
+
+def test_build_video_props_carries_locale_and_source_trim() -> None:
+    recipe = Recipe(
+        id="entity-interview",
+        title="Build an entity with the assistant",
+        subtitle="A guided interview becomes a reviewed entity and relation.",
+        demo="dead-signal",
+        locale="en",
+        packages=("entity_interview",),
+        output=Path("assets/video/entity-interview.mp4"),
+    )
+    clip = Clip(
+        id="entity_interview",
+        src="captures/entity_interview.webm",
+        duration=6.0,
+        chapters=(Chapter("graph", "Open the graph", "The canon is ready.", 0.0, 6.0, None),),
+        trim_before=1.25,
+    )
+
+    props = build_video_props(recipe, (clip,), fps=30, intro_frames=60, outro_frames=30)
+
+    assert props.locale == "en"
+    assert props.clips[0].trim_before_frames == 38
+
+
+def test_build_video_props_gives_the_outro_three_seconds_to_read() -> None:
+    recipe = Recipe(
+        id="entity-interview",
+        title="Build an entity with the assistant",
+        subtitle="A guided interview becomes a reviewed entity and relation.",
+        demo="dead-signal",
+        locale="en",
+        packages=("entity_interview",),
+        output=Path("assets/video/entity-interview.mp4"),
+    )
+    clip = Clip(
+        id="entity_interview",
+        src="captures/entity_interview.webm",
+        duration=1.0,
+        chapters=(Chapter("graph", "Open the graph", "The canon is ready.", 0.0, 1.0, None),),
+    )
+
+    props = build_video_props(recipe, (clip,), fps=30)
+
+    assert props.outro_frames == 90
+    assert props.total_frames == 60 + 30 + 90
+
+
+def test_build_video_props_places_intro_clips_chapters_and_outro() -> None:
+    recipe = Recipe(
+        id="entity-interview",
+        title="Build an entity with the assistant",
+        subtitle="A guided interview becomes a reviewed entity and relation.",
+        demo="dead-signal",
+        locale="de",
+        packages=("entity_interview",),
+        output=Path("assets/video/entity-interview.mp4"),
+    )
+    clip = Clip(
+        id="entity_interview",
+        src="captures/entity_interview.webm",
+        duration=6.0,
+        chapters=(
+            Chapter("graph", "Open the graph", "The canon is ready.", 0.0, 2.0, None),
+            Chapter(
+                "interview",
+                "Answer the interview",
+                "The proposal follows the answers.",
+                2.0,
+                6.0,
+                Focus(0.72, 0.1, 0.24, 0.8),
+            ),
+        ),
+    )
+
+    props = build_video_props(recipe, (clip,), fps=30, intro_frames=60, outro_frames=30)
+
+    assert props.total_frames == 270
+    assert props.clips[0].from_frame == 60
+    assert props.clips[0].duration_frames == 180
+    assert props.clips[0].chapters[0].local_start_frame == 0
+    assert props.clips[0].chapters[0].duration_frames == 60
+    assert props.clips[0].chapters[1].local_start_frame == 60
+    assert props.clips[0].chapters[1].duration_frames == 120
+
+
+def test_build_video_props_places_multiple_packages_in_recipe_order() -> None:
+    recipe = Recipe(
+        id="two-packages",
+        title="Two features",
+        subtitle="One continuous demo.",
+        demo="dead-signal",
+        locale="de",
+        packages=("first", "second"),
+        output=Path("assets/video/two-packages.mp4"),
+    )
+    first = Clip(
+        id="first",
+        src="captures/first.webm",
+        duration=2.0,
+        chapters=(Chapter("graph", "First", "First package.", 0.0, 2.0, None),),
+    )
+    second = Clip(
+        id="second",
+        src="captures/second.webm",
+        duration=3.0,
+        chapters=(Chapter("saved", "Second", "Second package.", 0.0, 3.0, None),),
+        trim_before=0.5,
+    )
+
+    props = build_video_props(recipe, (first, second), fps=30, intro_frames=60, outro_frames=30)
+
+    assert props.total_frames == 240
+    assert props.clips[0].from_frame == 60
+    assert props.clips[1].from_frame == 120
+    assert props.clips[1].trim_before_frames == 15
+
+
+def test_build_video_props_rejects_out_of_order_packages() -> None:
+    recipe = Recipe(
+        id="two-packages",
+        title="Two features",
+        subtitle="One continuous demo.",
+        demo="dead-signal",
+        locale="de",
+        packages=("first", "second"),
+        output=Path("assets/video/two-packages.mp4"),
+    )
+    first = Clip(
+        id="first",
+        src="captures/first.webm",
+        duration=2.0,
+        chapters=(Chapter("graph", "First", "First package.", 0.0, 2.0, None),),
+    )
+    second = Clip(
+        id="second",
+        src="captures/second.webm",
+        duration=3.0,
+        chapters=(Chapter("saved", "Second", "Second package.", 0.0, 3.0, None),),
+    )
+
+    with pytest.raises(TimelineError, match="package order"):
+        build_video_props(recipe, (second, first))
+
+
+def test_bundled_recipe_loads_and_names_a_real_package() -> None:
+    root = Path(__file__).resolve().parents[3]
+
+    recipe = load_recipe(root / "docs/demos/entity-interview.json")
+
+    assert recipe.demo == "dead-signal"
+    assert recipe.locale == "en"
+    assert recipe.packages == ("entity_interview",)
+    assert recipe.output == Path("assets/video/entity-interview.mp4")
+
+
+def test_first_start_recipe_loads_in_setup_mode() -> None:
+    root = Path(__file__).resolve().parents[3]
+
+    recipe = load_recipe(root / "docs/demos/first-start.json")
+
+    assert recipe.id == "first-start"
+    assert recipe.demo == "dead-signal"
+    assert recipe.locale == "en"
+    assert recipe.packages == ("first_start",)
+    assert recipe.setup is True
+    assert recipe.output == Path("assets/video/first-start.mp4")
+
+
+def test_build_video_props_rejects_a_clip_source_outside_its_package_capture() -> None:
+    recipe = Recipe(
+        id="entity-interview",
+        title="Build an entity with the assistant",
+        subtitle="A guided interview becomes a reviewed entity and relation.",
+        demo="dead-signal",
+        locale="de",
+        packages=("entity_interview",),
+        output=Path("assets/video/entity-interview.mp4"),
+    )
+    clip = Clip(
+        id="entity_interview",
+        src="captures/other.webm",
+        duration=2.0,
+        chapters=(Chapter("graph", "Open the graph", "The canon is ready.", 0.0, 2.0, None),),
+    )
+
+    with pytest.raises(TimelineError, match="src"):
+        build_video_props(recipe, (clip,))
+
+
+def test_build_video_props_rejects_gaps_between_chapters() -> None:
+    recipe = Recipe(
+        id="entity-interview",
+        title="Build an entity with the assistant",
+        subtitle="A guided interview becomes a reviewed entity and relation.",
+        demo="dead-signal",
+        locale="de",
+        packages=("entity_interview",),
+        output=Path("assets/video/entity-interview.mp4"),
+    )
+    clip = Clip(
+        id="entity_interview",
+        src="captures/entity_interview.webm",
+        duration=6.0,
+        chapters=(
+            Chapter("graph", "Open the graph", "The canon is ready.", 0.0, 2.0, None),
+            Chapter("interview", "Answer", "The proposal follows.", 2.5, 6.0, None),
+        ),
+    )
+
+    with pytest.raises(TimelineError, match="contiguous"):
+        build_video_props(recipe, (clip,))
+
+
+def test_build_video_props_rejects_focus_below_the_frame() -> None:
+    recipe = Recipe(
+        id="entity-interview",
+        title="Build an entity with the assistant",
+        subtitle="A guided interview becomes a reviewed entity and relation.",
+        demo="dead-signal",
+        locale="de",
+        packages=("entity_interview",),
+        output=Path("assets/video/entity-interview.mp4"),
+    )
+    clip = Clip(
+        id="entity_interview",
+        src="captures/entity_interview.webm",
+        duration=2.0,
+        chapters=(
+            Chapter(
+                "interview",
+                "Answer",
+                "The proposal follows.",
+                0.0,
+                2.0,
+                Focus(0.1, 0.9, 0.5, 0.2),
+            ),
+        ),
+    )
+
+    with pytest.raises(TimelineError, match="focus"):
+        build_video_props(recipe, (clip,))
+
+
+def test_build_video_props_rejects_focus_outside_the_frame() -> None:
+    recipe = Recipe(
+        id="entity-interview",
+        title="Build an entity with the assistant",
+        subtitle="A guided interview becomes a reviewed entity and relation.",
+        demo="dead-signal",
+        locale="de",
+        packages=("entity_interview",),
+        output=Path("assets/video/entity-interview.mp4"),
+    )
+    clip = Clip(
+        id="entity_interview",
+        src="captures/entity_interview.webm",
+        duration=2.0,
+        chapters=(
+            Chapter(
+                "interview",
+                "Answer",
+                "The proposal follows.",
+                0.0,
+                2.0,
+                Focus(0.9, 0.1, 0.2, 0.5),
+            ),
+        ),
+    )
+
+    with pytest.raises(TimelineError, match="focus"):
+        build_video_props(recipe, (clip,))
+
+
+def test_write_video_props_emits_json_for_remotion(tmp_path: Path) -> None:
+    recipe = Recipe(
+        id="entity-interview",
+        title="Build an entity with the assistant",
+        subtitle="A guided interview becomes a reviewed entity and relation.",
+        demo="dead-signal",
+        locale="de",
+        packages=("entity_interview",),
+        output=Path("assets/video/entity-interview.mp4"),
+    )
+    clip = Clip(
+        id="entity_interview",
+        src="captures/entity_interview.webm",
+        duration=2.0,
+        chapters=(Chapter("graph", "Open the graph", "The canon is ready.", 0.0, 2.0, None),),
+    )
+    props = build_video_props(recipe, (clip,), fps=30, intro_frames=60, outro_frames=30)
+    path = tmp_path / "props.json"
+
+    write_video_props(path, props)
+
+    written = json.loads(path.read_text(encoding="utf-8"))
+    assert written["title"] == "Build an entity with the assistant"
+    assert written["totalFrames"] == 150
+    assert written["clips"][0]["chapters"][0]["title"] == "Open the graph"
+    assert written["outro"] is None
+
+
+def test_recipe_outro_is_carried_into_the_rendered_props(tmp_path: Path) -> None:
+    recipe = Recipe(
+        id="writing-continuation",
+        title="Keep the good line",
+        subtitle="Review a continuation before it becomes manuscript.",
+        demo="dead-signal",
+        locale="en",
+        packages=("writing_continuation",),
+        output=Path("assets/video/writing-continuation.mp4"),
+        outro=OutroCopy(
+            title="You keep the final say.",
+            body="Nothing is saved until you review and approve it.",
+        ),
+    )
+    clip = Clip(
+        id="writing_continuation",
+        src="captures/writing_continuation.webm",
+        duration=1.0,
+        chapters=(Chapter("open", "Open", "The scene is ready.", 0.0, 1.0, None),),
+    )
+    props = build_video_props(recipe, (clip,))
+    path = tmp_path / "props.json"
+
+    write_video_props(path, props)
+
+    written = json.loads(path.read_text(encoding="utf-8"))
+    assert written["outro"] == {
+        "title": "You keep the final say.",
+        "body": "Nothing is saved until you review and approve it.",
+    }
