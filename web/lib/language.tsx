@@ -220,26 +220,9 @@ type LocaleLayer = {
   moved: Array<{ key: readonly unknown[]; prior: unknown; patched: unknown }>;
   status: LocaleLayerStatus;
   invalidated: boolean;
-  settingsFetchesAtClick: number;
 };
 
 let localeLayers: LocaleLayer[] = [];
-
-/**
- * The settings fetches that landed, counted by the query cache's own
- * non-manual `success` actions — a number, not object identity: TanStack keeps
- * the old reference for a structurally equal answer. A fetch since a click is
- * the signal that another writer may have consumed the pending row (the
- * profile save that reads the patched cache), so a failed load's floor reveal
- * must reconcile.
- */
-let settingsFetches = 0;
-
-queryClient.getQueryCache().subscribe((event) => {
-  if (event.type !== "updated") return;
-  if (event.action.type !== "success" || event.action.manual) return;
-  if (event.query.queryKey[0] === "settings") settingsFetches += 1;
-});
 
 function liveLayer(status: LocaleLayerStatus): boolean {
   return status === "loading" || status === "inflight" || status === "landed";
@@ -281,7 +264,6 @@ function beginLocaleLayer(next: Locale | null, preSetup: boolean): LocaleLayer {
     moved,
     status: "loading",
     invalidated: false,
-    settingsFetchesAtClick: settingsFetches,
   };
   localeLayers.push(layer);
   return layer;
@@ -331,6 +313,28 @@ function revealLocaleFloor(): void {
   localeLayers = [];
 }
 
+/**
+ * The floor asks the server once, directly through the client the write uses —
+ * not the tolerant settings query, whose outage dressing answers `{locale:
+ * null}` and would turn the page. Only a live answer reconciles: it refetches
+ * the settings entries, so both go through their own query functions and the
+ * boot adopts the row. A failed or refused request leaves the floor, the toast
+ * and the page as they are. And only when no live layer stands when the answer
+ * arrives: a click made while the ask is out owns the state, and its own
+ * landing reconciles (round 2's I1 must not return through this door).
+ */
+async function askLocaleFloorOnce(): Promise<void> {
+  let response: Response;
+  try {
+    ({ response } = await client.GET("/api/settings"));
+  } catch {
+    return;
+  }
+  if (!response.ok) return;
+  if (localeLayers.some((layer) => liveLayer(layer.status))) return;
+  void queryClient.invalidateQueries({ queryKey: ["settings"] });
+}
+
 /** The newest layer a write backs: its rows, its language, its mirror. Every
  *  layer above it is dropped (failed, superseded or unreachable). A landed
  *  backing is truth: the stack empties and its skipped refetch is paid. */
@@ -352,13 +356,10 @@ function revealLocaleLayer(backing: LocaleLayer): void {
 /** A layer failed to load or its write was refused. It is abandoned wherever
  *  it sits, so an unwind above it walks past it. A newer live layer owns the
  *  state; otherwise the unwind reveals the newest backed layer, or the floor.
- *  A floor reveal refetches when the row may have moved — a settings fetch
- *  landed since the click, another writer having consumed the pending row —
- *  for a failed write and a failed load alike. A plain failure of either kind
- *  issues no fetch: an outage would dress the row as nulls and turn the page
- *  to the browser, so the floor's language and its one toast stand. */
+ *  The floor then asks the server once (see `askLocaleFloorOnce`), so a row
+ *  another writer moved is reconciled whether the failure was a load or a
+ *  write. */
 function settleLocaleLayer(layer: LocaleLayer): void {
-  const rowMayHaveMoved = settingsFetches > layer.settingsFetchesAtClick;
   layer.status = "failed";
   const index = layerIndex(layer);
   if (index < 0) return;
@@ -372,7 +373,7 @@ function settleLocaleLayer(layer: LocaleLayer): void {
     return;
   }
   revealLocaleFloor();
-  if (rowMayHaveMoved) void queryClient.invalidateQueries({ queryKey: ["settings"] });
+  void askLocaleFloorOnce();
 }
 
 /** The radio face's drafted geometries — each door's port, kept verbatim. */

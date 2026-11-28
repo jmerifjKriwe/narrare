@@ -76,6 +76,18 @@ function scriptApi() {
 
 const settingsReads = () => api.GET.mock.calls.filter(([path]) => path === "/api/settings").length;
 
+/** The settings QUERIES' fetches — not the floor's direct ask, which is a bare
+ *  client GET outside the query cache. A manual patch is not a fetch either. */
+function watchSettingsFetches() {
+  const fetches: string[] = [];
+  const unsubscribe = queryClient.getQueryCache().subscribe((event) => {
+    if (event.type !== "updated") return;
+    if (event.action.type !== "fetch") return;
+    if (event.query.queryKey[0] === "settings") fetches.push("fetch");
+  });
+  return { fetches, unsubscribe };
+}
+
 /** The shell always observes the settings row (the boot gate reads it) —
  *  invalidation refetches only with an observer, so the contract's faces
  *  render beside one. It observes, it does not adopt: adoption is the
@@ -2259,6 +2271,28 @@ describe("a refused pre-setup write with no prior mirror", () => {
     expect(chosenLocale()).toBeNull();
     expect(readPreSetupLocale()).toBeNull();
   });
+
+  it("a refused ask before setup leaves the mirror and the state", async () => {
+    setUp = false;
+    applyLocale("de");
+    storePreSetupLocale("de");
+    api.PATCH.mockResolvedValueOnce({
+      error: { detail: "refused" },
+      response: new Response(null, { status: 503 }),
+    });
+    api.GET.mockResolvedValue({
+      error: { detail: "setup required" },
+      response: new Response(null, { status: 409 }),
+    });
+    render(<LanguageSwitcher variant="welcome" preSetup />);
+
+    fireEvent.click(screen.getByRole("radio", { name: "English" }));
+
+    await waitFor(() => expect(activeLocale()).toBe("de"));
+    expect(chosenLocale()).toBe("de");
+    expect(readPreSetupLocale()).toBe("de");
+    expect(api.PATCH).toHaveBeenCalledTimes(1);
+  });
 });
 
 // --- Ruling 6 — a floor reveal after a failed write refetches ---------------
@@ -2319,7 +2353,7 @@ describe("a floor reveal after a failed write", () => {
     expect(api.PATCH).toHaveBeenCalledTimes(1);
   });
 
-  it("a failed write's floor reveal issues no refetch when no settings fetch landed", async () => {
+  it("a failed write's floor asks once and leaves the floor when the ask is offline", async () => {
     setUp = true;
     storedLocale = "de";
     applyLocale("de");
@@ -2338,22 +2372,26 @@ describe("a floor reveal after a failed write", () => {
     await waitFor(() => expect(queryClient.getQueryState(["settings", "read"])?.status).toBe("success"));
     await waitFor(() => expect(queryClient.getQueryState(["settings"])?.status).toBe("success"));
     const before = settingsReads();
+    const { fetches, unsubscribe } = watchSettingsFetches();
+    api.GET.mockRejectedValue(new Error("offline"));
 
     await act(async () => {
       fireEvent.click(screen.getByRole("radio", { name: "Français" }));
     });
     await act(async () => {});
 
-    // No save and no fetch since the click: the floor stands, no refetch, and
-    // a failed write shows no toast.
+    // The ask is the one direct GET; it failed, so no settings query refetched
+    // and the floor stands. A failed write shows no toast.
+    expect(settingsReads()).toBe(before + 1);
+    expect(fetches).toHaveLength(0);
     expect(activeLocale()).toBe("de");
     expect(chosenLocale()).toBe("de");
     expect(queryClient.getQueryData<{ locale: string | null }>(["settings", "read"])?.locale).toBe("de");
-    expect(settingsReads()).toBe(before);
     expect(screen.queryByTestId("toast")).toBeNull();
+    unsubscribe();
   });
 
-  it("a failed load's floor reveal issues no refetch", async () => {
+  it("a failed load's floor asks once and leaves the floor when the ask is offline", async () => {
     setUp = true;
     storedLocale = "en";
     resetCatalogs();
@@ -2361,24 +2399,123 @@ describe("a floor reveal after a failed write", () => {
     catalogLoaders.fr = async () => {
       throw new Error("chunk");
     };
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
     render(
       <QueryClientProvider client={queryClient}>
-        <SaveSurfaceProbe />
-        <LanguageSwitcher variant="welcome" />
+        <ToastProvider>
+          <SaveSurfaceProbe />
+          <LanguageSwitcher variant="welcome" />
+        </ToastProvider>
       </QueryClientProvider>,
     );
     await waitFor(() => expect(queryClient.getQueryState(["settings", "read"])?.status).toBe("success"));
     await waitFor(() => expect(queryClient.getQueryState(["settings"])?.status).toBe("success"));
     const before = settingsReads();
+    const { fetches, unsubscribe } = watchSettingsFetches();
+    api.GET.mockRejectedValue(new Error("offline"));
 
     await act(async () => {
       fireEvent.click(screen.getByRole("radio", { name: "Français" }));
     });
     await act(async () => {});
 
+    expect(settingsReads()).toBe(before + 1);
+    expect(fetches).toHaveLength(0);
     expect(activeLocale()).toBe("en");
     expect(queryClient.getQueryData<{ locale: string | null }>(["settings", "read"])?.locale).toBe("en");
-    expect(settingsReads()).toBe(before);
+    expect(screen.getAllByTestId("toast")).toHaveLength(1);
+    unsubscribe();
+    quiet.mockRestore();
+  });
+});
+
+// --- Ruling 8 — the floor asks the server once ------------------------------
+
+describe("the floor's ask", () => {
+  it("a click during the ask owns the state — the answer does not refetch over it", async () => {
+    setUp = true;
+    storedLocale = "de";
+    resetCatalogs();
+    setCatalog("de", de);
+    applyLocale("de");
+    let serverLocale: string | null = "de";
+    let holdAsk = false;
+    let releaseAsk: (() => void) | null = null;
+    api.GET.mockImplementation(async (path: string) => {
+      if (path !== "/api/settings") throw new Error(`unexpected request: ${path}`);
+      if (holdAsk) {
+        return new Promise<{ data: { locale: string | null; theme: null }; response: Response }>(
+          (resolve) => {
+            releaseAsk = () =>
+              resolve({ data: { locale: "de", theme: null }, response: ok() });
+          },
+        );
+      }
+      return { data: { locale: serverLocale, theme: null }, response: ok() };
+    });
+    let releaseEn: () => void = () => {};
+    api.PATCH.mockImplementation(async (path: string) => {
+      if (path !== "/api/settings") throw new Error(`unexpected request: ${path}`);
+      return new Promise<{ data: { locale: string | null; theme: null }; response: Response }>(
+        (resolve) => {
+          releaseEn = () => {
+            serverLocale = "en";
+            resolve({ data: { locale: serverLocale, theme: null }, response: ok() });
+          };
+        },
+      );
+    });
+    catalogLoaders.fr = async () => {
+      throw new Error("chunk");
+    };
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+    render(
+      <QueryClientProvider client={queryClient}>
+        <ToastProvider>
+          <SaveSurfaceProbe />
+          <SettingsAdopter />
+          <LanguageSwitcher variant="welcome" />
+        </ToastProvider>
+      </QueryClientProvider>,
+    );
+    await waitFor(() => expect(queryClient.getQueryState(["settings", "read"])?.status).toBe("success"));
+    await waitFor(() => expect(queryClient.getQueryState(["settings"])?.status).toBe("success"));
+    const { fetches, unsubscribe } = watchSettingsFetches();
+
+    // The failed French load's ask hangs.
+    holdAsk = true;
+    await act(async () => {
+      fireEvent.click(screen.getByRole("radio", { name: "Français" }));
+    });
+    await act(async () => {});
+    expect(releaseAsk).not.toBeNull();
+
+    // A newer choice is live (its write in flight) when the answer arrives.
+    fireEvent.click(screen.getByRole("radio", { name: "English" }));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(activeLocale()).toBe("en");
+
+    holdAsk = false;
+    await act(async () => {
+      releaseAsk?.();
+    });
+    await act(async () => {});
+
+    // The answer may not refetch over the live newer choice.
+    expect(fetches).toHaveLength(0);
+    expect(activeLocale()).toBe("en");
+    expect(chosenLocale()).toBe("en");
+    expect(queryClient.getQueryData<{ locale: string | null }>(["settings", "read"])?.locale).toBe("en");
+
+    await act(async () => {
+      releaseEn();
+    });
+    await act(async () => {});
+    expect(activeLocale()).toBe("en");
+    unsubscribe();
+    quiet.mockRestore();
   });
 });
 
@@ -2447,7 +2584,7 @@ describe("a failed switch after a save took the pending language", () => {
     quiet.mockRestore();
   });
 
-  it("a plain failed switch does not refetch — the floor language and one toast stand", async () => {
+  it("a plain failed switch asks once and refetches the same row", async () => {
     setUp = true;
     storedLocale = "de";
     resetCatalogs();
@@ -2472,16 +2609,21 @@ describe("a failed switch after a save took the pending language", () => {
     await waitFor(() => expect(queryClient.getQueryState(["settings", "read"])?.status).toBe("success"));
     await waitFor(() => expect(queryClient.getQueryState(["settings"])?.status).toBe("success"));
     const before = settingsReads();
+    const { fetches, unsubscribe } = watchSettingsFetches();
 
     await act(async () => {
       fireEvent.click(screen.getByRole("radio", { name: "Français" }));
     });
     await act(async () => {});
 
+    // The ask answered the same row, so the entries refetch and the page is
+    // unchanged: the floor's language and the load's one toast stand.
+    expect(settingsReads()).toBeGreaterThan(before);
+    expect(fetches.length).toBeGreaterThan(0);
     expect(activeLocale()).toBe("de");
     expect(queryClient.getQueryData<{ locale: string | null }>(["settings", "read"])?.locale).toBe("de");
-    expect(settingsReads()).toBe(before);
     expect(screen.getAllByTestId("toast")).toHaveLength(1);
+    unsubscribe();
     quiet.mockRestore();
   });
 
@@ -2510,6 +2652,7 @@ describe("a failed switch after a save took the pending language", () => {
     await waitFor(() => expect(queryClient.getQueryState(["settings", "read"])?.status).toBe("success"));
     await waitFor(() => expect(queryClient.getQueryState(["settings"])?.status).toBe("success"));
     const before = settingsReads();
+    const { fetches, unsubscribe } = watchSettingsFetches();
     api.GET.mockRejectedValue(new Error("offline"));
 
     await act(async () => {
@@ -2517,10 +2660,12 @@ describe("a failed switch after a save took the pending language", () => {
     });
     await act(async () => {});
 
+    expect(settingsReads()).toBe(before + 1);
+    expect(fetches).toHaveLength(0);
     expect(activeLocale()).toBe("de");
     expect(queryClient.getQueryData<{ locale: string | null }>(["settings", "read"])?.locale).toBe("de");
-    expect(settingsReads()).toBe(before);
     expect(screen.getAllByTestId("toast")).toHaveLength(1);
+    unsubscribe();
     quiet.mockRestore();
   });
 });
