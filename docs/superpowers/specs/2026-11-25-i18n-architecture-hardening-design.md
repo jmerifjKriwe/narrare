@@ -457,7 +457,7 @@ sets it as the `lang` attribute of the ProseMirror element — the element that 
 `font-family: var(--font-serif)`. `EditorColumn` and `ZenMode` pass `novel.language`. A novel
 without a language leaves the attribute off, and the prose inherits the interface's language.
 
-**Stacks by language.** Four rules follow the base tokens in `web/globals.css`. They are
+**Stacks by language.** Five rules follow the base tokens in `web/globals.css`. They are
 unlayered and come later in the file, so they win over `:root` on any element whose language
 they match, and their custom properties inherit to everything below it:
 
@@ -467,19 +467,24 @@ they match, and their custom properties inherit to everything below it:
 :lang(zh-Hant), :lang(zh-TW), :lang(zh-HK), :lang(zh-MO) {
             --font-ui: …"PingFang TC", "Microsoft JhengHei", "Noto Sans CJK TC", "Source Han Sans TC", sans-serif;
             --font-serif: …"Songti TC", "MingLiU", "Noto Serif CJK TC", "Source Han Serif TC", serif; }
+:lang(zh-Hans) { --font-ui: …"PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", "Source Han Sans SC", sans-serif;
+            --font-serif: …"Songti SC", "SimSun", "Noto Serif CJK SC", "Source Han Serif SC", serif; }
 :lang(ja) { --font-ui: …"Hiragino Sans", "Yu Gothic", "Meiryo", "Noto Sans CJK JP", sans-serif;
             --font-serif: …"Yu Mincho", "Hiragino Mincho ProN", "Noto Serif CJK JP", serif; }
 :lang(ko) { --font-ui: …"Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans CJK KR", sans-serif;
             --font-serif: …"AppleMyungjo", "Batang", "Noto Serif CJK KR", serif; }
 ```
 
-There are two Chinese rules because CSS's `:lang()` is extended filtering: the Simplified rule
-also matches `zh-Hant`, `zh-TW`, `zh-HK` and `zh-MO`, whose manuscripts are written in
-Traditional characters. The Traditional rule follows it with a selector list of equal
-specificity — the later rule wins — and mirrors the Simplified row's four sources with their
+There are three Chinese rules because CSS's `:lang()` is extended filtering, with an implicit
+wildcard between subtags: the Simplified rule also matches `zh-Hant`, `zh-TW`, `zh-HK` and
+`zh-MO`, and `:lang(zh-TW)`/`:lang(zh-HK)` also match an explicit `zh-Hans` in those regions.
+The general rule stands first — moved after the Traditional list it would take the unscripted
+Traditional tags back — the Traditional rule follows it with a selector list of equal
+specificity, and the explicit-`Hans` rule stands last, so a `zh-Hans-TW` manuscript keeps the
+Simplified faces. The Traditional rule mirrors the Simplified row's four sources with their
 Traditional faces (Apple, Microsoft, Noto CJK, Source Han; sans for `--font-ui`, Ming for
-`--font-serif`). A bare `zh`, `zh-CN`, `zh-SG`, `zh-Hans` and `zh-Hans-CN` keep the Simplified
-rule.
+`--font-serif`); the explicit-`Hans` rule carries the Simplified row again. A bare `zh`,
+`zh-CN`, `zh-SG`, `zh-Hans` and `zh-Hans-CN` keep the Simplified rule.
 
 Each declaration has three parts, in order: the base token's named families in the base's order
 (emoji fonts included, its generic family left out), then the rule's Han families in the order
@@ -489,13 +494,13 @@ against the system's fallback list and would never consult the later Han familie
 systems. A Latin word inside the manuscript still reads in the brand face, and every other
 language keeps the base stacks and the system's own choice.
 
-**What is proven, and how.** A unit test reads `web/globals.css` as text and pins the four
-rules, deriving each declaration's prelude from `:root` — so a family added there reaches the
-rules or fails the suite — and pins that the base stacks name no Han family; the precedent is
-`web/lib/tokens.test.ts`. Component tests pin the attribute. One writing E2E leg opens a book
-whose language is Japanese and asserts `lang="ja"` on the prose. No test asserts a glyph, a
-computed font or a pixel: the E2E runner has no CJK font, and the project decided not to measure
-glyphs.
+**What is proven, and how.** A unit test reads `web/globals.css` as text and pins the five
+rules and their cascade order, deriving each declaration's prelude from `:root` — so a family
+added there reaches the rules or fails the suite — and pins that the base stacks name no Han
+family; the precedent is `web/lib/tokens.test.ts`. Component tests pin the attribute. One writing
+E2E leg opens a book whose language is Japanese and asserts `lang="ja"` on the prose. No test
+asserts a glyph, a computed font or a pixel: the E2E runner has no CJK font, and the project
+decided not to measure glyphs.
 
 ## 13. Persistence and validation of language tags
 

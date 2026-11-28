@@ -20,25 +20,33 @@ import { describe, expect, it } from "vitest";
 const WEB = new URL("..", import.meta.url).pathname;
 const CSS = readFileSync(join(WEB, "globals.css"), "utf8");
 
-/** The four manuscript languages a rule serves, by the first selector. */
-const MANUSCRIPT_LANGUAGES = ["zh", "zh-Hant", "ja", "ko"] as const;
+/** The five rules' languages a rule serves, by the first selector. */
+const MANUSCRIPT_LANGUAGES = ["zh", "zh-Hant", "zh-Hans", "ja", "ko"] as const;
+
+/** The Simplified row's Han families: the general rule's and the explicit
+ *  `Hans` rule's alike (an explicit Simplified script keeps them in every
+ *  region). */
+const SIMPLIFIED_HAN = {
+  ui: ['"PingFang SC"', '"Microsoft YaHei"', '"Noto Sans CJK SC"', '"Source Han Sans SC"'],
+  serif: ['"Songti SC"', '"SimSun"', '"Noto Serif CJK SC"', '"Source Han Serif SC"'],
+};
 
 /**
  * The Han families each manuscript language adds, in the rule's order. The
  * Traditional row mirrors the Simplified one's four sources — Apple,
  * Microsoft, Noto CJK, Source Han — with their Traditional faces; CSS's
  * `:lang()` is extended filtering, so the Simplified rule would otherwise
- * answer a Traditional manuscript too.
+ * answer a Traditional manuscript too, and the Traditional rule would answer
+ * an explicit `zh-Hans` in a Traditional region, which is why the third
+ * Chinese rule carries the Simplified row again, last.
  */
 const HAN_FAMILIES: Record<(typeof MANUSCRIPT_LANGUAGES)[number], { ui: string[]; serif: string[] }> = {
-  zh: {
-    ui: ['"PingFang SC"', '"Microsoft YaHei"', '"Noto Sans CJK SC"', '"Source Han Sans SC"'],
-    serif: ['"Songti SC"', '"SimSun"', '"Noto Serif CJK SC"', '"Source Han Serif SC"'],
-  },
+  zh: SIMPLIFIED_HAN,
   "zh-Hant": {
     ui: ['"PingFang TC"', '"Microsoft JhengHei"', '"Noto Sans CJK TC"', '"Source Han Sans TC"'],
     serif: ['"Songti TC"', '"MingLiU"', '"Noto Serif CJK TC"', '"Source Han Serif TC"'],
   },
+  "zh-Hans": SIMPLIFIED_HAN,
   ja: {
     ui: ['"Hiragino Sans"', '"Yu Gothic"', '"Meiryo"', '"Noto Sans CJK JP"'],
     serif: ['"Yu Mincho"', '"Hiragino Mincho ProN"', '"Noto Serif CJK JP"'],
@@ -49,7 +57,7 @@ const HAN_FAMILIES: Record<(typeof MANUSCRIPT_LANGUAGES)[number], { ui: string[]
   },
 };
 
-/** Every Han family the four rules name, once. */
+/** Every Han family the five rules name, once. */
 const EVERY_HAN_FAMILY = [
   ...new Set(
     Object.values(HAN_FAMILIES).flatMap((stacks) => [...stacks.ui, ...stacks.serif]),
@@ -135,11 +143,18 @@ describe("the manuscript's language faces", () => {
     ]);
   });
 
-  it("stands the Traditional rule after the Simplified one, which is what wins the cascade", () => {
-    // The two rules carry equal specificity, so position decides: a
-    // `zh-Hant` manuscript reads Traditional only while the Traditional rule
-    // stands last. The order is the mechanism; the contents alone are not.
+  it("scopes the explicit-Hans rule to the script alone", () => {
+    expect(selectorList("zh-Hans")).toEqual([":lang(zh-Hans)"]);
+  });
+
+  it("stands the three Chinese rules in cascade order — general, Traditional, explicit Hans", () => {
+    // Equal specificity: position decides. The general rule stands first (after
+    // the Traditional list it would take the unscripted Traditional tags back),
+    // the Traditional rule after it, and the explicit-`Hans` rule last so a
+    // `zh-Hans-TW` manuscript keeps the Simplified faces although the
+    // Traditional list also matches it.
     expect(ruleStart("zh-Hant")).toBeGreaterThan(ruleStart("zh"));
+    expect(ruleStart("zh-Hans")).toBeGreaterThan(ruleStart("zh-Hant"));
   });
 
   it("keeps the base stacks free of Han families", () => {
