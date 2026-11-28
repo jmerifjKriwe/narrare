@@ -968,6 +968,13 @@ jobs:
         with:
           node: "true"
           python: "true"
+      - name: The renderer's workspace and lockfile are present
+        # Without `video/pnpm-workspace.yaml` pnpm resolves the root workspace,
+        # so the install and the checks below would run against the wrong lock
+        # while reporting green. Fail instead.
+        run: |
+          test -f video/pnpm-workspace.yaml
+          test -f video/pnpm-lock.yaml
       - name: Install the renderer's dependencies (lockfile is the contract)
         run: pnpm --dir video install --frozen-lockfile
       - run: just video-check
