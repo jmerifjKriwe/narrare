@@ -59,7 +59,8 @@ def test_overlay_uses_the_neutral_pointer_and_key_cap() -> None:
     assert "border:1px solid rgba(30,27,22,0.35)" in OVERLAY_SCRIPT
     assert "border-radius:6px" in OVERLAY_SCRIPT and "padding:6px 10px" in OVERLAY_SCRIPT
     assert '"Esc"' in OVERLAY_SCRIPT
-    assert "900" in OVERLAY_SCRIPT
+    # The cap's exact 900 ms timer, not any string containing "900".
+    assert "}, 900);" in OVERLAY_SCRIPT
 
 
 def test_pointer_translates_instantly_and_the_inner_svg_pulses() -> None:
