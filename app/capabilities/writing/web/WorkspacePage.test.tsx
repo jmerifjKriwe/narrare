@@ -27,6 +27,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // a load allowance, not a lenience — a heading that never renders still
 // fails the assertion (the solo runs and the E2E prove the render).
 configure({ asyncUtilTimeout: 5000 });
+// The populated workspace mounts the router, full chrome and TipTap, then
+// waits on six independent reads. The default 5 s test budget can expire
+// between two successful findBy calls when the full suite runs in parallel.
+vi.setConfig({ testTimeout: 25_000 });
 
 vi.mock("@shell/lib/api/client", () => ({
   client: { GET: vi.fn(), POST: vi.fn(), PATCH: vi.fn(), PUT: vi.fn(), DELETE: vi.fn() },

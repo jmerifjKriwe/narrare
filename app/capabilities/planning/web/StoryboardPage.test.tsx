@@ -1533,7 +1533,7 @@ describe("the route-leave guard (#928)", () => {
     // the confirmed switch put it.
     fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: de["planning.storyboard.discardDraftConfirm"] }));
     await waitFor(() => expect(within(screen.getByTestId("drill-in")).getByText(/KAPITEL 1/)).toBeTruthy());
-    expect(screen.queryByRole("alertdialog")).toBeNull();
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     expect(screen.queryAllByRole("alertdialog")).toHaveLength(0);
     expect(router.state.location.pathname).toBe(`/novels/${NOVEL_ID}/planning/storyboard`);
     // The fold took the copy with the switch — chapter 1's clean rows stand.
