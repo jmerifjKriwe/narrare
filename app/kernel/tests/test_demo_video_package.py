@@ -176,6 +176,7 @@ def _capture_entity_interview(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespac
     state: dict[str, object] = {"saved": False}
     proposal_lines: list[str] = []
     readbacks: list[float] = []
+    readback_returns: list[float] = []
     clock, page = fake_page()
 
     def entities_payload() -> list[dict[str, object]]:
@@ -185,6 +186,7 @@ def _capture_entity_interview(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespac
             # then falls in the never-shown tail after the chapter.
             readbacks.append(clock.value)
             clock.advance(READ_BACK_SECONDS)
+            readback_returns.append(clock.value)
             rows.append(RELAY)
         return rows
 
@@ -231,7 +233,13 @@ def _capture_entity_interview(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespac
 
     clip = entity_interview.capture(cast("Page", page), cast("httpx.Client", api), "novel", "en")
     return SimpleNamespace(
-        page=page, api=api, state=state, readbacks=readbacks, clicks=clicks, clip=clip
+        page=page,
+        api=api,
+        state=state,
+        readbacks=readbacks,
+        readback_returns=readback_returns,
+        clicks=clicks,
+        clip=clip,
     )
 
 
@@ -304,10 +312,13 @@ def test_capture_records_the_interview_in_six_ordered_chapters(
     # and it then stays on screen for the chapter's whole 4.0 s hold.
     assert saved_start <= dossier_visible < saved_end
     assert saved_end - dossier_visible >= 4.0 - 1e-9
-    # The read-back starts no earlier than the saved chapter's last live frame, so the
-    # 0.7 s latency it charges falls outside every chapter.
+    # The read-back starts exactly at the saved chapter's last live frame, so the 0.7 s
+    # latency the fake charges falls outside every chapter and none can be opened here.
     assert len(captured.readbacks) == 1
-    assert captured.readbacks[0] >= saved_end
+    assert captured.readbacks[0] == pytest.approx(saved_end)
+    # The latency itself: the read returns READ_BACK_SECONDS after it started, so a
+    # deleted advance would leave the read immediate and this assertion would fail.
+    assert captured.readback_returns[0] == pytest.approx(saved_end + READ_BACK_SECONDS)
     # Every chapter follows the previous one without a navigation gap, so the camera
     # never cuts inside one continuous interview; review in particular eases in.
     assert [chapter.camera for chapter in clip.chapters] == ["ease"] * len(CHAPTER_IDS)
