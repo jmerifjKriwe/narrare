@@ -18,12 +18,14 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, Protocol, TypedDict, cast
 
 import httpx
 from playwright.sync_api import (
+    Browser,
     Page,
     ViewportSize,
     sync_playwright,
@@ -39,6 +41,7 @@ from app.kernel.testing.stack import API_URL, ATTACH, WEB_URL, run_stack, stop_s
 from scripts.demo_video.alignment import align_marked_clip
 from scripts.demo_video.overlay import OVERLAY_SCRIPT
 from scripts.demo_video.review import timing_table, write_sheets
+from scripts.demo_video.shutdown import DEFAULT_SHUTDOWN_TIMEOUT, shutdown_watchdog
 from scripts.demo_video_manifest import (
     BROWSER_LOCALES,
     CAPTURE_HEIGHT,
@@ -255,6 +258,19 @@ def ensure_isolated_stack() -> None:
         raise DemoVideoError("demo capture needs a fresh isolated stack; unset NARRE_E2E_ATTACH")
 
 
+def _log_shutdown(
+    stage: str, package: str, page_url: str, browser: Browser, video_path: Path
+) -> None:
+    """Name the shutdown stage and its local state before the call can stall."""
+    print(
+        f"shutdown package={package} stage={stage} url={page_url} "
+        f"browser_connected={browser.is_connected()} video={video_path} "
+        f"at={time.monotonic():.3f}",
+        file=sys.stderr,
+        flush=True,
+    )
+
+
 @contextmanager
 def isolated_database() -> Generator[str]:
     """Mint one run's database and drop only that database after the stack stops."""
@@ -320,11 +336,20 @@ def capture(recipe: Recipe, staging: Path) -> tuple[Clip, ...]:
             page.add_init_script(init_script(recipe.locale))
             clip = capture_package(page, api, novel_id, recipe.locale)
             video = page.video
-            context.close()
             if video is None:
                 raise DemoVideoError(f"package {package!r} produced no browser video")
+            page_url = page.url
             destination = captures / f"{package}.webm"
-            video.save_as(destination)
+            _log_shutdown("page.close", package, page_url, browser, raw)
+            with shutdown_watchdog(f"page.close {package}", timeout=DEFAULT_SHUTDOWN_TIMEOUT):
+                page.close()
+            _log_shutdown("context.close", package, page_url, browser, raw)
+            with shutdown_watchdog(f"context.close {package}", timeout=DEFAULT_SHUTDOWN_TIMEOUT):
+                context.close()
+            _log_shutdown("video.save_as", package, page_url, browser, destination)
+            with shutdown_watchdog(f"video.save_as {package}", timeout=DEFAULT_SHUTDOWN_TIMEOUT):
+                video.save_as(destination)
+            _log_shutdown("video.saved", package, page_url, browser, destination)
             if clip.id != package:
                 raise DemoVideoError(
                     f"package {package!r} returned clip id {clip.id!r}; names must match"

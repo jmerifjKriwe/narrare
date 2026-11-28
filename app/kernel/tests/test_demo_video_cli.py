@@ -134,6 +134,7 @@ def _capture_fakes(
     settings_calls: list[tuple[str, dict[str, object]]] = []
     launch_args: list[list[str]] = []
     contexts: list[dict[str, object]] = []
+    shutdown_order: list[str] = []
 
     class Response:
         def __init__(self, payload: object) -> None:
@@ -166,20 +167,27 @@ def _capture_fakes(
 
     class Video:
         def save_as(self, destination: Path) -> None:
+            shutdown_order.append("video")
             destination.write_bytes(b"webm")
 
     class Page:
-        video = Video()
+        url = "http://127.0.0.1:3100/novels/seeded/knowledge/graph"
+
+        def __init__(self) -> None:
+            self.video = Video()
 
         def add_init_script(self, _script: str) -> None:
             return None
+
+        def close(self) -> None:
+            shutdown_order.append("page")
 
     class Context:
         def new_page(self) -> Page:
             return Page()
 
         def close(self) -> None:
-            return None
+            shutdown_order.append("context")
 
         def __enter__(self) -> Context:
             return self
@@ -191,6 +199,9 @@ def _capture_fakes(
         def new_context(self, **options: object) -> Context:
             contexts.append(options)
             return Context()
+
+        def is_connected(self) -> bool:
+            return True
 
         def __enter__(self) -> Browser:
             return self
@@ -253,6 +264,7 @@ def _capture_fakes(
         settings_calls=settings_calls,
         launch_args=launch_args,
         contexts=contexts,
+        shutdown_order=shutdown_order,
     ), package_ids
 
 
@@ -293,6 +305,30 @@ def test_default_capture_still_seeds_once(tmp_path: Path, monkeypatch: pytest.Mo
         ("/api/settings/theme", {"theme": "light"}),
     ]
     assert package_ids == ["seeded", "seeded"]
+
+
+def test_capture_logs_local_shutdown_diagnostics_and_page_context_video_order(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    calls, _package_ids = _capture_fakes(monkeypatch, [{"id": "seeded"}])
+
+    demo_video_cli.capture(_capture_recipe(False, ("entity_interview",)), tmp_path)
+
+    assert calls.shutdown_order == ["page", "context", "video"]
+    err = capsys.readouterr().err
+    assert "stage=page.close" in err
+    assert "stage=context.close" in err
+    assert "stage=video.save_as" in err
+    assert "stage=video.saved" in err
+    assert "url=http://127.0.0.1:3100/novels/seeded/knowledge/graph" in err
+    assert f"video={tmp_path / 'raw' / 'entity_interview'}" in err
+    assert f"video={tmp_path / 'public' / 'captures' / 'entity_interview.webm'}" in err
+    assert "browser_connected=True" in err
+    lowered = err.lower()
+    for secret in ("token", "secret", "password", "authorization"):
+        assert secret not in lowered
 
 
 def test_capture_pairs_the_context_scale_with_the_window_scale_flag(
