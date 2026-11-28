@@ -15,6 +15,11 @@ if TYPE_CHECKING:
     from playwright.sync_api import Page
 
 
+# The route's shell paints before the shelf's content; the heading's box exists first.
+# The capture waits this beat after the heading so the chapter opens on the painted page.
+LIBRARY_PAINT_SETTLE_MS = 300
+
+
 def first_start_copy(locale: str) -> dict[str, tuple[str, str]]:
     """The bundled English narrative for one continuous setup recording."""
     if locale != "en":
@@ -147,7 +152,12 @@ def capture(page: Page, api: httpx.Client, novel_id: str, locale: str) -> Clip:
 
     library = page.get_by_role("heading", name="The Bookshelf")
     book = page.get_by_role("heading", name="Dead Signal", level=2)
-    with recorder.chapter("library", book, ready=book) as handle:
+    # The route paints its shell before the shelf's content: the heading's box exists
+    # before the page is drawn. Wait one paint beat after the heading so the chapter's
+    # first frame is the painted library, not the empty shell.
+    expect(library).to_be_visible()
+    page.wait_for_timeout(LIBRARY_PAINT_SETTLE_MS)
+    with recorder.chapter("library", book, ready=library) as handle:
         expect(page).to_have_url(re.compile(r"/$"))
         expect(library).to_be_visible()
         expect(book).to_be_visible()

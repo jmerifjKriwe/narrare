@@ -49,6 +49,10 @@ PANEL_SETTLE_SECONDS = 0.3
 # A read-back this slow would read as navigation if its latency sat between two chapters.
 READ_BACK_SECONDS = 0.7
 MAYA: dict[str, object] = {"id": "maya", "name": "Dr. Maya Chen"}
+# The interview panel is the tall aside that carries the proposal, transcript and
+# composer; the proposal card inside it is only a slice of that panel.
+PANEL_BOX = {"x": 900.0, "y": 60.0, "width": 380.0, "height": 660.0}
+PROPOSAL_BOX = {"x": 916.0, "y": 180.0, "width": 348.0, "height": 260.0}
 RELAY: dict[str, object] = {
     "id": "relay",
     "name": "Resonance Transponder LC-89",
@@ -192,6 +196,8 @@ def _capture_entity_interview(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespac
 
     api = FakeAPI({"/entities": entities_payload, "/relations": [RELATION]})
     page.texts["entity-dossier"] = ""
+    page.boxes["entity-interview"] = PANEL_BOX
+    page.boxes["entity-interview-proposal"] = PROPOSAL_BOX
     page.visible_delays["entity-interview"] = PANEL_SETTLE_SECONDS
     page.visible_delays["entity-dossier"] = DOSSIER_SETTLE_SECONDS
     # The graph, the review screen's transcript and its save button are already on
@@ -421,3 +427,24 @@ def test_capture_records_the_interview_in_six_ordered_chapters(
         output=Path("demo.mp4"),
     )
     build_video_props(recipe, (clip,))
+
+
+def test_answers_chapter_frames_the_panel_that_holds_the_composer(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The answers chapter shows the whole panel, not only the proposal card."""
+    captured = _capture_entity_interview(monkeypatch)
+    chapters = {chapter.id: chapter for chapter in captured.clip.chapters}
+    focus = chapters["answers"].focus
+
+    assert focus is not None
+    panel = captured.page.get_by_test_id("entity-interview")
+    assert focus == focus_for_locator(cast("Locator", panel))
+    assert (focus.width, focus.height) == pytest.approx(
+        (PANEL_BOX["width"] / CAPTURE_WIDTH, PANEL_BOX["height"] / CAPTURE_HEIGHT)
+    )
+    # The proposal card is only a slice of the panel: focusing it crops the composer
+    # and the Send row out of the film.
+    assert (focus.width, focus.height) != pytest.approx(
+        (PROPOSAL_BOX["width"] / CAPTURE_WIDTH, PROPOSAL_BOX["height"] / CAPTURE_HEIGHT)
+    )

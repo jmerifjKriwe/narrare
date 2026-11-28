@@ -32,6 +32,12 @@ SETUP_URL = f"{FAKE_ORIGIN}/api/setup"
 # A screen this slow to arrive would read as navigation if it started the next
 # chapter early; the recorder must cut instead of easing across it.
 NAVIGATION_SETTLE_SECONDS = 0.7
+# The library route swaps into a shell with the book heading before the shelf paints.
+# The painted "The Bookshelf" heading is the screen a chapter may open on.
+LIBRARY_PAINT_SECONDS = 0.8
+# The heading's box exists before the shelf's content is drawn; the package waits one
+# paint beat after it so the chapter's first frame is the painted page.
+LIBRARY_PAINT_SETTLE_SECONDS = 0.3
 CHAPTER_IDS = ("welcome", "basis", "structure", "ai_rules", "provisioning", "library")
 # Product controls the capture may never click: the provisioning step's two CTAs
 # are disabled in the product, so clicking one must fail here, not pass silently.
@@ -149,8 +155,11 @@ def _capture_first_start(
     page.disabled.update({"title", "genre"})
     page.values.update({"title": "Dead Signal", "genre": "Science Fiction", "canon": "3"})
     page.text_queries["Ready (100%)"] = "ready"
-    for destination in ("basis", "structure", "ai-rules", "provisioning", "book"):
+    # The book heading is in the route's first frame; the shelf heading only paints
+    # later. Waiting on the book starts the library chapter on the old page.
+    for destination in ("basis", "structure", "ai-rules", "provisioning"):
         page.visible_delays[destination] = NAVIGATION_SETTLE_SECONDS
+    page.visible_delays["bookshelf"] = LIBRARY_PAINT_SECONDS
     page.response = FakeResponse(
         url=SETUP_URL, method="POST", ok=setup_ok, status=200 if setup_ok else 500
     )
@@ -270,7 +279,7 @@ def test_capture_drives_the_real_setup_order_and_returns_no_suggestions(
     ]
     # Every positive visibility expectation, in order: the welcome screen, each
     # chapter's ready screen, the provisioning heading and completion badge, and the
-    # library's shelf and book.
+    # library's painted shelf heading before its book.
     assert [event[1] for event in page.events if event[0] == "visible"] == [
         "welcome",
         "welcome",
@@ -280,7 +289,8 @@ def test_capture_drives_the_real_setup_order_and_returns_no_suggestions(
         "provisioning",
         "provisioning",
         "ready",
-        "book",
+        "bookshelf",
+        "bookshelf",
         "bookshelf",
         "book",
     ]
@@ -294,6 +304,32 @@ def test_capture_drives_the_real_setup_order_and_returns_no_suggestions(
         "complete": True,
         "novels": [{"id": "created", "title": "Dead Signal"}],
     }
+
+
+def test_library_waits_for_the_painted_bookshelf_heading(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The library chapter opens on the painted shelf, not the route's first paint."""
+    captured = _capture_first_start(monkeypatch)
+    chapters = {chapter.id: chapter for chapter in captured.clip.chapters}
+    trim = captured.clip.trim_before
+    provisioning_close = trim + cast("float", chapters["provisioning"].freeze_from)
+    library_start = trim + chapters["library"].start
+    visible = [
+        (cast("str", event[1]), cast("float", event[2]))
+        for event in captured.page.events
+        if event[0] == "visible"
+    ]
+    bookshelf = next(when for key, when in visible if key == "bookshelf")
+
+    # The book heading belongs to the route's un-painted first frame and is free; the
+    # painted shelf heading costs LIBRARY_PAINT_SECONDS. The chapter may only start
+    # once that painted heading has been on screen for one paint beat.
+    assert captured.page.visible_delays.get("book", 0.0) == 0.0
+    assert bookshelf == pytest.approx(library_start - LIBRARY_PAINT_SETTLE_SECONDS)
+    assert library_start - provisioning_close == pytest.approx(
+        LIBRARY_PAINT_SECONDS + LIBRARY_PAINT_SETTLE_SECONDS
+    )
 
 
 def test_capture_fails_when_the_setup_post_is_refused(

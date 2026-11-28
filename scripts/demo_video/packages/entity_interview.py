@@ -186,7 +186,9 @@ def capture(page: Page, api: httpx.Client, novel_id: str, locale: str) -> Clip:
 
     composer = page.get_by_test_id("entity-interview-composer").locator("textarea")
     send = page.get_by_test_id("entity-interview-send")
-    with recorder.chapter("answers", proposal) as handle:
+    # Frame the whole panel, not the proposal card: the composer and the Send control
+    # are the interaction this chapter records, and the card's slice crops them away.
+    with recorder.chapter("answers", panel, ready=proposal) as handle:
         for line, expected in (
             (copy["name_line"], NAME),
             (copy["description_line"], copy["description"]),

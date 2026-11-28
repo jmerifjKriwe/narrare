@@ -4,8 +4,9 @@ A package drives the real UI; this module owns the timing that turns the session
 chapter map. A chapter starts once its ready locator is visible, gives its first action a
 pre-roll (1.2 s while the camera eases in, 0.8 s while it cuts after a navigation) and
 closes 0.15 s after its last action, so the pressed control is in the chapter's last live
-frame. The time between a close and the next start is the closed chapter's tail: the
-renderer never shows it.
+frame. ``freeze_from`` marks that close. Chapters are contiguous, so the source between a
+close and the next start still belongs to the closed chapter; it can contain the
+navigation the next chapter's ready wait skipped.
 
 Every action is real input, so the recorded page shows what happened: the pointer glides
 to the control before it clicks, and typing runs at the pace a viewer can follow.
