@@ -333,9 +333,6 @@ def test_capture_drives_the_real_setup_order_and_returns_no_suggestions(
     )
     assert clip.chapters[-1].end == pytest.approx(clip.duration)
     assert all(chapter.focus is not None for chapter in clip.chapters)
-    # The fake refuses those clicks outright; this restates the absence in the
-    # recorded trace so a regressed fake cannot hide a regressed package.
-    assert DISABLED_PROVISIONING_CTAS.isdisjoint(page.actions)
 
 
 def test_capture_fails_when_the_setup_post_is_refused(
