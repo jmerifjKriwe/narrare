@@ -325,6 +325,14 @@ describe("the fields read the real rows", () => {
     expect(within(segment).queryByRole("radio", { name: "JA" })).toBeNull();
   });
 
+  it("names a long stored tag whole while its label truncates in the cell", async () => {
+    await openDialog(novelRow({ language: "zh-Hans-CN" }));
+    const segment = screen.getByRole("radiogroup", { name: de["writing.settings.languageLabel"] });
+    const option = within(segment).getByRole("radio", { name: "ZH-HANS-CN" });
+    expect(option.textContent).toBe("ZH-HANS-CN");
+    expect(option.getAttribute("title")).toBe("ZH-HANS-CN");
+  });
+
   it("an unset book keeps the honest neutrals — no goal, no status, no series", async () => {
     await openDialog(
       novelRow({

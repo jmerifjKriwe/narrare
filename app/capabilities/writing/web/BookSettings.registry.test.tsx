@@ -2,8 +2,9 @@
 /**
  * The manuscript segment reads the registry, not a list of its own: a
  * language the generated module adds appears in the segment's order without a
- * code change. The mock follows the Global Constraints' rule for the test bed —
- * reset the module registry, then import what is tested dynamically.
+ * code change. The `vi.mock` below is one file-wide hoisted mock, so
+ * `BookSettings` and the test bed both resolve the fabricated registry; no
+ * module-registry reset is needed.
  */
 import { QueryClientProvider } from "@tanstack/react-query";
 import {

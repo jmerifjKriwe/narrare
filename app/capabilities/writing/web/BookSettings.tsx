@@ -199,12 +199,13 @@ function Segment({
               role="radio"
               aria-checked={selected}
               tabIndex={selected || (value === null && at === 0) ? 0 : -1}
+              title={option.label}
               ref={(node) => {
                 refs.current[option.id] = node;
               }}
               onClick={() => onChange(option.id)}
               onKeyDown={(event) => radioKey(event, order, at, onChange, refs)}
-              className={`rounded py-1.5 text-label transition-colors ${FOCUS} ${
+              className={`min-w-0 truncate rounded py-1.5 text-label transition-colors ${FOCUS} ${
                 selected
                   ? "bg-primary font-semibold text-primary-foreground shadow-sm"
                   : "text-muted hover:text-foreground"

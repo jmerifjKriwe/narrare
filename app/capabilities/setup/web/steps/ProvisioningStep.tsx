@@ -10,6 +10,8 @@ import { queryClient } from "@shell/lib/query";
 import { Icon } from "@shell/ui/icons";
 
 import { readPreSetupLocale, storePreSetupLocale } from "@shell/lib/preSetupLocale";
+import { setupStatusQueryKey } from "@shell/lib/setupStatus";
+
 import { useSetupStatus } from "../useSetupStatus";
 import { WizardHeader } from "../WizardHeader";
 import {
@@ -157,7 +159,7 @@ export function ProvisioningStep() {
         // Invalidate the status (this step still observes it) and the shelf,
         // then let the `/` gate read the fresh answer.
         await Promise.all([
-          queryClient.invalidateQueries({ queryKey: ["setup", "status"] }),
+          queryClient.invalidateQueries({ queryKey: setupStatusQueryKey }),
           queryClient.invalidateQueries({ queryKey: ["novels"] }),
         ]);
         void navigate({ to: "/" });
@@ -170,7 +172,7 @@ export function ProvisioningStep() {
       }
       setResult(data);
       setPhase("bound");
-      void queryClient.invalidateQueries({ queryKey: ["setup", "status"] });
+      void queryClient.invalidateQueries({ queryKey: setupStatusQueryKey });
       void queryClient.invalidateQueries({ queryKey: ["novels"] });
       // The locale seam: the row exists now, so carry the pre-setup mirror
       // into it. A refusal keeps the mirror; a seam failure never flips the
