@@ -170,8 +170,9 @@ def capture(page: Page, api: httpx.Client, novel_id: str, locale: str) -> Clip:
     with recorder.chapter("graph") as handle:
         handle.hold(3.8)
 
-    # Opening the panel stays outside the chapters: the pointer still moves, but the
-    # gap it leaves is short enough for the camera to ease into the interview.
+    # Opening the panel stays outside the chapters: the click runs in the never-shown
+    # tail without the recorder's filmed pointer glide, so only the page's own click and
+    # the panel's render delay sit between the chapters.
     page.get_by_test_id("graph-new-entity").click()
 
     panel = page.get_by_test_id("entity-interview")

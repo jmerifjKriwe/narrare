@@ -19,7 +19,7 @@ from scripts.demo_video.packages.entity_interview import (
     ensure_demo_entities,
     interview_copy,
 )
-from scripts.demo_video.recorder import Recorder
+from scripts.demo_video.recorder import NAVIGATION_GAP_SECONDS, Recorder
 from scripts.demo_video_manifest import (
     CAPTURE_HEIGHT,
     CAPTURE_SCALE,
@@ -43,6 +43,9 @@ SAVED_CONTENT = "A relay that responds to the station's pressure curve."
 # The product takes a moment to render the saved dossier; the wait sits inside the
 # saved chapter, so the save latency cannot open a chapter gap.
 DOSSIER_SETTLE_SECONDS = 0.7
+# The interview panel renders after the graph click; the delay must stay short enough
+# for the camera to ease into the next chapter.
+PANEL_SETTLE_SECONDS = 0.3
 # A read-back this slow would read as navigation if its latency sat between two chapters.
 READ_BACK_SECONDS = 0.7
 MAYA: dict[str, object] = {"id": "maya", "name": "Dr. Maya Chen"}
@@ -172,20 +175,22 @@ def _capture_entity_interview(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespac
     """Drive the package's real script against the shared fake browser and API."""
     state: dict[str, object] = {"saved": False}
     proposal_lines: list[str] = []
+    readbacks: list[float] = []
     clock, page = fake_page()
 
     def entities_payload() -> list[dict[str, object]]:
         rows: list[dict[str, object]] = [MAYA]
         if state["saved"]:
-            # The read-back runs once the saved chapter has closed; however slow it is,
-            # its latency must fall outside every chapter.
+            # The read-back begins at the saved chapter's last live frame; its latency
+            # then falls in the never-shown tail after the chapter.
+            readbacks.append(clock.value)
             clock.advance(READ_BACK_SECONDS)
             rows.append(RELAY)
         return rows
 
     api = FakeAPI({"/entities": entities_payload, "/relations": [RELATION]})
-    page.api = api
     page.texts["entity-dossier"] = ""
+    page.visible_delays["entity-interview"] = PANEL_SETTLE_SECONDS
     page.visible_delays["entity-dossier"] = DOSSIER_SETTLE_SECONDS
     # The graph, the review screen's transcript and its save button are already on
     # screen when the chapter that runs on them begins.
@@ -200,9 +205,7 @@ def _capture_entity_interview(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespac
             super().click(locator, leaves=leaves)
 
     def react_to_click(key: str) -> None:
-        if key == "graph-new-entity":
-            page.visible.add("entity-interview")
-        elif key == "entity-interview-send":
+        if key == "entity-interview-send":
             proposal_lines.append(page.values[COMPOSER])
             page.texts["entity-interview-proposal"] = "\n".join(proposal_lines)
         elif key == "entity-interview-save":
@@ -227,7 +230,9 @@ def _capture_entity_interview(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespac
     monkeypatch.setattr(recorder_module, "expect", fake_expect)
 
     clip = entity_interview.capture(cast("Page", page), cast("httpx.Client", api), "novel", "en")
-    return SimpleNamespace(page=page, api=api, state=state, clicks=clicks, clip=clip)
+    return SimpleNamespace(
+        page=page, api=api, state=state, readbacks=readbacks, clicks=clicks, clip=clip
+    )
 
 
 def test_capture_records_the_interview_in_six_ordered_chapters(
@@ -265,8 +270,18 @@ def test_capture_records_the_interview_in_six_ordered_chapters(
         assert freeze_from is not None
         assert freeze_from - chapter.start >= minimum - 1e-9
 
+    graph_close = clip.trim_before + cast("float", chapters["graph"].freeze_from)
+    start_start = clip.trim_before + chapters["start"].start
+    # The panel's render delay is the whole gap between the graph and the interview:
+    # it stays under the recorder's navigation threshold, so the camera eases in.
+    assert start_start - graph_close == pytest.approx(PANEL_SETTLE_SECONDS)
+    assert start_start - graph_close < NAVIGATION_GAP_SECONDS
+    assert chapters["start"].camera == "ease"
+
     saved_start = clip.trim_before + chapters["saved"].start
-    saved_end = clip.trim_before + chapters["saved"].end
+    saved_freeze = chapters["saved"].freeze_from
+    assert saved_freeze is not None
+    saved_end = clip.trim_before + saved_freeze
     save_click = cast(
         "float",
         next(
@@ -285,8 +300,14 @@ def test_capture_records_the_interview_in_six_ordered_chapters(
     )
     assert chapters["handover"].end == chapters["saved"].start
     assert save_click < saved_start
-    # The dossier's render latency is charged inside the saved chapter, not in a gap.
+    # The dossier's render latency is charged inside the saved chapter, not in a gap,
+    # and it then stays on screen for the chapter's whole 4.0 s hold.
     assert saved_start <= dossier_visible < saved_end
+    assert saved_end - dossier_visible >= 4.0 - 1e-9
+    # The read-back starts no earlier than the saved chapter's last live frame, so the
+    # 0.7 s latency it charges falls outside every chapter.
+    assert len(captured.readbacks) == 1
+    assert captured.readbacks[0] >= saved_end
     # Every chapter follows the previous one without a navigation gap, so the camera
     # never cuts inside one continuous interview; review in particular eases in.
     assert [chapter.camera for chapter in clip.chapters] == ["ease"] * len(CHAPTER_IDS)
@@ -310,8 +331,8 @@ def test_capture_records_the_interview_in_six_ordered_chapters(
         ("entity-interview-save", False),
         ("entity-create-save", True),
     ]
-    # Opening the panel happens outside the chapters, so its gap stays under the
-    # navigation threshold; the filmed clicks follow in the same order.
+    # The panel click is the page's own click in the never-shown tail, so the spy does
+    # not record it; the recorder's filmed clicks follow in the same order.
     assert [event[1] for event in page.events if event[0] == "click"] == [
         "graph-new-entity",
         "entity-interview-type-object",
