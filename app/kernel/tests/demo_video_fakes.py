@@ -20,7 +20,8 @@ Event tuples, in clock order:
 - ``("type", key, (text, delay), t)``
 - ``("key", key, t)``
 - ``("mouse-move", x, y, steps, t)``
-- ``("fill", key, text, t)``, ``("evaluate", key, script, t)``, ``("check", key, t)``,
+- ``("visible", key, t)`` for a positive visibility expectation, and
+  ``("fill", key, text, t)``, ``("evaluate", key, script, t)``, ``("check", key, t)``,
   ``("scroll", key, t)`` and ``("goto", url, t)`` for the rest.
 """
 
@@ -228,7 +229,8 @@ class FakeExpectation:
         A key in ``never_visible`` raises ``AssertionError``: it never appears. A key
         that appears for the first time costs the recording time ``visible_delays`` names
         for it, so a screen that takes 0.7 s to arrive makes the next chapter start that
-        much later; a re-check of a key already on the page costs nothing.
+        much later; a re-check of a key already on the page costs nothing. Every positive
+        expectation is recorded as ``("visible", key, t)``; the negated path is not.
         """
         locator = self._locator()
         wanted = visible != self.negated
@@ -238,9 +240,11 @@ class FakeExpectation:
         if locator.key in locator.page.never_visible:
             raise AssertionError(f"{locator.key} never became visible")
         if locator.key in locator.page.visible:
+            locator.page.events.append(("visible", locator.key, locator.page.clock.value))
             return
         locator.page.visible.add(locator.key)
         locator.page.clock.advance(locator.page.visible_delays.get(locator.key, 0.0))
+        locator.page.events.append(("visible", locator.key, locator.page.clock.value))
 
     def not_to_be_visible(self, timeout: float | None = None) -> None:
         """The element is not on the page."""

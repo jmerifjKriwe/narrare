@@ -23,7 +23,9 @@ from scripts.demo_video_manifest import CaptureError
 
 if TYPE_CHECKING:
     import httpx
-    from playwright.sync_api import Page
+    from playwright.sync_api import Locator, Page
+
+    from app.kernel.tests.demo_video_fakes import FakeLocator
 
 
 SETUP_URL = f"{FAKE_ORIGIN}/api/setup"
@@ -68,6 +70,15 @@ DESTINATIONS = {
     "back-to-library": "/",
 }
 SELECTIONS = frozenset({"typology", "form", "role"})
+# The focus element each leaving click detaches in the product; the recorder's
+# pre-click snapshot is the only thing that can keep the chapter's focus.
+LEAVING_FOCUS = {
+    "dead-signal-link": "welcome",
+    "continue-step-2": "title",
+    "continue-step-3": "form",
+    "continue-step-4": "role",
+    "back-to-library": "provisioning",
+}
 
 
 def _fresh_api(*, complete: bool = False, novels: list[dict[str, str]] | None = None) -> FakeAPI:
@@ -124,6 +135,15 @@ def _capture_first_start(
         }
     )
     clock, page = fake_page(api=api)
+    clicks: list[tuple[str, bool, float]] = []
+
+    class SpyRecorder(Recorder):
+        """Record each click's locator key and leaving flag before the real click."""
+
+        def click(self, locator: Locator, *, leaves: bool = False) -> None:
+            clicks.append((cast("FakeLocator", locator).key, leaves, clock.value))
+            super().click(locator, leaves=leaves)
+
     page.roles.update(ROLES)
     page.labels.update({"Working title (bound)": "title", "Genre (bound)": "genre"})
     page.disabled.update({"title", "genre"})
@@ -145,16 +165,22 @@ def _capture_first_start(
             page.url = f"{FAKE_ORIGIN}{DESTINATIONS[key]}"
         if key == "continue-step-4":
             state.update({"complete": True, "novels": [{"id": "created", "title": "Dead Signal"}]})
+        # Navigation detaches the chapter's focus element before the chapter closes;
+        # only a leaving click's pre-click snapshot keeps the focus non-None.
+        focus_key = LEAVING_FOCUS.get(key)
+        if focus_key is not None:
+            page.boxes[focus_key] = None
+            page.visible.discard(focus_key)
 
     page.on_click = react_to_click
 
     # The recorder owns the clock, so the package gets the fake one at construction.
-    monkeypatch.setattr(first_start, "Recorder", partial(Recorder, clock=clock.monotonic))
+    monkeypatch.setattr(first_start, "Recorder", partial(SpyRecorder, clock=clock.monotonic))
     monkeypatch.setattr(first_start, "expect", fake_expect)
     monkeypatch.setattr(recorder_module, "expect", fake_expect)
 
     clip = first_start.capture(cast("Page", page), cast("httpx.Client", api), "", "en")
-    return SimpleNamespace(page=page, api=api, state=state, clip=clip)
+    return SimpleNamespace(page=page, api=api, state=state, clicks=clicks, clip=clip)
 
 
 def test_capture_drives_the_real_setup_order_and_returns_no_suggestions(
@@ -199,6 +225,16 @@ def test_capture_drives_the_real_setup_order_and_returns_no_suggestions(
         assert chapters[identifier].camera == "cut"
 
     assert page.events[0][0] == "goto"
+    assert [(key, leaves) for key, leaves, _ in captured.clicks] == [
+        ("dead-signal-link", True),
+        ("continue-step-2", True),
+        ("typology", False),
+        ("form", False),
+        ("continue-step-3", True),
+        ("role", False),
+        ("continue-step-4", True),
+        ("back-to-library", True),
+    ]
     assert [event[1] for event in page.events if event[0] == "click"] == [
         "dead-signal-link",
         "continue-step-2",
@@ -213,16 +249,22 @@ def test_capture_drives_the_real_setup_order_and_returns_no_suggestions(
     # filmed choice is a real pointer click, so the pointer shows the choice.
     assert [event[1] for event in page.events if event[0] == "check"] == ["english"]
     assert page.url == f"{FAKE_ORIGIN}/"
-    assert {
+    # Every positive visibility expectation, in order: the welcome screen, each
+    # chapter's ready screen, the provisioning heading and completion badge, and the
+    # library's shelf and book.
+    assert [event[1] for event in page.events if event[0] == "visible"] == [
+        "welcome",
         "welcome",
         "basis",
         "structure",
         "ai-rules",
         "provisioning",
+        "provisioning",
         "ready",
+        "book",
         "bookshelf",
         "book",
-    } <= page.visible
+    ]
     assert api.calls == [
         "/api/setup/status",
         "/api/writing/novels",
