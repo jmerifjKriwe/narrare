@@ -11,9 +11,11 @@ import pytest
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
 from scripts import demo_video_cli
+from scripts.demo_video.overlay import OVERLAY_SCRIPT
 from scripts.demo_video_cli import (
     DemoVideoError,
     browser_locale,
+    init_script,
     load_capture,
     render_argv,
     validate_demo,
@@ -31,6 +33,34 @@ def test_transcript_time_uses_each_ui_locales_clock_style() -> None:
     assert demo_video_cli.transcript_time("de") == "12:00"
     assert demo_video_cli.transcript_time("en") == "12:00 PM"
     assert demo_video_cli.transcript_time("fr") == "12:00"
+
+
+def test_init_script_installs_clock_pointer_and_key_cap() -> None:
+    script = init_script("en")
+
+    assert "toLocaleTimeString" in script
+    assert script.endswith(OVERLAY_SCRIPT)
+
+
+def test_overlay_never_takes_pointer_events() -> None:
+    assert OVERLAY_SCRIPT.count("pointer-events:none") == 2
+    assert "nrr-demo-pointer" in OVERLAY_SCRIPT and "nrr-demo-keycap" in OVERLAY_SCRIPT
+
+
+def test_overlay_uses_the_neutral_pointer_and_key_cap() -> None:
+    # The owner's NEUTRAL look is fixed: a thin ink arrow with a light outline and a
+    # small ink-on-paper key cap. These literals are the decision, not a suggestion.
+    assert 'width="24"' in OVERLAY_SCRIPT and 'height="24"' in OVERLAY_SCRIPT
+    assert "#1E1B16" in OVERLAY_SCRIPT
+    assert 'stroke="#F6F3ED"' in OVERLAY_SCRIPT and 'stroke-width="1.5"' in OVERLAY_SCRIPT
+    assert "0.88" in OVERLAY_SCRIPT and "160ms" in OVERLAY_SCRIPT
+    assert "bottom:32px" in OVERLAY_SCRIPT
+    assert "rgba(246,243,237,0.96)" in OVERLAY_SCRIPT
+    assert "font:22px" in OVERLAY_SCRIPT
+    assert "border:1px solid rgba(30,27,22,0.35)" in OVERLAY_SCRIPT
+    assert "border-radius:6px" in OVERLAY_SCRIPT and "padding:6px 10px" in OVERLAY_SCRIPT
+    assert '"Esc"' in OVERLAY_SCRIPT
+    assert "900" in OVERLAY_SCRIPT
 
 
 def test_browser_context_rasterises_the_css_viewport_at_native_output_resolution() -> None:
@@ -358,11 +388,22 @@ def _render_fixture(
     def fake_replace(source: Path, destination: Path) -> None:
         events.append(Path(destination).name)
 
+    def fake_write_sheets(
+        pnpm: Path,
+        root: Path,
+        rendered: Path,
+        props: object,
+        sheets: Path,
+    ) -> list[Path]:
+        events.append("sheets")
+        return []
+
     monkeypatch.setattr(demo_video_cli, "capture", fake_capture)
     monkeypatch.setattr(demo_video_cli.shutil, "which", fake_which)
     monkeypatch.setattr(demo_video_cli.subprocess, "run", fake_run)
     monkeypatch.setattr(demo_video_cli, "probe_video", fake_probe)
     monkeypatch.setattr(demo_video_cli.os, "replace", fake_replace)
+    monkeypatch.setattr(demo_video_cli, "write_sheets", fake_write_sheets)
     return output, recipe_path, events
 
 
@@ -381,8 +422,50 @@ def test_produce_validates_the_render_before_replacing_the_output(
     )
 
     assert demo_video_cli.produce(recipe_path, output) == output
-    assert events[:2] == ["render", "probe"]
-    assert events[2:] == ["demo.mp4", "demo.suggestions.json"]
+    assert events[:3] == ["render", "probe", "sheets"]
+    assert events[3:] == ["demo.mp4", "demo.suggestions.json"]
+
+
+def test_produce_prints_the_review_sheets_and_timing_table(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    output, recipe_path, _events = _render_fixture(tmp_path, monkeypatch, _probe_payload())
+
+    demo_video_cli.produce(recipe_path, output)
+
+    captured = capsys.readouterr()
+    assert "review sheets:" in captured.out
+    assert "characters_per_s" in captured.out
+    assert "graph" in captured.out
+
+
+def test_failed_sheets_do_not_stop_publication(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    output, recipe_path, events = _render_fixture(tmp_path, monkeypatch, _probe_payload())
+
+    def fail_sheets(
+        pnpm: Path,
+        root: Path,
+        rendered: Path,
+        props: object,
+        sheets: Path,
+    ) -> list[Path]:
+        raise OSError("ffmpeg is missing")
+
+    monkeypatch.setattr(demo_video_cli, "write_sheets", fail_sheets)
+
+    assert demo_video_cli.produce(recipe_path, output) == output
+
+    # The film is still published; the run says which MP4 to watch by hand.
+    assert events == ["render", "probe", "demo.mp4", "demo.suggestions.json"]
+    captured = capsys.readouterr()
+    assert "review sheets skipped" in captured.err
+    assert f"watch {output}" in captured.err
 
 
 def test_produce_leaves_the_previous_output_when_render_metadata_is_wrong(

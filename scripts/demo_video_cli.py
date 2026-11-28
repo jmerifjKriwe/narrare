@@ -36,6 +36,8 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.kernel.db.testsupport import drop_database, test_database
 from app.kernel.interchange.demos import DEMO_SLUGS
 from app.kernel.testing.stack import API_URL, ATTACH, WEB_URL, run_stack, stop_shared_web
+from scripts.demo_video.overlay import OVERLAY_SCRIPT
+from scripts.demo_video.review import timing_table, write_sheets
 from scripts.demo_video_manifest import (
     BROWSER_LOCALES,
     CAPTURE_HEIGHT,
@@ -206,6 +208,12 @@ def transcript_time(locale: str) -> str:
     return TRANSCRIPT_TIMES[locale]
 
 
+def init_script(locale: str) -> str:
+    """Install the deterministic clock and the recorded pointer before app code runs."""
+    clock = f'Date.prototype.toLocaleTimeString = () => "{transcript_time(locale)}";'
+    return clock + "\n" + OVERLAY_SCRIPT
+
+
 def context_options(locale: str, raw: Path) -> ContextOptions:
     """Record the full CSS viewport so the renderer never pads gray areas."""
     return {
@@ -308,9 +316,7 @@ def capture(recipe: Recipe, staging: Path) -> tuple[Clip, ...]:
             raw.mkdir(parents=True, exist_ok=True)
             context = browser.new_context(**context_options(recipe.locale, raw))
             page = context.new_page()
-            page.add_init_script(
-                f'Date.prototype.toLocaleTimeString = () => "{transcript_time(recipe.locale)}";'
-            )
+            page.add_init_script(init_script(recipe.locale))
             clip = capture_package(page, api, novel_id, recipe.locale)
             video = page.video
             context.close()
@@ -373,6 +379,14 @@ def produce(recipe_path: Path, output: Path | None = None) -> Path:
         print(" ".join(command))
         subprocess.run(command, cwd=ROOT, check=True)  # noqa: S603 fixed argv, no shell
         validate_render(probe_video(Path(pnpm), ROOT, rendered), props)
+        sheets_dir = Path(tempfile.gettempdir()) / "narrare-demo-video" / recipe.id
+        try:
+            write_sheets(Path(pnpm), ROOT, rendered, props, sheets_dir)
+        except (subprocess.CalledProcessError, OSError) as error:
+            print(f"review sheets skipped ({error}): watch {destination}", file=sys.stderr)
+        else:
+            print(f"review sheets: {sheets_dir}")
+            print(timing_table(props))
         suggestions = tuple(suggestion for clip in clips for suggestion in clip.suggestions)
         suggestions_path = staging / "suggestions.json"
         write_promotion_suggestions(suggestions_path, recipe.demo, suggestions)
