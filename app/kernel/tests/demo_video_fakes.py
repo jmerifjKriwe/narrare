@@ -391,6 +391,11 @@ class FakePage:
         del exact  # the fake has one match per text
         return cast("Locator", FakeLocator(self, self.text_queries.get(text, f"text:{text}")))
 
+    def screenshot(self, **_ignored: object) -> bytes:
+        """Capture the compositor surface the paint marker stores."""
+        self.events.append(("screenshot", "page", self.clock.value))
+        return b""
+
     def goto(self, url: str, **_ignored: object) -> None:
         """Record the navigation and adopt the resolved address; keywords are ignored."""
         self.events.append(("goto", url, self.clock.value))

@@ -2,6 +2,7 @@
 
 import subprocess
 from contextlib import contextmanager
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import cast
@@ -20,7 +21,14 @@ from scripts.demo_video_cli import (
     render_argv,
     validate_demo,
 )
-from scripts.demo_video_manifest import Chapter, Clip, Recipe
+from scripts.demo_video_manifest import (
+    Chapter,
+    Clip,
+    PaintMarker,
+    Recipe,
+    build_video_props,
+    write_video_props,
+)
 
 
 def test_browser_locale_uses_real_regions_for_every_supported_language() -> None:
@@ -118,6 +126,8 @@ def _capture_recipe(setup: bool, packages: tuple[str, ...]) -> Recipe:
 def _capture_fakes(
     monkeypatch: pytest.MonkeyPatch,
     novels: list[dict[str, str]],
+    *,
+    marker: PaintMarker | None = None,
 ) -> tuple[SimpleNamespace, list[str]]:
     package_ids: list[str] = []
     seed_calls: list[tuple[str, dict[str, object]]] = []
@@ -224,6 +234,7 @@ def _capture_fakes(
                 src=f"captures/{name}.webm",
                 duration=1.0,
                 chapters=(Chapter(name, name, "Recorded.", 0.0, 1.0, None),),
+                paint_markers=(marker,) if marker is not None else (),
             )
 
         return package
@@ -757,3 +768,72 @@ def test_render_argv_passes_props_public_dir_and_h264_output() -> None:
         "--codec=h264",
         "--overwrite",
     ]
+
+
+def test_capture_aligns_a_marked_clip_against_the_saved_webm(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    marker = PaintMarker("first_start", b"screenshot", (0, 0, 10, 10))
+    calls: list[tuple[Clip, Path, Path]] = []
+
+    def fake_align(clip: Clip, webm: Path, ffmpeg: Path) -> Clip:
+        calls.append((clip, webm, ffmpeg))
+        return replace(clip, paint_markers=())
+
+    def which_ffmpeg(name: str) -> str:
+        assert name == "ffmpeg"
+        return "/usr/bin/ffmpeg"
+
+    monkeypatch.setattr(demo_video_cli, "align_marked_clip", fake_align)
+    monkeypatch.setattr(demo_video_cli.shutil, "which", which_ffmpeg)
+    _capture_fakes(monkeypatch, [], marker=marker)
+    recipe = _capture_recipe(False, ("first_start",))
+
+    clips = demo_video_cli.capture(recipe, tmp_path)
+
+    assert len(calls) == 1
+    marked, webm, ffmpeg = calls[0]
+    assert marked.paint_markers == (marker,)
+    assert webm == tmp_path / "public" / "captures" / "first_start.webm"
+    assert ffmpeg == Path("/usr/bin/ffmpeg")
+    assert clips[0].paint_markers == ()
+    props = build_video_props(recipe, clips)
+    props_path = tmp_path / "props.json"
+    write_video_props(props_path, props)
+    serialized = props_path.read_text()
+    assert "paint" not in serialized.lower()
+    assert "marker" not in serialized.lower()
+
+
+def test_capture_with_a_marker_fails_loudly_without_system_ffmpeg(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    marker = PaintMarker("first_start", b"screenshot", (0, 0, 10, 10))
+
+    def which_nothing(name: str) -> str | None:
+        return None
+
+    _capture_fakes(monkeypatch, [], marker=marker)
+    monkeypatch.setattr(demo_video_cli.shutil, "which", which_nothing)
+
+    with pytest.raises(DemoVideoError, match="system ffmpeg"):
+        demo_video_cli.capture(_capture_recipe(False, ("first_start",)), tmp_path)
+
+
+def test_capture_without_a_marker_never_calls_alignment(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fail_align(*_args: object, **_kwargs: object) -> Clip:
+        pytest.fail("alignment must not run for an unmarked clip")
+
+    def fail_which(name: str) -> str:
+        pytest.fail(f"capture resolved {name!r} for an unmarked clip")
+        raise AssertionError
+
+    monkeypatch.setattr(demo_video_cli, "align_marked_clip", fail_align)
+    monkeypatch.setattr(demo_video_cli.shutil, "which", fail_which)
+    _capture_fakes(monkeypatch, [])
+
+    clips = demo_video_cli.capture(_capture_recipe(False, ("first_start",)), tmp_path)
+
+    assert clips[0].paint_markers == ()

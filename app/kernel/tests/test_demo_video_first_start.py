@@ -32,12 +32,9 @@ SETUP_URL = f"{FAKE_ORIGIN}/api/setup"
 # A screen this slow to arrive would read as navigation if it started the next
 # chapter early; the recorder must cut instead of easing across it.
 NAVIGATION_SETTLE_SECONDS = 0.7
-# The library route swaps into a shell with the book heading before the shelf paints.
-# The painted "The Bookshelf" heading is the screen a chapter may open on.
-LIBRARY_PAINT_SECONDS = 0.8
-# The heading's box exists before the shelf's content is drawn; the package waits one
-# paint beat after it so the chapter's first frame is the painted page.
-LIBRARY_PAINT_SETTLE_SECONDS = 0.3
+# The library route swaps into a shell whose shelf heading is on the page before the
+# content is drawn; the Dead Signal card is the content the chapter may open on.
+LIBRARY_CONTENT_SECONDS = 0.8
 CHAPTER_IDS = ("welcome", "basis", "structure", "ai_rules", "provisioning", "library")
 # Product controls the capture may never click: the provisioning step's two CTAs
 # are disabled in the product, so clicking one must fail here, not pass silently.
@@ -155,11 +152,11 @@ def _capture_first_start(
     page.disabled.update({"title", "genre"})
     page.values.update({"title": "Dead Signal", "genre": "Science Fiction", "canon": "3"})
     page.text_queries["Ready (100%)"] = "ready"
-    # The book heading is in the route's first frame; the shelf heading only paints
-    # later. Waiting on the book starts the library chapter on the old page.
+    # The shelf heading belongs to the route's shell and is free; the Dead Signal card
+    # is the content that only exists once the shelf renders.
     for destination in ("basis", "structure", "ai-rules", "provisioning"):
         page.visible_delays[destination] = NAVIGATION_SETTLE_SECONDS
-    page.visible_delays["bookshelf"] = LIBRARY_PAINT_SECONDS
+    page.visible_delays["book"] = LIBRARY_CONTENT_SECONDS
     page.response = FakeResponse(
         url=SETUP_URL, method="POST", ok=setup_ok, status=200 if setup_ok else 500
     )
@@ -279,7 +276,7 @@ def test_capture_drives_the_real_setup_order_and_returns_no_suggestions(
     ]
     # Every positive visibility expectation, in order: the welcome screen, each
     # chapter's ready screen, the provisioning heading and completion badge, and the
-    # library's painted shelf heading before its book.
+    # library's rendered book card before its shelf heading and book.
     assert [event[1] for event in page.events if event[0] == "visible"] == [
         "welcome",
         "welcome",
@@ -289,8 +286,8 @@ def test_capture_drives_the_real_setup_order_and_returns_no_suggestions(
         "provisioning",
         "provisioning",
         "ready",
-        "bookshelf",
-        "bookshelf",
+        "book",
+        "book",
         "bookshelf",
         "book",
     ]
@@ -306,10 +303,10 @@ def test_capture_drives_the_real_setup_order_and_returns_no_suggestions(
     }
 
 
-def test_library_waits_for_the_painted_bookshelf_heading(
+def test_library_records_a_paint_marker_and_starts_immediately(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The library chapter opens on the painted shelf, not the route's first paint."""
+    """The library chapter starts on the card and leaves the frame alignment to the marker."""
     captured = _capture_first_start(monkeypatch)
     chapters = {chapter.id: chapter for chapter in captured.clip.chapters}
     trim = captured.clip.trim_before
@@ -320,16 +317,30 @@ def test_library_waits_for_the_painted_bookshelf_heading(
         for event in captured.page.events
         if event[0] == "visible"
     ]
-    bookshelf = next(when for key, when in visible if key == "bookshelf")
+    first_visible: dict[str, float] = {}
+    for key, when in visible:
+        first_visible.setdefault(key, when)
+    shots = [cast("float", event[2]) for event in captured.page.events if event[0] == "screenshot"]
 
-    # The book heading belongs to the route's un-painted first frame and is free; the
-    # painted shelf heading costs LIBRARY_PAINT_SECONDS. The chapter may only start
-    # once that painted heading has been on screen for one paint beat.
-    assert captured.page.visible_delays.get("book", 0.0) == 0.0
-    assert bookshelf == pytest.approx(library_start - LIBRARY_PAINT_SETTLE_SECONDS)
-    assert library_start - provisioning_close == pytest.approx(
-        LIBRARY_PAINT_SECONDS + LIBRARY_PAINT_SETTLE_SECONDS
-    )
+    # The shelf heading is the route's shell and is free; the Dead Signal card is the
+    # content that only exists once the shelf renders.
+    assert captured.page.visible_delays.get("bookshelf", 0.0) == 0.0
+    assert captured.page.visible_delays["book"] == pytest.approx(LIBRARY_CONTENT_SECONDS)
+    assert first_visible["book"] == pytest.approx(provisioning_close + LIBRARY_CONTENT_SECONDS)
+
+    # Content visible -> screenshot/marker -> chapter start, with nothing in between:
+    # no settle, no animation-frame or CDP handshake.
+    assert shots == [pytest.approx(first_visible["book"])]
+    assert library_start == pytest.approx(first_visible["book"])
+    assert not any(event[0] in {"evaluate", "cdp", "cdp-session"} for event in captured.page.events)
+
+    # The marker carries the screenshot and the card's padded, clamped device-pixel crop.
+    markers = captured.clip.paint_markers
+    assert len(markers) == 1
+    marker = markers[0]
+    assert marker.chapter_id == "library"
+    assert marker.png == b""
+    assert marker.crop == (138, 138, 462, 222)
 
 
 def test_capture_fails_when_the_setup_post_is_refused(

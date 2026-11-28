@@ -91,6 +91,21 @@ class Chapter:
 
 
 @dataclass(frozen=True)
+class PaintMarker:
+    """One painted region a capture wants aligned to its recorded frame.
+
+    ``png`` is the compositor screenshot taken right after the region became
+    visible; ``crop`` is that region's (left, top, right, bottom) in the
+    screenshot's device pixels, padded and clamped. It is reference data for the
+    post-capture alignment, never part of the rendered props.
+    """
+
+    chapter_id: str
+    png: bytes
+    crop: tuple[int, int, int, int]
+
+
+@dataclass(frozen=True)
 class Clip:
     """One package capture, its chapters and optional demo-promotion suggestions."""
 
@@ -100,6 +115,8 @@ class Clip:
     chapters: tuple[Chapter, ...]
     suggestions: tuple[EntitySuggestion, ...] = ()
     trim_before: float = 0.0
+    # Frame-alignment reference data; deliberately not serialized into the props.
+    paint_markers: tuple[PaintMarker, ...] = ()
 
 
 class EntityIdentity(TypedDict):

@@ -36,6 +36,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.kernel.db.testsupport import drop_database, test_database
 from app.kernel.interchange.demos import DEMO_SLUGS
 from app.kernel.testing.stack import API_URL, ATTACH, WEB_URL, run_stack, stop_shared_web
+from scripts.demo_video.alignment import align_marked_clip
 from scripts.demo_video.overlay import OVERLAY_SCRIPT
 from scripts.demo_video.review import timing_table, write_sheets
 from scripts.demo_video_manifest import (
@@ -328,6 +329,14 @@ def capture(recipe: Recipe, staging: Path) -> tuple[Clip, ...]:
                 raise DemoVideoError(
                     f"package {package!r} returned clip id {clip.id!r}; names must match"
                 )
+            if clip.paint_markers:
+                ffmpeg = shutil.which("ffmpeg")
+                if ffmpeg is None:
+                    raise DemoVideoError(
+                        f"package {package!r} needs the painted-frame alignment; "
+                        "system ffmpeg is not installed"
+                    )
+                clip = align_marked_clip(clip, destination, Path(ffmpeg))
             if recipe.setup and not novel_id:
                 response = api.get("/api/writing/novels")
                 response.raise_for_status()

@@ -3,21 +3,44 @@
 from __future__ import annotations
 
 import re
+from dataclasses import replace
 from typing import TYPE_CHECKING, cast
 
 from playwright.sync_api import expect
 
 from scripts.demo_video.recorder import Recorder
-from scripts.demo_video_manifest import CaptureError, Clip
+from scripts.demo_video_manifest import (
+    CAPTURE_HEIGHT,
+    CAPTURE_SCALE,
+    CAPTURE_WIDTH,
+    CaptureError,
+    Clip,
+    PaintMarker,
+)
 
 if TYPE_CHECKING:
     import httpx
-    from playwright.sync_api import Page
+    from playwright.sync_api import FloatRect, Page
 
 
-# The route's shell paints before the shelf's content; the heading's box exists first.
-# The capture waits this beat after the heading so the chapter opens on the painted page.
-LIBRARY_PAINT_SETTLE_MS = 300
+# The marker's box is padded in CSS pixels (then clamped to the screenshot) so the
+# reference crop carries a little context around the Dead Signal card.
+MARKER_PAD_CSS = 8
+
+
+def _paint_marker(png: bytes, box: FloatRect | None, chapter_id: str) -> PaintMarker:
+    """Build the padded, clamped reference crop for one painted region."""
+    if box is None:
+        raise CaptureError("the Dead Signal card has no box to align against")
+    width = round(CAPTURE_WIDTH * CAPTURE_SCALE)
+    height = round(CAPTURE_HEIGHT * CAPTURE_SCALE)
+    left = max(0, round((box["x"] - MARKER_PAD_CSS) * CAPTURE_SCALE))
+    top = max(0, round((box["y"] - MARKER_PAD_CSS) * CAPTURE_SCALE))
+    right = min(width, round((box["x"] + box["width"] + MARKER_PAD_CSS) * CAPTURE_SCALE))
+    bottom = min(height, round((box["y"] + box["height"] + MARKER_PAD_CSS) * CAPTURE_SCALE))
+    if right <= left or bottom <= top:
+        raise CaptureError("the Dead Signal card's box is outside the captured frame")
+    return PaintMarker(chapter_id=chapter_id, png=png, crop=(left, top, right, bottom))
 
 
 def first_start_copy(locale: str) -> dict[str, tuple[str, str]]:
@@ -152,12 +175,14 @@ def capture(page: Page, api: httpx.Client, novel_id: str, locale: str) -> Clip:
 
     library = page.get_by_role("heading", name="The Bookshelf")
     book = page.get_by_role("heading", name="Dead Signal", level=2)
-    # The route paints its shell before the shelf's content: the heading's box exists
-    # before the page is drawn. Wait one paint beat after the heading so the chapter's
-    # first frame is the painted library, not the empty shell.
-    expect(library).to_be_visible()
-    page.wait_for_timeout(LIBRARY_PAINT_SETTLE_MS)
-    with recorder.chapter("library", book, ready=library) as handle:
+    # Chapter boundaries come from the recorded clock, which can open on the shell the
+    # route painted before the shelf. The screenshot and the card's padded crop are
+    # reference data for the post-capture alignment, not a timing trick.
+    expect(book).to_be_visible()
+    marker_box = book.bounding_box()
+    marker_png = page.screenshot()
+    marker = _paint_marker(marker_png, marker_box, "library")
+    with recorder.chapter("library", book) as handle:
         expect(page).to_have_url(re.compile(r"/$"))
         expect(library).to_be_visible()
         expect(book).to_be_visible()
@@ -184,4 +209,5 @@ def capture(page: Page, api: httpx.Client, novel_id: str, locale: str) -> Clip:
 
         handle.hold(4.4)
 
-    return recorder.clip("first_start")
+    clip = recorder.clip("first_start")
+    return replace(clip, paint_markers=(marker,))
