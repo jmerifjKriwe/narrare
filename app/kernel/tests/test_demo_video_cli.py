@@ -67,9 +67,10 @@ def test_pointer_translates_instantly_and_the_inner_svg_pulses() -> None:
     # only the inner SVG moves, down for 160 ms and back over 80 ms.
     assert "transition:none" in OVERLAY_SCRIPT
     assert "transition:transform 160ms" not in OVERLAY_SCRIPT
-    assert "scale(0.88)" in OVERLAY_SCRIPT
-    assert "160" in OVERLAY_SCRIPT and "80ms" in OVERLAY_SCRIPT
-    assert "pointerSvg.style.transition" in OVERLAY_SCRIPT
+    assert 'pointerSvg.style.transform = "scale(0.88)"' in OVERLAY_SCRIPT
+    assert 'pointerSvg.style.transition = "transform 80ms ease-out"' in OVERLAY_SCRIPT
+    # The hold is the timer's exact 160 ms argument, not any string containing "160".
+    assert "}, 160);" in OVERLAY_SCRIPT
     assert "pointer.style.transform = `translate(${x}px, ${y}px)`;" in OVERLAY_SCRIPT
 
 
