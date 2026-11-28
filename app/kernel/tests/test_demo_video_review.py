@@ -22,34 +22,37 @@ from scripts.demo_video_manifest import PlacedChapter, PlacedClip, VideoProps
 if TYPE_CHECKING:
     import pytest
 
-ROOT = Path("/repo")
-PNPM = Path("/usr/bin/pnpm")
+FFMPEG = Path("/usr/bin/ffmpeg")
 RENDERED = Path("/repo/.demo-video/rendered.mp4")
+
+
+def _chapter(identifier: str, start: int, duration: int, camera: str = "ease") -> PlacedChapter:
+    return PlacedChapter(
+        id=identifier,
+        title="You decide" if identifier == "a" else "Saved",
+        caption=(
+            "Tab accepts the ghost: now it is manuscript."
+            if identifier == "a"
+            else "The entry is in the canon."
+        ),
+        focus=None,
+        local_start_frame=start,
+        duration_frames=duration,
+        live_frames=duration,
+        keep_clear=None,
+        camera=camera,
+    )
 
 
 def _props() -> VideoProps:
     """Two chapters of 150 and 90 output frames inside one 240-frame clip."""
-    first = PlacedChapter(
-        id="a",
-        title="You decide",
-        caption="Tab accepts the ghost: now it is manuscript.",
-        focus=None,
-        local_start_frame=0,
-        duration_frames=150,
-        live_frames=150,
-        keep_clear=None,
-        camera="ease",
-    )
-    second = PlacedChapter(
-        id="b",
-        title="Saved",
-        caption="The entry is in the canon.",
-        focus=None,
-        local_start_frame=150,
-        duration_frames=90,
-        live_frames=90,
-        keep_clear=None,
-        camera="cut",
+    clip = PlacedClip(
+        "demo",
+        "captures/demo.webm",
+        120,
+        240,
+        0,
+        (_chapter("a", 0, 150), _chapter("b", 150, 90, "cut")),
     )
     return VideoProps(
         title="Demo",
@@ -61,7 +64,39 @@ def _props() -> VideoProps:
         intro_frames=120,
         outro_frames=120,
         total_frames=480,
-        clips=(PlacedClip("demo", "captures/demo.webm", 120, 240, 0, (first, second)),),
+        clips=(clip,),
+    )
+
+
+def _two_clip_props() -> VideoProps:
+    """Two clips that both name their only chapter ``a``."""
+    first = PlacedClip(
+        "first",
+        "captures/first.webm",
+        120,
+        150,
+        0,
+        (_chapter("a", 0, 150),),
+    )
+    second = PlacedClip(
+        "second",
+        "captures/second.webm",
+        270,
+        90,
+        0,
+        (_chapter("a", 0, 90, "cut"),),
+    )
+    return VideoProps(
+        title="Demo",
+        subtitle="A demo.",
+        locale="en",
+        fps=30,
+        width=1920,
+        height=1080,
+        intro_frames=120,
+        outro_frames=120,
+        total_frames=480,
+        clips=(first, second),
     )
 
 
@@ -106,27 +141,25 @@ def _fake_ffmpeg(monkeypatch: pytest.MonkeyPatch) -> list[tuple[list[str], dict[
     return calls
 
 
-def test_write_sheets_uses_remotion_ffmpeg_without_a_shell(
+def test_write_sheets_uses_system_ffmpeg_without_a_shell(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     calls = _fake_ffmpeg(monkeypatch)
     destination = tmp_path / "sheets"
 
-    files = write_sheets(PNPM, ROOT, RENDERED, _props(), destination)
+    files = write_sheets(FFMPEG, RENDERED, _props(), destination)
 
-    prefix = [str(PNPM), "--dir", str(ROOT / "video"), "exec", "remotion", "ffmpeg"]
     assert calls
-    assert all(command[:6] == prefix for command, _kwargs in calls)
+    assert all(command[0] == str(FFMPEG) for command, _kwargs in calls)
     assert all(kwargs.get("shell") is not True for _command, kwargs in calls)
-    assert all(kwargs.get("cwd") == ROOT for _command, kwargs in calls)
     assert {path.name for path in files} == {
         "overview.png",
-        "chapter-a.png",
-        "chapter-b.png",
-        "boundary-1-a.png",
-        "boundary-2-b.png",
-        "action-1-a.png",
-        "action-2-b.png",
+        "chapter-demo-a.png",
+        "chapter-demo-b.png",
+        "boundary-1-demo-a.png",
+        "boundary-2-demo-b.png",
+        "action-1-demo-a.png",
+        "action-2-demo-b.png",
     }
     assert all(path.is_file() for path in files)
 
@@ -135,12 +168,38 @@ def test_write_sheets_uses_remotion_ffmpeg_without_a_shell(
     assert "select=" in overview
     assert f"scale={OVERVIEW_TILE[0]}:{OVERVIEW_TILE[1]}" in overview
     assert "tile=3x2" in overview
-    boundary = by_name["boundary-1-a.png"]
+    boundary = by_name["boundary-1-demo-a.png"]
     assert f"fps={STRIP_FPS}" in boundary
     assert f"scale={STRIP_TILE[0]}:{STRIP_TILE[1]}" in boundary
     assert "tile=4x4" in boundary
-    action = by_name["action-1-a.png"]
+    action = by_name["action-1-demo-a.png"]
     assert "fps=5" in action and "tile=4x2" in action
+
+    # Seek before the input, or the tiled frame lands at the window end and -t drops it.
+    for name in ("boundary-1-demo-a.png", "action-1-demo-a.png"):
+        command = next(command for command, _kwargs in calls if Path(command[-1]).name == name)
+        assert command.index("-ss") < command.index("-i")
+
+
+def test_write_sheets_removes_stale_files_and_names_chapters_by_clip(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _calls = _fake_ffmpeg(monkeypatch)
+    destination = tmp_path / "sheets"
+    destination.mkdir()
+    stale = destination / "chapter-stale.png"
+    stale.write_bytes(b"stale")
+
+    files = write_sheets(FFMPEG, RENDERED, _two_clip_props(), destination)
+
+    assert not stale.exists()
+    names = {path.name for path in files}
+    assert "chapter-first-a.png" in names
+    assert "chapter-second-a.png" in names
+    assert "boundary-1-first-a.png" in names
+    assert "boundary-2-second-a.png" in names
+    assert "action-1-first-a.png" in names
+    assert "action-2-second-a.png" in names
 
 
 def test_boundary_and_action_windows_use_the_briefs_frame_constants() -> None:

@@ -380,13 +380,20 @@ def produce(recipe_path: Path, output: Path | None = None) -> Path:
         subprocess.run(command, cwd=ROOT, check=True)  # noqa: S603 fixed argv, no shell
         validate_render(probe_video(Path(pnpm), ROOT, rendered), props)
         sheets_dir = Path(tempfile.gettempdir()) / "narrare-demo-video" / recipe.id
-        try:
-            write_sheets(Path(pnpm), ROOT, rendered, props, sheets_dir)
-        except (subprocess.CalledProcessError, OSError) as error:
-            print(f"review sheets skipped ({error}): watch {destination}", file=sys.stderr)
+        ffmpeg = shutil.which("ffmpeg")
+        if ffmpeg is None:
+            print(
+                "review sheets skipped: system ffmpeg not found; install ffmpeg to produce sheets",
+                file=sys.stderr,
+            )
         else:
-            print(f"review sheets: {sheets_dir}")
-            print(timing_table(props))
+            try:
+                write_sheets(Path(ffmpeg), rendered, props, sheets_dir)
+            except (subprocess.CalledProcessError, OSError) as error:
+                print(f"review sheets skipped ({error}): watch {destination}", file=sys.stderr)
+            else:
+                print(f"review sheets: {sheets_dir}")
+                print(timing_table(props))
         suggestions = tuple(suggestion for clip in clips for suggestion in clip.suggestions)
         suggestions_path = staging / "suggestions.json"
         write_promotion_suggestions(suggestions_path, recipe.demo, suggestions)

@@ -1,14 +1,16 @@
 """Review sheets for one rendered demo video: where to look, and at what pace.
 
-The sheets are contact prints made with Remotion's own ffmpeg, so the review needs no
-second renderer and no new system dependency. Nothing is burned into an image; the
-timing table on stdout names every frame. A failed sheet write must never stop the film
-from being published — the MP4 is still the product, and the run says to watch it.
+The sheets are contact prints made with the system ffmpeg: Remotion's bundled binary is
+minimal and lacks ``select``, ``tile`` and ``fps``. Nothing is burned into an image; the
+timing table on stdout names every frame. The CLI resolves the executable and skips the
+sheets when it is absent. A failed sheet write must never stop the film from being
+published — the MP4 is still the product, and the run says to watch it.
 """
 
 from __future__ import annotations
 
 import math
+import shutil
 import subprocess
 from typing import TYPE_CHECKING
 
@@ -90,18 +92,10 @@ def timing_table(props: VideoProps) -> str:
     )
 
 
-def _ffmpeg(pnpm: Path, root: Path, *arguments: str) -> None:
-    """Run Remotion's ffmpeg with a fixed argv and no shell."""
-    command = [
-        str(pnpm),
-        "--dir",
-        str(root / "video"),
-        "exec",
-        "remotion",
-        "ffmpeg",
-        *arguments,
-    ]
-    subprocess.run(command, cwd=root, check=True, capture_output=True, text=True)  # noqa: S603
+def _ffmpeg(ffmpeg: Path, *arguments: str) -> None:
+    """Run the resolved system ffmpeg with a fixed argv and no shell."""
+    command = [str(ffmpeg), *arguments]
+    subprocess.run(command, check=True, capture_output=True, text=True)  # noqa: S603
 
 
 def _select(frames: list[int]) -> str:
@@ -109,10 +103,9 @@ def _select(frames: list[int]) -> str:
     return "select=" + "+".join(f"eq(n\\,{frame})" for frame in frames)
 
 
-def _single_frame(pnpm: Path, root: Path, rendered: Path, path: Path, filter_chain: str) -> None:
+def _single_frame(ffmpeg: Path, rendered: Path, path: Path, filter_chain: str) -> None:
     _ffmpeg(
-        pnpm,
-        root,
+        ffmpeg,
         "-y",
         "-i",
         str(rendered),
@@ -125,8 +118,7 @@ def _single_frame(pnpm: Path, root: Path, rendered: Path, path: Path, filter_cha
 
 
 def _strip(
-    pnpm: Path,
-    root: Path,
+    ffmpeg: Path,
     rendered: Path,
     *,
     start_seconds: float,
@@ -134,14 +126,15 @@ def _strip(
     filter_chain: str,
     path: Path,
 ) -> None:
+    # Seek before the input: an output-side ``-ss`` leaves the tiled frame's
+    # timestamp at the window end, where ``-t`` drops it and the sheet is empty.
     _ffmpeg(
-        pnpm,
-        root,
+        ffmpeg,
         "-y",
-        "-i",
-        str(rendered),
         "-ss",
         f"{start_seconds:.6f}",
+        "-i",
+        str(rendered),
         "-t",
         f"{seconds:.6f}",
         "-vf",
@@ -153,13 +146,14 @@ def _strip(
 
 
 def write_sheets(
-    pnpm: Path,
-    root: Path,
+    ffmpeg: Path,
     rendered: Path,
     props: VideoProps,
     destination: Path,
 ) -> list[Path]:
-    """Write overview, chapter, boundary and action sheets; return their paths."""
+    """Replace the sheets with a fresh set and return their paths."""
+    if destination.exists():
+        shutil.rmtree(destination)
     destination.mkdir(parents=True, exist_ok=True)
     files: list[Path] = []
 
@@ -168,8 +162,7 @@ def write_sheets(
     rows = math.ceil(len(frames) / OVERVIEW_COLUMNS)
     overview_path = destination / "overview.png"
     _single_frame(
-        pnpm,
-        root,
+        ffmpeg,
         rendered,
         overview_path,
         f"{_select(frames)},scale={OVERVIEW_TILE[0]}:{OVERVIEW_TILE[1]},"
@@ -180,17 +173,16 @@ def write_sheets(
     for clip, chapter in _chapters(props):
         start = clip.from_frame + chapter.local_start_frame
         frame = start + round(chapter.duration_frames * 0.6)
-        chapter_path = destination / f"chapter-{chapter.id}.png"
-        _single_frame(pnpm, root, rendered, chapter_path, _select([frame]))
+        chapter_path = destination / f"chapter-{clip.id}-{chapter.id}.png"
+        _single_frame(ffmpeg, rendered, chapter_path, _select([frame]))
         files.append(chapter_path)
 
     for number, (clip, chapter) in enumerate(_chapters(props), start=1):
         start = clip.from_frame + chapter.local_start_frame
         first = max(0, start - BOUNDARY_BEFORE_FRAMES)
-        boundary_path = destination / f"boundary-{number}-{chapter.id}.png"
+        boundary_path = destination / f"boundary-{number}-{clip.id}-{chapter.id}.png"
         _strip(
-            pnpm,
-            root,
+            ffmpeg,
             rendered,
             start_seconds=first / props.fps,
             seconds=(BOUNDARY_AFTER_FRAMES + start - first) / props.fps,
@@ -203,10 +195,9 @@ def write_sheets(
 
     for number, (clip, chapter) in enumerate(_chapters(props), start=1):
         start = clip.from_frame + chapter.local_start_frame
-        action_path = destination / f"action-{number}-{chapter.id}.png"
+        action_path = destination / f"action-{number}-{clip.id}-{chapter.id}.png"
         _strip(
-            pnpm,
-            root,
+            ffmpeg,
             rendered,
             start_seconds=start / props.fps,
             seconds=ACTION_FRAMES / ACTION_FPS,

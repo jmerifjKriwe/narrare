@@ -374,7 +374,7 @@ def _render_fixture(
         return (clip,)
 
     def fake_which(name: str) -> str:
-        return "/usr/bin/pnpm"
+        return "/usr/bin/pnpm" if name == "pnpm" else "/usr/bin/ffmpeg"
 
     def fake_run(command: list[str], **kwargs: object) -> None:
         events.append("render")
@@ -389,12 +389,12 @@ def _render_fixture(
         events.append(Path(destination).name)
 
     def fake_write_sheets(
-        pnpm: Path,
-        root: Path,
+        ffmpeg: Path,
         rendered: Path,
         props: object,
         sheets: Path,
     ) -> list[Path]:
+        assert ffmpeg == Path("/usr/bin/ffmpeg")
         events.append("sheets")
         return []
 
@@ -449,13 +449,12 @@ def test_failed_sheets_do_not_stop_publication(
     output, recipe_path, events = _render_fixture(tmp_path, monkeypatch, _probe_payload())
 
     def fail_sheets(
-        pnpm: Path,
-        root: Path,
+        ffmpeg: Path,
         rendered: Path,
         props: object,
         sheets: Path,
     ) -> list[Path]:
-        raise OSError("ffmpeg is missing")
+        raise OSError("ffmpeg failed")
 
     monkeypatch.setattr(demo_video_cli, "write_sheets", fail_sheets)
 
@@ -466,6 +465,29 @@ def test_failed_sheets_do_not_stop_publication(
     captured = capsys.readouterr()
     assert "review sheets skipped" in captured.err
     assert f"watch {output}" in captured.err
+
+
+def test_missing_system_ffmpeg_skips_sheets_and_still_publishes(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    output, recipe_path, events = _render_fixture(tmp_path, monkeypatch, _probe_payload())
+
+    def which(name: str) -> str | None:
+        return "/usr/bin/pnpm" if name == "pnpm" else None
+
+    monkeypatch.setattr(demo_video_cli.shutil, "which", which)
+
+    assert demo_video_cli.produce(recipe_path, output) == output
+
+    assert events == ["render", "probe", "demo.mp4", "demo.suggestions.json"]
+    captured = capsys.readouterr()
+    assert (
+        "review sheets skipped: system ffmpeg not found; "
+        "install ffmpeg to produce sheets" in captured.err
+    )
+    assert "review sheets:" not in captured.out
 
 
 def test_produce_leaves_the_previous_output_when_render_metadata_is_wrong(
