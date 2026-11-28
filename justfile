@@ -103,10 +103,10 @@ test-cov:
 
 # Every capability E2E: real browser, real API, real Postgres. `all` or a
 # capability name overrides the affected default. Workers: the second argument,
-# else NARRE_E2E_WORKERS, else two when the machine has 6 GB to spare and one
-# below that — this host OOM-killed a browser on a nine-gigabyte box shared with
-# other sessions (#776). An attached instance (the container gate) runs
-# serially: it has one database and no stack per worker.
+# else two when the machine has 6 GB to spare and one below that — this host
+# OOM-killed a browser on a nine-gigabyte box shared with other sessions (#776).
+# An attached instance (the container gate) always runs serially: it has one
+# database and no stack per worker.
 test-e2e scope="affected" workers="":
     #!/usr/bin/env bash
     set -euo pipefail
@@ -116,14 +116,17 @@ test-e2e scope="affected" workers="":
       echo "no capability touched — no browser suite owed"
       exit 0
     fi
-    if [ -z "${workers}" ]; then
+    if [ -n "${NARRE_E2E_ATTACH:-}" ]; then
+      workers=0
+      echo "E2E attached at ${NARRE_E2E_ATTACH} on -n 0"
+    elif [ -z "${workers}" ]; then
       available_mb=$(awk '/^MemAvailable:/ {printf "%d", $2 / 1024}' /proc/meminfo)
       if [ "${available_mb}" -ge 6000 ]; then workers=2; else workers=1; fi
       echo "E2E on ${workers} worker(s); ${available_mb} MB available"
     else
       echo "E2E on ${workers} worker(s)"
     fi
-    uv run pytest $paths -v -m "e2e and not showcase" --timeout=60 -n "$workers"
+    uv run pytest $paths -v -m e2e --timeout=60 -n "$workers"
 
 # One E2E file, node or `-k` selection with the suite's own marker and timeout
 # (no affected resolver): just test-e2e-file <file> --lf — setup's suite is
