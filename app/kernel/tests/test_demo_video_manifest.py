@@ -128,6 +128,27 @@ def write_recipe(tmp_path: Path, **overrides: object) -> Path:
     return path
 
 
+def _recipe() -> Recipe:
+    return Recipe(
+        id="entity-interview",
+        title="Build an entity with the assistant",
+        subtitle="A guided interview becomes a reviewed entity and relation.",
+        demo="dead-signal",
+        locale="de",
+        packages=("entity_interview",),
+        output=Path("assets/video/entity-interview.mp4"),
+    )
+
+
+def _clip(*chapters: Chapter) -> Clip:
+    return Clip(
+        id="entity_interview",
+        src="captures/entity_interview.webm",
+        duration=chapters[-1].end,
+        chapters=chapters,
+    )
+
+
 def test_load_recipe_preserves_package_order_and_output(tmp_path: Path) -> None:
     path = tmp_path / "demo-recipe.json"
     path.write_text(json.dumps(recipe_data()), encoding="utf-8")
@@ -524,3 +545,89 @@ def test_recipe_outro_is_carried_into_the_rendered_props(tmp_path: Path) -> None
         "title": "You keep the final say.",
         "body": "Nothing is saved until you review and approve it.",
     }
+
+
+def test_props_carry_close_keep_clear_and_camera() -> None:
+    props = build_video_props(
+        _recipe(),
+        (
+            _clip(
+                Chapter(
+                    id="a",
+                    title="T",
+                    caption="C",
+                    start=0.0,
+                    end=2.0,
+                    focus=None,
+                    freeze_from=1.5,
+                    keep_clear=Focus(0.1, 0.1, 0.2, 0.2),
+                    camera="cut",
+                )
+            ),
+        ),
+    )
+
+    chapter = props.clips[0].chapters[0]
+    assert chapter.live_frames == 45  # round(1.5 s * 30 fps)
+    assert chapter.keep_clear == Focus(0.1, 0.1, 0.2, 0.2)
+    assert chapter.camera == "cut"
+    assert chapter.duration_frames == 60  # unchanged: the raw length
+
+
+def test_chapter_rejects_a_close_outside_its_time() -> None:
+    clip = _clip(
+        Chapter(
+            id="a",
+            title="T",
+            caption="C",
+            start=0.0,
+            end=2.0,
+            focus=None,
+            freeze_from=2.5,
+        )
+    )
+
+    with pytest.raises(TimelineError, match="freeze_from"):
+        build_video_props(_recipe(), (clip,))
+
+
+def test_chapter_rejects_an_unknown_camera_mode() -> None:
+    clip = _clip(
+        Chapter(
+            id="a",
+            title="T",
+            caption="C",
+            start=0.0,
+            end=2.0,
+            focus=None,
+            camera="pan",
+        )
+    )
+
+    with pytest.raises(TimelineError, match="camera"):
+        build_video_props(_recipe(), (clip,))
+
+
+def test_write_video_props_emits_close_keep_clear_and_camera(tmp_path: Path) -> None:
+    clip = _clip(
+        Chapter(
+            id="a",
+            title="T",
+            caption="C",
+            start=0.0,
+            end=2.0,
+            focus=None,
+            freeze_from=1.5,
+            keep_clear=Focus(0.1, 0.1, 0.2, 0.2),
+            camera="cut",
+        )
+    )
+    props = build_video_props(_recipe(), (clip,))
+    path = tmp_path / "props.json"
+
+    write_video_props(path, props)
+
+    chapter = json.loads(path.read_text(encoding="utf-8"))["clips"][0]["chapters"][0]
+    assert chapter["liveFrames"] == 45
+    assert chapter["keepClear"] == {"x": 0.1, "y": 0.1, "width": 0.2, "height": 0.2}
+    assert chapter["camera"] == "cut"

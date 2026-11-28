@@ -26,6 +26,7 @@ CAPTURE_HEIGHT = 720
 # --force-device-scale-factor so the 1280x720 CSS viewport rasterises at a
 # native 1920x1080 instead of being padded or upscaled.
 CAPTURE_SCALE = 1.5
+CAMERA_MODES = ("ease", "cut")
 _EPSILON = 1e-9
 
 
@@ -84,6 +85,9 @@ class Chapter:
     start: float
     end: float
     focus: Focus | None
+    freeze_from: float | None = None
+    keep_clear: Focus | None = None
+    camera: str = "ease"
 
 
 @dataclass(frozen=True)
@@ -145,6 +149,9 @@ class PlacedChapter:
     focus: Focus | None
     local_start_frame: int
     duration_frames: int
+    live_frames: int
+    keep_clear: Focus | None
+    camera: str
 
 
 @dataclass(frozen=True)
@@ -304,6 +311,16 @@ def _validate_chapters(clip: Clip) -> None:
             raise TimelineError(f"chapter {chapter.id!r} must move forward in time")
         if not math.isclose(chapter.start, expected_start, abs_tol=_EPSILON):
             raise TimelineError(f"clip {clip.id!r} chapters must be contiguous")
+        if chapter.camera not in CAMERA_MODES:
+            raise TimelineError(
+                f"chapter {chapter.id!r} camera must be one of {', '.join(CAMERA_MODES)}"
+            )
+        if chapter.freeze_from is not None and not (
+            chapter.start < chapter.freeze_from <= chapter.end
+        ):
+            raise TimelineError(
+                f"chapter {chapter.id!r} freeze_from must be after its start and by its end"
+            )
         expected_start = chapter.end
     if not math.isclose(expected_start, clip.duration, abs_tol=_EPSILON):
         raise TimelineError(f"clip {clip.id!r} chapters must cover its full duration")
@@ -337,6 +354,7 @@ def build_video_props(
         _validate_chapters(clip)
         for chapter in clip.chapters:
             _focus(asdict(chapter.focus) if chapter.focus is not None else None)
+            _focus(asdict(chapter.keep_clear) if chapter.keep_clear is not None else None)
         duration_frames = math.ceil(clip.duration * fps - _EPSILON)
         if duration_frames <= 0:
             raise TimelineError(f"clip {clip.id!r} is shorter than one frame")
@@ -347,6 +365,11 @@ def build_video_props(
             chapter_frames = local_end - local_start
             if chapter_frames <= 0:
                 raise TimelineError(f"chapter {chapter.id!r} is shorter than one frame")
+            live_frames = (
+                round(chapter.freeze_from * fps) - local_start
+                if chapter.freeze_from is not None
+                else local_end - local_start
+            )
             placed_chapters.append(
                 PlacedChapter(
                     id=chapter.id,
@@ -355,6 +378,9 @@ def build_video_props(
                     focus=chapter.focus,
                     local_start_frame=local_start,
                     duration_frames=chapter_frames,
+                    live_frames=live_frames,
+                    keep_clear=chapter.keep_clear,
+                    camera=chapter.camera,
                 )
             )
         placed.append(
@@ -455,6 +481,11 @@ def write_video_props(path: Path, props: VideoProps) -> None:
                         "focus": asdict(chapter.focus) if chapter.focus is not None else None,
                         "localStartFrame": chapter.local_start_frame,
                         "durationFrames": chapter.duration_frames,
+                        "liveFrames": chapter.live_frames,
+                        "keepClear": (
+                            asdict(chapter.keep_clear) if chapter.keep_clear is not None else None
+                        ),
+                        "camera": chapter.camera,
                     }
                     for chapter in clip.chapters
                 ],
