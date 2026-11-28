@@ -2559,6 +2559,60 @@ describe("the floor's ask", () => {
     expect(screen.queryByTestId("toast")).toBeNull();
     unsubscribe();
   });
+
+  it("the ok answer is the reconciliation — no second request, the page follows the row", async () => {
+    // HD-11: another writer holds `fr`, the click's write is refused, and the
+    // ask answers `fr` once — then the service falls silent. A refetch here
+    // would fail and dress the outage as nulls, turning the page; the answer
+    // itself must write both entries.
+    setUp = true;
+    storedLocale = "de";
+    resetCatalogs();
+    setCatalog("de", de);
+    applyLocale("de");
+    api.PATCH.mockResolvedValueOnce({
+      error: { detail: "refused" },
+      response: new Response(null, { status: 503 }),
+    });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <ToastProvider>
+          <SaveSurfaceProbe />
+          <SettingsAdopter />
+          <LanguageSwitcher variant="welcome" />
+        </ToastProvider>
+      </QueryClientProvider>,
+    );
+    await waitFor(() => expect(queryClient.getQueryState(["settings", "read"])?.status).toBe("success"));
+    await waitFor(() => expect(queryClient.getQueryState(["settings"])?.status).toBe("success"));
+    const before = settingsReads();
+    const { fetches, unsubscribe } = watchSettingsFetches();
+    // The ask is answered; every later request is refused by the silence.
+    api.GET.mockRejectedValue(new Error("offline"));
+    api.GET.mockImplementationOnce(async (path: string) => {
+      if (path !== "/api/settings") throw new Error(`unexpected request: ${path}`);
+      return { data: { locale: "fr", theme: null }, response: ok() };
+    });
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("radio", { name: "Français" }));
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    // The answer's row stands in both entries in their own shapes, the store
+    // adopts it, the page follows it — and no settings query ever fetched.
+    await waitFor(() =>
+      expect(queryClient.getQueryData<{ locale: string | null }>(["settings"])?.locale).toBe("fr"),
+    );
+    expect(queryClient.getQueryData<{ locale: string | null }>(["settings", "read"])?.locale).toBe("fr");
+    expect(chosenLocale()).toBe("fr");
+    expect(activeLocale()).toBe("fr");
+    expect(fetches).toHaveLength(0);
+    expect(settingsReads()).toBe(before + 1);
+    unsubscribe();
+  });
 });
 
 // --- Fix round 3 — a save that took the pending language --------------------
@@ -2626,7 +2680,7 @@ describe("a failed switch after a save took the pending language", () => {
     quiet.mockRestore();
   });
 
-  it("a plain failed switch asks once and refetches the same row", async () => {
+  it("a plain failed switch asks once and writes the same row without a fetch", async () => {
     setUp = true;
     storedLocale = "de";
     resetCatalogs();
@@ -2658,12 +2712,14 @@ describe("a failed switch after a save took the pending language", () => {
     });
     await act(async () => {});
 
-    // The ask answered the same row, so the entries refetch and the page is
-    // unchanged: the floor's language and the load's one toast stand.
-    expect(settingsReads()).toBeGreaterThan(before);
-    expect(fetches.length).toBeGreaterThan(0);
+    // The ask answered the same row: it is written into both entries, no
+    // settings query fetches, and the page is unchanged — the floor's language
+    // and the load's one toast stand.
+    expect(settingsReads()).toBe(before + 1);
+    expect(fetches).toHaveLength(0);
     expect(activeLocale()).toBe("de");
     expect(queryClient.getQueryData<{ locale: string | null }>(["settings", "read"])?.locale).toBe("de");
+    expect(queryClient.getQueryData<{ locale: string | null }>(["settings"])?.locale).toBe("de");
     expect(screen.getAllByTestId("toast")).toHaveLength(1);
     unsubscribe();
     quiet.mockRestore();

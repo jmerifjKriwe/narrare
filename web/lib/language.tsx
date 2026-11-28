@@ -316,25 +316,53 @@ function revealLocaleFloor(): void {
 /**
  * The floor asks the server once, directly through the client the write uses —
  * not the tolerant settings query, whose outage dressing answers `{locale:
- * null}` and would turn the page. Only a live answer reconciles: it refetches
- * the settings entries the surfaces observe, so each goes through its own
- * query function and the boot adopts the row; an entry no surface has mounted
- * is marked stale and refreshed when it is next read — the same reach a landed
- * write's invalidation has. A failed or refused request leaves the floor, the
- * toast and the page as they are. And only when no live layer stands when the
- * answer arrives: a click made while the ask is out owns the state, and its own
- * landing reconciles (round 2's I1 must not return through this door).
+ * null}` and would turn the page. The live answer IS the reconciliation: on an
+ * ok body it writes the row into both settings caches in each hook's own
+ * success shape (`useSettingsQuery`'s tolerant read, `useSettings`' strict
+ * one), so the boot adopts it and no second request is issued — a refetch that
+ * then failed would dress the outage as nulls and turn the page. A failed or
+ * refused request leaves the floor, the toast and the page as they are. And
+ * only when no live layer stands when the answer arrives: a click made while
+ * the ask is out owns the state, and its own landing reconciles (round 2's I1
+ * must not return through this door).
  */
 async function askLocaleFloorOnce(): Promise<void> {
   let response: Response;
+  let data:
+    | {
+        locale: string | null;
+        theme: string | null;
+        author_name: string | null;
+        daily_goal_words: number | null;
+        update_check_interval_days: number | null;
+        email: string | null;
+      }
+    | undefined;
   try {
-    ({ response } = await client.GET("/api/settings"));
+    ({ data, response } = await client.GET("/api/settings"));
   } catch {
     return;
   }
-  if (!response.ok) return;
+  if (!response.ok || !data) return;
   if (localeLayers.some((layer) => liveLayer(layer.status))) return;
-  void queryClient.invalidateQueries({ queryKey: ["settings"] });
+  // Each entry in the shape its own query function answers with: the chrome's
+  // tolerant read has no update-check field, the settings surface's strict one
+  // carries it.
+  queryClient.setQueryData(["settings"], {
+    locale: data.locale ?? null,
+    theme: data.theme ?? null,
+    author_name: data.author_name ?? null,
+    daily_goal_words: data.daily_goal_words ?? null,
+    email: data.email ?? null,
+  });
+  queryClient.setQueryData(["settings", "read"], {
+    locale: data.locale ?? null,
+    theme: data.theme ?? null,
+    author_name: data.author_name ?? null,
+    daily_goal_words: data.daily_goal_words ?? null,
+    update_check_interval_days: data.update_check_interval_days ?? null,
+    email: data.email ?? null,
+  });
 }
 
 /** The newest layer a write backs: its rows, its language, its mirror. Every
