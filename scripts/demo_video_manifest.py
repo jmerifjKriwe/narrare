@@ -313,13 +313,15 @@ def _validate_chapters(clip: Clip) -> None:
             raise TimelineError(f"clip {clip.id!r} chapters must be contiguous")
         if chapter.camera not in CAMERA_MODES:
             raise TimelineError(
-                f"chapter {chapter.id!r} camera must be one of {', '.join(CAMERA_MODES)}"
+                f"chapter {chapter.id!r} camera must be one of {', '.join(CAMERA_MODES)}, "
+                f"got {chapter.camera!r}"
             )
         if chapter.freeze_from is not None and not (
             chapter.start < chapter.freeze_from <= chapter.end
         ):
             raise TimelineError(
-                f"chapter {chapter.id!r} freeze_from must be after its start and by its end"
+                f"chapter {chapter.id!r} freeze_from must be after its start and no later "
+                f"than its end, got {chapter.freeze_from!r}"
             )
         expected_start = chapter.end
     if not math.isclose(expected_start, clip.duration, abs_tol=_EPSILON):

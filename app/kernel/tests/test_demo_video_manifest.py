@@ -608,6 +608,101 @@ def test_chapter_rejects_an_unknown_camera_mode() -> None:
         build_video_props(_recipe(), (clip,))
 
 
+def test_chapter_rejects_a_close_at_its_start() -> None:
+    clip = _clip(
+        Chapter(
+            id="a",
+            title="T",
+            caption="C",
+            start=0.0,
+            end=2.0,
+            focus=None,
+            freeze_from=0.0,
+        )
+    )
+
+    with pytest.raises(TimelineError, match="freeze_from"):
+        build_video_props(_recipe(), (clip,))
+
+
+def test_chapter_accepts_a_close_at_its_end() -> None:
+    props = build_video_props(
+        _recipe(),
+        (
+            _clip(
+                Chapter(
+                    id="a",
+                    title="T",
+                    caption="C",
+                    start=0.0,
+                    end=2.0,
+                    focus=None,
+                    freeze_from=2.0,
+                )
+            ),
+        ),
+    )
+
+    chapter = props.clips[0].chapters[0]
+    assert chapter.live_frames == chapter.duration_frames == 60
+
+
+def test_chapter_rejects_a_keep_clear_outside_the_recorded_frame() -> None:
+    clip = _clip(
+        Chapter(
+            id="a",
+            title="T",
+            caption="C",
+            start=0.0,
+            end=2.0,
+            focus=None,
+            keep_clear=Focus(0.9, 0.1, 0.3, 0.2),
+        )
+    )
+
+    with pytest.raises(TimelineError, match="recorded frame"):
+        build_video_props(_recipe(), (clip,))
+
+
+def test_chapter_rejects_a_zero_width_keep_clear() -> None:
+    clip = _clip(
+        Chapter(
+            id="a",
+            title="T",
+            caption="C",
+            start=0.0,
+            end=2.0,
+            focus=None,
+            keep_clear=Focus(0.1, 0.1, 0.0, 0.2),
+        )
+    )
+
+    with pytest.raises(TimelineError, match="positive"):
+        build_video_props(_recipe(), (clip,))
+
+
+def test_write_video_props_defaults_a_chapter_without_a_close(tmp_path: Path) -> None:
+    clip = _clip(
+        Chapter(
+            id="a",
+            title="T",
+            caption="C",
+            start=0.0,
+            end=2.0,
+            focus=None,
+        )
+    )
+    props = build_video_props(_recipe(), (clip,))
+    path = tmp_path / "props.json"
+
+    write_video_props(path, props)
+
+    chapter = json.loads(path.read_text(encoding="utf-8"))["clips"][0]["chapters"][0]
+    assert chapter["liveFrames"] == chapter["durationFrames"] == 60
+    assert chapter["keepClear"] is None
+    assert chapter["camera"] == "ease"
+
+
 def test_write_video_props_emits_close_keep_clear_and_camera(tmp_path: Path) -> None:
     clip = _clip(
         Chapter(
