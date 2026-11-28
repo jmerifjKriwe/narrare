@@ -140,6 +140,7 @@ def _capture_first_start(
     )
     clock, page = fake_page(api=api)
     clicks: list[tuple[str, bool]] = []
+    holds: list[float] = []
 
     class SpyRecorder(Recorder):
         """Record each click's locator key and leaving flag before the real click."""
@@ -147,6 +148,10 @@ def _capture_first_start(
         def click(self, locator: Locator, *, leaves: bool = False) -> None:
             clicks.append((cast("FakeLocator", locator).key, leaves))
             super().click(locator, leaves=leaves)
+
+        def hold(self, seconds: float) -> None:
+            holds.append(seconds)
+            super().hold(seconds)
 
     page.roles.update(ROLES)
     page.labels.update({"Working title (bound)": "title", "Genre (bound)": "genre"})
@@ -187,7 +192,7 @@ def _capture_first_start(
     monkeypatch.setattr(recorder_module, "expect", fake_expect)
 
     clip = first_start.capture(cast("Page", page), cast("httpx.Client", api), "", "en")
-    return SimpleNamespace(page=page, api=api, state=state, clicks=clicks, clip=clip)
+    return SimpleNamespace(page=page, api=api, state=state, clicks=clicks, holds=holds, clip=clip)
 
 
 def test_capture_drives_the_real_setup_order_and_returns_no_suggestions(
@@ -244,6 +249,17 @@ def test_capture_drives_the_real_setup_order_and_returns_no_suggestions(
         ("continue-step-4", True),
         ("back-to-library", True),
     ]
+    # The five leaving clicks keep their 150 ms live margin by adding 150 ms to the
+    # hold before them; the library's hold is unchanged.
+    assert captured.holds == [
+        0.3,
+        3.55,
+        3.95,
+        2.95,
+        3.95,
+        4.45,
+        5.0,
+    ]
     assert [event[1] for event in page.events if event[0] == "click"] == [
         "dead-signal-link",
         "continue-step-2",
@@ -281,10 +297,14 @@ def test_capture_drives_the_real_setup_order_and_returns_no_suggestions(
     assert [event[1] for event in page.events if event[0] == "visible"] == [
         "welcome",
         "welcome",
+        "title",
         "basis",
+        "typology",
         "structure",
         "role",
         "ai-rules",
+        "provisioning",
+        "text:Novel basis & metadata",
         "provisioning",
         "provisioning",
         "ready",
@@ -331,17 +351,35 @@ def test_library_records_a_paint_marker_and_starts_immediately(
     assert first_visible["book"] == pytest.approx(provisioning_close + LIBRARY_CONTENT_SECONDS)
 
     # Content visible -> screenshot/marker -> chapter start, with nothing in between:
-    # no settle, no animation-frame or CDP handshake. The ai_rules role card is the
-    # same handshake on its own chapter, captured before it opens.
-    assert shots == [pytest.approx(first_visible["role"]), pytest.approx(first_visible["book"])]
+    # no settle, no animation-frame or CDP handshake. The basis form and the ai_rules
+    # role card are the same handshake on their own chapters, captured before they open.
+    assert shots == [
+        pytest.approx(first_visible["title"]),
+        pytest.approx(first_visible["typology"]),
+        pytest.approx(first_visible["role"]),
+        pytest.approx(first_visible["provisioning"]),
+        pytest.approx(first_visible["book"]),
+    ]
     assert library_start == pytest.approx(first_visible["book"])
     assert not any(event[0] in {"evaluate", "cdp", "cdp-session"} for event in captured.page.events)
 
     # The markers carry the screenshots and the cards' padded, clamped device-pixel crops.
     markers = captured.clip.paint_markers
-    assert [marker.chapter_id for marker in markers] == ["ai_rules", "library"]
+    assert [marker.chapter_id for marker in markers] == [
+        "basis",
+        "structure",
+        "ai_rules",
+        "provisioning",
+        "library",
+    ]
     assert all(marker.png == b"" for marker in markers)
-    assert [marker.crop for marker in markers] == [(138, 138, 462, 222), (138, 138, 462, 222)]
+    assert [marker.crop for marker in markers] == [
+        (138, 138, 462, 222),
+        (138, 138, 462, 222),
+        (138, 138, 462, 222),
+        (138, 138, 462, 222),
+        (138, 138, 462, 222),
+    ]
 
 
 def test_library_hold_survives_a_half_second_paint_alignment() -> None:

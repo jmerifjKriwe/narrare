@@ -77,6 +77,33 @@ def test_type_text_clicks_then_types_with_delay() -> None:
     assert page.values["field"] == "Continue"
 
 
+def test_a_leaving_click_closes_at_the_click_not_after_the_navigation_delay() -> None:
+    clock, page = fake_page()
+    recorder = Recorder(cast("Page", page), {"a": ("T", "C")}, clock=clock.monotonic)
+    recorder.start()
+    with recorder.chapter("a", page.get_by_test_id("box")) as handle:
+        handle.click(page.get_by_test_id("box"), leaves=True)
+    click = cast("float", next(e[2] for e in page.events if e[0] == "click"))
+    chapter = recorder.clip("demo").chapters[0]
+    assert chapter.freeze_from is not None
+    # The navigation the click starts must not be filmed: its frame is the close.
+    assert chapter.freeze_from - (click - recorder.trim_before) == pytest.approx(0.0, abs=1e-9)
+
+
+def test_a_hold_after_an_action_closes_at_the_holds_end() -> None:
+    clock, page = fake_page()
+    recorder = Recorder(cast("Page", page), {"a": ("T", "C")}, clock=clock.monotonic)
+    recorder.start()
+    with recorder.chapter("a", page.get_by_test_id("box")) as handle:
+        handle.click(page.get_by_test_id("box"))
+        handle.hold(2.0)
+    click = cast("float", next(e[2] for e in page.events if e[0] == "click"))
+    chapter = recorder.clip("demo").chapters[0]
+    assert chapter.freeze_from is not None
+    # The held frame is the chapter's last visible moment, not the earlier click's tail.
+    assert chapter.freeze_from - (click - recorder.trim_before) == pytest.approx(2.0, abs=1e-9)
+
+
 def test_a_chapter_closes_after_its_last_action_and_a_hold_is_not_an_action() -> None:
     clock, page = fake_page()
     recorder = Recorder(

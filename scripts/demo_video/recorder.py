@@ -3,10 +3,11 @@
 A package drives the real UI; this module owns the timing that turns the session into a
 chapter map. A chapter starts once its ready locator is visible, gives its first action a
 pre-roll (1.2 s while the camera eases in, 0.8 s while it cuts after a navigation) and
-closes 0.15 s after its last action, so the pressed control is in the chapter's last live
-frame. ``freeze_from`` marks that close. Chapters are contiguous, so the source between a
-close and the next start still belongs to the closed chapter; it can contain the
-navigation the next chapter's ready wait skipped.
+closes at its last visible moment: a ``leaves=True`` click closes on the click itself, a
+normal action keeps the 0.15 s beat that shows the pressed control, and a hold closes at
+its end. ``freeze_from`` marks that close. Chapters are contiguous, so the source between
+a close and the next start still belongs to the closed chapter; it can contain the
+navigation the next chapter's ready wait skipped, but the renderer freezes before it.
 
 Every action is real input, so the recorded page shows what happened: the pointer glides
 to the control before it clicks, and typing runs at the pace a viewer can follow.
@@ -81,7 +82,8 @@ class Recorder:
     is ready and held, then record chapters. A chapter records its start, its close and
     its focus; :meth:`clip` turns them into a contiguous clip, where ``freeze_from``
     marks the close and the source between it and the next start (navigation or other
-    gap footage) still belongs to the closed chapter.
+    gap footage) still belongs to the closed chapter. A leaving click is closed on the
+    click; a hold is closed at its end; any other last action keeps the 0.15 s beat.
 
     The same four actions work outside a chapter, for steps that pass through a screen
     the film does not narrate: they still perform the real input, but no pre-roll holds
@@ -106,6 +108,8 @@ class Recorder:
         self._last_close: float | None = None
         self._preroll_end: float | None = None
         self._last_action: float | None = None
+        self._last_action_leaves = False
+        self._last_hold: float | None = None
         self._chapter_open = False
         self._chapter_focus: Locator | None = None
         self._chapter_keep_clear: Locator | None = None
@@ -165,6 +169,8 @@ class Recorder:
             PREROLL_CUT_SECONDS if camera == "cut" else PREROLL_EASE_SECONDS
         )
         self._last_action = None
+        self._last_action_leaves = False
+        self._last_hold = None
         self._chapter_open = True
         self._chapter_focus = focus
         self._chapter_keep_clear = keep_clear
@@ -200,22 +206,26 @@ class Recorder:
             self._page.wait_for_timeout(CLICK_PAUSE_MS)
         locator.click()
         self._last_action = self._clock()
+        self._last_action_leaves = leaves
 
     def type_text(self, locator: Locator, text: str) -> None:
         """Click the field, then type into it at the recording's pace."""
         self.click(locator)
         locator.press_sequentially(text, delay=TYPE_DELAY_MS)
         self._last_action = self._clock()
+        self._last_action_leaves = False
 
     def press(self, key: str) -> None:
         """Send one named key, which the page shows as a key cap."""
         self._await_preroll()
         self._page.keyboard.press(key)
         self._last_action = self._clock()
+        self._last_action_leaves = False
 
     def hold(self, seconds: float) -> None:
         """Wait in front of the viewer; a hold is not an action and does not show input."""
         self._page.wait_for_timeout(int(seconds * 1000))
+        self._last_hold = self._clock()
 
     def clip(
         self,
@@ -241,9 +251,22 @@ class Recorder:
         )
 
     def _close_chapter(self, identifier: str, start: float, camera: str, origin: float) -> None:
-        """Close the chapter after its last action and record it with its rectangles."""
+        """Close the chapter at its last visible moment and record its rectangles.
+
+        A leaving click closes at the click itself: the navigation it starts is the next
+        chapter's gap, never this chapter's last live frame. A hold closes at its end; a
+        normal action keeps the 0.15 s beat that shows the pressed control.
+        """
         last_action = self._last_action
-        close_at = self._clock() if last_action is None else last_action + CLOSE_DELAY_SECONDS
+        last_hold = self._last_hold
+        if last_hold is not None and (last_action is None or last_hold >= last_action):
+            close_at = last_hold
+        elif last_action is None:
+            close_at = self._clock()
+        elif self._last_action_leaves:
+            close_at = last_action
+        else:
+            close_at = last_action + CLOSE_DELAY_SECONDS
         self._wait_until(close_at)
         close = close_at - origin
         snapshot = self._focus_snapshot

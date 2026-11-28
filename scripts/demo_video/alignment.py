@@ -13,8 +13,10 @@ A marker may name any chapter after the first. Aligning it moves that chapter's
 start and the previous chapter's end only: the marked chapter's own end and
 ``freeze_from`` stay, every later chapter stays, the clip's last end stays, and the
 camera is recomputed from the new close-to-start gap. Markers are listed in chapter
-order; adjacent marked chapters are refused because the later alignment would move
-the earlier marker's end.
+order and may be adjacent: a later marker then moves the earlier marked chapter's
+end, which only extends that chapter's raw gap (``gap_frames``); its ``freeze_from``,
+output length and every later chapter stay valid. Final contiguity and the clip's
+duration are validated after all markers.
 """
 
 from __future__ import annotations
@@ -166,7 +168,6 @@ def align_marked_clip(clip: Clip, webm: Path, ffmpeg: Path) -> Clip:
     chapters = list(clip.chapters)
     index_by_id = {chapter.id: index for index, chapter in enumerate(chapters)}
     planned: list[tuple[int, PaintMarker]] = []
-    marked: set[int] = set()
     last_index = -1
     for marker in clip.paint_markers:
         index = index_by_id.get(marker.chapter_id)
@@ -180,13 +181,7 @@ def align_marked_clip(clip: Clip, webm: Path, ffmpeg: Path) -> Clip:
             )
         if index == 0:
             raise CaptureError("a paint marker cannot align the clip's first chapter")
-        if index - 1 in marked:
-            raise CaptureError(
-                f"clip {clip.id!r} has adjacent marked chapters; the later alignment would "
-                "move the earlier marker's end"
-            )
         planned.append((index, marker))
-        marked.add(index)
         last_index = index
 
     for index, marker in planned:
@@ -211,7 +206,6 @@ def align_marked_clip(clip: Clip, webm: Path, ffmpeg: Path) -> Clip:
                 start=aligned_start,
                 camera=_camera(previous.freeze_from, aligned_start),
             )
-        marked.add(index)
         print(
             f"aligned {clip.id}/{chapter.id}: {chapter.start:.2f}s -> {aligned_start:.2f}s, "
             f"MAD {match_score:.2f} (threshold {MATCH_MAD:.1f}); {decoded} frames decoded"

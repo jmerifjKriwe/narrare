@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+from typing import cast
 
 import pytest
 
@@ -847,12 +848,24 @@ def test_write_video_props_emits_close_keep_clear_and_camera(tmp_path: Path) -> 
     assert chapter["camera"] == "cut"
 
 
+def _serialized_keys(value: object) -> object:
+    """The JSON shape of a serialized object: every mapping key, no values."""
+    if isinstance(value, dict):
+        mapping = cast("dict[str, object]", value)
+        return {key: _serialized_keys(item) for key, item in mapping.items()}
+    if isinstance(value, list):
+        items = cast("list[object]", value)
+        return [_serialized_keys(item) for item in items]
+    return None
+
+
 def test_writer_never_serializes_paint_markers(tmp_path: Path) -> None:
     clip = Clip(
         id="entity_interview",
         src="captures/entity_interview.webm",
         duration=2.0,
-        chapters=(Chapter("graph", "T", "C", 0.0, 2.0, None),),
+        # A title may legitimately contain either word; only the marker data is absent.
+        chapters=(Chapter("graph", "Paint the marker", "C", 0.0, 2.0, None),),
         paint_markers=(PaintMarker("graph", b"screenshot", (0, 0, 10, 10)),),
     )
     props = build_video_props(_recipe(), (clip,))
@@ -860,6 +873,41 @@ def test_writer_never_serializes_paint_markers(tmp_path: Path) -> None:
 
     write_video_props(path, props)
 
-    serialized = path.read_text(encoding="utf-8")
-    assert "paint" not in serialized.lower()
-    assert "marker" not in serialized.lower()
+    written = json.loads(path.read_text(encoding="utf-8"))
+    assert written["clips"][0]["chapters"][0]["title"] == "Paint the marker"
+    assert _serialized_keys(written) == {
+        "title": None,
+        "subtitle": None,
+        "locale": None,
+        "fps": None,
+        "width": None,
+        "height": None,
+        "introFrames": None,
+        "outroFrames": None,
+        "totalFrames": None,
+        "outro": None,
+        "clips": [
+            {
+                "id": None,
+                "src": None,
+                "fromFrame": None,
+                "durationFrames": None,
+                "trimBeforeFrames": None,
+                "chapters": [
+                    {
+                        "id": None,
+                        "title": None,
+                        "caption": None,
+                        "localStartFrame": None,
+                        "liveFrames": None,
+                        "holdFrames": None,
+                        "gapFrames": None,
+                        "durationFrames": None,
+                        "focus": None,
+                        "keepClear": None,
+                        "camera": None,
+                    }
+                ],
+            }
+        ],
+    }

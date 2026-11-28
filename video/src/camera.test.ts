@@ -80,6 +80,21 @@ describe("cameraForFrame", () => {
     expect(camera.y).toBeCloseTo(0);
   });
 
+  it("reaches the target by the pre-roll and stays still through a hold", () => {
+    const held: DemoChapter = {
+      ...interview,
+      localStartFrame: 0,
+      liveFrames: 60,
+      holdFrames: 74,
+      durationFrames: 134,
+    };
+    const settled = cameraForFrame([held], 18, 1920, 1080);
+
+    expect(cameraForFrame([held], 59, 1920, 1080)).toEqual(settled);
+    expect(cameraForFrame([held], 60, 1920, 1080)).toEqual(settled);
+    expect(cameraForFrame([held], 133, 1920, 1080)).toEqual(settled);
+  });
+
   it("centers an off-axis focus and clamps the pan at the frame edge", () => {
     const chapter: DemoChapter = {
       ...interview,

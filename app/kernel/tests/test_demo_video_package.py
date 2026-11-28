@@ -204,6 +204,7 @@ def _capture_entity_interview(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespac
     # screen when the chapter that runs on them begins.
     page.visible.update({"graph-page", "entity-interview-transcript", "entity-interview-save"})
     clicks: list[tuple[str, bool]] = []
+    holds: list[float] = []
 
     class SpyRecorder(Recorder):
         """Record each click's locator key and leaving flag before the real click."""
@@ -211,6 +212,10 @@ def _capture_entity_interview(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespac
         def click(self, locator: Locator, *, leaves: bool = False) -> None:
             clicks.append((cast("FakeLocator", locator).key, leaves))
             super().click(locator, leaves=leaves)
+
+        def hold(self, seconds: float) -> None:
+            holds.append(seconds)
+            super().hold(seconds)
 
     def react_to_click(key: str) -> None:
         if key == "entity-interview-send":
@@ -245,6 +250,7 @@ def _capture_entity_interview(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespac
         readbacks=readbacks,
         readback_returns=readback_returns,
         clicks=clicks,
+        holds=holds,
         clip=clip,
     )
 
@@ -313,7 +319,14 @@ def test_capture_records_the_interview_in_six_ordered_chapters(
         ),
     )
     assert chapters["handover"].end == chapters["saved"].start
-    assert save_click < saved_start
+    # The leaving click closes the handover at the click itself; that frame is both the
+    # handover's last live frame and the saved chapter's start. The dialog is frozen,
+    # never the dossier the click opened.
+    assert save_click == pytest.approx(saved_start)
+    handover_freeze = chapters["handover"].freeze_from
+    assert handover_freeze is not None
+    assert save_click == pytest.approx(clip.trim_before + handover_freeze)
+    assert chapters["handover"].end == pytest.approx(handover_freeze)
     # The dossier's render latency is charged inside the saved chapter, not in a gap,
     # and it then stays on screen for the chapter's whole 4.0 s hold.
     assert saved_start <= dossier_visible < saved_end
@@ -352,6 +365,8 @@ def test_capture_records_the_interview_in_six_ordered_chapters(
         ("entity-interview-save", False),
         ("entity-create-save", True),
     ]
+    # The handover's leaving click adds 150 ms to its hold so its live does not shrink.
+    assert captured.holds == [0.3, 3.8, 0.8, 1.2, 1.6, 1.6, 1.6, 4.0, 3.75, 4.0]
     # The panel click is the page's own click in the never-shown tail, so the spy does
     # not record it; the recorder's filmed clicks follow in the same order.
     assert [event[1] for event in page.events if event[0] == "click"] == [

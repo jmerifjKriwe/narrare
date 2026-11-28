@@ -11,7 +11,14 @@ from PIL import Image, ImageDraw
 
 from scripts.demo_video import alignment
 from scripts.demo_video.alignment import align_marked_clip
-from scripts.demo_video_manifest import CaptureError, Chapter, Clip, PaintMarker
+from scripts.demo_video_manifest import (
+    CaptureError,
+    Chapter,
+    Clip,
+    PaintMarker,
+    Recipe,
+    build_video_props,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -181,14 +188,62 @@ def test_markers_must_name_chapters_in_order() -> None:
         align_marked_clip(clip, Path("captures/demo.webm"), FFMPEG)
 
 
-def test_adjacent_marked_chapters_are_refused() -> None:
+def test_adjacent_markers_align_as_a_chain_and_only_extend_the_earlier_gap(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # b: nominal 6.0 from window 5.5, frame 21 = 6.2 -> start 4.2.
+    # c: nominal 10.0 from window 9.5, frame 24 = 10.3 -> start 8.3.
+    # c's alignment moves b's end from 8.0 to 8.3; b's close and live part stay.
+    before = _write_frames(tmp_path / "before", 60, first_match=21)
+    after = _write_frames(tmp_path / "after", 60, first_match=24)
+    decode, calls = _decode_sequence(before, after)
+    monkeypatch.setattr(alignment, "_decode_window", decode)
     clip = _four_clip(
         PaintMarker("b", _screenshot(), CROP),
         PaintMarker("c", _screenshot(), CROP),
     )
 
-    with pytest.raises(CaptureError, match="adjacent"):
-        align_marked_clip(clip, Path("captures/demo.webm"), FFMPEG)
+    aligned = align_marked_clip(clip, Path("captures/demo.webm"), FFMPEG)
+    a, b, c, d = aligned.chapters
+
+    assert (a.end, b.start) == (pytest.approx(4.2), pytest.approx(4.2))
+    assert b.freeze_from == pytest.approx(6.5)
+    assert (b.end, c.start) == (pytest.approx(8.3), pytest.approx(8.3))
+    assert c.freeze_from == pytest.approx(11.0)
+    assert c.end == pytest.approx(12.0)
+    assert (d.start, d.end, d.freeze_from) == (12.0, 20.0, 19.0)
+    assert aligned.duration == pytest.approx(20.0)
+    assert aligned.paint_markers == ()
+    assert [call["window_start"] for call in calls] == [pytest.approx(5.5), pytest.approx(9.5)]
+    assert all(
+        left.end == right.start
+        for left, right in zip(aligned.chapters, aligned.chapters[1:], strict=False)
+    )
+
+    # The placed chapter proves the contract: b's close and output stay, its raw gap
+    # grows from 1.5 s to 1.8 s, and c/d keep their own output.
+    props = build_video_props(_recipe(), (aligned,))
+    placed = {chapter.id: chapter for chapter in props.clips[0].chapters}
+    assert placed["b"].live_frames == 69  # 6.5 - 4.2 s
+    assert placed["b"].hold_frames == 0
+    assert placed["b"].duration_frames == 69
+    assert placed["b"].gap_frames == 54  # 8.3 - 6.5 s
+    assert placed["c"].live_frames == 81  # 11.0 - 8.3 s
+    assert placed["c"].gap_frames == 30  # 12.0 - 11.0 s
+    assert placed["d"].live_frames == 210  # 19.0 - 12.0 s
+
+
+def _recipe() -> Recipe:
+    """The recipe the aligned four-chapter fixture is placed into."""
+    return Recipe(
+        id="demo",
+        title="Demo",
+        subtitle="A demo.",
+        demo="dead-signal",
+        locale="en",
+        packages=("demo",),
+        output=Path("demo.mp4"),
+    )
 
 
 def test_a_marker_on_the_first_chapter_is_refused() -> None:

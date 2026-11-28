@@ -66,7 +66,7 @@ def overview_frames(props: VideoProps) -> list[tuple[str, int]]:
 
 
 def timing_table(props: VideoProps) -> str:
-    """Print one row per chapter: live, held, raw gap, output, characters, pace, camera."""
+    """Print one row per chapter: live, held, raw gap, output, characters, output pace, camera."""
     rows = [
         (
             "chapter",
@@ -85,7 +85,7 @@ def timing_table(props: VideoProps) -> str:
         gap = chapter.gap_frames / props.fps
         output = chapter.duration_frames / props.fps
         characters = len(chapter.title) + len(chapter.caption)
-        pace = characters / live if live > 0 else 0.0
+        pace = characters / output if output > 0 else 0.0
         rows.append(
             (
                 f"{clip.id}/{chapter.id}",

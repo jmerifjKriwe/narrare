@@ -114,20 +114,25 @@ def capture(page: Page, api: httpx.Client, novel_id: str, locale: str) -> Clip:
 
     dead_signal_link = page.get_by_role("link", name="»Dead Signal«")
     with recorder.chapter("welcome", welcome) as handle:
-        handle.hold(3.4)
+        handle.hold(3.55)
         handle.click(dead_signal_link, leaves=True)
 
     basis = page.get_by_role("heading", name="How would you like to begin your literary work?")
     title = page.get_by_label("Working title (bound)")
     genre = page.get_by_label("Genre (bound)")
     continue_step_2 = page.get_by_role("button", name="Continue to step 2 — dramaturgy & structure")
+    # The route's shell can precede the form by a few recorded frames. The bound title
+    # field is the content that only exists once the form paints; keep its crop for the
+    # post-capture alignment, before the chapter opens.
+    expect(title).to_be_visible()
+    basis_marker = _paint_marker(page.screenshot(), title.bounding_box(), "basis")
     with recorder.chapter("basis", title, ready=basis) as handle:
         expect(page).to_have_url(re.compile(r"/setup/basis\?demo=dead-signal$"))
         expect(title).to_be_disabled()
         expect(title).to_have_value("Dead Signal")
         expect(genre).to_be_disabled()
         expect(genre).to_have_value("Science Fiction")
-        handle.hold(3.8)
+        handle.hold(3.95)
         handle.click(continue_step_2, leaves=True)
 
     structure = page.get_by_role("heading", name="Dramaturgic framework & narrative architecture")
@@ -136,12 +141,16 @@ def capture(page: Page, api: httpx.Client, novel_id: str, locale: str) -> Clip:
     continue_step_3 = page.get_by_role(
         "button", name="Continue to step 3 — AI partner & causality rules"
     )
+    # The structure route can also open on its shell; the typology card is the content
+    # the shell does not have, and its screenshot is the chapter's paint reference.
+    expect(typology).to_be_visible()
+    structure_marker = _paint_marker(page.screenshot(), typology.bounding_box(), "structure")
     with recorder.chapter("structure", form, ready=structure) as handle:
         handle.click(typology)
         expect(typology).to_be_checked()
         handle.click(form)
         expect(form).to_be_checked()
-        handle.hold(2.8)
+        handle.hold(2.95)
         handle.click(continue_step_3, leaves=True)
 
     rules = page.get_by_role("heading", name="How should your AI partner work with you?")
@@ -157,7 +166,7 @@ def capture(page: Page, api: httpx.Client, novel_id: str, locale: str) -> Clip:
         handle.click(role)
         expect(role).to_be_checked()
         expect(canon).to_have_value("3")
-        handle.hold(3.8)
+        handle.hold(3.95)
         with page.expect_response(
             lambda response: (
                 response.url.endswith("/api/setup") and response.request.method == "POST"
@@ -171,11 +180,19 @@ def capture(page: Page, api: httpx.Client, novel_id: str, locale: str) -> Clip:
         "heading", name="Your atelier for “Dead Signal” is being bound."
     )
     back_to_library = page.get_by_role("link", name="Back to the library overview")
+    # The provisioning route can open on the wizard chrome before the bound-atelier
+    # page paints. The first progress row is content the shell does not have; waiting for
+    # it starts the chapter on the painted page rather than the navigation frame.
+    expect(provisioning).to_be_visible()
+    expect(page.get_by_text("Novel basis & metadata")).to_be_visible()
+    provisioning_marker = _paint_marker(
+        page.screenshot(), provisioning.bounding_box(), "provisioning"
+    )
     with recorder.chapter("provisioning", provisioning, ready=provisioning) as handle:
         expect(page).to_have_url(re.compile(r"/setup/provisioning(?:\?.*)?$"))
         expect(provisioning).to_be_visible()
         expect(page.get_by_text("Ready (100%)", exact=True)).to_be_visible()
-        handle.hold(4.3)
+        handle.hold(4.45)
         handle.click(back_to_library, leaves=True)
 
     library = page.get_by_role("heading", name="The Bookshelf")
@@ -215,4 +232,13 @@ def capture(page: Page, api: httpx.Client, novel_id: str, locale: str) -> Clip:
         handle.hold(5.0)
 
     clip = recorder.clip("first_start")
-    return replace(clip, paint_markers=(rules_marker, marker))
+    return replace(
+        clip,
+        paint_markers=(
+            basis_marker,
+            structure_marker,
+            rules_marker,
+            provisioning_marker,
+            marker,
+        ),
+    )

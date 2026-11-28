@@ -217,7 +217,7 @@ def capture(page: Page, api: httpx.Client, novel_id: str, locale: str) -> Clip:
         expect(dialog.get_by_test_id("entity-create-relation-0-entity")).to_have_value(
             RELATION_TARGET
         )
-        handle.hold(3.6)
+        handle.hold(3.75)
         # Saving closes the dialog, so its focus is measured before this click.
         handle.click(page.get_by_test_id("entity-create-save"), leaves=True)
 
