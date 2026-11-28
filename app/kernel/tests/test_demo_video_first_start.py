@@ -135,13 +135,13 @@ def _capture_first_start(
         }
     )
     clock, page = fake_page(api=api)
-    clicks: list[tuple[str, bool, float]] = []
+    clicks: list[tuple[str, bool]] = []
 
     class SpyRecorder(Recorder):
         """Record each click's locator key and leaving flag before the real click."""
 
         def click(self, locator: Locator, *, leaves: bool = False) -> None:
-            clicks.append((cast("FakeLocator", locator).key, leaves, clock.value))
+            clicks.append((cast("FakeLocator", locator).key, leaves))
             super().click(locator, leaves=leaves)
 
     page.roles.update(ROLES)
@@ -200,7 +200,6 @@ def test_capture_drives_the_real_setup_order_and_returns_no_suggestions(
     assert [(chapter.id, chapter.title, chapter.caption) for chapter in clip.chapters] == [
         (identifier, *copy[identifier]) for identifier in CHAPTER_IDS
     ]
-    assert clip.chapters[0].start == 0.0
     assert all(
         left.end == right.start
         for left, right in zip(clip.chapters, clip.chapters[1:], strict=False)
@@ -224,8 +223,11 @@ def test_capture_drives_the_real_setup_order_and_returns_no_suggestions(
     for identifier in CHAPTER_IDS[1:]:
         assert chapters[identifier].camera == "cut"
 
+    # No page action precedes the navigation: the recorder is constructed before
+    # `page.goto`, and its forced zero start is the observable proof of that order.
     assert page.events[0][0] == "goto"
-    assert [(key, leaves) for key, leaves, _ in captured.clicks] == [
+    assert clip.chapters[0].start == 0.0
+    assert captured.clicks == [
         ("dead-signal-link", True),
         ("continue-step-2", True),
         ("typology", False),
@@ -249,6 +251,23 @@ def test_capture_drives_the_real_setup_order_and_returns_no_suggestions(
     # filmed choice is a real pointer click, so the pointer shows the choice.
     assert [event[1] for event in page.events if event[0] == "check"] == ["english"]
     assert page.url == f"{FAKE_ORIGIN}/"
+    # The baseline's URL, disabled-field and bound-value pins, in order, plus the three
+    # ticked radios: the fake's keys make a renamed control or a reordered check fail.
+    assert [
+        event[:-1] for event in page.events if event[0] in {"url", "disabled", "checked", "value"}
+    ] == [
+        ("url", r"/setup/basis\?demo=dead-signal$"),
+        ("disabled", "title"),
+        ("value", "title", "Dead Signal"),
+        ("disabled", "genre"),
+        ("value", "genre", "Science Fiction"),
+        ("checked", "typology"),
+        ("checked", "form"),
+        ("checked", "role"),
+        ("value", "canon", "3"),
+        ("url", r"/setup/provisioning(?:\?.*)?$"),
+        ("url", "/$"),
+    ]
     # Every positive visibility expectation, in order: the welcome screen, each
     # chapter's ready screen, the provisioning heading and completion badge, and the
     # library's shelf and book.

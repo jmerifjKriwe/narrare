@@ -21,8 +21,10 @@ Event tuples, in clock order:
 - ``("key", key, t)``
 - ``("mouse-move", x, y, steps, t)``
 - ``("visible", key, t)`` for a positive visibility expectation, and
-  ``("fill", key, text, t)``, ``("evaluate", key, script, t)``, ``("check", key, t)``,
-  ``("scroll", key, t)`` and ``("goto", url, t)`` for the rest.
+  ``("url", expected, t)``, ``("checked", key, t)``, ``("disabled", key, t)`` and
+  ``("value", key, value, t)`` for the positive expectation events; a regex URL records
+  its pattern string. ``("fill", key, text, t)``, ``("evaluate", key, script, t)``,
+  ``("check", key, t)``, ``("scroll", key, t)`` and ``("goto", url, t)`` cover the rest.
 """
 
 from __future__ import annotations
@@ -290,6 +292,7 @@ class FakeExpectation:
             assert actual != value, f"{locator.key} holds {value!r}"
             return
         assert actual == value, f"{locator.key} holds {actual!r}"
+        locator.page.events.append(("value", locator.key, value, locator.page.clock.value))
 
     def to_be_checked(self) -> None:
         """The control was ticked."""
@@ -298,6 +301,7 @@ class FakeExpectation:
             assert locator.key not in locator.page.checked
             return
         assert locator.key in locator.page.checked
+        locator.page.events.append(("checked", locator.key, locator.page.clock.value))
 
     def to_be_disabled(self) -> None:
         """The control is disabled, as the test seeded it."""
@@ -306,6 +310,7 @@ class FakeExpectation:
             assert locator.key not in locator.page.disabled, f"{locator.key} is disabled"
             return
         assert locator.key in locator.page.disabled, f"{locator.key} is enabled"
+        locator.page.events.append(("disabled", locator.key, locator.page.clock.value))
 
     def to_be_enabled(self) -> None:
         """The control is not disabled."""
@@ -325,12 +330,15 @@ class FakeExpectation:
                 assert target.url != resolved, f"{target.url} is {resolved}"
                 return
             assert target.url == resolved, f"{target.url} is not {resolved}"
-            return
-        matched = expected.search(target.url) is not None
-        if self.negated:
-            assert not matched, f"{target.url} matches {expected.pattern!r}"
-            return
-        assert matched, f"{target.url} matches no {expected.pattern!r}"
+            recorded = expected
+        else:
+            matched = expected.search(target.url) is not None
+            if self.negated:
+                assert not matched, f"{target.url} matches {expected.pattern!r}"
+                return
+            assert matched, f"{target.url} matches no {expected.pattern!r}"
+            recorded = expected.pattern
+        target.events.append(("url", recorded, target.clock.value))
 
 
 class FakePage:
