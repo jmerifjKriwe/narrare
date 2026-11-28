@@ -18,12 +18,13 @@ end, which only extends that chapter's raw gap (``gap_frames``); its ``freeze_fr
 output length and every later chapter stay valid.
 
 An outgoing marker is the content crop taken immediately before a leaving click. It is
-searched backwards from the recorded close and the last matching frame at or before
-that close becomes ``freeze_from``, so the hold freezes the painted control instead of
-the navigation frame that follows the click. Outgoing markers change only
-``freeze_from``; a chapter may carry one incoming and one outgoing marker. Outgoing
-markers are processed before incoming ones. Final contiguity, duration and every close
-are validated after all markers.
+searched backwards from the recorded close, but never before the chapter's own start,
+and the last matching frame at or before that close becomes ``freeze_from``, so the
+hold freezes the painted control instead of the navigation frame that follows the
+click. Outgoing markers change only ``freeze_from``; a chapter may carry one incoming
+and one outgoing marker. Outgoing markers are processed before incoming ones. Final
+contiguity, duration and every close are validated after all markers, and every marked
+chapter's aligned live time must still meet the ``min_live`` its package recorded.
 """
 
 from __future__ import annotations
@@ -39,7 +40,13 @@ from pathlib import Path
 from PIL import Image, ImageChops, ImageStat
 
 from scripts.demo_video.recorder import NAVIGATION_GAP_SECONDS
-from scripts.demo_video_manifest import CaptureError, Chapter, Clip, PaintMarker
+from scripts.demo_video_manifest import (
+    VALID_PAINT_EDGES,
+    CaptureError,
+    Chapter,
+    Clip,
+    PaintMarker,
+)
 
 # Conservative: identical page content scores ~1-4 after VP9/JPEG compression; a
 # different screen scores far higher. A higher threshold would accept a shell.
@@ -198,7 +205,10 @@ def _match_freeze(
         size = reference.size
         reference = reference.crop(marker.crop)
     nominal = clip.trim_before + freeze
-    window_start = max(0.0, nominal - OUTGOING_WINDOW_BEFORE_SECONDS)
+    # Never search before the chapter's own start: a short chapter must not match the
+    # previous chapter's footage.
+    chapter_start = clip.trim_before + chapter.start
+    window_start = max(0.0, chapter_start, nominal - OUTGOING_WINDOW_BEFORE_SECONDS)
     seconds = OUTGOING_WINDOW_BEFORE_SECONDS + OUTGOING_WINDOW_AFTER_SECONDS
 
     with tempfile.TemporaryDirectory(prefix=".demo-align-") as scratch:
@@ -249,6 +259,11 @@ def align_marked_clip(clip: Clip, webm: Path, ffmpeg: Path) -> Clip:
         if index is None:
             raise CaptureError(
                 f"paint marker names unknown chapter {marker.chapter_id!r} in clip {clip.id!r}"
+            )
+        if marker.edge not in VALID_PAINT_EDGES:
+            raise CaptureError(
+                f"paint marker for chapter {marker.chapter_id!r} has invalid edge "
+                f"{marker.edge!r}; expected one of {', '.join(VALID_PAINT_EDGES)}"
             )
         key = (index, marker.edge)
         if key in seen:
@@ -315,6 +330,22 @@ def align_marked_clip(clip: Clip, webm: Path, ffmpeg: Path) -> Clip:
             f"aligned {clip.id}/{chapter.id}: {chapter.start:.2f}s -> {aligned_start:.2f}s, "
             f"MAD {match_score:.2f} (threshold {MATCH_MAD:.1f}); {decoded} frames decoded"
         )
+
+    minima: dict[int, float] = {}
+    for index, marker in (*planned_outgoing, *planned_incoming):
+        if marker.min_live is not None:
+            minima[index] = max(minima.get(index, 0.0), marker.min_live)
+    for index, min_live in minima.items():
+        chapter = chapters[index]
+        freeze = chapter.freeze_from
+        if freeze is None:
+            raise CaptureError(f"chapter {chapter.id!r} has no close for its live minimum")
+        live = freeze - chapter.start
+        if live < min_live - _EPSILON:
+            raise CaptureError(
+                f"aligned chapter {chapter.id!r} is live for {live:.3f}s, below its "
+                f"{min_live:.3f}s minimum"
+            )
 
     aligned = Clip(
         id=clip.id,

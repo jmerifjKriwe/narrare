@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from io import BytesIO
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import pytest
 from PIL import Image, ImageDraw
@@ -15,6 +16,7 @@ from scripts.demo_video_manifest import (
     CaptureError,
     Chapter,
     Clip,
+    PaintEdge,
     PaintMarker,
     Recipe,
     build_video_props,
@@ -335,6 +337,92 @@ def test_an_outgoing_match_outside_the_chapter_is_refused(
     )
 
     with pytest.raises(CaptureError, match="outside chapter"):
+        align_marked_clip(clip, Path("captures/demo.webm"), FFMPEG)
+
+
+def test_an_outgoing_search_starts_at_the_chapter_not_before(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Close 11.0 with trim 2.0 gives nominal 13.0; the nominal - 1.5 window would open
+    # at 11.5, before the chapter's 10.0 s start (WebM 12.0). The clamp must win.
+    frames = _write_marked_frames(tmp_path / "frames", 48, {0, 30})
+    decode, calls = _decode_sequence(frames)
+    monkeypatch.setattr(alignment, "_decode_window", decode)
+    clip = Clip(
+        id="demo",
+        src="captures/demo.webm",
+        duration=12.0,
+        chapters=(Chapter("a", "A", "A.", 10.0, 12.0, None, freeze_from=11.0),),
+        trim_before=2.0,
+        paint_markers=(PaintMarker("a", _screenshot(), CROP, edge="outgoing"),),
+    )
+
+    aligned = align_marked_clip(clip, Path("captures/demo.webm"), FFMPEG)
+
+    assert calls[0]["window_start"] == pytest.approx(12.0)
+    assert aligned.chapters[0].freeze_from == pytest.approx(11.0)
+
+
+def test_an_invalid_edge_fails_by_name_before_any_decode(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clip = _four_clip(PaintMarker("b", _screenshot(), CROP, edge=cast("PaintEdge", "sideways")))
+
+    def fail_decode(*_args: object, **_kwargs: object) -> list[Path]:
+        pytest.fail("decode must not run for an invalid edge")
+
+    monkeypatch.setattr(alignment, "_decode_window", fail_decode)
+
+    with pytest.raises(CaptureError, match=r"invalid edge 'sideways'"):
+        align_marked_clip(clip, Path("captures/demo.webm"), FFMPEG)
+
+
+def test_a_marker_live_minimum_passes_after_alignment(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    frames = _write_marked_frames(tmp_path / "frames", 48, {45})
+    decode, _calls = _decode_sequence(frames)
+    monkeypatch.setattr(alignment, "_decode_window", decode)
+    clip = _outgoing_clip()
+    clip = replace(
+        clip,
+        paint_markers=(PaintMarker("a", _screenshot(), CROP, edge="outgoing", min_live=4.0),),
+    )
+
+    aligned = align_marked_clip(clip, Path("captures/demo.webm"), FFMPEG)
+
+    assert aligned.chapters[0].freeze_from == pytest.approx(5.0)
+
+
+def test_a_marker_live_minimum_fails_after_alignment(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    frames = _write_marked_frames(tmp_path / "frames", 48, {45})
+    decode, _calls = _decode_sequence(frames)
+    monkeypatch.setattr(alignment, "_decode_window", decode)
+    clip = replace(
+        _outgoing_clip(),
+        paint_markers=(PaintMarker("a", _screenshot(), CROP, edge="outgoing", min_live=6.0),),
+    )
+
+    with pytest.raises(CaptureError, match=r"below its 6\.000s minimum"):
+        align_marked_clip(clip, Path("captures/demo.webm"), FFMPEG)
+
+
+def test_mixed_markers_share_the_live_minimum_on_one_chapter(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The mixed c alignment lands at 8.3-10.967 (2.667 s live); 2.7 is just over it.
+    outgoing = _write_marked_frames(tmp_path / "outgoing", 48, {30, 40, 44, 46})
+    incoming = _write_frames(tmp_path / "incoming", 60, first_match=24)
+    decode, _calls = _decode_sequence(outgoing, incoming)
+    monkeypatch.setattr(alignment, "_decode_window", decode)
+    clip = _four_clip(
+        PaintMarker("c", _screenshot(), CROP, edge="incoming", min_live=2.7),
+        PaintMarker("c", _screenshot(), CROP, edge="outgoing", min_live=2.7),
+    )
+
+    with pytest.raises(CaptureError, match=r"below its 2\.700s minimum"):
         align_marked_clip(clip, Path("captures/demo.webm"), FFMPEG)
 
 

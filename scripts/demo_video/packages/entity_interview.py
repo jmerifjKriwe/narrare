@@ -220,7 +220,11 @@ def capture(page: Page, api: httpx.Client, novel_id: str, locale: str) -> Clip:
         )
         handle.hold(3.75)
         handover_out = paint_marker(
-            page.screenshot(), dialog.bounding_box(), "handover", edge="outgoing"
+            page.screenshot(),
+            dialog.bounding_box(),
+            "handover",
+            edge="outgoing",
+            min_live=3.6,
         )
         # Saving closes the dialog, so its focus is measured before this click.
         handle.click(page.get_by_test_id("entity-create-save"), leaves=True)

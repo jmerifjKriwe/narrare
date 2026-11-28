@@ -365,20 +365,21 @@ def test_library_records_a_paint_marker_and_starts_immediately(
     assert all(left < right for left, right in itertools.pairwise(shots))
 
     markers = captured.clip.paint_markers
-    assert [(marker.chapter_id, marker.edge) for marker in markers] == [
-        ("welcome", "outgoing"),
-        ("basis", "incoming"),
-        ("basis", "outgoing"),
-        ("structure", "incoming"),
-        ("structure", "outgoing"),
-        ("ai_rules", "incoming"),
-        ("ai_rules", "outgoing"),
-        ("provisioning", "incoming"),
-        ("provisioning", "outgoing"),
-        ("library", "incoming"),
+    assert [
+        (marker.chapter_id, marker.edge, marker.min_live, marker.crop) for marker in markers
+    ] == [
+        ("welcome", "outgoing", 3.4, (0, 0, 1920, 648)),
+        ("basis", "incoming", 3.8, (138, 138, 462, 222)),
+        ("basis", "outgoing", 3.8, (0, 0, 1920, 648)),
+        ("structure", "incoming", 2.8, (138, 138, 462, 222)),
+        ("structure", "outgoing", 2.8, (0, 0, 1920, 648)),
+        ("ai_rules", "incoming", 3.8, (138, 138, 462, 222)),
+        ("ai_rules", "outgoing", 3.8, (0, 0, 1920, 648)),
+        ("provisioning", "incoming", 4.3, (138, 138, 462, 222)),
+        ("provisioning", "outgoing", 4.3, (0, 0, 1920, 648)),
+        ("library", "incoming", 5.0, (138, 138, 462, 222)),
     ]
     assert all(marker.png == b"" for marker in markers)
-    assert [marker.crop for marker in markers] == [(138, 138, 462, 222)] * 10
 
 
 def test_library_hold_survives_a_half_second_paint_alignment() -> None:

@@ -115,6 +115,10 @@ class Chapter:
 
 
 PaintEdge = Literal["incoming", "outgoing"]
+VALID_PAINT_EDGES: tuple[PaintEdge, ...] = ("incoming", "outgoing")
+# The outgoing sentinel's fixed viewport crop: chrome plus visible page content. A
+# header-only shell cannot match it, and it does not depend on a scrollable locator.
+VIEWPORT_MARKER_FRACTION = 0.6
 
 
 @dataclass(frozen=True)
@@ -125,14 +129,16 @@ class PaintMarker:
     visible; ``crop`` is that region's (left, top, right, bottom) in the
     screenshot's device pixels, padded and clamped. ``edge`` says whether the crop
     anchors the chapter's first painted frame or the last frame before a leaving
-    click. It is reference data for the post-capture alignment, never part of the
-    rendered props.
+    click. ``min_live`` is the chapter's package live-time floor, re-asserted after
+    alignment. All three are reference data for the post-capture alignment, never
+    part of the rendered props.
     """
 
     chapter_id: str
     png: bytes
     crop: tuple[int, int, int, int]
     edge: PaintEdge = "incoming"
+    min_live: float | None = None
 
 
 def paint_marker(
@@ -141,6 +147,7 @@ def paint_marker(
     chapter_id: str,
     *,
     edge: PaintEdge = "incoming",
+    min_live: float | None = None,
 ) -> PaintMarker:
     """Build the padded, clamped reference crop for one marked region."""
     if box is None:
@@ -155,7 +162,32 @@ def paint_marker(
         raise CaptureError(
             f"the marked region {chapter_id!r} is outside the captured frame: {box!r}"
         )
-    return PaintMarker(chapter_id=chapter_id, png=png, crop=(left, top, right, bottom), edge=edge)
+    return PaintMarker(
+        chapter_id=chapter_id,
+        png=png,
+        crop=(left, top, right, bottom),
+        edge=edge,
+        min_live=min_live,
+    )
+
+
+def viewport_marker(
+    png: bytes,
+    chapter_id: str,
+    *,
+    edge: PaintEdge = "incoming",
+    min_live: float | None = None,
+) -> PaintMarker:
+    """Build a fixed top-of-viewport crop: chrome and visible content, no locator."""
+    width = round(CAPTURE_WIDTH * CAPTURE_SCALE)
+    height = round(CAPTURE_HEIGHT * CAPTURE_SCALE)
+    return PaintMarker(
+        chapter_id=chapter_id,
+        png=png,
+        crop=(0, 0, width, round(height * VIEWPORT_MARKER_FRACTION)),
+        edge=edge,
+        min_live=min_live,
+    )
 
 
 @dataclass(frozen=True)

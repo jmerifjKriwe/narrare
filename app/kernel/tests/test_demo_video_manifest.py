@@ -866,7 +866,15 @@ def test_writer_never_serializes_paint_markers(tmp_path: Path) -> None:
         duration=2.0,
         # A title may legitimately contain either word; only the marker data is absent.
         chapters=(Chapter("graph", "Paint the marker", "C", 0.0, 2.0, None),),
-        paint_markers=(PaintMarker("graph", b"screenshot", (0, 0, 10, 10), edge="outgoing"),),
+        paint_markers=(
+            PaintMarker(
+                "graph",
+                b"screenshot",
+                (0, 0, 10, 10),
+                edge="outgoing",
+                min_live=5.0,
+            ),
+        ),
     )
     props = build_video_props(_recipe(), (clip,))
     path = tmp_path / "props.json"
