@@ -57,12 +57,12 @@ class ChapterHandle:
         """Wait in front of the viewer; a hold is not an action."""
         self._recorder.hold(seconds)
 
-    def click(self, locator: Locator, leaves: bool = False) -> None:
+    def click(self, locator: Locator, *, leaves: bool = False) -> None:
         """Move the real pointer to the control, pause, then click it.
 
         ``leaves`` marks the click that leaves this chapter's screen.
         """
-        self._recorder.click(locator, leaves)
+        self._recorder.click(locator, leaves=leaves)
 
     def type_text(self, locator: Locator, text: str) -> None:
         """Click the field, then type into it at the recording's pace."""
@@ -144,9 +144,11 @@ class Recorder:
 
         target = ready if ready is not None else focus
         if target is not None:
+            # Playwright's web-first expectation raises AssertionError when it gives up, and
+            # a plain wait raises its TimeoutError; either way the screen never arrived.
             try:
                 expect(target).to_be_visible()
-            except PlaywrightTimeoutError as error:
+            except (PlaywrightTimeoutError, AssertionError) as error:
                 raise CaptureError(f"chapter {identifier!r} never became ready: {error}") from error
 
         start_at = self._clock()
@@ -167,38 +169,17 @@ class Recorder:
         self._focus_snapshot = None
         try:
             yield ChapterHandle(self)
+            # Only a chapter that ran to its end is recorded: a failing body dies with the
+            # run, and the finally below clears everything the chapter borrowed either way.
+            self._close_chapter(identifier, start, camera, origin)
         finally:
             self._preroll_end = None
             self._chapter_open = False
+            self._chapter_focus = None
+            self._chapter_keep_clear = None
+            self._focus_snapshot = None
 
-        # Only a chapter that ran to its end is recorded; a failing body dies with the
-        # run instead of leaving a half-recorded chapter behind.
-        last_action = self._last_action
-        close_at = self._clock() if last_action is None else last_action + CLOSE_DELAY_SECONDS
-        self._wait_until(close_at)
-        close = close_at - origin
-        title, caption = self._copy[identifier]
-        snapshot = self._focus_snapshot
-        focus_box, keep_clear_box = self._measure_focus() if snapshot is None else snapshot
-        self._chapters.append(
-            Chapter(
-                id=identifier,
-                title=title,
-                caption=caption,
-                start=start,
-                end=close,
-                focus=focus_box,
-                freeze_from=close,
-                keep_clear=keep_clear_box,
-                camera=camera,
-            )
-        )
-        self._focus_snapshot = None
-        self._chapter_focus = None
-        self._chapter_keep_clear = None
-        self._last_close = close
-
-    def click(self, locator: Locator, leaves: bool = False) -> None:
+    def click(self, locator: Locator, *, leaves: bool = False) -> None:
         """Move the real pointer to the control, pause, then click it.
 
         ``leaves`` names the click that leaves the chapter's screen: the chapter's focus
@@ -255,6 +236,30 @@ class Recorder:
             suggestions=suggestions,
             trim_before=self._trim_before,
         )
+
+    def _close_chapter(self, identifier: str, start: float, camera: str, origin: float) -> None:
+        """Close the chapter after its last action and record it with its rectangles."""
+        last_action = self._last_action
+        close_at = self._clock() if last_action is None else last_action + CLOSE_DELAY_SECONDS
+        self._wait_until(close_at)
+        close = close_at - origin
+        snapshot = self._focus_snapshot
+        focus_box, keep_clear_box = self._measure_focus() if snapshot is None else snapshot
+        title, caption = self._copy[identifier]
+        self._chapters.append(
+            Chapter(
+                id=identifier,
+                title=title,
+                caption=caption,
+                start=start,
+                end=close,
+                focus=focus_box,
+                freeze_from=close,
+                keep_clear=keep_clear_box,
+                camera=camera,
+            )
+        )
+        self._last_close = close
 
     def _measure_focus(self) -> tuple[Focus | None, Focus | None]:
         """The chapter's focus and keep-clear rectangles as the page shows them now."""

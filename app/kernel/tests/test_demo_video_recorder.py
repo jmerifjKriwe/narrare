@@ -7,12 +7,13 @@ own await is the unit under test, not Playwright's.
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 import pytest
 
-from app.kernel.tests.demo_video_fakes import fake_expect, fake_page
+from app.kernel.tests.demo_video_fakes import FakeResponse, fake_expect, fake_page
 from scripts.demo_video import recorder as recorder_module
 from scripts.demo_video.recorder import Recorder
 from scripts.demo_video_manifest import CaptureError, Focus, Recipe, build_video_props
@@ -81,13 +82,15 @@ def test_a_chapter_closes_after_its_last_action_and_a_hold_is_not_an_action() ->
     recorder = Recorder(
         cast("Page", page), {"a": ("T", "C"), "b": ("T", "C")}, clock=clock.monotonic
     )
+    clock.advance(0.3)  # a nonzero trim: the clip's clock starts at the chapter clock
     recorder.start()
     with recorder.chapter("a", page.get_by_test_id("box")) as handle:
         handle.click(page.get_by_test_id("box"))
     click = cast("float", next(e[2] for e in page.events if e[0] == "click"))
     clicked = recorder.clip("clicked").chapters[0]
     assert clicked.freeze_from is not None
-    assert clicked.freeze_from - click >= 0.15 - 1e-9
+    # One clock origin: the event time is absolute, the chapter's times are clip-relative.
+    assert clicked.freeze_from - (click - recorder.trim_before) == pytest.approx(0.15, abs=1e-9)
 
     with recorder.chapter("b", None) as handle:
         handle.hold(2.0)
@@ -209,6 +212,69 @@ def test_a_ready_screen_that_takes_time_after_a_close_cuts_the_camera() -> None:
     assert second.start - first.freeze_from == pytest.approx(0.7)
 
 
+def test_a_gap_of_exactly_the_navigation_threshold_still_eases() -> None:
+    clock, page = fake_page()
+    recorder = Recorder(
+        cast("Page", page), {"a": ("T", "C"), "b": ("T", "C")}, clock=clock.monotonic
+    )
+    recorder.start()
+    with recorder.chapter("a", None) as handle:
+        handle.hold(0.4)
+    clock.advance(0.6)  # exactly NAVIGATION_GAP_SECONDS after the close
+    with recorder.chapter("b", None) as handle:
+        handle.hold(0.2)
+    first, second = recorder.clip("demo").chapters
+    assert first.freeze_from is not None
+    assert second.start - first.freeze_from == pytest.approx(0.6, abs=1e-9)
+    assert second.camera == "ease"  # only more than 0.6 s means navigation
+
+
+def test_type_text_waits_for_the_pre_roll_too() -> None:
+    clock, page = fake_page()
+    recorder = Recorder(cast("Page", page), {"a": ("T", "C")}, clock=clock.monotonic)
+    recorder.start()
+    with recorder.chapter("a", page.get_by_test_id("field")) as handle:
+        handle.type_text(page.get_by_test_id("field"), "Continue")
+    chapter = recorder.clip("demo").chapters[0]
+    click = next(e for e in page.events if e[0] == "click")
+    typed = next(e for e in page.events if e[0] == "type")
+    assert cast("float", typed[3]) - chapter.start >= 1.2 - 1e-9
+    # The fake's click costs no time, so typing starts at the same instant, after it.
+    assert cast("float", typed[3]) >= cast("float", click[2])
+
+
+def test_a_click_outside_a_chapter_has_no_pre_roll() -> None:
+    clock, page = fake_page()
+    recorder = Recorder(cast("Page", page), {"a": ("T", "C")}, clock=clock.monotonic)
+    recorder.start()
+    started = clock.value
+    recorder.click(page.get_by_test_id("box"))
+    click = cast("float", next(e[2] for e in page.events if e[0] == "click"))
+    # The pointer still travels and pauses (0.376 s); no pre-roll holds the click back.
+    assert click - started == pytest.approx(0.376)
+    assert click - started < 1.2
+
+
+def test_a_chapter_whose_body_raises_leaves_no_state_behind() -> None:
+    clock, page = fake_page()
+    page.boxes["panel"] = None
+    recorder = Recorder(
+        cast("Page", page), {"a": ("T", "C"), "b": ("T", "C")}, clock=clock.monotonic
+    )
+    recorder.start()
+    with (
+        pytest.raises(RuntimeError, match="capture failed"),
+        recorder.chapter("a", page.get_by_test_id("panel")) as handle,
+    ):
+        handle.click(page.get_by_test_id("box"), leaves=True)  # snapshot: (None, None)
+        raise RuntimeError("capture failed")
+    with recorder.chapter("b", page.get_by_test_id("box")) as handle:
+        handle.hold(0.5)
+    clip = recorder.clip("demo")
+    assert [chapter.id for chapter in clip.chapters] == ["b"]
+    assert clip.chapters[0].focus is not None  # measured for b, not the dead chapter's snapshot
+
+
 def test_starting_twice_fails_by_name() -> None:
     clock, page = fake_page()
     recorder = Recorder(cast("Page", page), {"a": ("T", "C")}, clock=clock.monotonic)
@@ -228,8 +294,112 @@ def test_preconditions_fail_by_name() -> None:
         pytest.fail("the chapter body must not run")
 
     recorder.start()
-    recorder.click(page.get_by_test_id("box"), True)  # outside a chapter, leaves is inert
+    recorder.click(page.get_by_test_id("box"), leaves=True)  # outside a chapter: inert
     with pytest.raises(CaptureError, match="chapter 'y' has no copy"), recorder.chapter("y", None):
         pytest.fail("the chapter body must not run")
     with pytest.raises(CaptureError, match="clip 'demo' has no chapters"):
         recorder.clip("demo")
+
+
+# ---------------------------------------------------------------------------
+# The shared fake page's own contract, exercised here until Tasks 4-6 move the
+# three packages' fakes onto it.
+# ---------------------------------------------------------------------------
+
+
+def test_fake_expectation_reads_text_instead_of_writing_it() -> None:
+    _clock, page = fake_page()
+    prose = page.get_by_test_id("prose")
+    page.texts["prose"] = "Lila was out there."
+    fake_expect(prose).to_contain_text("Lila")
+    assert page.texts["prose"] == "Lila was out there."  # the expectation wrote nothing
+    fake_expect(prose).not_to_contain_text("a relay clicked")
+    with pytest.raises(AssertionError):
+        fake_expect(prose).to_contain_text("a relay clicked")
+
+
+def test_fake_expectation_negations_invert_each_state_check() -> None:
+    _clock, page = fake_page()
+    field = page.get_by_test_id("field")
+    page.values["field"] = "Continue"
+    page.counts["field"] = 2
+    page.disabled.add("field")
+    page.url = "http://narrare.test/setup/basis?demo=dead-signal"
+
+    fake_expect(field).to_have_value("Continue")
+    with pytest.raises(AssertionError):
+        fake_expect(field).not_.to_have_value("Continue")
+    fake_expect(field).not_.to_have_value("Other")
+
+    fake_expect(field).to_have_count(2)
+    with pytest.raises(AssertionError):
+        fake_expect(field).not_.to_have_count(2)
+    fake_expect(field).not_.to_have_count(3)
+
+    fake_expect(field).to_be_disabled()
+    with pytest.raises(AssertionError):
+        fake_expect(field).not_.to_be_disabled()
+    with pytest.raises(AssertionError):
+        fake_expect(field).to_be_enabled()
+    fake_expect(field).not_.to_be_enabled()
+
+    fake_expect(page).to_have_url("/setup/basis?demo=dead-signal")
+    with pytest.raises(AssertionError):
+        fake_expect(page).not_.to_have_url("/setup/basis?demo=dead-signal")
+    fake_expect(page).not_.to_have_url("/elsewhere")
+
+
+def test_fake_page_resolves_addresses_and_compares_them_exactly() -> None:
+    _clock, page = fake_page()
+    page.goto("/setup/basis?demo=dead-signal")
+    assert page.url == "http://narrare.test/setup/basis?demo=dead-signal"
+    fake_expect(page).to_have_url("/setup/basis?demo=dead-signal")
+    fake_expect(page).to_have_url(re.compile(r"/setup/basis\?demo=dead-signal$"))
+    with pytest.raises(AssertionError):
+        fake_expect(page).to_have_url("/setup/basis")  # exact: the query belongs to it
+    page.goto("https://elsewhere.test/other")  # an absolute URL is kept as it is
+    assert page.url == "https://elsewhere.test/other"
+
+
+def test_fake_page_charges_a_visibility_delay_only_once() -> None:
+    clock, page = fake_page()
+    page.visible_delays["panel"] = 0.7
+    panel = page.get_by_test_id("panel")
+    fake_expect(panel).to_be_visible()
+    assert clock.value == pytest.approx(0.7)
+    fake_expect(panel).to_be_visible()  # already on the page: a re-check costs nothing
+    assert clock.value == pytest.approx(0.7)
+
+    fake_expect(page.get_by_test_id("gone")).to_be_visible(visible=False)
+    page.visible.add("open")
+    with pytest.raises(AssertionError):
+        fake_expect(page.get_by_test_id("open")).to_be_visible(visible=False)
+
+
+def test_fake_page_accepts_the_keyword_arguments_playwright_passes() -> None:
+    _clock, page = fake_page()
+    field = page.get_by_test_id("field")
+    field.scroll_into_view_if_needed(timeout=1000)
+    field.click(timeout=1000, force=True)
+    field.fill("Draft", timeout=1000)
+    field.press_sequentially("ed", delay=45, timeout=1000)
+    field.evaluate("element => { element.scrollTop = 0; }", arg=None)
+    field.check(timeout=1000)
+    page.goto("/", wait_until="load")
+    assert page.values["field"] == "Drafted"
+
+
+def test_fake_page_expect_response_matches_its_predicate() -> None:
+    _clock, page = fake_page()
+    page.response = FakeResponse(
+        {"complete": False}, url="http://narrare.test/api/setup", method="POST"
+    )
+    with page.expect_response(
+        lambda response: response.url.endswith("/api/setup") and response.request.method == "POST"
+    ) as captured:
+        assert captured.value.ok
+    with (
+        pytest.raises(AssertionError),
+        page.expect_response(lambda response: response.request.method == "GET"),
+    ):
+        pytest.fail("the body must not run")
