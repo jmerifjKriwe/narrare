@@ -79,11 +79,13 @@ class Recorder:
 
     Construct it before the first navigation, call :meth:`start` once the first screen
     is ready and held, then record chapters. A chapter records its start, its close and
-    its focus; :meth:`clip` turns them into a contiguous clip.
+    its focus; :meth:`clip` turns them into a contiguous clip, where ``freeze_from``
+    marks the close and the source between it and the next start (navigation or other
+    gap footage) still belongs to the closed chapter.
 
     The same four actions work outside a chapter, for steps that pass through a screen
-    the film does not show: they still perform the real input, but no pre-roll holds
-    them back, and the renderer never shows the gap they fall into.
+    the film does not narrate: they still perform the real input, but no pre-roll holds
+    them back, and their footage falls into the surrounding chapters' contiguous tails.
     """
 
     def __init__(
