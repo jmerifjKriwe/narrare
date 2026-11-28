@@ -350,7 +350,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
     else:
         resolution = Resolution(
-            None, f"scope {scope}: known capability without an e2e suite: smoke suite not found"
+            None,
+            f"scope {scope}: known capability without an e2e suite: "
+            "smoke suite not found — all suites",
         )
     names = resolution.capabilities if resolution.capabilities is not None else sorted(suites)
     if json_mode:
