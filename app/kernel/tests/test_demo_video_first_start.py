@@ -223,8 +223,8 @@ def test_capture_drives_the_real_setup_order_and_returns_no_suggestions(
     for identifier in CHAPTER_IDS[1:]:
         assert chapters[identifier].camera == "cut"
 
-    # No page action precedes the navigation: the recorder is constructed before
-    # `page.goto`, and its forced zero start is the observable proof of that order.
+    # No recorded page action precedes the navigation; the first chapter's zero start
+    # is a separate clip-shape assertion.
     assert page.events[0][0] == "goto"
     assert clip.chapters[0].start == 0.0
     assert captured.clicks == [
