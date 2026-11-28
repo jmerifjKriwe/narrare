@@ -1,3 +1,4 @@
+import {chapterWindows} from "./timeline";
 import type {DemoChapter, DemoFocus} from "./types";
 
 export type Camera = {
@@ -27,12 +28,25 @@ function targetFor(focus: DemoFocus | null, width: number, height: number): Came
   return {scale, x, y};
 }
 
-function activeChapter(chapters: DemoChapter[], frame: number): number {
-  for (let index = chapters.length - 1; index >= 0; index -= 1) {
-    const chapter = chapters[index];
-    if (frame >= chapter.localStartFrame) return index;
-  }
-  return 0;
+const round = (value: number) => Math.round(value * 1000) / 1000;
+
+export function chapterCamera(
+  chapter: DemoChapter,
+  previous: DemoChapter | null,
+  localFrame: number,
+  width: number,
+  height: number,
+): Camera {
+  const target = targetFor(chapter.focus, width, height);
+  const from = previous === null ? FULL_FRAME : targetFor(previous.focus, width, height);
+  const progress = clamp(localFrame / CAMERA_EASE_FRAMES, 0, 1);
+  const eased = 1 - (1 - progress) ** 3;
+
+  return {
+    scale: round(from.scale + (target.scale - from.scale) * eased),
+    x: round(from.x + (target.x - from.x) * eased),
+    y: round(from.y + (target.y - from.y) * eased),
+  };
 }
 
 export function cameraForFrame(
@@ -42,17 +56,14 @@ export function cameraForFrame(
   height: number,
 ): Camera {
   if (chapters.length === 0) return FULL_FRAME;
-  const index = activeChapter(chapters, frame);
-  const chapter = chapters[index];
-  const target = targetFor(chapter.focus, width, height);
-  const previous = index === 0 ? FULL_FRAME : targetFor(chapters[index - 1].focus, width, height);
-  const progress = clamp((frame - chapter.localStartFrame) / CAMERA_EASE_FRAMES, 0, 1);
-  const eased = 1 - (1 - progress) ** 3;
-
-  const round = (value: number) => Math.round(value * 1000) / 1000;
-  return {
-    scale: round(previous.scale + (target.scale - previous.scale) * eased),
-    x: round(previous.x + (target.x - previous.x) * eased),
-    y: round(previous.y + (target.y - previous.y) * eased),
-  };
+  const windows = chapterWindows({chapters});
+  let index = 0;
+  for (let candidate = windows.length - 1; candidate >= 0; candidate -= 1) {
+    if (frame >= windows[candidate].from) {
+      index = candidate;
+      break;
+    }
+  }
+  const previous = index === 0 ? null : chapters[index - 1];
+  return chapterCamera(chapters[index], previous, frame - windows[index].from, width, height);
 }

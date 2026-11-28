@@ -9,7 +9,12 @@ const graph: DemoChapter = {
   title: "Graph",
   caption: "The canon is ready.",
   focus: null,
+  keepClear: null,
+  camera: "ease",
   localStartFrame: 0,
+  liveFrames: 60,
+  holdFrames: 0,
+  gapFrames: 0,
   durationFrames: 60,
 };
 const interview: DemoChapter = {
@@ -17,7 +22,12 @@ const interview: DemoChapter = {
   title: "Interview",
   caption: "Answer the questions.",
   focus: {x: 0.72, y: 0.1, width: 0.24, height: 0.8},
+  keepClear: null,
+  camera: "ease",
   localStartFrame: 60,
+  liveFrames: 120,
+  holdFrames: 0,
+  gapFrames: 0,
   durationFrames: 120,
 };
 

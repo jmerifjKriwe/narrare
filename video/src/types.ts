@@ -5,12 +5,19 @@ export type DemoFocus = {
   height: number;
 };
 
+export type DemoCameraMode = "ease" | "cut";
+
 export type DemoChapter = {
   id: string;
   title: string;
   caption: string;
   focus: DemoFocus | null;
+  keepClear: DemoFocus | null;
+  camera: DemoCameraMode;
   localStartFrame: number;
+  liveFrames: number;
+  holdFrames: number;
+  gapFrames: number;
   durationFrames: number;
 };
 

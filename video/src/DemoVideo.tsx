@@ -1,5 +1,6 @@
 import {
   AbsoluteFill,
+  Freeze,
   Sequence,
   interpolate,
   spring,
@@ -9,10 +10,11 @@ import {
 } from "remotion";
 import {Video} from "@remotion/media";
 
-import {cameraForFrame} from "./camera";
+import {chapterCamera} from "./camera";
 import {captionOpacity} from "./caption";
 import {introCopy, resolvedOutro} from "./copy";
-import type {DemoClip, DemoOutro, DemoVideoProps} from "./types";
+import {chapterWindows, sourceOffset, type ChapterWindow} from "./timeline";
+import type {DemoChapter, DemoClip, DemoOutro, DemoVideoProps} from "./types";
 
 const INK = "#1E1B16";
 const PAPER = "#F6F3ED";
@@ -181,13 +183,25 @@ function ClipContext({title}: {title: string}) {
   );
 }
 
-function ClipScene({clip, title}: {clip: DemoClip; title: string}) {
+function ChapterScene({
+  clip,
+  chapter,
+  previous,
+  index,
+  window,
+}: {
+  clip: DemoClip;
+  chapter: DemoChapter;
+  previous: DemoChapter | null;
+  index: number;
+  window: ChapterWindow;
+}) {
   const frame = useCurrentFrame();
   const {width, height} = useVideoConfig();
-  const camera = cameraForFrame(clip.chapters, frame, width, height);
+  const camera = chapterCamera(chapter, previous, frame, width, height);
 
   return (
-    <AbsoluteFill style={{background: INK, overflow: "hidden"}}>
+    <>
       <div
         style={{
           position: "absolute",
@@ -196,24 +210,46 @@ function ClipScene({clip, title}: {clip: DemoClip; title: string}) {
           transformOrigin: "center center",
         }}
       >
-        <Video
-          src={staticFile(clip.src)}
-          trimBefore={clip.trimBeforeFrames}
-          style={{width: "100%", height: "100%"}}
-          objectFit="cover"
-        />
+        <Freeze frame={sourceOffset(window, frame)} active={frame >= window.live}>
+          <Video
+            src={staticFile(clip.src)}
+            trimBefore={clip.trimBeforeFrames + chapter.localStartFrame}
+            style={{width: "100%", height: "100%"}}
+            objectFit="cover"
+          />
+        </Freeze>
       </div>
+      <ChapterCaption clip={clip} index={index} />
+    </>
+  );
+}
+
+function ClipScene({clip, title}: {clip: DemoClip; title: string}) {
+  const windows = chapterWindows(clip);
+
+  return (
+    <AbsoluteFill style={{background: INK, overflow: "hidden"}}>
+      {windows.map((window) => {
+        const chapter = clip.chapters[window.index];
+        const previous = window.index === 0 ? null : clip.chapters[window.index - 1];
+        return (
+          <Sequence
+            key={chapter.id}
+            from={window.from}
+            durationInFrames={window.duration}
+            name={chapter.title}
+          >
+            <ChapterScene
+              clip={clip}
+              chapter={chapter}
+              previous={previous}
+              index={window.index}
+              window={window}
+            />
+          </Sequence>
+        );
+      })}
       <ClipContext title={title} />
-      {clip.chapters.map((chapter, index) => (
-        <Sequence
-          key={chapter.id}
-          from={chapter.localStartFrame}
-          durationInFrames={chapter.durationFrames}
-          name={chapter.title}
-        >
-          <ChapterCaption clip={clip} index={index} />
-        </Sequence>
-      ))}
     </AbsoluteFill>
   );
 }

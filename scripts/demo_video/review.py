@@ -37,30 +37,41 @@ def _chapters(props: VideoProps) -> list[tuple[PlacedClip, PlacedChapter]]:
     return [(clip, chapter) for clip in props.clips for chapter in clip.chapters]
 
 
+def _placed(props: VideoProps) -> list[tuple[PlacedClip, PlacedChapter, int]]:
+    """Every chapter with its output start, the running sum of live and held frames."""
+    placed: list[tuple[PlacedClip, PlacedChapter, int]] = []
+    for clip in props.clips:
+        from_frame = 0
+        for chapter in clip.chapters:
+            placed.append((clip, chapter, from_frame))
+            from_frame += chapter.duration_frames
+    return placed
+
+
 def chapter_starts(props: VideoProps) -> list[tuple[str, int]]:
     """Return every chapter's id and its output frame, in film order."""
     return [
-        (chapter.id, clip.from_frame + chapter.local_start_frame)
-        for clip, chapter in _chapters(props)
+        (chapter.id, clip.from_frame + from_frame) for clip, chapter, from_frame in _placed(props)
     ]
 
 
 def overview_frames(props: VideoProps) -> list[tuple[str, int]]:
     """Name the intro, mid-chapter and outro frames the overview sheet shows."""
     frames: list[tuple[str, int]] = [("intro", props.intro_frames // 2)]
-    for clip, chapter in _chapters(props):
-        start = clip.from_frame + chapter.local_start_frame
+    for clip, chapter, from_frame in _placed(props):
+        start = clip.from_frame + from_frame
         frames.append((chapter.id, start + round(chapter.duration_frames * 0.6)))
     frames.append(("outro", props.total_frames - props.outro_frames // 2))
     return frames
 
 
 def timing_table(props: VideoProps) -> str:
-    """Print one row per chapter: live, gap, output, characters, pace and camera."""
+    """Print one row per chapter: live, held, raw gap, output, characters, pace, camera."""
     rows = [
         (
             "chapter",
             "live_s",
+            "held_s",
             "gap_s",
             "output_s",
             "characters",
@@ -70,14 +81,16 @@ def timing_table(props: VideoProps) -> str:
     ]
     for clip, chapter in _chapters(props):
         live = chapter.live_frames / props.fps
+        held = chapter.hold_frames / props.fps
+        gap = chapter.gap_frames / props.fps
         output = chapter.duration_frames / props.fps
-        gap = max(0.0, output - live)
         characters = len(chapter.title) + len(chapter.caption)
         pace = characters / live if live > 0 else 0.0
         rows.append(
             (
                 f"{clip.id}/{chapter.id}",
                 f"{live:.1f}",
+                f"{held:.1f}",
                 f"{gap:.1f}",
                 f"{output:.1f}",
                 str(characters),
@@ -178,15 +191,15 @@ def write_sheets(
     )
     files.append(overview_path)
 
-    for clip, chapter in _chapters(props):
-        start = clip.from_frame + chapter.local_start_frame
+    for clip, chapter, from_frame in _placed(props):
+        start = clip.from_frame + from_frame
         frame = start + round(chapter.duration_frames * 0.6)
         chapter_path = destination / f"chapter-{clip.id}-{chapter.id}.png"
         _single_frame(ffmpeg, rendered, chapter_path, _select([frame]))
         files.append(chapter_path)
 
-    for number, (clip, chapter) in enumerate(_chapters(props), start=1):
-        start = clip.from_frame + chapter.local_start_frame
+    for number, (clip, chapter, from_frame) in enumerate(_placed(props), start=1):
+        start = clip.from_frame + from_frame
         first = max(0, start - BOUNDARY_BEFORE_FRAMES)
         boundary_path = destination / f"boundary-{number}-{clip.id}-{chapter.id}.png"
         _strip(
@@ -202,8 +215,8 @@ def write_sheets(
         )
         files.append(boundary_path)
 
-    for number, (clip, chapter) in enumerate(_chapters(props), start=1):
-        start = clip.from_frame + chapter.local_start_frame
+    for number, (clip, chapter, from_frame) in enumerate(_placed(props), start=1):
+        start = clip.from_frame + from_frame
         action_path = destination / f"action-{number}-{clip.id}-{chapter.id}.png"
         _strip(
             ffmpeg,

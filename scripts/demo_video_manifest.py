@@ -27,6 +27,14 @@ CAPTURE_HEIGHT = 720
 # native 1920x1080 instead of being padded or upscaled.
 CAPTURE_SCALE = 1.5
 CAMERA_MODES = ("ease", "cut")
+# A viewer reads roughly fifteen characters a second and needs a beat to look at the
+# frame before the caption fades; a hold may not exceed three seconds nor the chapter's
+# own live part, and copy that cannot be read in that window is refused, not sped up.
+READING_CHARS_PER_SECOND = 15
+LOOK_SECONDS = 0.8
+MAX_HOLD_SECONDS = 3.0
+TITLE_MAX_CHARS = 32
+CAPTION_MAX_CHARS = 90
 _EPSILON = 1e-9
 
 
@@ -36,6 +44,17 @@ class RecipeError(ValueError):
 
 class TimelineError(ValueError):
     """A captured clip cannot be turned into a contiguous video timeline."""
+
+
+def reading_frames(title: str, caption: str, fps: int) -> int:
+    """The frames a viewer needs to read one chapter's title and caption."""
+    characters = len(title) + len(caption)
+    return math.ceil(characters * fps / READING_CHARS_PER_SECOND + LOOK_SECONDS * fps)
+
+
+def hold_frames(live_frames: int, need_frames: int) -> int:
+    """How long the last live frame must stand still for the caption to be read."""
+    return max(0, need_frames - live_frames)
 
 
 class CaptureError(RuntimeError):
@@ -158,15 +177,23 @@ class EntitySuggestion:
 
 @dataclass(frozen=True)
 class PlacedChapter:
-    """A chapter with its frame offset inside its package clip."""
+    """A chapter with its live, held and raw-tail frames inside its package clip.
+
+    ``duration_frames`` is the output length: the live part the renderer shows plus
+    the hold on its last live frame. ``gap_frames`` is the raw source tail after the
+    chapter's close (navigation or other footage); it is carried for the record and
+    never rendered.
+    """
 
     id: str
     title: str
     caption: str
     focus: Focus | None
     local_start_frame: int
-    duration_frames: int
     live_frames: int
+    hold_frames: int
+    gap_frames: int
+    duration_frames: int
     keep_clear: Focus | None
     camera: str
 
@@ -334,10 +361,10 @@ def _validate_chapters(clip: Clip) -> None:
                 f"got {chapter.camera!r}"
             )
         if chapter.freeze_from is not None and not (
-            chapter.start < chapter.freeze_from <= chapter.end
+            chapter.start <= chapter.freeze_from <= chapter.end
         ):
             raise TimelineError(
-                f"chapter {chapter.id!r} freeze_from must be after its start and no later "
+                f"chapter {chapter.id!r} freeze_from must not precede its start and no later "
                 f"than its end, got {chapter.freeze_from!r}"
             )
         expected_start = chapter.end
@@ -374,20 +401,43 @@ def build_video_props(
         for chapter in clip.chapters:
             _focus(asdict(chapter.focus) if chapter.focus is not None else None)
             _focus(asdict(chapter.keep_clear) if chapter.keep_clear is not None else None)
-        duration_frames = math.ceil(clip.duration * fps - _EPSILON)
-        if duration_frames <= 0:
-            raise TimelineError(f"clip {clip.id!r} is shorter than one frame")
         placed_chapters: list[PlacedChapter] = []
         for chapter in clip.chapters:
+            if len(chapter.title) > TITLE_MAX_CHARS:
+                raise TimelineError(
+                    f"chapter {chapter.id!r} title is {len(chapter.title)} characters; "
+                    f"the limit is {TITLE_MAX_CHARS}"
+                )
+            if len(chapter.caption) > CAPTION_MAX_CHARS:
+                raise TimelineError(
+                    f"chapter {chapter.id!r} caption is {len(chapter.caption)} characters; "
+                    f"the limit is {CAPTION_MAX_CHARS}"
+                )
             local_start = round(chapter.start * fps)
             local_end = round(chapter.end * fps)
-            chapter_frames = local_end - local_start
-            if chapter_frames <= 0:
+            if local_end - local_start <= 0:
                 raise TimelineError(f"chapter {chapter.id!r} is shorter than one frame")
             live_frames = (
                 round(chapter.freeze_from * fps) - local_start
                 if chapter.freeze_from is not None
                 else local_end - local_start
+            )
+            if live_frames <= 0:
+                raise TimelineError(
+                    f"chapter {chapter.id!r} freeze_from leaves it shorter than one frame"
+                )
+            need_frames = reading_frames(chapter.title, chapter.caption, fps)
+            hold = hold_frames(live_frames, need_frames)
+            if hold > min(round(MAX_HOLD_SECONDS * fps), live_frames):
+                raise TimelineError(
+                    f"chapter {chapter.id!r} is live for {live_frames / fps:.1f}s but its "
+                    f"caption needs {need_frames / fps:.1f}s: shorten the caption or let the "
+                    f"moment last longer"
+                )
+            gap_frames = (
+                local_end - round(chapter.freeze_from * fps)
+                if chapter.freeze_from is not None
+                else 0
             )
             placed_chapters.append(
                 PlacedChapter(
@@ -396,23 +446,26 @@ def build_video_props(
                     caption=chapter.caption,
                     focus=chapter.focus,
                     local_start_frame=local_start,
-                    duration_frames=chapter_frames,
                     live_frames=live_frames,
+                    hold_frames=hold,
+                    gap_frames=gap_frames,
+                    duration_frames=live_frames + hold,
                     keep_clear=chapter.keep_clear,
                     camera=chapter.camera,
                 )
             )
+        clip_frames = sum(chapter.duration_frames for chapter in placed_chapters)
         placed.append(
             PlacedClip(
                 id=clip.id,
                 src=clip.src,
                 from_frame=cursor,
-                duration_frames=duration_frames,
+                duration_frames=clip_frames,
                 trim_before_frames=round(clip.trim_before * fps),
                 chapters=tuple(placed_chapters),
             )
         )
-        cursor += duration_frames
+        cursor += clip_frames
 
     return VideoProps(
         title=recipe.title,
@@ -497,10 +550,12 @@ def write_video_props(path: Path, props: VideoProps) -> None:
                         "id": chapter.id,
                         "title": chapter.title,
                         "caption": chapter.caption,
-                        "focus": asdict(chapter.focus) if chapter.focus is not None else None,
                         "localStartFrame": chapter.local_start_frame,
-                        "durationFrames": chapter.duration_frames,
                         "liveFrames": chapter.live_frames,
+                        "holdFrames": chapter.hold_frames,
+                        "gapFrames": chapter.gap_frames,
+                        "durationFrames": chapter.duration_frames,
+                        "focus": asdict(chapter.focus) if chapter.focus is not None else None,
                         "keepClear": (
                             asdict(chapter.keep_clear) if chapter.keep_clear is not None else None
                         ),

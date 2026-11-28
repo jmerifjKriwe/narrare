@@ -233,7 +233,7 @@ def _capture_fakes(
                 id=name,
                 src=f"captures/{name}.webm",
                 duration=1.0,
-                chapters=(Chapter(name, name, "Recorded.", 0.0, 1.0, None),),
+                chapters=(Chapter(name, name, "C", 0.0, 1.0, None),),
                 paint_markers=(marker,) if marker is not None else (),
             )
 
@@ -390,8 +390,8 @@ def _render_fixture(
         chapters=(
             Chapter(
                 id="graph",
-                title="Graph",
-                caption="The canon is ready.",
+                title="G",
+                caption="C",
                 start=0.0,
                 end=1.0,
                 focus=None,

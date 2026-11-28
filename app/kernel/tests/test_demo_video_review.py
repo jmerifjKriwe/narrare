@@ -24,7 +24,16 @@ FFMPEG = Path("/usr/bin/ffmpeg")
 RENDERED = Path("/repo/.demo-video/rendered.mp4")
 
 
-def _chapter(identifier: str, start: int, duration: int, camera: str = "ease") -> PlacedChapter:
+def _chapter(
+    identifier: str,
+    start: int,
+    duration: int,
+    camera: str = "ease",
+    *,
+    live: int | None = None,
+    hold: int = 0,
+    gap: int = 0,
+) -> PlacedChapter:
     return PlacedChapter(
         id=identifier,
         title="You decide" if identifier == "a" else "Saved",
@@ -36,21 +45,26 @@ def _chapter(identifier: str, start: int, duration: int, camera: str = "ease") -
         focus=None,
         local_start_frame=start,
         duration_frames=duration,
-        live_frames=duration,
+        live_frames=duration if live is None else live,
+        hold_frames=hold,
+        gap_frames=gap,
         keep_clear=None,
         camera=camera,
     )
 
 
 def _props() -> VideoProps:
-    """Two chapters of 150 and 90 output frames inside one 240-frame clip."""
+    """Chapter a lives 90, holds 30 and carries a 30-frame raw tail; b outputs 90."""
     clip = PlacedClip(
         "demo",
         "captures/demo.webm",
         120,
-        240,
+        210,
         0,
-        (_chapter("a", 0, 150), _chapter("b", 150, 90, "cut")),
+        (
+            _chapter("a", 0, 120, live=90, hold=30, gap=30),
+            _chapter("b", 150, 90, "cut"),
+        ),
     )
     return VideoProps(
         title="Demo",
@@ -101,14 +115,15 @@ def _two_clip_props() -> VideoProps:
 def test_overview_frames_cover_intro_chapters_and_outro() -> None:
     assert overview_frames(_props()) == [
         ("intro", 60),
-        ("a", 120 + 90),
-        ("b", 270 + 54),
+        ("a", 120 + 72),
+        ("b", 240 + 54),
         ("outro", 480 - 60),
     ]
 
 
 def test_boundary_and_action_windows_straddle_each_chapter_start() -> None:
-    assert chapter_starts(_props()) == [("a", 120), ("b", 270)]
+    # Chapter b starts after a's 120 output frames, not at its raw 150-frame offset.
+    assert chapter_starts(_props()) == [("a", 120), ("b", 240)]
 
 
 def test_timing_table_names_each_chapters_pace() -> None:
@@ -117,6 +132,7 @@ def test_timing_table_names_each_chapters_pace() -> None:
     assert lines[0].split() == [
         "chapter",
         "live_s",
+        "held_s",
         "gap_s",
         "output_s",
         "characters",
@@ -124,8 +140,41 @@ def test_timing_table_names_each_chapters_pace() -> None:
         "camera",
     ]
     row = lines[1].split()
-    assert row == ["demo/a", "5.0", "0.0", "5.0", "54", "10.8", "ease"]
-    assert lines[2].split() == ["demo/b", "3.0", "0.0", "3.0", "31", "10.3", "cut"]
+    assert row == ["demo/a", "3.0", "1.0", "1.0", "4.0", "54", "18.0", "ease"]
+    assert lines[2].split() == ["demo/b", "3.0", "0.0", "0.0", "3.0", "31", "10.3", "cut"]
+
+
+def test_timing_table_separates_the_hold_from_the_raw_gap() -> None:
+    chapter = PlacedChapter(
+        id="a",
+        title="You decide",
+        caption="Tab accepts the ghost: now it is manuscript.",
+        focus=None,
+        local_start_frame=0,
+        duration_frames=134,
+        live_frames=90,
+        hold_frames=44,
+        gap_frames=12,
+        keep_clear=None,
+        camera="ease",
+    )
+    props = VideoProps(
+        title="Demo",
+        subtitle="A demo.",
+        locale="en",
+        fps=30,
+        width=1920,
+        height=1080,
+        intro_frames=0,
+        outro_frames=0,
+        total_frames=134,
+        clips=(PlacedClip("demo", "captures/demo.webm", 0, 134, 0, (chapter,)),),
+    )
+
+    row = timing_table(props).splitlines()[1].split()
+
+    assert row[:5] == ["demo/a", "3.0", "1.5", "0.4", "4.5"]
+    assert row[6] == "18.0"
 
 
 def _fake_ffmpeg(

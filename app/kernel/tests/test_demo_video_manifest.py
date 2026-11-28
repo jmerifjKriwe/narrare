@@ -14,13 +14,16 @@ from scripts.demo_video_manifest import (
     EntitySuggestion,
     Focus,
     OutroCopy,
+    PaintMarker,
     Recipe,
     RecipeError,
     RelationRow,
     TimelineError,
     build_video_props,
     entity_suggestion,
+    hold_frames,
     load_recipe,
+    reading_frames,
     write_promotion_suggestions,
     write_video_props,
 )
@@ -252,13 +255,120 @@ def test_build_video_props_gives_the_outro_three_seconds_to_read() -> None:
         id="entity_interview",
         src="captures/entity_interview.webm",
         duration=1.0,
-        chapters=(Chapter("graph", "Open the graph", "The canon is ready.", 0.0, 1.0, None),),
+        chapters=(Chapter("graph", "T", "C", 0.0, 1.0, None),),
     )
 
     props = build_video_props(recipe, (clip,), fps=30)
 
     assert props.outro_frames == 90
     assert props.total_frames == 60 + 30 + 90
+
+
+def test_reading_frames_follow_the_rule() -> None:
+    assert (
+        reading_frames("You decide", "Tab accepts the ghost: now it is a manuscript", 30) == 134
+    )  # 55 characters
+    assert reading_frames("T", "", 30) == 26  # 1 character: 2 frames + 24
+
+
+def test_a_short_recording_is_held_and_a_long_one_is_not_cut() -> None:
+    assert hold_frames(90, 134) == 44
+    assert hold_frames(200, 134) == 0
+
+
+def test_hold_beyond_three_seconds_or_the_live_part_is_refused() -> None:
+    clip = _clip(
+        Chapter(
+            "a",
+            "You decide",
+            "Tab accepts the ghost: now it is a manuscript",
+            0.0,
+            1.0,
+            None,
+            freeze_from=1.0,
+        )
+    )
+
+    with pytest.raises(TimelineError, match="shorten the caption or let the moment last longer"):
+        build_video_props(_recipe(), (clip,))
+
+
+@pytest.mark.parametrize(
+    ("title", "caption"),
+    [
+        ("T" * 33, "C"),
+        ("T", "C" * 91),
+    ],
+)
+def test_caption_limits_are_enforced(title: str, caption: str) -> None:
+    clip = _clip(Chapter("a", title, caption, 0.0, 4.0, None, freeze_from=4.0))
+
+    with pytest.raises(TimelineError, match="chapter 'a'"):
+        build_video_props(_recipe(), (clip,))
+
+
+def test_chapter_closed_within_a_frame_is_refused() -> None:
+    clip = _clip(
+        Chapter("a", "T", "C", 0.0, 1.0, None, freeze_from=1.0),
+        Chapter("b", "T", "C", 1.0, 2.0, None, freeze_from=1.0),
+    )
+
+    with pytest.raises(TimelineError, match="shorter than one frame"):
+        build_video_props(_recipe(), (clip,))
+
+
+def test_clip_length_is_the_sum_of_output_lengths() -> None:
+    clip = _clip(
+        Chapter(
+            "a",
+            "You decide",
+            "Tab accepts the ghost: now it is a manuscript",
+            0.0,
+            6.0,
+            None,
+            freeze_from=80 / 30,
+        ),
+        Chapter(
+            "saved",
+            "Saved",
+            "Your accepted scene is saved in canon.",
+            6.0,
+            9.0,
+            None,
+            freeze_from=9.0,
+        ),
+    )
+
+    props = build_video_props(_recipe(), (clip,), fps=30, intro_frames=60, outro_frames=90)
+
+    assert [chapter.duration_frames for chapter in props.clips[0].chapters] == [134, 110]
+    assert props.clips[0].duration_frames == 244
+    assert props.total_frames == 60 + 244 + 90
+
+
+def test_gap_frames_are_the_raw_tail_after_the_close(tmp_path: Path) -> None:
+    clip = _clip(Chapter("a", "T", "C", 0.0, 2.0, None, freeze_from=1.6))
+
+    props = build_video_props(_recipe(), (clip,))
+    chapter = props.clips[0].chapters[0]
+
+    assert chapter.live_frames == 48
+    assert chapter.gap_frames == 12
+    assert chapter.duration_frames == 48
+
+    closed_at_the_end = (
+        build_video_props(
+            _recipe(), (_clip(Chapter("a", "T", "C", 0.0, 2.0, None, freeze_from=2.0)),)
+        )
+        .clips[0]
+        .chapters[0]
+    )
+    assert closed_at_the_end.gap_frames == 0
+
+    path = tmp_path / "props.json"
+    write_video_props(path, props)
+    written = json.loads(path.read_text(encoding="utf-8"))["clips"][0]["chapters"][0]
+    assert written["gapFrames"] == 12
 
 
 def test_build_video_props_places_intro_clips_chapters_and_outro() -> None:
@@ -290,13 +400,17 @@ def test_build_video_props_places_intro_clips_chapters_and_outro() -> None:
 
     props = build_video_props(recipe, (clip,), fps=30, intro_frames=60, outro_frames=30)
 
-    assert props.total_frames == 270
+    assert props.total_frames == 60 + 90 + 130 + 30
     assert props.clips[0].from_frame == 60
-    assert props.clips[0].duration_frames == 180
+    assert props.clips[0].duration_frames == 220
     assert props.clips[0].chapters[0].local_start_frame == 0
-    assert props.clips[0].chapters[0].duration_frames == 60
+    assert props.clips[0].chapters[0].live_frames == 60
+    assert props.clips[0].chapters[0].hold_frames == 30
+    assert props.clips[0].chapters[0].duration_frames == 90
     assert props.clips[0].chapters[1].local_start_frame == 60
-    assert props.clips[0].chapters[1].duration_frames == 120
+    assert props.clips[0].chapters[1].live_frames == 120
+    assert props.clips[0].chapters[1].hold_frames == 10
+    assert props.clips[0].chapters[1].duration_frames == 130
 
 
 def test_build_video_props_places_multiple_packages_in_recipe_order() -> None:
@@ -325,9 +439,11 @@ def test_build_video_props_places_multiple_packages_in_recipe_order() -> None:
 
     props = build_video_props(recipe, (first, second), fps=30, intro_frames=60, outro_frames=30)
 
-    assert props.total_frames == 240
+    assert props.total_frames == 60 + 62 + 90 + 30
     assert props.clips[0].from_frame == 60
-    assert props.clips[1].from_frame == 120
+    assert props.clips[0].duration_frames == 62
+    assert props.clips[1].from_frame == 122
+    assert props.clips[1].duration_frames == 90
     assert props.clips[1].trim_before_frames == 15
 
 
@@ -510,8 +626,9 @@ def test_write_video_props_emits_json_for_remotion(tmp_path: Path) -> None:
 
     written = json.loads(path.read_text(encoding="utf-8"))
     assert written["title"] == "Build an entity with the assistant"
-    assert written["totalFrames"] == 150
+    assert written["totalFrames"] == 60 + 90 + 30
     assert written["clips"][0]["chapters"][0]["title"] == "Open the graph"
+    assert written["clips"][0]["chapters"][0]["gapFrames"] == 0
     assert written["outro"] is None
 
 
@@ -533,7 +650,7 @@ def test_recipe_outro_is_carried_into_the_rendered_props(tmp_path: Path) -> None
         id="writing_continuation",
         src="captures/writing_continuation.webm",
         duration=1.0,
-        chapters=(Chapter("open", "Open", "The scene is ready.", 0.0, 1.0, None),),
+        chapters=(Chapter("open", "T", "C", 0.0, 1.0, None),),
     )
     props = build_video_props(recipe, (clip,))
     path = tmp_path / "props.json"
@@ -571,7 +688,8 @@ def test_props_carry_close_keep_clear_and_camera() -> None:
     assert chapter.live_frames == 45  # round(1.5 s * 30 fps)
     assert chapter.keep_clear == Focus(0.1, 0.1, 0.2, 0.2)
     assert chapter.camera == "cut"
-    assert chapter.duration_frames == 60  # unchanged: the raw length
+    assert chapter.duration_frames == 45
+    assert chapter.gap_frames == 15
 
 
 def test_chapter_rejects_a_close_outside_its_time() -> None:
@@ -724,5 +842,24 @@ def test_write_video_props_emits_close_keep_clear_and_camera(tmp_path: Path) -> 
 
     chapter = json.loads(path.read_text(encoding="utf-8"))["clips"][0]["chapters"][0]
     assert chapter["liveFrames"] == 45
+    assert chapter["gapFrames"] == 15
     assert chapter["keepClear"] == {"x": 0.1, "y": 0.1, "width": 0.2, "height": 0.2}
     assert chapter["camera"] == "cut"
+
+
+def test_writer_never_serializes_paint_markers(tmp_path: Path) -> None:
+    clip = Clip(
+        id="entity_interview",
+        src="captures/entity_interview.webm",
+        duration=2.0,
+        chapters=(Chapter("graph", "T", "C", 0.0, 2.0, None),),
+        paint_markers=(PaintMarker("graph", b"screenshot", (0, 0, 10, 10)),),
+    )
+    props = build_video_props(_recipe(), (clip,))
+    path = tmp_path / "props.json"
+
+    write_video_props(path, props)
+
+    serialized = path.read_text(encoding="utf-8")
+    assert "paint" not in serialized.lower()
+    assert "marker" not in serialized.lower()
