@@ -279,13 +279,21 @@ def test_an_unknown_capability_dir_owes_every_suite():
     assert resolve(["app/capabilities/nope/e2e/test_x.py"]).capabilities is None
 
 
-def test_a_capability_dir_without_e2e_is_not_a_suite():
-    """`notes` is a known capability with tests but no browser suite."""
+def test_a_known_capability_without_e2e_owes_the_smoke_suite():
+    """`notes` is known but suite-less, so shared startup still gets a smoke run."""
     assert "notes" in known_capabilities()
     assert "notes" not in suite_capabilities()
     resolution = resolve(["app/capabilities/notes/x.py"])
-    assert resolution.capabilities == []
-    assert "known capability without an e2e suite" in resolution.reason
+    assert resolution.capabilities == ["settings"]
+    assert "known capability without an e2e suite: smoke suite only" in resolution.reason
+
+
+def test_a_suite_less_capability_without_a_smoke_suite_fails_open():
+    resolution = resolve(
+        ["app/capabilities/notes/x.py"], known={"notes", "writing"}, suites={"writing"}
+    )
+    assert resolution.capabilities is None
+    assert "smoke suite not found" in resolution.reason
 
 
 def test_a_known_capability_without_an_e2e_suite_is_not_expanded_by_all():
@@ -333,14 +341,17 @@ def test_an_explicit_unknown_scope_is_a_usage_error():
     assert "not a known capability" in completed.stderr
 
 
-def test_paths_a_known_capability_without_a_suite_prints_nothing():
-    assert run(["--paths", "notes"]).strip() == ""
-    assert "known capability without an e2e suite" in run(["--paths", "notes"], stderr=True)
+def test_paths_a_known_capability_without_a_suite_prints_the_smoke_suite():
+    assert run(["--paths", "notes"]).split() == ["app/capabilities/settings/e2e/"]
+    assert "known capability without an e2e suite: smoke suite only" in run(
+        ["--paths", "notes"], stderr=True
+    )
 
 
-def test_a_known_capability_without_a_suite_does_not_change_a_sibling():
+def test_a_known_capability_without_a_suite_keeps_its_sibling_suite():
     assert resolve(["app/capabilities/notes/x", "app/capabilities/writing/y"]).capabilities == [
-        "writing"
+        "settings",
+        "writing",
     ]
 
 

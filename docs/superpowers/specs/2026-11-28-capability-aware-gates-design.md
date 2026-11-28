@@ -21,9 +21,9 @@ documentation drift around those decisions.
 ## Resolver contract
 
 - A capability is known when `app/capabilities/<name>/capability.yaml` exists.
-- A known capability owes a browser suite only when `app/capabilities/<name>/e2e/`
-  exists.
-- A known capability without `e2e/` owes no browser suite.
+- A known capability with `app/capabilities/<name>/e2e/` owes that suite.
+- A known capability without `e2e/` owes the `settings` smoke suite so shared
+  startup stays covered; if no smoke suite exists, it fails open to every suite.
 - `--all`, `--paths all`, `--json --all`, and the nightly matrix name only
   suite-owning capabilities.
 - An unknown changed path still owes every suite (fail-open), including an
@@ -92,12 +92,13 @@ Markers: `pytest.mark.e2e`, `pytest.mark.timeout(120)`.
 8. Call `/api/chat/ask` from the browser with `page.evaluate` and async `fetch`,
    body exactly `{"question": question}`. Require status 200 and
    `text/event-stream`.
-9. Parse SSE `data:` frames. The first frame carries the source with matching
-   `chunk_id`, `document_title`, and passage text. At least two `delta` frames
-   concatenate to the passage. `event: done` is present; `event: error` is absent.
+9. Parse SSE `data:` frames. The first frame's source list includes the uploaded
+   `chunk_id`, `document_title`, and passage text; existing attached sources are
+   allowed. At least two `delta` frames concatenate to the first returned
+   source's text. `event: done` is present; `event: error` is absent.
 10. The newest `llm_calls` row for `chat.ask` is `ok` and its `response_text`
-    equals the passage. The audit commit is synchronous before `DONE_FRAME`, so
-    no polling is needed after the complete response body.
+    equals that first returned source text. The audit commit is synchronous
+    before `DONE_FRAME`, so no polling is needed after the complete response body.
 11. No new `pageerror`; `assert_accessible(page)` passes.
 
 Persistence means the existing `llm_calls` audit row plus `documents`/`chunks`.

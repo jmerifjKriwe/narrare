@@ -15,7 +15,7 @@
 ### Identity: known capability versus suite
 
 - A capability is **known** when `app/capabilities/<name>/capability.yaml` exists. The E2E directory no longer defines capability identity.
-- A known capability **owes a browser suite** only when `app/capabilities/<name>/e2e/` exists. A known capability without `e2e/` owes **no browser suite**.
+- A known capability with `app/capabilities/<name>/e2e/` owes that suite. A known capability without `e2e/` owes the `settings` smoke suite so shared startup stays covered; without a smoke suite it fails open.
 - `--all`, `--paths all`, `--json --all`, and the nightly's derived matrix name only known capabilities that own a suite.
 - An unknown changed path still owes every suite: `app/capabilities/nope/...` and `newdir/...` remain `Resolution(None, ...)`.
 - An explicit scope that names no known capability, e.g. `--paths chatt`, is a **usage error**: exit `2`, argparse usage on stderr. This is distinct from an unknown changed path.
@@ -188,7 +188,7 @@ No new product route, API endpoint, schema, migration, chat screen, message tabl
 
 ## Review Focus
 
-1. **Known capability without a suite** — a notes path must owe nothing, not every suite and not a nonexistent suite path; an unknown capability directory must still owe every suite. Pinned in Task 1.
+1. **Known capability without a suite** — a notes path owes the `settings` smoke suite, never a nonexistent suite path; an unknown capability directory still owes every suite. Pinned in Task 1.
 2. **Explicit unknown scope** — `--paths chatt` must exit 2 and must not silently expand to all suites. Pinned in Task 1.
 3. **Tooling versus shared web** — `web/scripts/**` and `web/lib/test/**` must owe nothing alone, but must not shield a shared `web/**` path beside them. Pinned in Task 1.
 4. **Attach safety and worker drift** — attach must not spawn/reset/restart and must use `-n 0`; normal runs must use the second argument or memory heuristic, with no `NARRE_E2E_WORKERS`. Pinned in Task 2 and Task 5.
@@ -289,9 +289,11 @@ In `app/kernel/tests/test_affected.py`:
 - [ ] **Step 5: Write the failing resolver tests**
 
 Add or update:
-- `test_a_known_capability_without_an_e2e_suite_owes_no_browser_suite`
-  - `resolve(["app/capabilities/notes/x.py"]).capabilities == []`
-  - reason contains `known capability without an e2e suite`
+- `test_a_known_capability_without_e2e_owes_the_smoke_suite`
+  - `resolve(["app/capabilities/notes/x.py"]).capabilities == ["settings"]`
+  - reason contains `known capability without an e2e suite: smoke suite only`
+- `test_a_suite_less_capability_without_a_smoke_suite_fails_open`
+  - a known suite-less capability with no `settings` suite resolves to `None`
 - `test_a_known_capability_without_an_e2e_suite_is_not_expanded_by_all`
   - `run(["--all", "--json"])` equals `sorted(suite_capabilities())`; never includes `notes`
 - `test_web_tooling_paths_owe_nothing`
@@ -301,12 +303,11 @@ Add or update:
 - `test_an_explicit_unknown_scope_is_a_usage_error`
   - `run_status(["--paths", "chatt"])` returns `2`
   - stdout empty; stderr contains `not a known capability`
-- `test_paths_a_known_capability_without_a_suite_prints_nothing`
-  - `run(["--paths", "notes"]).strip() == ""`
-  - stderr contains `known capability without an e2e suite`
-- `test_a_known_capability_without_a_suite_does_not_change_a_sibling`
-  - `resolve(["app/capabilities/notes/x", "app/capabilities/writing/y"]).capabilities == ["writing"]`
-- Update `test_a_capability_dir_without_e2e_is_not_a_suite` to assert `notes` is known but suite-less.
+- `test_paths_a_known_capability_without_a_suite_prints_the_smoke_suite`
+  - `run(["--paths", "notes"])` prints `app/capabilities/settings/e2e/`
+  - stderr contains `known capability without an e2e suite: smoke suite only`
+- `test_a_known_capability_without_a_suite_keeps_its_sibling_suite`
+  - `resolve(["app/capabilities/notes/x", "app/capabilities/writing/y"]).capabilities == ["settings", "writing"]`
 - Update `test_json_all_expands_to_every_capability` to use `suite_capabilities()`.
 - Remove the `unknown-scope-fail-open` case from the interim parametrization; keep `--all --json`.
 - Add a suite-less interim test: `_make_suiteless_repo` with `app/capabilities/notes/capability.yaml` touched still returns `[]` and the interim reason.
@@ -327,7 +328,7 @@ In `scripts/affected.py`:
 - change `known_capabilities()` to check `capability.yaml`;
 - add `suite_capabilities(known=None)` checking `e2e/`;
 - add `TOOLING` and check it after `HARNESS`, before `SHARED`;
-- in `resolve`, unknown capability names still fail open; known/suite-less names go to `inert` with the explicit reason;
+- in `resolve`, unknown capability names still fail open; known/suite-less names add the `settings` smoke suite, or fail open when no smoke suite exists;
 - harness smoke uses `SMOKE in suite_names`;
 - in `main`, compute `known` and `suites`; validate explicit scope against `known` before the interim branch; use `suites` for `--all`, `--paths all`, and fallback expansion;
 - explicit unknown scope: `parser.error(f"scope {scope!r} is not a known capability")`.
@@ -508,14 +509,12 @@ frames = [
     for line in body.splitlines()
     if line.startswith("data: ")
 ]
-assert frames[0] == {
-    "sources": [
-        {"chunk_id": chunk_id, "document_title": title, "text": passage}
-    ]
-}
+sources = frames[0]["sources"]
+assert {"chunk_id": chunk_id, "document_title": title, "text": passage} in sources
+answer_text = sources[0]["text"]
 deltas = [frame["delta"] for frame in frames if "delta" in frame]
 assert len(deltas) >= 2
-assert "".join(deltas) == passage
+assert "".join(deltas) == answer_text
 assert "event: done\ndata: {}\n\n" in body
 assert "event: error" not in body
 ```
@@ -530,7 +529,7 @@ status, response_text = rows(
     "WHERE task_key = 'chat.ask' ORDER BY created_at DESC LIMIT 1",
 )[0]
 assert status == "ok"
-assert response_text == passage
+assert response_text == answer_text
 ```
 
 - [ ] Assert `errors == []` again.
@@ -598,7 +597,7 @@ Expected: `1 passed`; normal worker line (`1` or `2`), not the attach line.
 
 - [ ] **Step 1: Correct `scripts/affected.py` comments**
 
-- Update the module docstring: identity by `capability.yaml`, known capability without suite owes none, tooling exceptions, explicit unknown scope exit 2.
+- Update the module docstring: identity by `capability.yaml`, known capability without suite owes the settings smoke, tooling exceptions, explicit unknown scope exit 2.
 - Replace the W0-specific interim wording with “a checkout that holds no capability e2e suite.”
 - Replace the `SMOKE` comment's stale “six suites / 1m33s / chat 1m58s / prompts 13m12s” text with: settings was the fastest in the pre-rebuild PR #594 measurement; the tree now carries seven suites; the old per-suite times are history, not a current table.
 
@@ -612,7 +611,7 @@ Expected: `1 passed`; normal worker line (`1` or `2`), not the attach line.
 - HARNESS row: name the seven current suites; remove the stale timing table and say the PR #594 measurement predates the rebuild.
 - SHARED row: keep `web/` but state the `web/scripts/` and `web/lib/test/` exceptions point to the new `TOOLING` row.
 - Add `TOOLING` row: those two prefixes owe nothing, checked before `SHARED`.
-- Capability row: path under `app/capabilities/<name>/` owes that suite only when `<name>` has `capability.yaml` and `e2e/`; a known capability without `e2e/` owes none; an unknown marker owes every suite.
+- Capability row: path under `app/capabilities/<name>/` owes that suite only when `<name>` has `capability.yaml` and `e2e/`; a known capability without `e2e/` owes the `settings` smoke suite; an unknown marker owes every suite.
 - Add one sentence: explicit unknown `--paths` scope exits 2; unknown changed paths still fail open.
 
 - [ ] **Step 4: Correct `TESTING.md`**
@@ -896,7 +895,7 @@ git add \
 
 git commit \
   -m "ci(gates): resolve known capability suites and stream a sourced chat answer" \
-  -m "The resolver recognizes a capability by capability.yaml, so a known capability without an e2e suite owes none. web/scripts and web/lib/test are tooling exceptions before the shared web surface, explicit unknown scopes are usage errors, unknown changed paths still fail open, and attached E2E runs use -n 0 while normal runs keep the second-argument or memory behavior. The chat suite attaches to the running image with no reset or spawn, or spawns a clean stack and installs through /api/setup; it proves the built shell, the seven-suite discovery, the fake providers, the sourced SSE answer, and the persisted llm_calls/documents/chunks rows. The spec and plan travel in the same commit." \
+  -m "The resolver recognizes a capability by capability.yaml, so a known capability without an e2e suite owes the settings smoke. web/scripts and web/lib/test are tooling exceptions before the shared web surface, explicit unknown scopes are usage errors, unknown changed paths still fail open, and attached E2E runs use -n 0 while normal runs keep the second-argument or memory behavior. The chat suite attaches to the running image with no reset or spawn, or spawns a clean stack and installs through /api/setup; it proves the built shell, the seven-suite discovery, the fake providers, the sourced SSE answer, and the persisted llm_calls/documents/chunks rows. The spec and plan travel in the same commit." \
   --trailer "Assisted-by: OpenCode (opencode-go/hungerg-free)"
 ```
 
@@ -970,6 +969,8 @@ Leave the PR for the owner. No force push.
 - `logs/docker-build.log`;
 - `logs/provider.log` — `providers llm=fake embedding=fake`;
 - `logs/attach-chat.log` — attach line with `-n 0` and `1 passed`;
+- `logs/attach-repeat-second.log` — reproduced pre-fix second-run failure with an existing source;
+- `logs/attach-repeat-fixed-first.log`, `logs/attach-repeat-fixed-second.log` — both idempotent attach runs green;
 - `logs/docker-app-final.log` — trap-captured app log;
 - `logs/actionlint-final.log`;
 - `logs/yaml-final.log`;

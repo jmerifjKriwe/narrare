@@ -1,7 +1,8 @@
 """Decide which E2E suites a set of changed paths owes.
 
 A capability is known by its ``capability.yaml`` and owes a browser suite only
-when it also carries ``e2e/``. A known capability without a suite owes none.
+when it also carries ``e2e/``. A known capability without a suite owes the
+``settings`` smoke suite so shared startup stays covered.
 Shared surfaces (kernel, api, generated client, web shell, i18n and locks) owe
 every suite. CI definitions owe the ``settings`` harness smoke. The narrow
 ``web/scripts/`` and ``web/lib/test/`` tooling paths are checked before the
@@ -149,6 +150,7 @@ def resolve(
     owed_everywhere: list[str] = []
     inert: list[str] = []
     harness: list[str] = []
+    suite_less: list[str] = []
     prefix = f"{CAPABILITIES.as_posix()}/"
     for raw in paths:
         path = raw.removeprefix("./")
@@ -163,19 +165,27 @@ def resolve(
             if name in names and name in suite_names:
                 owed_suites.add(name)
             elif name in names:
-                inert.append(f"{path} is a known capability without an e2e suite")
+                suite_less.append(f"{path} is a known capability without an e2e suite")
             else:
                 owed_everywhere.append(f"app/capabilities/{name}/ is not a known capability")
         elif any(_matches(path, entry) for entry in INERT):
             inert.append(path)
         else:
             owed_everywhere.append(f"{path} is not recognized")
-    if harness and not owed_everywhere and not owed_suites:
+    if owed_everywhere:
+        return Resolution(None, "all suites — " + "; ".join(owed_everywhere))
+    if suite_less:
+        if SMOKE not in suite_names:
+            return Resolution(
+                None, "known capability without an e2e suite: smoke suite not found — all suites"
+            )
+        if not owed_suites:
+            return Resolution([SMOKE], "known capability without an e2e suite: smoke suite only")
+        owed_suites.add(SMOKE)
+    if harness and not owed_suites:
         if SMOKE in suite_names:
             return Resolution([SMOKE], "harness change: smoke suite only")
         return Resolution(None, "harness change: smoke suite not found — all suites")
-    if owed_everywhere:
-        return Resolution(None, "all suites — " + "; ".join(owed_everywhere))
     if owed_suites:
         return Resolution(
             sorted(owed_suites), "changed capabilities: " + ", ".join(sorted(owed_suites))
@@ -334,8 +344,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         resolution = Resolution(sorted(suites), "scope all: every suite")
     elif scope in suites:
         resolution = Resolution([scope], f"scope {scope}: {_suite_dir(scope)}")
+    elif SMOKE in suites:
+        resolution = Resolution(
+            [SMOKE], f"scope {scope}: known capability without an e2e suite: smoke suite only"
+        )
     else:
-        resolution = Resolution([], f"scope {scope}: known capability without an e2e suite")
+        resolution = Resolution(
+            None, f"scope {scope}: known capability without an e2e suite: smoke suite not found"
+        )
     names = resolution.capabilities if resolution.capabilities is not None else sorted(suites)
     if json_mode:
         print(json.dumps(names))

@@ -109,7 +109,7 @@ The classes:
 | `SHARED` | `app/kernel/`, `app/api/`, `app/generated/`, `web/`, `i18n/`, `app/conftest.py`, `app/capabilities/conftest.py`, `justfile`, `pyproject.toml`, `uv.lock`, `pnpm-lock.yaml` | every suite |
 | `RELEASE` | `pyproject.toml`, `uv.lock`, `CHANGELOG.md`, `.release-please-manifest.json`, `package.json`, `web/package.json`, `app/kernel/version.py`, `web/lib/api/openapi.json` | nothing, but only when a change touches *only* release files (checked first, before the shared overlaps) |
 | `INERT` | `.bestpractices.json`, `docs/`, `README*`, `CHANGELOG.md`, `LICENSE`, `AGENTS.md`, `CONTRIBUTING.md`, `TESTING.md`, `scripts/`, `docker-compose*.yml`, `.pre-commit-config.yaml`, `.release-please-manifest.json`, `.github/` | nothing |
-| *(a path under `app/capabilities/<name>/`)* | | that capability's suite only when `<name>` has both `capability.yaml` and `e2e/`; a known capability without `e2e/` owes none; an unknown capability directory owes every suite |
+| *(a path under `app/capabilities/<name>/`)* | | that capability's suite only when `<name>` has both `capability.yaml` and `e2e/`; a known capability without `e2e/` owes the `settings` smoke suite; an unknown capability directory owes every suite |
 | *(anything else)* | | every suite |
 
 A `HARNESS` path beside any product path loses: the product path's answer

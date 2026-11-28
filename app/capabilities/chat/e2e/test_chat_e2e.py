@@ -110,12 +110,12 @@ def test_the_image_shell_retrieves_and_streams_a_sourced_answer(
     frames = [
         json.loads(line[len("data: ") :]) for line in body.splitlines() if line.startswith("data: ")
     ]
-    assert frames[0] == {
-        "sources": [{"chunk_id": chunk_id, "document_title": title, "text": passage}]
-    }
+    sources = frames[0]["sources"]
+    assert {"chunk_id": chunk_id, "document_title": title, "text": passage} in sources
+    answer_text = sources[0]["text"]
     deltas = [frame["delta"] for frame in frames if "delta" in frame]
     assert len(deltas) >= 2
-    assert "".join(deltas) == passage
+    assert "".join(deltas) == answer_text
     assert "event: done\ndata: {}\n\n" in body
     assert "event: error" not in body
 
@@ -126,6 +126,6 @@ def test_the_image_shell_retrieves_and_streams_a_sourced_answer(
         "WHERE task_key = 'chat.ask' ORDER BY created_at DESC LIMIT 1",
     )[0]
     assert status == "ok"
-    assert response_text == passage
+    assert response_text == answer_text
     assert errors == []
     assert_accessible(page)
