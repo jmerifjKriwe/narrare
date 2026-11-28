@@ -198,7 +198,12 @@ class FakeExpectation:
         return target
 
     def to_be_visible(self, timeout: float | None = None) -> None:
-        """A key in ``never_visible`` times out; everything else is there once asked."""
+        """A key in ``never_visible`` times out; the rest appears after its own delay.
+
+        ``page.visible_delays`` is how a test models a screen that takes real time to
+        arrive: the wait costs that much recording time, so a chapter that starts on a
+        freshly loaded screen is that much later than the previous one's close.
+        """
         locator = self._locator()
         if self.negated:
             assert locator.key not in locator.page.visible, f"{locator.key} is visible"
@@ -208,6 +213,7 @@ class FakeExpectation:
                 f"Timeout {timeout if timeout is not None else 30_000}ms exceeded"
             )
         locator.page.visible.add(locator.key)
+        locator.page.clock.advance(locator.page.visible_delays.get(locator.key, 0.0))
 
     def not_to_be_visible(self, timeout: float | None = None) -> None:
         """The element is not on the page."""
@@ -281,6 +287,7 @@ class FakePage:
     Query overrides: ``roles`` maps ``(role, accessible name)`` to a key, ``labels``
     maps a label to a key and ``text_queries`` maps visible text to a key. An
     unregistered query still answers, with a key the test would see in the trace.
+    ``visible_delays`` is what a visibility wait for a key costs in recording time.
     """
 
     def __init__(self, clock: FakeClock | None = None, *, api: FakeAPI | None = None) -> None:
@@ -289,6 +296,7 @@ class FakePage:
         self.events: list[tuple[object, ...]] = []
         self.visible: set[str] = set()
         self.never_visible: set[str] = set()
+        self.visible_delays: dict[str, float] = {}
         self.checked: set[str] = set()
         self.disabled: set[str] = set()
         self.texts: dict[str, str] = {}

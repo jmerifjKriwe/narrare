@@ -15,7 +15,7 @@ import pytest
 from app.kernel.tests.demo_video_fakes import fake_expect, fake_page
 from scripts.demo_video import recorder as recorder_module
 from scripts.demo_video.recorder import Recorder
-from scripts.demo_video_manifest import CaptureError, Recipe, build_video_props
+from scripts.demo_video_manifest import CaptureError, Focus, Recipe, build_video_props
 
 if TYPE_CHECKING:
     from playwright.sync_api import Page
@@ -146,6 +146,77 @@ def test_chapter_that_never_becomes_ready_raises_a_named_capture_error() -> None
         pytest.fail("the chapter body must not run")
 
 
+def test_a_leaving_click_records_the_rectangles_it_was_clicked_from() -> None:
+    clock, page = fake_page()
+    page.boxes["panel"] = {"x": 0.0, "y": 0.0, "width": 1280.0, "height": 720.0}
+    page.boxes["caption"] = None
+
+    def leave(key: str) -> None:
+        if key == "next":
+            # The navigation detaches both elements the chapter was focused on.
+            page.boxes["panel"] = None
+            page.boxes["caption"] = {"x": 320.0, "y": 180.0, "width": 640.0, "height": 360.0}
+
+    page.on_click = leave
+    recorder = Recorder(cast("Page", page), {"a": ("T", "C")}, clock=clock.monotonic)
+    recorder.start()
+    with recorder.chapter(
+        "a", page.get_by_test_id("panel"), keep_clear=page.get_by_test_id("caption")
+    ) as handle:
+        handle.click(page.get_by_test_id("next"), leaves=True)
+    chapter = recorder.clip("demo").chapters[0]
+    assert chapter.focus == Focus(0.0, 0.0, 1.0, 1.0)
+    assert chapter.keep_clear is None  # a snapshot of None stays a captured None
+
+
+def test_a_normal_click_measures_its_rectangles_at_the_close() -> None:
+    clock, page = fake_page()
+    page.boxes["panel"] = {"x": 0.0, "y": 0.0, "width": 1280.0, "height": 720.0}
+    page.boxes["caption"] = None
+
+    def leave(key: str) -> None:
+        if key == "next":
+            page.boxes["panel"] = None
+            page.boxes["caption"] = {"x": 320.0, "y": 180.0, "width": 640.0, "height": 360.0}
+
+    page.on_click = leave
+    recorder = Recorder(cast("Page", page), {"a": ("T", "C")}, clock=clock.monotonic)
+    recorder.start()
+    with recorder.chapter(
+        "a", page.get_by_test_id("panel"), keep_clear=page.get_by_test_id("caption")
+    ) as handle:
+        handle.click(page.get_by_test_id("next"))
+    chapter = recorder.clip("demo").chapters[0]
+    assert chapter.focus is None  # the screen the chapter named has left by the close
+    assert chapter.keep_clear == Focus(0.25, 0.25, 0.5, 0.5)
+
+
+def test_a_ready_screen_that_takes_time_after_a_close_cuts_the_camera() -> None:
+    clock, page = fake_page()
+    page.visible_delays["panel"] = 0.7
+    recorder = Recorder(
+        cast("Page", page), {"a": ("T", "C"), "b": ("T", "C")}, clock=clock.monotonic
+    )
+    recorder.start()
+    with recorder.chapter("a", None) as handle:
+        handle.hold(1.0)
+    with recorder.chapter("b", None, ready=page.get_by_test_id("panel")) as handle:
+        handle.hold(0.5)
+    clip = recorder.clip("demo")
+    first, second = clip.chapters
+    assert (first.camera, second.camera) == ("ease", "cut")
+    assert first.freeze_from is not None
+    assert second.start - first.freeze_from == pytest.approx(0.7)
+
+
+def test_starting_twice_fails_by_name() -> None:
+    clock, page = fake_page()
+    recorder = Recorder(cast("Page", page), {"a": ("T", "C")}, clock=clock.monotonic)
+    recorder.start()
+    with pytest.raises(CaptureError, match="recorder already started"):
+        recorder.start()
+
+
 def test_preconditions_fail_by_name() -> None:
     clock, page = fake_page()
     recorder = Recorder(cast("Page", page), {"x": ("T", "C")}, clock=clock.monotonic)
@@ -157,6 +228,7 @@ def test_preconditions_fail_by_name() -> None:
         pytest.fail("the chapter body must not run")
 
     recorder.start()
+    recorder.click(page.get_by_test_id("box"), True)  # outside a chapter, leaves is inert
     with pytest.raises(CaptureError, match="chapter 'y' has no copy"), recorder.chapter("y", None):
         pytest.fail("the chapter body must not run")
     with pytest.raises(CaptureError, match="clip 'demo' has no chapters"):

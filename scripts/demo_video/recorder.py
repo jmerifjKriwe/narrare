@@ -23,7 +23,7 @@ from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 from playwright.sync_api import expect
 
 from scripts.demo_video.focus import focus_for_locator
-from scripts.demo_video_manifest import CaptureError, Chapter, Clip, EntitySuggestion
+from scripts.demo_video_manifest import CaptureError, Chapter, Clip, EntitySuggestion, Focus
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Mapping
@@ -57,9 +57,12 @@ class ChapterHandle:
         """Wait in front of the viewer; a hold is not an action."""
         self._recorder.hold(seconds)
 
-    def click(self, locator: Locator) -> None:
-        """Move the real pointer to the control, pause, then click it."""
-        self._recorder.click(locator)
+    def click(self, locator: Locator, leaves: bool = False) -> None:
+        """Move the real pointer to the control, pause, then click it.
+
+        ``leaves`` marks the click that leaves this chapter's screen.
+        """
+        self._recorder.click(locator, leaves)
 
     def type_text(self, locator: Locator, text: str) -> None:
         """Click the field, then type into it at the recording's pace."""
@@ -100,6 +103,11 @@ class Recorder:
         self._last_close: float | None = None
         self._preroll_end: float | None = None
         self._last_action: float | None = None
+        self._chapter_open = False
+        self._chapter_focus: Locator | None = None
+        self._chapter_keep_clear: Locator | None = None
+        self._chapter_scroll = True
+        self._focus_snapshot: tuple[Focus | None, Focus | None] | None = None
 
     @property
     def trim_before(self) -> float:
@@ -108,6 +116,8 @@ class Recorder:
 
     def start(self) -> None:
         """Fix the trim and the chapter clock once the first screen is ready and held."""
+        if self._chapter_origin is not None:
+            raise CaptureError("recorder already started")
         now = self._clock()
         self._trim_before = now - self._origin
         self._chapter_origin = now
@@ -150,10 +160,16 @@ class Recorder:
             PREROLL_CUT_SECONDS if camera == "cut" else PREROLL_EASE_SECONDS
         )
         self._last_action = None
+        self._chapter_open = True
+        self._chapter_focus = focus
+        self._chapter_keep_clear = keep_clear
+        self._chapter_scroll = scroll
+        self._focus_snapshot = None
         try:
             yield ChapterHandle(self)
         finally:
             self._preroll_end = None
+            self._chapter_open = False
 
         # Only a chapter that ran to its end is recorded; a failing body dies with the
         # run instead of leaving a half-recorded chapter behind.
@@ -162,6 +178,8 @@ class Recorder:
         self._wait_until(close_at)
         close = close_at - origin
         title, caption = self._copy[identifier]
+        snapshot = self._focus_snapshot
+        focus_box, keep_clear_box = self._measure_focus() if snapshot is None else snapshot
         self._chapters.append(
             Chapter(
                 id=identifier,
@@ -169,17 +187,28 @@ class Recorder:
                 caption=caption,
                 start=start,
                 end=close,
-                focus=focus_for_locator(focus, scroll=scroll) if focus is not None else None,
+                focus=focus_box,
                 freeze_from=close,
-                keep_clear=focus_for_locator(keep_clear) if keep_clear is not None else None,
+                keep_clear=keep_clear_box,
                 camera=camera,
             )
         )
+        self._focus_snapshot = None
+        self._chapter_focus = None
+        self._chapter_keep_clear = None
         self._last_close = close
 
-    def click(self, locator: Locator) -> None:
-        """Move the real pointer to the control, pause, then click it."""
+    def click(self, locator: Locator, leaves: bool = False) -> None:
+        """Move the real pointer to the control, pause, then click it.
+
+        ``leaves`` names the click that leaves the chapter's screen: the chapter's focus
+        and keep-clear rectangles are then measured before the click, because the
+        navigation it starts may detach the very elements they name. Outside a chapter
+        it changes nothing.
+        """
         self._await_preroll()
+        if leaves:
+            self._snapshot_focus()
         locator.scroll_into_view_if_needed()
         box = locator.bounding_box()
         if box is not None:
@@ -226,6 +255,24 @@ class Recorder:
             suggestions=suggestions,
             trim_before=self._trim_before,
         )
+
+    def _measure_focus(self) -> tuple[Focus | None, Focus | None]:
+        """The chapter's focus and keep-clear rectangles as the page shows them now."""
+        focus = self._chapter_focus
+        keep_clear = self._chapter_keep_clear
+        return (
+            focus_for_locator(focus, scroll=self._chapter_scroll) if focus is not None else None,
+            focus_for_locator(keep_clear) if keep_clear is not None else None,
+        )
+
+    def _snapshot_focus(self) -> None:
+        """Keep the rectangles the chapter shows now, for a click that ends the chapter.
+
+        The first leaving click wins: a later one runs on the screen the first one opened.
+        """
+        if not self._chapter_open or self._focus_snapshot is not None:
+            return
+        self._focus_snapshot = self._measure_focus()
 
     def _point_at(self, box: FloatRect) -> None:
         """Glide the real pointer to the box's centre in sixteen visible steps."""
