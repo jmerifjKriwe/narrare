@@ -324,9 +324,15 @@ function revealLocaleFloor(): void {
  * refused request leaves the floor, the toast and the page as they are. And
  * only when no live layer stands when the answer arrives: a click made while
  * the ask is out owns the state, and its own landing reconciles (round 2's I1
- * must not return through this door).
+ * must not return through this door). A settings fetch that landed during the
+ * ask owns the row too: the answer is the row as of its request, so an entry
+ * updated after that moment is fresher and the ask writes nothing.
  */
 async function askLocaleFloorOnce(): Promise<void> {
+  // The moment the answer will speak for. The floor reveal's own writes run
+  // just before this and carry the same millisecond or an earlier one, so they
+  // never count as newer.
+  const askedAt = Date.now();
   let response: Response;
   let data:
     | {
@@ -345,6 +351,14 @@ async function askLocaleFloorOnce(): Promise<void> {
   }
   if (!response.ok || !data) return;
   if (localeLayers.some((layer) => liveLayer(layer.status))) return;
+  // A save or theme write in the window refetched and landed: that row is
+  // fresher than this answer, and the answer may not put an older state back.
+  // A refetch still in flight when the answer arrives does not count — its own
+  // landing overtakes the write.
+  const overtaken = ([["settings"], ["settings", "read"]] as const).some(
+    (key) => (queryClient.getQueryState(key)?.dataUpdatedAt ?? 0) > askedAt,
+  );
+  if (overtaken) return;
   // Each entry in the shape its own query function answers with: the chrome's
   // tolerant read has no update-check field, the settings surface's strict one
   // carries it.

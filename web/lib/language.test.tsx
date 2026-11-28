@@ -2613,6 +2613,79 @@ describe("the floor's ask", () => {
     expect(settingsReads()).toBe(before + 1);
     unsubscribe();
   });
+
+  it("a settings fetch that landed during the ask keeps the newer row", async () => {
+    // Ruling 11: the answer is the row as of its request. A write in the
+    // window (another writer's change here) refetches and lands while the ask
+    // is out; its row is fresher, and the older answer may not put it back.
+    setUp = true;
+    storedLocale = "de";
+    resetCatalogs();
+    setCatalog("de", de);
+    applyLocale("de");
+    let serverLocale: string | null = "de";
+    let holdAsk = false;
+    let releaseAsk: (() => void) | null = null;
+    api.GET.mockImplementation(async (path: string) => {
+      if (path !== "/api/settings") throw new Error(`unexpected request: ${path}`);
+      if (holdAsk) {
+        holdAsk = false;
+        return new Promise<{ data: { locale: string | null; theme: null }; response: Response }>(
+          (resolve) => {
+            releaseAsk = () =>
+              resolve({ data: { locale: "de", theme: null }, response: ok() });
+          },
+        );
+      }
+      return { data: { locale: serverLocale, theme: null }, response: ok() };
+    });
+    api.PATCH.mockResolvedValueOnce({
+      error: { detail: "refused" },
+      response: new Response(null, { status: 503 }),
+    });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <ToastProvider>
+          <SaveSurfaceProbe />
+          <SettingsAdopter />
+          <LanguageSwitcher variant="welcome" />
+        </ToastProvider>
+      </QueryClientProvider>,
+    );
+    await waitFor(() => expect(queryClient.getQueryState(["settings", "read"])?.status).toBe("success"));
+    await waitFor(() => expect(queryClient.getQueryState(["settings"])?.status).toBe("success"));
+    const { unsubscribe } = watchSettingsFetches();
+
+    // The French write is refused; the floor's ask goes out and hangs.
+    holdAsk = true;
+    await act(async () => {
+      fireEvent.click(screen.getByRole("radio", { name: "Français" }));
+    });
+    await act(async () => {});
+    expect(releaseAsk).not.toBeNull();
+
+    // Another writer's row lands through a real refetch while the ask is out.
+    serverLocale = "en";
+    await act(async () => {
+      await queryClient.refetchQueries({ queryKey: ["settings"] });
+    });
+    await act(async () => {});
+    expect(queryClient.getQueryData<{ locale: string | null }>(["settings"])?.locale).toBe("en");
+
+    // The ask now answers the older row: it may not write it over the newer.
+    await act(async () => {
+      releaseAsk?.();
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(queryClient.getQueryData<{ locale: string | null }>(["settings"])?.locale).toBe("en");
+    expect(queryClient.getQueryData<{ locale: string | null }>(["settings", "read"])?.locale).toBe("en");
+    expect(chosenLocale()).toBe("en");
+    expect(activeLocale()).toBe("en");
+    unsubscribe();
+  });
 });
 
 // --- Fix round 3 — a save that took the pending language --------------------
