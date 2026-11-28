@@ -295,6 +295,36 @@ describe("the fields read the real rows", () => {
     expect(options.map((option) => option.textContent)).toEqual(["DE", "EN", "FR"]);
   });
 
+  it("shows a stored language outside the list as its own selected option", async () => {
+    await openDialog(novelRow({ language: "ja" }));
+    const segment = screen.getByRole("radiogroup", { name: de["writing.settings.languageLabel"] });
+    const options = within(segment).getAllByRole("radio");
+    expect(options.map((option) => option.textContent)).toEqual(["DE", "EN", "FR", "JA"]);
+    expect(options.map((option) => option.getAttribute("aria-checked"))).toEqual([
+      "false",
+      "false",
+      "false",
+      "true",
+    ]);
+    expect(options.map((option) => option.tabIndex)).toEqual([-1, -1, -1, 0]);
+
+    // A pristine save carries no language: the stored tag is not a change.
+    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.crud.save"] }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(api.PATCH).not.toHaveBeenCalled();
+  });
+
+  it("a listed language replaces a stored tag outside the list", async () => {
+    await openDialog(novelRow({ language: "ja" }));
+    const segment = screen.getByRole("radiogroup", { name: de["writing.settings.languageLabel"] });
+    fireEvent.click(within(segment).getByRole("radio", { name: "DE" }));
+
+    expect(
+      within(segment).getByRole("radio", { name: "DE" }).getAttribute("aria-checked"),
+    ).toBe("true");
+    expect(within(segment).queryByRole("radio", { name: "JA" })).toBeNull();
+  });
+
   it("an unset book keeps the honest neutrals — no goal, no status, no series", async () => {
     await openDialog(
       novelRow({

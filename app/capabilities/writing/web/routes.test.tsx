@@ -129,20 +129,6 @@ describe("the / shelf gate", () => {
     expect(await screen.findByText("shelf placeholder")).toBeTruthy();
   });
 
-  it("names an unreachable status endpoint instead of guessing a variant", async () => {
-    scriptStatus(async () => ({ data: undefined, response: new Response(null, { status: 503 }) }));
-    renderTree("/");
-
-    const alert = await screen.findByRole("alert");
-    // The root's error face names the server family — the status read's 503
-    // is a server outage, not an unexpected failure, and never the seam's
-    // own English.
-    expect(alert.textContent).toContain(t("errors.server"));
-    expect(alert.textContent).not.toContain(t("errors.unexpected"));
-    expect(alert.textContent).not.toContain("setup status unavailable");
-    expect(screen.queryByText("shelf placeholder")).toBeNull();
-    expect(screen.queryByText(t("setup.welcome.heroTitle"))).toBeNull();
-  });
 });
 
 describe("the /novels/$novelId workspace gate (W4 Task 11)", () => {

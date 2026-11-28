@@ -7,8 +7,8 @@
  * `fake`, and a refusal or an outage throws — the page hides the card
  * rather than claim a driver it could not see.
  *
- * Capability-local (the setup gate's `setupStatusQuery` precedent, the
- * tasks seam's twin): only this surface reads it, so it does not join the
+ * Capability-local (the shell's `setupStatus` gate precedent, the tasks
+ * seam's twin): only this surface reads it, so it does not join the
  * shell's shared seam. The key stands OUTSIDE the `["settings"]` prefix on
  * purpose — the profile row's writes invalidate that prefix, and a name or
  * goal change never moves the cascade.

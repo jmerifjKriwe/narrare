@@ -4,7 +4,7 @@ import { lazy } from "react";
 import { queryClient } from "@shell/lib/query";
 import { rootRoute } from "@shell/routes/__root";
 
-import { setupStatusQueryOptions } from "./setupStatusQuery";
+import { setupStatusQueryOptions } from "@shell/lib/setupStatus";
 
 // React.lazy keeps the pages out of the shell's bundle: each loads as its
 // own chunk, and the shell root's Suspense boundary covers the gap.

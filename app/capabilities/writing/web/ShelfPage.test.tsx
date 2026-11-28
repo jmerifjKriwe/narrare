@@ -2426,6 +2426,21 @@ describe("the shelf — the dialog creates for real and closes honestly", () => 
     expect(alert.textContent).toContain(de["errors.server"]);
   });
 
+  it("a language switch re-renders the new-book dialog's refused create", async () => {
+    createAnswer = async () => ({ data: undefined, response: new Response(null, { status: 503 }) });
+    renderShelf();
+    await screen.findByRole("heading", { level: 2, name: "Dead Signal" });
+
+    const dialog = openNewBook();
+    fireEvent.change(titleField(dialog), { target: { value: "Die Winterchronik" } });
+    fireEvent.click(createButton(dialog));
+    const alert = await within(dialog).findByRole("alert");
+    expect(alert.textContent).toContain(de["errors.server"]);
+
+    act(() => applyLocale("en"));
+    await waitFor(() => expect(within(dialog).getByRole("alert").textContent).toContain(en["errors.server"]));
+  });
+
   it("Escape, the scrim, Abbrechen and the cross close — focus returns to the opener", async () => {
     renderShelf();
     await screen.findByRole("heading", { level: 2, name: "Dead Signal" });

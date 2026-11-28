@@ -13,7 +13,7 @@
  * no book title and no book pair stand in it.
  */
 import { QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, configure, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 
 // Full-suite load: see WorkspacePage.test.tsx.
 configure({ asyncUtilTimeout: 5000 });
@@ -33,7 +33,7 @@ import { client, type Activity } from "@shell/lib/api/client";
 import { t } from "@shell/lib/i18n";
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
-import { de, merged } from "@shell/lib/test/catalogs";
+import { de, en, merged } from "@shell/lib/test/catalogs";
 
 import { sparkline } from "./activity";
 import { ShelfBanner } from "./ShelfBanner";
@@ -422,6 +422,15 @@ describe("the banner — error answers the honest retry family", () => {
     expect(await screen.findByText(goalHeading())).toBeTruthy();
     expect(screen.queryByRole("alert")).toBeNull();
     expect(attempts).toBe(2);
+  });
+
+  it("a language switch re-renders the failure that is on screen", async () => {
+    activityAnswer = async () => ({ data: undefined, response: new Response(null, { status: 503 }) });
+    renderBanner();
+
+    expect((await screen.findByRole("alert")).textContent).toContain(de["errors.server"]);
+    act(() => applyLocale("en"));
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toContain(en["errors.server"]));
   });
 
   it("the retry holds its notice with a busy label — no skeleton flash mid-retry", async () => {

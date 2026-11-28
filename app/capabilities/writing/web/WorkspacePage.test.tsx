@@ -37,7 +37,7 @@ import { capabilityRoutes } from "@shell/lib/generated/routes";
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient, takeNovelDeletedElsewhere } from "@shell/lib/query";
 import { rootRoute } from "@shell/routes/__root";
-import { de } from "@shell/lib/test/catalogs";
+import { de, en } from "@shell/lib/test/catalogs";
 
 import { AUTOSAVE_DELAY_MS } from "./useAutosave";
 import { requestDeskFocus } from "./workspace";
@@ -493,6 +493,16 @@ describe("loading, error and the 404 degrade", () => {
     expect(
       await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" }),
     ).toBeTruthy();
+  });
+
+  it("a language switch re-renders the novel failure that is on screen", async () => {
+    novelAnswer = async () => ({ data: undefined, response: new Response(null, { status: 503 }) });
+    await renderWorkspace();
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain(de["errors.server"]);
+    act(() => applyLocale("en"));
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toContain(en["errors.server"]));
   });
 
   it("a scene-list 503 names the server — never something unexpected", async () => {

@@ -1,9 +1,8 @@
-import { queryOptions } from "@tanstack/react-query";
 import { createRoute, redirect } from "@tanstack/react-router";
 import { lazy } from "react";
 
-import { client } from "@shell/lib/api/client";
-import { queryClient, refused } from "@shell/lib/query";
+import { queryClient } from "@shell/lib/query";
+import { setupStatusQueryOptions } from "@shell/lib/setupStatus";
 import { rootRoute } from "@shell/routes/__root";
 
 // React.lazy keeps the page out of the shell's bundle: it loads as its own
@@ -30,21 +29,6 @@ const WorkspacePage = lazy(async () => {
  * setup land on the shelf, never on a remembered redirect. A non-ok answer
  * throws to the root's error screen — never a guessed shelf or welcome.
  */
-const setupStatusQueryOptions = queryOptions({
-  queryKey: ["setup", "status"],
-  staleTime: Infinity,
-  queryFn: async () => {
-    const { data, error, response } = await client.GET("/api/setup/status");
-    if (!response.ok) {
-      throw refused("setup status unavailable", response, error);
-    }
-    if (!data) {
-      // A 2xx without a body is no refusal: the face's fallback names it.
-      throw new Error(`setup status unavailable: ${response.status}`);
-    }
-    return data.complete;
-  },
-});
 
 const homeRoute = createRoute({
   getParentRoute: () => rootRoute,

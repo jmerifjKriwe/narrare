@@ -6,7 +6,7 @@
  * driver read (`useDriver`, W8 Task 5), the same resolution reduced to
  * one word.
  *
- * Capability-local (the setup gate's `setupStatusQuery` precedent): only
+ * Capability-local (the shell's `setupStatus` gate precedent): only
  * this surface reads it, so it does not join the shell's shared seam. The
  * key stands OUTSIDE the `["settings"]` prefix on purpose — the profile
  * row's writes invalidate that prefix, and a name or goal change never
