@@ -20,6 +20,16 @@ CHAPTER_TITLE = "Ghost in the Machine"
 SEED_MARKER = "Lila was out there"
 INSTRUCTION = "Continue in English with a relay beneath the station."
 CONTINUATION = "Somewhere behind the console a relay clicked, once."
+CHAPTER_CLOCK_PRECONDITION = (
+    "writing_continuation chapter timing started before the scene was ready"
+)
+
+
+def _chapter_elapsed(chapter_started: float | None) -> float:
+    """The chapter clock's elapsed time; a clock that never started fails by name."""
+    if chapter_started is None:
+        raise CaptureError(CHAPTER_CLOCK_PRECONDITION)
+    return time.monotonic() - chapter_started
 
 
 def continuation_copy(locale: str) -> dict[str, tuple[str, str]]:
@@ -117,9 +127,7 @@ def capture(page: Page, api: httpx.Client, novel_id: str, locale: str) -> Clip:
     chapters: list[Chapter] = []
 
     def elapsed() -> float:
-        if chapter_started is None:
-            raise RuntimeError("chapter timing started before the scene was ready")
-        return time.monotonic() - chapter_started
+        return _chapter_elapsed(chapter_started)
 
     def begin() -> float:
         now = elapsed()

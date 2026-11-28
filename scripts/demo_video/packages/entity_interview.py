@@ -19,6 +19,16 @@ if TYPE_CHECKING:
 NAME = "Resonance Transponder LC-89"
 DESCRIPTION = "Ein Relais, das auf den Druckverlauf der Station reagiert."
 RELATION_TARGET = "Dr. Maya Chen"
+CHAPTER_CLOCK_PRECONDITION = (
+    "entity_interview chapter timing started before the lore graph was ready"
+)
+
+
+def _chapter_elapsed(chapter_started: float | None) -> float:
+    """The chapter clock's elapsed time; a clock that never started fails by name."""
+    if chapter_started is None:
+        raise CaptureError(CHAPTER_CLOCK_PRECONDITION)
+    return time.monotonic() - chapter_started
 
 
 def _one[Row](rows: Iterable[Row], predicate: Callable[[Row], bool], message: str) -> Row:
@@ -171,9 +181,7 @@ def capture(page: Page, api: httpx.Client, novel_id: str, locale: str) -> Clip:
     chapters: list[Chapter] = []
 
     def elapsed() -> float:
-        if chapter_started is None:
-            raise RuntimeError("chapter timing started before the graph was ready")
-        return time.monotonic() - chapter_started
+        return _chapter_elapsed(chapter_started)
 
     def begin() -> float:
         now = elapsed()

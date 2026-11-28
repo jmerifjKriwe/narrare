@@ -15,6 +15,17 @@ from scripts.demo_video_manifest import CaptureError, Chapter, Clip
 if TYPE_CHECKING:
     import httpx
 
+CHAPTER_CLOCK_PRECONDITION = (
+    "first_start chapter timing started before the welcome screen was ready"
+)
+
+
+def _chapter_elapsed(chapter_started: float | None) -> float:
+    """The chapter clock's elapsed time; a clock that never started fails by name."""
+    if chapter_started is None:
+        raise CaptureError(CHAPTER_CLOCK_PRECONDITION)
+    return time.monotonic() - chapter_started
+
 
 def first_start_copy(locale: str) -> dict[str, tuple[str, str]]:
     """The bundled English narrative for one continuous setup recording."""
@@ -81,9 +92,7 @@ def capture(page: Page, api: httpx.Client, novel_id: str, locale: str) -> Clip:
     chapters: list[Chapter] = []
 
     def elapsed() -> float:
-        if chapter_started is None:
-            raise RuntimeError("chapter timing started before the welcome screen was ready")
-        return time.monotonic() - chapter_started
+        return _chapter_elapsed(chapter_started)
 
     def begin() -> float:
         now = elapsed()

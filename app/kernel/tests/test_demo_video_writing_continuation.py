@@ -99,6 +99,13 @@ def test_chapter_button_name_matches_the_tree_rows_accessible_name() -> None:
     )
 
 
+def test_chapter_clock_precondition_names_the_writing_package() -> None:
+    # Unreachable from capture(): the origin is set before the first elapsed()
+    # read, so the guard is pinned at the module-level seam it delegates to.
+    with pytest.raises(CaptureError, match="writing_continuation chapter timing started"):
+        writing_continuation._chapter_elapsed(None)  # pyright: ignore[reportPrivateUsage]
+
+
 def _capture_writing_continuation(
     monkeypatch: pytest.MonkeyPatch, *, saved_ok: bool = True
 ) -> SimpleNamespace:

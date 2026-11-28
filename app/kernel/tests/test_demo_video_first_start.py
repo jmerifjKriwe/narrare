@@ -257,6 +257,13 @@ def _capture_first_start(
     return SimpleNamespace(page=page, api=api, clock=clock, clip=clip)
 
 
+def test_chapter_clock_precondition_names_the_first_start_package() -> None:
+    # Unreachable from capture(): the origin is set before the first elapsed()
+    # read, so the guard is pinned at the module-level seam it delegates to.
+    with pytest.raises(CaptureError, match="first_start chapter timing started"):
+        first_start._chapter_elapsed(None)  # pyright: ignore[reportPrivateUsage]
+
+
 def test_capture_drives_the_real_setup_order_and_returns_no_suggestions(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

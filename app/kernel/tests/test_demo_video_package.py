@@ -82,6 +82,14 @@ def test_one_names_a_missing_postcondition_row() -> None:
         )
 
 
+def test_chapter_clock_precondition_names_the_entity_package() -> None:
+    # The closure path is unreachable from capture(): chapter_started is set
+    # before the first elapsed() read, so the guard is pinned at its smallest
+    # seam — the module-level check the closure delegates to.
+    with pytest.raises(CaptureError, match="entity_interview chapter timing started"):
+        entity_interview._chapter_elapsed(None)  # pyright: ignore[reportPrivateUsage]
+
+
 def test_ensure_demo_entities_rejects_a_missing_relation_target() -> None:
     with pytest.raises(CaptureError, match="relation target"):
         ensure_demo_entities([])

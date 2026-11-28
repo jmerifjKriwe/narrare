@@ -389,7 +389,7 @@ def entity_suggestion(
 ) -> EntitySuggestion:
     """Describe one newly created entity and the real relation it received."""
     if relation["from_entity_id"] != created["id"] or relation["to_entity_id"] != target["id"]:
-        raise ValueError("relation does not connect the suggested entity to its target")
+        raise CaptureError(f"relation does not connect {created['name']!r} to {target['name']!r}")
     return EntitySuggestion(
         name=created["name"],
         entity_type=created["type"],

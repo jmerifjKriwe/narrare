@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from scripts.demo_video_manifest import (
+    CaptureError,
     Chapter,
     Clip,
     EntityIdentity,
@@ -52,6 +53,28 @@ def test_entity_suggestion_carries_the_full_created_record() -> None:
         relation_target="Dr. Maya Chen",
         relation_type="verbunden mit",
     )
+
+
+def test_entity_suggestion_rejects_a_relation_that_connects_the_wrong_entities() -> None:
+    created = EntityRow(
+        id="relay",
+        name="Resonance Transponder LC-89",
+        type="object",
+        content="A relay that responds to the station's pressure curve.",
+        aliases=[],
+        tags=[],
+    )
+    target = EntityIdentity(id="maya", name="Dr. Maya Chen")
+    relation = RelationRow(
+        from_entity_id="someone-else",
+        to_entity_id="maya",
+        relation_type="connected to",
+    )
+
+    # A mismatched relation is a capture failure with attribution, not a plain
+    # ValueError a maintainer has to trace back to its origin.
+    with pytest.raises(CaptureError, match="does not connect"):
+        entity_suggestion(created, target, relation)
 
 
 def test_write_promotion_suggestions_is_review_only_json(tmp_path: Path) -> None:
