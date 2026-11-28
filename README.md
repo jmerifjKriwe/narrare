@@ -116,7 +116,8 @@ live wire before it is saved.
 The assistant surface that exists today is the **entity interview**: a guided
 conversation that asks about an entity, such as a character, place or object, and
 proposes an entity from the answers. Nothing is written to the knowledge base until you
-review the proposal and save it.
+review the proposal and save it. [Watch the short live demo](assets/video/entity-interview.mp4)
+(English UI, recorded with a deterministic model stand-in).
 
 ## Why local
 
