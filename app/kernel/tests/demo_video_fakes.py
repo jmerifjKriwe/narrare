@@ -167,8 +167,8 @@ class FakeLocator:
         """Record the scroll; Playwright's keyword arguments (timeout, …) are ignored."""
         self.page.events.append(("scroll", self.key, self.page.clock.value))
 
-    def bounding_box(self) -> dict[str, float] | None:
-        """The box the test shaped for this key, else the page's default box."""
+    def bounding_box(self, **_ignored: object) -> dict[str, float] | None:
+        """The box the test shaped for this key, else the page's default box; keywords ignored."""
         if self.key in self.page.boxes:
             return self.page.boxes[self.key]
         return dict(DEFAULT_BOX)
@@ -217,7 +217,7 @@ class FakeExpectation:
         assert isinstance(target, FakeLocator), "the expectation needs a locator, not the page"
         return target
 
-    def to_be_visible(self, visible: bool = True, timeout: float | None = None) -> None:
+    def to_be_visible(self, *, visible: bool = True, timeout: float | None = None) -> None:
         """Playwright's visibility expectation; ``visible=False`` means "not on the page".
 
         A key in ``never_visible`` raises ``AssertionError``: it never appears. A key
@@ -265,9 +265,9 @@ class FakeExpectation:
         assert locator.page.texts.get(locator.key) == text
 
     def to_have_count(self, count: int) -> None:
-        """How many matches the page holds for this key."""
+        """How many matches the page holds for this key; a key without one has none."""
         locator = self._locator()
-        actual = locator.page.counts.get(locator.key)
+        actual = locator.page.counts.get(locator.key, 0)
         if self.negated:
             assert actual != count, f"{locator.key} has {count} matches"
             return

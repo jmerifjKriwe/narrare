@@ -349,6 +349,17 @@ def test_fake_expectation_negations_invert_each_state_check() -> None:
     fake_expect(page).not_.to_have_url("/elsewhere")
 
 
+def test_fake_expectation_counts_an_absent_key_as_zero() -> None:
+    _clock, page = fake_page()
+    absent = page.get_by_test_id("absent")
+    fake_expect(absent).to_have_count(0)  # Playwright counts matches, and there are none
+    with pytest.raises(AssertionError):
+        fake_expect(absent).not_.to_have_count(0)
+    fake_expect(absent).not_.to_have_count(1)
+    with pytest.raises(AssertionError):
+        fake_expect(absent).to_have_count(1)
+
+
 def test_fake_page_resolves_addresses_and_compares_them_exactly() -> None:
     _clock, page = fake_page()
     page.goto("/setup/basis?demo=dead-signal")
@@ -374,11 +385,20 @@ def test_fake_page_charges_a_visibility_delay_only_once() -> None:
     page.visible.add("open")
     with pytest.raises(AssertionError):
         fake_expect(page.get_by_test_id("open")).to_be_visible(visible=False)
+    # `visible` is keyword-only, as Playwright's own shape is.
+    with pytest.raises(TypeError):
+        fake_expect(page.get_by_test_id("gone")).to_be_visible(False)  # pyright: ignore[reportCallIssue]
 
 
 def test_fake_page_accepts_the_keyword_arguments_playwright_passes() -> None:
     _clock, page = fake_page()
     field = page.get_by_test_id("field")
+    assert field.bounding_box(timeout=1000) == {
+        "x": 100.0,
+        "y": 100.0,
+        "width": 200.0,
+        "height": 40.0,
+    }
     field.scroll_into_view_if_needed(timeout=1000)
     field.click(timeout=1000, force=True)
     field.fill("Draft", timeout=1000)
