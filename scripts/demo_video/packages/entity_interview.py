@@ -2,14 +2,12 @@
 
 from __future__ import annotations
 
-import time
-from dataclasses import replace
 from typing import TYPE_CHECKING, TypedDict
 
-from playwright.sync_api import Locator, Page, expect
+from playwright.sync_api import Page, expect
 
-from scripts.demo_video.focus import focus_for_locator
-from scripts.demo_video_manifest import CaptureError, Chapter, Clip, entity_suggestion
+from scripts.demo_video.recorder import Recorder
+from scripts.demo_video_manifest import CaptureError, Clip, entity_suggestion
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping, Sequence
@@ -19,16 +17,6 @@ if TYPE_CHECKING:
 NAME = "Resonance Transponder LC-89"
 DESCRIPTION = "Ein Relais, das auf den Druckverlauf der Station reagiert."
 RELATION_TARGET = "Dr. Maya Chen"
-CHAPTER_CLOCK_PRECONDITION = (
-    "entity_interview chapter timing started before the lore graph was ready"
-)
-
-
-def _chapter_elapsed(chapter_started: float | None) -> float:
-    """The chapter clock's elapsed time; a clock that never started fails by name."""
-    if chapter_started is None:
-        raise CaptureError(CHAPTER_CLOCK_PRECONDITION)
-    return time.monotonic() - chapter_started
 
 
 def _one[Row](rows: Iterable[Row], predicate: Callable[[Row], bool], message: str) -> Row:
@@ -164,112 +152,81 @@ def interview_copy(locale: str) -> InterviewCopy:
     return copies[locale]
 
 
-def _say(page: Page, text: str) -> None:
-    composer = page.get_by_test_id("entity-interview-composer").locator("textarea")
-    composer.fill(text)
-    page.get_by_test_id("entity-interview-send").click()
-
-
 def capture(page: Page, api: httpx.Client, novel_id: str, locale: str) -> Clip:
     """Drive the real interview UI and return one recording's chapter map."""
     copy = interview_copy(locale)
     existing = api.get(f"/api/knowledge/novels/{novel_id}/entities")
     existing.raise_for_status()
     ensure_demo_entities(existing.json())
-    recording_started = time.monotonic()
-    chapter_started: float | None = None
-    chapters: list[Chapter] = []
-
-    def elapsed() -> float:
-        return _chapter_elapsed(chapter_started)
-
-    def begin() -> float:
-        now = elapsed()
-        if chapters:
-            chapters[-1] = replace(chapters[-1], end=now)
-        return now
-
-    def end(start: float, identifier: str, locator: Locator | None = None) -> None:
-        title, caption = copy["chapters"][identifier]
-        chapters.append(
-            Chapter(
-                id=identifier,
-                title=title,
-                caption=caption,
-                start=start,
-                end=elapsed(),
-                focus=focus_for_locator(locator) if locator is not None else None,
-            )
-        )
-
-    def hold(seconds: float) -> None:
-        page.wait_for_timeout(int(seconds * 1000))
+    recorder = Recorder(page, copy["chapters"])
 
     page.goto(f"/novels/{novel_id}/knowledge/graph")
-    expect(page.get_by_test_id("graph-page")).to_be_visible()
+    graph_page = page.get_by_test_id("graph-page")
+    expect(graph_page).to_be_visible()
     expect(page.get_by_test_id("graph-node").first).to_be_visible()
-    hold(0.3)
-    trim_before = time.monotonic() - recording_started
-    chapter_started = time.monotonic()
+    recorder.hold(0.3)
+    recorder.start()
 
-    start = 0.0
-    hold(2.8)
-    end(start, "graph")
+    with recorder.chapter("graph") as handle:
+        handle.hold(3.8)
 
-    start = begin()
+    # Opening the panel stays outside the chapters: the pointer still moves, but the
+    # gap it leaves is short enough for the camera to ease into the interview.
     page.get_by_test_id("graph-new-entity").click()
+
     panel = page.get_by_test_id("entity-interview")
-    expect(panel).to_be_visible()
-    hold(0.8)
-    page.get_by_test_id("entity-interview-type-object").click()
-    page.get_by_test_id("entity-interview-start").click()
     proposal = page.get_by_test_id("entity-interview-proposal")
-    expect(proposal).to_be_visible()
-    hold(1.0)
-    end(start, "start", proposal)
+    with recorder.chapter("start", proposal, ready=panel) as handle:
+        handle.click(page.get_by_test_id("entity-interview-type-object"))
+        handle.hold(0.8)
+        handle.hold(1.2)
+        handle.click(page.get_by_test_id("entity-interview-start"))
+        expect(proposal).to_be_visible()
 
-    start = begin()
-    _say(page, copy["name_line"])
-    expect(proposal).to_contain_text(NAME)
-    hold(0.8)
-    _say(page, copy["description_line"])
-    expect(proposal).to_contain_text(copy["description"])
-    hold(0.8)
-    _say(page, copy["relation_line"])
-    expect(proposal).to_contain_text(RELATION_TARGET)
-    hold(1.2)
-    end(start, "answers", proposal)
+    composer = page.get_by_test_id("entity-interview-composer").locator("textarea")
+    send = page.get_by_test_id("entity-interview-send")
+    with recorder.chapter("answers", proposal) as handle:
+        for line, expected in (
+            (copy["name_line"], NAME),
+            (copy["description_line"], copy["description"]),
+            (copy["relation_line"], RELATION_TARGET),
+        ):
+            composer.fill(line)
+            handle.hold(1.6)
+            handle.click(send)
+            expect(proposal).to_contain_text(expected)
 
-    start = begin()
-    page.get_by_test_id("entity-interview-proposal-body").evaluate(
-        "element => { element.scrollTop = element.scrollHeight; }"
-    )
     transcript = page.get_by_test_id("entity-interview-transcript")
-    transcript.evaluate("element => { element.scrollTop = element.scrollHeight; }")
-    expect(page.get_by_test_id("entity-interview-save")).to_be_enabled()
-    hold(3.0)
-    end(start, "review", transcript)
+    save = page.get_by_test_id("entity-interview-save")
+    with recorder.chapter("review", transcript) as handle:
+        page.get_by_test_id("entity-interview-proposal-body").evaluate(
+            "element => { element.scrollTop = element.scrollHeight; }"
+        )
+        transcript.evaluate("element => { element.scrollTop = element.scrollHeight; }")
+        expect(save).to_be_enabled()
+        handle.hold(4.0)
 
-    start = begin()
-    page.get_by_test_id("entity-interview-save").click()
     dialog = page.get_by_test_id("entity-create-dialog")
-    expect(dialog).to_be_visible()
-    expect(dialog.get_by_test_id("entity-create-name")).to_have_value(NAME)
-    expect(dialog.get_by_test_id("entity-create-relation-0-entity")).to_have_value(RELATION_TARGET)
-    hold(2.5)
-    end(start, "handover", dialog)
+    with recorder.chapter("handover", dialog, ready=save) as handle:
+        handle.click(save)
+        expect(dialog).to_be_visible()
+        expect(dialog.get_by_test_id("entity-create-name")).to_have_value(NAME)
+        expect(dialog.get_by_test_id("entity-create-relation-0-entity")).to_have_value(
+            RELATION_TARGET
+        )
+        handle.hold(3.6)
+        # Saving closes the dialog, so its focus is measured before this click.
+        handle.click(page.get_by_test_id("entity-create-save"), leaves=True)
 
-    page.get_by_test_id("entity-create-save").click()
-    expect(dialog).not_to_be_visible()
     dossier = page.get_by_test_id("entity-dossier")
-    expect(dossier).to_be_visible()
-    expect(dossier).to_contain_text(NAME)
-    expect(dossier).to_contain_text(RELATION_TARGET)
     relation_list = dossier.locator("#dossier-relations")
-    expect(relation_list).to_be_visible()
-    start = begin()
-    hold(3.2)
-    end(start, "saved", relation_list)
+    with recorder.chapter("saved", relation_list, ready=graph_page) as handle:
+        expect(dialog).not_to_be_visible()
+        expect(dossier).to_be_visible()
+        expect(dossier).to_contain_text(NAME)
+        expect(dossier).to_contain_text(RELATION_TARGET)
+        expect(relation_list).to_be_visible()
+        handle.hold(4.0)
 
     entities = api.get(f"/api/knowledge/novels/{novel_id}/entities")
     entities.raise_for_status()
@@ -289,13 +246,4 @@ def capture(page: Page, api: httpx.Client, novel_id: str, locale: str) -> Clip:
     )
     suggestion = entity_suggestion(saved, target, relation)
 
-    duration = elapsed() + 0.4
-    chapters[-1] = replace(chapters[-1], end=duration)
-    return Clip(
-        id="entity_interview",
-        src="captures/entity_interview.webm",
-        duration=duration,
-        chapters=tuple(chapters),
-        suggestions=(suggestion,),
-        trim_before=trim_before,
-    )
+    return recorder.clip("entity_interview", (suggestion,))
