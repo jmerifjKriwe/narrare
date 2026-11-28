@@ -68,8 +68,8 @@ in the field.
 Review sheets are an optional reading aid for the film and need the system `ffmpeg`:
 Remotion's bundled binary lacks the `select`, `tile` and `fps` filters the sheets use.
 `just demo-video` prints the review-sheets directory when a render ends. Without a
-system `ffmpeg` it prints a notice and skips the sheets; that never blocks the render,
-and the MP4 is still produced.
+system `ffmpeg` it prints a notice and skips the sheets; that never blocks the render
+or publishing the MP4.
 
 The browser keeps a 1280×720 CSS viewport for stable package layouts and records
 at a native 1920×1080. The window's device scale factor and the context's device
