@@ -161,3 +161,9 @@ export function useToast(): ToastApi {
   if (api === null) throw new Error("useToast must be used inside ToastProvider");
   return api;
 }
+
+/** The same door without the throw: null where no provider stands, for a
+ *  shell seam whose unit tests render without one. */
+export function useOptionalToast(): ToastApi | null {
+  return useContext(ToastContext);
+}

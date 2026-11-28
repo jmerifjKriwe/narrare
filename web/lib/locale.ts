@@ -166,6 +166,23 @@ let latestActivation = 0;
 // hydration without taking the number a switch in flight owns.
 let latestHydration = 0;
 
+// The languages an activation in flight is bringing, with how many calls are
+// carrying each. A hydration never supersedes a choice that is bringing the
+// same language: the choice owns that language until its load settles
+// (applied, failed, or superseded by a newer choice), and the boot's own
+// re-run after the click's patch must not take the number that choice holds.
+const activationsInFlight = new Map<Locale, number>();
+
+function holdActivation(target: Locale): void {
+  activationsInFlight.set(target, (activationsInFlight.get(target) ?? 0) + 1);
+}
+
+function releaseActivation(target: Locale): void {
+  const count = activationsInFlight.get(target) ?? 0;
+  if (count <= 1) activationsInFlight.delete(target);
+  else activationsInFlight.set(target, count - 1);
+}
+
 function announce(resolved: ResolvedLocale): void {
   // No face is announced without its own words: a catalog the store does not
   // hold is answered by the source — the catalog and the tag the boot's own
@@ -271,13 +288,17 @@ registerCatalogReset(() => {
  * call supersedes this one — the load still fills the store, nothing is
  * announced.
  *
- * A target that is already the active language and in the store returns at
- * once, taking no number from the shared counter: a settings change that
- * changes nothing must not supersede a switch in flight. It still moves the
- * hydration's own number, so an older hydration's late landing cannot reveal
- * over this newer decision.
+ * A hydration of a language an activation in flight is bringing returns at
+ * once — taking no number and loading nothing: the choice owns that language
+ * until it settles, so the click's own patch, which re-runs this hydration,
+ * cannot supersede the click. A target that is already the active language
+ * and in the store returns at once too, taking no number from the shared
+ * counter: a settings change that changes nothing must not supersede a switch
+ * in flight. It still moves the hydration's own number, so an older
+ * hydration's late landing cannot reveal over this newer decision.
  */
 export async function hydrateLocale(target: Locale): Promise<void> {
+  if ((activationsInFlight.get(target) ?? 0) > 0) return;
   const hydration = ++latestHydration;
   if (target === active && isLoaded(target)) return;
   const call = ++latestActivation;
@@ -292,22 +313,38 @@ export async function hydrateLocale(target: Locale): Promise<void> {
 }
 
 /**
- * A switch: resolves the language that would become active (`null` follows
- * the browser), loads its catalog, then applies it. A failed load keeps the
- * active language and resolves `false`; so does a call a newer one superseded
- * — in both cases nothing was activated, so the caller writes nothing.
+ * A switch's answer: `applied` when this call won and the language is on
+ * screen; `failed` when the catalog could not be loaded while this call was
+ * still the latest; `superseded` when a newer call won — whatever this call's
+ * load then did (a failed load of a superseded call is no failure the reader
+ * needs to hear). In both non-applied cases nothing was activated, so the
+ * caller writes nothing.
  */
-export async function activateLocale(locale: Locale | null): Promise<boolean> {
+export type ActivationResult = "applied" | "failed" | "superseded";
+
+/**
+ * A switch: resolves the language that would become active (`null` follows
+ * the browser), loads its catalog, then applies it.
+ */
+export async function activateLocale(locale: Locale | null): Promise<ActivationResult> {
   const target = targetLocale(locale);
   const call = ++latestActivation;
+  holdActivation(target);
   try {
-    await loadCatalog(target);
-  } catch {
-    return false;
+    try {
+      await loadCatalog(target);
+    } catch {
+      // A newer call owns the screen: this one is superseded, not failed,
+      // whatever its load did. A failed load never supersedes.
+      if (call !== latestActivation) return "superseded";
+      return "failed";
+    }
+    if (call !== latestActivation) return "superseded";
+    applyLocale(locale);
+    return "applied";
+  } finally {
+    releaseActivation(target);
   }
-  if (call !== latestActivation) return false;
-  applyLocale(locale);
-  return true;
 }
 
 export type { Locale };

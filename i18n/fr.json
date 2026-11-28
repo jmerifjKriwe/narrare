@@ -20,6 +20,7 @@
   "errors.documentEmpty": "Le document est vide.",
   "errors.embeddingMismatch": "Le modèle d'embedding a changé. Le corpus de connaissances doit être vectorisé de nouveau avant que cela refonctionne.",
   "errors.keyUnavailable": "Aucune clé n'est enregistrée pour le fournisseur d'IA de cette tâche.",
+  "errors.languageUnavailable": "Cette langue n'a pas pu être chargée pour le moment. Vérifie ta connexion, puis choisis-la à nouveau ou recharge la page.",
   "errors.modelNotFound": "Le modèle d'IA de cette tâche n'est plus configuré.",
   "errors.network": "Le serveur est injoignable. Réessaie.",
   "errors.noContext": "Il n'y a pas encore de contenu pour cette requête.",

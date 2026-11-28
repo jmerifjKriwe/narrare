@@ -22,6 +22,14 @@ import { locales, type Locale } from "@shell/lib/generated/catalogs";
  * mirror, so the choice is not lost. The boot reads the mirror only while the
  * row holds no choice, and a stored choice always wins: a mirror a failed
  * carry-over left behind can never override the row's language.
+ *
+ * Post-setup there is no mirror contract, but a stale mirror can still stand:
+ * a post-setup browser-follow choice ("Dem Browser folgen", `choose(null)`)
+ * spends it at the click, because that choice replaces the mirror with the
+ * row's own null and the boot would otherwise read the leftover over the
+ * pending choice. Only that choice's own failed or refused write puts the
+ * snapshot back; a superseded choice restores nothing, and a landed write
+ * leaves the mirror spent (step 5 clears it in both modes anyway).
  */
 
 const STORAGE_KEY = "narrare.locale.preSetup";
