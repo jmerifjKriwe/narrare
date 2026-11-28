@@ -53,7 +53,6 @@ def test_overlay_uses_the_neutral_pointer_and_key_cap() -> None:
     assert 'width="24"' in OVERLAY_SCRIPT and 'height="24"' in OVERLAY_SCRIPT
     assert "#1E1B16" in OVERLAY_SCRIPT
     assert 'stroke="#F6F3ED"' in OVERLAY_SCRIPT and 'stroke-width="1.5"' in OVERLAY_SCRIPT
-    assert "0.88" in OVERLAY_SCRIPT and "160ms" in OVERLAY_SCRIPT
     assert "bottom:32px" in OVERLAY_SCRIPT
     assert "rgba(246,243,237,0.96)" in OVERLAY_SCRIPT
     assert "font:22px" in OVERLAY_SCRIPT
@@ -61,6 +60,24 @@ def test_overlay_uses_the_neutral_pointer_and_key_cap() -> None:
     assert "border-radius:6px" in OVERLAY_SCRIPT and "padding:6px 10px" in OVERLAY_SCRIPT
     assert '"Esc"' in OVERLAY_SCRIPT
     assert "900" in OVERLAY_SCRIPT
+
+
+def test_pointer_translates_instantly_and_the_inner_svg_pulses() -> None:
+    # The tip must sit at the real pointer position: the outer translate is instant, and
+    # only the inner SVG moves, down for 160 ms and back over 80 ms.
+    assert "transition:none" in OVERLAY_SCRIPT
+    assert "transition:transform 160ms" not in OVERLAY_SCRIPT
+    assert "scale(0.88)" in OVERLAY_SCRIPT
+    assert "160" in OVERLAY_SCRIPT and "80ms" in OVERLAY_SCRIPT
+    assert "pointerSvg.style.transition" in OVERLAY_SCRIPT
+    assert "pointer.style.transform = `translate(${x}px, ${y}px)`;" in OVERLAY_SCRIPT
+
+
+def test_overlay_names_shift_and_standalone_control() -> None:
+    assert "event.shiftKey" in OVERLAY_SCRIPT
+    assert 'modifiers.push("Shift")' in OVERLAY_SCRIPT
+    assert '"Control"' in OVERLAY_SCRIPT and '"Ctrl"' in OVERLAY_SCRIPT
+    assert 'modifiers.join("+")' in OVERLAY_SCRIPT
 
 
 def test_browser_context_rasterises_the_css_viewport_at_native_output_resolution() -> None:

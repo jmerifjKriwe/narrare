@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import TYPE_CHECKING
+
+import pytest
 
 from scripts.demo_video.review import (
     ACTION_FRAMES,
@@ -18,9 +19,6 @@ from scripts.demo_video.review import (
     write_sheets,
 )
 from scripts.demo_video_manifest import PlacedChapter, PlacedClip, VideoProps
-
-if TYPE_CHECKING:
-    import pytest
 
 FFMPEG = Path("/usr/bin/ffmpeg")
 RENDERED = Path("/repo/.demo-video/rendered.mp4")
@@ -126,16 +124,20 @@ def test_timing_table_names_each_chapters_pace() -> None:
         "camera",
     ]
     row = lines[1].split()
-    assert row == ["a", "5.0", "0.0", "5.0", "54", "10.8", "ease"]
-    assert lines[2].split() == ["b", "3.0", "0.0", "3.0", "31", "10.3", "cut"]
+    assert row == ["demo/a", "5.0", "0.0", "5.0", "54", "10.8", "ease"]
+    assert lines[2].split() == ["demo/b", "3.0", "0.0", "3.0", "31", "10.3", "cut"]
 
 
-def _fake_ffmpeg(monkeypatch: pytest.MonkeyPatch) -> list[tuple[list[str], dict[str, object]]]:
+def _fake_ffmpeg(
+    monkeypatch: pytest.MonkeyPatch, *, empty: set[str] | None = None
+) -> list[tuple[list[str], dict[str, object]]]:
     calls: list[tuple[list[str], dict[str, object]]] = []
+    empty_names = empty or set()
 
     def fake_run(command: list[str], **kwargs: object) -> None:
         calls.append((command, kwargs))
-        Path(command[-1]).write_bytes(b"png")
+        name = Path(command[-1]).name
+        Path(command[-1]).write_bytes(b"" if name in empty_names else b"png")
 
     monkeypatch.setattr("scripts.demo_video.review.subprocess.run", fake_run)
     return calls
@@ -179,6 +181,30 @@ def test_write_sheets_uses_system_ffmpeg_without_a_shell(
     for name in ("boundary-1-demo-a.png", "action-1-demo-a.png"):
         command = next(command for command, _kwargs in calls if Path(command[-1]).name == name)
         assert command.index("-ss") < command.index("-i")
+
+    # Chapter a starts at output frame 120 (4.0 s). The boundary opens 0.5 s earlier and
+    # requests 46/30 s so 10 fps yields 16 samples through +1.0 s; the action strip is
+    # the first 1.6 s at 5 fps (8 frames).
+    commands = {Path(command[-1]).name: command for command, _kwargs in calls}
+    boundary_command = commands["boundary-1-demo-a.png"]
+    assert _value(boundary_command, "-ss") == "3.500000"
+    assert _value(boundary_command, "-t") == "1.533333"
+    action_command = commands["action-1-demo-a.png"]
+    assert _value(action_command, "-ss") == "4.000000"
+    assert _value(action_command, "-t") == "1.600000"
+
+
+def _value(command: list[str], option: str) -> str:
+    return command[command.index(option) + 1]
+
+
+def test_write_sheets_rejects_an_empty_output(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _calls = _fake_ffmpeg(monkeypatch, empty={"chapter-demo-a.png"})
+
+    with pytest.raises(OSError, match=r"chapter-demo-a\.png"):
+        write_sheets(FFMPEG, RENDERED, _props(), tmp_path / "sheets")
 
 
 def test_write_sheets_removes_stale_files_and_names_chapters_by_clip(

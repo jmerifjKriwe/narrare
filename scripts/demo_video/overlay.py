@@ -22,14 +22,15 @@ OVERLAY_SCRIPT = """
   const Z = "2147483647";
 
   let pointer = null;
+  let pointerSvg = null;
   let keycap = null;
   let x = 0;
   let y = 0;
   let keycapTimer = 0;
 
-  const place = (scale) => {
+  const place = () => {
     if (pointer === null) return;
-    pointer.style.transform = `translate(${x}px, ${y}px) scale(${scale})`;
+    pointer.style.transform = `translate(${x}px, ${y}px)`;
   };
 
   const install = () => {
@@ -40,14 +41,17 @@ OVERLAY_SCRIPT = """
     pointer.style.cssText =
       "position:fixed;left:0;top:0;width:24px;height:24px;margin:0;padding:0;" +
       "pointer-events:none;z-index:" + Z + ";transform-origin:0 0;opacity:0;" +
-      "transition:transform 160ms ease-out;will-change:transform;";
+      "transition:none;will-change:transform;";
     pointer.innerHTML =
       '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" ' +
-      'xmlns="http://www.w3.org/2000/svg" style="overflow:visible">' +
+      'xmlns="http://www.w3.org/2000/svg" ' +
+      'style="overflow:visible;transform-origin:0 0;transform:scale(1);' +
+      'will-change:transform">' +
       '<path d="M0 0 L0 18 L4.5 13.5 L7.5 21 L10.5 19.5 L7.5 12 L15 12 Z" ' +
       'fill="#1E1B16" stroke="#F6F3ED" stroke-width="1.5" ' +
       'stroke-linejoin="round" stroke-linecap="round"/>' +
       "</svg>";
+    pointerSvg = pointer.querySelector("svg");
 
     keycap = document.createElement("div");
     keycap.id = "nrr-demo-keycap";
@@ -66,23 +70,35 @@ OVERLAY_SCRIPT = """
       x = event.clientX;
       y = event.clientY;
       pointer.style.opacity = "1";
-      place(1);
+      place();
     };
 
     const down = () => {
-      place(0.88);
-      window.setTimeout(() => place(1), 160);
+      if (pointerSvg === null) return;
+      pointerSvg.style.transition = "none";
+      pointerSvg.style.transform = "scale(0.88)";
+      window.setTimeout(() => {
+        pointerSvg.style.transition = "transform 80ms ease-out";
+        pointerSvg.style.transform = "scale(1)";
+      }, 160);
     };
 
     const keyName = (event) => {
+      if (event.key === "Control") return "Ctrl";
+      if (event.key === "Shift" || event.key === "Alt" || event.key === "Meta") {
+        return event.key;
+      }
       const modifiers = [];
       if (event.ctrlKey) modifiers.push("Ctrl");
       if (event.altKey) modifiers.push("Alt");
+      if (event.shiftKey) modifiers.push("Shift");
       if (event.metaKey) modifiers.push("Meta");
-      if (event.key.length === 1 && modifiers.length === 0) return null;
+      const printable = event.key.length === 1;
+      const shortcut = event.ctrlKey || event.altKey || event.metaKey;
+      if (printable && !shortcut) return null;
       const name = event.key === "Escape" ? "Esc" : event.key;
       if (modifiers.length === 0) return name;
-      const shown = event.key.length === 1 ? event.key.toUpperCase() : name;
+      const shown = printable ? name.toUpperCase() : name;
       return modifiers.join("+") + "+" + shown;
     };
 

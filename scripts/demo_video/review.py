@@ -68,7 +68,7 @@ def timing_table(props: VideoProps) -> str:
             "camera",
         )
     ]
-    for _clip, chapter in _chapters(props):
+    for clip, chapter in _chapters(props):
         live = chapter.live_frames / props.fps
         output = chapter.duration_frames / props.fps
         gap = max(0.0, output - live)
@@ -76,7 +76,7 @@ def timing_table(props: VideoProps) -> str:
         pace = characters / live if live > 0 else 0.0
         rows.append(
             (
-                chapter.id,
+                f"{clip.id}/{chapter.id}",
                 f"{live:.1f}",
                 f"{gap:.1f}",
                 f"{output:.1f}",
@@ -103,6 +103,12 @@ def _select(frames: list[int]) -> str:
     return "select=" + "+".join(f"eq(n\\,{frame})" for frame in frames)
 
 
+def _require_output(path: Path) -> None:
+    """Refuse a sheet ffmpeg reported success for but did not actually write."""
+    if not path.is_file() or path.stat().st_size == 0:
+        raise OSError(f"ffmpeg wrote an empty sheet: {path}")
+
+
 def _single_frame(ffmpeg: Path, rendered: Path, path: Path, filter_chain: str) -> None:
     _ffmpeg(
         ffmpeg,
@@ -115,6 +121,7 @@ def _single_frame(ffmpeg: Path, rendered: Path, path: Path, filter_chain: str) -
         "1",
         str(path),
     )
+    _require_output(path)
 
 
 def _strip(
@@ -143,6 +150,7 @@ def _strip(
         "1",
         str(path),
     )
+    _require_output(path)
 
 
 def write_sheets(
@@ -185,7 +193,8 @@ def write_sheets(
             ffmpeg,
             rendered,
             start_seconds=first / props.fps,
-            seconds=(BOUNDARY_AFTER_FRAMES + start - first) / props.fps,
+            # One more frame: 16 samples fill the 4x4 tile through +1.0 s (46/30 s).
+            seconds=(BOUNDARY_AFTER_FRAMES + 1 + start - first) / props.fps,
             filter_chain=(
                 f"fps={STRIP_FPS},scale={STRIP_TILE[0]}:{STRIP_TILE[1]},tile={BOUNDARY_TILE}"
             ),
