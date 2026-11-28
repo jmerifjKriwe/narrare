@@ -2517,6 +2517,48 @@ describe("the floor's ask", () => {
     unsubscribe();
     quiet.mockRestore();
   });
+
+  it("a refused answer to the ask refetches no settings query", async () => {
+    setUp = true;
+    storedLocale = "de";
+    applyLocale("de");
+    api.PATCH.mockResolvedValueOnce({
+      error: { detail: "refused" },
+      response: new Response(null, { status: 503 }),
+    });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <ToastProvider>
+          <SaveSurfaceProbe />
+          <LanguageSwitcher variant="welcome" />
+        </ToastProvider>
+      </QueryClientProvider>,
+    );
+    await waitFor(() => expect(queryClient.getQueryState(["settings", "read"])?.status).toBe("success"));
+    await waitFor(() => expect(queryClient.getQueryState(["settings"])?.status).toBe("success"));
+    const before = settingsReads();
+    const { fetches, unsubscribe } = watchSettingsFetches();
+    // The ask is answered, but refused: the `!response.ok` branch.
+    api.GET.mockResolvedValue({
+      error: { detail: "refused" },
+      response: new Response(null, { status: 503 }),
+    });
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("radio", { name: "Français" }));
+    });
+    await act(async () => {});
+
+    // A refused answer is not a reconciliation: no settings query refetches,
+    // the floor's German stands, and a failed write shows no toast.
+    expect(fetches).toHaveLength(0);
+    expect(settingsReads()).toBe(before + 1);
+    expect(activeLocale()).toBe("de");
+    expect(chosenLocale()).toBe("de");
+    expect(queryClient.getQueryData<{ locale: string | null }>(["settings", "read"])?.locale).toBe("de");
+    expect(screen.queryByTestId("toast")).toBeNull();
+    unsubscribe();
+  });
 });
 
 // --- Fix round 3 — a save that took the pending language --------------------

@@ -317,10 +317,12 @@ function revealLocaleFloor(): void {
  * The floor asks the server once, directly through the client the write uses —
  * not the tolerant settings query, whose outage dressing answers `{locale:
  * null}` and would turn the page. Only a live answer reconciles: it refetches
- * the settings entries, so both go through their own query functions and the
- * boot adopts the row. A failed or refused request leaves the floor, the toast
- * and the page as they are. And only when no live layer stands when the answer
- * arrives: a click made while the ask is out owns the state, and its own
+ * the settings entries the surfaces observe, so each goes through its own
+ * query function and the boot adopts the row; an entry no surface has mounted
+ * is marked stale and refreshed when it is next read — the same reach a landed
+ * write's invalidation has. A failed or refused request leaves the floor, the
+ * toast and the page as they are. And only when no live layer stands when the
+ * answer arrives: a click made while the ask is out owns the state, and its own
  * landing reconciles (round 2's I1 must not return through this door).
  */
 async function askLocaleFloorOnce(): Promise<void> {
