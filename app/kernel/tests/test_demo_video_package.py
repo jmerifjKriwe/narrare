@@ -312,9 +312,13 @@ def test_capture_records_the_interview_in_six_ordered_chapters(
     # and it then stays on screen for the chapter's whole 4.0 s hold.
     assert saved_start <= dossier_visible < saved_end
     assert saved_end - dossier_visible >= 4.0 - 1e-9
+    # The model's own magnitude, pinned independently: shrinking the constant must not
+    # weaken the model and this expectation together.
+    assert pytest.approx(0.7) == READ_BACK_SECONDS
     # The read-back starts exactly at the saved chapter's last live frame, so the 0.7 s
     # latency the fake charges falls outside every chapter and none can be opened here.
     assert len(captured.readbacks) == 1
+    # Clock 0.0 plus a recorder built before goto make this reading trim + freeze_from.
     assert captured.readbacks[0] == pytest.approx(saved_end)
     # The latency itself: the read returns READ_BACK_SECONDS after it started, so a
     # deleted advance would leave the read immediate and this assertion would fail.
