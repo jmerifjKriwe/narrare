@@ -28,6 +28,12 @@ just demo-video --recipe docs/demos/first-start.json
 just video-check           # optional renderer lint, types and unit tests
 ```
 
+The renderer has its own lockfile outside the root workspace, so it is covered on
+its own: `video/` carries a monthly Dependabot entry with the root entry's 7-day,
+30-day-for-majors cooldown, `minor-patch`/`major-updates` grouping and `chore`
+prefixed commit with a scope, and the nightly audits both locks — `pnpm audit` at
+the root and `pnpm --dir video audit` for the renderer.
+
 The capture starts its own API and web stack against a throwaway database. The
 LLM and embedding providers are replaced only at their boundaries by deterministic
 stand-ins. The video says so; it does not present stand-in prose as a live model

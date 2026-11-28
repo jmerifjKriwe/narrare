@@ -61,6 +61,30 @@ updates:
       major-updates:
         update-types: ["major"]
 
+  # `/video`, not `/`: the Remotion renderer is a standalone workspace with its
+  # own `pnpm-workspace.yaml` and `pnpm-lock.yaml`, deliberately outside the root
+  # workspace so a render toolchain never enters the web install. Its own
+  # directory is the only place the updater finds that lock; from `/` it would
+  # never see it. Same schedule, cooldown, grouping and commit shape as the root
+  # npm entry.
+  - package-ecosystem: "npm"
+    directory: "/video"
+    schedule:
+      interval: "monthly"
+    cooldown:
+      default-days: 7
+      semver-major-days: 30
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "chore"
+      include: "scope"
+    labels: ["dependencies", "npm"]
+    groups:
+      minor-patch:
+        update-types: ["minor", "patch"]
+      major-updates:
+        update-types: ["major"]
+
   # Container images: a `devcontainers` entry returns only with a dev
   # container. The `docker` entry at `/` reads the `FROM` pins in the
   # Dockerfile — a base image tag is a mutable ref, so every one of them is
