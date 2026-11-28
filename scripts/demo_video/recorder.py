@@ -1,0 +1,254 @@
+"""One recorder for every demo capture package: chapters, pre-rolls and real input.
+
+A package drives the real UI; this module owns the timing that turns the session into a
+chapter map. A chapter starts once its ready locator is visible, gives its first action a
+pre-roll (1.2 s while the camera eases in, 0.8 s while it cuts after a navigation) and
+closes 0.15 s after its last action, so the pressed control is in the chapter's last live
+frame. The time between a close and the next start is the closed chapter's tail: the
+renderer never shows it.
+
+Every action is real input, so the recorded page shows what happened: the pointer glides
+to the control before it clicks, and typing runs at the pace a viewer can follow.
+"""
+
+from __future__ import annotations
+
+import math
+import time
+from contextlib import contextmanager
+from dataclasses import replace
+from typing import TYPE_CHECKING
+
+from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
+from playwright.sync_api import expect
+
+from scripts.demo_video.focus import focus_for_locator
+from scripts.demo_video_manifest import CaptureError, Chapter, Clip, EntitySuggestion
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Generator, Mapping
+
+    from playwright.sync_api import FloatRect, Locator, Page
+
+# The pre-roll holds the first action back until the camera has arrived: easing takes
+# 18 frames plus a 0.6 s beat, a cut needs only the beat.
+PREROLL_EASE_SECONDS = 1.2
+PREROLL_CUT_SECONDS = 0.8
+# The press must be in the chapter's last live frame; the blank page after it must not.
+CLOSE_DELAY_SECONDS = 0.15
+# More than this between a close and the next start means navigation, so the camera cuts.
+NAVIGATION_GAP_SECONDS = 0.6
+POINTER_STEPS = 16
+POINTER_STEP_MS = 16
+CLICK_PAUSE_MS = 120
+TYPE_DELAY_MS = 45
+# A millisecond of guard on a wait to a deadline: float accumulation must never wake an
+# action a hair before its pre-roll or close.
+_WAIT_EPSILON = 1e-6
+
+
+class ChapterHandle:
+    """The actions of one live chapter; the recorder owns their timing."""
+
+    def __init__(self, recorder: Recorder) -> None:
+        self._recorder = recorder
+
+    def hold(self, seconds: float) -> None:
+        """Wait in front of the viewer; a hold is not an action."""
+        self._recorder.hold(seconds)
+
+    def click(self, locator: Locator) -> None:
+        """Move the real pointer to the control, pause, then click it."""
+        self._recorder.click(locator)
+
+    def type_text(self, locator: Locator, text: str) -> None:
+        """Click the field, then type into it at the recording's pace."""
+        self._recorder.type_text(locator, text)
+
+    def press(self, key: str) -> None:
+        """Send one named key, which the page shows as a key cap."""
+        self._recorder.press(key)
+
+
+class Recorder:
+    """One recording's chapter clock, camera mode and real input.
+
+    Construct it before the first navigation, call :meth:`start` once the first screen
+    is ready and held, then record chapters. A chapter records its start, its close and
+    its focus; :meth:`clip` turns them into a contiguous clip.
+
+    The same four actions work outside a chapter, for steps that pass through a screen
+    the film does not show: they still perform the real input, but no pre-roll holds
+    them back, and the renderer never shows the gap they fall into.
+    """
+
+    def __init__(
+        self,
+        page: Page,
+        copy: Mapping[str, tuple[str, str]],
+        *,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self._page = page
+        self._copy = copy
+        self._clock = clock
+        self._origin = clock()
+        self._trim_before = 0.0
+        self._chapter_origin: float | None = None
+        self._pointer = (0.0, 0.0)
+        self._chapters: list[Chapter] = []
+        self._last_close: float | None = None
+        self._preroll_end: float | None = None
+        self._last_action: float | None = None
+
+    @property
+    def trim_before(self) -> float:
+        """Seconds between the recording's start and the chapter clock's origin."""
+        return self._trim_before
+
+    def start(self) -> None:
+        """Fix the trim and the chapter clock once the first screen is ready and held."""
+        now = self._clock()
+        self._trim_before = now - self._origin
+        self._chapter_origin = now
+
+    @contextmanager
+    def chapter(
+        self,
+        identifier: str,
+        focus: Locator | None = None,
+        *,
+        ready: Locator | None = None,
+        keep_clear: Locator | None = None,
+        scroll: bool = True,
+    ) -> Generator[ChapterHandle]:
+        """Record one chapter from its ready screen to 0.15 s past its last action."""
+        if identifier not in self._copy:
+            raise CaptureError(f"chapter {identifier!r} has no copy in this clip")
+        origin = self._chapter_origin
+        if origin is None:
+            raise CaptureError(
+                f"chapter {identifier!r} started before the recorder did; "
+                "call start() once the first screen is ready"
+            )
+
+        target = ready if ready is not None else focus
+        if target is not None:
+            try:
+                expect(target).to_be_visible()
+            except PlaywrightTimeoutError as error:
+                raise CaptureError(f"chapter {identifier!r} never became ready: {error}") from error
+
+        start_at = self._clock()
+        # The origin is the first chapter's start: start() is called once the first
+        # screen is ready, and the milliseconds a second readiness check spends are not
+        # part of any chapter. Every clip's chapters must start at zero (manifest rule).
+        start = 0.0 if not self._chapters else start_at - origin
+        gap = None if self._last_close is None else start - self._last_close
+        camera = "ease" if gap is None or gap <= NAVIGATION_GAP_SECONDS else "cut"
+        self._preroll_end = start_at + (
+            PREROLL_CUT_SECONDS if camera == "cut" else PREROLL_EASE_SECONDS
+        )
+        self._last_action = None
+        try:
+            yield ChapterHandle(self)
+        finally:
+            self._preroll_end = None
+
+        # Only a chapter that ran to its end is recorded; a failing body dies with the
+        # run instead of leaving a half-recorded chapter behind.
+        last_action = self._last_action
+        close_at = self._clock() if last_action is None else last_action + CLOSE_DELAY_SECONDS
+        self._wait_until(close_at)
+        close = close_at - origin
+        title, caption = self._copy[identifier]
+        self._chapters.append(
+            Chapter(
+                id=identifier,
+                title=title,
+                caption=caption,
+                start=start,
+                end=close,
+                focus=focus_for_locator(focus, scroll=scroll) if focus is not None else None,
+                freeze_from=close,
+                keep_clear=focus_for_locator(keep_clear) if keep_clear is not None else None,
+                camera=camera,
+            )
+        )
+        self._last_close = close
+
+    def click(self, locator: Locator) -> None:
+        """Move the real pointer to the control, pause, then click it."""
+        self._await_preroll()
+        locator.scroll_into_view_if_needed()
+        box = locator.bounding_box()
+        if box is not None:
+            self._point_at(box)
+            self._page.wait_for_timeout(CLICK_PAUSE_MS)
+        locator.click()
+        self._last_action = self._clock()
+
+    def type_text(self, locator: Locator, text: str) -> None:
+        """Click the field, then type into it at the recording's pace."""
+        self.click(locator)
+        locator.press_sequentially(text, delay=TYPE_DELAY_MS)
+        self._last_action = self._clock()
+
+    def press(self, key: str) -> None:
+        """Send one named key, which the page shows as a key cap."""
+        self._await_preroll()
+        self._page.keyboard.press(key)
+        self._last_action = self._clock()
+
+    def hold(self, seconds: float) -> None:
+        """Wait in front of the viewer; a hold is not an action and does not show input."""
+        self._page.wait_for_timeout(int(seconds * 1000))
+
+    def clip(
+        self,
+        clip_id: str,
+        suggestions: tuple[EntitySuggestion, ...] = (),
+        tail: float = 0.4,
+    ) -> Clip:
+        """Close the recording into one clip whose chapters are contiguous and cover it."""
+        if not self._chapters:
+            raise CaptureError(f"clip {clip_id!r} has no chapters")
+        chapters: list[Chapter] = []
+        for index, chapter in enumerate(self._chapters):
+            following = self._chapters[index + 1] if index + 1 < len(self._chapters) else None
+            end = chapter.end + tail if following is None else following.start
+            chapters.append(replace(chapter, end=end))
+        return Clip(
+            id=clip_id,
+            src=f"captures/{clip_id}.webm",
+            duration=chapters[-1].end,
+            chapters=tuple(chapters),
+            suggestions=suggestions,
+            trim_before=self._trim_before,
+        )
+
+    def _point_at(self, box: FloatRect) -> None:
+        """Glide the real pointer to the box's centre in sixteen visible steps."""
+        target_x = box["x"] + box["width"] / 2
+        target_y = box["y"] + box["height"] / 2
+        from_x, from_y = self._pointer
+        for step in range(1, POINTER_STEPS + 1):
+            fraction = step / POINTER_STEPS
+            self._page.mouse.move(
+                from_x + (target_x - from_x) * fraction,
+                from_y + (target_y - from_y) * fraction,
+                steps=1,
+            )
+            self._page.wait_for_timeout(POINTER_STEP_MS)
+        self._pointer = (target_x, target_y)
+
+    def _await_preroll(self) -> None:
+        """Hold an action back until the chapter's pre-roll has elapsed."""
+        if self._preroll_end is not None:
+            self._wait_until(self._preroll_end)
+
+    def _wait_until(self, deadline: float) -> None:
+        """Sleep to a moment on the recording's clock, never waking before it."""
+        remaining = deadline - self._clock()
+        if remaining > 0:
+            self._page.wait_for_timeout(math.ceil(remaining * 1000 - _WAIT_EPSILON))
