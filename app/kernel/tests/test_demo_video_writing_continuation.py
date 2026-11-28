@@ -36,6 +36,8 @@ if TYPE_CHECKING:
 
 SEED_BODY = "Lila was out there. And I was going to bring her home."
 SCENE_URL = "http://narrare.test/api/writing/scenes/scene-1"
+# A read-back this slow would read as navigation if its latency sat between two chapters.
+READ_BACK_SECONDS = 0.7
 ROLES: dict[tuple[str, str | None], str] = {
     ("textbox", "Scene prose"): "prose",
     ("textbox", "Instruction for the continuation"): "prompt",
@@ -115,18 +117,28 @@ def _capture_writing_continuation(
 ) -> SimpleNamespace:
     """Drive the package's real script against the shared fake browser and API."""
     body = {"text": SEED_BODY}
+    clock, page = fake_page()
+    reads = {"scenes": 0}
+
+    def scenes_payload() -> list[dict[str, object]]:
+        reads["scenes"] += 1
+        if reads["scenes"] == 2:
+            # The read-back runs once the saved chapter has closed; however slow it is,
+            # its latency must fall outside every chapter's start.
+            clock.advance(READ_BACK_SECONDS)
+        return [{"id": "scene-1", "position": 1, "body": body["text"], "title": ""}]
+
     api = FakeAPI(
         {
             "/chapters": [{"id": "chapter-1", "title": "Ghost in the Machine", "position": 0}],
-            "/scenes": lambda: [
-                {"id": "scene-1", "position": 1, "body": body["text"], "title": ""}
-            ],
+            "/scenes": scenes_payload,
         }
     )
-    clock, page = fake_page(api=api)
+    page.api = api
     page.roles.update(ROLES)
     page.text_queries.update({"Automatically saved": "saved-foot", CONTINUATION: "accepted"})
     page.texts.update({"prose": SEED_BODY, "workspace-ribbon": "Chapter 1"})
+    page.visible_delays["ghost-preview"] = 0.3
     page.response = FakeResponse(
         url=SCENE_URL, method="PUT", ok=saved_ok, status=200 if saved_ok else 500
     )
@@ -192,6 +204,8 @@ def test_capture_accepts_before_saved_and_returns_no_suggestions(
     # The ask hold stays inside its live chapter, so review follows its close with no
     # navigation gap and eases in instead of cutting.
     assert chapters["review"].camera == "ease"
+    # Neither the ask hold nor the read-back's latency may read as a navigation.
+    assert {chapter.camera for chapter in clip.chapters} == {"ease"}
     # The chapter row is clicked inside its element, by the name the product builds.
     assert any(
         event[0] == "click"

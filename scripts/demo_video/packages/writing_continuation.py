@@ -169,10 +169,13 @@ def capture(page: Page, api: httpx.Client, novel_id: str, locale: str) -> Clip:
         expect(accepted).to_be_visible()
         accepted.evaluate("element => element.scrollIntoView({block: 'center'})")
 
+    with recorder.chapter("saved", accepted, scroll=False) as handle:
+        handle.hold(3.3)
+
+    # Read the persisted scene back last: the read-back's latency then falls into the
+    # final tail after the clip's last live frame, never into a chapter gap.
     _, saved_scene = _read_demo_scene(api, novel_id, allow_continuation=True)
     if CONTINUATION not in str(saved_scene.get("body")):
         raise CaptureError("accepted continuation was not persisted to the scene")
-    with recorder.chapter("saved", accepted, scroll=False) as handle:
-        handle.hold(3.3)
 
     return recorder.clip("writing_continuation")
