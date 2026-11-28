@@ -40,11 +40,36 @@ release PRs legitimately skip it). Both CI and the nightly refuse to run when
 the workspace file pnpm resolves the root workspace and would check the wrong
 lock.
 
+## Renderer licence
+
+Remotion 4.0.540 is used under the Free License, and the product owner confirmed on
+2026-11-28 that the project meets the free eligibility. The authoritative terms are
+[Remotion's `LICENSE.md`](https://github.com/remotion-dev/remotion/blob/main/LICENSE.md),
+linked from Remotion's official licence page. The package declares
+`SEE LICENSE IN LICENSE.md`, which is not an SPDX expression, so the required
+`dependency-review` check may fail as unresolved. That is an expected, consciously
+accepted deviation — not a reason to replace the renderer or buy a Company License.
+The actual pull-request check must be read before merge; if it fails only for this
+reason, its result and this acceptance are recorded here. No pull request exists
+yet, so the check is pending.
+
 The capture starts its own API and web stack against a throwaway database. The
 LLM and embedding providers are replaced only at their boundaries by deterministic
 stand-ins. The video says so; it does not present stand-in prose as a live model
 result. An inherited `NARRE_E2E_ATTACH` is refused rather than allowed to point
 the capture at an existing instance.
+
+The pointer and the key caps are recordings, not illustrations. The captured page
+draws the pointer at the session's real pointer position and shows a key cap only for
+a key that was really pressed, for 900 ms. Nothing is drawn that did not happen, and
+printable characters are not echoed as key caps because the typing is already visible
+in the field.
+
+Review sheets are an optional reading aid for the film and need the system `ffmpeg`:
+Remotion's bundled binary lacks the `select`, `tile` and `fps` filters the sheets use.
+`just demo-video` prints the review-sheets directory when a render ends. Without a
+system `ffmpeg` it prints a notice and skips the sheets; that never blocks the render,
+and the MP4 is still produced.
 
 The browser keeps a 1280×720 CSS viewport for stable package layouts and records
 at a native 1920×1080. The window's device scale factor and the context's device
@@ -134,8 +159,11 @@ runs again against the fresh demo; recordings are not cached.
 
 1. Add a package module under `scripts/demo_video/packages/`.
 2. Add or update a recipe under `docs/demos/`.
-3. Run `just demo-video --recipe docs/demos/<recipe>.json`.
-4. Watch the rendered MP4 and verify that every shown interaction is real.
+3. Run `just demo-video --recipe docs/demos/<recipe>.json`; the run prints the
+   directory holding its review sheets when the render ends.
+4. Open that directory's overview, action and boundary sheets, then watch the
+   rendered MP4 and verify that every shown interaction is real. The sheets are
+   where the film is read before it is trusted.
 
 Keep each package independently understandable. Prefer a complete feature scene
 over a single page, and do not claim a surface that is not actually available in
