@@ -221,6 +221,13 @@
  * base's generic family last: a generic family declared ahead of a Han family
  * is resolved against the system's whole fallback list (fontconfig), and the
  * Han families named after it would never be consulted.
+ *
+ * There are two Chinese rules because CSS's `:lang()` is extended filtering:
+ * the Simplified rule also matches `zh-Hant`, `zh-TW`, `zh-HK` and `zh-MO`,
+ * whose manuscripts are written in Traditional characters. The Traditional
+ * rule below follows it with a selector list of equal specificity, so the
+ * later rule wins for exactly those tags; a bare `zh`, `zh-CN`, `zh-SG` and
+ * `zh-Hans-CN` keep the Simplified rule.
  */
 :lang(zh) {
   --font-ui:
@@ -231,6 +238,20 @@
   --font-serif:
     "EB Garamond", Georgia, "Times New Roman", "Songti SC", "SimSun", "Noto Serif CJK SC",
     "Source Han Serif SC", serif;
+}
+
+:lang(zh-Hant),
+:lang(zh-TW),
+:lang(zh-HK),
+:lang(zh-MO) {
+  --font-ui:
+    "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue",
+    "Noto Sans", Arial, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol",
+    "Noto Color Emoji", "PingFang TC", "Microsoft JhengHei", "Noto Sans CJK TC",
+    "Source Han Sans TC", sans-serif;
+  --font-serif:
+    "EB Garamond", Georgia, "Times New Roman", "Songti TC", "MingLiU", "Noto Serif CJK TC",
+    "Source Han Serif TC", serif;
 }
 
 :lang(ja) {

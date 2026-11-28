@@ -60,18 +60,31 @@ function subtags(tag: string): Readonly<{ language: string; script: string | nul
 }
 
 /**
- * The registry language a tag maps onto, or `null`.
+ * The script CLDR's likely subtags give a locale, named or implied: `zh`
+ * implies `Hans`, `zh-TW` implies `Hant`, `de-AT` implies `Latn`. `null` when
+ * the engine cannot read the tag, which makes the locale compatible with any
+ * script rather than none.
+ */
+function impliedScript(tag: string): string | null {
+  try {
+    return new Intl.Locale(tag).maximize().script ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The registry language a canonical tag maps onto, or `null`.
  *
  * The order is resolution's own: the exact code first, then the same language
  * and the same script, then — only for a tag that names no script — the same
- * language, an unscripted registry code before a scripted one. A tag whose
- * script the registry does not carry matches nothing: `zh-Hant` must not be
- * served `zh-Hans` text. Ill-formed and empty tags match nothing, and no input
- * throws.
+ * language and the script the tag implies, an unscripted registry code before
+ * a scripted one. A tag whose script the registry does not carry matches
+ * nothing: `zh-Hant` must not be served `zh-Hans` text, and `zh-TW` — which
+ * names no script but implies `Hant` — is not served it either. Ill-formed
+ * and empty tags match nothing, and no input throws.
  */
-export function matchLocale(tag: string | null | undefined): Locale | null {
-  const canonical = canonicalTag(tag);
-  if (canonical === null) return null;
+function matchCanonical(canonical: string): Locale | null {
   const wanted = subtags(canonical);
   if (wanted === null) return null;
 
@@ -94,10 +107,36 @@ export function matchLocale(tag: string | null | undefined): Locale | null {
     );
   }
 
-  // No script named: the same language, an unscripted code before a scripted
-  // one (registry order decides inside each group).
-  const sameLanguage = locales.filter((code) => subtags(code)?.language === wanted.language);
+  // No script named: the tag still implies one, and a candidate written in
+  // another script is no match — `zh-TW` implies `Hant`, so the `zh-Hans`
+  // catalog never serves it. An unreadable candidate is compatible with
+  // anything.
+  const implied = impliedScript(canonical);
+  const sameLanguage = locales.filter((code) => {
+    const candidate = subtags(code);
+    if (candidate === null || candidate.language !== wanted.language) return false;
+    if (implied === null) return true;
+    const candidateScript = impliedScript(code);
+    return candidateScript === null || candidateScript === implied;
+  });
   return sameLanguage.find((code) => subtags(code)?.script === null) ?? sameLanguage[0] ?? null;
+}
+
+/** The registry language a tag maps onto, or `null`. */
+export function matchLocale(tag: string | null | undefined): Locale | null {
+  const canonical = canonicalTag(tag);
+  return canonical === null ? null : matchCanonical(canonical);
+}
+
+/**
+ * The one resolution the application and the tests share: a tag's catalog and
+ * the tag to format by, or `null` when the registry carries none.
+ */
+function resolveTag(tag: string | null | undefined): ResolvedLocale | null {
+  const canonical = canonicalTag(tag);
+  if (canonical === null) return null;
+  const catalog = matchCanonical(canonical);
+  return catalog === null ? null : { catalog, formatLocale: canonical };
 }
 
 /**
@@ -107,11 +146,7 @@ export function matchLocale(tag: string | null | undefined): Locale | null {
  * resolves to the source language, never to the machine's own locale.
  */
 export function resolveLocale(tag: string | null | undefined): ResolvedLocale {
-  const canonical = canonicalTag(tag);
-  if (canonical === null) return source();
-  const catalog = matchLocale(canonical);
-  if (catalog === null) return source();
-  return { catalog, formatLocale: canonical };
+  return resolveTag(tag) ?? source();
 }
 
 /** The browser's languages in its own order, or none when there is no browser. */
@@ -123,9 +158,10 @@ function browserTags(): readonly string[] {
 /** The first of the browser's languages the catalog carries, with its tag. */
 function fromBrowser(): ResolvedLocale | null {
   for (const tag of browserTags()) {
-    const catalog = matchLocale(tag);
-    if (catalog === null) continue;
-    return { catalog, formatLocale: canonicalTag(tag) ?? catalog };
+    // The browser's own order decides, and each tag takes the same
+    // resolution `resolveLocale` runs: one path, one rule.
+    const resolved = resolveTag(tag);
+    if (resolved !== null) return resolved;
   }
   return null;
 }
@@ -133,7 +169,8 @@ function fromBrowser(): ResolvedLocale | null {
 /** The tag a chosen catalog formats by: the browser's own when it speaks it. */
 function formatTagFor(catalog: Locale): string {
   for (const tag of browserTags()) {
-    if (matchLocale(tag) === catalog) return canonicalTag(tag) ?? catalog;
+    const resolved = resolveTag(tag);
+    if (resolved?.catalog === catalog) return resolved.formatLocale;
   }
   return catalog;
 }

@@ -57,8 +57,10 @@ stays out.
   `docs/_shared/CONSTRAINTS.md` says so.
 - **R5 — Tags resolve without throwing.** Any browser or stored tag maps onto a registry
   language — the exact code, then the same language and script, then the same language when the
-  tag names no script — and keeps its region for dates and numbers. A tag that maps onto
-  nothing resolves to the source language. Only the Settings API refuses an unknown stored code.
+  tag names no script — and keeps its region for dates and numbers. A tag that names no script
+  matches only a candidate with the script the tag implies: `zh-TW` is not served `zh-Hans`, and
+  `de-AT` still reads `de`. A tag that maps onto nothing resolves to the source language. Only
+  the Settings API refuses an unknown stored code.
 - **R6 — Both language columns hold any registry code.** `users.locale` and `novels.language`
   are 64 characters wide. A novel's language is any well-formed tag up to that width. Every
   registry code is one. The API does not check it for registry membership.
@@ -455,32 +457,44 @@ sets it as the `lang` attribute of the ProseMirror element — the element that 
 `font-family: var(--font-serif)`. `EditorColumn` and `ZenMode` pass `novel.language`. A novel
 without a language leaves the attribute off, and the prose inherits the interface's language.
 
-**Stacks by language.** Three rules follow the base tokens in `web/globals.css`. They are
+**Stacks by language.** Four rules follow the base tokens in `web/globals.css`. They are
 unlayered and come later in the file, so they win over `:root` on any element whose language
 they match, and their custom properties inherit to everything below it:
 
 ```css
 :lang(zh) { --font-ui: …"PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", "Source Han Sans SC", sans-serif;
             --font-serif: …"Songti SC", "SimSun", "Noto Serif CJK SC", "Source Han Serif SC", serif; }
+:lang(zh-Hant), :lang(zh-TW), :lang(zh-HK), :lang(zh-MO) {
+            --font-ui: …"PingFang TC", "Microsoft JhengHei", "Noto Sans CJK TC", "Source Han Sans TC", sans-serif;
+            --font-serif: …"Songti TC", "MingLiU", "Noto Serif CJK TC", "Source Han Serif TC", serif; }
 :lang(ja) { --font-ui: …"Hiragino Sans", "Yu Gothic", "Meiryo", "Noto Sans CJK JP", sans-serif;
             --font-serif: …"Yu Mincho", "Hiragino Mincho ProN", "Noto Serif CJK JP", serif; }
 :lang(ko) { --font-ui: …"Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans CJK KR", sans-serif;
             --font-serif: …"AppleMyungjo", "Batang", "Noto Serif CJK KR", serif; }
 ```
 
+There are two Chinese rules because CSS's `:lang()` is extended filtering: the Simplified rule
+also matches `zh-Hant`, `zh-TW`, `zh-HK` and `zh-MO`, whose manuscripts are written in
+Traditional characters. The Traditional rule follows it with a selector list of equal
+specificity — the later rule wins — and mirrors the Simplified row's four sources with their
+Traditional faces (Apple, Microsoft, Noto CJK, Source Han; sans for `--font-ui`, Ming for
+`--font-serif`). A bare `zh`, `zh-CN`, `zh-SG` and `zh-Hans-CN` keep the Simplified rule.
+
 Each declaration has three parts, in order: the base token's named families in the base's order
-(emoji fonts included, its generic family left out), then the rule's Han families in the table's
-order, then the base's generic family last (`sans-serif` for `--font-ui`, `serif` for
+(emoji fonts included, its generic family left out), then the rule's Han families in the order
+above, then the base's generic family last (`sans-serif` for `--font-ui`, `serif` for
 `--font-serif`). No generic family may stand before a Han family: a browser resolves a generic
 against the system's fallback list and would never consult the later Han families on fontconfig
 systems. A Latin word inside the manuscript still reads in the brand face, and every other
 language keeps the base stacks and the system's own choice.
 
-**What is proven, and how.** A unit test reads `web/globals.css` as text and pins the three
-rules and that the base stacks name no Han family — the precedent is `web/lib/tokens.test.ts`.
-Component tests pin the attribute. One writing E2E leg opens a book whose language is Japanese
-and asserts `lang="ja"` on the prose. No test asserts a glyph, a computed font or a pixel: the
-E2E runner has no CJK font, and the project decided not to measure glyphs.
+**What is proven, and how.** A unit test reads `web/globals.css` as text and pins the four
+rules, deriving each declaration's prelude from `:root` — so a family added there reaches the
+rules or fails the suite — and pins that the base stacks name no Han family; the precedent is
+`web/lib/tokens.test.ts`. Component tests pin the attribute. One writing E2E leg opens a book
+whose language is Japanese and asserts `lang="ja"` on the prose. No test asserts a glyph, a
+computed font or a pixel: the E2E runner has no CJK font, and the project decided not to measure
+glyphs.
 
 ## 13. Persistence and validation of language tags
 
