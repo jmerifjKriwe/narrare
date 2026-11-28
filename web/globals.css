@@ -226,8 +226,8 @@
  * the Simplified rule also matches `zh-Hant`, `zh-TW`, `zh-HK` and `zh-MO`,
  * whose manuscripts are written in Traditional characters. The Traditional
  * rule below follows it with a selector list of equal specificity, so the
- * later rule wins for exactly those tags; a bare `zh`, `zh-CN`, `zh-SG` and
- * `zh-Hans-CN` keep the Simplified rule.
+ * later rule wins for exactly those tags; a bare `zh`, `zh-CN`, `zh-SG`,
+ * `zh-Hans` and `zh-Hans-CN` keep the Simplified rule.
  */
 :lang(zh) {
   --font-ui:

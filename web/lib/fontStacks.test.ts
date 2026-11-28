@@ -56,12 +56,18 @@ const EVERY_HAN_FAMILY = [
   ),
 ];
 
-/** A rule block, from its first selector to its close, normalized. */
-function ruleBlock(language: string): string {
+/** A rule's first selector's position in the stylesheet. */
+function ruleStart(language: string): number {
   const single = CSS.indexOf(`:lang(${language}) {`);
   const listed = CSS.indexOf(`:lang(${language}),`);
   const start = single >= 0 ? single : listed;
   expect(start, `a rule whose first selector is :lang(${language})`).toBeGreaterThanOrEqual(0);
+  return start;
+}
+
+/** A rule block, from its first selector to its close, normalized. */
+function ruleBlock(language: string): string {
+  const start = ruleStart(language);
   return CSS.slice(start, CSS.indexOf("}", start)).replace(/\s+/g, " ");
 }
 
@@ -120,13 +126,20 @@ describe("the manuscript's language faces", () => {
   );
 
   it("scopes the Traditional rule to the script and the regions that imply it", () => {
-    // `zh-CN`, `zh-SG` and a bare `zh` stay on the Simplified rule.
+    // `zh-CN`, `zh-SG`, `zh-Hans` and a bare `zh` stay on the Simplified rule.
     expect(selectorList("zh-Hant")).toEqual([
       ":lang(zh-Hant)",
       ":lang(zh-TW)",
       ":lang(zh-HK)",
       ":lang(zh-MO)",
     ]);
+  });
+
+  it("stands the Traditional rule after the Simplified one, which is what wins the cascade", () => {
+    // The two rules carry equal specificity, so position decides: a
+    // `zh-Hant` manuscript reads Traditional only while the Traditional rule
+    // stands last. The order is the mechanism; the contents alone are not.
+    expect(ruleStart("zh-Hant")).toBeGreaterThan(ruleStart("zh"));
   });
 
   it("keeps the base stacks free of Han families", () => {

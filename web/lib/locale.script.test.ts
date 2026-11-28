@@ -81,6 +81,15 @@ it("prefers an unscripted code that implies the tag's script", async () => {
   expect(resolveLocale("zh-CN")).toEqual({ catalog: "zh", formatLocale: "zh-CN" });
 });
 
+it("prefers the unscripted code even when the scripted one is listed first", async () => {
+  // The grouping, not the registry order: were a first-compatible matcher in
+  // its place, `zh-Hans` would answer here and the rule would change without
+  // the suite noticing.
+  const { matchLocale } = await loadLocale(["en", "zh-Hans", "zh"]);
+  expect(matchLocale("zh-CN")).toBe("zh");
+  expect(matchLocale("zh")).toBe("zh");
+});
+
 it("reads the Traditional catalog for a Traditional region", async () => {
   const { matchLocale, resolveLocale } = await loadLocale(["en", "zh-Hans", "zh-Hant"]);
   expect(matchLocale("zh-TW")).toBe("zh-Hant");

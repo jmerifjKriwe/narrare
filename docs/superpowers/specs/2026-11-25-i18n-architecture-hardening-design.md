@@ -478,7 +478,8 @@ also matches `zh-Hant`, `zh-TW`, `zh-HK` and `zh-MO`, whose manuscripts are writ
 Traditional characters. The Traditional rule follows it with a selector list of equal
 specificity — the later rule wins — and mirrors the Simplified row's four sources with their
 Traditional faces (Apple, Microsoft, Noto CJK, Source Han; sans for `--font-ui`, Ming for
-`--font-serif`). A bare `zh`, `zh-CN`, `zh-SG` and `zh-Hans-CN` keep the Simplified rule.
+`--font-serif`). A bare `zh`, `zh-CN`, `zh-SG`, `zh-Hans` and `zh-Hans-CN` keep the Simplified
+rule.
 
 Each declaration has three parts, in order: the base token's named families in the base's order
 (emoji fonts included, its generic family left out), then the rule's Han families in the order
