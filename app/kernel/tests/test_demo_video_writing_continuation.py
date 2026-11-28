@@ -189,6 +189,9 @@ def test_capture_accepts_before_saved_and_returns_no_suggestions(
     assert "saved-foot" in page.visible
     assert any(event[0] == "click" and event[1] == "focus" for event in page.events)
     assert "zen-mode" in page.visible
+    # The ask hold stays inside its live chapter, so review follows its close with no
+    # navigation gap and eases in instead of cutting.
+    assert chapters["review"].camera == "ease"
     # The chapter row is clicked inside its element, by the name the product builds.
     assert any(
         event[0] == "click"

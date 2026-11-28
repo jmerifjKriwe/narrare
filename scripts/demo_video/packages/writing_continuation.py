@@ -135,9 +135,9 @@ def capture(page: Page, api: httpx.Client, novel_id: str, locale: str) -> Clip:
     with recorder.chapter("ask", prompt) as handle:
         handle.type_text(prompt, INSTRUCTION)
         expect(prompt).to_have_value(INSTRUCTION)
+        handle.hold(0.8)
         handle.click(continue_writing)
         expect(ghost).to_be_visible()
-        handle.hold(0.8)
 
     accept = page.get_by_role("button", name="Accept suggestion")
     with recorder.chapter("review", ghost) as handle:
