@@ -163,6 +163,11 @@ class FakeLocator:
         """A test id scoped to this element, keyed by the id itself."""
         return cast("Locator", FakeLocator(self.page, key))
 
+    def get_by_role(self, role: str, name: str | None = None, **_filters: object) -> Locator:
+        """A descendant this role and accessible name address, keyed under this element."""
+        suffix = role if name is None else f"{role}:{name}"
+        return cast("Locator", FakeLocator(self.page, f"{self.key}:{suffix}"))
+
     def scroll_into_view_if_needed(self, **_ignored: object) -> None:
         """Record the scroll; Playwright's keyword arguments (timeout, …) are ignored."""
         self.page.events.append(("scroll", self.key, self.page.clock.value))
