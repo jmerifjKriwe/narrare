@@ -118,8 +118,8 @@ jobs:
         # and an advisory against one of its packages is still news.
         run: pnpm audit --audit-level high
       - name: pnpm audit (video renderer)
-        # `video/` is a standalone workspace with its own lockfile, so the
-        # root audit never reads it; --dir targets that install.
+        # video/ is a standalone workspace, so the root audit never reads its
+        # lockfile: `--dir` is what reads `video/pnpm-lock.yaml`.
         run: pnpm --dir video audit --audit-level high
 
   # Lint, typecheck, generated-file freshness and secrets scan — one definition

@@ -11,7 +11,7 @@ way it is lives in the design spec, not here.
 
 | File | Triggers | Jobs | Blocks merge |
 | --- | --- | --- | --- |
-| `ci.yml` | `pull_request`, `pull_request_review: [submitted]`, `push: main`, `workflow_dispatch` | `lint-types` (calls `_lint.yml`), `changes`, `version-bump` (release PR only), `tests` (calls `_test.yml`), `frontend`, `build`, `e2e-suites` (matrix, calls `_e2e.yml`), `dependency-review` (PR only), `workflow-lint`, `container`, `container-e2e`, `container-upgrade`, `container-external` (approved release PR only), `ci-required` | yes — `ci-required` is the ruleset's only required check |
+| `ci.yml` | `pull_request`, `pull_request_review: [submitted]`, `push: main`, `workflow_dispatch` | `lint-types` (calls `_lint.yml`), `changes`, `version-bump` (release PR only), `tests` (calls `_test.yml`), `frontend`, `build`, `video-check`, `e2e-suites` (matrix, calls `_e2e.yml`), `dependency-review` (PR only), `workflow-lint`, `container`, `container-e2e`, `container-upgrade`, `container-external` (approved release PR only), `ci-required` | yes — `ci-required` is the ruleset's only required check |
 | `nightly.yml` | `schedule` (daily 03:17 UTC), `workflow_dispatch` | `gate`, `audit`, `lint-types`, `tests`, `frontend`, `build`, `container` (build + smoke, no push), `e2e-suites` (every capability), `nightly-result` | no — a red run reports through the [`ci/nightly` issue](#the-nightly-and-its-audit) |
 | `release-please.yml` | `push: main`, `workflow_dispatch` | `release-please` | no |
 | `codeql.yml` | `pull_request` (every PR), `push: main` (code paths), `schedule` (weekly, Sunday 06:07 UTC), `workflow_dispatch` | `analyze` (matrix: `python`, `javascript-typescript`, `actions`) | no — advisory |
@@ -35,7 +35,12 @@ gate. The Postgres service (pinned by digest, `pg17`) and the Playwright
 cache live inside the reusables; the composite in `.github/actions/setup`
 carries uv, Python, the locked sync, pnpm, Node and just, one place for the
 versions — with `python: false` and `node: false` for the jobs that need
-only the other half (`frontend` and `build` take no Python).
+only the other half (`frontend` and `build` take no Python). Its frozen
+`pnpm install` covers the root workspace's lock only, so `video-check`
+installs `video/pnpm-lock.yaml` itself before `just video-check` lints,
+typechecks and unit-tests the standalone renderer. That job runs on every
+normal event with no path filter, like `frontend` and `build`:
+`ci-required` treats a skipped required job as a broken graph.
 
 Three named, deliberate shapes a reader should not "fix":
 
@@ -242,10 +247,13 @@ corpus is checked in, so a fix that regresses a known shape is re-found.
 - `audit` is the lockfile sweep: `uv export --locked` writes every locked
   requirement, runtime and dev, judged directly by `uvx pip-audit==2.10.1
   --strict`; `pnpm audit --audit-level high` checks the JavaScript side, dev
-  dependencies included. It **reddens the nightly but blocks no PR**: a CVE
-  published against an existing dependency has no PR to ride in on, which is
-  exactly why the sweep exists. The package name in the report says which side
-  a finding is on. A PR's change is judged earlier by `dependency-review`
+  dependencies included. Both lockfiles are read — the root workspace's
+  `pnpm-lock.yaml` by the root step, and the standalone renderer's
+  `video/pnpm-lock.yaml` by `pnpm --dir video audit --audit-level high`, which
+  the root audit cannot reach. It **reddens the nightly but blocks no PR**: a
+  CVE published against an existing dependency has no PR to ride in on, which
+  is exactly why the sweep exists. The package name in the report says which
+  side a finding is on. A PR's change is judged earlier by `dependency-review`
   (high severity + the AGPL/GPL deny list).
 - `nightly-result` keeps **one** open issue labeled `ci/nightly`: opened
   on the first failure, a comment per further failure, closed the morning
@@ -258,11 +266,14 @@ corpus is checked in, so a fix that regresses a known shape is re-found.
 | --- | --- | --- | --- | --- |
 | `uv` | monthly | minor/patch, major | `default-days: 7`, majors 30 | `uv`, never `pip` — the pip updater cannot touch `uv.lock` |
 | `npm` | monthly | minor/patch, major | `default-days: 7`, majors 30 | entry at `/`, not `/web`, so `pnpm-lock.yaml` moves with the manifest |
+| `npm` (`/video`) | monthly | minor/patch, major | `default-days: 7`, majors 30 | the standalone Remotion renderer's own lockfile; `video/` is outside the root workspace, so a `/` entry never sees it |
 | `github-actions` | weekly | minor/patch, major | `default-days: 3` — the Actions updater supports `default-days` only, so there is no 14-day major hold | two entries — workflows (`/`) and the composite tree (`/.github/actions/*`); weekly is what keeps the SHA pins current |
 
-- No `docker` and no `devcontainers` entry: a `docker` entry returns with a
-  `Dockerfile`, a `devcontainers` entry with a dev container. Empty entries
-  against absent trees were part of the defect this platform fixed.
+- `docker` has an entry at `/` with **no cooldown**: the docker ecosystem
+  documents no `semver-major-days`, and one unsupported key makes Dependabot
+  discard the whole file, which stops every updater. Its base image pins are
+  digest-pinned, so a bump is rare. There is no `devcontainers` entry: one
+  returns with a dev container, and the repository has none.
 - `rebase-strategy` is the default (`auto`); the old `disabled` let PRs rot
   behind strict status checks.
 - Every update commits as `chore(<scope>)` — Dependabot's default
