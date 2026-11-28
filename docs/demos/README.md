@@ -25,7 +25,7 @@ pnpm --dir video install   # standalone renderer; not part of the root workspace
 just demo-video
 just demo-video --recipe docs/demos/writing-continuation.json
 just demo-video --recipe docs/demos/first-start.json
-just video-check           # optional renderer lint, types and unit tests
+just video-check           # optional locally, required on normal CI events
 ```
 
 The renderer has its own lockfile outside the root workspace, so it is covered on
@@ -34,7 +34,8 @@ its own: `video/` carries a monthly Dependabot entry with the root entry's 7-day
 prefixed commit with a scope; the nightly audits both locks — `pnpm audit` at the
 root and `pnpm --dir video audit` for the renderer; and normal CI runs
 `pnpm --dir video install --frozen-lockfile` plus `just video-check` in the
-always-run `video-check` job. Both CI and the nightly refuse to run when
+`video-check` job, which has no path filter on normal events (review events and
+release PRs legitimately skip it). Both CI and the nightly refuse to run when
 `video/pnpm-workspace.yaml` or `video/pnpm-lock.yaml` is missing, because without
 the workspace file pnpm resolves the root workspace and would check the wrong
 lock.

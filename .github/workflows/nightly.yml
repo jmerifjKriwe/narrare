@@ -87,13 +87,14 @@ jobs:
           echo "::notice::the nightly owes: $capabilities"
           echo "capabilities=$capabilities" >> "$GITHUB_OUTPUT"
 
-  # The lockfile audit: every dependency `uv.lock` and `pnpm-lock.yaml`
+  # The lockfile audit: every dependency `uv.lock`, the root
+  # `pnpm-lock.yaml` and the standalone renderer's `video/pnpm-lock.yaml`
   # carry, runtime and dev. The shipped runtime does not carry pytest and
   # friends, but a CVE published against a dev dependency after merge has no
   # PR to ride in on either — and that is the only case this sweep exists
-  # for. One export, one audit; the package name in the report says which
-  # side a finding is on. It reddens the nightly but blocks nothing on the
-  # PR path.
+  # for. One export with one pip audit, plus two pnpm audits — root and
+  # video; the package name in the report says which side a finding is on.
+  # It reddens the nightly but blocks nothing on the PR path.
   audit:
     needs: gate
     if: needs.gate.outputs.proceed == 'true'
