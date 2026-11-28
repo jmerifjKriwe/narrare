@@ -71,6 +71,11 @@ Remotion's bundled binary lacks the `select`, `tile` and `fps` filters the sheet
 system `ffmpeg` it prints a notice and skips the sheets; that never blocks the render
 or publishing the MP4.
 
+The `first-start` film is the exception: its library chapter carries a paint marker and
+is aligned to the recorded frame after capture, which needs the system `ffmpeg` (Pillow
+does the crops). A marked capture without a system `ffmpeg` fails loudly rather than
+publishing a film whose first library frame is the un-painted shell.
+
 The browser keeps a 1280×720 CSS viewport for stable package layouts and records
 at a native 1920×1080. The window's device scale factor and the context's device
 scale factor both sit at 1.5, so each CSS pixel rasterises into 1.5 device pixels.
