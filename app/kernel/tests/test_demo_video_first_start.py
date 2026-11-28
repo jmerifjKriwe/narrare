@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from functools import partial
+from pathlib import Path
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, cast
 
@@ -19,7 +20,7 @@ from scripts.demo_video import recorder as recorder_module
 from scripts.demo_video.packages import first_start
 from scripts.demo_video.packages.first_start import first_start_copy, require_fresh_instance
 from scripts.demo_video.recorder import Recorder
-from scripts.demo_video_manifest import CaptureError
+from scripts.demo_video_manifest import CaptureError, Chapter, Clip, Recipe, build_video_props
 
 if TYPE_CHECKING:
     import httpx
@@ -218,7 +219,7 @@ def test_capture_drives_the_real_setup_order_and_returns_no_suggestions(
         "structure": 2.8,
         "ai_rules": 3.8,
         "provisioning": 4.3,
-        "library": 4.4,
+        "library": 5.0,
     }.items():
         chapter = chapters[identifier]
         freeze_from = chapter.freeze_from
@@ -282,6 +283,7 @@ def test_capture_drives_the_real_setup_order_and_returns_no_suggestions(
         "welcome",
         "basis",
         "structure",
+        "role",
         "ai-rules",
         "provisioning",
         "provisioning",
@@ -329,18 +331,44 @@ def test_library_records_a_paint_marker_and_starts_immediately(
     assert first_visible["book"] == pytest.approx(provisioning_close + LIBRARY_CONTENT_SECONDS)
 
     # Content visible -> screenshot/marker -> chapter start, with nothing in between:
-    # no settle, no animation-frame or CDP handshake.
-    assert shots == [pytest.approx(first_visible["book"])]
+    # no settle, no animation-frame or CDP handshake. The ai_rules role card is the
+    # same handshake on its own chapter, captured before it opens.
+    assert shots == [pytest.approx(first_visible["role"]), pytest.approx(first_visible["book"])]
     assert library_start == pytest.approx(first_visible["book"])
     assert not any(event[0] in {"evaluate", "cdp", "cdp-session"} for event in captured.page.events)
 
-    # The marker carries the screenshot and the card's padded, clamped device-pixel crop.
+    # The markers carry the screenshots and the cards' padded, clamped device-pixel crops.
     markers = captured.clip.paint_markers
-    assert len(markers) == 1
-    marker = markers[0]
-    assert marker.chapter_id == "library"
-    assert marker.png == b""
-    assert marker.crop == (138, 138, 462, 222)
+    assert [marker.chapter_id for marker in markers] == ["ai_rules", "library"]
+    assert all(marker.png == b"" for marker in markers)
+    assert [marker.crop for marker in markers] == [(138, 138, 462, 222), (138, 138, 462, 222)]
+
+
+def test_library_hold_survives_a_half_second_paint_alignment() -> None:
+    """The measured worst shape: 5.0 s recorded, 0.5 s lost to paint, 7.1 s to read."""
+    title, caption = first_start_copy("en")["library"]
+    recipe = Recipe(
+        id="first-start",
+        title="From first open to ready",
+        subtitle="Set up Dead Signal and arrive at a library ready for writing.",
+        demo="dead-signal",
+        locale="en",
+        packages=("first_start",),
+        output=Path("assets/video/first-start.mp4"),
+    )
+    clip = Clip(
+        id="first_start",
+        src="captures/first_start.webm",
+        duration=5.0,
+        chapters=(Chapter("library", title, caption, 0.0, 5.0, None, freeze_from=4.5),),
+    )
+
+    chapter = build_video_props(recipe, (clip,)).clips[0].chapters[0]
+
+    assert chapter.live_frames == 135  # 4.5 s after the alignment
+    assert chapter.hold_frames == 77  # 7.1 s reading need minus 4.5 s live
+    assert chapter.hold_frames / 30 <= 3.0
+    assert chapter.duration_frames == 212
 
 
 def test_capture_fails_when_the_setup_post_is_refused(

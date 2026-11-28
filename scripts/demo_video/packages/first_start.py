@@ -148,6 +148,11 @@ def capture(page: Page, api: httpx.Client, novel_id: str, locale: str) -> Clip:
     role = page.get_by_role("radio", name="Silent archivist & fact-checker")
     canon = page.get_by_role("slider", name="Canon strictness")
     continue_step_4 = page.get_by_role("button", name="Continue to step 4 — provisioning & start")
+    # The route can open on the shell while the role cards are still being painted.
+    # Wait for the target card, then keep its screenshot and padded crop as the
+    # post-capture alignment reference, exactly as the library does.
+    expect(role).to_be_visible()
+    rules_marker = _paint_marker(page.screenshot(), role.bounding_box(), "ai_rules")
     with recorder.chapter("ai_rules", role, ready=rules) as handle:
         handle.click(role)
         expect(role).to_be_checked()
@@ -207,7 +212,7 @@ def capture(page: Page, api: httpx.Client, novel_id: str, locale: str) -> Clip:
         ):
             raise CaptureError("setup completed without Dead Signal in the library")
 
-        handle.hold(4.4)
+        handle.hold(5.0)
 
     clip = recorder.clip("first_start")
-    return replace(clip, paint_markers=(marker,))
+    return replace(clip, paint_markers=(rules_marker, marker))

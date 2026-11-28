@@ -64,6 +64,140 @@ def _clip(*, start: float = 10.0, freeze_from: float | None = 11.5) -> Clip:
     )
 
 
+def _four_clip(*markers: PaintMarker) -> Clip:
+    """Four contiguous chapters; ``c`` and ``d`` can be marked in that order."""
+    return Clip(
+        id="demo",
+        src="captures/demo.webm",
+        duration=20.0,
+        chapters=(
+            Chapter("a", "A", "A.", 0.0, 4.0, None, freeze_from=3.0),
+            Chapter("b", "B", "B.", 4.0, 8.0, None, freeze_from=6.5),
+            Chapter("c", "C", "C.", 8.0, 12.0, None, freeze_from=11.0),
+            Chapter("d", "D", "D.", 12.0, 20.0, None, freeze_from=19.0),
+        ),
+        trim_before=2.0,
+        paint_markers=markers,
+    )
+
+
+def _decode_sequence(*frame_sets: Sequence[Path]):
+    """A decode fake that returns one prepared frame set per call, in order."""
+    calls: list[dict[str, object]] = []
+
+    def decode(
+        ffmpeg: Path,
+        webm: Path,
+        *,
+        window_start: float,
+        seconds: float,
+        size: tuple[int, int],
+        destination: Path,
+    ) -> Sequence[Path]:
+        del destination
+        calls.append(
+            {
+                "ffmpeg": ffmpeg,
+                "webm": webm,
+                "window_start": window_start,
+                "seconds": seconds,
+                "size": size,
+            }
+        )
+        return frame_sets[len(calls) - 1]
+
+    return decode, calls
+
+
+def test_alignment_moves_a_middle_chapters_start_and_previous_end_only(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Nominal 2.0 + 8.0 = 10.0; the window opens at 9.5 and frame 27 is 10.4,
+    # so the marked chapter starts at 8.4 s and the previous chapter ends there.
+    frames = _write_frames(tmp_path / "frames", 60, first_match=27)
+    decode, calls = _decode_sequence(frames)
+    monkeypatch.setattr(alignment, "_decode_window", decode)
+    clip = _four_clip(PaintMarker("c", _screenshot(), CROP))
+
+    aligned = align_marked_clip(clip, Path("captures/demo.webm"), FFMPEG)
+    a, b, c, d = aligned.chapters
+
+    assert c.start == pytest.approx(8.4)
+    assert b.end == pytest.approx(8.4)
+    # The marked chapter keeps its own end and close; every later chapter is untouched.
+    assert c.end == pytest.approx(12.0)
+    assert c.freeze_from == pytest.approx(11.0)
+    assert (d.start, d.end, d.freeze_from) == (12.0, 20.0, 19.0)
+    assert (a.start, a.end) == (0.0, 4.0)
+    assert c.camera == "cut"
+    assert aligned.duration == pytest.approx(20.0)
+    assert aligned.paint_markers == ()
+    assert [call["window_start"] for call in calls] == [pytest.approx(9.5)]
+    assert all(
+        left.end == right.start
+        for left, right in zip(aligned.chapters, aligned.chapters[1:], strict=False)
+    )
+
+
+def test_multiple_markers_align_in_chapter_order(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # b: nominal 6.0 from window 5.5, frame 21 = 6.2 -> start 4.2.
+    # d: nominal 14.0 from window 13.5, frame 30 = 14.5 -> start 12.5.
+    before = _write_frames(tmp_path / "before", 60, first_match=21)
+    after = _write_frames(tmp_path / "after", 60, first_match=30)
+    decode, calls = _decode_sequence(before, after)
+    monkeypatch.setattr(alignment, "_decode_window", decode)
+    clip = _four_clip(
+        PaintMarker("b", _screenshot(), CROP),
+        PaintMarker("d", _screenshot(), CROP),
+    )
+
+    aligned = align_marked_clip(clip, Path("captures/demo.webm"), FFMPEG)
+    a, b, c, d = aligned.chapters
+
+    assert (a.end, b.start) == (pytest.approx(4.2), pytest.approx(4.2))
+    assert b.end == pytest.approx(8.0)
+    assert (c.start, c.end) == (8.0, pytest.approx(12.5))
+    assert (d.start, d.end, d.freeze_from) == (pytest.approx(12.5), 20.0, 19.0)
+    assert b.camera == "cut"
+    assert d.camera == "cut"
+    assert aligned.duration == pytest.approx(20.0)
+    assert aligned.paint_markers == ()
+    assert [call["window_start"] for call in calls] == [pytest.approx(5.5), pytest.approx(13.5)]
+    assert all(
+        left.end == right.start
+        for left, right in zip(aligned.chapters, aligned.chapters[1:], strict=False)
+    )
+
+
+def test_markers_must_name_chapters_in_order() -> None:
+    clip = _four_clip(
+        PaintMarker("d", _screenshot(), CROP),
+        PaintMarker("b", _screenshot(), CROP),
+    )
+
+    with pytest.raises(CaptureError, match="in chapter order"):
+        align_marked_clip(clip, Path("captures/demo.webm"), FFMPEG)
+
+
+def test_adjacent_marked_chapters_are_refused() -> None:
+    clip = _four_clip(
+        PaintMarker("b", _screenshot(), CROP),
+        PaintMarker("c", _screenshot(), CROP),
+    )
+
+    with pytest.raises(CaptureError, match="adjacent"):
+        align_marked_clip(clip, Path("captures/demo.webm"), FFMPEG)
+
+
+def test_a_marker_on_the_first_chapter_is_refused() -> None:
+    clip = _four_clip(PaintMarker("a", _screenshot(), CROP))
+
+    with pytest.raises(CaptureError, match="first chapter"):
+        align_marked_clip(clip, Path("captures/demo.webm"), FFMPEG)
+
+
 def test_alignment_moves_the_start_previous_end_and_camera_and_clears_the_marker(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
