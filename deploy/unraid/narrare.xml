@@ -59,8 +59,8 @@
           Type="Variable" Display="always" Required="true" Mask="true"></Config>
 
   <Config Name="NARRE_ALLOWED_ORIGINS" Target="NARRE_ALLOWED_ORIGINS" Default="" Mode=""
-          Description="Optional: the exact browser origins allowed to write, comma-separated as scheme://host[:port] (IPv6 hosts keep their brackets, for example http://[::1]:8000) with no path or trailing slash (for example https://narrare.example). The loopback origins on ports 3100 and 8000 are always allowed. A deployment reached through a non-loopback hostname, an IP/LAN address or a reverse proxy must name that exact origin here, or cross-origin writes are refused."
-          Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
+          Description="Required: the exact WebUI origin you browse to reach Narrare, for example http://192.168.1.50:8000 (comma-separated for several; scheme://host[:port], IPv6 hosts keep their brackets such as http://[::1]:8000, no path or trailing slash). Unraid's WebUI is normally a LAN address, which the loopback defaults do not cover, so a blank or wrong value refuses setup and every browser write. Enter it on a new install; on upgrade set it to the address you actually open."
+          Type="Variable" Display="always" Required="true" Mask="false"></Config>
 
   <Config Name="Backups" Target="/backups" Default="/mnt/user/appdata/narrare/backups" Mode="rw"
           Description="Where the dump taken before every schema upgrade lands. It must outlive the container."

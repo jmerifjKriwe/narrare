@@ -42,11 +42,13 @@ docker compose -f docker-compose.release.yml up -d
 
 When `NARRE_ALLOWED_ORIGINS` is unset, the compose file derives it from
 `NARRE_PORT` for both loopback spellings, so a changed port keeps local browser
-writes working. Any non-loopback hostname or LAN IP (for example
-`http://192.168.1.50:8000`), or a reverse proxy, must be named explicitly in
-`NARRE_ALLOWED_ORIGINS` (`scheme://host[:port]`, comma-separated for several;
-IPv6 hosts keep their brackets, for example `http://[::1]:8000`); the loopback
-origins stay allowed alongside.
+writes working. An explicit `NARRE_ALLOWED_ORIGINS` **replaces** that derived
+list: include `http://localhost:<NARRE_PORT>` and
+`http://127.0.0.1:<NARRE_PORT>` yourself when loopback access on a custom port
+is wanted, plus any non-loopback hostname or LAN IP (for example
+`http://192.168.1.50:8000`) or reverse-proxy origin
+(`scheme://host[:port]`, comma-separated for several; IPv6 hosts keep their
+brackets, for example `http://[::1]:8000`).
 
 `NARRE_IMAGE` in `.env` pins the image; leave it out and it follows
 `ghcr.io/jmerifjKriwe/narrare:latest`. To pin an exact build, pull it by digest
@@ -120,16 +122,18 @@ and one hour as their defaults.
 
 The template lives in the repository at `deploy/unraid/narrare.xml`. Add it
 through **Docker → Add Container**, or paste its address into the template
-field. It asks for the six database variables above, plus `NARRE_SECRET_KEY` and
-a host path for `/backups` (for example
-`/mnt/user/appdata/narrare/backups`). `NARRE_ALLOWED_ORIGINS` is one of the
-advanced, optional fields.
+field. It asks for the six database variables above, plus `NARRE_SECRET_KEY`, a
+host path for `/backups` (for example
+`/mnt/user/appdata/narrare/backups`), and the required
+`NARRE_ALLOWED_ORIGINS`.
 
-If you reach Narrare through a non-loopback hostname, an IP/LAN address or a
-reverse proxy, set the template's advanced optional `NARRE_ALLOWED_ORIGINS` to
-the exact browser origin (`scheme://host[:port]`, comma-separated for several).
-Writes from any other origin are refused; the loopback origins on ports 3100
-and 8000 are the only defaults.
+Unraid's WebUI is normally a LAN address, which the loopback defaults do not
+cover. On a new install, enter the exact origin you browse, for example
+`http://192.168.1.50:8000` (`scheme://host[:port]`, comma-separated for several;
+IPv6 hosts keep their brackets). On upgrade from an earlier release, set the
+same field to the address you actually open; until it matches, setup and every
+browser write are refused with 403. A reverse proxy uses its own `https://…`
+origin.
 
 The database is *not* part of the template: point `NARRE_DB_HOST` at the
 container name of your Postgres (both containers on the same Docker network)
