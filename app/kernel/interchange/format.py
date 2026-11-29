@@ -186,8 +186,9 @@ def _check_language_tag(value: str, relpath: str) -> None:
     """Refuse a language that no tag names, naming the field and the grammar.
 
     The width check runs first, so an over-long value keeps its own message.
-    The archive's value is otherwise stored as written; this gate only asks
-    whether the folded value names a tag.
+    The value has already been trimmed to the form that is stored; this gate
+    asks whether that form names a tag. The archive's case is kept — only the
+    surrounding whitespace drops.
     """
     if not is_language_tag(value):
         raise ArchiveError(
@@ -422,6 +423,11 @@ def _meta_str(metadata: dict[str, Any], key: str) -> str | None:
         return None
     if not isinstance(value, str):
         raise ArchiveError(METADATA_NAME, f"'{key}' is not a string")
+    if key == "language":
+        # The stored value is the tag, not the archive's padding: trim before
+        # the width gate so that gate measures what the novel will hold, and
+        # keep the case the archive wrote (no fold).
+        value = value.strip()
     if key in _MAX_LENGTHS:
         _check_length(value, METADATA_NAME, key, _MAX_LENGTHS[key])
     if key == "language":
