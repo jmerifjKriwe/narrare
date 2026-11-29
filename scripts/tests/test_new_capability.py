@@ -81,5 +81,6 @@ def test_scaffolder_uses_the_registry_not_the_filenames(
     with pytest.raises(SystemExit, match=re.escape(message)):
         new_capability.main()
 
-    catalog_dir = root / "app" / "capabilities" / "notes" / "web" / "i18n"
-    assert not list(catalog_dir.glob("*.json"))
+    # The refusal comes before the first mkdir, so a retry on the fixed tree
+    # starts clean: the half-created capability folder must not stand.
+    assert not (root / "app" / "capabilities" / "notes").exists()

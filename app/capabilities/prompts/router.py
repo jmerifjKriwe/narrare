@@ -98,9 +98,10 @@ _KEY_RESPONSES = _NOT_FOUND_RESPONSES | _REFUSED_RESPONSES
 def _refused(error: PromptRefusedError) -> HTTPException:
     """The gate's refusal as a 422 naming its reason, its detail and its fact.
 
-    The wire shape is flat and stable: ``reason`` first, the sentence second,
-    then the fact the cause names — a refusal whose cause names nothing adds
-    no key.
+    The ``detail`` payload is flat and stable: ``reason`` first, the sentence
+    second, then the fact the cause names — a refusal whose cause names nothing
+    adds no key. The HTTP body nests that payload under ``detail``, as every
+    HTTPException does.
     """
     body: dict[str, object] = {"reason": error.reason, "detail": str(error)}
     if error.line is not None:
