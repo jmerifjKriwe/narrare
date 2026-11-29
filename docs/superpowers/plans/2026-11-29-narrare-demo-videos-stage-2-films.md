@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Status:** Approved by the owner 2026-11-29 and landed by Task 0. The owner exceptions at the end record the two measured deviations accepted on 2026-11-29.
+**Status:** Approved by the owner 2026-11-29 and landed by Task 0. The owner exceptions at the end record the three measured deviations accepted on 2026-11-29.
 
 **Goal:** Deliver four self-sufficient English first-time-viewer films — Keep the good line, From conversation to canon, From first open to ready, and Keep the plot honest — and link each one from its root README feature section.
 
@@ -419,6 +419,12 @@ git status --short
   copy, holds and 0.4 s thinking beat. The owner accepted it as an explicit exception to
   the 45 s limit; the copy, holds and beat stay unchanged, and every other timing and
   visual rule applies. Task 7's acceptance records this exception rather than item 7.
+Two shared-tooling changes were not in the original File Map because each answers a
+reproduced failure: `scripts/demo_video/overlay.py` (the keycap compositing promotion and
+its CLI test) and `app/kernel/tests/test_stack_ports.py` (the scoped-cleanup guard after a
+global `pkill` stopped another lead's E2E). The bounded Lane B writing files are named in
+the Task 3 exception below.
+
 - **Task 3 camera framing and the writing layout (2026-11-29).** The review and acceptance
   chapters use one full-frame camera (the ghost is the caption's keep-clear), so the real Tab
   cap at the page bottom and the acceptance are both in frame while the camera stays still.

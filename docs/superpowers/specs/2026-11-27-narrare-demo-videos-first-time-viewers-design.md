@@ -489,7 +489,7 @@ Approved by the product owner on 2026-11-27: scope, the pipeline (Part A), the f
 
 ## Owner exceptions (2026-11-29)
 
-Two measured deviations from this design were put to the product owner and accepted on
+Three measured deviations from this design were put to the product owner and accepted on
 2026-11-29 during Stage 2. They are exceptions, not new rules.
 
 - **B2 length.** With the approved Part B2 copy, the natural typed answers and the 0.4 s

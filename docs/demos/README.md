@@ -119,8 +119,8 @@ full-frame chapter talks about. Corners are tried bottom-left, bottom-right,
 top-right, top-left, **40 px** from the edges, with **16 px** padding around the
 keep-clear; the box is at most **600 px** wide and the types are title 40 px,
 caption 32 px, index 16 px. If every corner is blocked, bottom-left stays and the
-sheets show it — the full-frame entity `graph` and the entity `review` are the
-two documented examples.
+sheets show it — the entity `review` (its form blocks every corner) and the planning
+`storyboard` (its stage grid does) are the two documented examples.
 
 The **intro and outro cards are 4 s each (120 frames)**. The intro carries only the
 localized series line and the film title; the outro only its eyebrow, the closing
