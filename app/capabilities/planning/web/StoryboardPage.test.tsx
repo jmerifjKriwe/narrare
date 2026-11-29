@@ -903,6 +903,44 @@ describe("the scene drill-in", () => {
   });
 });
 
+describe("the storyboard modal scrim", () => {
+  it("is a presentation layer, not a keyboard stop; a press outside closes the scene edit and returns focus", async () => {
+    await renderStoryboard();
+    const cards = await screen.findAllByTestId("storyboard-card");
+    fireEvent.click(within(cards[1]).getByText("Das Signal im Permafrost"));
+    const dock = await screen.findByTestId("drill-in");
+    const scenes = await within(dock).findAllByTestId("drill-in-scene");
+    const editButton = within(scenes[0]).getByRole("button", { name: de["planning.storyboard.editScene"] });
+    fireEvent.click(editButton);
+
+    const scrim = await screen.findByTestId("modal-scrim-scene-edit");
+    // The backdrop names itself as the presentational click-catcher it is:
+    // it closes the dialog for the pointer and stays out of the tab ring.
+    expect(scrim.getAttribute("role")).toBe("presentation");
+    expect(scrim.hasAttribute("tabindex")).toBe(false);
+    scrim.focus();
+    expect(document.activeElement).not.toBe(scrim);
+
+    fireEvent.mouseDown(scrim);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(editButton);
+  });
+
+  it("the destructive confirm's scrim does not dismiss", async () => {
+    await renderStoryboard();
+    const cards = await screen.findAllByTestId("storyboard-card");
+    fireEvent.click(within(cards[1]).getByText("Das Signal im Permafrost"));
+    const dock = await screen.findByTestId("drill-in");
+    const scenes = await within(dock).findAllByTestId("drill-in-scene");
+    fireEvent.click(within(scenes[0]).getByRole("button", { name: de["planning.storyboard.removeScene"] }));
+
+    const scrim = await screen.findByTestId("modal-scrim-scene-remove");
+    expect(scrim.getAttribute("role")).toBe("presentation");
+    fireEvent.mouseDown(scrim);
+    expect(screen.getByRole("alertdialog")).toBeTruthy();
+  });
+});
+
 describe("the sub-nav doors", () => {
   it("walk to the chronology and the causality stub", async () => {
     const router = await renderStoryboard();
