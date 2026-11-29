@@ -455,6 +455,15 @@ describe("the provider section — masks, the key-once moment, the guards", () =
 
   it("a coded provider-has-models 409 names every blocking model and the remedy", async () => {
     providers = [provider()];
+    // The `models` fact is `coalesce(model, name)`: the identifier whenever the
+    // profile carries one. The alert names the card's display name with that
+    // identifier beside it, and a profile with no display name keeps the bare
+    // identifier.
+    models = [
+      model(),
+      model({ id: "m-2", name: "Lokal-Schreiber", model: "lokal-model", is_default: false }),
+      model({ id: "m-3", name: "", model: "bare-model", is_default: false }),
+    ];
     api.DELETE.mockImplementation(async (path: string) => {
       if (path === "/api/settings/providers/{provider_id}") {
         return {
@@ -462,7 +471,7 @@ describe("the provider section — masks, the key-once moment, the guards", () =
             detail: {
               code: "provider-has-models",
               detail: "the provider still has models pointed at it",
-              models: ["Cloud-Schreiber", "Lokal-Schreiber"],
+              models: ["gpt-5.4", "lokal-model", "bare-model"],
             },
           },
           response: new Response(null, { status: 409 }),
@@ -476,12 +485,47 @@ describe("the provider section — masks, the key-once moment, the guards", () =
     expect(
       await screen.findByText(
         t("settings.ai.errors.guardedNamed", {
-          models: "Cloud-Schreiber, Lokal-Schreiber",
+          models: "Cloud-Schreiber (gpt-5.4), Lokal-Schreiber (lokal-model), bare-model",
         }),
       ),
     ).toBeTruthy();
     expect(screen.queryByText(de["settings.ai.errors.guarded"])).toBeNull();
     // The provider stands — the guard kept it.
+    expect(screen.getByText("Cloud")).toBeTruthy();
+  });
+
+  it("prefers a model's identifier over another model's display name", async () => {
+    providers = [provider()];
+    // The wire's value is `coalesce(model, name)`, so `gpt-5.4` is the second
+    // row's identifier here. The first row merely *shows* that name and stands
+    // earlier: the identifier must still find the row the fact came from.
+    models = [
+      model({ id: "m-1", name: "gpt-5.4", model: "gpt-5.4-mini", is_default: true }),
+      model({ id: "m-2", name: "Cloud-Schreiber", model: "gpt-5.4", is_default: false }),
+    ];
+    api.DELETE.mockImplementation(async (path: string) => {
+      if (path === "/api/settings/providers/{provider_id}") {
+        return {
+          error: {
+            detail: {
+              code: "provider-has-models",
+              detail: "the provider still has models pointed at it",
+              models: ["gpt-5.4"],
+            },
+          },
+          response: new Response(null, { status: 409 }),
+        };
+      }
+      throw new Error(`unexpected DELETE: ${path}`);
+    });
+    renderPage();
+    await screen.findAllByTestId("task-row");
+    fireEvent.click(screen.getAllByRole("button", { name: de["settings.ai.provider.remove"] })[0]);
+    expect(
+      await screen.findByText(
+        t("settings.ai.errors.guardedNamed", { models: "Cloud-Schreiber (gpt-5.4)" }),
+      ),
+    ).toBeTruthy();
     expect(screen.getByText("Cloud")).toBeTruthy();
   });
 
