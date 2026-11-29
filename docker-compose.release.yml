@@ -26,6 +26,11 @@ services:
       # restart, and an empty one refuses to store provider keys at all.
       NARRE_SECRET_KEY: ${NARRE_SECRET_KEY:?set NARRE_SECRET_KEY in .env}
       NARRE_BACKUP_DIR: /backups
+      # The browser origin(s) this install serves. Unset means the published
+      # NARRE_PORT on both loopback spellings, so changing NARRE_PORT keeps the
+      # local UI writable. A public or proxied address still has to be named
+      # explicitly; the loopback defaults stay allowed alongside it.
+      NARRE_ALLOWED_ORIGINS: ${NARRE_ALLOWED_ORIGINS:-http://localhost:${NARRE_PORT:-8000},http://127.0.0.1:${NARRE_PORT:-8000}}
       # The release check asks GitHub for the latest release. Set the URL to
       # `off` to disable it; the cache seconds default to one hour, and 0
       # disables the cache.

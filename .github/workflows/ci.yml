@@ -485,6 +485,7 @@ jobs:
             -e NARRE_UPDATE_CHECK_URL=off \
             -e NARRE_LLM_PROVIDER=fake \
             -e NARRE_EMBEDDING_PROVIDER=fake \
+            -e NARRE_ALLOWED_ORIGINS=http://127.0.0.1:8080 \
             narrare:candidate
           for _ in $(seq 1 90); do
             curl -sf -o /dev/null http://127.0.0.1:8080/ && exit 0
@@ -494,7 +495,9 @@ jobs:
           exit 1
       # The suite drives the container, not a spawned stack: NARRE_E2E_ATTACH
       # is one origin (the image serves the shell and the API together) and the
-      # database the tests may read is the instance's own.
+      # database the tests may read is the instance's own. The container was
+      # started with NARRE_ALLOWED_ORIGINS naming this exact attach origin: an
+      # attached instance cannot be reconfigured by the suite's environment.
       - name: Drive the image with the chat suite
         run: |
           NARRE_E2E_ATTACH=http://127.0.0.1:8080 \

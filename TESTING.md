@@ -127,7 +127,10 @@ tool is introduced by this document — it states expectations, not mechanisms.
 - Each capability conftest owns its database and spawned port pair; see
   `app/kernel/testing/stack.py`. Chat can also attach to a running image through
   `NARRE_E2E_ATTACH`, where it uses the image's one database and no spawned
-  API or Vite process.
+  API or Vite process. The attached instance must be started with
+  `NARRE_ALLOWED_ORIGINS` naming that exact attach origin — the suite cannot
+  change a process's environment; the container gate passes
+  `http://127.0.0.1:8080`.
 
 ## Naming and structure
 

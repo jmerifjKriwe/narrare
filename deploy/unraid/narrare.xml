@@ -58,6 +58,10 @@
           Description="Generate once: docker run --rm --entrypoint /app/.venv/bin/python ghcr.io/jmerifjKriwe/narrare:latest -c &quot;from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())&quot;. It encrypts the provider keys you store in the app; a new one makes the old keys unreadable, so keep it with your backups."
           Type="Variable" Display="always" Required="true" Mask="true"></Config>
 
+  <Config Name="NARRE_ALLOWED_ORIGINS" Target="NARRE_ALLOWED_ORIGINS" Default="" Mode=""
+          Description="Optional: the exact browser origins allowed to write, comma-separated as scheme://host[:port] (IPv6 hosts keep their brackets, for example http://[::1]:8000) with no path or trailing slash (for example https://narrare.example). The loopback origins on ports 3100 and 8000 are always allowed. A deployment reached through a non-loopback hostname, an IP/LAN address or a reverse proxy must name that exact origin here, or cross-origin writes are refused."
+          Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
+
   <Config Name="Backups" Target="/backups" Default="/mnt/user/appdata/narrare/backups" Mode="rw"
           Description="Where the dump taken before every schema upgrade lands. It must outlive the container."
           Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/narrare/backups</Config>

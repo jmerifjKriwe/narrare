@@ -22,6 +22,7 @@ VARIABLES = frozenset(
         "NARRE_DB_PORT",
         "NARRE_DB_SSLMODE",
         "NARRE_SECRET_KEY",
+        "NARRE_ALLOWED_ORIGINS",
     }
 )
 
@@ -38,6 +39,17 @@ def _configs() -> dict[str, ElementTree.Element]:
 def test_the_template_asks_for_every_variable_the_image_reads() -> None:
     missing = sorted(VARIABLES - set(_configs()))
     assert missing == [], f"the template does not ask for {missing}"
+
+
+def test_the_allowed_origins_variable_names_the_exact_format_and_defaults() -> None:
+    """The optional CSRF allowlist must not look like a free-form URL field."""
+    origins = _configs()["NARRE_ALLOWED_ORIGINS"]
+    description = origins.get("Description") or ""
+    assert origins.get("Required") == "false"
+    assert origins.get("Mask") == "false"
+    assert "comma-separated" in description
+    assert "scheme://host[:port]" in description
+    assert "loopback" in description
 
 
 def test_the_database_port_defaults_to_the_image_default() -> None:
