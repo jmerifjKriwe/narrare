@@ -362,6 +362,38 @@ def _interview_reply(text: str) -> str:
 _DEMO_CONTINUATION_INSTRUCTION = "Continue in English with a relay beneath the station."
 _DEMO_CONTINUATION_TEXT = "Somewhere behind the console a relay clicked, once."
 
+# The maintainer demo types three natural sentences, not the marked key-line
+# syntax. A whole-line exact match stands in for the model's understanding;
+# the marked lines stay for the tests, and a near miss keeps the old fallback.
+DEMO_INTERVIEW_THINKING_SECONDS = 0.4
+_DEMO_INTERVIEW_TEXTS = (
+    "A resonance transponder, an LC-89.",
+    "A relay for the station's pressure curve.",
+    "It belongs to Dr. Maya Chen.",
+)
+
+
+def _demo_interview_turn(
+    text: str, slots: dict[str, object], relations: list[dict[str, str]]
+) -> str | None:
+    """One exact natural answer from the demo, or None for every other line."""
+    if text == _DEMO_INTERVIEW_TEXTS[0]:
+        slots["name"] = "Resonance Transponder LC-89"
+        return "Noted. What does it do or open?"
+    if text == _DEMO_INTERVIEW_TEXTS[1]:
+        slots["content"] = "A relay that responds to the station's pressure curve."
+        return "Noted. Who made or owns it?"
+    if text == _DEMO_INTERVIEW_TEXTS[2]:
+        relations.append({"target": "Dr. Maya Chen", "type": "connected to"})
+        return "Noted. Where did it begin?"
+    return None
+
+
+def _is_demo_interview_turn(prompt: str) -> bool:
+    """Whether the newest answer is one of the demo's three exact sentences."""
+    request = _line_after(prompt, REQUEST_PREFIX) or "answer"
+    return request == "answer" and _last_user_text(prompt) in _DEMO_INTERVIEW_TEXTS
+
 
 def _demo_continuation(prompt: str) -> tuple[str, ...] | None:
     """The maintainer demo's exact English continuation, streamed in visible pieces."""
@@ -462,6 +494,9 @@ def _interview_answer(prompt: str) -> str:
         body = content if isinstance(content, str) and content else ""
         slots["content"] = f"{body} {user_text}".strip() if body else user_text
         return _interview_json(_INTERVIEW_NOTED, slots, relations, None)
+    demo_reply = _demo_interview_turn(user_text, slots, relations)
+    if demo_reply is not None:
+        return _interview_json(demo_reply, slots, relations, None)
     _apply_interview_line(user_text, slots, relations)
     return _interview_json(_interview_reply(user_text), slots, relations, None)
 
@@ -509,6 +544,7 @@ class FakeProvider:
         )
         purpose = _purpose(prompt)
         passages = _passages(prompt)
+        demo_interview_turn = purpose == PURPOSE_INTERVIEW and _is_demo_interview_turn(prompt)
         if purpose == PURPOSE_EXTRACT:
             answer: str | None = _entities_answer("\n".join(passages).strip())
         elif purpose == PURPOSE_CHECK:
@@ -519,7 +555,9 @@ class FakeProvider:
             answer = None
         if answer is not None:
             # One piece is still a stream: the consumer sees the same protocol.
-            await asyncio.sleep(0)
+            # The demo's natural answers take one visible "thinking" beat; a
+            # near miss and the marked-line path stay synchronous.
+            await asyncio.sleep(DEMO_INTERVIEW_THINKING_SECONDS if demo_interview_turn else 0)
             yield Delta(text=answer)
             yield Usage(
                 input_tokens=int(len(prompt) / CHARS_PER_TOKEN),

@@ -158,6 +158,10 @@ class FakeLocator:
         """A descendant, keyed under this element."""
         return cast("Locator", FakeLocator(self.page, f"{self.key}:{selector}"))
 
+    def filter(self, *, has_text: str, **_ignored: object) -> Locator:
+        """The matches whose text holds ``has_text``, keyed by that text."""
+        return cast("Locator", FakeLocator(self.page, f"{self.key}:has-text={has_text}"))
+
     def nth(self, index: int) -> Locator:
         """The element at ``index``, keyed apart from the whole set."""
         return cast("Locator", FakeLocator(self.page, f"{self.key}:nth={index}"))
@@ -170,6 +174,15 @@ class FakeLocator:
         """A descendant this role and accessible name address, keyed under this element."""
         suffix = role if name is None else f"{role}:{name}"
         return cast("Locator", FakeLocator(self.page, f"{self.key}:{suffix}"))
+
+    def get_by_label(self, label: str, **_filters: object) -> Locator:
+        """A labelled control inside this element."""
+        return cast("Locator", FakeLocator(self.page, f"{self.key}:label:{label}"))
+
+    def get_by_text(self, text: str, exact: bool = False) -> Locator:
+        """Visible text inside this element."""
+        del exact  # the fake has one match per text
+        return cast("Locator", FakeLocator(self.page, f"{self.key}:text:{text}"))
 
     def scroll_into_view_if_needed(self, **_ignored: object) -> None:
         """Record the scroll; Playwright's keyword arguments (timeout, …) are ignored."""
@@ -262,6 +275,7 @@ class FakeExpectation:
             assert text not in held, f"{locator.key} holds {text!r}"
             return
         assert text in held, f"{locator.key} does not hold {text!r}: {held!r}"
+        locator.page.events.append(("text", locator.key, text, locator.page.clock.value))
 
     def not_to_contain_text(self, text: str) -> None:
         """The element's text does not hold ``text``."""
@@ -404,6 +418,12 @@ class FakePage:
     def wait_for_timeout(self, milliseconds: int) -> None:
         """Pass the time the real page would sleep through."""
         self.clock.advance(milliseconds / 1000)
+
+    def evaluate(self, script: str, arg: object = None, **_ignored: object) -> object:
+        """Record a page-level script; the fake carries no real overlay to answer."""
+        del arg
+        self.events.append(("evaluate", "page", script, self.clock.value))
+        return None
 
     @contextmanager
     def expect_response(

@@ -3,21 +3,57 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from typing import TYPE_CHECKING, TypedDict
+from typing import TYPE_CHECKING
 
-from playwright.sync_api import Page, expect
+from playwright.sync_api import expect
 
 from scripts.demo_video.recorder import Recorder
-from scripts.demo_video_manifest import CaptureError, Clip, entity_suggestion, paint_marker
+from scripts.demo_video_manifest import (
+    CAPTURE_HEIGHT,
+    CAPTURE_WIDTH,
+    CaptureError,
+    Clip,
+    Focus,
+    entity_suggestion,
+    paint_marker,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping, Sequence
 
     import httpx
+    from playwright.sync_api import Locator, Page
 
 NAME = "Resonance Transponder LC-89"
-DESCRIPTION = "Ein Relais, das auf den Druckverlauf der Station reagiert."
+DESCRIPTION = "A relay that responds to the station's pressure curve."
 RELATION_TARGET = "Dr. Maya Chen"
+# The three sentences the author types. The provider stand-in matches each whole
+# line exactly; the product UI never needs a marked syntax.
+ANSWERS: tuple[tuple[str, str, str], ...] = (
+    (
+        "A resonance transponder, an LC-89.",
+        NAME,
+        "Noted. What does it do or open?",
+    ),
+    (
+        "A relay for the station's pressure curve.",
+        DESCRIPTION,
+        "Noted. Who made or owns it?",
+    ),
+    (
+        "It belongs to Dr. Maya Chen.",
+        RELATION_TARGET,
+        "Noted. Where did it begin?",
+    ),
+)
+# The one-hop cluster around Dr. Maya Chen in the bundled Dead Signal graph.
+CLUSTER = (
+    "ARIA (Autonomous Response and Intelligence Algorithm)",
+    "Director Kavic",
+    "Dr. Lila Chen",
+    "Nevada Tiefraumarray",
+)
+THINKING = "The assistant is thinking ..."
 
 
 def _one[Row](rows: Iterable[Row], predicate: Callable[[Row], bool], message: str) -> Row:
@@ -36,121 +72,111 @@ def ensure_demo_entities(rows: Sequence[Mapping[str, object]]) -> None:
         raise CaptureError(f"dead-signal already exists with the new entity name {NAME!r}")
 
 
-class InterviewCopy(TypedDict):
-    """Visible strings and the fake provider's key-line syntax for one locale."""
-
-    name_line: str
-    description_line: str
-    relation_line: str
-    description: str
-    chapters: dict[str, tuple[str, str]]
-
-
-def interview_copy(locale: str) -> InterviewCopy:
-    """The package's visible copy and key-line syntax for one UI language."""
-    copies: dict[str, InterviewCopy] = {
+def interview_copy(locale: str) -> dict[str, tuple[str, str]]:
+    """The bundled English narrative and its German/French UI translations."""
+    copies: dict[str, dict[str, tuple[str, str]]] = {
         "de": {
-            "name_line": f"Name: {NAME}",
-            "description_line": f"Beschreibung: {DESCRIPTION}",
-            "description": DESCRIPTION,
-            "relation_line": f"Beziehung: {RELATION_TARGET} | verbunden mit",
-            "chapters": {
-                "graph": (
-                    "Der Lore-Graph",
-                    "Der Demo-Roman bringt Figuren, Orte und Beziehungen mit.",
-                ),
-                "start": ("Interview starten", "Der Entitätstyp gibt die erste Frage vor."),
-                "answers": (
-                    "Vorschlag aufbauen",
-                    "Name, Beschreibung und Beziehung werden zu einer prüfbaren Entität.",
-                ),
-                "review": (
-                    "Vorschlag prüfen",
-                    "Noch ist nichts gespeichert — die Kontrolle bleibt beim Autor.",
-                ),
-                "handover": (
-                    "Formular übernehmen",
-                    "Das Interview füllt das echte Entitätsformular vor.",
-                ),
-                "saved": (
-                    "Entität speichern",
-                    "Entität und Beziehung stehen jetzt im Lore-Graph.",
-                ),
-            },
+            "graph": (
+                "Der Lore-Graph des Romans",
+                "Dead Signals Figuren, Orte und Systeme, verbunden.",
+            ),
+            "start": (
+                "Eine neue Entität anlegen",
+                "Neue Entität, Typ Objekt: Der Assistent führt weiter.",
+            ),
+            "answers": (
+                "Drei Fragen beantworten",
+                "Name, Beschreibung, Beziehung — in eigenen Worten.",
+            ),
+            "review": (
+                "Ein Vorschlag, kein Kanon",
+                "Speichern öffnet das vorausgefüllte Formular. Nichts wird vorher gespeichert.",
+            ),
+            "saved": (
+                "Sie wird Teil des Lore-Graph",
+                "Das neue Objekt, verknüpft mit Dr. Maya Chen.",
+            ),
         },
         "en": {
-            "name_line": f"Entity name: {NAME}",
-            "description_line": (
-                "Description: A relay that responds to the station's pressure curve."
+            "graph": (
+                "The lore graph of your novel",
+                "Dead Signal's people, places and systems, connected.",
             ),
-            "description": "A relay that responds to the station's pressure curve.",
-            "relation_line": f"Relation: {RELATION_TARGET} | connected to",
-            "chapters": {
-                "graph": (
-                    "Open the lore graph",
-                    "Dead Signal already connects its characters, places, and systems.",
-                ),
-                "start": (
-                    "Start an entity interview",
-                    "Choose Object and answer the assistant's first question.",
-                ),
-                "answers": (
-                    "Build the proposal",
-                    "A name, description, and relation to Dr. Maya Chen become one "
-                    "reviewable entity.",
-                ),
-                "review": (
-                    "Review before saving",
-                    "Nothing reaches the knowledge base until you approve the proposal.",
-                ),
-                "handover": (
-                    "Check the prefilled form",
-                    "The interview hands its answers to the normal entity form.",
-                ),
-                "saved": (
-                    "Save to the knowledge graph",
-                    "The relay and its relation to Dr. Maya Chen join Dead Signal.",
-                ),
-            },
+            "start": (
+                "Start a new entity",
+                "New entity, type Object: the assistant takes it from there.",
+            ),
+            "answers": (
+                "Answer three questions",
+                "Name, description, relation, in your own words.",
+            ),
+            "review": (
+                "A proposal, not canon yet",
+                "Save opens the prefilled form. Nothing is stored until you confirm.",
+            ),
+            "saved": (
+                "It joins the lore graph",
+                "The new object, linked to Dr. Maya Chen.",
+            ),
         },
         "fr": {
-            "name_line": f"Nom : {NAME}",
-            "description_line": (
-                "Description : Un relais qui réagit à la courbe de pression de la station."
+            "graph": (
+                "Le graphe du lore de votre roman",
+                "Les personnages, lieux et systèmes de Dead Signal, reliés.",
             ),
-            "description": "Un relais qui réagit à la courbe de pression de la station.",
-            "relation_line": f"Relation : {RELATION_TARGET} | reliée à",
-            "chapters": {
-                "graph": (
-                    "Ouvrir le graphe du lore",
-                    "Dead Signal contient déjà des personnages, des lieux et des systèmes reliés.",
-                ),
-                "start": (
-                    "Démarrer un entretien d'entité",
-                    "Choisissez Objet et répondez à la première question de l'assistant.",
-                ),
-                "answers": (
-                    "Construire la proposition",
-                    "Un nom, une description et un lien avec Dr. Maya Chen forment une "
-                    "entité à vérifier.",
-                ),
-                "review": (
-                    "Vérifier avant d'enregistrer",
-                    "Rien n'atteint la base de connaissances avant votre approbation.",
-                ),
-                "handover": (
-                    "Vérifier le formulaire prérempli",
-                    "L'entretien transmet ses réponses au formulaire d'entité habituel.",
-                ),
-                "saved": (
-                    "Enregistrer dans le graphe",
-                    "Le nouveau relais et son lien avec Dr. Maya Chen font maintenant "
-                    "partie de Dead Signal.",
-                ),
-            },
+            "start": (
+                "Créer une nouvelle entité",
+                "Nouvelle entité, type Objet : l'assistant prend le relais.",
+            ),
+            "answers": (
+                "Répondre à trois questions",
+                "Nom, description, relation — avec vos propres mots.",
+            ),
+            "review": (
+                "Une proposition, pas encore le canon",
+                "Enregistrer ouvre le formulaire prérempli. Rien n'est stocké avant votre accord.",
+            ),
+            "saved": (
+                "Elle rejoint le graphe du lore",
+                "Le nouvel objet, relié à Dr. Maya Chen.",
+            ),
         },
     }
     return copies[locale]
+
+
+def _node(page: Page, name: str) -> Locator:
+    """One lore-graph node card, addressed by the entity name it shows."""
+    return page.get_by_test_id("graph-node").filter(has_text=name)
+
+
+def _union_focus(locators: Sequence[Locator]) -> Focus:
+    """The normalized union of several measured element boxes."""
+    boxes = [box for locator in locators if (box := locator.bounding_box()) is not None]
+    if len(boxes) != len(locators):
+        raise CaptureError("a lore-graph node the capture frames is not on the page")
+    left = min(box["x"] for box in boxes)
+    top = min(box["y"] for box in boxes)
+    right = max(box["x"] + box["width"] for box in boxes)
+    bottom = max(box["y"] + box["height"] for box in boxes)
+    x = max(0.0, min(1.0, left / CAPTURE_WIDTH))
+    y = max(0.0, min(1.0, top / CAPTURE_HEIGHT))
+    width = max(0.0, min(1.0, right / CAPTURE_WIDTH)) - x
+    height = max(0.0, min(1.0, bottom / CAPTURE_HEIGHT)) - y
+    if width <= 0 or height <= 0:
+        raise CaptureError("the framed lore-graph nodes have no visible area")
+    return Focus(x=x, y=y, width=width, height=height)
+
+
+def _replace_focus(clip: Clip, chapter_id: str, focus: Focus) -> Clip:
+    """Apply what the package measured once its locators were still mounted."""
+    return replace(
+        clip,
+        chapters=tuple(
+            replace(chapter, focus=focus, keep_clear=focus) if chapter.id == chapter_id else chapter
+            for chapter in clip.chapters
+        ),
+    )
 
 
 def capture(page: Page, api: httpx.Client, novel_id: str, locale: str) -> Clip:
@@ -159,26 +185,32 @@ def capture(page: Page, api: httpx.Client, novel_id: str, locale: str) -> Clip:
     existing = api.get(f"/api/knowledge/novels/{novel_id}/entities")
     existing.raise_for_status()
     ensure_demo_entities(existing.json())
-    recorder = Recorder(page, copy["chapters"])
+    recorder = Recorder(page, copy)
 
     page.goto(f"/novels/{novel_id}/knowledge/graph")
     graph_page = page.get_by_test_id("graph-page")
     expect(graph_page).to_be_visible()
     expect(page.get_by_test_id("graph-node").first).to_be_visible()
+    cluster_nodes = [_node(page, name) for name in CLUSTER]
+    for node in cluster_nodes:
+        expect(node).to_be_visible()
+    # The camera target is measured before the interview; the graph layout the
+    # first chapter shows is the imported one.
+    cluster_focus = _union_focus(cluster_nodes)
     recorder.hold(0.3)
     recorder.start()
 
-    with recorder.chapter("graph", keep_clear=page.get_by_test_id("graph-canvas")) as handle:
+    with recorder.chapter("graph") as handle:
         handle.hold(3.8)
 
-    # Opening the panel stays outside the chapters: the click runs in the never-shown
-    # tail without the recorder's filmed pointer glide, so only the page's own click and
-    # the panel's render delay sit between the chapters.
-    page.get_by_test_id("graph-new-entity").click()
-
+    new_entity = page.get_by_test_id("graph-new-entity")
     panel = page.get_by_test_id("entity-interview")
     proposal = page.get_by_test_id("entity-interview-proposal")
-    with recorder.chapter("start", proposal, ready=panel) as handle:
+    # The chapter opens full frame so the filmed New entity click is visible; the
+    # panel becomes its keep-clear once it opens, and Object/Start follow there.
+    with recorder.chapter("start", keep_clear=panel, ready=new_entity) as handle:
+        handle.click(new_entity)
+        expect(panel).to_be_visible()
         handle.click(page.get_by_test_id("entity-interview-type-object"))
         handle.hold(0.8)
         handle.hold(1.2)
@@ -187,31 +219,28 @@ def capture(page: Page, api: httpx.Client, novel_id: str, locale: str) -> Clip:
 
     composer = page.get_by_test_id("entity-interview-composer").locator("textarea")
     send = page.get_by_test_id("entity-interview-send")
-    # Frame the whole panel, not the proposal card: the composer and the Send control
-    # are the interaction this chapter records, and the card's slice crops them away.
-    with recorder.chapter("answers", panel, ready=proposal) as handle:
-        for line, expected in (
-            (copy["name_line"], NAME),
-            (copy["description_line"], copy["description"]),
-            (copy["relation_line"], RELATION_TARGET),
-        ):
-            composer.fill(line)
-            handle.hold(1.6)
-            handle.click(send)
-            expect(proposal).to_contain_text(expected)
-
     transcript = page.get_by_test_id("entity-interview-transcript")
+    with recorder.chapter("answers", panel, ready=proposal) as handle:
+        for answer, expected, reply in ANSWERS:
+            handle.type_text(composer, answer)
+            expect(composer).to_have_value(answer)
+            handle.click(send)
+            expect(transcript).to_contain_text(THINKING)
+            expect(transcript).to_contain_text(reply)
+            expect(proposal).to_contain_text(expected)
+            # Keep the newest exchange in the transcript's viewport: the panel is
+            # short and the log scrolls, or the reply below the composer is unseen.
+            transcript.evaluate("element => { element.scrollTop = element.scrollHeight; }")
+
     save = page.get_by_test_id("entity-interview-save")
-    with recorder.chapter("review", transcript) as handle:
+    dialog = page.get_by_test_id("entity-create-dialog")
+    # Full frame: the proof is the proposal turning into the real entity form.
+    with recorder.chapter("review", keep_clear=dialog) as handle:
         page.get_by_test_id("entity-interview-proposal-body").evaluate(
             "element => { element.scrollTop = element.scrollHeight; }"
         )
         transcript.evaluate("element => { element.scrollTop = element.scrollHeight; }")
         expect(save).to_be_enabled()
-        handle.hold(4.0)
-
-    dialog = page.get_by_test_id("entity-create-dialog")
-    with recorder.chapter("handover", dialog, ready=save) as handle:
         handle.click(save)
         expect(dialog).to_be_visible()
         expect(dialog.get_by_test_id("entity-create-name")).to_have_value(NAME)
@@ -219,24 +248,32 @@ def capture(page: Page, api: httpx.Client, novel_id: str, locale: str) -> Clip:
             RELATION_TARGET
         )
         handle.hold(3.75)
-        handover_out = paint_marker(
+        review_out = paint_marker(
             page.screenshot(),
             dialog.bounding_box(),
-            "handover",
+            "review",
             edge="outgoing",
-            min_live=3.6,
+            min_live=3.5,
         )
         # Saving closes the dialog, so its focus is measured before this click.
         handle.click(page.get_by_test_id("entity-create-save"), leaves=True)
 
     dossier = page.get_by_test_id("entity-dossier")
-    relation_list = dossier.locator("#dossier-relations")
-    with recorder.chapter("saved", relation_list, ready=graph_page) as handle:
-        expect(dialog).not_to_be_visible()
-        expect(dossier).to_be_visible()
-        expect(dossier).to_contain_text(NAME)
-        expect(dossier).to_contain_text(RELATION_TARGET)
-        expect(relation_list).to_be_visible()
+    expect(dialog).not_to_be_visible()
+    expect(dossier).to_be_visible()
+    expect(dossier).to_contain_text(NAME)
+    expect(dossier).to_contain_text(RELATION_TARGET)
+    recorder.click(dossier.get_by_role("button", name="Close dossier"))
+    expect(dossier).not_to_be_visible()
+    recorder.click(page.get_by_test_id("reset-view"))
+    maya = _node(page, RELATION_TARGET)
+    new_node = _node(page, NAME)
+    expect(graph_page).to_be_visible()
+    expect(maya).to_be_visible()
+    expect(new_node).to_be_visible()
+    saved_focus = _union_focus([maya, new_node])
+
+    with recorder.chapter("saved", ready=new_node) as handle:
         handle.hold(4.0)
 
     entities = api.get(f"/api/knowledge/novels/{novel_id}/entities")
@@ -258,4 +295,6 @@ def capture(page: Page, api: httpx.Client, novel_id: str, locale: str) -> Clip:
     suggestion = entity_suggestion(saved, target, relation)
 
     clip = recorder.clip("entity_interview", (suggestion,))
-    return replace(clip, paint_markers=(handover_out,))
+    clip = _replace_focus(clip, "graph", cluster_focus)
+    clip = _replace_focus(clip, "saved", saved_focus)
+    return replace(clip, paint_markers=(review_out,))
