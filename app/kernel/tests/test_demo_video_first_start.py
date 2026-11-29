@@ -18,6 +18,7 @@ from app.kernel.tests.demo_video_fakes import (
     fake_page,
 )
 from scripts.demo_video import recorder as recorder_module
+from scripts.demo_video.focus import focus_for_locator
 from scripts.demo_video.packages import first_start
 from scripts.demo_video.packages.first_start import first_start_copy, require_fresh_instance
 from scripts.demo_video.recorder import Recorder
@@ -37,7 +38,7 @@ NAVIGATION_SETTLE_SECONDS = 0.7
 # The library route swaps into a shell whose shelf heading is on the page before the
 # content is drawn; the Dead Signal card is the content the chapter may open on.
 LIBRARY_CONTENT_SECONDS = 0.8
-CHAPTER_IDS = ("welcome", "basis", "structure", "ai_rules", "provisioning", "library")
+CHAPTER_IDS = ("welcome", "structure", "ai_rules", "library")
 # Product controls the capture may never click: the provisioning step's two CTAs
 # are disabled in the product, so clicking one must fail here, not pass silently.
 DISABLED_PROVISIONING_CTAS = frozenset(
@@ -55,6 +56,7 @@ ROLES: dict[tuple[str, str | None], str] = {
     ("heading", "Dramaturgic framework & narrative architecture"): "structure",
     ("radio", "The Architect (Plotter)"): "typology",
     ("radio", "Classic three-act arc"): "form",
+    ("radiogroup", "Dramaturgic form"): "form-group",
     ("button", "Continue to step 3 — AI partner & causality rules"): "continue-step-3",
     ("heading", "How should your AI partner work with you?"): "ai-rules",
     ("radio", "Silent archivist & fact-checker"): "role",
@@ -78,11 +80,9 @@ SELECTIONS = frozenset({"typology", "form", "role"})
 # The focus element each leaving click detaches in the product; the recorder's
 # pre-click snapshot is the only thing that can keep the chapter's focus.
 LEAVING_FOCUS = {
-    "dead-signal-link": "welcome",
-    "continue-step-2": "title",
-    "continue-step-3": "form",
+    "dead-signal-link": "dead-signal-link",
+    "continue-step-3": "form-group:../..",
     "continue-step-4": "role",
-    "back-to-library": "provisioning",
 }
 
 
@@ -119,8 +119,14 @@ def test_require_fresh_instance_refuses_an_existing_novel() -> None:
         require_fresh_instance(cast("httpx.Client", api))
 
 
-def test_english_copy_defines_the_six_chapters_in_order() -> None:
+def test_english_copy_defines_the_four_shown_chapters_in_order() -> None:
     assert tuple(first_start_copy("en")) == CHAPTER_IDS
+    assert first_start_copy("en") == {
+        "welcome": ("First open", "No account, no key. Start from a demo or a blank book."),
+        "structure": ("You shape the story", "Pick a working style and a dramatic form."),
+        "ai_rules": ("You set the AI's role", "The silent fact-checker never writes unasked."),
+        "library": ("Your library is ready", "Dead Signal waits on the shelf, ready to write."),
+    }
 
 
 def test_non_english_capture_is_refused_before_recording() -> None:
@@ -156,6 +162,7 @@ def _capture_first_start(
 
     page.roles.update(ROLES)
     page.labels.update({"Working title (bound)": "title", "Genre (bound)": "genre"})
+    page.boxes["role:.."] = {"x": 60.0, "y": 300.0, "width": 760.0, "height": 420.0}
     page.disabled.update({"title", "genre"})
     page.values.update({"title": "Dead Signal", "genre": "Science Fiction", "canon": "3"})
     page.text_queries["Ready (100%)"] = "ready"
@@ -218,20 +225,21 @@ def test_capture_drives_the_real_setup_order_and_returns_no_suggestions(
         for left, right in zip(clip.chapters, clip.chapters[1:], strict=False)
     )
     assert clip.chapters[-1].end == pytest.approx(clip.duration)
-    assert all(chapter.focus is not None for chapter in clip.chapters)
+    assert all(chapter.focus is not None for chapter in clip.chapters if chapter.id != "ai_rules")
+    assert chapters["ai_rules"].focus is None
+    role_group = page.get_by_role("radio", name="Silent archivist & fact-checker").locator("..")
+    assert chapters["ai_rules"].keep_clear == focus_for_locator(cast("Locator", role_group))
     for identifier, minimum in {
         "welcome": 3.4,
-        "basis": 3.8,
         "structure": 2.8,
         "ai_rules": 3.8,
-        "provisioning": 4.3,
         "library": 5.0,
     }.items():
         chapter = chapters[identifier]
         freeze_from = chapter.freeze_from
         assert freeze_from is not None
         assert freeze_from - chapter.start >= minimum - 1e-9
-    # The reading rule holds on the *captured* six chapters, not a synthetic fixture.
+    # The reading rule holds on the *captured* four chapters, not a synthetic fixture.
     placed = (
         build_video_props(
             Recipe(
@@ -250,36 +258,49 @@ def test_capture_drives_the_real_setup_order_and_returns_no_suggestions(
     assert len(placed) == len(CHAPTER_IDS)
     for chapter in placed:
         assert chapter.hold_frames <= min(90, chapter.live_frames)
+    assert (
+        build_video_props(
+            Recipe(
+                id="first-start",
+                title="From first open to ready",
+                demo="dead-signal",
+                locale="en",
+                packages=("first_start",),
+                output=Path("assets/video/first-start.mp4"),
+            ),
+            (clip,),
+        ).total_frames
+        <= 45 * 30
+    )
     # The first screen eases in; every later chapter follows a navigation settle.
     assert chapters["welcome"].camera == "ease"
     for identifier in CHAPTER_IDS[1:]:
         assert chapters[identifier].camera == "cut"
+    # Basis and provisioning are passed through unseen: no chapter and no marker.
+    assert [marker.chapter_id for marker in clip.paint_markers] == [
+        "welcome",
+        "structure",
+        "structure",
+        "ai_rules",
+        "ai_rules",
+        "library",
+    ]
 
-    # No recorded page action precedes the navigation; the first chapter's zero start
-    # is a separate clip-shape assertion.
+    # No recorded page action precedes the first navigation; the first chapter's zero
+    # start is a separate clip-shape assertion.
     assert page.events[0][0] == "goto"
     assert clip.chapters[0].start == 0.0
     assert captured.clicks == [
         ("dead-signal-link", True),
-        ("continue-step-2", True),
+        ("continue-step-2", False),
         ("typology", False),
         ("form", False),
         ("continue-step-3", True),
         ("role", False),
         ("continue-step-4", True),
-        ("back-to-library", True),
+        ("back-to-library", False),
     ]
-    # The five leaving clicks keep their 150 ms live margin by adding 150 ms to the
-    # hold before them; the library's hold is unchanged.
-    assert captured.holds == [
-        0.3,
-        3.55,
-        3.95,
-        2.95,
-        3.95,
-        4.45,
-        5.0,
-    ]
+    assert captured.holds == [0.3, 3.55, 2.95, 3.95, 5.0]
     assert [event[1] for event in page.events if event[0] == "click"] == [
         "dead-signal-link",
         "continue-step-2",
@@ -294,8 +315,6 @@ def test_capture_drives_the_real_setup_order_and_returns_no_suggestions(
     # filmed choice is a real pointer click, so the pointer shows the choice.
     assert [event[1] for event in page.events if event[0] == "check"] == ["english"]
     assert page.url == f"{FAKE_ORIGIN}/"
-    # The baseline's URL, disabled-field and bound-value pins, in order, plus the three
-    # ticked radios: the fake's keys make a renamed control or a reordered check fail.
     assert [
         event[:-1] for event in page.events if event[0] in {"url", "disabled", "checked", "value"}
     ] == [
@@ -311,25 +330,22 @@ def test_capture_drives_the_real_setup_order_and_returns_no_suggestions(
         ("url", r"/setup/provisioning(?:\?.*)?$"),
         ("url", "/$"),
     ]
-    # Every positive visibility expectation, in order: the welcome screen, each
-    # chapter's ready screen, the provisioning heading and completion badge, and the
-    # library's rendered book card before its shelf heading and book.
+    # Every positive visibility expectation, in order.
     assert [event[1] for event in page.events if event[0] == "visible"] == [
         "welcome",
+        "dead-signal-link",
         "welcome",
-        "title",
         "basis",
+        "title",
         "typology",
         "structure",
         "role",
         "ai-rules",
         "provisioning",
         "text:Novel basis & metadata",
-        "provisioning",
-        "provisioning",
         "ready",
         "book",
-        "book",
+        "book:xpath=ancestor::section[1]",
         "bookshelf",
         "book",
     ]
@@ -352,7 +368,6 @@ def test_library_records_a_paint_marker_and_starts_immediately(
     captured = _capture_first_start(monkeypatch)
     chapters = {chapter.id: chapter for chapter in captured.clip.chapters}
     trim = captured.clip.trim_before
-    provisioning_close = trim + cast("float", chapters["provisioning"].freeze_from)
     library_start = trim + chapters["library"].start
     visible = [
         (cast("str", event[1]), cast("float", event[2]))
@@ -368,18 +383,13 @@ def test_library_records_a_paint_marker_and_starts_immediately(
     # content that only exists once the shelf renders.
     assert captured.page.visible_delays.get("bookshelf", 0.0) == 0.0
     assert captured.page.visible_delays["book"] == pytest.approx(LIBRARY_CONTENT_SECONDS)
-    assert first_visible["book"] == pytest.approx(provisioning_close + LIBRARY_CONTENT_SECONDS)
 
-    # Content visible -> screenshot/marker -> chapter start. The outgoing crop is taken
-    # after the hold and before the leaving click; the five incoming crops are taken
-    # before their chapters open. The sequence is chapter order, incoming before
-    # outgoing within each chapter, with the library incoming last.
-    assert len(shots) == 10
-    assert shots[1] == pytest.approx(first_visible["title"])
-    assert shots[3] == pytest.approx(first_visible["typology"])
-    assert shots[5] == pytest.approx(first_visible["role"])
-    assert shots[7] == pytest.approx(first_visible["provisioning"])
-    assert shots[9] == pytest.approx(first_visible["book"])
+    # The four chapter screenshots: welcome outgoing, structure incoming, ai_rules
+    # incoming, library incoming.
+    assert len(shots) == 6
+    assert shots[1] == pytest.approx(first_visible["typology"])
+    assert shots[3] == pytest.approx(first_visible["role"])
+    assert shots[5] == pytest.approx(first_visible["book"])
     assert library_start == pytest.approx(first_visible["book"])
     assert all(left < right for left, right in itertools.pairwise(shots))
 
@@ -388,14 +398,10 @@ def test_library_records_a_paint_marker_and_starts_immediately(
         (marker.chapter_id, marker.edge, marker.min_live, marker.crop) for marker in markers
     ] == [
         ("welcome", "outgoing", 3.4, (0, 0, 1920, 648)),
-        ("basis", "incoming", 3.8, (138, 138, 462, 222)),
-        ("basis", "outgoing", 3.8, (0, 0, 1920, 648)),
         ("structure", "incoming", 2.8, (138, 138, 462, 222)),
         ("structure", "outgoing", 2.8, (0, 0, 1920, 144)),
         ("ai_rules", "incoming", 3.8, (138, 138, 462, 222)),
         ("ai_rules", "outgoing", 3.8, (0, 0, 1920, 648)),
-        ("provisioning", "incoming", 4.3, (138, 138, 462, 222)),
-        ("provisioning", "outgoing", 4.3, (0, 0, 1920, 648)),
         # The library's marker floor accepts the shelf's measured 0.5 s paint lag:
         # the recorded 5.0 s hold (pinned above) may lose that much to alignment.
         ("library", "incoming", 4.5, (138, 138, 462, 222)),
@@ -404,7 +410,7 @@ def test_library_records_a_paint_marker_and_starts_immediately(
 
 
 def test_library_hold_survives_a_half_second_paint_alignment() -> None:
-    """The measured worst shape: 5.0 s recorded, 0.5 s lost to paint, 7.1 s to read."""
+    """The measured worst shape: 5.0 s recorded, 0.5 s lost to paint, 5.3 s to read."""
     title, caption = first_start_copy("en")["library"]
     recipe = Recipe(
         id="first-start",
@@ -427,9 +433,9 @@ def test_library_hold_survives_a_half_second_paint_alignment() -> None:
     chapter = placed[0]
 
     assert chapter.live_frames == 135  # 4.5 s after the alignment
-    assert chapter.hold_frames == 77  # 7.1 s reading need minus 4.5 s live
+    assert chapter.hold_frames == 25  # 5.3 s reading need minus 4.5 s live
     assert chapter.hold_frames / 30 <= 3.0
-    assert chapter.duration_frames == 212
+    assert chapter.duration_frames == 160
 
 
 def test_capture_fails_when_the_setup_post_is_refused(

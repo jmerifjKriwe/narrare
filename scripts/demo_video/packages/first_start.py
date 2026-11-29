@@ -25,10 +25,8 @@ if TYPE_CHECKING:
 # post-capture alignment cannot silently shorten a chapter past it.
 LIVE_MINIMUMS: dict[str, float] = {
     "welcome": 3.4,
-    "basis": 3.8,
     "structure": 2.8,
     "ai_rules": 3.8,
-    "provisioning": 4.3,
     "library": 5.0,
 }
 # The shelf paints up to half a second after its route shell, and the recorded 5.0 s
@@ -50,29 +48,18 @@ def first_start_copy(locale: str) -> dict[str, tuple[str, str]]:
     if locale != "en":
         raise CaptureError("first_start package currently records the English UI")
     return {
-        "welcome": (
-            "Welcome to the atelier",
-            "Choose Dead Signal and begin with a ready-made manuscript.",
-        ),
-        "basis": (
-            "Start from Dead Signal",
-            "The template supplies the title and genre; your choices follow.",
-        ),
+        "welcome": ("First open", "No account, no key. Start from a demo or a blank book."),
         "structure": (
-            "Shape the story",
-            "Choose a working style and a three-act structure.",
+            "You shape the story",
+            "Pick a working style and a dramatic form.",
         ),
         "ai_rules": (
-            "Choose your AI partner",
-            "Use a fact-checking partner with canon strictness set to three.",
-        ),
-        "provisioning": (
-            "Bind your atelier",
-            "Narrare creates the novel and imports the demo through the real setup flow.",
+            "You set the AI's role",
+            "The silent fact-checker never writes unasked.",
         ),
         "library": (
             "Your library is ready",
-            "Dead Signal is waiting on the shelf, ready for the first writing session.",
+            "Dead Signal waits on the shelf, ready to write.",
         ),
     }
 
@@ -115,7 +102,8 @@ def capture(page: Page, api: httpx.Client, novel_id: str, locale: str) -> Clip:
     recorder.start()
 
     dead_signal_link = page.get_by_role("link", name="»Dead Signal«")
-    with recorder.chapter("welcome", welcome) as handle:
+    with recorder.chapter("welcome", dead_signal_link) as handle:
+        expect(welcome).to_be_visible()
         handle.hold(3.55)
         welcome_out = viewport_marker(
             page.screenshot(),
@@ -125,34 +113,20 @@ def capture(page: Page, api: httpx.Client, novel_id: str, locale: str) -> Clip:
         )
         handle.click(dead_signal_link, leaves=True)
 
+    # The basis step is passed through, never narrated: its real checks and click
+    # still run, but their footage falls into the contiguous tail.
     basis = page.get_by_role("heading", name="How would you like to begin your literary work?")
     title = page.get_by_label("Working title (bound)")
     genre = page.get_by_label("Genre (bound)")
     continue_step_2 = page.get_by_role("button", name="Continue to step 2 — dramaturgy & structure")
-    # The route's shell can precede the form by a few recorded frames. The bound title
-    # field is the content that only exists once the form paints; keep its crop for the
-    # post-capture alignment, before the chapter opens.
+    expect(basis).to_be_visible()
     expect(title).to_be_visible()
-    basis_marker = paint_marker(
-        page.screenshot(),
-        title.bounding_box(),
-        "basis",
-        min_live=LIVE_MINIMUMS["basis"],
-    )
-    with recorder.chapter("basis", title, ready=basis) as handle:
-        expect(page).to_have_url(re.compile(r"/setup/basis\?demo=dead-signal$"))
-        expect(title).to_be_disabled()
-        expect(title).to_have_value("Dead Signal")
-        expect(genre).to_be_disabled()
-        expect(genre).to_have_value("Science Fiction")
-        handle.hold(3.95)
-        basis_out = viewport_marker(
-            page.screenshot(),
-            "basis",
-            edge="outgoing",
-            min_live=LIVE_MINIMUMS["basis"],
-        )
-        handle.click(continue_step_2, leaves=True)
+    expect(page).to_have_url(re.compile(r"/setup/basis\?demo=dead-signal$"))
+    expect(title).to_be_disabled()
+    expect(title).to_have_value("Dead Signal")
+    expect(genre).to_be_disabled()
+    expect(genre).to_have_value("Science Fiction")
+    recorder.click(continue_step_2)
 
     structure = page.get_by_role("heading", name="Dramaturgic framework & narrative architecture")
     typology = page.get_by_role("radio", name="The Architect (Plotter)")
@@ -170,7 +144,7 @@ def capture(page: Page, api: httpx.Client, novel_id: str, locale: str) -> Clip:
         "structure",
         min_live=LIVE_MINIMUMS["structure"],
     )
-    with recorder.chapter("structure", form_group, ready=structure) as handle:
+    with recorder.chapter("structure", form_group.locator("../.."), ready=structure) as handle:
         handle.click(typology)
         expect(typology).to_be_checked()
         handle.click(form)
@@ -199,7 +173,7 @@ def capture(page: Page, api: httpx.Client, novel_id: str, locale: str) -> Clip:
         "ai_rules",
         min_live=LIVE_MINIMUMS["ai_rules"],
     )
-    with recorder.chapter("ai_rules", role, ready=rules) as handle:
+    with recorder.chapter("ai_rules", keep_clear=role.locator(".."), ready=rules) as handle:
         handle.click(role)
         expect(role).to_be_checked()
         expect(canon).to_have_value("3")
@@ -219,49 +193,32 @@ def capture(page: Page, api: httpx.Client, novel_id: str, locale: str) -> Clip:
         if not setup.value.ok:
             raise CaptureError(f"setup request was refused with status {setup.value.status}")
 
+    # The provisioning page is passed through as well: it is real work, not a step
+    # the film narrates.
     provisioning = page.get_by_role(
         "heading", name="Your atelier for “Dead Signal” is being bound."
     )
     back_to_library = page.get_by_role("link", name="Back to the library overview")
-    # The provisioning route can open on the wizard chrome before the bound-atelier
-    # page paints. The first progress row is content the shell does not have; waiting for
-    # it starts the chapter on the painted page rather than the navigation frame.
     expect(provisioning).to_be_visible()
     expect(page.get_by_text("Novel basis & metadata")).to_be_visible()
-    provisioning_marker = paint_marker(
-        page.screenshot(),
-        provisioning.bounding_box(),
-        "provisioning",
-        min_live=LIVE_MINIMUMS["provisioning"],
-    )
-    with recorder.chapter("provisioning", provisioning, ready=provisioning) as handle:
-        expect(page).to_have_url(re.compile(r"/setup/provisioning(?:\?.*)?$"))
-        expect(provisioning).to_be_visible()
-        expect(page.get_by_text("Ready (100%)", exact=True)).to_be_visible()
-        handle.hold(4.45)
-        provisioning_out = viewport_marker(
-            page.screenshot(),
-            "provisioning",
-            edge="outgoing",
-            min_live=LIVE_MINIMUMS["provisioning"],
-        )
-        handle.click(back_to_library, leaves=True)
+    expect(page).to_have_url(re.compile(r"/setup/provisioning(?:\?.*)?$"))
+    expect(page.get_by_text("Ready (100%)", exact=True)).to_be_visible()
+    recorder.click(back_to_library)
 
     library = page.get_by_role("heading", name="The Bookshelf")
     book = page.get_by_role("heading", name="Dead Signal", level=2)
+    hero = book.locator("xpath=ancestor::section[1]")
     # Chapter boundaries come from the recorded clock, which can open on the shell the
     # route painted before the shelf. The screenshot and the card's padded crop are
     # reference data for the post-capture alignment, not a timing trick.
     expect(book).to_be_visible()
-    marker_box = book.bounding_box()
-    marker_png = page.screenshot()
     marker = paint_marker(
-        marker_png,
-        marker_box,
+        page.screenshot(),
+        book.bounding_box(),
         "library",
         min_live=LIVE_MINIMUMS["library"] - LIBRARY_PAINT_LAG_SECONDS,
     )
-    with recorder.chapter("library", book) as handle:
+    with recorder.chapter("library", hero) as handle:
         expect(page).to_have_url(re.compile(r"/$"))
         expect(library).to_be_visible()
         expect(book).to_be_visible()
@@ -293,14 +250,10 @@ def capture(page: Page, api: httpx.Client, novel_id: str, locale: str) -> Clip:
         clip,
         paint_markers=(
             welcome_out,
-            basis_marker,
-            basis_out,
             structure_marker,
             structure_out,
             rules_marker,
             rules_out,
-            provisioning_marker,
-            provisioning_out,
             marker,
         ),
     )
