@@ -20,6 +20,7 @@
   "errors.documentEmpty": "Das Dokument ist leer.",
   "errors.embeddingMismatch": "Das Embedding-Modell hat sich geändert. Der Wissenskorpus muss neu eingebettet werden, bevor das wieder funktioniert.",
   "errors.keyUnavailable": "Für den Provider dieser Aufgabe ist kein Schlüssel hinterlegt.",
+  "errors.languageUnavailable": "Diese Sprache konnte gerade nicht geladen werden. Prüfe deine Verbindung und wähle sie dann erneut oder lade die Seite neu.",
   "errors.modelNotFound": "Das Modell dieser Aufgabe ist nicht mehr eingerichtet.",
   "errors.network": "Der Server ist nicht erreichbar. Versuche es erneut.",
   "errors.noContext": "Für diese Anfrage gibt es noch keinen Inhalt.",

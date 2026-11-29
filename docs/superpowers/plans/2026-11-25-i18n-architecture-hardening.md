@@ -6,22 +6,22 @@
 
 **Architecture:** An ordered registry is the one list of languages; the generator derives every view from it and refuses a registry entry without a catalog and the reverse. Failures carry a typed code from the kernel to an exhaustive catalog mapping and are translated when a face renders, never when it catches. Non-source catalogs are lazy modules the generator emits and the shell loads once, on demand, through a small store. Manuscript prose carries its `lang`, and `:lang()` rules pick the font stacks.
 
-**Tech Stack:** Python 3.14, FastAPI, SQLAlchemy async, Alembic, PostgreSQL, pytest; Node 22, pnpm 11.5.2, Vite 8, React 19, TypeScript 7, Vitest 5, Playwright; `intl-messageformat` 12.1.4 and the existing generated catalogs.
+**Tech Stack:** Python 3.14, FastAPI, SQLAlchemy async, Alembic, PostgreSQL, pytest; Node 24, pnpm 11.5.2, Vite 8, React 19, TypeScript 7, Vitest 5, Playwright; `intl-messageformat` 12.1.4 and the existing generated catalogs.
 
 **Spec:** `docs/superpowers/specs/2026-11-25-i18n-architecture-hardening-design.md` — it amends rule 5 of `docs/_shared/CONSTRAINTS.md` and records its governance statements in §7.
 
 ## Global Constraints
 
-- Python `>=3.14`; CI runs Node 22, pnpm `11.5.2` and just `1.58.0`. Code was revalidated at `main` `12186926e`; every task addresses code by symbol, never by line number.
+- Python `>=3.14`; CI runs Node 24, the major `.nvmrc` pins, with pnpm `11.5.2` and just `1.58.0`. Code was revalidated at `main` `12186926e`; every task addresses code by symbol, never by line number.
 - Rule 5 of `docs/_shared/CONSTRAINTS.md` as Task 2 amends it: English in code, tests and developer documentation; user-visible text in every catalog; the languages and their display order come from `i18n/registry/locales.json`, never from a list in code; every catalog is sorted, carries the same keys and writes every plural category its language has except a lone `many`; a missing key is a build error.
 - No new check script, hook, gate or mandatory document. Design §7 carries the three governance statements for the registry, the typed code union and the plural-rule test. Task evidence goes into the SDD task report under `.superpowers/sdd/` (git-ignored), never into `docs/`.
-- Lane A: branch `feat/i18n-hardening`, one pull request, one commit per task, a whole-branch review at the end. A task is a commit slice, never a pull request. UI and frontend tasks are implemented and reviewed by subagents.
+- Lane A: two branches, `feat/i18n-hardening` and `feat/i18n-hardening-2`, and two pull requests — the first merged with Tasks 0–12 and the wave's first fix tasks, the second with the rest of the fix wave; one commit per task, a whole-branch review after the fix wave. A task is a commit slice, never a pull request. UI and frontend tasks are implemented and reviewed by subagents.
 - Nothing is committed before the review is green. The coordinator commits with `git commit --trailer "Assisted-by: OpenCode (<model>)"`. Conventional commits; `fix` and `perf` carry a real `User-visible:` line; work no user can observe uses a hidden type (`chore`, `refactor`, `test`) and states its effect. `--no-verify` and force push are forbidden.
 - Three gate tiers, kept apart:
   - **Inner loop** — the files a step names: `just test-file <path>`, `CI=true pnpm --dir web exec vitest run <files>`, `just test-e2e-file <path> -k <word>`.
   - **Task gate** — before the reviewer, with its output read: `just check` (lint and types only); `CI=true just test-frontend` for any task that touches `web/` or `app/capabilities/*/web/`; `just test` for Tasks 5 and 6 and `just test-file <touched test files>` for the other backend tasks; `CI=true just check-generated` for any task that touches a generated view or its source (it needs the network); the E2E suites the task names, as `just test-e2e <capability>`.
   - **Branch gate** — once, before the whole-branch review: `CI=true just verify all`.
-  A pull request that touches a shared surface (`web/`, `i18n/`, `app/api/`, `app/kernel/`, the conftests, `justfile` or either lockfile) owes all six E2E suites (`scripts/affected.py`, `SHARED`). A push to `main` sets `mode="--none"` and owes none.
+  A pull request that touches a shared surface (`web/`, `i18n/`, `app/api/`, `app/kernel/`, the conftests, `justfile` or either lockfile) owes all seven E2E suites (`scripts/affected.py`, `SHARED`). A push to `main` sets `mode="--none"` and owes none.
 - The only permitted fake is the LLM provider at its boundary (rule 2). No test intercepts an API answer.
 - Tests read a language's real catalog through `web/lib/test/catalogs.ts` once it exists (Task 10); none compares rendered text with the store's fallback.
 - A test that mocks a module of that bed — `./catalog` or `./generated/catalogs` — starts with `vi.resetModules()`, imports what it tests dynamically, and calls `preloadCatalogs()` when it needs the preloaded store: the setup file has already evaluated those modules.
@@ -43,7 +43,7 @@
 - `i18n/registry/locales.json` — the ordered list of languages; the one place a language is registered.
 - `scripts/generate_capabilities.py` — reads the registry, checks parity, writes `localeOrder`, `errorCodes.ts`, `endonyms`, `catalogLoaders` and one lazy module per language.
 - `app/generated/locales.py`, `web/lib/generated/catalogs.ts`, `web/lib/generated/catalogs/<identifier>.ts`, `web/lib/generated/errorCodes.ts` — generated views; never edited by hand.
-- `i18n/en.json`, `i18n/de.json`, `i18n/fr.json` — twenty `numberWords.*` keys and seventeen `errors.*` keys each.
+- `i18n/en.json`, `i18n/de.json`, `i18n/fr.json` — twenty `numberWords.*` keys and twenty-one `errors.*` keys each.
 - `web/lib/numberWords.ts` — reads the words from the catalog of the active language.
 - `web/lib/locale.ts`, `web/lib/format.ts` — `matchLocale`, `resolveLocale`, the format tag, `hydrateLocale`, `activateLocale`.
 - `web/lib/language.tsx`, `app/capabilities/settings/web/SettingsPage.tsx`, `app/capabilities/writing/web/BookSettings.tsx` — the three surfaces map over `localeOrder`; endonyms from the generated table.
@@ -415,7 +415,7 @@ Task gate: `just check`, `CI=true just test-frontend`, `just test-e2e writing`. 
 **Interfaces:**
 - Consumes: `localeOrder`, `locales`, `Locale` from `web/lib/generated/catalogs`.
 - Produces: `type ResolvedLocale = Readonly<{ catalog: Locale; formatLocale: string }>`.
-- Produces: `matchLocale(tag: string | null | undefined): Locale | null` — the registry language a tag maps onto, or null. Order: the exact code (case-insensitive); then the same language and the same script; then, only when the tag names no script, the same language, a registry code without a script before one with. A tag that names a script no registry code of that language has matches nothing. Ill-formed and empty tags match nothing. Never throws.
+- Produces: `matchLocale(tag: string | null | undefined): Locale | null` — the registry language a tag maps onto, or null. Order: the exact code (case-insensitive); then the same language and the same script; then, only when the tag names no script, the same language when the script the tag's region implies matches the candidate's. A tag that names a script no registry code of that language has matches nothing. Ill-formed and empty tags match nothing. Never throws.
 - Produces: `resolveLocale(tag: string | null | undefined): ResolvedLocale` — the matched catalog with the canonical tag as `formatLocale` (a region is kept: `de-AT` reads `de`, formats `de-AT`); a tag that matches nothing gives `{ catalog: "en", formatLocale: "en" }`. Never throws, never rejects.
 - Produces: `activeFormatLocale(): string` in `web/lib/locale.ts`; `formattingLocale()` in `web/lib/format.ts` keeps its name and reads it.
 - Unchanged signatures: `activeLocale`, `chosenLocale`, `subscribeLocale`, `adoptServerLocale(locale: string | null)`, `applyLocale(locale: Locale | null)`. `adoptServerLocale` keeps exact membership: an unknown stored code is ignored, because the Settings API is what refuses it.
@@ -519,7 +519,7 @@ it("shows a language the registry adds, in the registry's order, without a code 
 });
 ```
 
-`app/capabilities/writing/web/BookSettings.test.tsx` gains: "the manuscript segment offers the registry's languages in its order" — the segment's options read `["DE", "EN", "FR"]`.
+`app/capabilities/writing/web/BookSettings.test.tsx` gains: "the manuscript segment offers the registry's languages in its order" — the segment's options read `["DE", "EN", "FR"]`, plus the book's own stored tag as an option of its own when the list does not carry it.
 
 In `app/capabilities/settings/e2e/test_settings_e2e.py`:
 
@@ -546,7 +546,7 @@ Expected: FAIL — `matchLocale`, `resolveLocale` and `activeFormatLocale` do no
 
 - [ ] **Step 4: Point the three surfaces at the registry**
 
-Delete `SWITCHER_ORDER`, `LANGUAGE_CARDS` and `LANGUAGES`; map over `localeOrder` in `LanguageSwitcher`, the settings cards and the manuscript segment.
+Delete `SWITCHER_ORDER`, `LANGUAGE_CARDS` and `LANGUAGES`; map over `localeOrder` in `LanguageSwitcher`, the settings cards and the manuscript segment, the segment appending the book's own stored tag when the registry does not carry it.
 
 - [ ] **Step 5: Run the tests green**
 
@@ -673,7 +673,7 @@ Task gate: `just check`, `CI=true just check-generated`, `just test-e2e settings
 - Test: `app/api/test_capability_views.py`, `app/kernel/tests/test_llm_streaming.py`
 
 **Interfaces:**
-- Produces: `class ErrorCode(StrEnum)` in `app/kernel/errors.py` with the 24 members of design §10, named in upper snake case (`ARCHIVE_INVALID = "archive_invalid"`, …).
+- Produces: `class ErrorCode(StrEnum)` in `app/kernel/errors.py` with the 27 members of design §10, named in upper snake case (`ARCHIVE_INVALID = "archive_invalid"`, …).
 - Produces: `coded(code: ErrorCode, **facts: object) -> dict[str, object]` — `{"code": code, **facts}`; `coded_detail(code: ErrorCode, detail: str = "", *, row: int | None = None, field: str | None = None)`.
 - Produces: `error_code(failure: BaseException) -> ErrorCode`; `error_frame(code: ErrorCode, **params: str) -> str`; `error_events(code: ErrorCode = ErrorCode.UNKNOWN, **params: str)`; the interview refusals' `code: ErrorCode`, `InterviewValidationError(code: ErrorCode, detail: str)`. The three `ERROR_*` constants in `contract.py` go; nothing outside that file reads them.
 - Produces TypeScript (generated): `ERROR_CODES`, `type ErrorCode`, `isErrorCode(value: unknown): value is ErrorCode` in `web/lib/generated/errorCodes.ts`.
@@ -706,7 +706,7 @@ Expected: FAIL — `ErrorCode` does not exist; `errorCodes.ts` does not exist.
 
 - [ ] **Step 3: Implement**
 
-`ErrorCode` with the 24 members. `coded_detail`'s first parameter is `ErrorCode`. `coded` serves the seven inline `{"code": …}` refusal dicts in the chat, knowledge and writing routers, in the same key order so the wire bytes do not change. `contract.py` imports `ErrorCode` and returns members; the constants go. `streaming.py` types its two functions. The interview refusals annotate `code: ErrorCode` without a default; `InterviewValidationError` types its parameter.
+`ErrorCode` with the 27 members. `coded_detail`'s first parameter is `ErrorCode`. `coded` serves the seven inline `{"code": …}` refusal dicts in the chat, knowledge and writing routers, in the same key order so the wire bytes do not change. `contract.py` imports `ErrorCode` and returns members; the constants go. `streaming.py` types its two functions. The interview refusals annotate `code: ErrorCode` without a default; `InterviewValidationError` types its parameter.
 
 - [ ] **Step 4: Generate the view**
 
@@ -741,6 +741,8 @@ Task gate: `just check`, `just test`, `CI=true just check-generated`. Reviewer: 
 ```ts
 const CODE_KEY: Record<ErrorCode, MessageKey> = {
   archive_invalid: "errors.refused",
+  "default-profile": "errors.defaultProfile",
+  "document-empty": "errors.documentEmpty",
   "embedding-mismatch": "errors.embeddingMismatch",
   "entity-invalid": "errors.refused",
   "entity-type-required": "errors.refused",
@@ -755,6 +757,7 @@ const CODE_KEY: Record<ErrorCode, MessageKey> = {
   "prompt-refused": "errors.promptUnavailable",
   "provider-auth": "errors.providerAuth",
   "provider-error": "errors.providerFailed",
+  "provider-has-models": "errors.providerHasModels",
   "provider-unavailable": "errors.providerUnavailable",
   "rate-limited": "errors.rateLimited",
   "relation-duplicate": "errors.refused",
@@ -771,27 +774,31 @@ const CODE_KEY: Record<ErrorCode, MessageKey> = {
 - Produces: `useLocalizedError(): (error: unknown, fallback?: MessageKey) => string` — built on `useTranslation`; called while rendering.
 - Produces in `web/lib/query.ts`: `function refused(what: string, response: Response, error?: unknown): ApiError`.
 
-**New catalog keys**, seventeen, in the central catalogs in this sorted order:
+**New catalog keys**, twenty-one, in the central catalogs in this sorted order:
 
 | Key | English | German | French |
 | --- | --- | --- | --- |
 | `errors.answerUnreadable` | The answer could not be read. | Die Antwort war nicht lesbar. | La réponse n'a pas pu être lue. |
-| `errors.changedMeanwhile` | This changed elsewhere in the meantime. Load it again and retry. | Das hat sich inzwischen anderswo geändert. Lade es neu und versuch es erneut. | Cela a changé entre-temps. Recharge-le et réessaie. |
+| `errors.changedMeanwhile` | This changed elsewhere in the meantime. Load it again and retry. | Das hat sich inzwischen anderswo geändert. Lade es neu und versuche es erneut. | Cela a changé entre-temps. Recharge-le et réessaie. |
 | `errors.closed` | This was closed in the meantime. | Das wurde inzwischen geschlossen. | Cela a été clos entre-temps. |
+| `errors.defaultProfile` | This is the default model. Make another model the default before you delete it. | Das ist das Standardmodell. Mache ein anderes Modell zum Standard, bevor du dieses löschst. | C'est le modèle par défaut. Fais d'un autre modèle le modèle par défaut avant de supprimer celui-ci. |
+| `errors.documentEmpty` | The document is empty. | Das Dokument ist leer. | Le document est vide. |
 | `errors.embeddingMismatch` | The embedding model has changed. The knowledge corpus must be embedded again before this works. | Das Embedding-Modell hat sich geändert. Der Wissenskorpus muss neu eingebettet werden, bevor das wieder funktioniert. | Le modèle d'embedding a changé. Le corpus de connaissances doit être vectorisé de nouveau avant que cela refonctionne. |
 | `errors.keyUnavailable` | No key is stored for the AI provider this task uses. | Für den Provider dieser Aufgabe ist kein Schlüssel hinterlegt. | Aucune clé n'est enregistrée pour le fournisseur d'IA de cette tâche. |
+| `errors.languageUnavailable` | This language could not be loaded just now. Check your connection, then choose it again or reload the page. | Diese Sprache konnte gerade nicht geladen werden. Prüfe deine Verbindung und wähle sie dann erneut oder lade die Seite neu. | Cette langue n'a pas pu être chargée pour le moment. Vérifie ta connexion, puis choisis-la à nouveau ou recharge la page. |
 | `errors.modelNotFound` | The AI model this task uses is no longer configured. | Das Modell dieser Aufgabe ist nicht mehr eingerichtet. | Le modèle d'IA de cette tâche n'est plus configuré. |
-| `errors.network` | The server could not be reached. Try again. | Der Server ist nicht erreichbar. Versuch es erneut. | Le serveur est injoignable. Réessaie. |
+| `errors.network` | The server could not be reached. Try again. | Der Server ist nicht erreichbar. Versuche es erneut. | Le serveur est injoignable. Réessaie. |
 | `errors.noContext` | There is no content for this request yet. | Für diese Anfrage gibt es noch keinen Inhalt. | Il n'y a pas encore de contenu pour cette requête. |
 | `errors.notFound` | What you asked for was not found. | Das Gewünschte wurde nicht gefunden. | L'élément demandé est introuvable. |
 | `errors.promptUnavailable` | The prompt behind this request is faulty. | Der Prompt hinter dieser Anfrage ist fehlerhaft. | Le prompt derrière cette requête est défectueux. |
 | `errors.providerAuth` | The AI provider did not accept the stored key. | Der Provider hat den hinterlegten Schlüssel nicht akzeptiert. | Le fournisseur d'IA n'a pas accepté la clé enregistrée. |
-| `errors.providerFailed` | The AI provider failed. Try again. | Der Provider hat versagt. Versuch es erneut. | Le fournisseur d'IA a échoué. Réessaie. |
+| `errors.providerFailed` | The AI provider failed. Try again. | Der Provider hat versagt. Versuche es erneut. | Le fournisseur d'IA a échoué. Réessaie. |
+| `errors.providerHasModels` | The provider still has models pointed at it. Point them at another provider or delete them first. | An diesem Provider hängen noch Modelle. Richte sie auf einen anderen Provider aus oder lösche sie zuerst. | Des modèles pointent encore vers ce fournisseur. Redirige-les vers un autre fournisseur ou supprime-les d'abord. |
 | `errors.providerUnavailable` | No AI provider is configured for this task yet. | Für diese Aufgabe ist noch kein Provider eingerichtet. | Aucun fournisseur d'IA n'est encore configuré pour cette tâche. |
 | `errors.rateLimited` | Too many requests in quick succession. Please wait a moment. | Zu viele Anfragen in kurzer Folge. Bitte kurz warten. | Trop de requêtes en peu de temps. Veuillez patienter un instant. |
 | `errors.refused` | The request was refused. | Die Anfrage wurde abgelehnt. | La requête a été refusée. |
-| `errors.server` | The server failed to answer. Try again. | Der Server hat nicht geantwortet. Versuch es erneut. | Le serveur n'a pas répondu. Réessaie. |
-| `errors.unexpected` | Something unexpected went wrong. Try again. | Etwas Unerwartetes ist schiefgelaufen. Versuch es erneut. | Une erreur inattendue s'est produite. Réessaie. |
+| `errors.server` | The server failed to answer. Try again. | Der Server hat nicht geantwortet. Versuche es erneut. | Le serveur n'a pas répondu. Réessaie. |
+| `errors.unexpected` | Something unexpected went wrong. Try again. | Etwas Unerwartetes ist schiefgelaufen. Versuche es erneut. | Une erreur inattendue s'est produite. Réessaie. |
 
 Where a term of art differs from the catalog's own — the French word for *prompt*, the German label of the AI rules section — the catalog's term wins; the reviewer reads the three languages side by side.
 
@@ -848,7 +855,7 @@ Expected: FAIL — `web/lib/api/errors.ts` does not exist; the `errors.*` keys d
 
 - [ ] **Step 3: Implement the seam and the keys**
 
-`web/lib/api/errors.ts` as the interface says. The seventeen keys go into the three central catalogs in sorted position; `just generate` carries them into the catalogs.
+`web/lib/api/errors.ts` as the interface says. The twenty-one keys go into the three central catalogs in sorted position; `just generate` carries them into the catalogs.
 
 - [ ] **Step 4: Make the request clients throw one shape**
 
@@ -868,7 +875,7 @@ Task gate: `just check`, `CI=true just check-generated`, `CI=true just test-fron
 ## Task 8: Failures speak the reader's language
 
 **Files:**
-- Modify: `web/routes/__root.tsx`, `app/capabilities/writing/web/ShelfStates.tsx`, `ShelfPage.tsx`, `WorkspaceStates.tsx`, `WorkspacePage.tsx`, `ShelfBanner.tsx`, `NewBookDialog.tsx`, `app/capabilities/settings/web/ai-rules/providersSection.tsx`, `app/capabilities/prompts/web/refusal.tsx`, `app/capabilities/planning/web/routes.tsx`, `app/capabilities/knowledge/web/routes.tsx`, `app/capabilities/settings/web/routes.tsx`, `app/capabilities/prompts/web/routes.tsx`, `app/capabilities/writing/web/routes.tsx`, `app/capabilities/setup/web/setupStatusQuery.ts`
+- Modify: `web/routes/__root.tsx`, `app/capabilities/writing/web/ShelfStates.tsx`, `ShelfPage.tsx`, `WorkspaceStates.tsx`, `WorkspacePage.tsx`, `ShelfBanner.tsx`, `NewBookDialog.tsx`, `app/capabilities/settings/web/ai-rules/providersSection.tsx`, `app/capabilities/prompts/web/refusal.tsx`, `app/capabilities/planning/web/routes.tsx`, `app/capabilities/knowledge/web/routes.tsx`, `app/capabilities/settings/web/routes.tsx`, `app/capabilities/prompts/web/routes.tsx`, `app/capabilities/writing/web/routes.tsx`, `web/lib/setupStatus.ts`
 - Test: `web/routes/__root.test.tsx`, `app/capabilities/writing/web/ShelfPage.test.tsx`, `ShelfBanner.test.tsx`, `WorkspacePage.test.tsx`, `app/capabilities/settings/web/ai-rules/AiRulesPage.test.tsx`, `app/capabilities/prompts/web/PromptsPage.test.tsx`, `web/components/UpdateBanner.test.tsx`, `app/capabilities/settings/web/UpdatesSection.test.tsx`, `app/capabilities/setup/web/routes.test.tsx`, `app/capabilities/prompts/web/routes.test.tsx`, `app/capabilities/settings/web/routes.test.tsx`, `app/capabilities/knowledge/web/routes.test.tsx`, `app/capabilities/writing/web/routes.test.tsx`, `app/capabilities/planning/web/routes.test.tsx`
 - E2E: `app/capabilities/prompts/e2e/test_prompts_e2e.py`
 
@@ -882,9 +889,9 @@ Task gate: `just check`, `CI=true just check-generated`, `CI=true just test-fron
 - `web/routes/__root.test.tsx`: the route-error cases assert the alert has the text `catalogs[language]["errors.unexpected"]` and does not contain the thrown message; new: "a thrown failure with a status is named by its family" — a route throws `new ApiError("x", { status: 503 })`, the alert reads `errors.server` in the active language.
 - `app/capabilities/writing/web/ShelfPage.test.tsx`: the error-alert case asserts the text `catalogs.de["errors.network"]` and not `"novels unavailable"`; new: "a language switch re-renders a failure that is on screen" — with the alert shown under `de`, `act(() => applyLocale("en"))`, and the alert reads `catalogs.en["errors.network"]`. The new-book dialog's refusal case asserts `catalogs.de["errors.refused"]` and not `"create refused"`. The shelf-list fixture throws a bare `TypeError("Failed to fetch")` and the dialog's refusal answers 422 without a code, because by the design's order a status-carrying 503 would read `errors.server`.
 - `ShelfBanner.test.tsx`, `WorkspacePage.test.tsx`: their error faces assert the catalog sentence and not `"activity unavailable"` / `"novel unavailable"`.
-- `app/capabilities/settings/web/ai-rules/AiRulesPage.test.tsx`: the refused-create face asserts `settings.refused`; the delete guard's 409 asserts `settings.ai.errors.guarded` and the key-store 503 `settings.ai.errors.keystore`, neither the backend's English (`"the provider still has models pointed at it: …"`, `"the key store refused"`), because the raw detail line no longer renders.
-- `app/capabilities/prompts/web/PromptsPage.test.tsx`: the 422 save-gate face asserts the localized headline for its reason and not `"the assembled context exceeds the budget"`; the preview, live-test and reset-refusal cases do the same because the raw detail line no longer renders, and the reset cases assert the headline for each refusal's reason — `runtime` in most and `syntax` in the case the catalog labels Syntax.
-- `app/capabilities/writing/web/routes.test.tsx`: the `/` gate's unreachable-status case asserts `t("errors.server")`, not the seam's English `"setup status unavailable"`.
+- `app/capabilities/settings/web/ai-rules/AiRulesPage.test.tsx`: the refused-create face asserts `settings.refused`; the delete guard's 409 (`provider-has-models`) asserts `settings.ai.errors.guardedNamed` with `{models}` — the display name with the identifier beside it — and the key-store 503 `settings.ai.errors.keystore`, neither the backend's English (`"the provider still has models pointed at it"`, `"the key store refused"`), because the raw detail line no longer renders.
+- `app/capabilities/prompts/web/PromptsPage.test.tsx`: the 422 save-gate face asserts the localized headline for its reason and not the wire's own sentence; the live test's budget case asserts the headline for `budget` and not `"the assembled context exceeds the budget"`; the preview and reset-refusal cases do the same because the raw detail line no longer renders, and the reset cases assert the headline for each refusal's reason — `runtime` in most and `syntax` in the case the catalog labels Syntax.
+- `web/lib/setupStatus.test.ts`: the one setup-status gate's unreachable-status case asserts `t("errors.server")`, not the seam's English `"setup status unavailable"`; the capability routes' tests keep the cases that prove a route wires the gate.
 - `web/components/UpdateBanner.test.tsx`: the failed-check case seeds `new ApiError("x", { status: 503 })` and asserts no banner or toast and no visible `"update check failed"` or `"503"`; the dismissal's empty catch stays because it renders nothing.
 - `app/capabilities/settings/web/UpdatesSection.test.tsx`: after the refusal under `de`, `applyLocale("en")` and the alert reads `catalogs.en["settings.update.error"]`. Keep the capability-specific `t("settings.update.error")`; do not replace it with the generic `useLocalizedError()` sentence.
 
@@ -1085,8 +1092,8 @@ Task gate: `just check`. Reviewer: a test never takes its expected text from the
 
 **Interfaces:**
 - Consumes: `catalogFor`, `isLoaded`, `loadCatalog` from `web/lib/catalog.ts`; `endonyms` from the generated module.
-- Produces: `hydrateLocale(target: Locale): Promise<void>` in `web/lib/locale.ts` — loads `target`'s catalog; when it cannot be fetched, logs to the console and makes the source language active; never rejects; afterwards `isLoaded(activeLocale())` holds. `targetLocale(locale: Locale | null): Locale` — the code itself, the browser's language for `null`, the source when the browser speaks none of them. `activateLocale(locale: Locale | null): Promise<boolean>` — loads `targetLocale(locale)`, then calls `applyLocale`; on a failed load the active language stays and the call resolves `false`. `choose`'s guard has two clauses: a language is already selected only when `next === chosenLocale()` and `targetLocale(next) === activeLocale()`. The boot retains the reader's stored choice, a click on the row's language is a retry, and a restore announces a language only when its catalog is in the store, otherwise the source becomes active.
-- Supersession: `hydrateLocale` and `activateLocale` share one counter in `web/lib/locale.ts`; each call takes the next number at start and calls `applyLocale` (or `reveal`) only while its number is still the latest. A superseded load still fills the store but activates nothing: `activateLocale` resolves `false`, so `choose` writes nothing, and `hydrateLocale` returns without revealing. The restore after a refused write stays under `patchCachedLocale`'s generation guard.
+- Produces: `hydrateLocale(target: Locale): Promise<void>` in `web/lib/locale.ts` — loads `target`'s catalog; when it cannot be fetched, logs to the console and makes the source language active; never rejects; afterwards `isLoaded(activeLocale())` holds. `targetLocale(locale: Locale | null): Locale` — the code itself, the browser's language for `null`, the source when the browser speaks none of them. `activateLocale(locale: Locale | null): Promise<ActivationResult>` — loads `targetLocale(locale)`, then calls `applyLocale`; the result is `applied`, or `failed` when the load failed while this call was still the latest, or `superseded` when a newer call won; in both non-applied cases nothing was activated, so the caller writes nothing. `choose`'s guard has two clauses: a language is already selected only when `next === chosenLocale()` and `targetLocale(next) === activeLocale()`. The boot retains the reader's stored choice, a click on the row's language is a retry, and a restore announces a language only when its catalog is in the store, otherwise the source becomes active.
+- Supersession: `hydrateLocale` and `activateLocale` hold the latest activation and the latest hydration in `web/lib/locale.ts`, and the activations in flight by language; each call announces only while it is still the latest, and a hydration never supersedes a choice that is bringing the same language. A superseded load still fills the store but activates nothing: `activateLocale` resolves `superseded`, so `choose` writes nothing, and `hydrateLocale` returns without revealing. The restore after a refused write goes through the layer stack: the failed layer is abandoned and the floor asks the server once, so the caches are written from the answer.
 - Generated, changed: `catalogs` in `web/lib/generated/catalogs.ts` holds the source language only; nothing else in that file changes.
 
 - [ ] **Step 1: Write the failing tests**
@@ -1222,7 +1229,7 @@ Expected: FAIL — `hydrateLocale` and `activateLocale` do not exist; `t()` stil
 - `t()` in `web/lib/i18n.ts` reads `catalogFor(locale)[key]` in both branches of its lookup.
 - `hydrateLocale` and `activateLocale` as the interface says.
 - `web/routes/__root.tsx`: after the settings read succeeds — `adoptServerLocale(settings.data.locale)`, `await hydrateLocale(readPreSetupLocale() ?? activeLocale())`, `adoptServerTheme(…)`, `setReady(true)`.
-- `useLanguageChoice` in `web/lib/language.tsx`: every path that makes a chosen language active — the pre-setup mirror at mount and `choose` — goes through `activateLocale`; the restore after a refused write stays a synchronous `applyLocale(previous)`, because that catalog was active before.
+- `useLanguageChoice` in `web/lib/language.tsx`: every path that makes a chosen language active — the pre-setup mirror at mount and `choose` — goes through `activateLocale`; the restore after a refused write goes through `settleLocaleLayer`, which abandons the failed layer and, with no newer live layer, reveals the newest backed layer, or reveals the floor, which then asks the server once and writes the answer into the caches.
 - `language.tsx` and `SettingsPage.tsx` read `endonyms[code]` instead of `catalogs[code]["locale.name"]`.
 
 - [ ] **Step 4: Shrink the eager table**
@@ -1260,11 +1267,13 @@ Task gate: `just check`, `CI=true just check-generated`, `CI=true just test-fron
 
 **Interfaces:**
 - Produces: `SceneEditor({ …, language?: string | null })` — sets `lang` on the ProseMirror element (`editor.view.dom`) to `language` when it is set and removes it otherwise, in an effect on `[editor, language]`. `EditorColumn` and `ZenMode` pass `language={novel.language ?? null}`.
-- Produces, in `web/globals.css` directly after the `:root` block, unlayered — three rules whose Han families are exactly:
+- Produces, in `web/globals.css` directly after the `:root` block, unlayered — five rules whose Han families are exactly:
 
 | Rule | `--font-ui` adds | `--font-serif` adds |
 | --- | --- | --- |
 | `:lang(zh)` | `"PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", "Source Han Sans SC"` | `"Songti SC", "SimSun", "Noto Serif CJK SC", "Source Han Serif SC"` |
+| `:lang(zh-Hant), :lang(zh-TW), :lang(zh-HK), :lang(zh-MO)` | `"PingFang TC", "Microsoft JhengHei", "Noto Sans CJK TC", "Source Han Sans TC"` | `"Songti TC", "MingLiU", "Noto Serif CJK TC", "Source Han Serif TC"` |
+| `:lang(zh-Hans)` | `"PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", "Source Han Sans SC"` | `"Songti SC", "SimSun", "Noto Serif CJK SC", "Source Han Serif SC"` |
 | `:lang(ja)` | `"Hiragino Sans", "Yu Gothic", "Meiryo", "Noto Sans CJK JP"` | `"Yu Mincho", "Hiragino Mincho ProN", "Noto Serif CJK JP"` |
 | `:lang(ko)` | `"Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans CJK KR"` | `"AppleMyungjo", "Batang", "Noto Serif CJK KR"` |
 
@@ -1275,23 +1284,36 @@ Each declaration has three parts, in order: every named family of the base stack
 `web/lib/fontStacks.test.ts`, reading `web/globals.css` as `web/lib/tokens.test.ts` does:
 
 ```ts
-it.each(["zh", "ja", "ko"])("gives %s its own stacks", (language) => {
-  const start = CSS.indexOf(`:lang(${language}) {`);
-  const block = CSS.slice(start, CSS.indexOf("}", start)).replace(/\s+/g, " ");
-  expect(block).toContain("--font-ui:");
-  expect(block).toContain("--font-serif:");
-  expect(block).toContain(HAN_FAMILIES[language].ui.join(", "));
-  expect(block).toContain(HAN_FAMILIES[language].serif.join(", "));
+it.each(["zh", "zh-Hant", "zh-Hans", "ja", "ko"])("builds %s's declarations from the base stack, then its Han families, then the generic", (language) => {
+  const block = ruleBlock(language);
+  for (const [token, generic] of [["--font-ui", "sans-serif"], ["--font-serif", "serif"]] as const) {
+    const han = token === "--font-ui" ? HAN_FAMILIES[language].ui : HAN_FAMILIES[language].serif;
+    expect(families(declaration(block, token))).toEqual([...baseFamilies(token), ...han, generic]);
+  }
+});
+
+it("scopes the Traditional rule to the script and the regions that imply it", () => {
+  expect(selectorList("zh-Hant")).toEqual([":lang(zh-Hant)", ":lang(zh-TW)", ":lang(zh-HK)", ":lang(zh-MO)"]);
+});
+
+it("scopes the explicit-Hans rule to the script alone", () => {
+  expect(selectorList("zh-Hans")).toEqual([":lang(zh-Hans)"]);
+});
+
+it("stands the three Chinese rules in cascade order — general, Traditional, explicit Hans", () => {
+  expect(ruleStart("zh-Hant")).toBeGreaterThan(ruleStart("zh"));
+  expect(ruleStart("zh-Hans")).toBeGreaterThan(ruleStart("zh-Hant"));
 });
 
 it("keeps the base stacks free of Han families", () => {
-  const start = CSS.indexOf(":root {");
-  const root = CSS.slice(start, CSS.indexOf("}", start));
-  for (const family of EVERY_HAN_FAMILY) expect(root).not.toContain(family);
+  for (const family of EVERY_HAN_FAMILY) {
+    expect(rootDeclaration("--font-ui")).not.toContain(family);
+    expect(rootDeclaration("--font-serif")).not.toContain(family);
+  }
 });
 ```
 
-`HAN_FAMILIES` is the table above as literals, in the quotes `globals.css` uses; `EVERY_HAN_FAMILY` is the union derived from them (twenty-one families, none shared).
+`HAN_FAMILIES` is the table above as literals, in the quotes `globals.css` uses — `zh` and `zh-Hans` carry the Simplified row alike; `EVERY_HAN_FAMILY` is the union of the five rows (twenty-nine unique families; the two Chinese rows share the Simplified eight). `ruleBlock`, `selectorList`, `ruleStart`, `declaration`, `families`, `rootDeclaration` and `baseFamilies` read `web/globals.css` as text, deriving each declaration's prelude from `:root` so a family added there reaches the rules or fails the suite.
 
 `app/capabilities/writing/web/SceneEditor.test.tsx`, following the neighboring cases' inline `body`, `onChange` and `label` props (there is no `baseProps` helper today):
 
@@ -1328,7 +1350,7 @@ Expected: FAIL — no `:lang()` rule exists; `SceneEditor` has no `language` pro
 
 - [ ] **Step 3: Implement**
 
-The three rules in `web/globals.css`, with a comment saying why the manuscript's `lang` picks the face. The `language` prop and its effect in `SceneEditor`; the two call sites pass `novel.language ?? null`.
+The five rules in `web/globals.css`, with a comment saying why the manuscript's `lang` picks the face. The `language` prop and its effect in `SceneEditor`; the two call sites pass `novel.language ?? null`.
 
 - [ ] **Step 4: Run the tests green**
 
@@ -1345,10 +1367,10 @@ Task gate: `just check`, `CI=true just test-frontend`, `just test-e2e writing`. 
 ## Final Verification
 
 - [ ] **Branch gate:** `CI=true just verify all` on the whole branch, once, plus `CI=true just check-generated` because `just verify` does not include the generated-files gate; read both outputs.
-- [ ] **Whole-branch review** by a fresh reviewer who did not review a task. Every surviving finding becomes a `follow-up` issue with its `area:` label, hung under the wave's index issue from Task 0; nothing is dropped for being minor.
+- [ ] **Whole-branch review** by a fresh reviewer who did not review a task. Every surviving finding becomes a `follow-up` issue with its `area:` label, hung under the wave's index issue from Task 0; nothing is dropped for being minor. The findings from the whole-branch review and the pull request's review threads were then implemented in this branch's fix wave, each closing from the commit that lands it, and the index closes with its last child.
 - [ ] **Before each push:** `pre-commit run` on the staged set and `pre-commit run --hook-stage pre-push`; outputs read.
 - [ ] **The pull request's body** names the gate actually run with its read result; under Boundaries it ticks the registry and the typed union as approved (design §7); under UX review it ticks "All user-visible strings go through the merged catalogs" and "Errors say what happened and what to do next".
-- [ ] **The title stays the plain sentence** from Task 0; the plan and the design are references in the body. The branch lands as a merge commit.
+- [ ] **The title stays a plain sentence** of its own for each pull request — the first from Task 0, the second naming the fix wave; the plan and the design are references in the body. Each branch lands as a merge commit.
 
 ## Out of Scope
 
@@ -1359,7 +1381,6 @@ Task gate: `just check`, `CI=true just test-frontend`, `just test-e2e writing`. 
 - Registry membership for `novels.language`.
 - A new check script, hook, gate or mandatory document.
 - Extending the formality overlay.
-- Structured diagnostic parameters on the wire.
 - Migrating the capability enrichers (`enrich`, `refused`) to `ApiError`.
 - Import-report conflict codes as failures.
 - A new error code or catalog key for the update check's code-less 409.
@@ -1374,17 +1395,27 @@ Execution departed from this plan's text in the places below; each entry names t
 - **Task 1, the malformed-code test.** The test creates both catalogs so parity cannot raise and only the tag check can; the reviewer showed the parity message also matched the malformed code's first ten characters. Ruled: correct Step 1's text to the test as built.
 - **Task 5, the `maxLength` expectation.** Step 5 pins `web/lib/api/openapi.json`, where the settings update's locale carries `maxLength: 64`; the pinned `openapi-typescript@7.13.0` emits none, so `schema.d.ts` stays byte-identical. Ruled: correct the expectation, with its cause.
 - **Task 7, the German `errors.*` values.** The five values say `Provider` and `Modell`, not `KI-Anbieter` and `KI-Modell`; the design's sentence already let the catalog's own term win. Ruled: correct the plan's table only.
-- **Task 8, five corrections.** The vitest filter is root-relative (`components/UpdateBanner.test.tsx`); the E2E regex uses `re.IGNORECASE` because Playwright builds a JavaScript `RegExp` with no inline `(?i)`; the file lists gain the writing `routes.test.tsx` and the six setup-status gates with their tests, whose removed pins now name the refusal's reason and the family sentence; the shelf fixture throws a bare `TypeError` and the dialog's refusal answers 422 without a code, because a status-carrying 503 would read `errors.server`; design §10 names the six gates and the two removed detail lines. Ruled: correct all five.
+- **Task 8, five corrections.** The vitest filter is root-relative (`components/UpdateBanner.test.tsx`); the E2E regex uses `re.IGNORECASE` because Playwright builds a JavaScript `RegExp` with no inline `(?i)`; the file lists gain the writing `routes.test.tsx` and the six setup-status gates with their tests, because the root error face binds a code-less failure to its status and the gate's throw is what names the status family, while the route tests keep only the wiring witnesses; the shelf fixture throws a bare `TypeError` and the dialog's refusal answers 422 without a code, because a status-carrying 503 would read `errors.server`; design §10 names the six gates and the two removed detail lines, because the raw detail lines no longer render and both sentences survive only as follow-ups. Ruled: correct all five.
 - **Task 9, the loader key.** The loader map is keyed by the locale code, `"pt-BR": () => import("./catalogs/pt_BR")`; `pt_BR` names the module file and its merged object, never an object key. Ruled: correct the assertion.
 - **Task 10, the two `rg` hits.** The first search keeps two hits, the bed's own `vi.mock` factories in `web/lib/locale.script.test.ts` and `web/lib/language.registry.test.tsx`, which fabricate a registry entry on `real.catalogs.en`; the second has none. The "44 at the current baseline" stays because it was true at the plan's baseline. Ruled: name the two hits; the count and `setupFiles` stand.
 - **Global Constraints, `CI=true`.** The rule applies to `just test-frontend` and `just check-generated`; `just check` and `just typecheck` ran without it as the gate lines prescribe. Ruled: narrow the sentence to the gates it means.
-- **Task 11, six corrections.** The boot retains the reader's stored choice and a click on the row's language is a retry; the interface names `targetLocale`, `choose`'s two-clause guard and the fallback cases; the E2E clicks the controlled French checkbox and asserts the landed `FOLLOW_DE` face; `test_catalog_merge.py` and `GoalSetter.test.tsx` stay in the commit because Step 4 and the async activation change them; the task gate adds `just test-e2e writing`; one activation counter makes the latest call win, a superseded choice activates nothing and resolves `false`, and `hydrateLocale` returns without revealing. Ruled: correct all six.
+- **Task 11, six corrections.** The boot retains the reader's stored choice and a click on the row's language is a retry; the interface names `targetLocale`, `choose`'s two-clause guard and the fallback cases; the E2E clicks the controlled French checkbox and asserts the landed `FOLLOW_DE` face; `test_catalog_merge.py` and `GoalSetter.test.tsx` stay in the commit because Step 4 and the async activation change them; the task gate adds `just test-e2e settings` and `just test-e2e writing`; one activation counter makes the latest call win, a superseded choice activates nothing and resolves `false`, and `hydrateLocale` returns without revealing. Ruled: correct all six.
 - **Task 0, the baseline's branch.** The bundle baseline was recorded on the fresh `feat/i18n-hardening` branch at `main`'s tip, not "on `main`". Ruled: tighten the wording in both documents.
 - **Task 1, the help fixture.** `scripts/tests/test_generate_help.py` stays in the commit: its fixture writes a registry for `locales()` and creates `web/` for `help_coverage`'s UI-only rule. Ruled: add it to the file list.
 - **Task 2, the sweep and the red-phase count.** The sweep reads `merged` and asserts that every language of `locales` had a plural walked, so an empty walk cannot pass. The plan's red-phase count was too high because the `[]` fixtures pass vacuously; Step 2 states the count as built. Ruled: correct the test text and the count.
 - **Task 7, the no-response failure.** `TransportError extends ApiError` carries a request that threw before there was a response; `isNetworkFailure` recognizes it and the browser's `TypeError`; `createEntityFailure`'s no-response case returns it, while `assistantFailure`'s `provider-error` and `not-found` fallbacks stay wire codes. Ruled: correct the interface and design §10.
 - **Task 10, the scroll no-op.** `web/lib/test/setup.ts` also assigns a no-op to `window.scrollTo`, with its reason: a dependency calls it on mount, jsdom logged 980 lines of "Not implemented", and no test under `web/` or `app/` reads a scroll position. Ruled: name it in the plan's interface line; the design's sentence stands.
-- **Task 12, the `:lang()` shape and the assertions.** Each declaration has three parts — the base's named families in order, the rule's Han families, then the base's generic family last — because a generic family before a Han family makes fontconfig resolve the generic and never consult the later Han families; `EVERY_HAN_FAMILY` is the union of the twenty-one quoted literals; the scene cases read `getAttribute` and `hasAttribute` because the repository carries no jest-dom. Ruled: correct both documents.
+- **Task 12, the `:lang()` shape and the assertions.** Each declaration has three parts — the base's named families in order, the rule's Han families, then the base's generic family last — because a generic family before a Han family makes fontconfig resolve the generic and never consult the later Han families; `EVERY_HAN_FAMILY` is the union of the twenty-nine quoted literals; the scene cases read `getAttribute` and `hasAttribute` because the repository carries no jest-dom. Ruled: correct both documents.
+- **How the fix wave ran.** The whole-branch review of Tasks 0 to 12 and the pull request's review threads produced findings, and the owner ruled that none stays an open follow-up. Ruled: each is implemented in this branch as a fix wave of seam tasks, a commit closing the issues it lands, the index closing with its last child; the owner split the wave, so the first pull request merged with its first tasks and the rest lands on a second branch in a second pull request; where a subject below meets an earlier entry's text, the later entry supersedes it.
+- **Node 24.** Node 22 is not installed on the machine the gates run on, and the project does nothing with a version that old. Ruled: the owner chose Node 24 — `.nvmrc` holds the major, CI, the setup read and the image's bundle stage follow it, and one test holds the image's major against `.nvmrc`.
+- **Seven E2E suites.** `main` added the chat capability's suite while the wave ran. Ruled: name seven.
+- **The key table and the typed codes.** A failed language switch was silent; the typed union was too narrow for the settings delete refusals, the empty upload and the writing faces; the German `errors.*` values carried the du-imperative without its `-e`. Ruled: four keys and three codes, in sorted position; `errors.languageUnavailable` as one toast that keeps the boot's log; the catalog's own `Versuche es erneut.` in those values.
+- **Structured facts on the wire.** The review's Important on two faces — the AI rules' delete guard no longer named the models that block the deletion nor the remedy, the prompt editor's refusal no longer named the line of a template error — met the trade-off §10 had accepted for a wire that does not change. Ruled: the owner said implement — structured facts on the wire and one localized sentence per catalog; §3's non-goal, §10's trade-off and Out of Scope's bullet are rewritten; the delete guard names the models — the display name with the identifier beside it — and the remedy, and the prompt refusal names the place.
+- **The script a region implies.** A tag whose region implies a script could be served the other script's text. Ruled: the script `Intl.Locale.maximize().script` names is compared with a candidate's script before the language-only fallback — design R5 carries the sentence, and Task 4's order is corrected above.
+- **The manuscript segment's own option.** A stored manuscript language outside the registry vanished from the segment that was to select it. Ruled: it becomes an option of its own, selected — visible, checked and the tab stop.
+- **One setup-status gate.** Six copies of one query function drifted. Ruled: one shared query options in `web/lib/setupStatus.ts`, the key with it; the route tests keep the cases that prove a route wires the gate — redirect, suspension, the page once complete — and the cases that prove what the gate throws live in the shell's one test file.
+- **Language state and the choice.** A language was announced before its catalog was here; the store held two truths; choices could reach the server out of click order and a cache patch landed after the chunk fetch; a stale mirror outlived a post-setup browser-follow choice. Ruled: the active language is always a catalog the store holds; the choice patches the caches at the click, activates only once its catalog is here and writes through one chain; every click is one layer, and after any settle the caches, the stored choice, the active language and the mirror show the state the server holds or will hold; a failed load shows one toast and writes nothing, a superseded choice is silent; a post-setup browser-follow choice spends a stale mirror at the click. Task 11's text and the design's switch are corrected above.
+- **Five font rules.** The `:lang(zh)` rule also matched Traditional tags, so a Traditional reader read Simplified glyph forms. Ruled: a Traditional rule follows the `:lang(zh)` block and an explicit-Simplified rule comes last of the Chinese rules — design §12 carries the five, and Task 12's table is corrected above.
 
 **Revalidated on 2026-11-26 against `main` `12186926e`:** the update-check wave (#965) moved the Alembic head to `12fc7ddcec6f`, added the update interval fields that Task 7 must preserve, and added `web/lib/updates.ts` plus update-check faces that need regression pins but no new error code or catalog key. The plan also corrects the current throw/test counts, the Task 1 committed-file anchor, the source-catalog seed in the test bed, the interchange pattern ownership and the inline `SceneEditor` test props.
 

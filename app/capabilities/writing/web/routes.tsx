@@ -1,9 +1,8 @@
-import { queryOptions } from "@tanstack/react-query";
 import { createRoute, redirect } from "@tanstack/react-router";
 import { lazy } from "react";
 
-import { client } from "@shell/lib/api/client";
-import { queryClient, refused } from "@shell/lib/query";
+import { queryClient } from "@shell/lib/query";
+import { setupStatusQueryOptions } from "@shell/lib/setupStatus";
 import { rootRoute } from "@shell/routes/__root";
 
 // React.lazy keeps the page out of the shell's bundle: it loads as its own
@@ -19,32 +18,16 @@ const WorkspacePage = lazy(async () => {
 
 /**
  * The one fact the shelf's door reads: whether this instance has been set
- * up. `GET /api/setup/status` is a public endpoint, so the writing capability
- * asks it directly — a capability never imports another, and setup's own
- * status hook stays its own. The coordination is the cache key, not an
- * import: `["setup", "status"]` is the same key setup's provisioning write
- * invalidates when the instance flips complete, so this gate and setup's
- * inverse gate read one answer. The state flips once per instance, so
- * `staleTime: Infinity` keeps a remount on the cached answer; a fresh page
- * load asks anew (the cache is empty), which is what makes a refresh after
- * setup land on the shelf, never on a remembered redirect. A non-ok answer
- * throws to the root's error screen — never a guessed shelf or welcome.
+ * up. The check is the shell's `setupStatusQueryOptions` — the route imports
+ * the shell, never another capability (rule 1) — and its `["setup",
+ * "status"]` key is the seam the provisioning write invalidates when the
+ * instance flips complete, so this gate and setup's inverse gate read one
+ * answer. The state flips once per instance, so `staleTime: Infinity` keeps
+ * a remount on the cached answer; a fresh page load asks anew (the cache is
+ * empty), which is what makes a refresh after setup land on the shelf, never
+ * on a remembered redirect. A non-ok answer throws to the root's error
+ * screen — never a guessed shelf or welcome.
  */
-const setupStatusQueryOptions = queryOptions({
-  queryKey: ["setup", "status"],
-  staleTime: Infinity,
-  queryFn: async () => {
-    const { data, error, response } = await client.GET("/api/setup/status");
-    if (!response.ok) {
-      throw refused("setup status unavailable", response, error);
-    }
-    if (!data) {
-      // A 2xx without a body is no refusal: the face's fallback names it.
-      throw new Error(`setup status unavailable: ${response.status}`);
-    }
-    return data.complete;
-  },
-});
 
 const homeRoute = createRoute({
   getParentRoute: () => rootRoute,

@@ -32,15 +32,19 @@ def _root(tmp_path: Path) -> Path:
     return tmp_path
 
 
-def _consistent_root(tmp_path: Path) -> Path:
-    """A repo root whose registry and central catalogs agree, source language first."""
+def _consistent_root(tmp_path: Path, declared: tuple[str, ...] = ("en", "de", "fr")) -> Path:
+    """A repo root whose registry and central catalogs agree.
+
+    ``declared`` is the registry's order; the source language is not
+    necessarily first, so a test can tell `locales()` order from registry order.
+    """
     i18n = tmp_path / "i18n"
     i18n.mkdir()
-    for code in ("en", "de", "fr"):
+    for code in declared:
         (i18n / f"{code}.json").write_text("{}", encoding="utf-8")
     registry = i18n / "registry" / "locales.json"
     registry.parent.mkdir()
-    registry.write_text(json.dumps({"locales": ["en", "de", "fr"]}) + "\n", encoding="utf-8")
+    registry.write_text(json.dumps({"locales": list(declared)}) + "\n", encoding="utf-8")
     return tmp_path
 
 
@@ -66,6 +70,26 @@ def test_scaffolder_writes_one_catalog_per_registry_entry(
     assert printed == f"next: translate web/i18n/{{{', '.join(declared)}}}.json, then"
 
 
+def test_scaffolder_prints_the_source_language_first_not_the_registry_order(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`locales()` puts the source language first, whatever the registry order.
+
+    The registry names German first; the printed list must still lead with the
+    source's English, so the assertion fails if `main()` prints the registry's
+    own order.
+    """
+    root = _consistent_root(tmp_path, declared=("de", "en", "fr"))
+    monkeypatch.chdir(root)
+    monkeypatch.setattr(sys, "argv", ["new_capability", "notes"])
+
+    new_capability.main()
+
+    out = capsys.readouterr().out
+    printed = next(line for line in out.splitlines() if line.startswith("next: translate"))
+    assert printed == "next: translate web/i18n/{en, de, fr}.json, then"
+
+
 def test_scaffolder_uses_the_registry_not_the_filenames(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -81,5 +105,6 @@ def test_scaffolder_uses_the_registry_not_the_filenames(
     with pytest.raises(SystemExit, match=re.escape(message)):
         new_capability.main()
 
-    catalog_dir = root / "app" / "capabilities" / "notes" / "web" / "i18n"
-    assert not list(catalog_dir.glob("*.json"))
+    # The refusal comes before the first mkdir, so a retry on the fixed tree
+    # starts clean: the half-created capability folder must not stand.
+    assert not (root / "app" / "capabilities" / "notes").exists()

@@ -135,6 +135,14 @@ const loreButton = () => screen.getByRole("button", { name: de["setup.provisioni
 const retryButton = () => screen.getByRole("button", { name: de["setup.provisioning.retry"] });
 const backLink = () => screen.getByRole("link", { name: de["setup.provisioning.backToBasis"] });
 
+/** The loading face renders from the initial `phase = "binding"` before the
+ *  passive effect issues the POST — so the resolver a case holds exists only
+ *  once the mock has been called. Wait for the POST, never for the committed
+ *  DOM: the face is already there. */
+async function waitForThePost(): Promise<void> {
+  await waitFor(() => expect(api.POST).toHaveBeenCalledTimes(1));
+}
+
 /** A full blank-path address: raw title with padding, two genre pills, every
  *  setting away from its default so the POST body proves each field. */
 const BLANK_ENTRY = `/setup/provisioning?title=${encodeURIComponent("  Der Klang des Eises  ")}&genres=${encodeURIComponent("Science Fiction & Speculative,Mystery & Noir")}&words=80000&typology=plantser&form=save-the-cat&role=coautor&canon=5`;
@@ -392,10 +400,7 @@ describe("the provisioning step — the loading state (states-reference panel 3)
     expect(workspaceButton().hasAttribute("disabled")).toBe(true);
     expect(loreButton().hasAttribute("disabled")).toBe(true);
 
-    // The loading face renders from the initial `phase = "binding"` before
-    // the passive effect issues the POST — so the resolver exists only once
-    // the mock has been called. Wait for the POST, not for the committed DOM.
-    await waitFor(() => expect(api.POST).toHaveBeenCalledTimes(1));
+    await waitForThePost();
     resolvePost({ data: RESULT, response: new Response(null, { status: 201 }) });
     expect(await screen.findByText(de["setup.provisioning.bound.item1"])).toBeTruthy();
   });
@@ -414,10 +419,7 @@ describe("the provisioning step — the loading state (states-reference panel 3)
     // No manifest, no count: the slot answers with a dash, not a guess.
     expect(screen.getByText("—")).toBeTruthy();
 
-    // The loading face renders from the initial `phase = "binding"` before
-    // the passive effect issues the POST — so the resolver exists only once
-    // the mock has been called. Wait for the POST, not for the committed DOM.
-    await waitFor(() => expect(api.POST).toHaveBeenCalledTimes(1));
+    await waitForThePost();
     resolvePost({ data: RESULT, response: new Response(null, { status: 201 }) });
     await screen.findByText(de["setup.provisioning.bound.item1"]);
   });
@@ -447,10 +449,7 @@ describe("the provisioning step — the header locks while the book binds", () =
     expect(screen.getByRole("radiogroup", { name: de["shell.language"] })).toBeTruthy();
 
     // Once the POST lands, the done steps link again.
-    // The loading face renders from the initial `phase = "binding"` before
-    // the passive effect issues the POST — so the resolver exists only once
-    // the mock has been called. Wait for the POST, not for the committed DOM.
-    await waitFor(() => expect(api.POST).toHaveBeenCalledTimes(1));
+    await waitForThePost();
     resolvePost({ data: RESULT, response: new Response(null, { status: 201 }) });
     await screen.findByText(de["setup.provisioning.bound.item1"]);
     const unlocked = screen.getByRole("navigation", { name: de["setup.wizard.progress"] });

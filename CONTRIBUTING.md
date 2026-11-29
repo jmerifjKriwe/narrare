@@ -107,11 +107,14 @@ renders it.
   path carries capability ownership; the key keeps the feature readable.
 - **Sort keys alphabetically** in every catalog file. The generator refuses an
   unsorted file, so a new key lands where it belongs instead of at the end.
-- **Write a branch for every plural category its language has.** For a message
-  with `{count, plural, …}`, `Intl.PluralRules("<code>")` reports the categories
-  the language distinguishes; write a branch for each — except a lone `many`
-  where the language's set is exactly `one/many/other`, which the copy never
-  needs. `other` remains the runtime fallback. `web/lib/catalogRules.test.ts`
+- **Write a branch for every plural and ordinal category its language has.**
+  For a message with `{count, plural, …}` or `{rank, selectordinal, …}`,
+  `Intl.PluralRules("<code>")` reports the categories the language
+  distinguishes — `{type: "ordinal"}` for `selectordinal` — and the message
+  writes a branch for each. A lone `many` may be left out where the language's
+  complete set is exactly `one/many/other`: `many` there means the copy for
+  large numbers, which the message does not need, not that French could never
+  need one. `other` remains the runtime fallback. `web/lib/catalogRules.test.ts`
   refuses a message that skips a required category and names the language, key
   and category.
 - **Watch ICU quoting.** A lone `'` starts a quoted literal: `'{name}'` prints

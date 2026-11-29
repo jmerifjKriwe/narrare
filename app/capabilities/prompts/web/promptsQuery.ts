@@ -36,7 +36,8 @@ import { queryClient } from "@shell/lib/query";
 /** The wire's failure, enriched for the faces: the status picks the copy
  *  family, the body carries the backend's own refusal (the gate's
  *  `{reason, detail}` with its optional `line`/`name` fact, beside the
- *  framework's validation list). */
+ *  framework's validation list). This is the enricher's shape, not the
+ *  shell's retired shared type, and it is never re-exported to the shell. */
 export type WireError = Error & { status?: number; body?: unknown };
 
 function enrich(cause: unknown, what: string): WireError {

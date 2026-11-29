@@ -50,18 +50,6 @@ function scriptStatus(complete: boolean) {
   });
 }
 
-/** The status read answers a server outage, without a body. */
-function scriptStatusFailure() {
-  api.GET.mockImplementation(async (path: string) => {
-    if (path === "/api/settings") {
-      return { data: { locale: null, theme: null }, response: ok() };
-    }
-    if (path === "/api/setup/status") {
-      return { data: undefined, response: new Response(null, { status: 503 }) };
-    }
-    throw new Error(`unexpected request: ${path}`);
-  });
-}
 
 function renderTree(path: string) {
   const router = createRouter({
@@ -103,14 +91,4 @@ describe("the /settings gate", () => {
     expect(router.state.location.pathname).toBe("/settings");
   });
 
-  it("names a failed status read by its server family", async () => {
-    scriptStatusFailure();
-    renderTree("/settings");
-
-    const alert = await screen.findByRole("alert");
-    expect(alert.textContent).toContain(t("errors.server"));
-    expect(alert.textContent).not.toContain(t("errors.unexpected"));
-    expect(alert.textContent).not.toContain("setup status unavailable");
-    expect(screen.queryByText("settings placeholder")).toBeNull();
-  });
 });

@@ -268,7 +268,8 @@ corpus is checked in, so a fix that regresses a known shape is re-found.
   has none. Empty entries against absent trees were part of the defect this
   platform fixed.
 - The `web` stage's Node major follows `.nvmrc`, a test holds it, and
-  Dependabot moves the image inside the major.
+  Dependabot's allowed move is inside the major; a cross-major pull request
+  stays red until `.nvmrc` moves with it.
 - `rebase-strategy` is the default (`auto`); the old `disabled` let PRs rot
   behind strict status checks.
 - Every update commits as `chore(<scope>)` — Dependabot's default

@@ -203,7 +203,7 @@ export function AiRulesPage() {
               </a>
             </nav>
 
-            <ProvidersSection providers={data.providers} presets={data.presets} />
+            <ProvidersSection providers={data.providers} presets={data.presets} models={data.models} />
             <ModelsSection
               models={data.models}
               providers={data.providers}

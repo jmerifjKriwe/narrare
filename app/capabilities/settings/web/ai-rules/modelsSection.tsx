@@ -31,6 +31,7 @@
 import { useState, type FormEvent } from "react";
 
 import type { Assignment, Model, Preset, Provider } from "@shell/lib/api/client";
+import { codeOf } from "@shell/lib/api/errors";
 import { formatNumber } from "@shell/lib/format";
 import { useTranslation } from "@shell/lib/i18n";
 import type { MessageKey } from "@shell/lib/i18n";
@@ -465,7 +466,17 @@ export function ModelsSection({
                   </span>
                 )}
                 {discoverErrorForForm !== null && (
-                  <FamilyFace error={discoverErrorForForm} family={discoverFamily(discoverErrorForForm.status)} />
+                  <FamilyFace
+                    error={discoverErrorForForm}
+                    // The discovery's own family speaks only for a refusal
+                    // without a code: an explicit `family` would mask the
+                    // sentence a first coded discovery refusal carries.
+                    family={
+                      codeOf(discoverErrorForForm) === null
+                        ? discoverFamily(discoverErrorForForm.status)
+                        : undefined
+                    }
+                  />
                 )}
                 {discoveredIds !== null && discoveredIds.length === 0 && discoverErrorForForm === null && (
                   <span className="block text-[11px] text-muted">{t("settings.ai.models.discoverEmpty")}</span>

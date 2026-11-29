@@ -47,6 +47,7 @@ import {
 } from "react";
 
 import { client } from "./api/client";
+import { registerCatalogReset } from "./catalog";
 import { endonyms, localeOrder } from "./generated/catalogs";
 import { useTranslation } from "./i18n";
 import {
@@ -59,8 +60,9 @@ import {
   type Locale,
 } from "./locale";
 import { readPreSetupLocale, storePreSetupLocale } from "./preSetupLocale";
-import { queryClient } from "./query";
+import { queryClient, settingsReadRow, settingsRow, type SettingsPayload } from "./query";
 import { Icon } from "../ui/icons";
+import { useOptionalToast } from "../ui/toast";
 
 /** The shell's focus ring on every control the contract offers. */
 const FOCUS =
@@ -86,6 +88,10 @@ export function useLanguageChoice({ preSetup = false }: { preSetup?: boolean } =
   // reads its state off it, off the same store announcements.
   const locale = useSyncExternalStore(subscribeLocale, activeLocale, activeLocale);
   const chosen = useSyncExternalStore(subscribeLocale, chosenLocale, chosenLocale);
+  // The failure sentence reads in the language on screen at the moment the
+  // load fails — the one the reader still sees, since nothing was activated.
+  const t = useTranslation();
+  const toast = useOptionalToast();
 
   // The pre-setup mirror, adopted when the row holds no choice yet. The boot
   // has already hydrated it before its ready gate opened, so the first paint
@@ -110,45 +116,78 @@ export function useLanguageChoice({ preSetup = false }: { preSetup?: boolean } =
   async function choose(next: Locale | null) {
     if (next === chosenLocale() && targetLocale(next) === activeLocale()) return;
     if (preSetup && next === null) return;
-    const previous = chosenLocale();
-    // The language becomes active only once its catalog is here: a failed or
-    // superseded load activates nothing, so this choice writes nothing.
-    const activated = await activateLocale(next);
-    if (!activated) return;
-    // The choice stands in the settings caches at once (#939): a save
-    // whose click lands while the write is in flight reads the row's
+    // The choice stands in the settings caches at the click (#939): a save
+    // whose click lands while the catalog is still on its way reads the row's
     // cache at that moment and must see the pending choice, never the
     // pre-switch answer. The reads already in flight are cancelled first
     // (#940) — an older answer landing after the patch would replace the
-    // pending choice with pre-choice truth, and the cancellation's own
-    // revert writes the pre-fetch state down, so the patch must come
-    // after it. The abandoned answers' writes are dropped; the choice's
-    // own invalidation refetch follows the write with the fresher truth.
-    // A refusal unwinds only the patch that is still the seam's last one
-    // — a newer choice's value stands everywhere the choice wrote (the
-    // caches, the store, the mirror). (The structural 409 below patches
-    // nothing: pre-setup the strict entry cannot exist — the row never
-    // answered — and the tolerant entry holds no locale.)
+    // pending choice with pre-choice truth, and the cancellation's own revert
+    // writes the pre-fetch state down, so the patch must come after it. The
+    // abandoned answers' writes are dropped; the choice's own invalidation
+    // refetch follows the write with the fresher truth. Every click is one
+    // layer of the seam's own bookkeeping (see `beginLocaleLayer`): an unwind
+    // later reveals the newest layer a write backs, never an abandoned row.
     void queryClient.cancelQueries({ queryKey: ["settings"] });
-    const generation = patchCachedLocale(next);
+    const layer = beginLocaleLayer(next, preSetup);
+    // A pre-setup language stands in the mirror until the row can hold it; a
+    // post-setup browser-follow choice replaces a stale mirror with the row's
+    // own null at the click, so the boot's re-run cannot read the leftover.
     if (preSetup && next !== null) storePreSetupLocale(next);
+    if (!preSetup && next === null) storePreSetupLocale(null);
+    // The language becomes active only once its catalog is here: a failed or
+    // superseded load activates nothing, so this choice writes nothing.
+    const outcome = await activateLocale(next);
+    if (outcome === "failed") {
+      settleLocaleLayer(layer);
+      toast?.show(t("errors.languageUnavailable"), "warning");
+      return;
+    }
+    if (outcome === "superseded") {
+      // A newer choice owns the caches and the mirror now; this layer is
+      // abandoned and restores nothing.
+      layer.status = "superseded";
+      return;
+    }
+    layer.status = "inflight";
     try {
-      const { response } = await client.PATCH("/api/settings", { body: { locale: next } });
-      // Setup required: the row cannot hold the choice yet — the mirror
-      // stands, and no settings refetch is owed (the row did not change).
-      if (preSetup && response.status === 409) return;
-      if (!response.ok) throw new Error(`refused: ${response.status}`);
-      if (preSetup) storePreSetupLocale(null);
-      void queryClient.invalidateQueries({ queryKey: ["settings"] });
-    } catch {
-      restoreCachedLocale(generation, () => {
-        applyLocale(previous);
-        if (preSetup && previous !== null) storePreSetupLocale(previous);
+      // One chain of writes: each choice's request waits for the one before
+      // it, so the server applies them in click order, and a rejected older
+      // write does not block the latest.
+      await enqueueSettingsWrite(async () => {
+        const { response } = await client.PATCH("/api/settings", { body: { locale: next } });
+        // Setup required: the row cannot hold the choice yet — the mirror
+        // stands, and no settings refetch is owed (the row did not change).
+        if (preSetup && response.status === 409) {
+          landLocaleLayer(layer, { setupRequired: true });
+          return;
+        }
+        if (!response.ok) throw new Error(`refused: ${response.status}`);
+        landLocaleLayer(layer);
       });
+    } catch {
+      settleLocaleLayer(layer);
     }
   }
 
   return { locale, chosen, choose };
+}
+
+/**
+ * The module's one write chain: every choice's `PATCH /api/settings` waits
+ * for the one before it, so the server applies the choices in click order and
+ * the last click is the row's value. A rejected older write is swallowed for
+ * the chain's sake — the latest still goes out — while its own caller still
+ * sees the rejection and restores what the refusal owes.
+ */
+let settingsWrite: Promise<unknown> = Promise.resolve();
+
+function enqueueSettingsWrite<T>(task: () => Promise<T>): Promise<T> {
+  const run = settingsWrite.then(task, task);
+  settingsWrite = run.then(
+    () => undefined,
+    () => undefined,
+  );
+  return run;
 }
 
 /**
@@ -161,44 +200,216 @@ export function useLanguageChoice({ preSetup = false }: { preSetup?: boolean } =
  * locale — the outage's dressed nulls read exactly like a stored follow —
  * is left for the landed refetch to reconcile. A `null` choice is a real
  * assertion (the row now follows the browser) and moves the entries like
- * any other. Each patch takes the seam's next generation, so a refusal
- * can tell whether its own patch is still the last one written.
+ * any other.
+ *
+ * Every click is one LAYER of this seam's bookkeeping, kept until it
+ * settles or is dropped: its `next` and `previous` (the store's choice at the
+ * click), the mirror it stands for, the rows it moved (prior
+ * and patched) and its state — loading, applied with its write in flight,
+ * landed, failed or superseded. The invariant the layers exist for: after
+ * any settle the caches, `chosen`, the active language and the mirror show
+ * the state the server holds or will hold once the writes still in flight
+ * land — never a row no landed or in-flight write backs.
  */
-let lastLocalePatch: {
-  generation: number;
-  moved: Array<{ key: readonly unknown[]; prior: unknown }>;
-} | null = null;
+type LocaleLayerStatus = "loading" | "inflight" | "landed" | "failed" | "superseded";
 
-function patchCachedLocale(next: Locale | null): number {
-  const generation = (lastLocalePatch?.generation ?? 0) + 1;
-  const moved: Array<{ key: readonly unknown[]; prior: unknown }> = [];
+type LocaleLayer = {
+  next: Locale | null;
+  previous: Locale | null;
+  priorMirror: Locale | null;
+  mirror: Locale | null;
+  moved: Array<{ key: readonly unknown[]; prior: unknown; patched: unknown }>;
+  status: LocaleLayerStatus;
+  invalidated: boolean;
+};
+
+let localeLayers: LocaleLayer[] = [];
+
+// The test bed's reset must forget the choice seam's bookkeeping too, or a
+// write one case left in flight could reveal a floor in the next.
+registerCatalogReset(() => {
+  localeLayers = [];
+});
+
+function liveLayer(status: LocaleLayerStatus): boolean {
+  return status === "loading" || status === "inflight" || status === "landed";
+}
+
+function layerIndex(layer: LocaleLayer): number {
+  return localeLayers.indexOf(layer);
+}
+
+function beginLocaleLayer(next: Locale | null, preSetup: boolean): LocaleLayer {
+  // The state before this click: the store's choice, the mirror, and the
+  // rows as they stand — every one of them what an unwind may return to.
+  const previous = chosenLocale();
+  const priorMirror = readPreSetupLocale();
+  const mirror = preSetup && next !== null ? next : !preSetup && next === null ? null : priorMirror;
+  const moved: Array<{ key: readonly unknown[]; prior: unknown; patched: unknown }> = [];
   const patch = (key: readonly unknown[], tolerant: boolean) => {
     const cached = queryClient.getQueryData<{ locale: string | null }>(key);
     if (cached === undefined) return;
     if (tolerant && cached.locale === null) return;
-    moved.push({ key, prior: cached });
-    queryClient.setQueryData(key, { ...cached, locale: next });
+    const patched = { ...cached, locale: next };
+    moved.push({ key, prior: cached, patched });
+    queryClient.setQueryData(key, patched);
   };
   patch(["settings", "read"], false);
   patch(["settings"], true);
-  lastLocalePatch = { generation, moved };
-  return generation;
+  // A dead layer is dropped only when no live layer sits above it: the dead
+  // top's priors are always behind the cache (a hydration superseded it after
+  // a refetch brought the row), so the next click may replace it as the floor;
+  // a dead layer under a live one still carries that live layer's floor.
+  let end = localeLayers.length;
+  while (end > 0 && !liveLayer(localeLayers[end - 1].status)) end -= 1;
+  localeLayers = localeLayers.slice(0, end);
+  const layer: LocaleLayer = {
+    next,
+    previous,
+    priorMirror,
+    mirror,
+    moved,
+    status: "loading",
+    invalidated: false,
+  };
+  localeLayers.push(layer);
+  return layer;
 }
 
-/** Undo a patch — but only its OWN (#940's mirror variant): a refusal
- *  whose patch has been superseded by a newer choice's patch must not
- *  restore its snapshot over the newer value. The comparison is by
- *  GENERATION, not by value: a later choice can re-assert the same
- *  locale, and the snapshots' row halves are identical when no refetch
- *  landed in between, so equality alone cannot tell "this request's
- *  write" from "a newer choice that wrote the same thing". The
- *  generation is exactly the "a newer choice stands" predicate. `onOwn`
- *  runs the store's restore under the same guard — the caches, the
- *  visible language and the mirror move together or not at all. */
-function restoreCachedLocale(generation: number, onOwn: () => void): void {
-  if (lastLocalePatch === null || lastLocalePatch.generation !== generation) return;
-  for (const entry of lastLocalePatch.moved) queryClient.setQueryData(entry.key, entry.prior);
-  onOwn();
+/** A layer's write landed: it is truth. Every layer below it is dropped —
+ *  their choices are superseded by a row the server holds — and the layer
+ *  becomes the floor. Its invalidation is skipped only while a newer live
+ *  layer stands above it; that debt is paid when the unwind reveals it. */
+function landLocaleLayer(layer: LocaleLayer, { setupRequired = false } = {}): void {
+  const index = layerIndex(layer);
+  if (index < 0) return;
+  if (setupRequired) {
+    // The structural 409 is not a write: the row does not exist, so this
+    // layer must not become a backing state a later refusal reveals. Remove
+    // only this layer — a newer live layer above it keeps its own floor —
+    // and touch neither the mirror nor the settings cache: the mirror and
+    // `chosen` already hold the accepted pre-setup choice, the next click
+    // captures them as its floor, and nothing the server holds changed.
+    localeLayers = localeLayers.filter((candidate) => candidate !== layer);
+    return;
+  }
+  layer.status = "landed";
+  localeLayers = localeLayers.slice(index);
+  // A landed write spends the mirror in both modes. When a newer live layer
+  // stands above, the write is not allowed to touch the shared mirror now,
+  // but the layer's own mirror debt is booked as spent so a later reveal
+  // cannot write a stale mirror back.
+  layer.mirror = null;
+  if (localeLayers.slice(1).some((candidate) => liveLayer(candidate.status))) {
+    layer.invalidated = true;
+    return;
+  }
+  layer.invalidated = false;
+  storePreSetupLocale(null);
+  void queryClient.invalidateQueries({ queryKey: ["settings"] });
+  // The landed row is the cache's truth now; no later unwind needs this
+  // layer as a base, so the stack empties.
+  localeLayers = [];
+}
+
+/** The state before the oldest click still in the stack: its rows, its
+ *  choice, its mirror. No write backs anything in the stack — the oldest
+ *  layer may be a failed one that a live layer above left in place (H1). */
+function revealLocaleFloor(): void {
+  const floor = localeLayers[0];
+  if (floor === undefined) return;
+  for (const entry of floor.moved) queryClient.setQueryData(entry.key, entry.prior);
+  applyLocale(floor.previous);
+  storePreSetupLocale(floor.priorMirror);
+  localeLayers = [];
+}
+
+/**
+ * The floor asks the server once, directly through the client the write uses —
+ * not the tolerant settings query, whose answer this path has to reconcile
+ * into both entries itself. The live answer IS the reconciliation: on an ok
+ * body it writes the row into both settings caches through the hooks' own
+ * shapers (`settingsRow`, `settingsReadRow`), so the boot adopts it and no
+ * second request is issued. A failed or refused request leaves the floor, the
+ * toast and the page as they are. And
+ * only when no live layer stands when the answer arrives: a click made while
+ * the ask is out owns the state, and its own landing reconciles (round 2's I1
+ * must not return through this door). A settings fetch that landed during the
+ * ask owns the row too: the answer is the row as of its request, so an entry
+ * whose fetch sequence advanced after that moment is fresher and the ask
+ * writes nothing.
+ */
+async function askLocaleFloorOnce(): Promise<void> {
+  // The moment the answer will speak for: each settings entry's fetch
+  // sequence. A refetch that lands in the ask's own millisecond still
+  // increments its counter, so sequence — not wall clock — decides whether
+  // the ask was overtaken.
+  const askedCounts = ([["settings"], ["settings", "read"]] as const).map(
+    (key) => queryClient.getQueryState(key)?.dataUpdateCount ?? 0,
+  );
+  let response: Response;
+  let data: SettingsPayload | undefined;
+  try {
+    ({ data, response } = await client.GET("/api/settings"));
+  } catch {
+    return;
+  }
+  if (!response.ok || !data) return;
+  if (localeLayers.some((layer) => liveLayer(layer.status))) return;
+  // A save or theme write in the window refetched and landed: that row is
+  // fresher than this answer, and the answer may not put an older state back.
+  // A refetch still in flight when the answer arrives does not count — its own
+  // landing overtakes the write.
+  const overtaken = ([["settings"], ["settings", "read"]] as const).some(
+    (key, at) => (queryClient.getQueryState(key)?.dataUpdateCount ?? 0) > askedCounts[at],
+  );
+  if (overtaken) return;
+  // Each entry in the shape its own query function answers with — the same
+  // shapers those functions use, so a field added to the row cannot be
+  // silently missing here.
+  queryClient.setQueryData(["settings"], settingsRow(data));
+  queryClient.setQueryData(["settings", "read"], settingsReadRow(data));
+}
+
+/** The newest layer a write backs: its rows, its language, its mirror. Every
+ *  layer above it is dropped (failed, superseded or unreachable). A landed
+ *  backing is truth: the stack empties and its skipped refetch is paid. */
+function revealLocaleLayer(backing: LocaleLayer): void {
+  const index = layerIndex(backing);
+  if (index < 0) return;
+  for (const entry of backing.moved) queryClient.setQueryData(entry.key, entry.patched);
+  applyLocale(backing.next);
+  storePreSetupLocale(backing.mirror);
+  localeLayers = localeLayers.slice(0, index + 1);
+  if (backing.status !== "landed") return;
+  localeLayers = [];
+  if (backing.invalidated) {
+    backing.invalidated = false;
+    void queryClient.invalidateQueries({ queryKey: ["settings"] });
+  }
+}
+
+/** A layer failed to load or its write was refused. It is abandoned wherever
+ *  it sits, so an unwind above it walks past it. A newer live layer owns the
+ *  state; otherwise the unwind reveals the newest backed layer, or the floor.
+ *  The floor then asks the server once (see `askLocaleFloorOnce`), so a row
+ *  another writer moved is reconciled whether the failure was a load or a
+ *  write. */
+function settleLocaleLayer(layer: LocaleLayer): void {
+  layer.status = "failed";
+  const index = layerIndex(layer);
+  if (index < 0) return;
+  if (localeLayers.slice(index + 1).some((candidate) => liveLayer(candidate.status))) return;
+  const backing = localeLayers
+    .slice(0, index)
+    .reverse()
+    .find((candidate) => candidate.status === "inflight" || candidate.status === "landed");
+  if (backing !== undefined) {
+    revealLocaleLayer(backing);
+    return;
+  }
+  revealLocaleFloor();
+  void askLocaleFloorOnce();
 }
 
 /** The radio face's drafted geometries — each door's port, kept verbatim. */

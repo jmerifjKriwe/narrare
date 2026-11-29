@@ -224,16 +224,19 @@ def test_the_language_cards_follow_the_registry_order(page: Page, installed: Sta
 def test_a_language_is_loaded_only_when_it_is_read(page: Page, installed: Stack) -> None:
     asked: list[str] = []
     page.on("request", lambda request: asked.append(request.url))
+
+    def module_requests(code: str) -> int:
+        return sum(1 for url in asked if f"/lib/generated/catalogs/{code}.ts" in url)
+
     goto_settings(page)
     expect(page.get_by_role("heading", name=HEADING_DE)).to_be_visible()
+    # Nothing has read French yet: an eager import would already have asked.
+    assert module_requests("fr") == 0, "the switched-to language is not fetched before it is read"
     page.get_by_text("Français", exact=True).click()
     expect(page.get_by_role("heading", name=HEADING_FR)).to_be_visible()
     page.reload()
     expect(page.get_by_role("heading", name=HEADING_FR)).to_be_visible()
     await_settings(locale="fr")
-
-    def module_requests(code: str) -> int:
-        return sum(1 for url in asked if f"/lib/generated/catalogs/{code}.ts" in url)
 
     assert module_requests("de") >= 1, "the browser's language is fetched when it is read"
     assert module_requests("fr") >= 1, "a switched-to language is fetched when it is read"
