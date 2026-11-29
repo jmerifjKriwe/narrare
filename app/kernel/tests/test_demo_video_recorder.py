@@ -449,3 +449,43 @@ def test_fake_page_expect_response_matches_its_predicate() -> None:
         page.expect_response(lambda response: response.request.method == "GET"),
     ):
         pytest.fail("the body must not run")
+
+
+def test_move_pointer_waits_for_the_pre_roll_and_leaves_the_pointer_there() -> None:
+    clock, page = fake_page()
+    recorder = Recorder(
+        cast("Page", page), {"a": ("T", "C"), "b": ("T", "C")}, clock=clock.monotonic
+    )
+    recorder.start()
+    page.boxes["rest"] = {"x": 500.0, "y": 300.0, "width": 100.0, "height": 40.0}
+    with recorder.chapter("a", None) as handle:
+        handle.move_pointer(page.get_by_test_id("rest"))
+    moves = [e for e in page.events if e[0] == "mouse-move"]
+    assert not any(e[0] == "click" for e in page.events)
+    assert len(moves) == 16
+    assert (moves[-1][1], moves[-1][2]) == (550.0, 320.0)
+    # The first chapter starts at zero: the gesture waits out the 1.2 s pre-roll.
+    assert cast("float", moves[0][4]) >= 1.2 - 1e-9
+    # A later click glides from where the pointer rests, not from the session origin.
+    with recorder.chapter("b", page.get_by_test_id("box")) as handle:
+        handle.click(page.get_by_test_id("box"))
+    after = [e for e in page.events if e[0] == "mouse-move"][16:]
+    assert (after[0][1], after[0][2]) == pytest.approx(
+        (550.0 + (200.0 - 550.0) / 16, 320.0 + (120.0 - 320.0) / 16)
+    )
+
+
+def test_place_pointer_seeds_the_real_pointer_and_the_next_glide() -> None:
+    clock, page = fake_page()
+    recorder = Recorder(cast("Page", page), {"a": ("T", "C")}, clock=clock.monotonic)
+    recorder.place_pointer(640.0, 360.0)
+    seeded = [e for e in page.events if e[0] == "mouse-move"]
+    assert (seeded[-1][1], seeded[-1][2]) == (640.0, 360.0)
+    recorder.start()
+    with recorder.chapter("a", page.get_by_test_id("box")) as handle:
+        handle.move_pointer(page.get_by_test_id("box"))
+    moves = [e for e in page.events if e[0] == "mouse-move"]
+    assert len(moves) == 17  # the seed, then the gesture's sixteen steps
+    assert (moves[1][1], moves[1][2]) == pytest.approx(
+        (640.0 + (200.0 - 640.0) / 16, 360.0 + (120.0 - 360.0) / 16)
+    )

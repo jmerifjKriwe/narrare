@@ -7,19 +7,14 @@ from typing import TYPE_CHECKING, cast
 
 from playwright.sync_api import expect
 
-from scripts.demo_video.recorder import (
-    POINTER_STEP_MS,
-    POINTER_STEPS,
-    PREROLL_EASE_SECONDS,
-    Recorder,
-)
+from scripts.demo_video.recorder import Recorder
 from scripts.demo_video_manifest import CaptureError, Clip
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
     import httpx
-    from playwright.sync_api import Locator, Page
+    from playwright.sync_api import Page
 
 CHAPTER_TITLE = "Ghost in the Machine"
 SEED_MARKER = "Lila was out there"
@@ -109,32 +104,13 @@ def _read_demo_scene(
     return find_demo_scene([chapter], scenes.json(), allow_continuation=allow_continuation)
 
 
-def _rest_pointer(page: Page, source: Locator, target: Locator) -> None:
-    """Glide the real pointer from one control onto another that is never pressed."""
-    origin = source.bounding_box()
-    box = target.bounding_box()
-    if origin is None or box is None:
-        return
-    from_x = origin["x"] + origin["width"] / 2
-    from_y = origin["y"] + origin["height"] / 2
-    target_x = box["x"] + box["width"] / 2
-    target_y = box["y"] + box["height"] / 2
-    for step in range(1, POINTER_STEPS + 1):
-        fraction = step / POINTER_STEPS
-        page.mouse.move(
-            from_x + (target_x - from_x) * fraction,
-            from_y + (target_y - from_y) * fraction,
-            steps=1,
-        )
-        page.wait_for_timeout(POINTER_STEP_MS)
-
-
 def capture(page: Page, api: httpx.Client, novel_id: str, locale: str) -> Clip:
     """Drive the real continuation UI and return one recording's chapter map."""
     copy = continuation_copy(locale)
     chapter, scene = _read_demo_scene(api, novel_id)
     scene_id = str(scene["id"])
     recorder = Recorder(page, copy)
+    recorder.place_pointer(640, 360)
 
     page.goto(f"/novels/{novel_id}")
     ribbon = page.get_by_test_id("workspace-ribbon")
@@ -199,8 +175,7 @@ def capture(page: Page, api: httpx.Client, novel_id: str, locale: str) -> Clip:
         )
         # The pointer rests on the acceptance control after the pre-roll, so the Tab
         # hint is the operation the viewer sees; it never presses it.
-        handle.hold(PREROLL_EASE_SECONDS)
-        _rest_pointer(page, continue_writing, accept)
+        handle.move_pointer(accept)
         handle.hold(3.4)
 
     accepted = page.get_by_text(CONTINUATION, exact=True)

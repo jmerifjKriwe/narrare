@@ -74,6 +74,10 @@ class ChapterHandle:
         """Send one named key, which the page shows as a key cap."""
         self._recorder.press(key)
 
+    def move_pointer(self, locator: Locator) -> None:
+        """Rest the real pointer on a control without pressing it."""
+        self._recorder.move_pointer(locator)
+
 
 class Recorder:
     """One recording's chapter clock, camera mode and real input.
@@ -221,6 +225,27 @@ class Recorder:
         self._page.keyboard.press(key)
         self._last_action = self._clock()
         self._last_action_leaves = False
+
+    def place_pointer(self, x: float, y: float) -> None:
+        """Seed the real pointer at a neutral start, before the clip begins.
+
+        A fresh page parks Playwright's mouse at the origin, on the icon rail; its
+        hover flyout would open over the first chapter. This is not a filmed gesture.
+        """
+        self._page.mouse.move(x, y)
+        self._pointer = (x, y)
+
+    def move_pointer(self, locator: Locator) -> None:
+        """Glide the real pointer onto a control without pressing it.
+
+        This is a presentation gesture, not an action: it waits for the chapter's
+        pre-roll so it never moves during the camera's approach, and it updates the
+        recorder's pointer so a later click glides from where the pointer rests."""
+        self._await_preroll()
+        locator.scroll_into_view_if_needed()
+        box = locator.bounding_box()
+        if box is not None:
+            self._point_at(box)
 
     def hold(self, seconds: float) -> None:
         """Wait in front of the viewer; a hold is not an action and does not show input."""

@@ -191,7 +191,7 @@ def test_capture_walks_the_real_planning_flow(monkeypatch: pytest.MonkeyPatch) -
     )
     assert clip.chapters[0].start == 0.0
     assert clip.chapters[-1].end == pytest.approx(clip.duration)
-    assert captured.holds == [0.3, 1.2, 3.2, 0.5, 3.0]
+    assert captured.holds == [0.3, 3.2, 0.5, 3.0]
 
     for identifier, minimum in {
         "storyboard": 3.1,

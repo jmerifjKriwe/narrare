@@ -256,7 +256,7 @@ def test_capture_accepts_before_saved_and_returns_no_suggestions(
     assert chapters["open"].focus is not None
     assert chapters["saved"].focus is None
     assert chapters["saved"].keep_clear is not None
-    assert captured.holds == [0.3, 3.0, 0.8, 1.2, 3.4, 1.6, 3.5]
+    assert captured.holds == [0.3, 3.0, 0.8, 3.4, 1.6, 3.5]
     for identifier, minimum in {
         "open": 3.0,
         "ask": 2.8,
