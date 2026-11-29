@@ -1,6 +1,6 @@
 import {describe, expect, it} from "vitest";
 
-import {cameraForFrame} from "./camera";
+import {chapterCamera, cameraForFrame, EDGE_SNAP_FRACTION, snapToPageEdges} from "./camera";
 import {captionOpacity} from "./caption";
 import type {DemoChapter} from "./types";
 
@@ -43,6 +43,17 @@ describe("captionOpacity", () => {
 describe("cameraForFrame", () => {
   it("keeps the full recording in frame when a chapter has no focus", () => {
     expect(cameraForFrame([graph], 0, 1920, 1080)).toEqual({scale: 1, x: 0, y: 0});
+  });
+
+  it("eases a focused first chapter from the full frame, never cuts into it", () => {
+    const first: DemoChapter = {
+      ...interview,
+      localStartFrame: 0,
+      focus: {x: 0.703125, y: 0.044444, width: 0.296875, height: 0.911112},
+    };
+
+    expect(cameraForFrame([first], 0, 1920, 1080)).toEqual({scale: 1, x: 0, y: 0});
+    expect(cameraForFrame([first], 18, 1920, 1080)).toEqual({scale: 1.2, x: -192, y: 0});
   });
 
   it("zooms a real full-height side panel and clamps its horizontal pan", () => {
@@ -106,5 +117,67 @@ describe("cameraForFrame", () => {
       x: 432,
       y: 243,
     });
+  });
+});
+
+describe("chapterCamera cut", () => {
+  const relations: DemoChapter = {
+    ...interview,
+    localStartFrame: 0,
+    camera: "cut",
+    focus: {x: 0.73, y: 0.55, width: 0.26, height: 0.12},
+  };
+
+  it("starts a chapter that cuts on its target, without an ease from the old page", () => {
+    expect(chapterCamera(relations, graph, 0, 1920, 1080)).toEqual({
+      scale: 1.75,
+      x: -720,
+      y: -207.9,
+    });
+    expect(chapterCamera(relations, graph, 0, 1920, 1080)).toEqual(
+      chapterCamera(relations, graph, 18, 1920, 1080),
+    );
+  });
+
+  it("keeps easing the first frame of an in-page transition", () => {
+    const eased = {...relations, camera: "ease" as const};
+    expect(chapterCamera(eased, graph, 0, 1920, 1080)).toEqual({scale: 1, x: 0, y: 0});
+  });
+});
+
+describe("snapToPageEdges", () => {
+  it("uses the design's six percent threshold", () => {
+    expect(EDGE_SNAP_FRACTION).toBe(0.06);
+  });
+
+  it("pulls a sliver of the page's left and top edges flush", () => {
+    // Centre origin: at scale 1.2 a visible region from x 16.7 / y 25 means the
+    // page edges sit just inside the viewport. Flush is x = +width*(scale-1)/2.
+    expect(snapToPageEdges({scale: 1.2, x: 172, y: 78}, 1920, 1080)).toEqual({
+      scale: 1.2,
+      x: 192,
+      y: 108,
+    });
+  });
+
+  it("pulls a sliver of the page's right and bottom edges flush", () => {
+    expect(snapToPageEdges({scale: 1.2, x: -172, y: -78}, 1920, 1080)).toEqual({
+      scale: 1.2,
+      x: -192,
+      y: -108,
+    });
+  });
+
+  it("leaves margins wider than the threshold alone", () => {
+    // 176.7 px and 90 px of margin are both above 6 % (115.2 px, 64.8 px).
+    expect(snapToPageEdges({scale: 1.2, x: -20, y: 0}, 1920, 1080)).toEqual({
+      scale: 1.2,
+      x: -20,
+      y: 0,
+    });
+  });
+
+  it("never moves the full frame", () => {
+    expect(snapToPageEdges({scale: 1, x: 0, y: 0}, 1920, 1080)).toEqual({scale: 1, x: 0, y: 0});
   });
 });

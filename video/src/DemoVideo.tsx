@@ -10,7 +10,7 @@ import {
 } from "remotion";
 import {Video} from "@remotion/media";
 
-import {chapterCamera} from "./camera";
+import {chapterCamera, snapToPageEdges} from "./camera";
 import {captionOpacity} from "./caption";
 import {introCopy, resolvedOutro} from "./copy";
 import {chapterWindows, sourceOffset, type ChapterWindow} from "./timeline";
@@ -198,7 +198,7 @@ function ChapterScene({
 }) {
   const frame = useCurrentFrame();
   const {width, height} = useVideoConfig();
-  const camera = chapterCamera(chapter, previous, frame, width, height);
+  const camera = snapToPageEdges(chapterCamera(chapter, previous, frame, width, height), width, height);
 
   return (
     <>

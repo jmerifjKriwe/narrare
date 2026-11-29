@@ -9,6 +9,7 @@ export type Camera = {
 
 const FULL_FRAME: Camera = {scale: 1, x: 0, y: 0};
 const CAMERA_EASE_FRAMES = 18;
+export const EDGE_SNAP_FRACTION = 0.06;
 
 const clamp = (value: number, min: number, max: number) =>
   Math.min(max, Math.max(min, value));
@@ -38,6 +39,10 @@ export function chapterCamera(
   height: number,
 ): Camera {
   const target = targetFor(chapter.focus, width, height);
+  if (chapter.camera === "cut") {
+    // A navigation happened between the chapters: the old page must not ease in.
+    return {scale: round(target.scale), x: round(target.x), y: round(target.y)};
+  }
   const from = previous === null ? FULL_FRAME : targetFor(previous.focus, width, height);
   const progress = clamp(localFrame / CAMERA_EASE_FRAMES, 0, 1);
   const eased = 1 - (1 - progress) ** 3;
@@ -47,6 +52,35 @@ export function chapterCamera(
     x: round(from.x + (target.x - from.x) * eased),
     y: round(from.y + (target.y - from.y) * eased),
   };
+}
+
+export function snapToPageEdges(camera: Camera, width: number, height: number): Camera {
+  const {scale} = camera;
+  if (scale <= 1) return camera;
+
+  // The page layer scales around its centre, so the visible region of the page is
+  // offset from the viewport by (half the scaled overflow - the pan) / scale.
+  // Flush means the page's own edge sits exactly on the viewport edge:
+  // x = +width*(scale-1)/2 for the left, -that for the right (and likewise y).
+  const halfX = (width * (scale - 1)) / 2;
+  const halfY = (height * (scale - 1)) / 2;
+  const left = (halfX - camera.x) / scale;
+  const right = left + width / scale;
+  const top = (halfY - camera.y) / scale;
+  const bottom = top + height / scale;
+  let {x, y} = camera;
+
+  if (left >= 0 && left <= width * EDGE_SNAP_FRACTION) {
+    x = halfX;
+  } else if (right <= width && width - right <= width * EDGE_SNAP_FRACTION) {
+    x = -halfX;
+  }
+  if (top >= 0 && top <= height * EDGE_SNAP_FRACTION) {
+    y = halfY;
+  } else if (bottom <= height && height - bottom <= height * EDGE_SNAP_FRACTION) {
+    y = -halfY;
+  }
+  return {scale, x: round(x), y: round(y)};
 }
 
 export function cameraForFrame(
