@@ -3,11 +3,18 @@
 `just demo-video` captures the running application and renders a short, guided
 MP4. It is a documentation tool, not a product surface and not a merge gate.
 
-The bundled recipe, [`entity-interview.json`](entity-interview.json), uses the
-English UI and opens the `dead-signal` demo, conducts the real entity interview,
-reviews the proposal and saves the resulting entity with its relation. The output is
-[`assets/video/entity-interview.mp4`](../../assets/video/entity-interview.mp4).
-A sibling [`entity-interview.suggestions.json`](../../assets/video/entity-interview.suggestions.json)
+The films are made for **first-time viewers**: someone who has never opened
+Narrare should understand what the product does from the film alone, without a
+voice-over or a click-by-click walkthrough. That goal sets every rule below — how
+long a caption stays, when a chapter starts and ends, where the camera goes, and
+what the cards say.
+
+The bundled recipe [`entity-interview.json`](entity-interview.json) uses the
+English UI, opens the `dead-signal` demo, conducts the real entity interview,
+reviews the proposal and saves the resulting entity with its relation. The output
+is [`assets/video/entity-interview.mp4`](../../assets/video/entity-interview.mp4).
+A sibling
+[`entity-interview.suggestions.json`](../../assets/video/entity-interview.suggestions.json)
 lists newly created entities for maintainer review; it never changes the demo
 archive by itself.
 
@@ -15,6 +22,12 @@ The [`first-start.json`](first-start.json) recipe begins on a genuinely
 unconfigured instance. It chooses `dead-signal`, completes the real setup wizard
 and ends at the library. Its output is
 [`assets/video/first-start.mp4`](../../assets/video/first-start.mp4).
+
+The [`writing-continuation.json`](writing-continuation.json) recipe selects the
+English-only `writing_continuation` package. It opens chapter 1, “Ghost in the
+Machine”, requests a continuation, reviews the ghost proposal, accepts it with
+Tab and waits for autosave. Its output is
+[`assets/video/writing-continuation.mp4`](../../assets/video/writing-continuation.mp4).
 
 ## Run it
 
@@ -53,6 +66,63 @@ The actual pull-request check must be read before merge; if it fails only for th
 reason, its result and this acceptance are recorded here. No pull request exists
 yet, so the check is pending.
 
+## Reading time, holds and the timeline
+
+The film is paced by what a viewer can read, not by how long the capture happened
+to run. The renderer holds a chapter's last live frame until its title and caption
+have been read:
+
+- **15 characters per second**, plus a **0.8 s look** at the frame. A chapter's
+  needed reading time is `ceil((title + caption) / 15 * fps + 0.8 * fps)` frames.
+- A recording live for less than that is **held** on its last live frame for the
+  difference. The hold may not exceed **3 s** and may not exceed the chapter's own
+  live part. A chapter that cannot satisfy both is refused with
+  `chapter '<id>' is live for <n>s but its caption needs <n>s: shorten the caption
+  or let the moment last longer`; the caption is shortened, never sped up.
+- Chapter title **≤ 32** characters, caption **≤ 90**. Film and outro titles
+  **≤ 30**; the intro eyebrow **≤ 45**.
+- `held_s` is the still frame, `gap_s` is the raw tail after the chapter's close
+  that is never shown, and `output_s` is `live_s + held_s`. The pace in the timing
+  table divides by the output length, so it tells the viewer's speed, not the
+  capture's.
+
+A chapter **starts when its screen is ready** — the package waits for the painted
+content, and a paint marker can move the start to the recorded frame that actually
+shows it (incoming alignment). It **freezes at its close**: the last visible
+moment before a navigation or the end of an in-page action. The recorder closes a
+leaving click at the click itself, a normal action 0.15 s after it, and a hold at
+the hold's end; an outgoing paint marker may then move the freeze back to the last
+matching painted frame at or before that close. The raw tail after the close is
+never rendered. This is why no chapter shows the old page after a click, a blank
+route, or a half-loaded shell.
+
+Raw chapters stay contiguous; the time from a close to the next start is
+navigation. If it exceeds 0.6 s the next chapter begins with a **camera cut**;
+otherwise it **eases** in. The first chapter of a clip always eases from the full
+frame. The recorder's action pre-roll waits 1.2 s before the first action of an
+eased chapter and 0.8 s of a cut chapter; the camera's own move is the first
+18 frames (0.6 s), after which it is still until the chapter ends. A page edge
+that lands within **6 %** of the frame edge is **snapped flush**, so no half
+header or margin sliver shows.
+
+Captions use the chapter's keep-clear rectangle — its focus, or the block a
+full-frame chapter talks about. Corners are tried bottom-left, bottom-right,
+top-right, top-left, **40 px** from the edges, with **16 px** padding around the
+keep-clear; the box is at most **600 px** wide and the types are title 40 px,
+caption 32 px, index 16 px. If every corner is blocked, bottom-left stays and the
+sheets show it — the full-frame entity `graph` and the entity `handover` are the
+two documented examples.
+
+The **intro and outro cards are 4 s each (120 frames)**. The intro carries only the
+localized series line and the film title; the outro only its eyebrow, the closing
+claim and the stand-in disclosure. The claim is the recipe's `outro.title`, or the
+localized default when the recipe has none (the entity film uses the default
+`Answers become canon.`). There is no subtitle and no outro body: the recipe has no
+`subtitle` field and its outro carries `title` only. The 120-frame card lengths are
+build defaults; a recipe does not set them.
+
+## Capture fidelity
+
 The capture starts its own API and web stack against a throwaway database. The
 LLM and embedding providers are replaced only at their boundaries by deterministic
 stand-ins. The video says so; it does not present stand-in prose as a live model
@@ -60,21 +130,10 @@ result. An inherited `NARRE_E2E_ATTACH` is refused rather than allowed to point
 the capture at an existing instance.
 
 The pointer and the key caps are recordings, not illustrations. The captured page
-draws the pointer at the session's real pointer position and shows a key cap only for
-a key that was really pressed, for 900 ms. Nothing is drawn that did not happen, and
-printable characters are not echoed as key caps because the typing is already visible
-in the field.
-
-Review sheets are an optional reading aid for the film and need the system `ffmpeg`:
-Remotion's bundled binary lacks the `select`, `tile` and `fps` filters the sheets use.
-`just demo-video` prints the review-sheets directory when a render ends. Without a
-system `ffmpeg` it prints a notice and skips the sheets; that never blocks the render
-or publishing the MP4.
-
-The `first-start` film is the exception: its library chapter carries a paint marker and
-is aligned to the recorded frame after capture, which needs the system `ffmpeg` (Pillow
-does the crops). A marked capture without a system `ffmpeg` fails loudly rather than
-publishing a film whose first library frame is the un-painted shell.
+draws the pointer at the session's real pointer position and shows a key cap only
+for a key that was really pressed, for 900 ms. Nothing is drawn that did not
+happen, and printable characters are not echoed as key caps because the typing is
+already visible in the field.
 
 The browser keeps a 1280×720 CSS viewport for stable package layouts and records
 at a native 1920×1080. The window's device scale factor and the context's device
@@ -90,12 +149,12 @@ or API-key step, so the first-start video does not invent one.
 
 The `writing_continuation` package uses the exact provider-boundary instruction
 `Continue in English with a relay beneath the station.` Its deterministic stand-in
-streams `Somewhere behind the console a relay clicked, once.` Every other continuation
-prompt keeps the existing fake-provider behavior.
+streams `Somewhere behind the console a relay clicked, once.` Every other
+continuation prompt keeps the existing fake-provider behavior.
 
 The deterministic interview stand-in accepts marked input lines such as
-`Entity name: …`, `Description: …` and `Relation: … | connected to`. That syntax is
-a provider-boundary contract for reproducible captures, not text the product UI
+`Entity name: …`, `Description: …` and `Relation: … | connected to`. That syntax
+is a provider-boundary contract for reproducible captures, not text the product UI
 requires a writer to type. The assistant's opening question is the real localized
 UI; the stand-in acknowledges each English object-track answer and asks the next
 question so the recording shows a guided exchange rather than three silent form
@@ -103,6 +162,33 @@ submissions.
 
 A failed capture or render leaves the previous MP4 untouched. Raw WebM files,
 Remotion props and staging files are temporary and are not committed.
+
+## Review sheets
+
+Review sheets are an optional reading aid for the film and need the system
+`ffmpeg`: Remotion's bundled binary lacks the `select`, `tile` and `fps` filters
+the sheets use. `just demo-video` prints the review-sheets directory when a render
+ends. Without a system `ffmpeg` it prints a notice and skips the sheets; that never
+blocks the render or publishing the MP4. A **marked** capture (`first-start`, and
+the entity `handover`'s outgoing close) needs the system `ffmpeg`, so it fails
+loudly without it rather than publishing a film whose frame shows an un-painted
+route shell; unmarked films skip the sheets with a notice.
+
+The sheets are where the film is read before it is trusted:
+
+- `overview.png` — one tile per chapter: the caption placement, the camera
+  framing and the absence of a title badge.
+- `chapter-<clip>-<id>.png` — one settled frame at 60 % of each chapter: the
+  caption placement and camera framing at that point. The focused block is fully in
+  frame where the chapter's action leaves it there; a block taller than the viewport
+  can have its head above the frame (the saved accepted lines do), and the action and
+  boundary strips carry the interaction itself.
+- `action-<n>-<clip>-<id>.png` — eight frames from the chapter's first frame: the
+  cut/ease start is already correct, the pointer is on the control, typed text is
+  readable and a key cap shows `Tab` where one is pressed.
+- `boundary-<n>-<clip>-<id>.png` — frames around the cut: the previous page is
+  held painted through the outgoing hold and the incoming chapter starts painted;
+  no blank or half-loaded tile.
 
 ## Recipes and packages
 
@@ -116,45 +202,46 @@ A recipe selects reusable capture packages in playback order:
   "locale": "de",
   "packages": ["entity_interview"],
   "setup": false,
-  "output": "assets/video/my-feature.mp4"
+  "output": "assets/video/my-feature.mp4",
+  "outro": {"title": "You keep the final say."}
 }
 ```
+
+`title` is the film card (≤ 30 characters); `outro.title` is the closing claim
+(≤ 30, title only — there is no outro body). The intro and outro cards are 120
+frames (4 s) each by default; a recipe does not set them. An unknown field,
+including the retired `subtitle` or an `outro.body`, is refused at load rather
+than ignored.
 
 Each package lives in `scripts/demo_video/packages/<name>.py` and exposes
 `capture(page, api, novel_id, locale)`. It drives the real UI and returns one
 `Clip` with contiguous chapters. A chapter carries its localized title,
 explanatory caption, timing and optional normalized focus rectangle. Remotion
-uses that rectangle for a smooth camera move; the caption stays in a separate
-lower-left area. `trim_before` skips navigation or loading footage before the
-first narrated moment.
+uses that rectangle for a smooth camera move; the caption uses the keep-clear
+placement described above. `trim_before` skips navigation or loading footage
+before the first narrated moment.
 
 Packages share the recipe's fresh demo instance, so later packages can build on
 what earlier ones created. With the default `setup: false`, the CLI installs the
 selected demo before the first package. With `setup: true`, the instance starts
 unconfigured and the package itself must complete setup. The bundled `dead-signal`
-archive remains unchanged:
-new entities exist only in the throwaway run. Each package may return promotion
-suggestions; the runner writes them beside the MP4 as `<stem>.suggestions.json`
-with status `review-required`. The report carries the created entity's type,
-content, aliases, tags and relation. Promoting it into the canonical demo is a
-separate maintainer decision.
+archive remains unchanged: new entities exist only in the throwaway run. Each
+package may return promotion suggestions; the runner writes them beside the MP4
+as `<stem>.suggestions.json` with status `review-required`. The report carries the
+created entity's type, content, aliases, tags and relation. Promoting it into the
+canonical demo is a separate maintainer decision.
 
 The bundled `entity_interview` package deliberately uses `Dr. Maya Chen` from
 `dead-signal` as its relation target and refuses to run if that row disappears
 or the new entity name already exists.
 
-The [`writing-continuation.json`](writing-continuation.json) recipe selects the
-English-only `writing_continuation` package. It opens chapter 1, “Ghost in the
-Machine”, requests a continuation, reviews the ghost proposal, accepts it with
-Tab and waits for autosave. Its output is
-[`assets/video/writing-continuation.mp4`](../../assets/video/writing-continuation.mp4).
-The sibling suggestions report is intentionally empty because continuation
-creates no entity or relation to promote.
-
 The English-only `first_start` package refuses a configured or populated stack,
 then drives the welcome screen, bound template, structure, AI rules, provisioning
-and library. Its suggestions report is also empty: setup imports the canonical
-demo but creates no entity or relation to promote.
+and library. Its suggestions report is empty: setup imports the canonical demo
+but creates no entity or relation to promote.
+
+The `writing_continuation` suggestions report is intentionally empty too: a
+continuation creates no entity or relation to promote.
 
 Reuse means reusing package code and chapter definitions. Every selected package
 runs again against the fresh demo; recordings are not cached.
