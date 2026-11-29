@@ -45,6 +45,7 @@ from collections.abc import (  # noqa: TC003  signatures evaluate
     Mapping,
     MutableMapping,
 )
+from contextlib import suppress
 from typing import Any, NoReturn, cast
 from uuid import UUID  # noqa: TC003  signatures evaluate
 
@@ -425,8 +426,15 @@ async def render(
                 await asyncio.shield(inner)
             except asyncio.CancelledError:
                 # A cancelling scope may re-deliver cancellation while we wait;
-                # yield control so the retry does not busy-spin.
-                await asyncio.sleep(0)
+                # the render — its include reads included — still has to finish
+                # before the caller's cancellation may unwind this coroutine.
+                # Yield so a repeated delivery cannot busy-spin, swallowing one
+                # that lands on the yield itself; once the render is done, the
+                # re-delivered cancellation is raised from here.
+                with suppress(asyncio.CancelledError):
+                    await asyncio.sleep(0)
+                if inner.done():
+                    raise
                 continue
             except Exception:
                 break  # the render failed on its own; the cancellation wins
