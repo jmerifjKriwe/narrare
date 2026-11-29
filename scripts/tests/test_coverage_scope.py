@@ -28,6 +28,18 @@ def test_test_modules_are_not_coverage_source() -> None:
     assert "**/test_*.py" in omit
 
 
+def test_beside_source_test_files_are_not_sonar_main_code() -> None:
+    exclusions = _sonar_exclusions()
+    assert "app/**/test_*.py" in exclusions
+    assert "**/conftest.py" in exclusions
+
+
+def test_test_scaffolding_is_not_coverage_source() -> None:
+    config = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    omit = config["tool"]["coverage"]["report"]["omit"]
+    assert "**/conftest.py" in omit
+
+
 def test_no_codecov_upload_and_sonar_artifact_stays() -> None:
     workflow = (ROOT / ".github/workflows/_test.yml").read_text(encoding="utf-8")
     assert "codecov/codecov-action" not in workflow
