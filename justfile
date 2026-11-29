@@ -104,10 +104,10 @@ test:
 test-file file:
     uv run pytest {{file}} -v
 
-# Every integration test with coverage, for the main-push report. Both roots,
-# like `test`.
+# Every integration test with coverage; its report feeds the SonarCloud scan.
+# Both roots, like `test`.
 test-cov:
-    uv run pytest app scripts/tests --cov --cov-branch --cov-report=xml --junitxml=junit.xml -o junit_family=legacy
+    uv run pytest app scripts/tests --cov --cov-branch --cov-report=xml
 
 # Every capability E2E: real browser, real API, real Postgres. `all` or a
 # capability name overrides the affected default. Workers: the second argument,

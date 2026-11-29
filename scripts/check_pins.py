@@ -93,12 +93,6 @@ PINS: tuple[Pin, ...] = (
         upstream=("github", "pypa/pip-audit"),
     ),
     Pin(
-        name="codecov-cli",
-        files=((".github/workflows/_test.yml", 2),),
-        pattern=r"^[ \t]+version:[ \t]+(v\d+\.\d+\.\d+)[ \t]*$",
-        upstream=("github", "codecov/codecov-cli"),
-    ),
-    Pin(
         name="pgvector",
         files=(
             (".github/workflows/_test.yml", 1),

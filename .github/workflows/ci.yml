@@ -228,10 +228,7 @@ jobs:
   # Same job name, so `ci-required` still names `tests`; the check it
   # reports is `tests / tests`. Every run instruments: the SonarCloud
   # quality gate requires coverage on new code, and a PR scan without
-  # the report reads new_coverage as 0.0 and fails the gate on every
-  # PR. The Codecov uploads stay a main-push affair inside `_test.yml`
-  # — the dashboard keys on those runs — and `CODECOV_TOKEN` is passed
-  # explicitly, never via `secrets: inherit` (spec: reusable workflows).
+  # the report reads new_coverage as 0.0 and fails the gate on every PR.
   #
   # `./`, not `$/`: same trade as `_lint.yml`'s comment — the pinned
   # actionlint image (1.7.12) does not know the self-repository syntax
@@ -248,8 +245,6 @@ jobs:
       contents: read
     with:
       coverage: true
-    secrets:
-      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
 
   # The suites the changes job named, one runner per capability, side by
   # side — writing is the slowest and becomes the wall clock. `fail-fast:

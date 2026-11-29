@@ -1,8 +1,8 @@
 name: Tool pins
 
 # The CI pins Dependabot cannot follow — actionlint's image digest and the
-# version its comment names, zizmor's `version:` input, the Codecov CLI,
-# pip-audit, and the Postgres image digest — checked monthly against their
+# version its comment names, zizmor's `version:` input and pip-audit, plus
+# the Postgres image digest — checked monthly against their
 # upstream releases. Advisory: it opens or updates one issue labelled
 # `ci/tool-pins` and blocks no merge.
 #
