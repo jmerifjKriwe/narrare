@@ -551,7 +551,14 @@ describe("the stage assignment PUT", () => {
     await renderStoryboard();
     const cards = await screen.findAllByTestId("storyboard-card");
     const ankunft = cards.find((card) => within(card).queryByText("Ankunft auf Horizon Station") !== null) as HTMLElement;
-    const select = within(ankunft).getByLabelText(de["planning.storyboard.moveLabel"]);
+    const signal = cards.find((card) => within(card).queryByText("Das Signal im Permafrost") !== null) as HTMLElement;
+    // Each card's select names its own chapter, so assistive technology can
+    // tell the controls apart without reading the surrounding card.
+    const ankunftName = de["planning.storyboard.moveLabel"].replace("{title}", "Ankunft auf Horizon Station");
+    const signalName = de["planning.storyboard.moveLabel"].replace("{title}", "Das Signal im Permafrost");
+    expect(ankunftName).not.toBe(signalName);
+    const select = within(ankunft).getByRole("combobox", { name: ankunftName });
+    expect(within(signal).getByRole("combobox", { name: signalName })).toBeTruthy();
     fireEvent.change(select, { target: { value: "resolution" } });
     await waitFor(() =>
       expect(api.PUT).toHaveBeenCalledWith(
@@ -564,6 +571,20 @@ describe("the stage assignment PUT", () => {
     await waitFor(() =>
       expect(within(stages[2]).getByText("Ankunft auf Horizon Station")).toBeTruthy(),
     );
+  });
+
+  it("an untitled chapter's stage select names the card's fallback title", async () => {
+    BOARD_CHAPTERS.c1 = { ...BOARD_CHAPTERS.c1, title: "   " };
+    await renderStoryboard();
+    const cards = await screen.findAllByTestId("storyboard-card");
+    const untitled = cards.find(
+      (card) => within(card).queryByText(de["planning.crud.untitledChapter"]) !== null,
+    ) as HTMLElement;
+    const name = de["planning.storyboard.moveLabel"].replace(
+      "{title}",
+      de["planning.crud.untitledChapter"],
+    );
+    expect(within(untitled).getByRole("combobox", { name })).toBeTruthy();
   });
 });
 
