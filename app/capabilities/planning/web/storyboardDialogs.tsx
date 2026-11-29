@@ -89,6 +89,8 @@ function ErrorLine({ message, onRetry }: { message: string; onRetry: () => void 
  *  the focus contract. `onDismiss` is the dialog's own guarded close (Escape
  *  and, when `scrimDismiss`, a press outside); focus lands on `focusRef` and
  *  returns to the opener on unmount. */
+const scrimRole = "presentation" as const;
+
 function Modal({
   openerId,
   role,
@@ -127,7 +129,7 @@ function Modal({
   return (
     <div
       data-testid={scrimTestId}
-      role="presentation"
+      role={scrimRole}
       className={`fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4 backdrop-blur-[1px]`}
       onMouseDown={(event) => {
         if (scrimDismiss && event.target === event.currentTarget) onDismiss();
