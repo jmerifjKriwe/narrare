@@ -30,6 +30,8 @@ CAPTURE_HEIGHT = 720
 # native 1920x1080 instead of being padded or upscaled.
 CAPTURE_SCALE = 1.5
 CAMERA_MODES = ("ease", "cut")
+# The renderer's camera clamp; a chapter's package-local zoom may reach it but not pass it.
+MAX_CAMERA_SCALE = 1.75
 # A paint crop carries a little context around the marked region, in CSS pixels.
 MARKER_PAD_CSS = 8
 # A viewer reads roughly fifteen characters a second and needs a beat to look at the
@@ -111,6 +113,9 @@ class Chapter:
     freeze_from: float | None = None
     keep_clear: Focus | None = None
     camera: str = "ease"
+    # A package-local zoom multiplier on the focus's own camera scale, for a proof
+    # block too wide for the focus formula to zoom (owner exception, 2026-11-29).
+    zoom: float = 1.0
 
 
 PaintEdge = Literal["incoming", "outgoing"]
@@ -301,6 +306,7 @@ class PlacedChapter:
     duration_frames: int
     keep_clear: Focus | None
     camera: str
+    zoom: float = 1.0
 
 
 @dataclass(frozen=True)
@@ -521,6 +527,15 @@ def build_video_props(
                     f"chapter {chapter.id!r} caption is {len(chapter.caption)} characters; "
                     f"the limit is {CAPTION_MAX_CHARS}"
                 )
+            if not math.isfinite(chapter.zoom) or not 1.0 <= chapter.zoom <= MAX_CAMERA_SCALE:
+                raise TimelineError(
+                    f"chapter {chapter.id!r} zoom is {chapter.zoom:g}; "
+                    f"it must be between 1.0 and {MAX_CAMERA_SCALE}"
+                )
+            if chapter.focus is None and chapter.zoom != 1.0:
+                raise TimelineError(
+                    f"chapter {chapter.id!r} sets a zoom without a focus to magnify"
+                )
             local_start = round(chapter.start * fps)
             local_end = round(chapter.end * fps)
             if local_end - local_start <= 0:
@@ -560,6 +575,7 @@ def build_video_props(
                     duration_frames=live_frames + hold,
                     keep_clear=chapter.keep_clear,
                     camera=chapter.camera,
+                    zoom=chapter.zoom,
                 )
             )
         clip_frames = sum(chapter.duration_frames for chapter in placed_chapters)
@@ -666,6 +682,7 @@ def write_video_props(path: Path, props: VideoProps) -> None:
                             asdict(chapter.keep_clear) if chapter.keep_clear is not None else None
                         ),
                         "camera": chapter.camera,
+                        "zoom": chapter.zoom,
                     }
                     for chapter in clip.chapters
                 ],

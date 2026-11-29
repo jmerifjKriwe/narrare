@@ -181,3 +181,29 @@ describe("snapToPageEdges", () => {
     expect(snapToPageEdges({scale: 1, x: 0, y: 0}, 1920, 1080)).toEqual({scale: 1, x: 0, y: 0});
   });
 });
+
+describe("a package-local zoom", () => {
+  it("multiplies a wide focus's full-frame scale and clamps the pan to the page", () => {
+    const strip: DemoChapter = {
+      ...graph,
+      focus: {x: 0.075, y: 0.1598, width: 0.9, height: 0.3054},
+      zoom: 1.23,
+    };
+
+    expect(chapterCamera(strip, null, 18, 1920, 1080)).toEqual({
+      scale: 1.23,
+      x: -59.04,
+      y: 124.2,
+    });
+  });
+
+  it("never passes the renderer's 1.75 clamp", () => {
+    const tight: DemoChapter = {
+      ...graph,
+      focus: {x: 0.05, y: 0.1, width: 0.2, height: 0.2},
+      zoom: 1.75,
+    };
+
+    expect(chapterCamera(tight, null, 18, 1920, 1080).scale).toBe(1.75);
+  });
+});

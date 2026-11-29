@@ -9,17 +9,20 @@ export type Camera = {
 
 const FULL_FRAME: Camera = {scale: 1, x: 0, y: 0};
 const CAMERA_EASE_FRAMES = 18;
+// Kept in step with scripts/demo_video_manifest.py MAX_CAMERA_SCALE.
+export const MAX_CAMERA_SCALE = 1.75;
 export const EDGE_SNAP_FRACTION = 0.06;
 
 const clamp = (value: number, min: number, max: number) =>
   Math.min(max, Math.max(min, value));
 
-function targetFor(focus: DemoFocus | null, width: number, height: number): Camera {
+function targetFor(focus: DemoFocus | null, width: number, height: number, zoom = 1): Camera {
   if (focus === null) return FULL_FRAME;
 
   const widthScale = (1.45 * 0.4) / focus.width;
   const heightScale = Math.max(1.2, 0.92 / focus.height);
-  const scale = clamp(Math.min(widthScale, heightScale), 1, 1.75);
+  const base = clamp(Math.min(widthScale, heightScale), 1, MAX_CAMERA_SCALE);
+  const scale = clamp(base * zoom, 1, MAX_CAMERA_SCALE);
   const centerX = focus.x + focus.width / 2;
   const centerY = focus.y + focus.height / 2;
   const maxX = (width * (scale - 1)) / 2;
@@ -38,12 +41,13 @@ export function chapterCamera(
   width: number,
   height: number,
 ): Camera {
-  const target = targetFor(chapter.focus, width, height);
+  const target = targetFor(chapter.focus, width, height, chapter.zoom ?? 1);
   if (chapter.camera === "cut") {
     // A navigation happened between the chapters: the old page must not ease in.
     return {scale: round(target.scale), x: round(target.x), y: round(target.y)};
   }
-  const from = previous === null ? FULL_FRAME : targetFor(previous.focus, width, height);
+  const from =
+    previous === null ? FULL_FRAME : targetFor(previous.focus, width, height, previous.zoom ?? 1);
   const progress = clamp(localFrame / CAMERA_EASE_FRAMES, 0, 1);
   const eased = 1 - (1 - progress) ** 3;
 

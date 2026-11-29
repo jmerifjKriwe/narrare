@@ -14,6 +14,8 @@ export type DemoChapter = {
   focus: DemoFocus | null;
   keepClear: DemoFocus | null;
   camera: DemoCameraMode;
+  /** A package-local multiplier on the focus's camera scale; unset means 1. */
+  zoom?: number;
   localStartFrame: number;
   liveFrames: number;
   holdFrames: number;

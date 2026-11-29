@@ -927,6 +927,7 @@ def test_writer_never_serializes_paint_markers(tmp_path: Path) -> None:
                         "focus": None,
                         "keepClear": None,
                         "camera": None,
+                        "zoom": None,
                     }
                 ],
             }
@@ -984,3 +985,61 @@ def test_bundled_writing_recipe_keeps_only_the_final_say_title() -> None:
     recipe = load_recipe(root / "docs/demos/writing-continuation.json")
 
     assert recipe.outro == OutroCopy(title="You keep the final say.")
+
+
+def test_props_carry_a_package_local_zoom(tmp_path: Path) -> None:
+    clip = _clip(
+        Chapter(
+            id="a",
+            title="T",
+            caption="C",
+            start=0.0,
+            end=2.0,
+            focus=Focus(0.075, 0.1598, 0.9, 0.3054),
+            freeze_from=2.0,
+            zoom=1.23,
+        )
+    )
+    props = build_video_props(_recipe(), (clip,))
+    path = tmp_path / "props.json"
+
+    write_video_props(path, props)
+
+    assert props.clips[0].chapters[0].zoom == 1.23
+    chapter = json.loads(path.read_text(encoding="utf-8"))["clips"][0]["chapters"][0]
+    assert chapter["zoom"] == 1.23
+
+
+def test_chapter_rejects_a_zoom_without_a_focus() -> None:
+    clip = _clip(
+        Chapter(
+            id="a",
+            title="T",
+            caption="C",
+            start=0.0,
+            end=2.0,
+            focus=None,
+            freeze_from=2.0,
+            zoom=1.23,
+        )
+    )
+    with pytest.raises(TimelineError, match="without a focus"):
+        build_video_props(_recipe(), (clip,))
+
+
+def test_chapter_rejects_a_zoom_outside_the_camera_limits() -> None:
+    for zoom in (0.9, 1.8, float("nan")):
+        clip = _clip(
+            Chapter(
+                id="a",
+                title="T",
+                caption="C",
+                start=0.0,
+                end=2.0,
+                focus=Focus(0.075, 0.1598, 0.9, 0.3054),
+                freeze_from=2.0,
+                zoom=zoom,
+            )
+        )
+        with pytest.raises(TimelineError, match="zoom"):
+            build_video_props(_recipe(), (clip,))
