@@ -397,7 +397,7 @@ def test_library_records_a_paint_marker_and_starts_immediately(
     assert [
         (marker.chapter_id, marker.edge, marker.min_live, marker.crop) for marker in markers
     ] == [
-        ("welcome", "outgoing", 3.4, (0, 0, 1920, 648)),
+        ("welcome", "outgoing", 3.4, (138, 138, 462, 222)),
         ("structure", "incoming", 2.8, (138, 138, 462, 222)),
         ("structure", "outgoing", 2.8, (0, 0, 1920, 144)),
         ("ai_rules", "incoming", 3.8, (138, 138, 462, 222)),

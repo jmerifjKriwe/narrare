@@ -105,8 +105,11 @@ def capture(page: Page, api: httpx.Client, novel_id: str, locale: str) -> Clip:
     with recorder.chapter("welcome", dead_signal_link) as handle:
         expect(welcome).to_be_visible()
         handle.hold(3.55)
-        welcome_out = viewport_marker(
+        # The card is content-rich: a viewport crop matched the blank page a leaving
+        # click paints under the 8.0 MAD threshold, so the freeze stayed on the blank.
+        welcome_out = paint_marker(
             page.screenshot(),
+            dead_signal_link.bounding_box(),
             "welcome",
             edge="outgoing",
             min_live=LIVE_MINIMUMS["welcome"],
