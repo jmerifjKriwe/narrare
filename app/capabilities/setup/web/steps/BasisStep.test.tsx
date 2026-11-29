@@ -115,7 +115,14 @@ describe("the basis step — the blank path", () => {
       .toBeTruthy();
     expect(screen.getByText(de["setup.basis.optionA.title"])).toBeTruthy();
     expect(screen.getByText(de["setup.basis.optionB.title"])).toBeTruthy();
-    expect(document.title).toBe(`${de["setup.basis"]} — ${t("app.title")}`);
+    // The tab's name is pushed by `usePageTitle`'s effect, one commit after the
+    // heading exists — and the shell's `applyBaseTitle` effect re-composes it
+    // once the German catalog is active (`web/routes/__root.tsx`, on the
+    // locale). Under load either lands a tick after `findByRole` returns, so
+    // the title is awaited instead of racing the effect.
+    await waitFor(() =>
+      expect(document.title).toBe(`${de["setup.basis"]} — ${t("app.title")}`),
+    );
 
     // The stepper: step one active, the other three named and waiting.
     const stepper = screen.getByRole("navigation", { name: de["setup.wizard.progress"] });
