@@ -455,7 +455,9 @@ def test_capture_records_the_interview_in_six_ordered_chapters(
         packages=("entity_interview",),
         output=Path("demo.mp4"),
     )
-    build_video_props(recipe, (clip,))
+    placed = build_video_props(recipe, (clip,)).clips[0].chapters
+    for chapter in placed:
+        assert chapter.hold_frames <= min(90, chapter.live_frames)
 
 
 def test_answers_chapter_frames_the_panel_that_holds_the_composer(

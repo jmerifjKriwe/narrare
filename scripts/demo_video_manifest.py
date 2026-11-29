@@ -40,9 +40,6 @@ LOOK_SECONDS = 0.8
 MAX_HOLD_SECONDS = 3.0
 TITLE_MAX_CHARS = 32
 CAPTION_MAX_CHARS = 90
-# The intro eyebrow's 45-character budget is enforced in video/src/copy.test.ts,
-# which iterates INTRO_COPY_LINES; this constant names the shared design limit.
-INTRO_EYEBROW_MAX_CHARS = 45
 CARD_TITLE_MAX_CHARS = 30
 _EPSILON = 1e-9
 

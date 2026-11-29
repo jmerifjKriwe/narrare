@@ -140,12 +140,19 @@ def capture(page: Page, api: httpx.Client, novel_id: str, locale: str) -> Clip:
         expect(ghost).to_be_visible()
 
     accept = page.get_by_role("button", name="Accept suggestion")
-    with recorder.chapter("review", ghost) as handle:
+    with recorder.chapter("review", ghost, scroll=False) as handle:
         expect(accept).to_be_visible(timeout=10_000)
         expect(ghost).to_contain_text(CONTINUATION)
         expect(prose).to_contain_text("Lila was out there")
         expect(prose).not_to_contain_text(CONTINUATION)
-        ghost.evaluate("element => element.scrollIntoView({block: 'center'})")
+        # The ghost is the tail of a scroll container whose bottom sits under the
+        # prompt bar; at max scroll its Tab hint is clipped. Give it scroll room so
+        # it can centre above the bar, and measure the focus as filmed (scroll=False).
+        ghost.evaluate(
+            "element => { const room = document.createElement('div');"
+            " room.style.height = '180px'; element.after(room);"
+            " element.scrollIntoView({block: 'center'}); }"
+        )
         handle.hold(3.4)
 
     accepted = page.get_by_text(CONTINUATION, exact=True)

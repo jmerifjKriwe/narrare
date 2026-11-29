@@ -231,6 +231,25 @@ def test_capture_drives_the_real_setup_order_and_returns_no_suggestions(
         freeze_from = chapter.freeze_from
         assert freeze_from is not None
         assert freeze_from - chapter.start >= minimum - 1e-9
+    # The reading rule holds on the *captured* six chapters, not a synthetic fixture.
+    placed = (
+        build_video_props(
+            Recipe(
+                id="first-start",
+                title="From first open to ready",
+                demo="dead-signal",
+                locale="en",
+                packages=("first_start",),
+                output=Path("assets/video/first-start.mp4"),
+            ),
+            (clip,),
+        )
+        .clips[0]
+        .chapters
+    )
+    assert len(placed) == len(CHAPTER_IDS)
+    for chapter in placed:
+        assert chapter.hold_frames <= min(90, chapter.live_frames)
     # The first screen eases in; every later chapter follows a navigation settle.
     assert chapters["welcome"].camera == "ease"
     for identifier in CHAPTER_IDS[1:]:
@@ -402,7 +421,10 @@ def test_library_hold_survives_a_half_second_paint_alignment() -> None:
         chapters=(Chapter("library", title, caption, 0.0, 5.0, None, freeze_from=4.5),),
     )
 
-    chapter = build_video_props(recipe, (clip,)).clips[0].chapters[0]
+    placed = build_video_props(recipe, (clip,)).clips[0].chapters
+    for placed_chapter in placed:
+        assert placed_chapter.hold_frames <= min(90, placed_chapter.live_frames)
+    chapter = placed[0]
 
     assert chapter.live_frames == 135  # 4.5 s after the alignment
     assert chapter.hold_frames == 77  # 7.1 s reading need minus 4.5 s live

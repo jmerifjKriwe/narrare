@@ -157,6 +157,7 @@ def capture(page: Page, api: httpx.Client, novel_id: str, locale: str) -> Clip:
     structure = page.get_by_role("heading", name="Dramaturgic framework & narrative architecture")
     typology = page.get_by_role("radio", name="The Architect (Plotter)")
     form = page.get_by_role("radio", name="Classic three-act arc")
+    form_group = page.get_by_role("radiogroup", name="Dramaturgic form")
     continue_step_3 = page.get_by_role(
         "button", name="Continue to step 3 — AI partner & causality rules"
     )
@@ -169,7 +170,7 @@ def capture(page: Page, api: httpx.Client, novel_id: str, locale: str) -> Clip:
         "structure",
         min_live=LIVE_MINIMUMS["structure"],
     )
-    with recorder.chapter("structure", form, ready=structure) as handle:
+    with recorder.chapter("structure", form_group, ready=structure) as handle:
         handle.click(typology)
         expect(typology).to_be_checked()
         handle.click(form)

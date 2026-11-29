@@ -17,7 +17,7 @@ const COPY: Record<string, OutroCopy> = {
   },
   fr: {
     eyebrow: "L'auteur décide.",
-    title: "Les réponses deviennent le canon.",
+    title: "Les réponses deviennent canon.",
     footer: "Enregistrement avec un substitut de modèle déterministe",
   },
 };

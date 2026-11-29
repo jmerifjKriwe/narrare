@@ -17,8 +17,14 @@ describe("introCopy", () => {
 describe("outroCopy", () => {
   it("uses the recipe locale for the closing disclosure", () => {
     expect(outroCopy("en").title).toBe("Answers become canon.");
-    expect(outroCopy("fr").title).toBe("Les réponses deviennent le canon.");
+    expect(outroCopy("fr").title).toBe("Les réponses deviennent canon.");
     expect(outroCopy("de").title).toBe("Aus Antworten wird Kanon.");
+  });
+
+  it("keeps every default claim within the card limit", () => {
+    for (const locale of ["en", "de", "fr"]) {
+      expect(outroCopy(locale).title.length).toBeLessThanOrEqual(30);
+    }
   });
 
   it("falls back to English for an unknown locale", () => {

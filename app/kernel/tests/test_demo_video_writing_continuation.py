@@ -237,7 +237,11 @@ def test_capture_accepts_before_saved_and_returns_no_suggestions(
         packages=("writing_continuation",),
         output=Path("assets/video/writing-continuation.mp4"),
     )
-    build_video_props(recipe, (clip,))
+    placed = build_video_props(recipe, (clip,)).clips[0].chapters
+    # The reading rule holds: no chapter asks for more than three seconds or its
+    # own live part.
+    for chapter in placed:
+        assert chapter.hold_frames <= min(90, chapter.live_frames)
 
 
 def test_capture_fails_when_the_save_request_is_refused(
