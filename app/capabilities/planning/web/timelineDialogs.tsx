@@ -89,6 +89,8 @@ function ErrorLine({ message, onRetry }: { message: string; onRetry: () => void 
   );
 }
 
+const backdropRole = "presentation" as const;
+
 /** The modal frame: the scrim, the panel, the shared keyboard discipline and
  *  the focus contract. `onDismiss` is the dialog's own guarded close (Escape
  *  and, when `scrimDismiss`, a press outside); focus lands on `focusRef` and
@@ -96,8 +98,6 @@ function ErrorLine({ message, onRetry }: { message: string; onRetry: () => void 
  *  opener (a deleted row) sets `retiredRef`; the return then lands on
  *  `survivorFocusId` — the container that survives the write — instead of an
  *  opener that is gone, so focus never falls to the body. */
-const backdropRole = "presentation" as const;
-
 function Modal({
   openerId,
   role,
