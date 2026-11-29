@@ -1590,23 +1590,22 @@ describe("the door is shut for the interview the handover saved", () => {
 });
 
 describe("the scrollable regions stay on the keyboard", () => {
-  it("the proposal's bounded body is a named panel and takes focus", async () => {
+  it("the proposal's bounded body is a focusable scroll region", async () => {
     detail = sessionDetail({ proposal: proposal({ name: "Resonanz-Transponder LC-89" }) });
     renderPanel();
     await readySession();
 
-    // The body scrolls inside the card; a keyboard user must be able to reach
-    // that scroll container, so it is exposed as a panel in the tab ring.
-    const body = screen.getByRole("tabpanel", {
-      name: de["knowledge.interview.proposalTitle"],
-    });
-    expect(body).toBe(screen.getByTestId("entity-interview-proposal-body"));
+    // The disclosure body scrolls inside the card. Its tabIndex keeps the
+    // scroll container itself in the tab ring; no widget role is invented.
+    const body = screen.getByTestId("entity-interview-proposal-body");
+    expect(body.getAttribute("role")).toBeNull();
+    expect(body.getAttribute("aria-label")).toBeNull();
     expect(body.tabIndex).toBe(0);
     body.focus();
     expect(document.activeElement).toBe(body);
   });
 
-  it("the transcript's bounded log wraps a named panel that takes focus", async () => {
+  it("the transcript is one named log scroll region that takes focus", async () => {
     detail = sessionDetail({
       turns: [
         turn({ seq: 1, role: "user", text: de["knowledge.interview.noIdea"], act: "no-idea" }),
@@ -1616,17 +1615,14 @@ describe("the scrollable regions stay on the keyboard", () => {
     renderPanel();
     await readySession();
 
-    // The live log keeps its own role and name inside the scroll container;
-    // the container itself is the panel the keyboard reaches.
+    // The scroll container is the live region: one role="log", one name, and
+    // no nested duplicate wrapper around it.
     const transcript = screen.getByTestId("entity-interview-transcript");
-    const panel = screen.getByRole("tabpanel", {
-      name: de["knowledge.interview.transcriptAria"],
-    });
-    expect(panel).toBe(transcript);
-    expect(panel.tabIndex).toBe(0);
     const log = screen.getByRole("log", { name: de["knowledge.interview.transcriptAria"] });
-    expect(panel.contains(log)).toBe(true);
-    panel.focus();
-    expect(document.activeElement).toBe(panel);
+    expect(log).toBe(transcript);
+    expect(log.tabIndex).toBe(0);
+    expect(screen.getAllByRole("log")).toHaveLength(1);
+    log.focus();
+    expect(document.activeElement).toBe(log);
   });
 });
