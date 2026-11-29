@@ -10,7 +10,9 @@
  * whole prefix re-asks. A reset is narrower — it resets the exact detail entry
  * and refreshes the catalog/diff family, never a second detail read. Reads are
  * strict: a refusal or an outage throws, and the page answers with its outage
- * face and its retry — never dressed-up nulls. Writes enrich the failure with
+ * face and its retry only when the read has nothing cached to keep showing —
+ * a failed background refresh keeps the data already on screen. Never
+ * dressed-up nulls. Writes enrich the failure with
  * the wire's status and body, so the faces can name the refusal families the
  * backend answers with (the save gate's 422 by reason).
  *

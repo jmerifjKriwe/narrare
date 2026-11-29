@@ -1287,6 +1287,41 @@ describe("the honest gates and the shared chrome", () => {
     expect(await screen.findByTestId("prompts-editor")).toBeTruthy();
   });
 
+  it("a failed background detail refetch keeps the editor and its dirty draft", async () => {
+    renderPage();
+    const editor = await readyEditor();
+    const textarea = within(editor).getByTestId("draft-textarea") as HTMLTextAreaElement;
+    fireEvent.change(textarea, { target: { value: "# Ungespeicherter Entwurf\n{{tail}}" } });
+
+    // Only a background refresh goes down: the reads the page already
+    // answered keep their cached data, the next detail ask refuses.
+    const reads = api.GET.getMockImplementation() as unknown as GetMock;
+    let detailDown = false;
+    api.GET.mockImplementation(async (path: string, init?: { params?: { path?: Record<string, string>; query?: Record<string, unknown> } }) => {
+      if (detailDown && path === "/api/prompts/{key}") {
+        return { data: null, error: { detail: "detail down" }, response: new Response(null, { status: 503 }) };
+      }
+      return reads(path, init);
+    });
+    detailDown = true;
+    await act(async () => {
+      await queryClient.refetchQueries({ queryKey: ["prompts", "detail", "writing.continuation", null] });
+    });
+    // The observer's notification is scheduled, not rendered inside the
+    // refetch's own promise: give that turn its flush before reading the page.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    // The read did fail with its data retained — the bug's premise — and the
+    // surface must not swap: the editor stands, the unsaved draft stays, and
+    // no outage face claims the page is down.
+    expect(queryClient.getQueryState(["prompts", "detail", "writing.continuation", null])?.status).toBe("error");
+    expect(screen.queryByTestId("prompts-outage")).toBeNull();
+    const standing = screen.getByTestId("prompts-editor");
+    expect((within(standing).getByTestId("draft-textarea") as HTMLTextAreaElement).value).toBe("# Ungespeicherter Entwurf\n{{tail}}");
+  });
+
   it("the loading face stands while the reads ask", async () => {
     api.GET.mockImplementation(() => new Promise(() => {}));
     renderPage();

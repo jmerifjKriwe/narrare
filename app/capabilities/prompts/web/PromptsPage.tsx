@@ -24,7 +24,9 @@
  * marks (the list with the novel id) and the editor's default tier (the
  * novel's own override, where the key is scopable). Honest page states:
  * the loading skeleton while the reads stand, the outage face with its
- * retry when any fails — never dressed-up nulls.
+ * retry only when a read failed and nothing is left to show — never
+ * dressed-up nulls. A failed background refetch that keeps its data
+ * changes nothing on screen: the face the writer already sees stands.
  */
 import { useRef, useState, type ReactNode } from "react";
 
@@ -125,9 +127,15 @@ export function PromptsPage() {
       : null;
 
   const data = novels.data !== undefined && list.data !== undefined ? { novels: novels.data, list: list.data } : null;
-  // The editor's detail read is the page's third read: a failed detail is
-  // the outage face, never a right column whose loading card stands forever.
+  // The editor's detail read is the page's third read: a failed detail with
+  // nothing cached is the outage face, never a right column whose loading
+  // card stands forever. A detail read that failed only on a background
+  // refetch keeps its data and the editor (with its draft) mounted.
   const reads = [novels, list, detailRead];
+  // Only a read that failed with nothing to show is the outage face: a
+  // failed background refetch keeps what the writer already sees (a stale
+  // face beats an empty one), and the retry belongs to the empty failure.
+  const outage = reads.some((read) => read.isError && read.data === undefined);
 
   function retry(): void {
     for (const read of reads) {
@@ -192,7 +200,7 @@ export function PromptsPage() {
           </div>
         </section>
 
-        {reads.some((read) => read.isError) ? (
+        {outage ? (
           <div className="flex justify-center p-6">
             <div role="alert" className="space-y-2 rounded-lg border border-danger/40 bg-panel p-5 text-center" data-testid="prompts-outage">
               <p className="text-body text-danger">{t("prompts.loadFailed")}</p>
