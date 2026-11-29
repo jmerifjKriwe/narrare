@@ -79,11 +79,14 @@ export function ProposalCard({
         </span>
       </button>
       {/* The body — the proposal's rows, scrollable while they outgrow the
-          card. The tabIndex keeps the scrollable region on the keyboard (the
-          scrollable-region rule the axe floor runs). */}
+          card. The tabpanel role and the tabIndex keep the scrollable region
+          on the keyboard (the scrollable-region rule the axe floor runs) as a
+          widget the Sonar a11y rule accepts, not a bare static div. */}
       {expanded && (
         <div
           id={bodyId}
+          role="tabpanel"
+          aria-label={t("knowledge.interview.proposalTitle")}
           data-testid="entity-interview-proposal-body"
           tabIndex={0}
           className="min-h-0 overflow-y-auto px-3 pb-3"

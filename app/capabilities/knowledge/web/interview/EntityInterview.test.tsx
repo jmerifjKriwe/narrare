@@ -1588,3 +1588,45 @@ describe("the door is shut for the interview the handover saved", () => {
     expect((save as HTMLButtonElement).disabled).toBe(true);
   });
 });
+
+describe("the scrollable regions stay on the keyboard", () => {
+  it("the proposal's bounded body is a named panel and takes focus", async () => {
+    detail = sessionDetail({ proposal: proposal({ name: "Resonanz-Transponder LC-89" }) });
+    renderPanel();
+    await readySession();
+
+    // The body scrolls inside the card; a keyboard user must be able to reach
+    // that scroll container, so it is exposed as a panel in the tab ring.
+    const body = screen.getByRole("tabpanel", {
+      name: de["knowledge.interview.proposalTitle"],
+    });
+    expect(body).toBe(screen.getByTestId("entity-interview-proposal-body"));
+    expect(body.tabIndex).toBe(0);
+    body.focus();
+    expect(document.activeElement).toBe(body);
+  });
+
+  it("the transcript's bounded log wraps a named panel that takes focus", async () => {
+    detail = sessionDetail({
+      turns: [
+        turn({ seq: 1, role: "user", text: de["knowledge.interview.noIdea"], act: "no-idea" }),
+        turn({ seq: 2, text: "Notiert." }),
+      ],
+    });
+    renderPanel();
+    await readySession();
+
+    // The live log keeps its own role and name inside the scroll container;
+    // the container itself is the panel the keyboard reaches.
+    const transcript = screen.getByTestId("entity-interview-transcript");
+    const panel = screen.getByRole("tabpanel", {
+      name: de["knowledge.interview.transcriptAria"],
+    });
+    expect(panel).toBe(transcript);
+    expect(panel.tabIndex).toBe(0);
+    const log = screen.getByRole("log", { name: de["knowledge.interview.transcriptAria"] });
+    expect(panel.contains(log)).toBe(true);
+    panel.focus();
+    expect(document.activeElement).toBe(panel);
+  });
+});

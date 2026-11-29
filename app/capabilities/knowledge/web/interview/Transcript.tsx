@@ -205,81 +205,85 @@ export function Transcript({
   // The one pending suggestion the face and the acts act on.
   const newest = pendingSuggestion(turns);
 
-  // The log — the conversation's turns, scrollable while it outgrows the
-  // panel. The tabIndex keeps the scrollable region on the keyboard (the
-  // scrollable-region rule the axe floor runs).
+  // The transcript — the conversation's turns, scrollable while it outgrows
+  // the panel. The scroll container is the keyboard-reachable panel (the
+  // scrollable-region rule the axe floor runs, in the role the Sonar a11y
+  // rule accepts); the log that speaks the turns lives inside it, keeping
+  // its live-region role and its name.
   return (
     <div
       data-testid="entity-interview-transcript"
-      role="log"
+      role="tabpanel"
       aria-label={t("knowledge.interview.transcriptAria")}
       tabIndex={0}
-      className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-3 py-3"
+      className="flex min-h-0 flex-1 flex-col overflow-y-auto px-3 py-3"
     >
-      <div className="flex flex-col gap-1">
-        <div className="flex items-center gap-1.5">
-          <span className="text-[11px] font-semibold text-primary">{t("knowledge.interview.assistant")}</span>
+      <div role="log" aria-label={t("knowledge.interview.transcriptAria")} className="flex flex-col gap-2">
+        <div className="flex flex-col gap-1">
+          <div className="flex items-center gap-1.5">
+            <span className="text-[11px] font-semibold text-primary">{t("knowledge.interview.assistant")}</span>
+          </div>
+          <div role="status" className="rounded border border-rule bg-surface-container-low p-2 text-body leading-relaxed text-foreground">
+            {opening}
+          </div>
         </div>
-        <div role="status" className="rounded border border-rule bg-surface-container-low p-2 text-body leading-relaxed text-foreground">
-          {opening}
-        </div>
-      </div>
 
-      {turns.map((turn) => {
-        if (turn.role === "user") {
+        {turns.map((turn) => {
+          if (turn.role === "user") {
+            return (
+              <div key={turn.seq} className="flex flex-col items-end gap-1">
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[11px] font-semibold text-foreground">{t("knowledge.interview.you")}</span>
+                  <span className="text-[10px] text-muted">· {timeOf(turn.created_at)}</span>
+                </div>
+                <div className="max-w-[92%] rounded border border-primary/20 bg-secondary-container/30 p-2 text-body leading-relaxed text-foreground">
+                  {turn.text}
+                </div>
+              </div>
+            );
+          }
           return (
-            <div key={turn.seq} className="flex flex-col items-end gap-1">
+            <div key={turn.seq} className="flex flex-col gap-1">
               <div className="flex items-center gap-1.5">
-                <span className="text-[11px] font-semibold text-foreground">{t("knowledge.interview.you")}</span>
+                <span className="text-[11px] font-semibold text-primary">{t("knowledge.interview.assistant")}</span>
                 <span className="text-[10px] text-muted">· {timeOf(turn.created_at)}</span>
               </div>
-              <div className="max-w-[92%] rounded border border-primary/20 bg-secondary-container/30 p-2 text-body leading-relaxed text-foreground">
+              <div
+                role="status"
+                className="rounded border border-rule bg-surface-container-low p-2 text-body leading-relaxed text-foreground"
+              >
                 {turn.text}
               </div>
+              <SuggestionCard
+                turn={turn}
+                actionable={newest !== null && turn.seq === newest.seq}
+                busy={busy}
+                onAccept={() => onAccept(turn)}
+                onEdit={() => onEdit(turn)}
+                onReject={onReject}
+              />
             </div>
           );
-        }
-        return (
-          <div key={turn.seq} className="flex flex-col gap-1">
-            <div className="flex items-center gap-1.5">
-              <span className="text-[11px] font-semibold text-primary">{t("knowledge.interview.assistant")}</span>
-              <span className="text-[10px] text-muted">· {timeOf(turn.created_at)}</span>
+        })}
+
+        {pending && (
+          <div className="flex flex-col gap-1">
+            <div className="flex items-center gap-1.5 text-primary">
+              <span className="text-[11px] font-semibold">{t("knowledge.interview.assistant")}</span>
+              <span aria-hidden="true" className="h-1.5 w-1.5 animate-pulse rounded-full bg-primary/40" />
             </div>
             <div
               role="status"
-              className="rounded border border-rule bg-surface-container-low p-2 text-body leading-relaxed text-foreground"
+              className="inline-flex items-center gap-2 rounded border border-rule bg-surface-container-low px-2.5 py-1.5 text-meta text-muted"
             >
-              {turn.text}
+              <span aria-hidden="true" className="h-3 w-3 animate-spin rounded-full border-2 border-primary/30 border-t-primary" />
+              <span>{t("knowledge.interview.thinking")}</span>
             </div>
-            <SuggestionCard
-              turn={turn}
-              actionable={newest !== null && turn.seq === newest.seq}
-              busy={busy}
-              onAccept={() => onAccept(turn)}
-              onEdit={() => onEdit(turn)}
-              onReject={onReject}
-            />
           </div>
-        );
-      })}
+        )}
 
-      {pending && (
-        <div className="flex flex-col gap-1">
-          <div className="flex items-center gap-1.5 text-primary">
-            <span className="text-[11px] font-semibold">{t("knowledge.interview.assistant")}</span>
-            <span aria-hidden="true" className="h-1.5 w-1.5 animate-pulse rounded-full bg-primary/40" />
-          </div>
-          <div
-            role="status"
-            className="inline-flex items-center gap-2 rounded border border-rule bg-surface-container-low px-2.5 py-1.5 text-meta text-muted"
-          >
-            <span aria-hidden="true" className="h-3 w-3 animate-spin rounded-full border-2 border-primary/30 border-t-primary" />
-            <span>{t("knowledge.interview.thinking")}</span>
-          </div>
-        </div>
-      )}
-
-      {failure !== null && <FailureFace failure={failure} busy={busy} onRetry={onRetry} />}
+        {failure !== null && <FailureFace failure={failure} busy={busy} onRetry={onRetry} />}
+      </div>
     </div>
   );
 }

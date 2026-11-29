@@ -152,6 +152,8 @@ export function Modal({
   }, [openerId, focusRef, survivorFocusId, retiredRef]);
   return (
     <div
+      data-testid="modal-scrim"
+      role="presentation"
       className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4 backdrop-blur-[1px]"
       onMouseDown={(event) => {
         if (scrimDismiss && event.target === event.currentTarget) onDismiss();
