@@ -7,7 +7,12 @@ from typing import TYPE_CHECKING, cast
 
 from playwright.sync_api import expect
 
-from scripts.demo_video.recorder import POINTER_STEP_MS, POINTER_STEPS, Recorder
+from scripts.demo_video.recorder import (
+    POINTER_STEP_MS,
+    POINTER_STEPS,
+    PREROLL_EASE_SECONDS,
+    Recorder,
+)
 from scripts.demo_video_manifest import CaptureError, Clip
 
 if TYPE_CHECKING:
@@ -192,8 +197,9 @@ def capture(page: Page, api: httpx.Client, novel_id: str, locale: str) -> Clip:
             " room.id = 'demo-ghost-room';"
             " element.scrollIntoView({block: 'center'}); }"
         )
-        # The pointer rests on the acceptance control so the Tab hint is the
-        # operation the viewer sees; it never presses it.
+        # The pointer rests on the acceptance control after the pre-roll, so the Tab
+        # hint is the operation the viewer sees; it never presses it.
+        handle.hold(PREROLL_EASE_SECONDS)
         _rest_pointer(page, continue_writing, accept)
         handle.hold(3.4)
 

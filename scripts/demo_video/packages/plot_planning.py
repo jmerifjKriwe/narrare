@@ -7,7 +7,12 @@ from typing import TYPE_CHECKING
 
 from playwright.sync_api import expect
 
-from scripts.demo_video.recorder import POINTER_STEP_MS, POINTER_STEPS, Recorder
+from scripts.demo_video.recorder import (
+    POINTER_STEP_MS,
+    POINTER_STEPS,
+    PREROLL_EASE_SECONDS,
+    Recorder,
+)
 from scripts.demo_video_manifest import (
     CAPTURE_HEIGHT,
     CAPTURE_WIDTH,
@@ -74,10 +79,14 @@ def _rest_pointer(page: Page, locator: Locator) -> None:
     target_y = box["y"] + box["height"] / 2
     # Start from the page centre: a path from the session origin crosses the icon
     # rail and opens its flyout over the board.
-    page.mouse.move(640, 360, steps=1)
+    from_x, from_y = 640.0, 360.0
     for step in range(1, POINTER_STEPS + 1):
         fraction = step / POINTER_STEPS
-        page.mouse.move(target_x * fraction, target_y * fraction, steps=1)
+        page.mouse.move(
+            from_x + (target_x - from_x) * fraction,
+            from_y + (target_y - from_y) * fraction,
+            steps=1,
+        )
         page.wait_for_timeout(POINTER_STEP_MS)
 
 
@@ -103,6 +112,7 @@ def capture(page: Page, api: httpx.Client, novel_id: str, locale: str) -> Clip:
 
     grid = stages.first.locator("..")
     with recorder.chapter("storyboard", keep_clear=grid) as handle:
+        handle.hold(PREROLL_EASE_SECONDS)
         _rest_pointer(page, chapter_one)
         handle.hold(3.2)
 
