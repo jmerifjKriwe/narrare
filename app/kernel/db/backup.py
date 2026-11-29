@@ -184,6 +184,16 @@ def _run_dump(
     return result
 
 
+def _read_magic(artifact: Path) -> bytes:
+    """The archive's first five bytes — the ``PGDMP`` magic probe.
+
+    Synchronous by design: ``_accept_dump`` hands it to ``asyncio.to_thread``
+    so the read never blocks the event loop (S7493), like the dump itself.
+    """
+    with artifact.open("rb") as probe:
+        return probe.read(5)
+
+
 async def _accept_dump(
     artifact: Path,
     *,
@@ -203,8 +213,7 @@ async def _accept_dump(
     refused where the magic alone passed it (CodeRabbit round 3,
     2026-11-01).
     """
-    with artifact.open("rb") as probe:
-        magic = probe.read(5)
+    magic = await asyncio.to_thread(_read_magic, artifact)
     if magic != b"PGDMP":
         # The refused artifact goes the way every failed run's leftover
         # goes: gone — unless it pre-existed (the name is unique per

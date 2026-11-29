@@ -473,8 +473,9 @@ async def test_corrupted_archive_payload_is_422_with_file_named() -> None:
 
 
 async def test_import_path_source_unreachable_is_422_named(tmp_path: Path) -> None:
-    """A server-side path that is not there is a 422 naming `path`, with the
-    OS reason — not a 500 and not a 404."""
+    """A server-side path that is not there is a 422 naming `path` — not a
+    500 and not a 404, and without the OS's own words for why it is not
+    there: that answer would be a filesystem oracle."""
     async with _client() as client:
         response = await client.post(
             "/api/writing/novels/import", data={"path": str(tmp_path / "missing")}
@@ -482,7 +483,57 @@ async def test_import_path_source_unreachable_is_422_named(tmp_path: Path) -> No
         assert response.status_code == 422
         detail = response.json()["detail"]
         assert ["body", "path"] in [entry["loc"] for entry in detail]
-        assert "is not a directory" in detail[0]["msg"]
+        assert detail[0]["msg"].endswith(": is not a readable directory")
+        assert "No such file" not in detail[0]["msg"]
+
+
+async def test_import_path_answers_one_way_for_missing_and_non_directory(
+    tmp_path: Path,
+) -> None:
+    """A missing path and an existing regular file are the same 422: the
+    form must not tell the caller which of the two the server sees."""
+    existing = tmp_path / "plain.txt"
+    existing.write_text("not an archive")
+    missing = tmp_path / "missing"
+
+    async with _client() as client:
+        file_answer = await client.post("/api/writing/novels/import", data={"path": str(existing)})
+        missing_answer = await client.post(
+            "/api/writing/novels/import", data={"path": str(missing)}
+        )
+
+    assert file_answer.status_code == missing_answer.status_code == 422
+    file_detail = file_answer.json()["detail"]
+    missing_detail = missing_answer.json()["detail"]
+    assert [entry["loc"] for entry in file_detail] == [["body", "path"]]
+    assert [entry["loc"] for entry in missing_detail] == [["body", "path"]]
+    # The same sentence, each naming only the path the caller sent.
+    assert file_detail[0]["msg"].replace(str(existing), "<path>") == missing_detail[0][
+        "msg"
+    ].replace(str(missing), "<path>")
+
+
+async def test_import_path_os_error_does_not_disclose_the_backend_detail(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A permission failure is refused like any other unreadable path: the
+    OS's ``strerror`` would disclose existence and access state."""
+    existing = tmp_path / "export"
+    existing.mkdir()
+
+    def denied(_path: Path) -> None:
+        raise PermissionError(13, "Permission denied", str(_path))
+
+    monkeypatch.setattr("app.capabilities.writing.service.open_directory", denied)
+    async with _client() as client:
+        response = await client.post("/api/writing/novels/import", data={"path": str(existing)})
+
+    assert response.status_code == 422
+    detail = response.json()["detail"]
+    assert ["body", "path"] in [entry["loc"] for entry in detail]
+    assert detail[0]["msg"].endswith(": is not a readable directory")
+    assert "Permission denied" not in detail[0]["msg"]
+    assert "Permission" not in detail[0]["msg"]
 
 
 async def test_import_new_novel_without_the_setup_user_is_409_and_writes_nothing() -> None:

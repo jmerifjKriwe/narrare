@@ -20,6 +20,19 @@ Commits follow [Conventional Commits](https://www.conventionalcommits.org/).
 
 ---
 
+## [0.6.1](https://github.com/jmerifjKriwe/narrare/compare/v0.6.0...v0.6.1) (2026-11-29)
+
+
+### 🐛 Bug Fixes
+
+* **kernel:** offload backup probe and preserve cancellation ([012e9e0](https://github.com/jmerifjKriwe/narrare/commit/012e9e04b65e14f2a04b2be3b353f070b55ed83b))
+* **writing:** harden activity bounds and import errors ([b7b997d](https://github.com/jmerifjKriwe/narrare/commit/b7b997dc64d8066c725cfcad3f04021a0df5cf4c))
+
+
+### 📚 Documentation
+
+* **readme:** improve mobile README layout ([429802b](https://github.com/jmerifjKriwe/narrare/commit/429802b5437a9ba95b705652fd92f584a8b57337))
+
 ## [0.6.0](https://github.com/jmerifjKriwe/narrare/compare/v0.5.0...v0.6.0) (2026-11-29)
 
 
