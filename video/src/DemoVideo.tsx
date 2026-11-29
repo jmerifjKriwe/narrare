@@ -10,9 +10,14 @@ import {
 } from "remotion";
 import {Video} from "@remotion/media";
 
-import {chapterCamera, snapToPageEdges} from "./camera";
+import {chapterCamera, snapToPageEdges, type Camera} from "./camera";
 import {captionOpacity} from "./caption";
 import {introCopy, resolvedOutro} from "./copy";
+import {
+  CAPTION_MAX_WIDTH,
+  captionCorner,
+  captionInset,
+} from "./placement";
 import {chapterWindows, sourceOffset, type ChapterWindow} from "./timeline";
 import type {DemoChapter, DemoClip, DemoOutro, DemoVideoProps} from "./types";
 
@@ -130,19 +135,27 @@ function Outro({title, locale, outro}: {title: string; locale: string; outro: De
   );
 }
 
-function ChapterCaption({clip, index}: {clip: DemoClip; index: number}) {
+function ChapterCaption({clip, index, camera}: {clip: DemoClip; index: number; camera: Camera}) {
   const frame = useCurrentFrame();
+  const {width, height} = useVideoConfig();
   const chapter = clip.chapters[index];
   const opacity = captionOpacity(frame, chapter.durationFrames);
   const translate = interpolate(frame, [0, 10], [18, 0], {extrapolateRight: "clamp"});
+  const corner = captionCorner(
+    chapter.keepClear ?? chapter.focus,
+    camera,
+    chapter.caption,
+    width,
+    height,
+  );
 
   return (
     <div
       style={{
         position: "absolute",
-        left: 40,
-        bottom: 40,
-        width: 560,
+        ...captionInset(corner),
+        maxWidth: CAPTION_MAX_WIDTH,
+        width: "fit-content",
         padding: "18px 22px 20px",
         background: "rgba(30, 27, 22, 0.94)",
         borderLeft: `5px solid ${OLIVE}`,
@@ -154,31 +167,10 @@ function ChapterCaption({clip, index}: {clip: DemoClip; index: number}) {
       <div style={{fontFamily: sans, fontSize: 16, color: COPPER, marginBottom: 7}}>
         {String(index + 1).padStart(2, "0")} / {String(clip.chapters.length).padStart(2, "0")}
       </div>
-      <div style={{fontFamily: serif, fontSize: 34, lineHeight: 1.08}}>{chapter.title}</div>
-      <div style={{fontFamily: sans, fontSize: 26, lineHeight: 1.38, marginTop: 8}}>
+      <div style={{fontFamily: serif, fontSize: 40, lineHeight: 1.08}}>{chapter.title}</div>
+      <div style={{fontFamily: sans, fontSize: 32, lineHeight: 1.3, marginTop: 8}}>
         {chapter.caption}
       </div>
-    </div>
-  );
-}
-
-function ClipContext({title}: {title: string}) {
-  return (
-    <div
-      style={{
-        position: "absolute",
-        top: 24,
-        left: 28,
-        padding: "10px 16px",
-        background: "rgba(246, 243, 237, 0.96)",
-        borderLeft: `4px solid ${UMBER}`,
-        color: INK,
-        fontFamily: sans,
-        fontSize: 18,
-        fontWeight: 700,
-      }}
-    >
-      {title}
     </div>
   );
 }
@@ -199,6 +191,11 @@ function ChapterScene({
   const frame = useCurrentFrame();
   const {width, height} = useVideoConfig();
   const camera = snapToPageEdges(chapterCamera(chapter, previous, frame, width, height), width, height);
+  const captionCamera = snapToPageEdges(
+    chapterCamera(chapter, previous, chapter.durationFrames, width, height),
+    width,
+    height,
+  );
 
   return (
     <>
@@ -219,12 +216,12 @@ function ChapterScene({
           />
         </Freeze>
       </div>
-      <ChapterCaption clip={clip} index={index} />
+      <ChapterCaption clip={clip} index={index} camera={captionCamera} />
     </>
   );
 }
 
-function ClipScene({clip, title}: {clip: DemoClip; title: string}) {
+function ClipScene({clip}: {clip: DemoClip}) {
   const windows = chapterWindows(clip);
 
   return (
@@ -249,7 +246,6 @@ function ClipScene({clip, title}: {clip: DemoClip; title: string}) {
           </Sequence>
         );
       })}
-      <ClipContext title={title} />
     </AbsoluteFill>
   );
 }
@@ -273,7 +269,7 @@ export function DemoVideo(props: DemoVideoProps) {
           durationInFrames={clip.durationFrames}
           name={clip.id}
         >
-          <ClipScene clip={clip} title={props.title} />
+          <ClipScene clip={clip} />
         </Sequence>
       ))}
       <Sequence

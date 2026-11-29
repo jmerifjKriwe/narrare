@@ -198,6 +198,8 @@ def _capture_entity_interview(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespac
     page.texts["entity-dossier"] = ""
     page.boxes["entity-interview"] = PANEL_BOX
     page.boxes["entity-interview-proposal"] = PROPOSAL_BOX
+    # The graph chapter is full-frame and the caption talks about the canvas itself.
+    page.boxes["graph-canvas"] = {"x": 0.0, "y": 0.0, "width": 1280.0, "height": 720.0}
     page.visible_delays["entity-interview"] = PANEL_SETTLE_SECONDS
     page.visible_delays["entity-dossier"] = DOSSIER_SETTLE_SECONDS
     # The graph, the review screen's transcript and its save button are already on
@@ -349,6 +351,14 @@ def test_capture_records_the_interview_in_six_ordered_chapters(
     # The graph chapter has no focus locator; every later chapter keeps one, including
     # the handover whose dialog the final save detaches.
     assert chapters["graph"].focus is None
+    graph_clear = chapters["graph"].keep_clear
+    assert graph_clear is not None
+    assert (graph_clear.x, graph_clear.y, graph_clear.width, graph_clear.height) == (
+        0.0,
+        0.0,
+        1.0,
+        1.0,
+    )
     assert all(
         chapter.focus is not None
         for identifier, chapter in chapters.items()

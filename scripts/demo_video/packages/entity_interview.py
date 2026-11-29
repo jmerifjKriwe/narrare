@@ -168,7 +168,7 @@ def capture(page: Page, api: httpx.Client, novel_id: str, locale: str) -> Clip:
     recorder.hold(0.3)
     recorder.start()
 
-    with recorder.chapter("graph") as handle:
+    with recorder.chapter("graph", keep_clear=page.get_by_test_id("graph-canvas")) as handle:
         handle.hold(3.8)
 
     # Opening the panel stays outside the chapters: the click runs in the never-shown
