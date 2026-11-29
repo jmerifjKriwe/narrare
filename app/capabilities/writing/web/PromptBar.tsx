@@ -124,7 +124,7 @@ export function PromptBar({ continuation }: { continuation: Continuation }) {
                 aria-invalid={overBound}
                 aria-describedby={overBound ? errorId : undefined}
                 placeholder={t("writing.workspace.promptBar.placeholder")}
-                className="min-w-0 flex-1 bg-transparent px-2 text-body text-foreground outline-none placeholder:text-muted"
+                className={`min-w-0 flex-1 bg-transparent px-2 text-body text-foreground placeholder:text-muted ${FOCUS}`}
               />
               <button
                 type="submit"
