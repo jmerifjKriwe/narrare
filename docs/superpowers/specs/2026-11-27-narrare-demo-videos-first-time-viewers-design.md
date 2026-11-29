@@ -486,3 +486,20 @@ Not part of this work; candidates for a follow-up issue each:
 
 Approved by the product owner on 2026-11-27: scope, the pipeline (Part A), the four films
 (Part B), the skill (Part C), and calls 1–19 as listed.
+
+## Owner exceptions (2026-11-29)
+
+Two measured deviations from this design were put to the product owner and accepted on
+2026-11-29 during Stage 2. They are exceptions, not new rules.
+
+- **B2 length.** With the approved Part B2 copy, the natural typed answers and the 0.4 s
+  thinking beat, the interview film renders at about 47 s (1415 frames after the review's transcript
+  scrolls), not ≤45 s. The owner accepted the length as an explicit exception; the captions, holds and thinking beat stay
+  unchanged, and every other timing and visual rule still applies.
+- **B4 legibility and the bounded crop.** The first B4 capture measured the Causality strip
+  at 19.5 px on the 1080p frame (13 px CSS at a 1.5 device scale) at camera scale 1.0 in
+  both approved framings: the strip block is 1152 CSS px wide, and `targetFor` only zooms a
+  focus narrower than 58 % of the frame. The owner authorised a bounded, package-local
+  1.23x zoom/crop for the Causality chapter only, with unit tests and independent review, to
+  bring its labels to about 24 px. It is not a new camera system and is not generalised to
+  other chapters or films.

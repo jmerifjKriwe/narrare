@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Status:** Draft for owner approval. Keep this file under `~/.opencode/plan/` until approval; Task 0 moves it into `docs/superpowers/plans/`.
+**Status:** Approved by the owner 2026-11-29 and landed by Task 0. The owner exceptions at the end record the two measured deviations accepted on 2026-11-29.
 
 **Goal:** Deliver four self-sufficient English first-time-viewer films — Keep the good line, From conversation to canon, From first open to ready, and Keep the plot honest — and link each one from its root README feature section.
 
@@ -412,3 +412,15 @@ git status --short
 - **Proof:** package tests cover deterministic input/state contracts; real `just demo-video` runs cover browser/API/Postgres and rendered output; sheets/tables/watched MP4s cover visual acceptance. The standing tool-testing rule supplies this proof without a product E2E suite.
 - **Proportion:** one throwaway planning capture, one render per finished film, scoped tests/checks, one whole-branch review. No new tooling or repeated pipeline-scale proof loop.
 - **Out of scope:** Stage 3's skill and test exercise; product changes; de/fr films; consistency-check, extraction, prompts, zen or settings films; an overview film.
+
+## Owner exceptions (2026-11-29)
+
+- **Task 2 length.** The interview film renders at about 47 s (1415 frames) with the approved
+  copy, holds and 0.4 s thinking beat. The owner accepted it as an explicit exception to
+  the 45 s limit; the copy, holds and beat stay unchanged, and every other timing and
+  visual rule applies. Task 7's acceptance records this exception rather than item 7.
+- **Task 5 crop.** The Task 1 spike measured the Causality strip at 19.5 px on the 1080p
+  frame at camera scale 1.0 for both approved framings. The owner authorised a bounded,
+  package-local 1.23x zoom/crop for the Causality chapter only: the smallest renderer
+  change, unit-tested and independently reviewed, and not generalised. Task 5's package
+  supplies the crop; no other film uses it.
