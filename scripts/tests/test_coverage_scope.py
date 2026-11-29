@@ -26,3 +26,11 @@ def test_test_modules_are_not_coverage_source() -> None:
     omit = config["tool"]["coverage"]["report"]["omit"]
     assert "**/tests/**" in omit
     assert "**/test_*.py" in omit
+
+
+def test_no_codecov_upload_and_sonar_artifact_stays() -> None:
+    workflow = (ROOT / ".github/workflows/_test.yml").read_text(encoding="utf-8")
+    assert "codecov/codecov-action" not in workflow
+    assert "CODECOV_TOKEN" not in workflow
+    assert "name: Upload coverage.xml artifact" in workflow
+    assert not (ROOT / "codecov.yml").exists()

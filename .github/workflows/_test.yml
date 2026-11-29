@@ -9,20 +9,13 @@ on:
     inputs:
       coverage:
         description: >-
-          Run `just test-cov`, stage coverage.xml as the backend-coverage
-          artifact the caller's SonarCloud scan imports, and upload the
-          reports to Codecov on a main push only. Default: plain
+          Run `just test-cov` and stage coverage.xml as the backend-coverage
+          artifact the caller's SonarCloud scan imports. Default: plain
           `just test` for callers that do not scan; `ci.yml` passes true on
           every event because its SonarCloud scan imports the artifact.
         type: boolean
         required: false
         default: false
-    secrets:
-      CODECOV_TOKEN:
-        description: >-
-          Codecov upload token. Used only by the coverage uploads; passed
-          explicitly by the caller, never through inherit-all-secrets.
-        required: false
 
 
 # Deny by default: the job below grants the one scope it uses.
@@ -96,44 +89,11 @@ jobs:
       - name: Tests with coverage
         if: ${{ inputs.coverage }}
         run: just test-cov
-      # The Codecov uploads are a `main`-push-only affair keyed on
-      # `coverage`, and `!cancelled()` on both: a report is worth uploading
-      # even when a test failed, and a report that stays away is worse than
-      # a red one. A bare `if:` carries `success()`, so the coverage upload
-      # skipped itself on every failing `main` push: 0a468e49 reached
-      # Codecov as a commit with no report at all (`state: pending`,
-      # `totals: null`), and the dashboard kept showing the previous
-      # merge — the failing run is exactly the one whose coverage matters.
-      # `always()` would be wrong in the other direction: it also uploads
-      # from a run `concurrency` cancelled mid-suite, which is partial by
-      # construction. A hard crash that leaves no `coverage.xml` still
-      # fails the upload step, and should: on a green run that is a real
-      # defect. `github.event_name`/`github.ref` are the caller's event:
-      # inside a reusable workflow the `github` context is preserved.
-      #
-      # `version` pins the CLI the action downloads, which is unchecked by
-      # default: without it every run pulls `cli.codecov.io/latest` —
-      # v11.3.2 when this line was written — so an upstream release would
-      # land in this job unreviewed. Dependabot follows the action's SHA
-      # and cannot see this input; the monthly `Tool pins` check (`pins.yml`)
-      # reports a newer release.
-      #
-      # `fail_ci_if_error` on the coverage upload only. The report is what
-      # the dashboard reads, so a run that could not deliver it says so
-      # instead of going green with nothing to show — that silence is what
-      # left the dashboard on an older merge. It cannot gate anything:
-      # both uploads run only on a `main` push, so `tests` blocks a merge
-      # on a red suite and never on Codecov. The junit upload keeps the
-      # default, because test analytics failing should not red an
-      # otherwise green suite.
-      - name: Upload coverage reports to Codecov
-        if: ${{ !cancelled() && inputs.coverage && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7
-        with:
-          token: ${{ secrets.CODECOV_TOKEN }}
-          files: coverage.xml
-          version: v11.3.2
-          fail_ci_if_error: true
+      # `!cancelled()` keeps the report available even when a test failed —
+      # that is the run whose coverage matters most. A bare `if:` carries
+      # `success()` and would skip exactly those runs. `always()` would go
+      # too far: a run `concurrency` cancelled mid-suite is partial by
+      # construction and must not be staged for the SonarCloud scan.
       # Upload the coverage report as an artifact so the downstream `sonar`
       # job in ci.yml can feed it to the SonarCloud scan (which needs both
       # backend and frontend coverage in one place). Wherever the suite is
@@ -147,15 +107,3 @@ jobs:
           name: backend-coverage
           path: coverage.xml
           retention-days: 1
-      # A second run of the same action with `report_type`, not Codecov's
-      # separate test-results-action: that one is deprecated in favor of
-      # this (it says so on every run) and would be the only Node-20
-      # action left in this file.
-      - name: Upload test results to Codecov
-        if: ${{ !cancelled() && inputs.coverage && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7
-        with:
-          token: ${{ secrets.CODECOV_TOKEN }}
-          files: junit.xml
-          version: v11.3.2
-          report_type: test_results
