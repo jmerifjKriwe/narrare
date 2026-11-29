@@ -72,6 +72,20 @@ export function refused(what: string, response: Response, error?: unknown): ApiE
 }
 
 /**
+ * The wire's settings payload, as both reads see it. One shape for the
+ * tolerant chrome read, the strict settings read and the floor's direct ask,
+ * so a field added to the row is added here once.
+ */
+export type SettingsPayload = {
+  locale?: string | null;
+  theme?: string | null;
+  author_name?: string | null;
+  daily_goal_words?: number | null;
+  update_check_interval_days?: number | null;
+  email?: string | null;
+};
+
+/**
  * The stored settings row, as `{ locale, theme, author_name,
  * daily_goal_words, email }` — the same contract the boot effect in the
  * shell used to own: an answer carries the row's choices, an unreachable
@@ -83,13 +97,44 @@ export function refused(what: string, response: Response, error?: unknown): ApiE
  * book-settings atelier section edits the name and the daily goal — the
  * settings capability owns the user row.
  */
-export function useSettingsQuery(): UseQueryResult<{
+export type SettingsRow = {
   locale: string | null;
   theme: string | null;
   author_name: string | null;
   daily_goal_words: number | null;
   email: string | null;
-}> {
+};
+
+/** The settings surface's row: the chrome's fields plus the update check. */
+export type SettingsReadRow = SettingsRow & {
+  update_check_interval_days: number | null;
+};
+
+/** The outage's answer: the nulls the boot gate opens on. */
+function emptySettingsRow(): SettingsRow {
+  return { locale: null, theme: null, author_name: null, daily_goal_words: null, email: null };
+}
+
+/** The tolerant read's success shape, from any settings payload. */
+export function settingsRow(data: SettingsPayload | undefined): SettingsRow {
+  return {
+    locale: data?.locale ?? null,
+    theme: data?.theme ?? null,
+    author_name: data?.author_name ?? null,
+    daily_goal_words: data?.daily_goal_words ?? null,
+    email: data?.email ?? null,
+  };
+}
+
+/** The strict read's success shape — the tolerant one plus the update check. */
+export function settingsReadRow(data: SettingsPayload): SettingsReadRow {
+  return {
+    ...settingsRow(data),
+    update_check_interval_days: data.update_check_interval_days ?? null,
+  };
+}
+
+export function useSettingsQuery(): UseQueryResult<SettingsRow> {
   return useQuery({
     queryKey: ["settings"],
     // No refetch on window focus: a focus refetch while the service is down
@@ -97,17 +142,17 @@ export function useSettingsQuery(): UseQueryResult<{
     // the switchers, which invalidate this key themselves.
     refetchOnWindowFocus: false,
     queryFn: async () => {
+      // A refetch that fails may not erase the row the boot already adopted:
+      // the outage's nulls are the answer only when nothing is cached. A
+      // landed write's invalidation is the path that would otherwise turn the
+      // page to the browser.
+      const cached = queryClient.getQueryData<SettingsRow>(["settings"]);
       try {
-        const { data } = await client.GET("/api/settings");
-        return {
-          locale: data?.locale ?? null,
-          theme: data?.theme ?? null,
-          author_name: data?.author_name ?? null,
-          daily_goal_words: data?.daily_goal_words ?? null,
-          email: data?.email ?? null,
-        };
+        const { data, response } = await client.GET("/api/settings");
+        if (!response.ok || !data) return cached ?? emptySettingsRow();
+        return settingsRow(data);
       } catch {
-        return { locale: null, theme: null, author_name: null, daily_goal_words: null, email: null };
+        return cached ?? emptySettingsRow();
       }
     },
   });
@@ -126,28 +171,14 @@ export function useSettingsQuery(): UseQueryResult<{
  * rides the chrome read's reason: a focus refetch while the service is down
  * would erase the answers the form holds.
  */
-export function useSettings(): UseQueryResult<{
-  locale: string | null;
-  theme: string | null;
-  author_name: string | null;
-  daily_goal_words: number | null;
-  update_check_interval_days: number | null;
-  email: string | null;
-}> {
+export function useSettings(): UseQueryResult<SettingsReadRow> {
   return useQuery({
     queryKey: ["settings", "read"],
     refetchOnWindowFocus: false,
     queryFn: async () => {
       const { data, error, response } = await client.GET("/api/settings");
       if (!response.ok || !data) throw refused("settings unavailable", response, error);
-      return {
-        locale: data.locale ?? null,
-        theme: data.theme ?? null,
-        author_name: data.author_name ?? null,
-        daily_goal_words: data.daily_goal_words ?? null,
-        update_check_interval_days: data.update_check_interval_days ?? null,
-        email: data.email ?? null,
-      };
+      return settingsReadRow(data);
     },
   });
 }

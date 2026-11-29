@@ -25,6 +25,15 @@ function Opener({ messages }: { messages: readonly string[] }) {
   );
 }
 
+function WarningOpener({ message }: { message: string }) {
+  const toast = useToast();
+  return (
+    <button type="button" onClick={() => toast.show(message, "warning")}>
+      {message}
+    </button>
+  );
+}
+
 beforeEach(() => {
   applyLocale("de");
 });
@@ -55,6 +64,34 @@ describe("ToastProvider", () => {
       vi.advanceTimersByTime(6000);
     });
     expect(screen.queryByTestId("toast")).toBeNull();
+  });
+
+  it("renders the default success tone with the check glyph", () => {
+    render(
+      <ToastProvider>
+        <Opener messages={["Meldung"]} />
+      </ToastProvider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Meldung" }));
+    const toast = screen.getByTestId("toast");
+    expect(toast.querySelector(".text-success")).not.toBeNull();
+    expect(toast.querySelector(".text-warning")).toBeNull();
+    expect(toast.querySelector("svg")).not.toBeNull();
+  });
+
+  it("renders a warning tone with the info glyph and no success check", () => {
+    render(
+      <ToastProvider>
+        <WarningOpener message="Wechsel fehlgeschlagen" />
+      </ToastProvider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Wechsel fehlgeschlagen" }));
+    const toast = screen.getByTestId("toast");
+    expect(toast.textContent).toContain("Wechsel fehlgeschlagen");
+    expect(toast.querySelector(".text-success")).toBeNull();
+    expect(toast.querySelector(".text-warning")).not.toBeNull();
+    // The warning reuses the existing info glyph, not a new one.
+    expect(toast.querySelector("svg")).not.toBeNull();
   });
 
   it("replaces a standing message instead of stacking a queue", () => {

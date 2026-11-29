@@ -47,6 +47,7 @@ import {
 } from "react";
 
 import { client } from "./api/client";
+import { registerCatalogReset } from "./catalog";
 import { endonyms, localeOrder } from "./generated/catalogs";
 import { useTranslation } from "./i18n";
 import {
@@ -59,7 +60,7 @@ import {
   type Locale,
 } from "./locale";
 import { readPreSetupLocale, storePreSetupLocale } from "./preSetupLocale";
-import { queryClient } from "./query";
+import { queryClient, settingsReadRow, settingsRow, type SettingsPayload } from "./query";
 import { Icon } from "../ui/icons";
 import { useOptionalToast } from "../ui/toast";
 
@@ -138,7 +139,7 @@ export function useLanguageChoice({ preSetup = false }: { preSetup?: boolean } =
     const outcome = await activateLocale(next);
     if (outcome === "failed") {
       settleLocaleLayer(layer);
-      toast?.show(t("errors.languageUnavailable"));
+      toast?.show(t("errors.languageUnavailable"), "warning");
       return;
     }
     if (outcome === "superseded") {
@@ -224,6 +225,12 @@ type LocaleLayer = {
 
 let localeLayers: LocaleLayer[] = [];
 
+// The test bed's reset must forget the choice seam's bookkeeping too, or a
+// write one case left in flight could reveal a floor in the next.
+registerCatalogReset(() => {
+  localeLayers = [];
+});
+
 function liveLayer(status: LocaleLayerStatus): boolean {
   return status === "loading" || status === "inflight" || status === "landed";
 }
@@ -276,14 +283,18 @@ function beginLocaleLayer(next: Locale | null, preSetup: boolean): LocaleLayer {
 function landLocaleLayer(layer: LocaleLayer, { setupRequired = false } = {}): void {
   const index = layerIndex(layer);
   if (index < 0) return;
-  layer.status = "landed";
-  localeLayers = localeLayers.slice(index);
   if (setupRequired) {
-    // The structural 409: the row does not exist, the mirror is the record,
-    // and no refetch is owed because nothing the server holds has changed.
-    layer.invalidated = false;
+    // The structural 409 is not a write: the row does not exist, so this
+    // layer must not become a backing state a later refusal reveals. Remove
+    // only this layer — a newer live layer above it keeps its own floor —
+    // and touch neither the mirror nor the settings cache: the mirror and
+    // `chosen` already hold the accepted pre-setup choice, the next click
+    // captures them as its floor, and nothing the server holds changed.
+    localeLayers = localeLayers.filter((candidate) => candidate !== layer);
     return;
   }
+  layer.status = "landed";
+  localeLayers = localeLayers.slice(index);
   // A landed write spends the mirror in both modes. When a newer live layer
   // stands above, the write is not allowed to touch the shared mirror now,
   // but the layer's own mirror debt is booked as spent so a later reveal
@@ -315,35 +326,29 @@ function revealLocaleFloor(): void {
 
 /**
  * The floor asks the server once, directly through the client the write uses —
- * not the tolerant settings query, whose outage dressing answers `{locale:
- * null}` and would turn the page. The live answer IS the reconciliation: on an
- * ok body it writes the row into both settings caches in each hook's own
- * success shape (`useSettingsQuery`'s tolerant read, `useSettings`' strict
- * one), so the boot adopts it and no second request is issued — a refetch that
- * then failed would dress the outage as nulls and turn the page. A failed or
- * refused request leaves the floor, the toast and the page as they are. And
+ * not the tolerant settings query, whose answer this path has to reconcile
+ * into both entries itself. The live answer IS the reconciliation: on an ok
+ * body it writes the row into both settings caches through the hooks' own
+ * shapers (`settingsRow`, `settingsReadRow`), so the boot adopts it and no
+ * second request is issued. A failed or refused request leaves the floor, the
+ * toast and the page as they are. And
  * only when no live layer stands when the answer arrives: a click made while
  * the ask is out owns the state, and its own landing reconciles (round 2's I1
  * must not return through this door). A settings fetch that landed during the
  * ask owns the row too: the answer is the row as of its request, so an entry
- * updated after that moment is fresher and the ask writes nothing.
+ * whose fetch sequence advanced after that moment is fresher and the ask
+ * writes nothing.
  */
 async function askLocaleFloorOnce(): Promise<void> {
-  // The moment the answer will speak for. The floor reveal's own writes run
-  // just before this and carry the same millisecond or an earlier one, so they
-  // never count as newer.
-  const askedAt = Date.now();
+  // The moment the answer will speak for: each settings entry's fetch
+  // sequence. A refetch that lands in the ask's own millisecond still
+  // increments its counter, so sequence — not wall clock — decides whether
+  // the ask was overtaken.
+  const askedCounts = ([["settings"], ["settings", "read"]] as const).map(
+    (key) => queryClient.getQueryState(key)?.dataUpdateCount ?? 0,
+  );
   let response: Response;
-  let data:
-    | {
-        locale: string | null;
-        theme: string | null;
-        author_name: string | null;
-        daily_goal_words: number | null;
-        update_check_interval_days: number | null;
-        email: string | null;
-      }
-    | undefined;
+  let data: SettingsPayload | undefined;
   try {
     ({ data, response } = await client.GET("/api/settings"));
   } catch {
@@ -356,27 +361,14 @@ async function askLocaleFloorOnce(): Promise<void> {
   // A refetch still in flight when the answer arrives does not count — its own
   // landing overtakes the write.
   const overtaken = ([["settings"], ["settings", "read"]] as const).some(
-    (key) => (queryClient.getQueryState(key)?.dataUpdatedAt ?? 0) > askedAt,
+    (key, at) => (queryClient.getQueryState(key)?.dataUpdateCount ?? 0) > askedCounts[at],
   );
   if (overtaken) return;
-  // Each entry in the shape its own query function answers with: the chrome's
-  // tolerant read has no update-check field, the settings surface's strict one
-  // carries it.
-  queryClient.setQueryData(["settings"], {
-    locale: data.locale ?? null,
-    theme: data.theme ?? null,
-    author_name: data.author_name ?? null,
-    daily_goal_words: data.daily_goal_words ?? null,
-    email: data.email ?? null,
-  });
-  queryClient.setQueryData(["settings", "read"], {
-    locale: data.locale ?? null,
-    theme: data.theme ?? null,
-    author_name: data.author_name ?? null,
-    daily_goal_words: data.daily_goal_words ?? null,
-    update_check_interval_days: data.update_check_interval_days ?? null,
-    email: data.email ?? null,
-  });
+  // Each entry in the shape its own query function answers with — the same
+  // shapers those functions use, so a field added to the row cannot be
+  // silently missing here.
+  queryClient.setQueryData(["settings"], settingsRow(data));
+  queryClient.setQueryData(["settings", "read"], settingsReadRow(data));
 }
 
 /** The newest layer a write backs: its rows, its language, its mirror. Every

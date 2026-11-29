@@ -35,16 +35,17 @@ let generation = 0;
 
 /**
  * The language state's answer to a reset. It is registered from `locale.ts`
- * — the store must not import the state that reads it — and called after the
- * map has been reseeded: a reset that dropped the active language would
- * otherwise leave the face on a catalog the store no longer holds, which the
- * invariant forbids.
+ * and `language.tsx` — the store must not import the state that reads it —
+ * and called after the map has been reseeded: a reset that dropped the
+ * active language would otherwise leave the face on a catalog the store no
+ * longer holds, which the invariant forbids.
  */
-let onReset: (() => void) | null = null;
+const resetListeners = new Set<() => void>();
 
-/** Registers the reset response; the language state owns the only one. */
+/** Registers a reset response; the language state and its choice seam own the
+ *  two that exist. */
 export function registerCatalogReset(listener: () => void): void {
-  onReset = listener;
+  resetListeners.add(listener);
 }
 
 /** The source entry the map always holds — seeded at init and at every reset. */
@@ -109,5 +110,5 @@ export function resetCatalogs(): void {
   loaded.clear();
   loaded.set(SOURCE, catalogs[SOURCE]);
   loading.clear();
-  onReset?.();
+  for (const listener of resetListeners) listener();
 }

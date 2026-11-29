@@ -1252,6 +1252,9 @@ describe("a failed choice is named", () => {
 
     const toast = await screen.findByTestId("toast");
     expect(toast.textContent).toContain(de["errors.languageUnavailable"]);
+    // A failed switch wears the warning tone, never the success check.
+    expect(toast.querySelector(".text-success")).toBeNull();
+    expect(toast.querySelector(".text-warning")).not.toBeNull();
     expect(activeLocale()).toBe("de");
   });
 
@@ -2005,8 +2008,9 @@ describe("round 3 — the layers of two quick choices", () => {
   it("three choices: the unwind reveals the landed layer and pays its skipped refetch", async () => {
     setUp = true;
     storedLocale = "en";
+    // The store starts without French: the third choice is a real load and
+    // can fail. German and the source are here, so the first two apply.
     resetCatalogs();
-    setCatalog("fr", merged.fr);
     setCatalog("de", merged.de);
     applyLocale("en");
     let releaseA: () => void = () => {};
@@ -2018,7 +2022,7 @@ describe("round 3 — the layers of two quick choices", () => {
         error: { detail: string };
         response: Response;
       }>((resolve) => {
-        if (wanted === "fr") releaseA = () => resolve(refusal());
+        if (wanted === "de") releaseA = () => resolve(refusal());
         else
           releaseB = () => {
             storedLocale = wanted;
@@ -2028,18 +2032,13 @@ describe("round 3 — the layers of two quick choices", () => {
     });
     await renderLayers();
 
-    fireEvent.click(screen.getByRole("radio", { name: "Français" })); // A
-    await waitFor(() => expect(activeLocale()).toBe("fr"));
-    fireEvent.click(screen.getByRole("radio", { name: "Deutsch" })); // B
+    fireEvent.click(screen.getByRole("radio", { name: "Deutsch" })); // A
     await waitFor(() => expect(activeLocale()).toBe("de"));
+    fireEvent.click(screen.getByRole("radio", { name: "English" })); // B
+    await waitFor(() => expect(activeLocale()).toBe("en"));
 
-    // C is a loading French choice: unload French from the store while B's
-    // window stands, then hold its load.
-    act(() => {
-      resetCatalogs();
-      setCatalog("de", merged.de);
-      applyLocale("de");
-    });
+    // C is a loading French choice: French is not in the store, and its chunk
+    // is held.
     let releaseC: () => void = () => {};
     const cGate = new Promise<void>((resolve) => {
       releaseC = resolve;
@@ -2059,7 +2058,7 @@ describe("round 3 — the layers of two quick choices", () => {
     await act(async () => {
       releaseB();
     });
-    await waitFor(() => expect(storedLocale).toBe("de"));
+    await waitFor(() => expect(storedLocale).toBe("en"));
     expect(settingsReads()).toBe(readsBefore); // B's invalidation is skipped
 
     // C fails: the unwind reveals B and pays B's owed refetch.
@@ -2068,10 +2067,10 @@ describe("round 3 — the layers of two quick choices", () => {
     });
     await waitFor(() => expect(screen.getByTestId("toast")).toBeTruthy());
     await waitFor(() => expect(settingsReads()).toBeGreaterThan(readsBefore));
-    expect(strictLocale()).toBe("de");
-    expect(tolerantLocale()).toBe("de");
-    expect(chosenLocale()).toBe("de");
-    expect(activeLocale()).toBe("de");
+    expect(strictLocale()).toBe("en");
+    expect(tolerantLocale()).toBe("en");
+    expect(chosenLocale()).toBe("en");
+    expect(activeLocale()).toBe("en");
   });
 });
 
@@ -2838,5 +2837,315 @@ describe("a failed switch after a save took the pending language", () => {
     expect(screen.getAllByTestId("toast")).toHaveLength(1);
     unsubscribe();
     quiet.mockRestore();
+  });
+});
+
+// --- The setup boundary — the structural 409 is not a backing layer ---------
+
+describe("the setup boundary", () => {
+  function refusal(): { error: { detail: string }; response: Response } {
+    return { error: { detail: "refused" }, response: new Response(null, { status: 503 }) };
+  }
+
+  it("a post-setup switch whose chunk fails keeps the row's language, asks once, and leaves no mirror", async () => {
+    // Choose German on the welcome screen: the structural 409 accepts it into
+    // the mirror before the row exists. Setup then stores that language and
+    // spends the mirror. A post-setup switch whose chunk fails must not
+    // resurrect the pre-setup layer: the row is the record, the mirror stays
+    // spent, and the floor asks the server once.
+    setUp = false;
+    storedLocale = null;
+    // The store starts without French so the post-setup switch is a real load
+    // that can fail. German is here for the pre-setup choice. Nothing resets
+    // between the structural 409 and the post-setup switch: the layer the 409
+    // leaves is exactly what this case must prove removed.
+    resetCatalogs();
+    setCatalog("de", merged.de);
+    applyLocale(null); // the German browser, no stored choice yet
+
+    const welcome = render(
+      <QueryClientProvider client={queryClient}>
+        <ToastProvider>
+          <SaveSurfaceProbe />
+          <LanguageSwitcher variant="welcome" preSetup />
+        </ToastProvider>
+      </QueryClientProvider>,
+    );
+    await waitFor(() => expect(queryClient.getQueryState(["settings"])?.status).toBe("success"));
+    await waitFor(() => expect(queryClient.getQueryState(["settings", "read"])?.status).toBe("success"));
+
+    fireEvent.click(screen.getByRole("radio", { name: "Deutsch" }));
+    await waitFor(() => expect(readPreSetupLocale()).toBe("de"));
+    await waitFor(() => expect(api.PATCH).toHaveBeenCalledTimes(1));
+    await act(async () => {});
+    expect(chosenLocale()).toBe("de");
+    welcome.unmount();
+
+    // Setup completes: the provisioning write stores German and clears the
+    // mirror; the row is the record from here on.
+    setUp = true;
+    storedLocale = "de";
+    storePreSetupLocale(null);
+    applyLocale("de");
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+    render(
+      <QueryClientProvider client={queryClient}>
+        <ToastProvider>
+          <SaveSurfaceProbe />
+          <SettingsAdopter />
+          <LanguageSwitcher variant="welcome" />
+        </ToastProvider>
+      </QueryClientProvider>,
+    );
+    await act(async () => {
+      await queryClient.invalidateQueries({ queryKey: ["settings"] });
+    });
+    await act(async () => {});
+
+    // A post-setup switch whose French chunk fails: the state before the click
+    // is the row's German, never the pre-setup layer's next or mirror.
+    applyLocale("de");
+    catalogLoaders.fr = async () => {
+      throw new Error("chunk");
+    };
+    const before = settingsReads();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("radio", { name: "Français" }));
+    });
+    await act(async () => {});
+
+    expect(activeLocale()).toBe("de");
+    expect(chosenLocale()).toBe("de");
+    expect(readPreSetupLocale()).toBeNull();
+    expect(queryClient.getQueryData<{ locale: string | null }>(["settings"])?.locale).toBe("de");
+    expect(queryClient.getQueryData<{ locale: string | null }>(["settings", "read"])?.locale).toBe("de");
+    // The floor asks the server once — the pre-setup layer no longer answers
+    // for a refusal it does not back.
+    expect(settingsReads()).toBe(before + 1);
+    quiet.mockRestore();
+  });
+
+  it("an older structural 409 landing under a newer live choice keeps the newer layer", async () => {
+    // Two pre-setup choices overlap. The older one's structural 409 lands
+    // while the newer click is live: removing the older layer must not lose
+    // the newer one, whose refusal then restores the older accepted
+    // mirror/language.
+    setUp = false;
+    storedLocale = null;
+    applyLocale(null);
+    let releaseDe: () => void = () => {};
+    let releaseFr: () => void = () => {};
+    api.PATCH.mockImplementation(async (path: string, init?: { body?: { locale?: string | null } }) => {
+      if (path !== "/api/settings") throw new Error(`unexpected request: ${path}`);
+      const wanted = init?.body?.locale ?? null;
+      return new Promise<{ error: { detail: string }; response: Response }>((resolve) => {
+        if (wanted === "de") {
+          releaseDe = () =>
+            resolve({
+              error: { detail: "setup required" },
+              response: new Response(null, { status: 409 }),
+            });
+        } else {
+          releaseFr = () => resolve(refusal());
+        }
+      });
+    });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <ToastProvider>
+          <SaveSurfaceProbe />
+          <LanguageSwitcher variant="welcome" preSetup />
+        </ToastProvider>
+      </QueryClientProvider>,
+    );
+    await waitFor(() => expect(queryClient.getQueryState(["settings"])?.status).toBe("success"));
+    await waitFor(() => expect(queryClient.getQueryState(["settings", "read"])?.status).toBe("success"));
+
+    fireEvent.click(screen.getByRole("radio", { name: "Deutsch" })); // the older click
+    await waitFor(() => expect(activeLocale()).toBe("de"));
+    await waitFor(() => expect(api.PATCH).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByRole("radio", { name: "Français" })); // the newer, live click
+    await waitFor(() => expect(activeLocale()).toBe("fr"));
+
+    // The older click's structural 409 lands while the newer layer is live.
+    await act(async () => {
+      releaseDe();
+    });
+    await act(async () => {});
+
+    // The newer choice is refused: the older accepted choice returns.
+    await act(async () => {
+      releaseFr();
+    });
+    await act(async () => {});
+
+    expect(activeLocale()).toBe("de");
+    expect(chosenLocale()).toBe("de");
+    expect(readPreSetupLocale()).toBe("de");
+  });
+
+  it("resetCatalogs drops the layer stack so a later case cannot inherit a floor", async () => {
+    // The test bed's reset must forget the seam's bookkeeping too: a write left
+    // in flight by one case cannot reveal a floor in the next.
+    setUp = true;
+    storedLocale = "en";
+    applyLocale("en");
+    let release: () => void = () => {};
+    api.PATCH.mockImplementation(async () => {
+      return new Promise<{ error: { detail: string }; response: Response }>((resolve) => {
+        release = () => resolve(refusal());
+      });
+    });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <ToastProvider>
+          <SaveSurfaceProbe />
+          <LanguageSwitcher variant="welcome" />
+        </ToastProvider>
+      </QueryClientProvider>,
+    );
+    await waitFor(() => expect(queryClient.getQueryState(["settings"])?.status).toBe("success"));
+    await waitFor(() => expect(queryClient.getQueryState(["settings", "read"])?.status).toBe("success"));
+
+    fireEvent.click(screen.getByRole("radio", { name: "Français" }));
+    await waitFor(() => expect(activeLocale()).toBe("fr"));
+    await waitFor(() => expect(api.PATCH).toHaveBeenCalledTimes(1));
+
+    // The reset lands while the write is still in flight; the state it would
+    // have restored is gone with the stack.
+    resetCatalogs();
+    setCatalog("de", merged.de);
+    applyLocale("de");
+
+    await act(async () => {
+      release();
+    });
+    await act(async () => {});
+
+    expect(activeLocale()).toBe("de");
+    expect(chosenLocale()).toBe("de");
+    expect(readPreSetupLocale()).toBeNull();
+  });
+});
+
+// --- A landed write's failed refetch keeps the stored choice ----------------
+
+describe("a landed write whose settings refetch fails", () => {
+  it("keeps the written language instead of adopting the browser", async () => {
+    // The write lands, then its invalidation refetch is offline. The tolerant
+    // read must keep the row it already settled, or the chrome adopts the
+    // outage's nulls and turns the page to the browser.
+    setUp = true;
+    storedLocale = "de";
+    resetCatalogs();
+    setCatalog("de", merged.de);
+    applyLocale("de");
+    // A browser that speaks a language of its own: adopting the nulls would
+    // visibly turn the page away from the written German.
+    vi.stubGlobal("navigator", { language: "en-US", languages: ["en-US"] });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <ToastProvider>
+          <SaveSurfaceProbe />
+          <SettingsAdopter />
+          <LanguageSwitcher variant="welcome" />
+        </ToastProvider>
+      </QueryClientProvider>,
+    );
+    await waitFor(() => expect(queryClient.getQueryState(["settings"])?.status).toBe("success"));
+    await waitFor(() => expect(queryClient.getQueryState(["settings", "read"])?.status).toBe("success"));
+
+    // Every later read is offline: the landed write's invalidation refetch
+    // cannot answer.
+    api.GET.mockRejectedValue(new Error("offline"));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("radio", { name: "Français" }));
+    });
+    await waitFor(() => expect(storedLocale).toBe("fr"));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(queryClient.getQueryData<{ locale: string | null }>(["settings"])?.locale).toBe("fr");
+    expect(chosenLocale()).toBe("fr");
+    expect(activeLocale()).toBe("fr");
+  });
+});
+
+// --- The floor's freshness is a sequence, not a millisecond -----------------
+
+describe("the floor's freshness", () => {
+  it("a refetch that lands in the ask's own millisecond still overtakes it", async () => {
+    // Ruling 11 with the clock held still: a refetch that lands after the ask
+    // went out is newer even when both carry the same `Date.now()`. Only a
+    // sequence number can tell them apart.
+    setUp = true;
+    storedLocale = "de";
+    resetCatalogs();
+    setCatalog("de", de);
+    applyLocale("de");
+    let serverLocale: string | null = "de";
+    let holdAsk = false;
+    let releaseAsk: (() => void) | null = null;
+    api.GET.mockImplementation(async (path: string) => {
+      if (path !== "/api/settings") throw new Error(`unexpected request: ${path}`);
+      if (holdAsk) {
+        holdAsk = false;
+        return new Promise<{ data: { locale: string | null; theme: null }; response: Response }>(
+          (resolve) => {
+            releaseAsk = () =>
+              resolve({ data: { locale: "de", theme: null }, response: ok() });
+          },
+        );
+      }
+      return { data: { locale: serverLocale, theme: null }, response: ok() };
+    });
+    api.PATCH.mockResolvedValueOnce({
+      error: { detail: "refused" },
+      response: new Response(null, { status: 503 }),
+    });
+    const clock = vi.spyOn(Date, "now").mockReturnValue(1_000_000);
+    render(
+      <QueryClientProvider client={queryClient}>
+        <ToastProvider>
+          <SaveSurfaceProbe />
+          <SettingsAdopter />
+          <LanguageSwitcher variant="welcome" />
+        </ToastProvider>
+      </QueryClientProvider>,
+    );
+    await waitFor(() => expect(queryClient.getQueryState(["settings", "read"])?.status).toBe("success"));
+    await waitFor(() => expect(queryClient.getQueryState(["settings"])?.status).toBe("success"));
+
+    // The refused French write sends the floor's ask out; it hangs.
+    holdAsk = true;
+    await act(async () => {
+      fireEvent.click(screen.getByRole("radio", { name: "Français" }));
+    });
+    await act(async () => {});
+    expect(releaseAsk).not.toBeNull();
+
+    // Another writer's row lands through a real refetch while the clock stands.
+    serverLocale = "en";
+    await act(async () => {
+      await queryClient.refetchQueries({ queryKey: ["settings"] });
+    });
+    await act(async () => {});
+    expect(queryClient.getQueryData<{ locale: string | null }>(["settings"])?.locale).toBe("en");
+
+    // The older answer must not overwrite the newer row, same millisecond or
+    // not.
+    await act(async () => {
+      releaseAsk?.();
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(queryClient.getQueryData<{ locale: string | null }>(["settings"])?.locale).toBe("en");
+    expect(queryClient.getQueryData<{ locale: string | null }>(["settings", "read"])?.locale).toBe("en");
+    expect(chosenLocale()).toBe("en");
+    expect(activeLocale()).toBe("en");
+    clock.mockRestore();
   });
 });
