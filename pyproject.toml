@@ -160,6 +160,7 @@ source = ["app", "scripts"]
 branch = true
 
 [tool.coverage.report]
+omit = ["**/tests/**", "**/test_*.py"]
 show_missing = true
 exclude_lines = [
   "pragma: no cover",

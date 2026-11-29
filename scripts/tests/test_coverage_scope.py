@@ -1,0 +1,28 @@
+"""Coverage is whole: tooling is measured, test modules are not."""
+
+import tomllib
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def _sonar_exclusions() -> list[str]:
+    text = (ROOT / "sonar-project.properties").read_text(encoding="utf-8")
+    block = text.split("sonar.exclusions=\\", 1)[1].split("\n\n", 1)[0]
+    entries = (
+        line.strip().removesuffix("\\").removesuffix(",").strip() for line in block.splitlines()
+    )
+    return [entry for entry in entries if entry]
+
+
+def test_tooling_is_in_sonar_scope() -> None:
+    exclusions = _sonar_exclusions()
+    assert "scripts/**" not in exclusions
+    assert {"scripts/tests/**", "scripts/local/**"} <= set(exclusions)
+
+
+def test_test_modules_are_not_coverage_source() -> None:
+    config = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    omit = config["tool"]["coverage"]["report"]["omit"]
+    assert "**/tests/**" in omit
+    assert "**/test_*.py" in omit
