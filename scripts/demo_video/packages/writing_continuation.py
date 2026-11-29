@@ -2,18 +2,19 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from dataclasses import replace
+from typing import TYPE_CHECKING, cast
 
 from playwright.sync_api import expect
 
-from scripts.demo_video.recorder import Recorder
+from scripts.demo_video.recorder import POINTER_STEP_MS, POINTER_STEPS, Recorder
 from scripts.demo_video_manifest import CaptureError, Clip
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
     import httpx
-    from playwright.sync_api import Page
+    from playwright.sync_api import Locator, Page
 
 CHAPTER_TITLE = "Ghost in the Machine"
 SEED_MARKER = "Lila was out there"
@@ -27,24 +28,21 @@ def continuation_copy(locale: str) -> dict[str, tuple[str, str]]:
         raise CaptureError("writing_continuation package currently records the English UI")
     return {
         "open": (
-            "Open the scene",
-            "Chapter 1 already contains the setup and a clear hook.",
+            "The scene ends on a hook",
+            "Chapter 1 stops here: Maya wants to bring Lila home.",
         ),
         "ask": (
-            "Ask for a continuation",
-            "Give ARIA a focused instruction without changing the manuscript.",
+            "Ask for the next lines",
+            "Type a short instruction, then Continue writing.",
         ),
         "review": (
-            "Review the ghost text",
-            "The proposal stays outside the scene until you accept it.",
+            "A ghost, not your text",
+            "The continuation arrives grey, outside your manuscript.",
         ),
-        "accept": (
-            "Accept the suggestion",
-            "Tab inserts the proposal and autosave writes the scene.",
-        ),
+        "accept": ("You decide", "Tab accepts the ghost: now it is manuscript."),
         "saved": (
-            "Keep the good line",
-            "The accepted sentence is now part of the saved manuscript.",
+            "Saved with your scene",
+            "The accepted lines are in the chapter. Autosave does the rest.",
         ),
     }
 
@@ -106,6 +104,26 @@ def _read_demo_scene(
     return find_demo_scene([chapter], scenes.json(), allow_continuation=allow_continuation)
 
 
+def _rest_pointer(page: Page, source: Locator, target: Locator) -> None:
+    """Glide the real pointer from one control onto another that is never pressed."""
+    origin = source.bounding_box()
+    box = target.bounding_box()
+    if origin is None or box is None:
+        return
+    from_x = origin["x"] + origin["width"] / 2
+    from_y = origin["y"] + origin["height"] / 2
+    target_x = box["x"] + box["width"] / 2
+    target_y = box["y"] + box["height"] / 2
+    for step in range(1, POINTER_STEPS + 1):
+        fraction = step / POINTER_STEPS
+        page.mouse.move(
+            from_x + (target_x - from_x) * fraction,
+            from_y + (target_y - from_y) * fraction,
+            steps=1,
+        )
+        page.wait_for_timeout(POINTER_STEP_MS)
+
+
 def capture(page: Page, api: httpx.Client, novel_id: str, locale: str) -> Clip:
     """Drive the real continuation UI and return one recording's chapter map."""
     copy = continuation_copy(locale)
@@ -116,6 +134,7 @@ def capture(page: Page, api: httpx.Client, novel_id: str, locale: str) -> Clip:
     page.goto(f"/novels/{novel_id}")
     ribbon = page.get_by_test_id("workspace-ribbon")
     prose = page.get_by_role("textbox", name="Scene prose")
+    editor = page.get_by_test_id("workspace-prose").locator("../..")
     expect(ribbon).to_be_visible()
     expect(prose).to_be_visible()
     page.get_by_test_id(f"tree-chapter-{chapter['id']}").get_by_role(
@@ -123,11 +142,27 @@ def capture(page: Page, api: httpx.Client, novel_id: str, locale: str) -> Clip:
     ).click()
     expect(ribbon).to_contain_text("Chapter 1")
     expect(prose).to_contain_text("Lila was out there")
+    # The editor's own focus scroll settles first, then the hook the first caption
+    # names is centred above the prompt bar; both happen before the clip starts.
+    page.wait_for_timeout(300)
+    page.evaluate(
+        """() => {
+          const prose = document.querySelector('[data-testid="workspace-prose"]');
+          let scroll = prose;
+          while (
+            scroll &&
+            getComputedStyle(scroll).overflowY !== "auto" &&
+            getComputedStyle(scroll).overflowY !== "scroll"
+          ) {
+            scroll = scroll.parentElement;
+          }
+          if (scroll) scroll.scrollTop = scroll.scrollHeight;
+        }"""
+    )
     recorder.hold(0.3)
     recorder.start()
-
-    with recorder.chapter("open", prose) as handle:
-        handle.hold(2.9)
+    with recorder.chapter("open", editor, scroll=False) as handle:
+        handle.hold(3.0)
 
     prompt = page.get_by_role("textbox", name="Instruction for the continuation")
     continue_writing = page.get_by_role("button", name="Continue writing")
@@ -140,7 +175,10 @@ def capture(page: Page, api: httpx.Client, novel_id: str, locale: str) -> Clip:
         expect(ghost).to_be_visible()
 
     accept = page.get_by_role("button", name="Accept suggestion")
-    with recorder.chapter("review", ghost, scroll=False) as handle:
+    # Full frame: the smallest framing that keeps the page-bottom band with the real
+    # Tab cap inside the shot. The ghost is the caption's keep-clear, not the camera
+    # target, and the acceptance inherits the same full frame, so the camera is still.
+    with recorder.chapter("review", keep_clear=ghost, scroll=False) as handle:
         expect(accept).to_be_visible(timeout=10_000)
         expect(ghost).to_contain_text(CONTINUATION)
         expect(prose).to_contain_text("Lila was out there")
@@ -151,12 +189,33 @@ def capture(page: Page, api: httpx.Client, novel_id: str, locale: str) -> Clip:
         ghost.evaluate(
             "element => { const room = document.createElement('div');"
             " room.style.height = '180px'; element.after(room);"
+            " room.id = 'demo-ghost-room';"
             " element.scrollIntoView({block: 'center'}); }"
         )
+        # The pointer rests on the acceptance control so the Tab hint is the
+        # operation the viewer sees; it never presses it.
+        _rest_pointer(page, continue_writing, accept)
         handle.hold(3.4)
 
     accepted = page.get_by_text(CONTINUATION, exact=True)
     with recorder.chapter("accept", accepted, ready=accept, scroll=False) as handle:
+        # Keep the accepted lines where the ghost stood: the ghost row's height on
+        # unmount would otherwise clamp the scroller and jerk the manuscript.
+        pin = page.evaluate(
+            """() => {
+              const ghost = document.querySelector('[data-testid="ghost-preview"]');
+              const prose = document.querySelector('[data-testid="workspace-prose"]');
+              let scroll = prose;
+              while (
+                scroll &&
+                getComputedStyle(scroll).overflowY !== "auto" &&
+                getComputedStyle(scroll).overflowY !== "scroll"
+              ) {
+                scroll = scroll.parentElement;
+              }
+              return {top: ghost ? ghost.getBoundingClientRect().top : null};
+            }"""
+        )
         with page.expect_response(
             lambda response: (
                 f"/api/writing/scenes/{scene_id}" in response.url
@@ -170,14 +229,53 @@ def capture(page: Page, api: httpx.Client, novel_id: str, locale: str) -> Clip:
         expect(ghost).to_have_count(0)
         expect(prose).to_contain_text(CONTINUATION)
         expect(page.get_by_text("Automatically saved")).to_be_visible()
+        pin_top = cast("dict[str, object]", pin).get("top") if isinstance(pin, dict) else None
+        if isinstance(pin_top, (int, float)):
+            accepted_top = accepted.evaluate("element => element.getBoundingClientRect().top")
+            page.evaluate(
+                """(args) => {
+                  const prose = document.querySelector('[data-testid="workspace-prose"]');
+                  let scroll = prose;
+                  while (
+                    scroll &&
+                    getComputedStyle(scroll).overflowY !== "auto" &&
+                    getComputedStyle(scroll).overflowY !== "scroll"
+                  ) {
+                    scroll = scroll.parentElement;
+                  }
+                  if (scroll && typeof args.acceptedTop === "number") {
+                    scroll.scrollTop += args.acceptedTop - args.top;
+                  }
+                }""",
+                {"acceptedTop": accepted_top, "top": float(pin_top)},
+            )
         handle.hold(1.6)
-        handle.click(page.get_by_role("button", name="Focus (F9)"))
-        expect(page.get_by_test_id("zen-mode")).to_be_visible()
-        expect(accepted).to_be_visible()
-        accepted.evaluate("element => element.scrollIntoView({block: 'center'})")
 
-    with recorder.chapter("saved", accepted, scroll=False) as handle:
-        handle.hold(3.3)
+    # Show the accepted lines with the autosave footer: the article is taller than
+    # the viewport, so the footer is scrolled to its place before the focus is read.
+    autosave = page.get_by_text("Automatically saved")
+    # Scroll the stage to its end: the article's bottom padding then carries the
+    # autosave foot above the floating bar (a minimal scroll-into-view stops at the
+    # bar's edge).
+    page.evaluate(
+        """() => {
+          const prose = document.querySelector('[data-testid="workspace-prose"]');
+          let scroll = prose;
+          while (scroll) {
+            const style = getComputedStyle(scroll);
+            if (style.overflowY === "auto" || style.overflowY === "scroll") {
+              scroll.scrollTop = scroll.scrollHeight;
+              return;
+            }
+            scroll = scroll.parentElement;
+          }
+        }"""
+    )
+    # Full frame keeps the accepted lines and the autosave footer in one shot; the
+    # footer is the caption's keep-clear, not the camera target, so the taller paper
+    # cannot centre the camera away from it.
+    with recorder.chapter("saved", keep_clear=autosave, scroll=False) as handle:
+        handle.hold(3.5)
 
     # Read the persisted scene back last: the read-back's latency then falls into the
     # final tail after the clip's last live frame, never into a chapter gap.
@@ -185,4 +283,20 @@ def capture(page: Page, api: httpx.Client, novel_id: str, locale: str) -> Clip:
     if CONTINUATION not in str(saved_scene.get("body")):
         raise CaptureError("accepted continuation was not persisted to the scene")
 
-    return recorder.clip("writing_continuation")
+    clip = recorder.clip("writing_continuation")
+    # The ghost unmounts on acceptance: the camera and caption stay on the same
+    # block by copying the review's measured rectangles onto the acceptance.
+    review = next(chapter for chapter in clip.chapters if chapter.id == "review")
+    return replace(
+        clip,
+        chapters=tuple(
+            replace(
+                chapter,
+                focus=review.focus,
+                keep_clear=review.keep_clear,
+            )
+            if chapter.id == "accept"
+            else chapter
+            for chapter in clip.chapters
+        ),
+    )

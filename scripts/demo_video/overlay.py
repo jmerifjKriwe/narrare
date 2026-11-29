@@ -56,7 +56,8 @@ OVERLAY_SCRIPT = """
     keycap = document.createElement("div");
     keycap.id = "nrr-demo-keycap";
     keycap.style.cssText =
-      "position:fixed;left:50%;bottom:32px;transform:translateX(-50%);" +
+      "position:fixed;left:50%;bottom:32px;transform:translateX(-50%) translateZ(0);" +
+      "will-change:transform;" +
       "pointer-events:none;z-index:" + Z + ";opacity:0;transition:opacity 120ms;" +
       "background:rgba(246,243,237,0.96);color:" + INK + ";" +
       "font:22px/1.2 " + SANS + ";" +

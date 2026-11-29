@@ -931,3 +931,12 @@ def test_capture_without_a_marker_never_calls_alignment(
     clips = demo_video_cli.capture(_capture_recipe(False, ("first_start",)), tmp_path)
 
     assert clips[0].paint_markers == ()
+
+
+def test_key_cap_is_promoted_to_its_own_composited_layer() -> None:
+    # The capture launches Chromium with --disable-gpu. In that software compositing the
+    # cap's opacity-only appearance is not damaged into Playwright's screencast: the live
+    # DOM and a screenshot carry it, the recorded frames do not. Promoting it onto its own
+    # layer keeps the real keydown path and makes the film record the cap.
+    assert "will-change:transform" in OVERLAY_SCRIPT
+    assert "translateX(-50%) translateZ(0)" in OVERLAY_SCRIPT

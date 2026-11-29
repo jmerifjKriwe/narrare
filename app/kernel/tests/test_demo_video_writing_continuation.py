@@ -38,12 +38,13 @@ SEED_BODY = "Lila was out there. And I was going to bring her home."
 SCENE_URL = "http://narrare.test/api/writing/scenes/scene-1"
 # A read-back this slow would read as navigation if its latency sat between two chapters.
 READ_BACK_SECONDS = 0.7
+# The editor article: the scene card's prose and the autosave footer in one block.
+EDITOR = "workspace-prose:../.."
 ROLES: dict[tuple[str, str | None], str] = {
     ("textbox", "Scene prose"): "prose",
     ("textbox", "Instruction for the continuation"): "prompt",
     ("button", "Continue writing"): "continue",
     ("button", "Accept suggestion"): "accept",
-    ("button", "Focus (F9)"): "focus",
 }
 
 
@@ -65,13 +66,29 @@ def test_bundled_recipe_selects_the_english_writing_continuation_package() -> No
     )
 
 
-def test_continuation_copy_is_english_and_has_one_continuous_narrative() -> None:
+def test_continuation_copy_is_the_approved_english_film() -> None:
     copy = continuation_copy("en")
 
     assert tuple(copy) == ("open", "ask", "review", "accept", "saved")
-    assert copy["open"][0] == "Open the scene"
-    assert copy["review"][0] == "Review the ghost text"
-    assert copy["saved"][0] == "Keep the good line"
+    assert copy == {
+        "open": (
+            "The scene ends on a hook",
+            "Chapter 1 stops here: Maya wants to bring Lila home.",
+        ),
+        "ask": (
+            "Ask for the next lines",
+            "Type a short instruction, then Continue writing.",
+        ),
+        "review": (
+            "A ghost, not your text",
+            "The continuation arrives grey, outside your manuscript.",
+        ),
+        "accept": ("You decide", "Tab accepts the ghost: now it is manuscript."),
+        "saved": (
+            "Saved with your scene",
+            "The accepted lines are in the chapter. Autosave does the rest.",
+        ),
+    }
     assert INSTRUCTION == "Continue in English with a relay beneath the station."
     assert CONTINUATION == "Somewhere behind the console a relay clicked, once."
 
@@ -117,6 +134,7 @@ def _capture_writing_continuation(
     body = {"text": SEED_BODY}
     clock, page = fake_page()
     reads = {"scenes": 0}
+    holds: list[float] = []
 
     def scenes_payload() -> list[dict[str, object]]:
         reads["scenes"] += 1
@@ -136,17 +154,23 @@ def _capture_writing_continuation(
     page.roles.update(ROLES)
     page.text_queries.update({"Automatically saved": "saved-foot", CONTINUATION: "accepted"})
     page.texts.update({"prose": SEED_BODY, "workspace-ribbon": "Chapter 1"})
+    page.boxes["accept"] = {"x": 400.0, "y": 300.0, "width": 200.0, "height": 40.0}
     page.visible_delays["ghost-preview"] = 0.3
     page.response = FakeResponse(
         url=SCENE_URL, method="PUT", ok=saved_ok, status=200 if saved_ok else 500
     )
 
+    class SpyRecorder(Recorder):
+        """Record each hold before the real one, so the storyboard's pace is pinned."""
+
+        def hold(self, seconds: float) -> None:
+            holds.append(seconds)
+            super().hold(seconds)
+
     def react_to_click(key: str) -> None:
         if key == "continue":
             page.counts.update({"accept": 1, "ghost-preview": 1})
             page.texts["ghost-preview"] = CONTINUATION
-        elif key == "focus":
-            page.visible.add("zen-mode")
 
     def react_to_tab(key: str) -> None:
         assert key == "Tab"
@@ -162,14 +186,16 @@ def _capture_writing_continuation(
     page.on_click = react_to_click
     page.on_key = react_to_tab
 
-    # The recorder owns the clock, so the package gets the fake one at construction; the
-    # page's own waits advance the same clock.
-    monkeypatch.setattr(writing_continuation, "Recorder", partial(Recorder, clock=clock.monotonic))
+    # The recorder owns the clock, so the package gets the fake one at construction;
+    # the page's own waits advance the same clock.
+    monkeypatch.setattr(
+        writing_continuation, "Recorder", partial(SpyRecorder, clock=clock.monotonic)
+    )
     monkeypatch.setattr(writing_continuation, "expect", fake_expect)
     monkeypatch.setattr(recorder_module, "expect", fake_expect)
 
     clip = capture(cast("Page", page), cast("httpx.Client", api), "novel", "en")
-    return SimpleNamespace(page=page, body=body, clip=clip)
+    return SimpleNamespace(page=page, body=body, clip=clip, holds=holds)
 
 
 def test_capture_accepts_before_saved_and_returns_no_suggestions(
@@ -197,12 +223,14 @@ def test_capture_accepts_before_saved_and_returns_no_suggestions(
     assert not any(event[0] == "fill" for event in page.events)
     assert tab_time < saved_time <= saved_start
     assert "saved-foot" in page.visible
-    assert any(event[0] == "click" and event[1] == "focus" for event in page.events)
-    assert "zen-mode" in page.visible
-    # The ask hold stays inside its live chapter, so review follows its close with no
-    # navigation gap and eases in instead of cutting.
+    # Full frame for the review and the acceptance, so the page-bottom band with the
+    # real Tab cap stays inside the shot; the ghost is the caption's keep-clear and
+    # the acceptance inherits both, so the camera does not move.
+    assert chapters["review"].focus is None
+    assert chapters["review"].keep_clear is not None
+    assert chapters["accept"].focus == chapters["review"].focus
+    assert chapters["accept"].keep_clear == chapters["review"].keep_clear
     assert chapters["review"].camera == "ease"
-    # Neither the ask hold nor the read-back's latency may read as a navigation.
     assert {chapter.camera for chapter in clip.chapters} == {"ease"}
     # The chapter row is clicked inside its element, by the name the product builds.
     assert any(
@@ -210,25 +238,39 @@ def test_capture_accepts_before_saved_and_returns_no_suggestions(
         and event[1] == "tree-chapter-chapter-1:button:Chapter 1 — Ghost in the Machine"
         for event in page.events
     )
+    # The pointer rests on the Accept suggestion control without pressing it; the
+    # Tab key is the only acceptance.
+    moves = [event for event in page.events if event[0] == "mouse-move"]
+    assert [event[0] for event in page.events if event[0] == "click"].count("accept") == 0
+    assert any(event[1] == 500.0 and event[2] == 320.0 and event[3] == 1 for event in moves)
+    # The autosave footer is scrolled into view before the saved chapter's focus is read.
+    assert any(event[0] == "scroll" and event[1] == "saved-foot" for event in page.events)
+    # The ghost workaround still gives its hint room before the focus is measured.
     scrolls = [event for event in page.events if event[0] == "evaluate"]
     assert any(
         event[1] == "ghost-preview" and "block: 'center'" in cast("str", event[2])
         for event in scrolls
     )
-    assert any(
-        event[1] == "accepted" and "block: 'center'" in cast("str", event[2]) for event in scrolls
-    )
+    # The editor article is measured for the open chapter; the saved chapter is full
+    # frame so the accepted lines and the autosave footer share one shot.
+    assert chapters["open"].focus is not None
+    assert chapters["saved"].focus is None
+    assert chapters["saved"].keep_clear is not None
+    assert captured.holds == [0.3, 3.0, 0.8, 3.4, 1.6, 3.5]
     for identifier, minimum in {
-        "open": 2.9,
-        "ask": 3.7,
-        "review": 3.4,
-        "accept": 3.3,
-        "saved": 3.3,
+        "open": 3.0,
+        "ask": 2.8,
+        "review": 3.0,
+        "accept": 2.2,
+        "saved": 3.2,
     }.items():
         chapter = chapters[identifier]
         freeze_from = chapter.freeze_from
         assert freeze_from is not None
         assert freeze_from - chapter.start >= minimum - 1e-9
+    # No zen mode and no F9 remain in the film.
+    assert not any(event[0] == "click" and event[1] == "focus" for event in page.events)
+    assert "zen-mode" not in page.visible
     recipe = Recipe(
         id="writing-continuation",
         title="Keep the good line",
@@ -242,6 +284,7 @@ def test_capture_accepts_before_saved_and_returns_no_suggestions(
     # own live part.
     for chapter in placed:
         assert chapter.hold_frames <= min(90, chapter.live_frames)
+    assert build_video_props(recipe, (clip,)).total_frames <= 45 * 30
 
 
 def test_capture_fails_when_the_save_request_is_refused(
