@@ -39,8 +39,8 @@ A pipeline change is an exception, not a task: it requires a reproduced failure 
 ## Global Constraints
 
 - English code, tests and developer documentation; the four bundled films use the English UI. No German or French film renders.
-- No product UI, API, schema, migration or prompt-template change. The canonical `dead-signal` archive stays unchanged. The only provider change is the B2 exact-match branch in `app/kernel/llm/fake.py`.
-- Real browser, real API and real Postgres against the CLI's isolated throwaway database. Fakes exist only at the LLM/embedding provider boundary. Never attach to an existing stack; run one stack at a time.
+- No product UI, API, schema, migration or prompt-template change, with one owner-approved exception: the bounded Lane B writing-layout correction that lets a long scene's last line scroll clear of the floating prompt bar (owner decision 2026-11-29; `EditorColumn` `self-start` + `min-h-[max(780px,100%)]`, its unit test and one Writing E2E check). The canonical `dead-signal` archive stays unchanged. The only provider change is the B2 exact-match branch in `app/kernel/llm/fake.py`.
+- Real browser, real API and real Postgres against the CLI's isolated throwaway database. Fakes exist only at the LLM/embedding provider boundary. Never attach to an existing stack; run one stack at a time. Cleanup is scoped: never a global `pkill`/`killall` (it reaches every worktree on the machine); stop only this run's Stack-owned process group, or the process listening on this worktree's configured API/WEB ports.
 - Output: 1920×1080, 30 fps, H.264. Caption-only guidance; no voice-over, music, stock footage or extra overlays. Publish only after the existing metadata validation; a failed run leaves the previous MP4 untouched.
 - Reading: `need = ceil((len(title) + len(caption)) / 15 * fps + 0.8 * fps)`. Output is the longer of needed and live frames. Hold ≤ 3 s and ≤ live frames; a recording is never cut. Title ≤ 32 characters, caption ≤ 90, film/outro title ≤ 30, intro eyebrow ≤ 45.
 - Every film is ≤ 45 s. Its last chapter shows the proof for ≥ 2 s of live recording. Captions claim only what their frames show.
@@ -419,6 +419,12 @@ git status --short
   copy, holds and 0.4 s thinking beat. The owner accepted it as an explicit exception to
   the 45 s limit; the copy, holds and beat stay unchanged, and every other timing and
   visual rule applies. Task 7's acceptance records this exception rather than item 7.
+- **Task 3 camera framing and the writing layout (2026-11-29).** The review and acceptance
+  chapters use one full-frame camera (the ghost is the caption's keep-clear), so the real Tab
+  cap at the page bottom and the acceptance are both in frame while the camera stays still.
+  The product layout was corrected under the Lane B exception above: the scene paper opts out
+  of the stage's flex stretch and keeps its floor, letting the last line scroll clear of the
+  floating prompt bar.
 - **Task 5 crop.** The Task 1 spike measured the Causality strip at 19.5 px on the 1080p
   frame at camera scale 1.0 for both approved framings. The owner authorised a bounded,
   package-local 1.23x zoom/crop for the Causality chapter only: the smallest renderer

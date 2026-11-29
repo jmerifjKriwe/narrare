@@ -496,6 +496,12 @@ Two measured deviations from this design were put to the product owner and accep
   thinking beat, the interview film renders at about 47 s (1415 frames after the review's transcript
   scrolls), not ≤45 s. The owner accepted the length as an explicit exception; the captions, holds and thinking beat stay
   unchanged, and every other timing and visual rule still applies.
+- **B1 camera framing and the writing layout (2026-11-29).** The review and acceptance
+  chapters render full frame, with the ghost as the caption's keep-clear, so the page-bottom
+  band that carries the real Tab cap and the acceptance stays inside the shot; the camera
+  stays still between them. The underlying product layout was corrected too (Lane B): the
+  editor's scrolling stage no longer stretches the scene paper to the stage height, so a long
+  scene's last line scrolls fully above the floating instruction bar.
 - **B4 legibility and the bounded crop.** The first B4 capture measured the Causality strip
   at 19.5 px on the 1080p frame (13 px CSS at a 1.5 device scale) at camera scale 1.0 in
   both approved framings: the strip block is 1152 CSS px wide, and `targetFor` only zooms a

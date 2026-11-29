@@ -9,25 +9,32 @@ voice-over or a click-by-click walkthrough. That goal sets every rule below — 
 long a caption stays, when a chapter starts and ends, where the camera goes, and
 what the cards say.
 
-The bundled recipe [`entity-interview.json`](entity-interview.json) uses the
-English UI, opens the `dead-signal` demo, conducts the real entity interview,
-reviews the proposal and saves the resulting entity with its relation. The output
-is [`assets/video/entity-interview.mp4`](../../assets/video/entity-interview.mp4).
-A sibling
+Four recipes make the four first-time-viewer films, all in the English UI:
+
+| Film | Recipe | Output |
+|---|---|---|
+| Keep the good line | [`writing-continuation.json`](writing-continuation.json) | [`assets/video/writing-continuation.mp4`](../../assets/video/writing-continuation.mp4) |
+| From conversation to canon | [`entity-interview.json`](entity-interview.json) | [`assets/video/entity-interview.mp4`](../../assets/video/entity-interview.mp4) |
+| From first open to ready | [`first-start.json`](first-start.json) | [`assets/video/first-start.mp4`](../../assets/video/first-start.mp4) |
+| Keep the plot honest | [`keep-the-plot-honest.json`](keep-the-plot-honest.json) | [`assets/video/keep-the-plot-honest.mp4`](../../assets/video/keep-the-plot-honest.mp4) |
+
+The `entity-interview` report
 [`entity-interview.suggestions.json`](../../assets/video/entity-interview.suggestions.json)
-lists newly created entities for maintainer review; it never changes the demo
-archive by itself.
+lists the newly created entity for maintainer review; it never changes the demo
+archive by itself. The other three reports are empty.
 
-The [`first-start.json`](first-start.json) recipe begins on a genuinely
-unconfigured instance. It chooses `dead-signal`, completes the real setup wizard
-and ends at the library. Its output is
-[`assets/video/first-start.mp4`](../../assets/video/first-start.mp4).
-
-The [`writing-continuation.json`](writing-continuation.json) recipe selects the
-English-only `writing_continuation` package. It opens chapter 1, “Ghost in the
-Machine”, requests a continuation, reviews the ghost proposal, accepts it with
-Tab and waits for autosave. Its output is
-[`assets/video/writing-continuation.mp4`](../../assets/video/writing-continuation.mp4).
+- **Keep the good line** (`writing_continuation`) opens chapter 1 of “Ghost in the
+  Machine”, asks for a continuation with one short instruction, shows the ghost,
+  accepts it with Tab and proves the autosave footer.
+- **From conversation to canon** (`entity_interview`) opens the lore graph, conducts
+  the real entity interview with three typed answers, reviews the prefilled proposal
+  and saves the entity with its relation to Dr. Maya Chen.
+- **From first open to ready** (`first_start`) begins on a genuinely unconfigured
+  instance, completes the real setup wizard and ends at the shelf; the basis and
+  provisioning steps are passed through, never narrated.
+- **Keep the plot honest** (`plot_planning`) reads the storyboard of the imported
+  demo, remaps it to the Hero's Journey, types one scene's conflict and resolution
+  through the drill-in and ends on the Causality strip. It needs no provider.
 
 ## Run it
 
@@ -37,7 +44,9 @@ uv run playwright install chromium
 pnpm --dir video install   # standalone renderer; not part of the root workspace
 just demo-video
 just demo-video --recipe docs/demos/writing-continuation.json
+just demo-video --recipe docs/demos/entity-interview.json
 just demo-video --recipe docs/demos/first-start.json
+just demo-video --recipe docs/demos/keep-the-plot-honest.json
 just video-check           # optional locally, required on normal CI events
 ```
 
@@ -110,7 +119,7 @@ full-frame chapter talks about. Corners are tried bottom-left, bottom-right,
 top-right, top-left, **40 px** from the edges, with **16 px** padding around the
 keep-clear; the box is at most **600 px** wide and the types are title 40 px,
 caption 32 px, index 16 px. If every corner is blocked, bottom-left stays and the
-sheets show it — the full-frame entity `graph` and the entity `handover` are the
+sheets show it — the full-frame entity `graph` and the entity `review` are the
 two documented examples.
 
 The **intro and outro cards are 4 s each (120 frames)**. The intro carries only the
@@ -152,13 +161,13 @@ The `writing_continuation` package uses the exact provider-boundary instruction
 streams `Somewhere behind the console a relay clicked, once.` Every other
 continuation prompt keeps the existing fake-provider behavior.
 
-The deterministic interview stand-in accepts marked input lines such as
-`Entity name: …`, `Description: …` and `Relation: … | connected to`. That syntax
-is a provider-boundary contract for reproducible captures, not text the product UI
-requires a writer to type. The assistant's opening question is the real localized
-UI; the stand-in acknowledges each English object-track answer and asks the next
-question so the recording shows a guided exchange rather than three silent form
-submissions.
+The interview film types three natural sentences — `A resonance transponder, an
+LC-89.`, `A relay for the station's pressure curve.` and `It belongs to Dr. Maya
+Chen.` — and the stand-in matches each whole line exactly; a near miss keeps the
+old fallback. That exact-match contract is a provider-boundary stand-in, not text
+the product UI requires a writer to type. The stand-in also accepts marked lines
+such as `Entity name: …`, `Description: …` and `Relation: … | connected to` for the
+tests; the film never shows that syntax.
 
 A failed capture or render leaves the previous MP4 untouched. Raw WebM files,
 Remotion props and staging files are temporary and are not committed.
@@ -170,7 +179,7 @@ Review sheets are an optional reading aid for the film and need the system
 the sheets use. `just demo-video` prints the review-sheets directory when a render
 ends. Without a system `ffmpeg` it prints a notice and skips the sheets; that never
 blocks the render or publishing the MP4. A **marked** capture (`first-start`, and
-the entity `handover`'s outgoing close) needs the system `ffmpeg`, so it fails
+the entity `review`'s outgoing close) needs the system `ffmpeg`, so it fails
 loudly without it rather than publishing a film whose frame shows an un-painted
 route shell; unmarked films skip the sheets with a notice.
 
@@ -236,9 +245,17 @@ The bundled `entity_interview` package deliberately uses `Dr. Maya Chen` from
 or the new entity name already exists.
 
 The English-only `first_start` package refuses a configured or populated stack,
-then drives the welcome screen, bound template, structure, AI rules, provisioning
-and library. Its suggestions report is empty: setup imports the canonical demo
-but creates no entity or relation to promote.
+then drives the welcome screen, structure, AI rules and library; the bound basis
+and provisioning pages are passed through unseen. Its suggestions report is empty:
+setup imports the canonical demo but creates no entity or relation to promote.
+
+The `plot_planning` package drives the real storyboard, remap, scene drill-in and
+Causality strip against the real API and Postgres; it needs no provider and makes
+no model call. Its suggestions report is empty, and the strip's link is positional:
+no caption claims it is derived from the scenes' content. The Causality chapter is
+the one package-local 1.23x crop (owner exception, 2026-11-29): the strip block is
+too wide for the focus camera to zoom, so its 13 px labels stay below the 24 px
+legibility bar without it.
 
 The `writing_continuation` suggestions report is intentionally empty too: a
 continuation creates no entity or relation to promote.
