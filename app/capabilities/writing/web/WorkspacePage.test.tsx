@@ -44,6 +44,13 @@ import { requestDeskFocus } from "./workspace";
 
 const NOVEL_ID = "11111111-1111-1111-1111-111111111111";
 
+/** The words the held-clock case types and then hunts for on the wire: one
+ *  literal. The keyboard gets it as typed, leading space and period included;
+ *  the leak needle is its distinctive word, so a leaked body is caught
+ *  whatever happens to its spacing or its period. */
+const DRAFT_WORDS = " Ungesichert.";
+const DRAFT_NEEDLE = DRAFT_WORDS.trim().replace(/\.$/, "");
+
 // jsdom lays out nothing: Element geometry reports zeros, but Range geometry
 // is simply missing — and ProseMirror reads Range rects whenever it scrolls
 // a selection into view (after typing, after focus). Hand it the same zeros
@@ -741,7 +748,10 @@ describe("the delete flows — always allowed, the cascade honest", () => {
     await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
     // The draft's wire waits on the autosave's 800 ms debounce. Hold that
     // clock from the first keystroke, so the delete sequence cannot race it,
-    // then advance it only after the DELETE has landed.
+    // then advance it only after the DELETE has landed. The window opens after
+    // the render settles, and the render path arms no timer of its own: the
+    // autosave's debounce is armed by the first keystroke, after the clock is
+    // held, so no sub-second real timer can outlive the switch into it.
     vi.useFakeTimers();
     try {
       // Testing Library detects fake timers through a Jest-style global; with
@@ -753,10 +763,10 @@ describe("the delete flows — always allowed, the cascade honest", () => {
       // never flush it into a row that no longer exists.
       const user = userEvent.setup({
         pointerEventsCheck: 0,
-        advanceTimers: vi.advanceTimersByTime,
+        advanceTimers: vi.advanceTimersByTime.bind(vi),
       });
       screen.getByRole("textbox", { name: de["writing.workspace.editor.proseLabel"] }).focus();
-      await user.keyboard(" Ungesichert.");
+      await user.keyboard(DRAFT_WORDS);
       expect(await screen.findByText(de["writing.workspace.ribbon.unsaved"])).toBeTruthy();
 
       await openSceneMenu(/Szene 2 · Das Signal im Permafrost/);
@@ -782,7 +792,7 @@ describe("the delete flows — always allowed, the cascade honest", () => {
         ([path, init]) =>
           path === "/api/writing/scenes/{scene_id}" && init?.params?.path?.scene_id === "s12",
       );
-      expect(deleteCall).toBeGreaterThanOrEqual(0);
+      expect(deleteCall, "the s12 DELETE").toBeGreaterThanOrEqual(0);
       const deleteOrder = api.DELETE.mock.invocationCallOrder[deleteCall];
       const putsAfterDelete = api.PUT.mock.calls.filter(
         (_call, index) => api.PUT.mock.invocationCallOrder[index] > deleteOrder,
@@ -795,7 +805,7 @@ describe("the delete flows — always allowed, the cascade honest", () => {
       // The stronger fact the case exists for: the draft dies with the row, so
       // advancing its clock cannot put those words on any scene's wire.
       const draftLeaks = putsAfterDelete.filter((call) =>
-        ((call[1]?.body as { body?: string } | undefined)?.body ?? "").includes("Ungesichert"),
+        ((call[1]?.body as { body?: string } | undefined)?.body ?? "").includes(DRAFT_NEEDLE),
       );
       expect(draftLeaks).toEqual([]);
     } finally {
