@@ -1,13 +1,16 @@
 import {describe, expect, it} from "vitest";
 
-import {introCopy, outroCopy, resolvedOutro} from "./copy";
+import {INTRO_COPY_LINES, introCopy, outroCopy, resolvedOutro} from "./copy";
 
 describe("introCopy", () => {
-  it("localizes the live-demo label and falls back to English", () => {
-    expect(introCopy("de")).toBe("Narrare · Live-Produktdemo");
-    expect(introCopy("fr")).toBe("Narrare · Démonstration du produit");
-    expect(introCopy("en")).toBe("Narrare · Live product demo");
-    expect(introCopy("unknown")).toBe("Narrare · Live product demo");
+  it("names Narrare and its difference in every locale", () => {
+    expect(introCopy("en")).toBe("Narrare · Local-first, AI-assisted writing");
+    expect(introCopy("de")).toBe("Narrare · Lokales, KI-gestütztes Schreiben");
+    expect(introCopy("fr")).toBe("Narrare · Écriture locale assistée par IA");
+    expect(introCopy("unknown")).toBe("Narrare · Local-first, AI-assisted writing");
+    for (const line of Object.values(INTRO_COPY_LINES)) {
+      expect(line.length).toBeLessThanOrEqual(45);
+    }
   });
 });
 
@@ -22,16 +25,10 @@ describe("outroCopy", () => {
     expect(outroCopy("unknown")).toEqual(outroCopy("en"));
   });
 
-  it("lets a recipe override the title and body without losing the localized footer", () => {
-    expect(
-      resolvedOutro("en", {
-        title: "You keep the final say.",
-        body: "Nothing is saved until you review and approve it.",
-      }),
-    ).toEqual({
+  it("lets a recipe override the title without losing the localized eyebrow and footer", () => {
+    expect(resolvedOutro("en", {title: "You keep the final say."})).toEqual({
       ...outroCopy("en"),
       title: "You keep the final say.",
-      body: "Nothing is saved until you review and approve it.",
     });
   });
 });

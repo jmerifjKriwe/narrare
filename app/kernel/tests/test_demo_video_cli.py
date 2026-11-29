@@ -115,7 +115,6 @@ def _capture_recipe(setup: bool, packages: tuple[str, ...]) -> Recipe:
     return Recipe(
         id="demo",
         title="Demo",
-        subtitle="A demo.",
         demo="dead-signal",
         locale="en",
         packages=packages,
@@ -472,7 +471,6 @@ def _render_fixture(
         """{
           "id": "demo",
           "title": "Demo",
-          "subtitle": "A demo.",
           "demo": "dead-signal",
           "locale": "en",
           "packages": ["entity_interview"],
@@ -542,9 +540,9 @@ def test_produce_validates_the_render_before_replacing_the_output(
         monkeypatch,
         {
             "streams": [
-                {"width": 1920, "height": 1080, "avg_frame_rate": "30/1", "nb_frames": "180"}
+                {"width": 1920, "height": 1080, "avg_frame_rate": "30/1", "nb_frames": "270"}
             ],
-            "format": {"duration": "6.0"},
+            "format": {"duration": "9.0"},
         },
     )
 
@@ -625,9 +623,9 @@ def test_produce_leaves_the_previous_output_when_render_metadata_is_wrong(
         monkeypatch,
         {
             "streams": [
-                {"width": 1280, "height": 720, "avg_frame_rate": "30/1", "nb_frames": "180"}
+                {"width": 1280, "height": 720, "avg_frame_rate": "30/1", "nb_frames": "270"}
             ],
-            "format": {"duration": "6.0"},
+            "format": {"duration": "9.0"},
         },
     )
 
@@ -641,8 +639,8 @@ def test_produce_leaves_the_previous_output_when_render_metadata_is_wrong(
 def _probe_payload(
     *,
     frame_rate: str = "30/1",
-    frames: str = "180",
-    duration: str = "6.0",
+    frames: str = "270",
+    duration: str = "9.0",
 ) -> dict[str, object]:
     return {
         "streams": [
@@ -763,7 +761,6 @@ def test_failed_capture_leaves_the_previous_mp4_untouched(
         """{
           "id": "demo",
           "title": "Demo",
-          "subtitle": "A demo.",
           "demo": "dead-signal",
           "locale": "de",
           "packages": ["entity_interview"],

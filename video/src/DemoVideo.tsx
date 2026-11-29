@@ -30,7 +30,7 @@ const OLIVE = "#606127";
 const serif = '"EB Garamond", Georgia, serif';
 const sans = '"Plus Jakarta Sans", "Segoe UI", Arial, sans-serif';
 
-function Intro({title, subtitle, locale}: {title: string; subtitle: string; locale: string}) {
+function Intro({title, locale}: {title: string; locale: string}) {
   const frame = useCurrentFrame();
   const {fps} = useVideoConfig();
   const reveal = spring({frame, fps, config: {damping: 22, stiffness: 90}});
@@ -74,9 +74,6 @@ function Intro({title, subtitle, locale}: {title: string; subtitle: string; loca
         <div style={{fontFamily: serif, fontSize: 94, lineHeight: 1.02, maxWidth: 1500}}>
           {title}
         </div>
-        <div style={{fontFamily: sans, fontSize: 32, lineHeight: 1.45, marginTop: 30, maxWidth: 1200}}>
-          {subtitle}
-        </div>
       </div>
       <div
         style={{
@@ -114,9 +111,6 @@ function Outro({title, locale, outro}: {title: string; locale: string; outro: De
       </div>
       <div style={{fontFamily: serif, fontSize: 88, lineHeight: 1.05, maxWidth: 1450}}>
         {copy.title}
-      </div>
-      <div style={{fontFamily: sans, fontSize: 30, lineHeight: 1.5, marginTop: 34, maxWidth: 1200}}>
-        {copy.body}
       </div>
       <div
         style={{
@@ -260,7 +254,7 @@ export function DemoVideo(props: DemoVideoProps) {
   return (
     <AbsoluteFill style={{background: INK}}>
       <Sequence durationInFrames={props.introFrames} name="Intro">
-        <Intro title={props.title} subtitle={props.subtitle} locale={props.locale} />
+        <Intro title={props.title} locale={props.locale} />
       </Sequence>
       {props.clips.map((clip) => (
         <Sequence

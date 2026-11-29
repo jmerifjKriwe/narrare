@@ -68,7 +68,6 @@ def _props() -> VideoProps:
     )
     return VideoProps(
         title="Demo",
-        subtitle="A demo.",
         locale="en",
         fps=30,
         width=1920,
@@ -100,7 +99,6 @@ def _two_clip_props() -> VideoProps:
     )
     return VideoProps(
         title="Demo",
-        subtitle="A demo.",
         locale="en",
         fps=30,
         width=1920,
@@ -160,7 +158,6 @@ def test_timing_table_separates_the_hold_from_the_raw_gap() -> None:
     )
     props = VideoProps(
         title="Demo",
-        subtitle="A demo.",
         locale="en",
         fps=30,
         width=1920,

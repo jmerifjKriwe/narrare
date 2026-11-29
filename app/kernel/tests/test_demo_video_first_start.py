@@ -390,7 +390,6 @@ def test_library_hold_survives_a_half_second_paint_alignment() -> None:
     recipe = Recipe(
         id="first-start",
         title="From first open to ready",
-        subtitle="Set up Dead Signal and arrive at a library ready for writing.",
         demo="dead-signal",
         locale="en",
         packages=("first_start",),

@@ -40,6 +40,10 @@ LOOK_SECONDS = 0.8
 MAX_HOLD_SECONDS = 3.0
 TITLE_MAX_CHARS = 32
 CAPTION_MAX_CHARS = 90
+# The intro eyebrow's 45-character budget is enforced in video/src/copy.test.ts,
+# which iterates INTRO_COPY_LINES; this constant names the shared design limit.
+INTRO_EYEBROW_MAX_CHARS = 45
+CARD_TITLE_MAX_CHARS = 30
 _EPSILON = 1e-9
 
 
@@ -71,7 +75,6 @@ class OutroCopy:
     """Recipe-owned closing copy; the locale still supplies eyebrow and footer."""
 
     title: str
-    body: str
 
 
 @dataclass(frozen=True)
@@ -80,7 +83,6 @@ class Recipe:
 
     id: str
     title: str
-    subtitle: str
     demo: str
     locale: str
     packages: tuple[str, ...]
@@ -321,7 +323,6 @@ class VideoProps:
     """JSON-serializable input props for the Remotion composition."""
 
     title: str
-    subtitle: str
     locale: str
     fps: int
     width: int
@@ -339,6 +340,14 @@ def _text(value: object, *, field: str) -> str:
     return value.strip()
 
 
+def _card_title(value: object, *, field: str) -> str:
+    """A card title: non-empty plain text within the 30-character card limit."""
+    title = _text(value, field=field)
+    if len(title) > CARD_TITLE_MAX_CHARS:
+        raise RecipeError(f"{field} must be at most {CARD_TITLE_MAX_CHARS} characters")
+    return title
+
+
 def _relative_path(value: object, *, field: str, suffix: str) -> Path:
     if not isinstance(value, str) or not value.strip():
         raise RecipeError(f"{field} must be a relative path")
@@ -354,20 +363,17 @@ def _outro(raw: object) -> OutroCopy | None:
     if not isinstance(raw, dict):
         raise RecipeError("outro must be an object or null")
     outro_data = cast("dict[str, object]", raw)
-    unknown = set(outro_data) - {"title", "body"}
+    unknown = set(outro_data) - {"title"}
     if unknown:
         raise RecipeError(f"unknown outro fields: {', '.join(sorted(unknown))}")
-    return OutroCopy(
-        title=_text(outro_data.get("title"), field="outro title"),
-        body=_text(outro_data.get("body"), field="outro body"),
-    )
+    return OutroCopy(title=_card_title(outro_data.get("title"), field="outro title"))
 
 
 def _recipe(data: object) -> Recipe:
     if not isinstance(data, dict):
         raise RecipeError("recipe must be a JSON object")
     recipe_data = cast("dict[str, object]", data)
-    allowed = {"id", "title", "subtitle", "demo", "locale", "packages", "output", "outro", "setup"}
+    allowed = {"id", "title", "demo", "locale", "packages", "output", "outro", "setup"}
     unknown = set(recipe_data) - allowed
     if unknown:
         raise RecipeError(f"unknown recipe fields: {', '.join(sorted(unknown))}")
@@ -398,8 +404,7 @@ def _recipe(data: object) -> Recipe:
 
     return Recipe(
         id=identifier,
-        title=_text(recipe_data.get("title"), field="title"),
-        subtitle=_text(recipe_data.get("subtitle"), field="subtitle"),
+        title=_card_title(recipe_data.get("title"), field="title"),
         demo=demo,
         locale=locale,
         packages=tuple(packages),
@@ -483,8 +488,8 @@ def build_video_props(
     clips: tuple[Clip, ...],
     *,
     fps: int = 30,
-    intro_frames: int = 60,
-    outro_frames: int = 90,
+    intro_frames: int = 120,
+    outro_frames: int = 120,
     width: int = 1920,
     height: int = 1080,
 ) -> VideoProps:
@@ -575,7 +580,6 @@ def build_video_props(
 
     return VideoProps(
         title=recipe.title,
-        subtitle=recipe.subtitle,
         locale=recipe.locale,
         fps=fps,
         width=width,
@@ -635,7 +639,6 @@ def write_video_props(path: Path, props: VideoProps) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     payload = {
         "title": props.title,
-        "subtitle": props.subtitle,
         "locale": props.locale,
         "fps": props.fps,
         "width": props.width,

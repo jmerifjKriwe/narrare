@@ -154,7 +154,6 @@ def test_clip_chapters_are_contiguous_and_freeze_at_their_close() -> None:
         Recipe(
             id="demo",
             title="Demo",
-            subtitle="A demo.",
             demo="dead-signal",
             locale="en",
             packages=("demo",),

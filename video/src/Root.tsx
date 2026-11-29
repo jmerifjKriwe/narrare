@@ -5,14 +5,13 @@ import type {DemoVideoProps} from "./types";
 
 const defaultProps: DemoVideoProps = {
   title: "From conversation to canon",
-  subtitle: "Watch the entity interview turn a few answers into a reviewed, connected lore entry.",
   locale: "en",
   fps: 30,
   width: 1920,
   height: 1080,
-  introFrames: 60,
-  outroFrames: 45,
-  totalFrames: 105,
+  introFrames: 120,
+  outroFrames: 120,
+  totalFrames: 240,
   clips: [],
   outro: null,
 };

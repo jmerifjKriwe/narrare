@@ -476,7 +476,6 @@ def _recipe() -> Recipe:
     return Recipe(
         id="demo",
         title="Demo",
-        subtitle="A demo.",
         demo="dead-signal",
         locale="en",
         packages=("demo",),

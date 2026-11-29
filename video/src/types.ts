@@ -32,12 +32,10 @@ export type DemoClip = {
 
 export type DemoOutro = {
   title: string;
-  body: string;
 };
 
 export type DemoVideoProps = {
   title: string;
-  subtitle: string;
   locale: string;
   fps: number;
   width: number;

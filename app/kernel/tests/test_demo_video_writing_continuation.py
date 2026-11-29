@@ -55,14 +55,12 @@ def test_bundled_recipe_selects_the_english_writing_continuation_package() -> No
     assert recipe == Recipe(
         id="writing-continuation",
         title="Keep the good line",
-        subtitle="Review a continuation before it becomes manuscript.",
         demo="dead-signal",
         locale="en",
         packages=("writing_continuation",),
         output=Path("assets/video/writing-continuation.mp4"),
         outro=OutroCopy(
             title="You keep the final say.",
-            body="Nothing is saved until you review and approve it.",
         ),
     )
 
@@ -234,7 +232,6 @@ def test_capture_accepts_before_saved_and_returns_no_suggestions(
     recipe = Recipe(
         id="writing-continuation",
         title="Keep the good line",
-        subtitle="Review a continuation before it becomes manuscript.",
         demo="dead-signal",
         locale="en",
         packages=("writing_continuation",),

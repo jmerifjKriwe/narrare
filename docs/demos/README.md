@@ -112,7 +112,6 @@ A recipe selects reusable capture packages in playback order:
 {
   "id": "my-feature",
   "title": "My feature in the running app",
-  "subtitle": "One sentence explaining what the viewer will see.",
   "demo": "dead-signal",
   "locale": "de",
   "packages": ["entity_interview"],

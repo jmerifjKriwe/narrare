@@ -262,6 +262,9 @@ Expected: FAIL because `docs/demos/first-start.json` does not exist.
 
 Create the recipe with:
 
+The field set below is historical: Task 11 removed `subtitle` and `outro.body`; the
+current shape is in `docs/demos/README.md`.
+
 ```json
 {
   "id": "first-start",

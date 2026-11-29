@@ -1,7 +1,6 @@
 {
   "id": "writing-continuation",
   "title": "Keep the good line",
-  "subtitle": "Review a continuation before it becomes manuscript.",
   "demo": "dead-signal",
   "locale": "en",
   "packages": [
@@ -9,7 +8,6 @@
   ],
   "output": "assets/video/writing-continuation.mp4",
   "outro": {
-    "title": "You keep the final say.",
-    "body": "Nothing is saved until you review and approve it."
+    "title": "You keep the final say."
   }
 }

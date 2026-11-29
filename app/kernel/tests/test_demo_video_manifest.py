@@ -118,8 +118,7 @@ def test_write_promotion_suggestions_is_review_only_json(tmp_path: Path) -> None
 def recipe_data() -> dict[str, object]:
     return {
         "id": "entity-interview",
-        "title": "Build an entity with the assistant",
-        "subtitle": "A guided interview becomes a reviewed entity and relation.",
+        "title": "Build an entity with AI",
         "demo": "dead-signal",
         "locale": "de",
         "packages": ["entity_interview"],
@@ -136,8 +135,7 @@ def write_recipe(tmp_path: Path, **overrides: object) -> Path:
 def _recipe() -> Recipe:
     return Recipe(
         id="entity-interview",
-        title="Build an entity with the assistant",
-        subtitle="A guided interview becomes a reviewed entity and relation.",
+        title="Build an entity with AI",
         demo="dead-signal",
         locale="de",
         packages=("entity_interview",),
@@ -162,8 +160,7 @@ def test_load_recipe_preserves_package_order_and_output(tmp_path: Path) -> None:
 
     assert loaded == Recipe(
         id="entity-interview",
-        title="Build an entity with the assistant",
-        subtitle="A guided interview becomes a reviewed entity and relation.",
+        title="Build an entity with AI",
         demo="dead-signal",
         locale="de",
         packages=("entity_interview",),
@@ -222,8 +219,7 @@ def test_recipe_rejects_unknown_package_names(tmp_path: Path) -> None:
 def test_build_video_props_carries_locale_and_source_trim() -> None:
     recipe = Recipe(
         id="entity-interview",
-        title="Build an entity with the assistant",
-        subtitle="A guided interview becomes a reviewed entity and relation.",
+        title="Build an entity with AI",
         demo="dead-signal",
         locale="en",
         packages=("entity_interview",),
@@ -243,11 +239,10 @@ def test_build_video_props_carries_locale_and_source_trim() -> None:
     assert props.clips[0].trim_before_frames == 38
 
 
-def test_build_video_props_gives_the_outro_three_seconds_to_read() -> None:
+def test_build_video_props_gives_the_outro_four_seconds_to_read() -> None:
     recipe = Recipe(
         id="entity-interview",
-        title="Build an entity with the assistant",
-        subtitle="A guided interview becomes a reviewed entity and relation.",
+        title="Build an entity with AI",
         demo="dead-signal",
         locale="en",
         packages=("entity_interview",),
@@ -262,8 +257,8 @@ def test_build_video_props_gives_the_outro_three_seconds_to_read() -> None:
 
     props = build_video_props(recipe, (clip,), fps=30)
 
-    assert props.outro_frames == 90
-    assert props.total_frames == 60 + 30 + 90
+    assert props.outro_frames == 120
+    assert props.total_frames == 120 + 30 + 120
 
 
 def test_reading_frames_follow_the_rule() -> None:
@@ -376,8 +371,7 @@ def test_gap_frames_are_the_raw_tail_after_the_close(tmp_path: Path) -> None:
 def test_build_video_props_places_intro_clips_chapters_and_outro() -> None:
     recipe = Recipe(
         id="entity-interview",
-        title="Build an entity with the assistant",
-        subtitle="A guided interview becomes a reviewed entity and relation.",
+        title="Build an entity with AI",
         demo="dead-signal",
         locale="de",
         packages=("entity_interview",),
@@ -419,7 +413,6 @@ def test_build_video_props_places_multiple_packages_in_recipe_order() -> None:
     recipe = Recipe(
         id="two-packages",
         title="Two features",
-        subtitle="One continuous demo.",
         demo="dead-signal",
         locale="de",
         packages=("first", "second"),
@@ -453,7 +446,6 @@ def test_build_video_props_rejects_out_of_order_packages() -> None:
     recipe = Recipe(
         id="two-packages",
         title="Two features",
-        subtitle="One continuous demo.",
         demo="dead-signal",
         locale="de",
         packages=("first", "second"),
@@ -503,8 +495,7 @@ def test_first_start_recipe_loads_in_setup_mode() -> None:
 def test_build_video_props_rejects_a_clip_source_outside_its_package_capture() -> None:
     recipe = Recipe(
         id="entity-interview",
-        title="Build an entity with the assistant",
-        subtitle="A guided interview becomes a reviewed entity and relation.",
+        title="Build an entity with AI",
         demo="dead-signal",
         locale="de",
         packages=("entity_interview",),
@@ -524,8 +515,7 @@ def test_build_video_props_rejects_a_clip_source_outside_its_package_capture() -
 def test_build_video_props_rejects_gaps_between_chapters() -> None:
     recipe = Recipe(
         id="entity-interview",
-        title="Build an entity with the assistant",
-        subtitle="A guided interview becomes a reviewed entity and relation.",
+        title="Build an entity with AI",
         demo="dead-signal",
         locale="de",
         packages=("entity_interview",),
@@ -548,8 +538,7 @@ def test_build_video_props_rejects_gaps_between_chapters() -> None:
 def test_build_video_props_rejects_focus_below_the_frame() -> None:
     recipe = Recipe(
         id="entity-interview",
-        title="Build an entity with the assistant",
-        subtitle="A guided interview becomes a reviewed entity and relation.",
+        title="Build an entity with AI",
         demo="dead-signal",
         locale="de",
         packages=("entity_interview",),
@@ -578,8 +567,7 @@ def test_build_video_props_rejects_focus_below_the_frame() -> None:
 def test_build_video_props_rejects_focus_outside_the_frame() -> None:
     recipe = Recipe(
         id="entity-interview",
-        title="Build an entity with the assistant",
-        subtitle="A guided interview becomes a reviewed entity and relation.",
+        title="Build an entity with AI",
         demo="dead-signal",
         locale="de",
         packages=("entity_interview",),
@@ -608,8 +596,7 @@ def test_build_video_props_rejects_focus_outside_the_frame() -> None:
 def test_write_video_props_emits_json_for_remotion(tmp_path: Path) -> None:
     recipe = Recipe(
         id="entity-interview",
-        title="Build an entity with the assistant",
-        subtitle="A guided interview becomes a reviewed entity and relation.",
+        title="Build an entity with AI",
         demo="dead-signal",
         locale="de",
         packages=("entity_interview",),
@@ -627,7 +614,7 @@ def test_write_video_props_emits_json_for_remotion(tmp_path: Path) -> None:
     write_video_props(path, props)
 
     written = json.loads(path.read_text(encoding="utf-8"))
-    assert written["title"] == "Build an entity with the assistant"
+    assert written["title"] == "Build an entity with AI"
     assert written["totalFrames"] == 60 + 90 + 30
     assert written["clips"][0]["chapters"][0]["title"] == "Open the graph"
     assert written["clips"][0]["chapters"][0]["gapFrames"] == 0
@@ -638,14 +625,12 @@ def test_recipe_outro_is_carried_into_the_rendered_props(tmp_path: Path) -> None
     recipe = Recipe(
         id="writing-continuation",
         title="Keep the good line",
-        subtitle="Review a continuation before it becomes manuscript.",
         demo="dead-signal",
         locale="en",
         packages=("writing_continuation",),
         output=Path("assets/video/writing-continuation.mp4"),
         outro=OutroCopy(
             title="You keep the final say.",
-            body="Nothing is saved until you review and approve it.",
         ),
     )
     clip = Clip(
@@ -662,7 +647,6 @@ def test_recipe_outro_is_carried_into_the_rendered_props(tmp_path: Path) -> None
     written = json.loads(path.read_text(encoding="utf-8"))
     assert written["outro"] == {
         "title": "You keep the final say.",
-        "body": "Nothing is saved until you review and approve it.",
     }
 
 
@@ -915,7 +899,6 @@ def test_writer_never_serializes_paint_markers(tmp_path: Path) -> None:
     assert written["clips"][0]["chapters"][0]["title"] == "Paint the marker"
     assert _serialized_keys(written) == {
         "title": None,
-        "subtitle": None,
         "locale": None,
         "fps": None,
         "width": None,
@@ -949,3 +932,55 @@ def test_writer_never_serializes_paint_markers(tmp_path: Path) -> None:
             }
         ],
     }
+
+
+def test_recipe_rejects_subtitle_and_outro_body(tmp_path: Path) -> None:
+    with pytest.raises(RecipeError, match="unknown recipe fields: subtitle"):
+        load_recipe(write_recipe(tmp_path, subtitle="A demo."))
+
+    with_body = tmp_path / "outro-body.json"
+    with_body.write_text(
+        json.dumps(
+            recipe_data()
+            | {
+                "outro": {
+                    "title": "You keep the final say.",
+                    "body": "Nothing is saved until you review and approve it.",
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    with pytest.raises(RecipeError, match="unknown outro fields: body"):
+        load_recipe(with_body)
+
+
+def test_recipe_rejects_titles_over_thirty_characters(tmp_path: Path) -> None:
+    with pytest.raises(RecipeError, match="title must be at most 30 characters"):
+        load_recipe(write_recipe(tmp_path, title="x" * 31))
+
+    long_outro = tmp_path / "long-outro.json"
+    long_outro.write_text(
+        json.dumps(recipe_data() | {"outro": {"title": "x" * 31}}),
+        encoding="utf-8",
+    )
+    with pytest.raises(RecipeError, match="outro title must be at most 30 characters"):
+        load_recipe(long_outro)
+
+
+def test_cards_last_120_frames_by_default() -> None:
+    props = build_video_props(
+        _recipe(),
+        (_clip(Chapter("open", "T", "C", 0.0, 1.0, None)),),
+    )
+
+    assert props.intro_frames == 120
+    assert props.outro_frames == 120
+
+
+def test_bundled_writing_recipe_keeps_only_the_final_say_title() -> None:
+    root = Path(__file__).resolve().parents[3]
+
+    recipe = load_recipe(root / "docs/demos/writing-continuation.json")
+
+    assert recipe.outro == OutroCopy(title="You keep the final say.")

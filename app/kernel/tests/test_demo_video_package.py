@@ -450,7 +450,6 @@ def test_capture_records_the_interview_in_six_ordered_chapters(
     recipe = Recipe(
         id="demo",
         title="Demo",
-        subtitle="A demo.",
         demo="dead-signal",
         locale="en",
         packages=("entity_interview",),
