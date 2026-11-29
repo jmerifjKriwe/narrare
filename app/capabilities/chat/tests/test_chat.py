@@ -169,6 +169,19 @@ async def test_disconnected_stream_is_audited_once(spec_version: str, frame: str
     assert (row.input_tokens, row.output_tokens) == expected_usage
 
 
+async def test_a_disconnect_after_the_sources_frame_leaves_no_audit_row() -> None:
+    """The sources go out before the provider call: a reader who walks away
+    there ended a stream in which no call ran, so no row claims one."""
+    response = FinalizingStreamingResponse(
+        _events(_resolved(StreamProbeProvider()), "question", [], LOCAL_USER_ID),
+        media_type="text/event-stream",
+        headers={},
+    )
+    await interrupt_response(response, spec_version="2.0", frame="sources", disconnected=Event())
+    async with Session() as session:
+        assert await session.scalar(text("SELECT count(*) FROM llm_calls")) == 0
+
+
 async def test_the_route_hands_back_the_finalizing_response() -> None:
     """The endpoint itself — not a hand-built wrapper — is what carries the audit.
 

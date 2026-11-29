@@ -1,6 +1,5 @@
 """HTTP surface. Parses, delegates to the service, returns; no logic here."""
 
-import json
 from collections.abc import AsyncGenerator
 from logging import getLogger
 from typing import Annotated
@@ -55,13 +54,12 @@ from app.kernel.contracts.models import Chapter, Scene
 from app.kernel.db.session import get_session
 from app.kernel.errors import ErrorCode, coded
 from app.kernel.llm.audit import audited_stream
-from app.kernel.llm.contract import CompletionRequest, Delta, Message
+from app.kernel.llm.contract import CompletionRequest, Message
 from app.kernel.llm.resolution import ResolvedProvider, resolve_provider
 from app.kernel.llm.streaming import (
-    DONE_FRAME,
     FinalizingStreamingResponse,
+    answer_events,
     error_events,
-    failure_frame,
 )
 from app.kernel.prompts import PromptRenderError
 from app.kernel.secrets import KeyUnavailableError
@@ -96,7 +94,7 @@ def _refusal(error: FieldRefusedError) -> HTTPException:
     )
 
 
-async def _continuation_events(
+def _continuation_events(
     resolved: ResolvedProvider, prompt: str, novel_id: UUID | None, user_id: UUID
 ) -> AsyncGenerator[str]:
     """Deltas, then done — or an error frame if the provider dies mid-stream.
@@ -124,22 +122,7 @@ async def _continuation_events(
         task_key="writing.continuation",
         novel_id=novel_id,
     )
-    try:
-        async for event in events:
-            if isinstance(event, Delta):
-                yield f"data: {json.dumps({'delta': event.text})}\n\n"
-    except Exception as failure:
-        logger.exception("continuation stream failed")
-        # The coded frame — what the surfaces translate: the failure's wire
-        # code, the model a missing one names, the detail behind the reader's
-        # disclosure. One spelling for both routers.
-        yield failure_frame(failure)
-    else:
-        yield DONE_FRAME
-    finally:
-        # The inner finalizer must run deterministically: relying on the loop's
-        # async-generator finalizer would lose the audit row on a disconnect.
-        await events.aclose()
+    return answer_events(events, log="continuation stream failed")
 
 
 @router.get("/novels", response_model=list[NovelRead])
