@@ -37,6 +37,15 @@ dev:
 
 # First run: python env, web deps, hooks, services, schema.
 dev-setup:
+    @nvmrc_major=$(sed -e 's/^v//' -e 's/[[:space:]]//g' .nvmrc 2>/dev/null || true); \
+        nvmrc_major=${nvmrc_major%%.*}; \
+        node_version=$(node --version 2>/dev/null || true); \
+        node_major=${node_version#v}; \
+        node_major=${node_major%%.*}; \
+        echo "Node major: .nvmrc names ${nvmrc_major:-unknown}; node --version runs ${node_version:-not found} (major ${node_major:-unknown})"; \
+        if [ -n "$nvmrc_major" ] && [ -n "$node_major" ] && [ "$nvmrc_major" != "$node_major" ]; then \
+            echo "Node major differs from .nvmrc: run 'nvm install' then 'nvm use' (both read .nvmrc)"; \
+        fi
     uv sync
     pnpm install
     pre-commit install --install-hooks
@@ -79,24 +88,25 @@ format:
     uv run ruff check --fix app scripts
     uv run ruff format app scripts
 
-# Every integration test.
+# Every integration test, including the script tests under scripts/tests.
 test:
-    uv run pytest app/ -v
+    uv run pytest app scripts/tests -v
 
 # One file or one node: just test-file app/capabilities/chat/tests/test_chat.py
 test-file file:
     uv run pytest {{file}} -v
 
-# Every integration test with coverage, for the main-push report.
+# Every integration test with coverage, for the main-push report. Both roots,
+# like `test`.
 test-cov:
-    uv run pytest app --cov --cov-branch --cov-report=xml --junitxml=junit.xml -o junit_family=legacy
+    uv run pytest app scripts/tests --cov --cov-branch --cov-report=xml --junitxml=junit.xml -o junit_family=legacy
 
 # Every capability E2E: real browser, real API, real Postgres. `all` or a
 # capability name overrides the affected default. Workers: the second argument,
-# else NARRE_E2E_WORKERS, else two when the machine has 6 GB to spare and one
-# below that — this host OOM-killed a browser on a nine-gigabyte box shared with
-# other sessions (#776). An attached instance (the container gate) runs
-# serially: it has one database and no stack per worker.
+# else two when the machine has 6 GB to spare and one below that — this host
+# OOM-killed a browser on a nine-gigabyte box shared with other sessions (#776).
+# An attached instance (the container gate) always runs serially: it has one
+# database and no stack per worker.
 test-e2e scope="affected" workers="":
     #!/usr/bin/env bash
     set -euo pipefail
@@ -106,14 +116,17 @@ test-e2e scope="affected" workers="":
       echo "no capability touched — no browser suite owed"
       exit 0
     fi
-    if [ -z "${workers}" ]; then
+    if [ -n "${NARRE_E2E_ATTACH:-}" ]; then
+      workers=0
+      echo "E2E attached at ${NARRE_E2E_ATTACH} on -n 0"
+    elif [ -z "${workers}" ]; then
       available_mb=$(awk '/^MemAvailable:/ {printf "%d", $2 / 1024}' /proc/meminfo)
       if [ "${available_mb}" -ge 6000 ]; then workers=2; else workers=1; fi
       echo "E2E on ${workers} worker(s); ${available_mb} MB available"
     else
       echo "E2E on ${workers} worker(s)"
     fi
-    uv run pytest $paths -v -m "e2e and not showcase" --timeout=60 -n "$workers"
+    uv run pytest $paths -v -m e2e --timeout=60 -n "$workers"
 
 # One E2E file, node or `-k` selection with the suite's own marker and timeout
 # (no affected resolver): just test-e2e-file <file> --lf — setup's suite is
@@ -185,9 +198,11 @@ db-reset:
     just db-init
 
 # Draft a revision from the models: just db-revision "add chapters.word_count"
+# The URL is the application's own resolution (as db-init), so a given
+# NARRE_DATABASE_URL or NARRE_DEV_DB_PORT reaches alembic unchanged.
 [positional-arguments]
 db-revision message:
-    NARRE_DATABASE_URL="${NARRE_DATABASE_URL:-postgresql+asyncpg://narrare:narrare@localhost:5432/narrare_v2_dev}" \
+    NARRE_DATABASE_URL="$(uv run python -c 'from app.kernel.db.session import DATABASE_URL; print(DATABASE_URL)')" \
         uv run alembic revision --autogenerate -m "$1"
 
 # A psql shell on the development database.

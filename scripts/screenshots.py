@@ -34,9 +34,12 @@ The graph's force layout orders nodes by the canon's own names, so its frame
 runs on the same three-entity canon every capture and a fresh set of UUIDs
 cannot move a card.
 
-Two captures on this machine are byte-identical. That identity is proven here,
-not across runners: the ⌘ glyph sits outside the bundled Latin font range and
-falls back to a system face, so another machine may render it differently.
+Fonts are part of the recipe, not the machine: the app's faces — the UI sans,
+the brand serif and IBM Plex Mono — are bundled under ``web/public/fonts``,
+and the command mark is the app's own SVG rather than U+2318 text. Two
+captures are byte-identical here. Whether another runner produces the same
+bytes is what the ``Screenshots`` workflow answers: it regenerates the set on
+every UI-relevant push, and a run that changes no frame opens no PR.
 """
 
 import argparse
@@ -79,8 +82,10 @@ turn's, so it is pinned at the render seam; the zen pomodoro is paused before
 it mounts. Every other time is relative to this run's own fresh seed, so it
 reads the same on every capture."""
 
-VIEWPORT_HEIGHT = 1000
-"""The master's height; the shell's top bar is the first 56 pixels."""
+VIEWPORT = (1600, 1000)
+"""The one master viewport: the browser context and every framing bound use it."""
+
+VIEWPORT_WIDTH, VIEWPORT_HEIGHT = VIEWPORT
 
 TOP_BAR_HEIGHT = 56
 """Where the scrollable main begins, so a frame's content must start below it."""
@@ -154,7 +159,7 @@ def _shot(page: Page, out: Path, name: str) -> Path:
     next. Fonts settle before the frame, so a late swap cannot change the
     text's antialiasing between captures.
     """
-    page.mouse.move(1590, 990)
+    page.mouse.move(VIEWPORT_WIDTH - 10, VIEWPORT_HEIGHT - 10)
     page.evaluate("document.fonts.ready")
     page.wait_for_timeout(300)
     path = out / f"{name}.png"
@@ -167,21 +172,78 @@ def _require_inside(
     locator: Locator,
     *,
     name: str,
+    left: float = 0,
     top: float = 0,
+    right: float = VIEWPORT_WIDTH,
     bottom: float = VIEWPORT_HEIGHT,
 ) -> None:
     """Fail the capture when a frame's own element leaves the viewport.
 
-    The recipe's framing claims are checked at capture time, where the real
-    layout answers: a scroll position that only worked on one run fails here
-    instead of shipping a cropped master.
+    Both axes are checked: a vertical scroll can still shove a wide card past
+    the right edge, and the master's claim is that the whole element is inside
+    the 1600x1000 frame. The recipe's framing claims are checked at capture
+    time, where the real layout answers.
     """
     box = locator.bounding_box()
     if box is None:
         raise SystemExit(f"{name}: nothing to measure")
-    start, end = box["y"], box["y"] + box["height"]
-    if start < top or end > bottom:
-        raise SystemExit(f"{name}: {start:.1f}..{end:.1f} is outside {top:.1f}..{bottom:.1f}")
+    start_x, end_x = box["x"], box["x"] + box["width"]
+    start_y, end_y = box["y"], box["y"] + box["height"]
+    if start_x < left or end_x > right or start_y < top or end_y > bottom:
+        raise SystemExit(
+            f"{name}: x {start_x:.1f}..{end_x:.1f} y {start_y:.1f}..{end_y:.1f} "
+            f"is outside x {left:.1f}..{right:.1f} y {top:.1f}..{bottom:.1f}"
+        )
+
+
+def _require_small_gap(first: Locator, second: Locator, *, name: str, maximum: float = 48) -> None:
+    """Fail when two stacked blocks sit farther apart than a normal group gap.
+
+    The causality page's groups keep their own ``gap-4`` rhythm; only the
+    flexible middle group absorbs the spare height. A stretched layout that
+    spreads every block fails here instead of shipping four wide voids.
+    """
+    first_box = first.bounding_box()
+    second_box = second.bounding_box()
+    if first_box is None or second_box is None:
+        raise SystemExit(f"{name}: nothing to measure")
+    gap = second_box["y"] - (first_box["y"] + first_box["height"])
+    if gap > maximum:
+        raise SystemExit(f"{name}: {gap:.1f}px gap exceeds {maximum:.1f}px")
+
+
+def _require_unclipped(locator: Locator, *, name: str) -> None:
+    """Fail when an element's own content overflows its box.
+
+    A wrapped status badge is fine; a badge whose text runs past its padding
+    is not. The comparison is against the element's own scroll and client
+    boxes, so it catches truncation without reading the rendered pixels.
+    """
+    metrics = locator.evaluate(
+        """element => ({
+            scrollWidth: element.scrollWidth,
+            clientWidth: element.clientWidth,
+            scrollHeight: element.scrollHeight,
+            clientHeight: element.clientHeight,
+        })"""
+    )
+    if (
+        metrics["scrollWidth"] > metrics["clientWidth"] + 1
+        or metrics["scrollHeight"] > metrics["clientHeight"] + 1
+    ):
+        raise SystemExit(
+            f"{name}: content {metrics['scrollWidth']}x{metrics['scrollHeight']} overflows "
+            f"its {metrics['clientWidth']}x{metrics['clientHeight']} box"
+        )
+
+
+def _require_dock_badge(page: Page) -> None:
+    """The dock's status badge is painted, readable and not clipped."""
+    badge = page.get_by_test_id("dock-soon-badge")
+    expect(badge).to_be_visible()
+    expect(badge).to_have_text("Not available yet.")
+    _require_inside(badge, name="dock status badge")
+    _require_unclipped(badge, name="dock status badge")
 
 
 def _scroll_to_show_bottom(container: Locator, target: Locator, *, margin: float = 8) -> None:
@@ -789,9 +851,11 @@ def _capture(
     # 20/21. The rebuilt workspace in the default light and the reader's
     #     stored dark: the same signal scene, so the pair is the same desk.
     open_chapter(writing_novel, signal_chapter, 2)
+    _require_dock_badge(page)
     written.append(_shot(page, out, "20-workspace-rebuilt"))
     _set_theme(page, "dark")
     open_chapter(writing_novel, signal_chapter, 2)
+    _require_dock_badge(page)
     written.append(_shot(page, out, "21-workspace-rebuilt-dark"))
 
     # 35. The short arrival scene with the continuation offered below the prose.
@@ -802,7 +866,14 @@ def _capture(
     page.get_by_role("button", name="Continue writing").click()
     ghost = page.get_by_test_id("ghost-preview")
     expect(ghost).to_contain_text("relay clicked")
+    # The `done` frame swaps the streaming ghost for the pending one — a new
+    # node under the same test id — so the locator above can detach between
+    # the text and the scroll. The announcement is filled only at that
+    # transition; wait for it, then re-acquire the ghost it swapped.
+    expect(page.get_by_test_id("ghost-announcement")).not_to_be_empty()
+    ghost = page.get_by_test_id("ghost-preview")
     ghost.scroll_into_view_if_needed()
+    _require_dock_badge(page)
     written.append(_shot(page, out, "35-workspace-continuation"))
 
     # 22. Zen: the prose alone. The clock pauses before the room mounts, so
@@ -855,8 +926,8 @@ def _capture(
     cards.filter(has_text="Mira").click()
     expect(page.get_by_test_id("dossier-overview")).to_be_visible()
     # The gap areas carry the reader-facing note, never the retired wave copy.
-    expect(page.get_by_test_id("dossier-psych-gap")).to_contain_text("Details will appear here.")
-    expect(page.get_by_test_id("dossier-ai-gap")).to_contain_text("Details will appear here.")
+    expect(page.get_by_test_id("dossier-psych-gap")).to_contain_text("Not available yet.")
+    expect(page.get_by_test_id("dossier-ai-gap")).to_contain_text("Not available yet.")
     written.append(_shot(page, out, "25-dossiers"))
 
     # 26. The real empty sources archive: no documents, so no upload date.
@@ -913,6 +984,30 @@ def _capture(
         raise SystemExit("the causality track or its last chapter has no box")
     if last_chapter_box["x"] + last_chapter_box["width"] > track_box["x"] + track_box["width"] + 1:
         raise SystemExit("the last causality chapter is cropped by the track")
+    # The content column groups its five real blocks into three visual groups:
+    # the subline, header+track and methodology+footnote keep their normal
+    # 16px rhythm, and only the middle group's flex-1 share is the one large
+    # gap; the footnote lands near the foot and the counts stay reachable.
+    subline = page.get_by_test_id("causality-subline")
+    header = page.get_by_test_id("causality-track-header")
+    bento = page.get_by_test_id("causality-bento")
+    counts = page.get_by_test_id("causality-counts")
+    note = page.get_by_test_id("causality-note")
+    _require_inside(subline, name="causality subline", top=TOP_BAR_HEIGHT)
+    _require_inside(counts, name="causality counts", top=TOP_BAR_HEIGHT)
+    _require_inside(note, name="causality footnote", top=TOP_BAR_HEIGHT)
+    _require_small_gap(subline, header, name="subline to track header")
+    _require_small_gap(header, track, name="track header to track")
+    _require_small_gap(bento, note, name="methodology to footnote")
+    note_box = note.bounding_box()
+    if note_box is None:
+        raise SystemExit("the causality footnote has no box")
+    note_bottom = note_box["y"] + note_box["height"]
+    if note_bottom < VIEWPORT_HEIGHT - 64:
+        raise SystemExit(
+            f"the causality footnote ends {VIEWPORT_HEIGHT - note_bottom:.0f}px above "
+            "the viewport foot; the content column does not fill the page height"
+        )
     written.append(_shot(page, out, "27-causality"))
 
     # 41/42. The timeline: six placed events and three unordered notes.
@@ -925,6 +1020,9 @@ def _capture(
     expect(ordered).to_have_count(6)
     expect(unordered).to_have_count(3)
     _require_inside(unordered.last, name="last timeline note", bottom=VIEWPORT_HEIGHT)
+    sequence_note = page.get_by_test_id("timeline-sequence-gap").get_by_text("Not available yet.")
+    expect(sequence_note).to_be_visible()
+    _require_inside(sequence_note, name="timeline status note", top=TOP_BAR_HEIGHT)
     written.append(_shot(page, out, "41-timeline"))
     _set_theme(page, "dark")
     page.goto(f"{WEB}/novels/{timeline_novel}/planning/timeline")
@@ -934,6 +1032,9 @@ def _capture(
     expect(page.get_by_test_id("timeline-unordered").get_by_test_id("timeline-card")).to_have_count(
         3
     )
+    sequence_note = page.get_by_test_id("timeline-sequence-gap").get_by_text("Not available yet.")
+    expect(sequence_note).to_be_visible()
+    _require_inside(sequence_note, name="timeline status note", top=TOP_BAR_HEIGHT)
     written.append(_shot(page, out, "42-timeline-dark"))
 
     # 43/44. The storyboard reading the eight-chapter seed's aggregate. The
@@ -1090,7 +1191,7 @@ def capture(out: Path) -> list[Path]:
                 ]
             ) as browser,
             browser.new_context(
-                viewport={"width": 1600, "height": 1000},
+                viewport={"width": VIEWPORT_WIDTH, "height": VIEWPORT_HEIGHT},
                 device_scale_factor=1,
                 locale="en-US",
                 timezone_id="UTC",

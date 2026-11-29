@@ -1,11 +1,8 @@
 """The resolver's contract: one answer per set of changed paths, and every
 fallback says why. Mapping tests pin the path tables against a fixed
-capability set — the real checkout's directories are never the subject,
-with one exception: a single test asserts the real checkout's suite
-discovery — the rebuilt set as suites return, setup's alone today —
-guarding the discovery rule itself — while the git-backed tests and every
-CLI mode run against a miniature repository built in tmp_path, so the
-fixture, not Narrare, is what changes.
+capability set; one test guards the real checkout's seven-suite discovery.
+The git-backed tests and every CLI mode run against a miniature repository
+built in tmp_path, so the fixture, not Narrare, is what changes.
 """
 
 import json
@@ -18,7 +15,7 @@ from pathlib import Path
 import pytest
 
 from scripts import affected
-from scripts.affected import changed, default_base, known_capabilities, resolve
+from scripts.affected import changed, default_base, known_capabilities, resolve, suite_capabilities
 
 # The checkout's own root — scripts/ sits directly under it — for the one
 # test where the real directories, not the fixture's, are the subject.
@@ -35,15 +32,19 @@ def _capability_set(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Pin the capability set to the fixture's three suites.
 
     The tests stand in tmp_path, where a miniature app/capabilities tree
-    holds exactly chat, settings and writing as suites, plus notes — a
-    capability directory with tests but no e2e/, so discovery must skip it
-    — so the mapping tests pass whether or not Narrare itself is present;
-    the real checkout's directories are never the subject. The git-backed
-    fixtures chdir further, into their repo.
+    holds exactly chat, settings and writing as suites, plus notes — a known
+    capability with tests but no e2e/, so suite discovery skips it while
+    capability identity keeps it known. The mapping tests pass whether or
+    not Narrare itself is present; the git-backed fixtures chdir further,
+    into their repo.
     """
     for name in FIXTURE_CAPABILITIES:
-        (tmp_path / "app" / "capabilities" / name / "e2e").mkdir(parents=True)
-    (tmp_path / "app" / "capabilities" / "notes" / "tests").mkdir(parents=True)
+        capability = tmp_path / "app" / "capabilities" / name
+        (capability / "e2e").mkdir(parents=True)
+        (capability / "capability.yaml").write_text("", encoding="utf-8")
+    notes = tmp_path / "app" / "capabilities" / "notes"
+    (notes / "tests").mkdir(parents=True)
+    (notes / "capability.yaml").write_text("", encoding="utf-8")
     monkeypatch.chdir(tmp_path)
 
 
@@ -85,6 +86,8 @@ def _make_repo(tmp_path: Path, *, remote: bool, ahead: bool) -> Path:
     (repo / "app/capabilities/chat/e2e/test_chat.py").write_text("", encoding="utf-8")
     (repo / "app/capabilities/settings/e2e/test_settings.py").write_text("", encoding="utf-8")
     (repo / "app/capabilities/writing/e2e/test_writing.py").write_text("", encoding="utf-8")
+    for name in FIXTURE_CAPABILITIES:
+        (repo / "app" / "capabilities" / name / "capability.yaml").write_text("", encoding="utf-8")
     (repo / "justfile").write_text("check:\n    echo ok\n", encoding="utf-8")
     _git(repo, "init", "-b", "main")
     _git(repo, "config", "user.name", "Test")
@@ -142,6 +145,7 @@ def _make_suiteless_repo(tmp_path: Path, *, touched: list[str]) -> Path:
         ".github/workflows",
     ):
         (repo / directory).mkdir(parents=True)
+    (repo / "app/capabilities/notes/capability.yaml").write_text("", encoding="utf-8")
     (repo / "justfile").write_text("check:\n    echo ok\n", encoding="utf-8")
     _git(repo, "init", "-b", "main")
     _git(repo, "config", "user.name", "Test")
@@ -275,29 +279,34 @@ def test_an_unknown_capability_dir_owes_every_suite():
     assert resolve(["app/capabilities/nope/e2e/test_x.py"]).capabilities is None
 
 
-def test_a_capability_dir_without_e2e_is_not_a_suite():
-    """`notes` has tests but no e2e/: discovery skips it, and a path under it
-    is an unknown capability — the fail-open side."""
-    assert "notes" not in known_capabilities()
-    assert resolve(["app/capabilities/notes/x.py"]).capabilities is None
+def test_a_known_capability_without_e2e_owes_the_smoke_suite():
+    """`notes` is known but suite-less, so shared startup still gets a smoke run."""
+    assert "notes" in known_capabilities()
+    assert "notes" not in suite_capabilities()
+    resolution = resolve(["app/capabilities/notes/x.py"])
+    assert resolution.capabilities == ["settings"]
+    assert "known capability without an e2e suite: smoke suite only" in resolution.reason
 
 
-def test_the_real_checkout_discovers_the_rebuilt_suites(
+def test_a_suite_less_capability_without_a_smoke_suite_fails_open():
+    resolution = resolve(
+        ["app/capabilities/notes/x.py"], known={"notes", "writing"}, suites={"writing"}
+    )
+    assert resolution.capabilities is None
+    assert "smoke suite not found" in resolution.reason
+
+
+def test_a_known_capability_without_an_e2e_suite_is_not_expanded_by_all():
+    assert json.loads(run(["--all", "--json"])) == sorted(FIXTURE_CAPABILITIES)
+    assert "notes" not in suite_capabilities()
+
+
+def test_the_real_checkout_discovers_all_seven_suites(
     monkeypatch: pytest.MonkeyPatch,
-):
-    """The one test where the checkout's own directories are the subject: a
-    fixture cannot see the discovery rule itself break.
-
-    W0 demolished the capability UIs and their suites with them; the
-    rebuild brings them back screen by screen — setup's suite was the
-    first one home (W2), writing's shelf suite joined it (W3), knowledge's
-    was the third (W5), planning's rides W6 as the fourth, settings'
-    rides W7 as the fifth, and prompts' rides W8 as the sixth. The
-    expectation names the rebuilt set as it stands and grows with each
-    wave's suite; the bare set-equality failure will say what drifted.
-    """
+) -> None:
     monkeypatch.chdir(REPO_ROOT)
-    assert known_capabilities() == {
+    expected = {
+        "chat",
         "knowledge",
         "planning",
         "prompts",
@@ -305,6 +314,45 @@ def test_the_real_checkout_discovers_the_rebuilt_suites(
         "setup",
         "writing",
     }
+    # More suite-less capabilities may legitimately exist; only the suite set
+    # is exact. The synthetic notes test pins the known-without-suite branch.
+    assert expected <= known_capabilities()
+    assert suite_capabilities() == expected
+
+
+def test_web_tooling_paths_owe_nothing():
+    for path in (
+        "web/scripts/generate-notices.mjs",
+        "web/scripts/generate-notices.test.ts",
+        "web/lib/test/setup.ts",
+        "web/lib/test/catalogs.ts",
+    ):
+        assert resolve([path]).capabilities == [], path
+
+
+def test_web_tooling_beside_a_shared_web_path_owes_every_suite():
+    assert resolve(["web/scripts/generate-notices.mjs", "web/vite.config.ts"]).capabilities is None
+
+
+def test_an_explicit_unknown_scope_is_a_usage_error():
+    completed = run_status(["--paths", "chatt"])
+    assert completed.returncode == 2
+    assert completed.stdout == ""
+    assert "not a known capability" in completed.stderr
+
+
+def test_paths_a_known_capability_without_a_suite_prints_the_smoke_suite():
+    assert run(["--paths", "notes"]).split() == ["app/capabilities/settings/e2e/"]
+    assert "known capability without an e2e suite: smoke suite only" in run(
+        ["--paths", "notes"], stderr=True
+    )
+
+
+def test_a_known_capability_without_a_suite_keeps_its_sibling_suite():
+    assert resolve(["app/capabilities/notes/x", "app/capabilities/writing/y"]).capabilities == [
+        "settings",
+        "writing",
+    ]
 
 
 def test_a_shared_surface_change_in_the_interim_owes_nothing(
@@ -357,10 +405,8 @@ def test_paths_all_in_the_interim_prints_nothing_and_exits_zero(
     ("args", "json_mode"),
     [
         (["--all", "--json"], True),
-        # Fail-open route: an unrecognized capability answered every suite.
-        (["--paths", "app/capabilities/nope/x.py"], False),
     ],
-    ids=["all", "unknown-scope-fail-open"],
+    ids=["all"],
 )
 def test_the_interim_answers_every_suite_route_with_the_empty_set(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, args: list[str], json_mode: bool
@@ -379,6 +425,17 @@ def test_the_interim_answers_every_suite_route_with_the_empty_set(
     assert "rebuild interim" in completed.stderr
     if json_mode:
         assert json.loads(completed.stdout) == []
+
+
+def test_a_suite_less_capability_in_the_interim_owes_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    repo = _make_suiteless_repo(tmp_path, touched=["app/capabilities/notes/x.py"])
+    monkeypatch.chdir(repo)
+    completed = run_status(["--json"])
+    assert completed.returncode == 0
+    assert json.loads(completed.stdout) == []
+    assert "rebuild interim" in completed.stderr
 
 
 def test_docs_and_tooling_owe_nothing():
@@ -475,7 +532,7 @@ def test_json_mode_prints_an_array_for_the_matrix(repo: Path):
 
 
 def test_json_all_expands_to_every_capability(repo: Path):
-    assert json.loads(run(["--all", "--json"])) == sorted(known_capabilities())
+    assert json.loads(run(["--all", "--json"])) == sorted(suite_capabilities())
 
 
 def test_json_none_prints_an_empty_array(repo: Path):

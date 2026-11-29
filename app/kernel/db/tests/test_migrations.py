@@ -25,7 +25,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from alembic import command
-from sqlalchemy import Uuid, text
+from sqlalchemy import Uuid, event, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import ProgrammingError
 from sqlalchemy.ext.asyncio import create_async_engine
@@ -706,6 +706,114 @@ async def test_the_provider_step_gives_every_profile_a_provider(url: str) -> Non
         "gAAAA-ciphertext-abcd",
         "abcd",
     )
+
+
+# ---------------------------------------------------------------------------
+# A data-carrying replay: the language widening
+# ---------------------------------------------------------------------------
+
+WIDENING_STEP_PREDECESSOR = "12fc7ddcec6f"
+"""The revision before the widening, named as the replay's first stop.
+
+The provider-step precedent: a hardcoded id reads better here than a walk of
+the script directory — what the test is about is exactly what lies between the
+two upgrades, and history growing above the widening does not change that.
+The second upgrade to head replays the widening for real over rows written in
+the old columns' shape.
+"""
+
+
+async def column_width(database_url: str, table: str, column: str) -> int | None:
+    """The column's declared maximum length, straight from the catalog."""
+    engine = create_async_engine(database_url)
+    try:
+        async with engine.connect() as connection:
+            width: int | None = await connection.scalar(
+                text(
+                    "SELECT character_maximum_length FROM information_schema.columns "
+                    "WHERE table_schema = 'public' AND table_name = :table "
+                    "AND column_name = :column"
+                ),
+                {"table": table, "column": column},
+            )
+            return width
+    finally:
+        await engine.dispose()
+
+
+async def test_the_language_widening_keeps_every_stored_tag(url: str) -> None:
+    """The widening changes the type, never the data: stored tags survive.
+
+    The gate replays real history over real rows — upgrade to the revision
+    before the widening, insert a user and a novel the way the old schema
+    holds them (a tag and NULL), upgrade to head. Both stored values come out
+    unchanged and both columns are 64 characters wide, the registry's ceiling.
+    """
+    await drop_every_table(url)
+    await asyncio.to_thread(command.upgrade, alembic_config(url), WIDENING_STEP_PREDECESSOR)
+
+    user_id, novel_id = uuid4(), uuid4()
+    engine = create_async_engine(url)
+    try:
+        async with engine.begin() as connection:
+            await connection.execute(
+                text("INSERT INTO users (id, locale, created_at) VALUES (:id, :locale, now())"),
+                {"id": user_id, "locale": "de"},
+            )
+            await connection.execute(
+                text("INSERT INTO users (id, created_at) VALUES (:id, now())"),
+                {"id": uuid4()},
+            )
+            await connection.execute(
+                text(
+                    "INSERT INTO novels (id, user_id, title, language, created_at, updated_at) "
+                    "VALUES (:id, :user_id, :title, :language, now(), now())"
+                ),
+                {
+                    "id": novel_id,
+                    "user_id": user_id,
+                    "title": "Der Nebel",
+                    "language": "en-GB",
+                },
+            )
+            await connection.execute(
+                text(
+                    "INSERT INTO novels (id, user_id, title, created_at, updated_at) "
+                    "VALUES (:id, :user_id, :title, now(), now())"
+                ),
+                {"id": uuid4(), "user_id": user_id, "title": "Ohne Sprache"},
+            )
+    finally:
+        await engine.dispose()
+
+    await asyncio.to_thread(command.upgrade, alembic_config(url), "head")
+
+    engine = create_async_engine(url)
+    try:
+        async with engine.connect() as connection:
+            user_locales = [
+                row[0]
+                for row in (
+                    await connection.execute(
+                        text("SELECT locale FROM users ORDER BY locale NULLS LAST")
+                    )
+                ).all()
+            ]
+            novel_languages = [
+                row[0]
+                for row in (
+                    await connection.execute(
+                        text("SELECT language FROM novels ORDER BY language NULLS LAST")
+                    )
+                ).all()
+            ]
+    finally:
+        await engine.dispose()
+
+    assert user_locales == ["de", None]
+    assert novel_languages == ["en-GB", None]
+    assert await column_width(url, "users", "locale") == 64
+    assert await column_width(url, "novels", "language") == 64
 
 
 # ---------------------------------------------------------------------------
@@ -1451,23 +1559,55 @@ class _WithSQLState(Exception):  # noqa: N818  a stand-in for the dialect's wrap
         self.sqlstate = sqlstate
 
 
-class _ExplodingConnection:
-    """The one method ``current_revision`` uses — and it fails, as asked."""
+class _FetchedRows:
+    """The version-table read's result: the seam uses ``fetchall`` only."""
 
-    def __init__(self, error: Exception) -> None:
+    def __init__(self, rows: list[tuple[str, ...]]) -> None:
+        self._rows = rows
+
+    def fetchall(self) -> list[tuple[str, ...]]:
+        return self._rows
+
+
+class _VersionTableConnection:
+    """A fake connection for ``current_revision``'s two reads.
+
+    ``scalar`` answers the catalog pre-check and ``execute`` the version-table
+    read — the second is reached only when the first says the table exists.
+    Every statement is recorded, so a test can prove the version-table read
+    never ran at all.
+    """
+
+    def __init__(
+        self,
+        *,
+        version_table: bool,
+        rows: list[tuple[str, ...]] | None = None,
+        error: Exception | None = None,
+    ) -> None:
+        self.version_table = version_table
+        self._rows = rows if rows is not None else []
         self._error = error
+        self.statements: list[str] = []
 
-    def begin_nested(self) -> _ExplodingConnection:
+    async def scalar(self, statement: object) -> bool:
+        self.statements.append(str(statement))
+        return self.version_table
+
+    def begin_nested(self) -> _VersionTableConnection:
         return self
 
-    async def __aenter__(self) -> _ExplodingConnection:
+    async def __aenter__(self) -> _VersionTableConnection:
         return self
 
     async def __aexit__(self, *_args: object) -> bool:
         return False
 
-    async def execute(self, _statement: object) -> None:
-        raise self._error
+    async def execute(self, statement: object) -> _FetchedRows:
+        self.statements.append(str(statement))
+        if self._error is not None:
+            raise self._error
+        return _FetchedRows(self._rows)
 
 
 async def test_extension_privilege_failure_is_refused(
@@ -1517,14 +1657,107 @@ async def test_unreachable_database_surfaces_unchanged(
         await prepare_database(url, backup=False)
 
 
+async def test_current_revision_skips_select_when_version_table_is_absent() -> None:
+    """No version table means None without the statement the server would log."""
+    connection = _VersionTableConnection(version_table=False)
+
+    assert await current_revision(cast("AsyncConnection", connection)) is None
+
+    assert not any(
+        "SELECT version_num FROM alembic_version" in statement
+        for statement in connection.statements
+    )
+    # The catalog answered with exactly the mandated statement, whitespace aside.
+    catalog = [statement for statement in connection.statements if "pg_tables" in statement]
+    assert len(catalog) == 1
+    expected = (
+        "SELECT EXISTS (SELECT 1 FROM pg_tables WHERE schemaname = 'public' "
+        "AND tablename = 'alembic_version')"
+    )
+    assert " ".join(catalog[0].split()) == " ".join(expected.split())
+
+
+async def test_current_revision_refuses_an_existing_empty_version_table() -> None:
+    """A real version table with no row is the refusal, not a silent None."""
+    connection = _VersionTableConnection(version_table=True, rows=[])
+
+    with pytest.raises(MigrationRefused, match="holds 0 revisions"):
+        await current_revision(cast("AsyncConnection", connection))
+
+
+async def test_current_revision_refuses_an_empty_version_table_on_a_real_database(
+    url: str,
+) -> None:
+    """The real catalog and a real empty version table produce the same refusal."""
+    await reset_schema(url)
+    engine = create_async_engine(url)
+    try:
+        async with engine.begin() as connection:
+            await connection.execute(
+                text("CREATE TABLE alembic_version (version_num VARCHAR(32) NOT NULL)")
+            )
+        async with engine.connect() as connection:
+            with pytest.raises(MigrationRefused, match="holds 0 revisions"):
+                await current_revision(connection)
+    finally:
+        async with engine.begin() as connection:
+            await connection.execute(text("DROP TABLE IF EXISTS alembic_version"))
+        await engine.dispose()
+
+
+async def test_current_revision_returns_none_when_version_table_disappears() -> None:
+    """The catalog can say yes and the table still be gone: 42P01 stays tolerated."""
+    cause = _WithSQLState(UNDEFINED_TABLE)
+    error = ProgrammingError("SELECT version_num FROM alembic_version", {}, cause)
+    error.__cause__ = cause
+    connection = _VersionTableConnection(version_table=True, error=error)
+
+    assert await current_revision(cast("AsyncConnection", connection)) is None
+
+
 async def test_current_revision_reraises_other_programming_errors() -> None:
     """A ProgrammingError that is not undefined-table raises — it is not None."""
     cause = _WithSQLState("42601")  # syntax error: a failure, not an empty history
     error = ProgrammingError("SELECT version_num FROM alembic_version", {}, cause)
     error.__cause__ = cause
+    connection = _VersionTableConnection(version_table=True, error=error)
 
     with pytest.raises(ProgrammingError):
-        await current_revision(cast("AsyncConnection", _ExplodingConnection(error)))
+        await current_revision(cast("AsyncConnection", connection))
+
+
+async def test_current_revision_reads_no_version_table_on_a_models_built_database(
+    url: str,
+) -> None:
+    """``reset_schema`` builds no version table; the read stays off it (#1040).
+
+    The direct call, not ``prepare_database``: the statement log then holds
+    only what the read itself issues.
+    """
+    await reset_schema(url)
+    engine = create_async_engine(url)
+    captured: list[str] = []
+
+    def _record(
+        conn: object,
+        cursor: object,
+        statement: str,
+        parameters: object,
+        context: object,
+        executemany: bool,
+    ) -> None:
+        captured.append(statement)
+
+    event.listen(engine.sync_engine, "before_cursor_execute", _record)
+    try:
+        async with engine.connect() as connection:
+            assert await current_revision(connection) is None
+    finally:
+        event.remove(engine.sync_engine, "before_cursor_execute", _record)
+        await engine.dispose()
+
+    assert not any("SELECT version_num FROM alembic_version" in statement for statement in captured)
+    assert any("pg_tables" in statement for statement in captured)  # the catalog answered
 
 
 async def test_two_version_rows_are_refused(url: str) -> None:

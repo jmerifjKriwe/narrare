@@ -158,9 +158,9 @@ export function ShelfPage() {
   // so the page's own flag holds the notice until the answer lands — the
   // draft's panel stays the context, never a flash of skeleton mid-retry.
   const [retrying, setRetrying] = useState(false);
-  const lastError = useRef("");
+  const lastError = useRef<unknown>(null);
   if (novels.error) {
-    lastError.current = novels.error instanceof Error ? novels.error.message : String(novels.error);
+    lastError.current = novels.error;
   }
   function retry() {
     setRetrying(true);
@@ -272,8 +272,8 @@ export function ShelfPage() {
               label={t("writing.shelf.metrics.streakLabel")}
             />
             {/* The primary actions — the new-book door opens Task 9's
-                dialog; the import wave opens the import door, honestly
-                disabled with the drafted note until then. */}
+                dialog; the import door stays disabled, its future-facing
+                note shared with the adjacent live new-book CTA. */}
             <div className="flex flex-col items-start gap-1 pl-2">
               <div className="flex items-center gap-2">
                 <button
@@ -319,7 +319,7 @@ export function ShelfPage() {
         {showLoading ? (
           <ShelfLoading />
         ) : showError ? (
-          <ShelfError message={lastError.current} retrying={retrying} onRetry={retry} />
+          <ShelfError error={lastError.current} retrying={retrying} onRetry={retry} />
         ) : hero === null && gridAll.length === 0 ? (
           <ShelfEmpty
             noteId={emptyNoteId}

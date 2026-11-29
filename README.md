@@ -48,12 +48,13 @@ entity through a guided interview.
 </table>
 
 These are captures of the running application, not mock-ups. Some frames use
-deterministic stand-ins at the model boundary: the dossiers frame shows extraction output
-from the fake extraction provider, the knowledge-dock frame shows a finding from the fake
-consistency provider, the AI-rules frame shows the fake provider card, both interview
-frames show stand-in replies, and the continuation frame uses the chat stand-in. The full
-collection, including the dark variants and the remaining settings and entity frames, is
-in [docs/screenshots/README.md](docs/screenshots/README.md).
+deterministic stand-ins at the model boundary: the dossiers frame shows extraction
+output from the fake extraction provider, the knowledge-dock frame shows a finding from
+the fake consistency provider and the extracted cast, the AI-rules frame shows the fake
+provider card, both interview frames show stand-in replies, both graph frames show the
+extracted cast, and the continuation frame uses the chat stand-in. The full collection,
+including the dark variants and the remaining settings and entity frames, is in
+[docs/screenshots/README.md](docs/screenshots/README.md).
 
 ## Writing & Zen
 
@@ -141,8 +142,9 @@ A first run needs the toolchain below and two commands.
 ### Requirements
 
 You need [Python 3.14+](https://www.python.org/downloads/) with
-[uv](https://docs.astral.sh/uv/), [Node.js 22+](https://nodejs.org/) with
-[pnpm](https://pnpm.io/), [Docker](https://docs.docker.com/get-docker/) with Compose,
+[uv](https://docs.astral.sh/uv/), [Node.js](https://nodejs.org/) (the major
+[`.nvmrc`](.nvmrc) names) with [pnpm](https://pnpm.io/),
+[Docker](https://docs.docker.com/get-docker/) with Compose,
 [just](https://just.systems/), and the PostgreSQL client tools
 (`postgresql-client` 17, or the version matching the Compose Postgres —
 needed before the first upgrade of a populated database: its pre-upgrade

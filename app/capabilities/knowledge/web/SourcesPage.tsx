@@ -26,8 +26,8 @@
  *   explicit re-ask: resubmitting the same words retires their cached
  *   answer first, so the POST goes out again within the staleTime.
  * - The footnote and fact-check areas stand as the draft's honest disabled
- *   gaps („Kommt mit dem weiteren Aufbau") — no endpoint serves them, no
- *   fake content rides them. The view doors (Ansehen / Im Originaldokument
+ *   gaps (a status-only "Not available yet." note) — no endpoint serves them,
+ *   no fake content rides them. The view doors (Ansehen / Im Originaldokument
  *   anzeigen) are disabled with the same gap note: no endpoint serves the
  *   original document's bytes.
  * - The subbar's sibling doors connect the three surfaces (graph, dossiers,
@@ -43,6 +43,7 @@
 import { useNavigate, useParams } from "@tanstack/react-router";
 import { useMemo, useRef, useState } from "react";
 
+import { codeOf } from "@shell/lib/api/errors";
 import { isModelChange, type KnowledgeDocument } from "@shell/lib/api/client";
 import { formatDate } from "@shell/lib/format";
 import { useTranslation, type MessageKey } from "@shell/lib/i18n";
@@ -78,9 +79,8 @@ const UPLOAD_MESSAGES: Record<UploadRefusal, MessageKey> = {
 
 function classifyUpload(error: unknown): UploadRefusal {
   const status = (error as { status?: number } | null)?.status;
-  const detail = (error as { detail?: unknown } | null)?.detail;
   if (status === 413) return "tooLarge";
-  if (status === 422 && detail === "document is empty") return "empty";
+  if (codeOf(error) === "document-empty") return "empty";
   if (isModelChange(error)) return "mismatch";
   return "failed";
 }

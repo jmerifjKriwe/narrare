@@ -8,19 +8,26 @@ budget — is the [v2 architecture spec](../superpowers/specs/2026-10-21-narrare
 
 1. **One capability is one folder** under `app/capabilities/<name>/`. A capability
    never imports another capability; shared domain lives in `app/kernel/`.
-2. **A capability is done only with a green E2E** that drives the real UI, the real
-   backend and the real database. The only permitted fake is the LLM provider at
-   its boundary: a provider row of kind `fake`, chosen by configuration, never
-   a test branch.
+2. **A capability is done only with a green E2E** that proves a user-reachable
+   path through the real UI, the real backend and the real database. A
+   maintainer- or developer-only tool — a demo, a generator, screenshot or
+   showcase tooling, a CI hook — has no user-reachable path: it owes unit or
+   integration tests, never an E2E. The narrow exception is a change to
+   `.github/workflows/` or `.github/actions/`, which owes the smoke suite
+   `settings` as proof the harness runs. The only permitted fake is the LLM
+   provider at its boundary: a provider row of kind `fake`, chosen by
+   configuration, never a test branch.
 3. **No side effect in the request path** beyond the request's own transaction.
 4. **Every user-owned row carries `user_id`**; data access goes through the scoped
    repository base.
 5. **English in code, tests and developer documentation; user-visible text in
-   every catalog the app carries** (en, de, fr today) through `i18n/<code>.json`
-   for shared text and `app/capabilities/<id>/web/i18n/<code>.json` for
-   capability text. Every catalog is sorted, carries the same keys, and writes
-   the plural categories its copy needs (`other` is ICU's fallback); a missing
-   key is a build error.
+   every catalog the app carries** through `i18n/<code>.json` for shared text and
+   `app/capabilities/<id>/web/i18n/<code>.json` for capability text. The languages
+   and their display order come from `i18n/registry/locales.json`, never from a
+   list in code. Every catalog is sorted, carries the same keys, and writes every
+   plural category its language has — except a lone `many` where the language's
+   set is exactly `one/many/other`; `other` remains the runtime fallback. A
+   missing key is a build error.
 
 ## Flakes
 
@@ -28,9 +35,9 @@ A failing or flaky test is never ignored, skipped or re-rolled. The root cause
 is found and fixed — a flaky assertion is a real defect in the code or the
 test's assumptions, not a CI inconvenience. Skipping, `xit`, `@pytest.mark.skip`,
 re-rolling snapshots or raising timeouts without understanding why counts as a
-review finding. A follow-up issue is opened for any flake that cannot be fixed
-in the same change, hung under its wave's index, and closed from the commit that
-lands the fix.
+review finding. A flake in the task's own scope blocks completion.
+Only a larger flake with a clearly different subject becomes a `follow-up` issue,
+hung under its wave's index, and closed from the commit that lands the fix.
 
 ## The shape of a capability
 

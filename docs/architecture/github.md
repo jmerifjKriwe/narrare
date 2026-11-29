@@ -109,15 +109,17 @@ The classes:
 
 | Class | Paths | Owes |
 | --- | --- | --- |
-| `HARNESS` | `.github/workflows/`, `.github/actions/` | the smoke suite `settings` alone — proof the harness still works, measured on PR #594's CI: settings 1m33s (setup 1m54s, chat 1m58s, knowledge 4m6s, writing 7m48s, prompts 13m12s, so `settings` beat `setup`, the design's default). Fails open to every suite when no known capability carries that suite |
+| `HARNESS` | `.github/workflows/`, `.github/actions/` | the smoke suite `settings` alone — proof the harness still works. Settings was fastest in the pre-rebuild PR #594 measurement; the tree now carries seven suites and those old timings are history. Fails open to every suite when no suite-owning capability carries the smoke |
+| `TOOLING` | `web/scripts/`, `web/lib/test/` | nothing; checked before `SHARED` so build/test helpers do not masquerade as the web shell |
 | `SHARED` | `app/kernel/`, `app/api/`, `app/generated/`, `web/`, `i18n/`, `app/conftest.py`, `app/capabilities/conftest.py`, `justfile`, `pyproject.toml`, `uv.lock`, `pnpm-lock.yaml` | every suite |
 | `RELEASE` | `pyproject.toml`, `uv.lock`, `CHANGELOG.md`, `.release-please-manifest.json`, `package.json`, `web/package.json`, `app/kernel/version.py`, `web/lib/api/openapi.json` | nothing, but only when a change touches *only* release files (checked first, before the shared overlaps) |
 | `INERT` | `.bestpractices.json`, `docs/`, `README*`, `CHANGELOG.md`, `LICENSE`, `AGENTS.md`, `CONTRIBUTING.md`, `TESTING.md`, `scripts/`, `docker-compose*.yml`, `.pre-commit-config.yaml`, `.release-please-manifest.json`, `.github/` | nothing |
-| *(a path under `app/capabilities/<name>/`)* | | that capability's own e2e suite |
+| *(a path under `app/capabilities/<name>/`)* | | that capability's suite only when `<name>` has both `capability.yaml` and `e2e/`; a known capability without `e2e/` owes the `settings` smoke suite; an unknown capability directory owes every suite |
 | *(anything else)* | | every suite |
 
 A `HARNESS` path beside any product path loses: the product path's answer
-never runs fewer suites than the smoke.
+never runs fewer suites than the smoke. An explicitly unknown `--paths` scope
+exits 2; an unknown changed file path still fails open to every suite.
 
 ## The ruleset (id 18702224) on `main`
 
@@ -267,13 +269,20 @@ corpus is checked in, so a fix that regresses a known shape is re-found.
 | `uv` | monthly | minor/patch, major | `default-days: 7`, majors 30 | `uv`, never `pip` — the pip updater cannot touch `uv.lock` |
 | `npm` | monthly | minor/patch, major | `default-days: 7`, majors 30 | entry at `/`, not `/web`, so `pnpm-lock.yaml` moves with the manifest |
 | `npm` (`/video`) | monthly | minor/patch, major | `default-days: 7`, majors 30 | the standalone Remotion renderer's own lockfile; `video/` is outside the root workspace, so a `/` entry never sees it |
+| `docker` | monthly | — | none — the docker ecosystem rejects `cooldown` | reads the `FROM` pins in the `Dockerfile` |
 | `github-actions` | weekly | minor/patch, major | `default-days: 3` — the Actions updater supports `default-days` only, so there is no 14-day major hold | two entries — workflows (`/`) and the composite tree (`/.github/actions/*`); weekly is what keeps the SHA pins current |
 
-- `docker` has an entry at `/` with **no cooldown**: the docker ecosystem
-  documents no `semver-major-days`, and one unsupported key makes Dependabot
-  discard the whole file, which stops every updater. Its base image pins are
-  digest-pinned, so a bump is rare. There is no `devcontainers` entry: one
-  returns with a dev container, and the repository has none.
+- The file carries `uv`, two `npm` entries (the root workspace at `/` and the
+  standalone renderer at `/video`), `docker` and two `github-actions` entries. No
+  `devcontainers` entry: it returns with a dev container, and this repository
+  has none. Empty entries against absent trees were part of the defect this
+  platform fixed.
+- `docker` has **no cooldown**: the docker ecosystem documents no
+  `semver-major-days`, and one unsupported key makes Dependabot discard the whole
+  file, which stops every updater. Its base image pins are digest-pinned, so a
+  bump is rare.
+- The `web` stage's Node major follows `.nvmrc`, a test holds it, and
+  Dependabot moves the image inside the major.
 - `rebase-strategy` is the default (`auto`); the old `disabled` let PRs rot
   behind strict status checks.
 - Every update commits as `chore(<scope>)` — Dependabot's default

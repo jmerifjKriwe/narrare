@@ -33,15 +33,21 @@ A gate counts only when its output was read.
 
 ## Follow-ups
 
-A finding that survives an implementation becomes a GitHub issue before the branch
-merges — one per finding, label `follow-up`, hung under its wave's index issue. The
-issue carries the trigger that makes it bite and where it lives; nothing is dropped
-for being minor. A finding from a Lane B change (Frontend & UI) hangs under the
-wave index the worked issue hangs under, or stands alone when there is none;
-working it stays a Lane B change while it stays inside the lane's gate, so the
-recording stays cheap even when the finding is not. A fix closes it from its own
-commit (`Closes #<n>`); an issue that will not be acted on is closed with the
-condition that re-opens it, and an index closes with its last child.
+A task is complete only when the work in its own scope is finished. Findings needed
+for the agreed behavior, correctness, tests or gates belong in the same change, even
+when they were not planned. If such work cannot be finished in the change, the task
+is not complete; it stays open or blocked.
+Only a larger bug with a clearly different subject becomes a GitHub issue
+before the branch merges — one per finding, label `follow-up`, hung under its
+wave's index issue. The issue carries the trigger that
+makes it bite and where it lives. A pure NIT with no effect on behavior, quality or
+gates is discarded without an issue or further triage. A follow-up from a Lane B
+change (Frontend & UI) hangs under the wave index the worked issue hangs under, or
+stands alone when there is none; working it stays a Lane B change while it stays
+inside the lane's gate, so the recording stays cheap even when the finding is not.
+A fix closes it from its own commit (`Closes #<n>`); an issue that will not be acted
+on is closed with the condition that re-opens it, and an index closes with its last
+child.
 
 **Processing issues** (picking one up, triaging, or batch review) follows the
 `secure-issue-work` skill (`.agents/skills/secure-issue-work/SKILL.md`): duplicate
@@ -103,7 +109,7 @@ decided before the first dispatch, by the product surface it touches:
   review, a new E2E leg.
 - **Lane B — a bounded change.** A fix, a follow-up, a refactor or a UI correction
   inside one capability folder that changes no surface. One task: one implementer,
-  one review of the whole diff, no design doc, no plan, no gap ledger, no index
+  one independent review of the whole diff, no design doc, no plan, no gap ledger, no index
   issue. The capability's existing E2E leg must run green; if it does not cover the
   change, the change is Lane A.
 
@@ -120,6 +126,21 @@ fresh branch, not patched back into the lane.
 The line is deliberately conservative: a Lane B change cannot produce the failure
 Lane A's E2E leg exists to catch, because it cannot add reachability. Neither lane
 trades the E2E proof, the independent reviewer or a gate.
+
+**Lane B's review loop** (2026-11-28, owner decision). The implementer runs the
+full `just verify` for the change's affected scope once, before the first review,
+and records the exact command and its output. One independent reviewer then reads
+the whole diff against `main` at tree hash A: there is no per-task review and no
+second final review. One consolidated fix round answers every `Important` and
+`Nit` finding from that review; nothing is deferred, because the change's scope
+is the whole diff. The fix round produces tree hash B. The scoped re-review reads
+only the diff A→B plus the findings that round answered — one re-review, at most.
+After the fixes, run only the gate that covers what a fix touched: `just check`
+for code, the capability's E2E file or test file for a UI or logic path, the
+static checks for prose alone. A Lane B change commits only after the review is
+green. Evidence is temporary and stays out of the commit:
+`.superpowers/sdd/lane-b-<slug>/` holds tree hashes A and B, the diff A→B, the
+exact commands and output, the review, the fix round and the re-review.
 
 **A task is a seam, not a file.** The surface, the code it retires and the E2E leg
 that proves it are one task and one commit: the leg lands with the surface, never

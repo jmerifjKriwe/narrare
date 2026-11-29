@@ -29,30 +29,54 @@ vi.mock("@shell/lib/api/client", () => ({
 }));
 
 import { client, type Entity, type Relation } from "@shell/lib/api/client";
-import { catalogs } from "@shell/lib/generated/catalogs";
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
 import { ToastProvider } from "@shell/ui/toast";
+import { de, en, fr, merged } from "@shell/lib/test/catalogs";
 
 import { DossiersPage } from "./DossiersPage";
 
-const de = catalogs.de;
 const api = client as unknown as Record<"GET" | "POST" | "DELETE", ReturnType<typeof vi.fn>>;
 
-// The draft's gap areas describe the place, not an internal programme: #979
-// removes the "later wave" wording that dominated the dossier capture.
-const GAP_NOTE = {
-  en: "Details will appear here.",
-  de: "Details erscheinen hier.",
-  fr: "Les détails apparaîtront ici.",
+// Disabled features carry a status, never a future promise (#979): the six
+// remaining placeholder keys all say the feature is unavailable now.
+const STATUS_NOTE = {
+  en: "Not available yet.",
+  de: "Noch nicht verfügbar.",
+  fr: "Pas encore disponible.",
 } as const;
 
+// Wording that promises a future build, a wave, a later release or a place
+// where content will appear is exactly what these status notes must not say.
+const FUTURE_PROMISE =
+  /build-out|aufbau|wave|welle|vague|appear|erschein|appara|coming soon|kommt mit|arrive avec|future|becomes available|later/i;
+
 describe("the dossier gap note speaks to the reader", () => {
-  it("is value-neutral in every catalog, never a wave or build-out", () => {
+  it("is status-only in every catalog, never a wave or build-out", () => {
     for (const locale of ["en", "de", "fr"] as const) {
-      const note = catalogs[locale]["knowledge.dossiers.laterWaveNote"];
-      expect(note).toBe(GAP_NOTE[locale]);
-      expect(note).not.toMatch(/wave|welle|vague|build-out|aufbau/i);
+      const note = merged[locale]["knowledge.dossiers.laterWaveNote"];
+      expect(note).toBe(STATUS_NOTE[locale]);
+      expect(note).not.toMatch(FUTURE_PROMISE);
+    }
+  });
+});
+
+// The manuscript-excerpts area and the disabled jump door carried the same
+// "not tracked yet" sentence; both now name the unavailable state. The
+// excerpts key is the visible note in frame 25, the jump key is the door's
+// tooltip — one contract, two sites.
+describe("the manuscript-reference notes speak to the reader", () => {
+  it("are status-only in every catalog, never unfinished tracking copy", () => {
+    for (const locale of ["en", "de", "fr"] as const) {
+      for (const key of [
+        "knowledge.dossier.excerptsGap",
+        "knowledge.dossier.jumpNote",
+      ] as const) {
+        const note = merged[locale][key];
+        expect(note).toBe(STATUS_NOTE[locale]);
+        expect(note).not.toMatch(FUTURE_PROMISE);
+        expect(note).not.toMatch(/not tracked|noch nicht erfasst|pas encore suivies/i);
+      }
     }
   });
 });
@@ -415,7 +439,11 @@ describe("the new-dossier door and the honest gaps", () => {
     fireEvent.click(cards[0]);
     const dossier = await screen.findByTestId("entity-dossier");
     expect(within(dossier).getByText(de["knowledge.dossier.status"])).toBeTruthy();
-    expect(within(dossier).getByText(de["knowledge.dossier.excerptsGap"])).toBeTruthy();
+    // Three gap areas now share the same status note, so scope the excerpts
+    // assertion to the excerpts block rather than the whole dossier.
+    const excerptsHeading = within(dossier).getByText(de["knowledge.dossier.excerpts"]);
+    const excerptsArea = excerptsHeading.parentElement as HTMLElement;
+    expect(within(excerptsArea).getByText(de["knowledge.dossier.excerptsGap"])).toBeTruthy();
     const exportDoor = within(dossier).getByRole("button", { name: new RegExp(de["knowledge.dossier.export"]) });
     expect((exportDoor as HTMLButtonElement).disabled).toBe(true);
   });
@@ -588,7 +616,6 @@ describe("the subbar stands in every state — the sibling doors never vanish (P
 describe("the face speaks du-tone in every catalog — no German fallback", () => {
   it("the English face speaks the English catalog's own copy", async () => {
     applyLocale("en");
-    const en = catalogs.en;
     await renderDossiers();
     const cards = await screen.findAllByTestId("dossier-card");
     expect(screen.getByTestId("dossier-search").getAttribute("placeholder")).toBe(en["knowledge.dossiers.search"]);
@@ -598,7 +625,6 @@ describe("the face speaks du-tone in every catalog — no German fallback", () =
 
   it("the French face counts zero as one — the locale's own plural rule", async () => {
     applyLocale("fr");
-    const fr = catalogs.fr;
     await renderDossiers();
     const cards = await screen.findAllByTestId("dossier-card");
     // CLDR fr puts 0 in the „one" category — the catalog's plural carries
@@ -609,11 +635,11 @@ describe("the face speaks du-tone in every catalog — no German fallback", () =
   });
 
   it("the three catalogs carry the dossiers' keys in parity, each translated", () => {
-    const keys = Object.keys(catalogs.de).filter((key) => key.startsWith("knowledge.dossiers."));
+    const keys = Object.keys(de).filter((key) => key.startsWith("knowledge.dossiers."));
     expect(keys.length).toBeGreaterThan(0);
     for (const key of keys) {
       for (const locale of ["en", "fr"] as const) {
-        expect(catalogs[locale][key as keyof typeof catalogs.en], `${locale}/${key}`).toBeTruthy();
+        expect(merged[locale][key as keyof typeof en], `${locale}/${key}`).toBeTruthy();
       }
     }
     const translated = [
@@ -623,17 +649,17 @@ describe("the face speaks du-tone in every catalog — no German fallback", () =
       "knowledge.dossiers.psychProfile",
     ] as const;
     for (const key of translated) {
-      expect(catalogs.en[key], key).not.toBe(catalogs.de[key]);
-      expect(catalogs.fr[key], key).not.toBe(catalogs.de[key]);
+      expect(en[key], key).not.toBe(de[key]);
+      expect(fr[key], key).not.toBe(de[key]);
     }
   });
 
   it("the German copy keeps the du register — no Sie form sneaks in", () => {
-    for (const [key, value] of Object.entries(catalogs.de)) {
+    for (const [key, value] of Object.entries(de)) {
       if (!key.startsWith("knowledge.dossiers.")) continue;
       expect(value, key).not.toMatch(/\b(Sie|Ihnen|Ihr|Ihre)\b/);
     }
-    expect(catalogs.de["knowledge.dossiers.listHint"]).toContain("deinem");
-    expect(catalogs.de["knowledge.dossiers.noSelection"]).toContain("Wähle");
+    expect(de["knowledge.dossiers.listHint"]).toContain("deinem");
+    expect(de["knowledge.dossiers.noSelection"]).toContain("Wähle");
   });
 });

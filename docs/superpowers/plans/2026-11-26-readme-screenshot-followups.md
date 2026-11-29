@@ -158,6 +158,10 @@ Add failing English-face assertions for the Structure and Provisioning display s
 
 Add a failing parametrized format test for `title_en` values `42`, `true`, `[1, 2]`, `{"x": 1}` and `"x" * 201`: parsing must succeed, novel title/chapters/entities remain intact, non-string values read as `None`, and the overlong string is preserved rather than refused. Replace the strict `title_en` parse with a lenient string-or-`None` read and remove its `_MAX_LENGTHS` cap; keep all persisted metadata strict. Document the compatibility rule in `format.py` and the WP3 demo/export spec. Run the interchange format/engine/demo tests, setup tests and `just check`. Commit `fix(interchange): ignore unusable display titles during import` with a real `User-visible:` line, the Assisted-by trailer and no duplicate `Closes` keywords.
 
+- [x] **Step 8: Localize every registered prompt sample (#986)**
+
+Write a registry-wide regression that flattens every registered factory's sample values and rejects the remaining German tokens. Translate the chat question/passage/interview transcript/roster and the knowledge extraction/consistency samples to English or language-neutral values without changing keys, marker lines or variable structure. Update all goldens and live-preview assertions, including the fake-embedding passage token. Run prompt/knowledge/chat tests, prompt API/live tests, screenshot suites and `just check`; run two independent captures and regenerate only `30-prompts.png` if changed. Commit `fix(prompts): localize every bundled sample` with a real `User-visible:` line and the Assisted-by trailer; do not repeat `Closes #986`.
+
 ## Task 4: Give settings subpages a route-aware breadcrumb (#981)
 
 **Files:**
@@ -170,15 +174,15 @@ Add a failing parametrized format test for `title_en` values `42`, `true`, `[1, 
 **Interfaces:**
 - `settingsFace = !bookFace && pathname.startsWith("/settings")`; all three settings routes show `Atelier / Einstellungen` (or the active locale's Settings label), never the bookshelf crumb.
 
-- [ ] **Step 1: Write failing component tests**
+- [x] **Step 1: Write failing component tests**
 
 Assert the settings breadcrumb for hub, AI rules and prompts routes. Run the focused settings tests and confirm the two subpages fail.
 
-- [ ] **Step 2: Implement route-aware crumbs**
+- [x] **Step 2: Implement route-aware crumbs**
 
 Reuse the existing shell/breadcrumb abstraction; do not add a second navigation system.
 
-- [ ] **Step 3: Regenerate captures and run gates**
+- [x] **Step 3: Regenerate captures and run gates**
 
 Run two independent captures, regenerate `29`/`30` if changed, then run focused settings tests, both screenshot test files and `just check`.
 
@@ -237,6 +241,10 @@ Reviewer traces each failure path and confirms no Playwright import remains in t
 
 Ignore `docs/screenshots/.README.md-backup-*` beside the existing assets recovery ignore, and document that custom output parents are outside repository ignore coverage. Preflight that an existing output shares its parent's device; fail with a clear error before creating backups or moving data when a mount point breaks that assumption. Make index-temp unlink best-effort so cleanup failure cannot replace the publication/rollback error or skip the remaining recovery cleanup. Let `KeyboardInterrupt` propagate instead of recording it as an ordinary step failure, while preserving recovery roots. Remove the tautological derived-disclosure equality assertion and retain the meaningful surface/frame tests. Add deterministic tests for a successful cross-device copy followed by index-swap failure, target/parent device mismatch before mutation, temp-unlink failure preserving the primary error, and interrupt propagation. Clarify that a named recovery root may be empty after a successful restore. Run both screenshot test files and `just check`. Commit `fix(tooling): harden screenshot publication recovery` with the Assisted-by trailer and no duplicate `Closes` keywords.
 
+- [x] **Step 8: Close the final publication, disclosure and guard findings**
+
+Replace rollback's `moved_*` flags with filesystem-state evidence: restore whenever the backup payload exists, remove a new output only when no old output existed, and keep backups unless every recovery step succeeds. Add deterministic tests for interrupts after the masters and index renames but before control returns, plus a move that fails before renaming. Widen the structured stand-in disclosure to knowledge-dock frame 36 and both graph frames 39/40, regenerate the collection index and README disclosure, and assert every extraction frame is named. Apply `_FUTURE_WORK` to every README prose section except the Documentation link list, stripping image tags and inline links; add stale-claim regressions for Getting started and Status plus false-positive guards for image alt text and link labels. Correct the report's index-temp ignore wording. Run both screenshot test files and `just check`. Commit `refactor(tooling): preserve outputs across publication interrupts` with the Assisted-by trailer and no duplicate `Closes` keywords.
+
 ## Task 6: Harden screenshot workflow decisions and pending PRs (#982, #990)
 
 **Files:**
@@ -293,7 +301,7 @@ Add a real publish-step test for `pending=none` that proves publication proceeds
 - Placeholder copy becomes value-neutral, future-facing text in all three locales; no capture-state masking is allowed because these notes are data-independent.
 - `30` shows the fifth prompt card without a sliver or intentionally captures the editor region.
 - `28`/`37`/`38` do not crop meaningful content at the fold.
-- `27`/`41`/`43` use the frame area intentionally rather than leaving a large empty lower half. Causality distributes its existing blocks over the available page height; it does not invent scenes or add a surface.
+- `27`/`41`/`43` use the frame area intentionally rather than leaving a large empty lower half. Causality groups its existing blocks into top, track and methodology/footnote sections, leaving one intentional vertical gap; it does not invent scenes, add a surface or mechanically separate every block.
 - `37`/`38` prioritize the complete last shelf card and subtitle. The page H1 may scroll above the fixed top bar because the plan does not require it in-frame; this is an explicit framing trade-off, not cropped card content.
 - The existing expanded stand-in disclosure remains unchanged and covered by its screenshot tests.
 
@@ -317,21 +325,37 @@ Run two independent captures, compare hashes/index, regenerate canonical masters
 
 Reviewer inspects every affected PNG and the product copy. Commit `fix(web): remove placeholder focus from product captures` with `Closes #979`, `Closes #985`, a real `User-visible:` line and the Assisted-by trailer.
 
-- [ ] **Step 6: Close the visual-review findings**
+- [x] **Step 6: Close the visual-review findings**
 
-Make the existing causality content column `min-h-full` with `justify-between` so frame 27 uses the available height without new scenes or surfaces; keep overflow safe. Correct the French causality term from “bande” to the catalog's established “barre” and update its test. Replace the remaining dossier manuscript-excerpts note (`knowledge.dossier.jumpNote`) with value-neutral future-facing copy in en/de/fr and extend the dossier copy test; correct the report from four gap areas to three plus the separate excerpt note. Make `_require_inside` assert both horizontal and vertical bounds and derive the viewport height from the single viewport definition. Keep the shelf's H1 trade-off explicit; do not tighten product spacing merely to add a heading the plan does not require. Run the touched product tests, causality and dossier E2E, both screenshot suites, `just check` and `just check-generated`; run two independent full captures, inspect 25/27/37/38 and prove the new publication path leaves no debris. Commit `fix(planning): use the causality page height` with a real `User-visible:` line and the Assisted-by trailer; do not repeat `Closes #979`/`Closes #985`, which already belong to `9596c2e89`.
+Regroup the existing causality blocks into three visual groups: top subline, header+track, and methodology+footnote. Use a `min-h-full` column with a flexible middle group so frame 27 leaves one intentional vertical gap instead of four stretched voids; keep overflow safe and add geometry assertions for the small intra-group gaps. Correct the French causality term from “bande” to the catalog's established “barre” and update its test. Update the stale German manuscript-note assertion in `test_graph_e2e.py` and run that graph E2E leg. Replace the remaining dossier manuscript-excerpts note (`knowledge.dossier.jumpNote`) with value-neutral future-facing copy in en/de/fr and extend the dossier copy test; correct the report from four gap areas to three plus the separate excerpt note. Make `_require_inside` assert both horizontal and vertical bounds and derive the viewport height from the single viewport definition. Keep the shelf's H1 trade-off explicit; do not tighten product spacing merely to add a heading the plan does not require. Run the touched product tests, causality, graph and dossier E2E, both screenshot suites, `just check` and `just check-generated`; run two independent full captures, inspect 25/27/37/38 and prove the new publication path leaves no debris. Commit `fix(planning): use the causality page height` with a real `User-visible:` line and the Assisted-by trailer; do not repeat `Closes #979`/`Closes #985`, which already belong to `9596c2e89`.
+
+- [x] **Step 7: Make all disabled-feature copy status-honest (#979)**
+
+Replace the six remaining future-promise keys with status-only copy in en/de/fr: `setup.welcome.comingSoon`, `knowledge.sources.laterNote`, `knowledge.sources.viewNote`, `knowledge.dossiers.laterWaveNote`, `knowledge.dossier.excerptsGap`, and `knowledge.dossier.jumpNote`. Use `Not available yet.` / `Noch nicht verfügbar.` / `Pas encore disponible.`. Add catalog contracts for setup and Sources, retarget dossier/capture assertions, and update every listed unit/E2E literal. Run touched setup/knowledge tests, setup/Sources/dossier/graph E2E, both screenshot suites, `just check` and `just check-generated`. After Task 5's disclosure update lands, run two independent full captures, regenerate 24/25/26/39/40, inspect them, and prove publication leaves no debris. Commit `fix(web): label disabled features without future promises` with a real `User-visible:` line and the Assisted-by trailer; do not repeat `Closes #979`/`Closes #985`.
+
+- [x] **Step 8: Finish the disabled-only copy policy**
+
+Convert the nine remaining disabled-only future-promise keys to the same canonical status copy in en/de/fr: `planning.timeline.chapterSequenceNote`, `knowledge.dossier.bookmarkNote`, `knowledge.dossier.exportNote`, `writing.workspace.promptBar.styleNote`, `writing.workspace.zen.soundscapeNote`, `writing.workspace.ribbon.historyNote`, `writing.workspace.ribbon.exportNote`, `writing.workspace.dock.layoutNote`, and `writing.workspace.dock.soon`. Keep `writing.shelf.comingSoon` as the documented shared-live-CTA exception. Update Timeline, ZenMode, EditorColumn, PromptBar, InspectorDock and EntityDossier contracts; update writing Zen/workspace E2E; scope the dossier and graph E2E excerpts assertions to the excerpts heading block; add capture assertions for the painted timeline note and dock badge. Run all touched unit/E2E suites, both screenshot test files, `just check` and `just check-generated`. Run two independent full captures, regenerate and inspect 20/21/35/41/42, prove the full set remains deterministic and publication leaves no debris. Commit `fix(web): finish disabled feature status copy` with a real `User-visible:` line and the Assisted-by trailer; do not repeat `Closes #979`/`Closes #985`.
+
+- [x] **Step 9: Close the shelf-banner copy exception**
+
+Add `writing.shelf.banner.statsNote` with the canonical status copy in en/de/fr and use it for the disabled-only statistics button in `ShelfBanner.tsx`; keep `writing.shelf.comingSoon` only where it is shared with a live CTA. Add exact-locale and forbidden-future-promise contracts in `ShelfBanner.test.tsx`. Run shelf tests, both screenshot suites, `just check` and `just check-generated`; run two independent captures and regenerate 37/38 only if the banner note is in-frame. Commit `fix(writing): give the shelf banner status-only copy` with a real `User-visible:` line and the Assisted-by trailer; do not repeat `Closes #979`/`Closes #985`.
 
 ## Task 8: Final verification and close-out
 
-- [ ] **Step 1: Run `just verify` on the final head**
+- [x] **Step 0: Close the whole-branch review findings**
+
+Complete Task 3 Step 8, Task 5 Step 8 and Task 7 Step 7; re-review each fix round. Record that pushed `3689a5fb1 fix(tooling)` must be dropped from the release-please entry because history cannot be rewritten. Correct the Task 5 report's index-temp ignore wording. Only then run Steps 1–5 on the new final head.
+
+- [x] **Step 1: Run `just verify` on the final head**
 
 Expected: PASS. Read the output; record current backend/web/E2E counts.
 
-- [ ] **Step 2: Run actionlint and zizmor**
+- [x] **Step 2: Run actionlint and zizmor**
 
 Expected: PASS with no new findings.
 
-- [ ] **Step 3: Whole-branch review**
+- [x] **Step 3: Whole-branch review**
 
 Dispatch a fresh reviewer on `zai-coding-plan/glm-5.4` over the complete branch from `12186926e`. Include this plan, the follow-up design and all closing commits.
 
@@ -339,6 +363,6 @@ Dispatch a fresh reviewer on `zai-coding-plan/glm-5.4` over the complete branch 
 
 Each fixing commit must carry its `Closes #...`. Remove `status: in-progress` from any issue that remains open after merge; no follow-up may remain open.
 
-- [ ] **Step 5: Push and update PR #976**
+- [x] **Step 5: Push and update PR #976**
 
 PR body lists #977–#991 with closing commit SHAs, final gate output and the whole-branch verdict. Stop before merge and wait for owner approval.
