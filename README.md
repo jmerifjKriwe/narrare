@@ -66,7 +66,8 @@ gone.
 **Continue the scene.** *Continue writing* streams a ghost below the prose. It arrives grey
 and stays provisional: `Tab` accepts it, `Esc` throws it away, and a stream that dies
 never leaves half a sentence in the manuscript. A short instruction can steer the next
-attempt — more tension, more dialogue, more detail.
+attempt — more tension, more dialogue, more detail. [Watch Keep the good line](assets/video/writing-continuation.mp4)
+(English UI, recorded with a deterministic model stand-in).
 
 **Keep the shelf.** Novels sit on a shelf as covers with their progress and last edit,
 with a demo book to explore or a blank one to start. Covers are drawn from title and
@@ -87,7 +88,8 @@ and names contradictions as findings.
 
 **Sources** holds plain-text reference material — a story bible, a timeline, the
 research you keep re-reading. Uploaded documents are chunked and searchable, and their
-vectors live in your own Postgres.
+vectors live in your own Postgres. [Watch From conversation to canon](assets/video/entity-interview.mp4)
+(English UI, recorded with a deterministic model stand-in).
 
 ## Planning
 
@@ -99,6 +101,9 @@ Planning sits beside the prose rather than in a separate tool:
   remapping and a scene-level drill-in.
 - **Scene planning** — goal, conflict, resolution and beats per scene, set before the
   draft is written.
+
+[Watch Keep the plot honest](assets/video/keep-the-plot-honest.mp4) (English UI, recorded
+without a provider call).
 
 ## Settings & prompts
 
@@ -117,7 +122,7 @@ live wire before it is saved.
 The assistant surface that exists today is the **entity interview**: a guided
 conversation that asks about an entity, such as a character, place or object, and
 proposes an entity from the answers. Nothing is written to the knowledge base until you
-review the proposal and save it. [Watch the short live demo](assets/video/entity-interview.mp4)
+review the proposal and save it. [Watch From conversation to canon](assets/video/entity-interview.mp4)
 (English UI, recorded with a deterministic model stand-in).
 
 ## Why local
@@ -129,7 +134,8 @@ OpenAI-compatible endpoint, from OpenAI, OpenRouter, DeepSeek or Groq to Ollama,
 llama.cpp or vLLM on localhost, where the key is nothing at all.
 
 The model is the only feature that sends story content out of the application; point it
-at a local endpoint and the prose never leaves the machine.
+at a local endpoint and the prose never leaves the machine. [Watch From first open to ready](assets/video/first-start.mp4):
+the real setup wizard, from the first screen to the shelf, with no account and no key.
 
 ## Getting started
 
