@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/logo/icon.svg" alt="" width="96">
+</p>
+
 # Narrare
 
 [![CI](https://github.com/jmerifjKriwe/narrare/actions/workflows/ci.yml/badge.svg)](https://github.com/jmerifjKriwe/narrare/actions/workflows/ci.yml)
@@ -10,7 +14,6 @@
 [![Code style: Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
 [![codecov](https://codecov.io/gh/jmerifjKriwe/narrare/branch/main/graph/badge.svg)](https://codecov.io/gh/jmerifjKriwe/narrare)
 [![Downloads](https://img.shields.io/github/downloads/jmerifjKriwe/narrare/total?label=Downloads&color=blue)](https://github.com/jmerifjKriwe/narrare/releases)
-<img src="assets/logo/lockup.svg" alt="Narrare logo" width="180" />
 
 > Local-first, AI-assisted creative writing. Bring your own model — cloud or local.
 
@@ -29,23 +32,19 @@ entity through a guided interview.
 
 <img src="assets/screenshots/20-workspace-rebuilt.png" alt="The scene-centric workspace with the explorer, editor and docks together" width="800">
 
-<table>
-<tr>
-<td><img src="assets/screenshots/21-workspace-rebuilt-dark.png" alt="The same workspace in the reader's stored dark theme" width="400"></td>
-<td><img src="assets/screenshots/22-zen.png" alt="The prose alone, with the explorer and docks out of the way" width="400"></td>
-</tr>
-<tr>
-<td><img src="assets/screenshots/25-dossiers.png" alt="The novel's knowledge organized as dossiers with a character's dossier open" width="400"></td>
-<td><img src="assets/screenshots/27-causality.png" alt="The planned chain of cause and effect behind the story" width="400"></td>
-</tr>
-<tr>
-<td><img src="assets/screenshots/28-settings-hub.png" alt="Language, appearance and the author profile" width="400"></td>
-<td><img src="assets/screenshots/30-prompts.png" alt="The prompt catalog beside the selected prompt's editor and template" width="400"></td>
-</tr>
-<tr>
-<td><img src="assets/screenshots/33-entity-interview.png" alt="An answered interview and the proposal it built" width="400"></td>
-</tr>
-</table>
+<img src="assets/screenshots/21-workspace-rebuilt-dark.png" alt="The same workspace in the reader's stored dark theme" width="400">
+
+<img src="assets/screenshots/22-zen.png" alt="The prose alone, with the explorer and docks out of the way" width="400">
+
+<img src="assets/screenshots/25-dossiers.png" alt="The novel's knowledge organized as dossiers with a character's dossier open" width="400">
+
+<img src="assets/screenshots/27-causality.png" alt="The planned chain of cause and effect behind the story" width="400">
+
+<img src="assets/screenshots/28-settings-hub.png" alt="Language, appearance and the author profile" width="400">
+
+<img src="assets/screenshots/30-prompts.png" alt="The prompt catalog beside the selected prompt's editor and template" width="400">
+
+<img src="assets/screenshots/33-entity-interview.png" alt="An answered interview and the proposal it built" width="400">
 
 These are captures of the running application, not mock-ups. Some frames use
 deterministic stand-ins at the model boundary: the dossiers frame shows extraction
