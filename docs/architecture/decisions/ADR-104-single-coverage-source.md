@@ -127,8 +127,11 @@ modules is the intended, honest effect, not a regression.
 ## Implementation Notes
 
 - `sonar-project.properties` — `scripts/**` removed from `sonar.exclusions`;
-  `scripts/tests/**` and `scripts/local/**` added; both report paths unchanged.
-- `pyproject.toml` — `[tool.coverage.report] omit = ["**/tests/**", "**/test_*.py"]`.
+  `scripts/tests/**`, `scripts/local/**`, `app/**/test_*.py` and
+  `**/conftest.py` added; both report paths unchanged. Beside-source tests
+  and conftest files are deliberately outside Sonar analysis, not reclassified
+  as tests.
+- `pyproject.toml` — `[tool.coverage.report] omit = ["**/tests/**", "**/test_*.py", "**/conftest.py"]`.
 - `scripts/tests/test_coverage_scope.py` — regression test for those invariants.
 - `.github/workflows/_test.yml`, `ci.yml` — Codecov upload steps and token
   plumbing removed; the `backend-coverage` artifact stays for the Sonar scan.

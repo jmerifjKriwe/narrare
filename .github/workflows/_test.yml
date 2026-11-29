@@ -89,11 +89,13 @@ jobs:
       - name: Tests with coverage
         if: ${{ inputs.coverage }}
         run: just test-cov
-      # `!cancelled()` keeps the report available even when a test failed —
-      # that is the run whose coverage matters most. A bare `if:` carries
-      # `success()` and would skip exactly those runs. `always()` would go
-      # too far: a run `concurrency` cancelled mid-suite is partial by
-      # construction and must not be staged for the SonarCloud scan.
+      # `!cancelled()` keeps the report staged even when a test failed —
+      # that failure is exactly the run whose coverage is worth inspecting.
+      # A bare `if:` carries `success()` and would skip it. `always()` would
+      # go too far and stage a partial report from a run `concurrency`
+      # cancelled mid-suite. Staging is not scanning: `sonar` in ci.yml
+      # depends on `tests` succeeding, so a failed run's artifact stays in
+      # the artifact store only.
       # Upload the coverage report as an artifact so the downstream `sonar`
       # job in ci.yml can feed it to the SonarCloud scan (which needs both
       # backend and frontend coverage in one place). Wherever the suite is
