@@ -1,4 +1,6 @@
-"""ASGI disconnect probes for the real streaming response and database audits."""
+"""ASGI disconnect probes for the real streaming response and database
+audits; ``event_names`` parses an SSE body into its frames' names, so a
+test counts frames, not substrings."""
 
 from collections.abc import AsyncIterator  # noqa: TC003
 from typing import TYPE_CHECKING
@@ -64,3 +66,20 @@ async def interrupt_response(
             await response(scope, receive, send)
     else:
         await response(scope, receive, send)
+
+
+def event_names(body: str) -> list[str]:
+    """The event name of every frame in an SSE body, in order — ``message``
+    for a frame that carries none (the SSE default). A count over this list
+    is a count of frames; a substring count over the body is not."""
+    names: list[str] = []
+    for frame in body.split("\n\n"):
+        if not frame:
+            continue
+        name = "message"
+        for line in frame.splitlines():
+            if line.startswith("event: "):
+                name = line.removeprefix("event: ")
+                break
+        names.append(name)
+    return names

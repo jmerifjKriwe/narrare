@@ -37,7 +37,7 @@ from app.kernel.llm.contract import (
 from app.kernel.llm.repositories import ProfileRepository, ProviderRepository
 from app.kernel.llm.resolution import ResolvedProvider
 from app.kernel.llm.streaming import FinalizingStreamingResponse
-from app.kernel.testing.streams import StreamProbeProvider, interrupt_response
+from app.kernel.testing.streams import StreamProbeProvider, event_names, interrupt_response
 
 pytestmark = pytest.mark.timeout(60)
 
@@ -78,8 +78,9 @@ async def test_audit_failure_does_not_truncate_the_response(
     # ASGITransport asserts that more_body=False was received before returning.
     assert result.status_code == 200
     assert '"delta": "partial"' in result.text
-    assert ("event: error" in result.text) is fail
-    assert ("event: done" in result.text) is not fail
+    names = event_names(result.text)
+    assert (names.count("error") == 1) is fail
+    assert ("done" in names) is not fail
     failures = [
         record for record in caplog.records if record.getMessage() == "chat.ask audit failed"
     ]
@@ -409,11 +410,10 @@ async def test_a_dead_provider_ends_the_answer_with_its_coded_frame(
         response = await client.post("/api/chat/ask", json={"question": "Wo war der Leuchtturm?"})
 
     assert response.status_code == 200
-    # The coded frame, byte for byte — and exactly once: one dead answer is
-    # one ending, and a second frame would mean the reader sees two failures.
-    assert response.text.count("event: error") == 1
+    # The sources frame went out first; the error frame is the terminal one.
+    assert event_names(response.text) == ["message", "error"]
+    assert set(_frames(response.text)[0]) == {"sources"}
     assert response.text.endswith(frame)
-    assert "event: done" not in response.text
 
 
 class _OtherModel:

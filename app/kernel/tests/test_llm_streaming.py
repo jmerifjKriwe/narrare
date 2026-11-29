@@ -28,6 +28,7 @@ from app.kernel.llm.streaming import (
     error_frame,
     failure_frame,
 )
+from app.kernel.testing.streams import event_names
 
 
 def test_a_missing_model_gets_its_own_frame() -> None:
@@ -201,3 +202,9 @@ async def test_a_walkaway_after_any_frame_closes_the_audited_stream(
         await anext(frames)
     await frames.aclose()
     assert closed is closed_after
+
+
+def test_event_names_counts_frames_not_substrings() -> None:
+    """A delta that echoes the marker is still a data frame, not a failure."""
+    body = 'data: {"delta": "event: error"}\n\nevent: error\ndata: {"code": "unknown"}\n\n'
+    assert event_names(body) == ["message", "error"]
