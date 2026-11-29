@@ -489,7 +489,7 @@ Approved by the product owner on 2026-11-27: scope, the pipeline (Part A), the f
 
 ## Owner exceptions (2026-11-29)
 
-Three measured deviations from this design were put to the product owner and accepted on
+Six decisions against this design were put to the product owner and accepted on
 2026-11-29 during Stage 2. They are exceptions, not new rules.
 
 - **B2 length.** With the approved Part B2 copy, the natural typed answers and the 0.4 s
@@ -502,6 +502,16 @@ Three measured deviations from this design were put to the product owner and acc
   stays still between them. The underlying product layout was corrected too (Lane B): the
   editor's scrolling stage no longer stretches the scene paper to the stage height, so a long
   scene's last line scrolls fully above the floating instruction bar.
+- **B1 prompt field (2026-11-29).** The owner authorised the bounded Lane B correction that
+  makes the writing prompt's field a two-row wrapping textarea, so the pinned 53-character
+  instruction is visible whole at once. Enter submits, Shift+Enter adds a newline, and the
+  existing bound and error face stay.
+- **B2 full-frame cluster (2026-11-29).** The owner accepted the full-frame lore graph as an
+  explicit exception to B2 row 1's "easing into the cluster": the four-node union is wider
+  than the camera's zoom threshold, and the cluster stays fully visible without a crop.
+- **B4 positional Forces link (2026-11-29).** The owner accepted the positional `Forces`
+  link at about 16.6 px as an explicit exception to the 24 px label bar. The strip's scene
+  labels remain about 24 px; the link's meaning is positional and no caption claims content.
 - **B4 legibility and the bounded crop.** The first B4 capture measured the Causality strip
   at 19.5 px on the 1080p frame (13 px CSS at a 1.5 device scale) at camera scale 1.0 in
   both approved framings: the strip block is 1152 CSS px wide, and `targetFor` only zooms a
