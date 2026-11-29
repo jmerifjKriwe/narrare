@@ -16,12 +16,12 @@ const PromptsPage = lazy(async () => {
 /**
  * The setup gate the settings area's surfaces share with the shelf, the
  * workspace, the knowledge and the planning pages: an unconfigured instance
- * is handed to `/setup` before the page mounts. The check is the public
- * status endpoint asked directly — a capability never imports another
- * (rule 1), so the coordination is the cache key (`["setup", "status"]`,
- * the same entry setup's write invalidates), not an import.
- * `staleTime: Infinity` keeps a remount on the cached answer; a fresh load
- * asks anew. A non-ok answer throws to the root's error screen.
+ * is handed to `/setup` before the page mounts. The check is the shell's
+ * `setupStatusQueryOptions` — the route imports the shell, never another
+ * capability (rule 1) — and its `["setup", "status"]` key is the seam the
+ * provisioning write invalidates, so this route and setup's inverse gate read
+ * one answer. `staleTime: Infinity` keeps a remount on the cached answer; a
+ * fresh load asks anew. A non-ok answer throws to the root's error screen.
  */
 
 /**

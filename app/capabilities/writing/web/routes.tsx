@@ -18,16 +18,15 @@ const WorkspacePage = lazy(async () => {
 
 /**
  * The one fact the shelf's door reads: whether this instance has been set
- * up. `GET /api/setup/status` is a public endpoint, so the writing capability
- * asks it directly — a capability never imports another, and setup's own
- * status hook stays its own. The coordination is the cache key, not an
- * import: `["setup", "status"]` is the same key setup's provisioning write
- * invalidates when the instance flips complete, so this gate and setup's
- * inverse gate read one answer. The state flips once per instance, so
- * `staleTime: Infinity` keeps a remount on the cached answer; a fresh page
- * load asks anew (the cache is empty), which is what makes a refresh after
- * setup land on the shelf, never on a remembered redirect. A non-ok answer
- * throws to the root's error screen — never a guessed shelf or welcome.
+ * up. The check is the shell's `setupStatusQueryOptions` — the route imports
+ * the shell, never another capability (rule 1) — and its `["setup",
+ * "status"]` key is the seam the provisioning write invalidates when the
+ * instance flips complete, so this gate and setup's inverse gate read one
+ * answer. The state flips once per instance, so `staleTime: Infinity` keeps
+ * a remount on the cached answer; a fresh page load asks anew (the cache is
+ * empty), which is what makes a refresh after setup land on the shelf, never
+ * on a remembered redirect. A non-ok answer throws to the root's error
+ * screen — never a guessed shelf or welcome.
  */
 
 const homeRoute = createRoute({

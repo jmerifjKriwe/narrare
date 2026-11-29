@@ -1313,7 +1313,7 @@ it("keeps the base stacks free of Han families", () => {
 });
 ```
 
-`HAN_FAMILIES` is the table above as literals, in the quotes `globals.css` uses — `zh` and `zh-Hans` carry the Simplified row alike; `EVERY_HAN_FAMILY` is the union of the five rows (twenty-nine families, none shared). `ruleBlock`, `selectorList`, `ruleStart`, `declaration`, `families`, `rootDeclaration` and `baseFamilies` read `web/globals.css` as text, deriving each declaration's prelude from `:root` so a family added there reaches the rules or fails the suite.
+`HAN_FAMILIES` is the table above as literals, in the quotes `globals.css` uses — `zh` and `zh-Hans` carry the Simplified row alike; `EVERY_HAN_FAMILY` is the union of the five rows (twenty-nine unique families; the two Chinese rows share the Simplified eight). `ruleBlock`, `selectorList`, `ruleStart`, `declaration`, `families`, `rootDeclaration` and `baseFamilies` read `web/globals.css` as text, deriving each declaration's prelude from `:root` so a family added there reaches the rules or fails the suite.
 
 `app/capabilities/writing/web/SceneEditor.test.tsx`, following the neighboring cases' inline `body`, `onChange` and `label` props (there is no `baseProps` helper today):
 
