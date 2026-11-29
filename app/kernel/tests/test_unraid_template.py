@@ -22,6 +22,7 @@ VARIABLES = frozenset(
         "NARRE_DB_PORT",
         "NARRE_DB_SSLMODE",
         "NARRE_SECRET_KEY",
+        "NARRE_ALLOWED_ORIGINS",
     }
 )
 
@@ -38,6 +39,25 @@ def _configs() -> dict[str, ElementTree.Element]:
 def test_the_template_asks_for_every_variable_the_image_reads() -> None:
     missing = sorted(VARIABLES - set(_configs()))
     assert missing == [], f"the template does not ask for {missing}"
+
+
+def test_the_allowed_origins_field_is_visible_and_required_for_unraid() -> None:
+    """Unraid's WebUI is a LAN origin; a blank allowlist would refuse every write.
+
+    The field has no derived default: the operator enters the exact WebUI origin
+    they browse, on a new install and again on upgrade.
+    """
+    origins = _configs()["NARRE_ALLOWED_ORIGINS"]
+    description = origins.get("Description") or ""
+    assert origins.get("Display") == "always"
+    assert origins.get("Required") == "true"
+    assert origins.get("Default") == ""
+    assert origins.get("Mask") == "false"
+    assert "comma-separated" in description
+    assert "scheme://host[:port]" in description
+    assert "exact" in description
+    assert "WebUI" in description
+    assert "upgrade" in description
 
 
 def test_the_database_port_defaults_to_the_image_default() -> None:

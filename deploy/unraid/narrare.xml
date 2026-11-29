@@ -58,6 +58,10 @@
           Description="Generate once: docker run --rm --entrypoint /app/.venv/bin/python ghcr.io/jmerifjKriwe/narrare:latest -c &quot;from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())&quot;. It encrypts the provider keys you store in the app; a new one makes the old keys unreadable, so keep it with your backups."
           Type="Variable" Display="always" Required="true" Mask="true"></Config>
 
+  <Config Name="NARRE_ALLOWED_ORIGINS" Target="NARRE_ALLOWED_ORIGINS" Default="" Mode=""
+          Description="Required: the exact WebUI origin you browse to reach Narrare, for example http://192.168.1.50:8000 (comma-separated for several; scheme://host[:port], IPv6 hosts keep their brackets such as http://[::1]:8000, no path or trailing slash). Unraid's WebUI is normally a LAN address, which the loopback defaults do not cover, so a blank or wrong value refuses setup and every browser write. Enter it on a new install; on upgrade set it to the address you actually open."
+          Type="Variable" Display="always" Required="true" Mask="false"></Config>
+
   <Config Name="Backups" Target="/backups" Default="/mnt/user/appdata/narrare/backups" Mode="rw"
           Description="Where the dump taken before every schema upgrade lands. It must outlive the container."
           Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/narrare/backups</Config>
