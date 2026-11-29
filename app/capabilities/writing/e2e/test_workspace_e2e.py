@@ -499,7 +499,7 @@ def test_the_last_line_scrolls_clear_of_the_floating_prompt_bar(
           const editable = prose.querySelector('[contenteditable]');
           const last = editable.lastElementChild;
           const input = document.querySelector(
-            'input[aria-label="Anweisung für die Fortsetzung"]'
+            '[aria-label="Anweisung für die Fortsetzung"]'
           );
           const bar = input.closest('div.absolute');
           return {
