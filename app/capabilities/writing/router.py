@@ -37,7 +37,9 @@ from app.capabilities.writing.schemas import (
     WritingErrorRead,
 )
 from app.capabilities.writing.service import (
+    MAX_ACTIVITY_DAYS,
     MAX_ARCHIVE_BYTES,
+    MIN_ACTIVITY_DAYS,
     ArchiveInvalidError,
     ArchiveTooLargeError,
     DuplicateSeriesError,
@@ -295,7 +297,8 @@ async def create_series(payload: SeriesCreate, service: ServiceDep) -> SeriesRea
 
 @router.get("/activity", response_model=ActivityRead)
 async def activity(
-    service: ServiceDep, days: Annotated[int, Query(ge=1, le=365)] = 30
+    service: ServiceDep,
+    days: Annotated[int, Query(ge=MIN_ACTIVITY_DAYS, le=MAX_ACTIVITY_DAYS)] = 30,
 ) -> ActivityRead:
     """The atelier's daily words across all owned novels: the window's
     points (zero-days included), the streak of consecutive days with a
