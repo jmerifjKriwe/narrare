@@ -434,10 +434,22 @@ def _environment(database: str, env: dict[str, str] | None) -> dict[str, str]:
     """
     if ATTACH:
         # The instance brought its own configuration — and it was already
-        # spawned with it, so only its own env can name a release source.
-        return {**os.environ, **(env or {})}
+        # spawned with it, so only its own env can name a release source. The
+        # attached browser origin is still the one this suite drives, so the
+        # record names it; the instance must have been started with the same
+        # value, as its own deployment configuration.
+        return {
+            **os.environ,
+            "NARRE_ALLOWED_ORIGINS": WEB_URL,
+            **(env or {}),
+        }
     base = {
         **os.environ,
+        # The browser's writes carry the Vite origin, not the API's: an
+        # isolated worktree slice or a moved port would otherwise be refused by
+        # the origin guard. It sits after the inherited environment and before
+        # the caller's extras, so an explicit per-stack value still wins.
+        "NARRE_ALLOWED_ORIGINS": WEB_URL,
         "NARRE_DATABASE_URL": url_for(database),
         "NARRE_SECRET_KEY": E2E_SECRET_KEY,
         "NARRE_KEYRING": "off",
