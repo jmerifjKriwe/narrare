@@ -21,9 +21,9 @@ your machine. The architecture is in
 Six surfaces are real, with a backend and a browser test behind each:
 the shelf, welcome and setup, the scene-centric workspace, knowledge
 (dock, graph, dossiers, sources), planning (chronology, storyboard,
-causality strip), and the settings hub — Allgemein, AI-Regeln
+causality strip), and the settings hub — General, AI rules
 (providers, keys, models, per-task assignment with output profiles) and
-the prompt editor with its preview and live test. Chat answers a single
+the Prompts page with its preview and live test. Chat answers a single
 question and does not remember it; the lore graph now interviews the author
 about a new entity and saves the answer as an entity (W9), and the free chat
 that remembers the conversation is next. Everything else — analysis,
@@ -120,7 +120,7 @@ because eleven analysis reports must not become eleven schemas.
 | 2.7 | Notes | A scratchpad outside every novel | Notes |
 | 2.8 | Stats and cost | One read endpoint over the model-call audit; the activity read already exists, and Phase 1 gives it a surface | Cost view, per-task spend |
 | 2.9 | Command and search | Fill the generated command registry (it exists and is empty) from each capability's actions, and add one read endpoint that searches scenes, canon and events | The command palette, and every command-only action after it |
-| 2.10 | Help content | A renderer over the per-capability help files that already exist, with coverage visible | The help centre |
+| 2.10 | Help content | Content for the per-capability help registry the generator already scans, plus a renderer over it, with coverage visible | The help centre |
 
 **Exit:** every family below can be built as a variant of a contract, not as a new
 subsystem.

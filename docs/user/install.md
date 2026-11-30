@@ -10,13 +10,17 @@ database comes from is the only choice to make:
 | You already run a Postgres | [your own database](#your-own-database) — one container, four values |
 | You run Unraid | [Unraid](#unraid) — one template, one container |
 
+After installation, the [user guide](guide.md) covers the application itself. If
+a start, a browser write or an upgrade is refused, the
+[troubleshooting page](troubleshooting.md) names the cause.
+
 Every path needs one secret and one writable directory:
 
 ```bash
 # Generate the key once. It encrypts the provider keys you store in the app.
 # A new key makes the old ones unreadable, so keep it with your backups.
 docker run --rm --entrypoint /app/.venv/bin/python \
-  ghcr.io/jmerifjKriwe/narrare:latest \
+  ghcr.io/jmerifjkriwe/narrare:latest \
   -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
 ```
 
@@ -51,10 +55,10 @@ is wanted, plus any non-loopback hostname or LAN IP (for example
 brackets, for example `http://[::1]:8000`).
 
 `NARRE_IMAGE` in `.env` pins the image; leave it out and it follows
-`ghcr.io/jmerifjKriwe/narrare:latest`. To pin an exact build, pull it by digest
+`ghcr.io/jmerifjkriwe/narrare:latest`. To pin an exact build, pull it by digest
 when the release notes record one — tag-built releases from v0.6.2 onward
 record the digest of the image built from their tag and gated before
-publication — with `docker pull ghcr.io/jmerifjKriwe/narrare@sha256:…`, and
+publication — with `docker pull ghcr.io/jmerifjkriwe/narrare@sha256:…`, and
 set `NARRE_IMAGE` to that digest. v0.6.0 and v0.6.1 record no digest.
 
 Open <http://localhost:8000> (or the port you set as `NARRE_PORT`). Two volumes
@@ -96,7 +100,7 @@ docker run -d --name narrare --restart unless-stopped -p 8000:8000 \
   -e NARRE_DB_PASSWORD='…' \
   -e NARRE_SECRET_KEY='…' \
   -v /srv/narrare/backups:/backups \
-  ghcr.io/jmerifjKriwe/narrare:latest
+  ghcr.io/jmerifjkriwe/narrare:latest
 ```
 
 If you reach it through a non-loopback hostname or LAN IP (for example
@@ -151,7 +155,7 @@ revision it writes a `pg_dump` into `/backups`. Nothing else is required:
 docker compose -f docker-compose.release.yml pull
 docker compose -f docker-compose.release.yml up -d
 # or, for a single container:
-docker pull ghcr.io/jmerifjKriwe/narrare:latest && docker restart narrare
+docker pull ghcr.io/jmerifjkriwe/narrare:latest && docker restart narrare
 ```
 
 Two things to know:
@@ -172,7 +176,7 @@ the directory you mounted. Either way the file is a `pg_dump` custom archive:
 ```bash
 # compose: narrare_backups is the volume the file declares
 docker run --rm -v narrare_backups:/backups:ro --entrypoint ls \
-  ghcr.io/jmerifjKriwe/narrare:latest -l /backups
+  ghcr.io/jmerifjkriwe/narrare:latest -l /backups
 # single container: the path you passed to -v
 ls /srv/narrare/backups        # narrare-20261106T180300123456.dump
 ```
@@ -184,7 +188,7 @@ network your database is on, with the backups mounted read-only:
 ```bash
 docker run --rm --network narrare_default \
   -v narrare_backups:/backups:ro \
-  --entrypoint pg_restore ghcr.io/jmerifjKriwe/narrare:latest \
+  --entrypoint pg_restore ghcr.io/jmerifjkriwe/narrare:latest \
   --clean --no-owner \
   --dbname='postgresql://narrare:PASSWORD@postgres:5432/narrare' \
   /backups/narrare-20261106T180300123456.dump

@@ -11,7 +11,7 @@
 -->
 <Container version="2">
   <Name>Narrare</Name>
-  <Repository>ghcr.io/jmerifjKriwe/narrare:latest</Repository>
+  <Repository>ghcr.io/jmerifjkriwe/narrare:latest</Repository>
   <Registry>https://github.com/jmerifjKriwe/narrare/pkgs/container/narrare</Registry>
   <Network>bridge</Network>
   <MyIP/>
@@ -55,7 +55,7 @@
           Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
 
   <Config Name="NARRE_SECRET_KEY" Target="NARRE_SECRET_KEY" Default="" Mode=""
-          Description="Generate once: docker run --rm --entrypoint /app/.venv/bin/python ghcr.io/jmerifjKriwe/narrare:latest -c &quot;from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())&quot;. It encrypts the provider keys you store in the app; a new one makes the old keys unreadable, so keep it with your backups."
+          Description="Generate once: docker run --rm --entrypoint /app/.venv/bin/python ghcr.io/jmerifjkriwe/narrare:latest -c &quot;from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())&quot;. It encrypts the provider keys you store in the app; a new one makes the old keys unreadable, so keep it with your backups."
           Type="Variable" Display="always" Required="true" Mask="true"></Config>
 
   <Config Name="NARRE_ALLOWED_ORIGINS" Target="NARRE_ALLOWED_ORIGINS" Default="" Mode=""
