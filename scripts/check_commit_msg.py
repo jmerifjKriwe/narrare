@@ -38,13 +38,13 @@ CONVENTIONAL = re.compile(
 # The types that reach the changelog, and so owe a user-visible effect.
 USER_FACING = frozenset({"feat", "fix", "perf", "docs"})
 
-USER_VISIBLE = re.compile(r"^User-visible:\s*(.*)$", re.IGNORECASE)
+USER_VISIBLE = re.compile(r"^User-visible:(.*)$", re.IGNORECASE)
 
 # Optional footer that overrides screenshot regeneration on a push: a commit
 # that changes a UI surface can force it (`regenerate`) or a backend-only
 # change that touches no pixel can skip it (`skip`). Absent means "decide by
 # changed paths".
-SCREENSHOTS = re.compile(r"^Screenshots:\s*(.*)$", re.IGNORECASE)
+SCREENSHOTS = re.compile(r"^Screenshots:(.*)$", re.IGNORECASE)
 
 # A value asks for no user-visible effect when it starts with one of these
 # words, unless it continues as the sentence "None of the old commands remain".
