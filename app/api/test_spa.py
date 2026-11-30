@@ -136,7 +136,7 @@ async def test_a_missing_root_file_is_not_the_shell(tmp_path: Path) -> None:
     assert response.text != SHELL
 
 
-async def test_a_root_font_is_served_uncached(tmp_path: Path) -> None:
+async def test_a_root_font_is_served_and_revalidated(tmp_path: Path) -> None:
     # Vite copies web/public/ to the build root, and the built stylesheet asks
     # for the fonts by absolute URL. Without a root-file route every page falls
     # back to system fonts in production.
@@ -150,12 +150,29 @@ async def test_a_root_font_is_served_uncached(tmp_path: Path) -> None:
     assert response.status_code == 200
     assert response.content == b"wOF2"
     assert response.headers["content-type"] == "font/woff2"
-    # The name carries no content hash, so a cached copy would survive a
-    # release that changed the font.
-    assert response.headers["cache-control"] == "no-store"
+    # The name carries no content hash: the browser may keep the bytes but must
+    # revalidate, so a release replaces a changed font instead of serving a
+    # stale copy, and an unchanged one costs a 304 instead of a re-download.
+    assert response.headers["cache-control"] == "no-cache"
 
 
-async def test_a_root_favicon_is_served_uncached(tmp_path: Path) -> None:
+async def test_a_root_font_answers_304_when_unchanged(tmp_path: Path) -> None:
+    dist = _dist(tmp_path)
+    (dist / "fonts").mkdir()
+    (dist / "fonts" / "eb-garamond-latin.woff2").write_bytes(b"wOF2")
+
+    async with _client(dist) as client:
+        first = await client.get("/fonts/eb-garamond-latin.woff2")
+        again = await client.get(
+            "/fonts/eb-garamond-latin.woff2",
+            headers={"If-None-Match": first.headers["etag"]},
+        )
+
+    assert again.status_code == 304
+    assert not again.content
+
+
+async def test_a_root_favicon_is_served_and_revalidated(tmp_path: Path) -> None:
     dist = _dist(tmp_path)
     (dist / "favicon.svg").write_text("<svg/>", encoding="utf-8")
 
@@ -165,7 +182,7 @@ async def test_a_root_favicon_is_served_uncached(tmp_path: Path) -> None:
     assert response.status_code == 200
     assert response.text == "<svg/>"
     assert response.headers["content-type"] == "image/svg+xml"
-    assert response.headers["cache-control"] == "no-store"
+    assert response.headers["cache-control"] == "no-cache"
 
 
 async def test_a_missing_root_font_is_a_404(tmp_path: Path) -> None:

@@ -14,6 +14,7 @@ import logging
 from collections.abc import AsyncGenerator  # noqa: TC003
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
+from email.utils import parsedate
 from importlib import import_module
 from logging import INFO, Formatter, basicConfig, getLogger
 from os import environ
@@ -21,8 +22,8 @@ from os.path import isfile, realpath, sep
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, Response
 
 from app.api.origin_guard import OriginGuard
 from app.generated.capabilities import CAPABILITIES as REGISTERED
@@ -122,6 +123,27 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
         await stop_worker(app)
 
 
+def _not_modified(request: Request, response: Response) -> bool:
+    """Whether the client's copy still matches the file's validators.
+
+    The build-root files carry no content hash, so they are cached but
+    revalidated: an unchanged file answers 304, a release that changes it
+    answers 200 with the new bytes.
+    """
+    if_none_match = request.headers.get("if-none-match")
+    if if_none_match is not None:
+        etag = response.headers["etag"]
+        if if_none_match.strip() == "*":
+            return True
+        return etag in [tag.strip().removeprefix("W/") for tag in if_none_match.split(",")]
+    if_modified_since = request.headers.get("if-modified-since")
+    if if_modified_since is not None:
+        since = parsedate(if_modified_since)
+        last = parsedate(response.headers["last-modified"])
+        return since is not None and last is not None and since >= last
+    return False
+
+
 def _serve_shell(app: FastAPI, dist: Path) -> None:
     """Mount the built app: immutable assets, uncached root files and shell."""
     root = dist.resolve()
@@ -156,7 +178,7 @@ def _serve_shell(app: FastAPI, dist: Path) -> None:
         return FileResponse(file, headers={"Cache-Control": "no-store"})
 
     @app.get("/{full_path:path}", include_in_schema=False)
-    async def shell(full_path: str) -> FileResponse:
+    async def shell(full_path: str, request: Request) -> Response:
         # Not a route of its own: the API keeps answering, JSON included.
         if full_path == "api" or full_path.startswith("api/"):
             raise HTTPException(status_code=404, detail="not found")
@@ -171,10 +193,26 @@ def _serve_shell(app: FastAPI, dist: Path) -> None:
         # index.html). The request path is attacker-controlled: resolve it,
         # symlinks included, and require the result to stay inside the build
         # root — the same realpath-prefix check as the assets route. Their
-        # names carry no content hash, so a cached copy would outlive a release.
+        # names carry no content hash: no-cache lets the browser keep the bytes
+        # but revalidate, so an unchanged file costs a 304 and a release
+        # replaces a changed one.
         file = realpath(root / full_path)
         if file.startswith(inside_root) and isfile(file):
-            return FileResponse(file, headers={"Cache-Control": "no-store"})
+            response = FileResponse(
+                file,
+                headers={"Cache-Control": "no-cache"},
+                stat_result=Path(file).stat(),
+            )
+            if _not_modified(request, response):
+                return Response(
+                    status_code=304,
+                    headers={
+                        "Cache-Control": "no-cache",
+                        "ETag": response.headers["etag"],
+                        "Last-Modified": response.headers["last-modified"],
+                    },
+                )
+            return response
         # A path with a suffix names a file. Serving the shell instead would
         # report a missing bundle as a 200 page and turn it into a syntax error.
         if Path(full_path).suffix:
