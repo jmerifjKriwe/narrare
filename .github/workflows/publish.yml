@@ -313,6 +313,8 @@ jobs:
         run: |
           set -euo pipefail
           base=http://127.0.0.1:8080
+          prose='Der Regen fiel.'
+          work="${RUNNER_TEMP:-/tmp}"
           start() {
             key=$(docker run --rm --entrypoint .venv/bin/python "$1" \
               -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())')
@@ -338,22 +340,39 @@ jobs:
           start "$PREVIOUS"
           # Each answer goes to a file and is parsed from there, never piped
           # into python3: Scorecard's downloadThenRun audit flags every
-          # `curl … | <interpreter>` without reading the URL — these three
+          # `curl … | <interpreter>` without reading the URL — these
           # local-container calls were alerts #18–#20 (docs/architecture/github.md).
-          curl -sf -o /tmp/setup.json -X POST "$base/api/setup" \
+          curl -sf -o "$work/upgrade-setup.json" -X POST "$base/api/setup" \
             -H 'content-type: application/json' -d '{"novel_title":"Upgrade"}'
-          novel=$(python3 -c 'import json; print(json.load(open("/tmp/setup.json"))["novel_id"])')
-          curl -sf -o /tmp/chapter.json -X POST "$base/api/writing/novels/$novel/chapters" \
+          novel=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["novel_id"])' \
+            "$work/upgrade-setup.json")
+          curl -sf -o "$work/upgrade-chapter.json" -X POST "$base/api/writing/novels/$novel/chapters" \
             -H 'content-type: application/json' -d '{"title":"First"}'
-          chapter=$(python3 -c 'import json; print(json.load(open("/tmp/chapter.json"))["id"])')
-          curl -sf -X PUT "$base/api/writing/chapters/$chapter" \
-            -H 'content-type: application/json' -d '{"body":"Der Regen fiel."}' >/dev/null
+          chapter=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["id"])' \
+            "$work/upgrade-chapter.json")
+          # A chapter carried its prose up to 0.3.1; the wrap migration moved
+          # every body into a scene, so a newer image keeps it under /scenes.
+          curl -sf -o "$work/upgrade-seed.json" -X PUT "$base/api/writing/chapters/$chapter" \
+            -H 'content-type: application/json' -d "{\"body\":\"$prose\"}"
+          body=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1])).get("body", ""))' \
+            "$work/upgrade-seed.json")
+          if [ "$body" != "$prose" ]; then
+            curl -sf -o /dev/null -X POST "$base/api/writing/chapters/$chapter/scenes" \
+              -H 'content-type: application/json' -d "{\"body\":\"$prose\"}"
+          fi
           docker rm -f upgrade-app >/dev/null
           start narrare:candidate
-          curl -sf -o /tmp/read.json "$base/api/writing/chapters/$chapter"
-          body=$(python3 -c 'import json; print(json.load(open("/tmp/read.json"))["body"])')
-          [ "$body" = "Der Regen fiel." ]
-          echo "upgraded: chapter intact"
+          curl -sf -o "$work/upgrade-read.json" "$base/api/writing/chapters/$chapter"
+          curl -sf -o "$work/upgrade-scenes.json" "$base/api/writing/chapters/$chapter/scenes"
+          scenes=$(python3 -c 'import json, sys; print(len(json.load(open(sys.argv[1]))))' \
+            "$work/upgrade-scenes.json")
+          found=$(python3 -c 'import json, sys; print(sum(1 for scene in json.load(open(sys.argv[1])) if scene["body"] == sys.argv[2]))' \
+            "$work/upgrade-scenes.json" "$prose")
+          if [ "$found" -lt 1 ]; then
+            echo "::error::the upgrade lost the prose: ${scenes} scene(s) after the swap, no scene carries it"
+            exit 1
+          fi
+          echo "upgraded: chapter intact, the prose is in a scene"
       - name: Clean up
         if: always()
         run: |
