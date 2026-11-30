@@ -88,6 +88,7 @@ def test_unparseable_subjects_are_refused(subject: str) -> None:
         "\nUser-visible: none beyond what the flow proves\n",
         "\nUser-visible: n/a\n",
         "\nUser-visible: n/a (docs only)\n",
+        "\nUser-visible: na\n",
         "\nUser-visible: -\n",
         "\nUser-visible: - none\n",
         "\nUser-visible: (none)\n",
