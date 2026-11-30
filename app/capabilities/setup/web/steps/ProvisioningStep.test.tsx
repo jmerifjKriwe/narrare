@@ -368,7 +368,14 @@ describe("the provisioning step — the checklist renders the response's facts",
     renderProvisioning(DEMO_ENTRY);
     await screen.findByText(de["setup.provisioning.bound.item1"]);
 
-    expect(document.title).toBe(`${de["setup.provisioning"]} — ${t("app.title")}`);
+    // The tab's name is pushed by `usePageTitle`'s effect, one commit after the
+    // heading exists — and the shell's `applyBaseTitle` effect re-composes it
+    // once the German catalog is active (`web/routes/__root.tsx`, on the
+    // locale). Under load either lands a tick after `findByText` returns, so
+    // the title is awaited instead of racing the effect.
+    await waitFor(() =>
+      expect(document.title).toBe(`${de["setup.provisioning"]} — ${t("app.title")}`),
+    );
     expect(screen.getByText(de["setup.provisioning.heroBody"]).textContent).toContain("deine");
   });
 });
