@@ -433,17 +433,29 @@ export function KnowledgeDock() {
   // already reading the novel, so the honest face names that wait.
   const checkLaneBusy = codeOf(enqueue.error) === "job-lane-busy";
 
-  // The wait's end: when the job the refusal named settles (or its row is
-  // gone), the alert leaves. The refused request stays unaccepted — nothing
-  // here adopts the job or polls it into a lane of this dock's own.
+  // The wait's end: when the job the refusal named settles, its result is
+  // reloaded into the queue it lands in (findings), then the alert leaves.
+  // A row that is gone (404) has no result to load. The refused request
+  // stays unaccepted — nothing here adopts the job or polls it into a lane
+  // of this dock's own.
   useEffect(() => {
     if (checkBlockedJobId === null) return;
     const status = checkBlockedJob.data?.status;
     const settled = status === "done" || status === "failed";
     if (!settled && !jobGone(checkBlockedJob.error)) return;
-    setCheckBlockedJobId(null);
-    enqueue.reset();
-  }, [checkBlockedJobId, checkBlockedJob.data?.status, checkBlockedJob.error, enqueue]);
+    let cancelled = false;
+    void (async () => {
+      if (settled) {
+        await queryClient.invalidateQueries({ queryKey: ["knowledge", "findings", novelId] });
+        if (cancelled) return;
+      }
+      setCheckBlockedJobId(null);
+      enqueue.reset();
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [checkBlockedJobId, checkBlockedJob.data?.status, checkBlockedJob.error, enqueue, novelId]);
 
   // The settle beat: a done or failed row refetches the pending findings
   // (the check's result IS the queue), and only then does the busy face
@@ -573,9 +585,25 @@ export function KnowledgeDock() {
     const status = extractBlockedJob.data?.status;
     const settled = status === "done" || status === "failed";
     if (!settled && !jobGone(extractBlockedJob.error)) return;
-    setExtractBlockedJobId(null);
-    extractEnqueue.reset();
-  }, [extractBlockedJobId, extractBlockedJob.data?.status, extractBlockedJob.error, extractEnqueue]);
+    let cancelled = false;
+    void (async () => {
+      if (settled) {
+        await queryClient.invalidateQueries({ queryKey: ["knowledge", "suggestions", novelId] });
+        if (cancelled) return;
+      }
+      setExtractBlockedJobId(null);
+      extractEnqueue.reset();
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    extractBlockedJobId,
+    extractBlockedJob.data?.status,
+    extractBlockedJob.error,
+    extractEnqueue,
+    novelId,
+  ]);
 
   useEffect(() => {
     const status = extractJob.data?.status;
