@@ -24,6 +24,32 @@ vi.mock("@shell/lib/api/client", () => ({
   },
 }));
 
+// The seam's consumer half (#1079): `fail` makes the real `readAnswer`
+// reject the way a throw out of one of its callbacks now does; `hold` keeps
+// it suspended until the test has stopped the stream, for the post-stop leg.
+const seam = vi.hoisted(() => ({
+  fail: false,
+  hold: false,
+  entered: null as null | (() => void),
+  release: null as null | (() => void),
+}));
+vi.mock("@shell/lib/api/sse", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@shell/lib/api/sse")>();
+  return {
+    ...actual,
+    readAnswer: async (...args: Parameters<typeof actual.readAnswer>) => {
+      if (!seam.fail) return actual.readAnswer(...args);
+      if (seam.hold) {
+        seam.entered?.();
+        await new Promise<void>((resolve) => {
+          seam.release = resolve;
+        });
+      }
+      throw new Error("reader callback bug");
+    },
+  };
+});
+
 import { client, type Chapter, type Scene, type Storyboard } from "@shell/lib/api/client";
 import { queryClient } from "@shell/lib/query";
 import { de } from "@shell/lib/test/catalogs";
@@ -667,6 +693,10 @@ describe("useContinuation — the ghost's lifecycle", () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
+    seam.fail = false;
+    seam.hold = false;
+    seam.entered = null;
+    seam.release = null;
   });
 
   function mount(sceneId: string | null = "s1") {
@@ -744,6 +774,49 @@ describe("useContinuation — the ghost's lifecycle", () => {
     act(() => result.current.start());
     await waitFor(() => expect(result.current.phase).toBe("error"));
     expect(result.current.errorCode).toBe("network");
+  });
+
+  it("a throw from a reader callback is logged and named a client error, never network", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      seam.fail = true;
+      fetchMock.mockResolvedValue(sseResponse(controlledStream().stream));
+      const { result } = mount();
+      act(() => result.current.start());
+      await waitFor(() => expect(result.current.phase).toBe("error"));
+      expect(result.current.errorCode).toBe("client-error");
+      expect(log).toHaveBeenCalledWith("[writing] the continuation's reader callback failed", expect.any(Error));
+    } finally {
+      log.mockRestore();
+    }
+  });
+
+  it("a throw after the stop is still logged, but the retired ghost reports nothing", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      let entered!: () => void;
+      const reading = new Promise<void>((resolve) => {
+        entered = resolve;
+      });
+      seam.fail = true;
+      seam.hold = true;
+      seam.entered = entered;
+      fetchMock.mockResolvedValue(sseResponse(controlledStream().stream));
+      const { result } = mount();
+      act(() => result.current.start());
+      await act(async () => {
+        await reading;
+        result.current.dismiss();
+        seam.release?.();
+      });
+      await waitFor(() =>
+        expect(log).toHaveBeenCalledWith("[writing] the continuation's reader callback failed", expect.any(Error)),
+      );
+      expect(result.current.phase).toBe("idle");
+      expect(result.current.errorCode).toBeNull();
+    } finally {
+      log.mockRestore();
+    }
   });
 
   it("a silent close without a terminal frame is a failure — the router's own rule", async () => {
