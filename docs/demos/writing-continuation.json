@@ -1,0 +1,13 @@
+{
+  "id": "writing-continuation",
+  "title": "Keep the good line",
+  "demo": "dead-signal",
+  "locale": "en",
+  "packages": [
+    "writing_continuation"
+  ],
+  "output": "assets/video/writing-continuation.mp4",
+  "outro": {
+    "title": "You keep the final say."
+  }
+}

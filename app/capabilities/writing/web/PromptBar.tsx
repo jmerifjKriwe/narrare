@@ -116,15 +116,21 @@ export function PromptBar({ continuation }: { continuation: Continuation }) {
                 <span className="font-mono text-foreground">—</span>
                 <Icon name="unfoldMore" size={12} />
               </button>
-              <input
-                type="text"
+              <textarea
+                rows={2}
                 value={value}
                 onChange={(event) => setValue(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.nativeEvent.isComposing) return;
+                  if (event.key !== "Enter" || event.shiftKey) return;
+                  event.preventDefault();
+                  submit();
+                }}
                 aria-label={t("writing.workspace.promptBar.inputLabel")}
                 aria-invalid={overBound}
                 aria-describedby={overBound ? errorId : undefined}
                 placeholder={t("writing.workspace.promptBar.placeholder")}
-                className="min-w-0 flex-1 bg-transparent px-2 text-body text-foreground outline-none placeholder:text-muted"
+                className={`min-w-0 flex-1 resize-none bg-transparent px-2 py-1 text-body text-foreground placeholder:text-muted ${FOCUS}`}
               />
               <button
                 type="submit"

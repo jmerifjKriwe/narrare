@@ -330,23 +330,101 @@ def _split_labels(raw: str) -> list[str]:
     return [part.strip() for part in raw.split(",") if part.strip()]
 
 
+_INTERVIEW_KEYS: tuple[tuple[tuple[str, ...], str], ...] = (
+    (("Name: ", "Entity name: ", "Nom : "), "name"),
+    (("Beschreibung: ", "Description: ", "Description : "), "content"),
+    (("Schlagworte: ", "Tags: ", "Mots-clés : "), "tags"),
+    (("Alias: ", "Aliases: "), "aliases"),
+    (("Beziehung: ", "Relation: ", "Relation : "), "relation"),
+)
+
+
+def _interview_language(text: str) -> str:
+    """The acknowledgement language follows the writer's recognized key line."""
+    if text.startswith(("Nom : ", "Description : ", "Mots-clés : ", "Relation : ")):
+        return "Bien noté."
+    if text.startswith(("Entity name: ", "Description: ", "Tags: ", "Aliases: ", "Relation: ")):
+        return "Noted."
+    return _INTERVIEW_NOTED
+
+
+def _interview_reply(text: str) -> str:
+    """Acknowledge one English object-track answer and ask the next question."""
+    if text.startswith("Entity name: "):
+        return "Noted. What does it do or open?"
+    if text.startswith("Description: "):
+        return "Noted. Who made or owns it?"
+    if text.startswith("Relation: "):
+        return "Noted. Where did it begin?"
+    return _interview_language(text)
+
+
+DEMO_CONTINUATION_INSTRUCTION = "Continue in English with a relay beneath the station."
+_DEMO_CONTINUATION_TEXT = (
+    "Somewhere behind the console a relay clicked, once. "
+    "I held my breath, waiting for Lila to answer. "
+    "Her voice came through a heartbeat later, thin with static."
+)
+
+# The maintainer demo types three natural sentences, not the marked key-line
+# syntax. A whole-line exact match stands in for the model's understanding;
+# the marked lines stay for the tests, and a near miss keeps the old fallback.
+DEMO_INTERVIEW_THINKING_SECONDS = 0.4
+_DEMO_INTERVIEW_TEXTS = (
+    "A resonance transponder, an LC-89.",
+    "A relay for the station's pressure curve.",
+    "It belongs to Dr. Maya Chen.",
+)
+
+
+def _demo_interview_turn(
+    text: str, slots: dict[str, object], relations: list[dict[str, str]]
+) -> str | None:
+    """One exact natural answer from the demo, or None for every other line."""
+    if text == _DEMO_INTERVIEW_TEXTS[0]:
+        slots["name"] = "Resonance Transponder LC-89"
+        return "Noted. What does it do or open?"
+    if text == _DEMO_INTERVIEW_TEXTS[1]:
+        slots["content"] = "A relay that responds to the station's pressure curve."
+        return "Noted. Who made or owns it?"
+    if text == _DEMO_INTERVIEW_TEXTS[2]:
+        relations.append({"target": "Dr. Maya Chen", "type": "connected to"})
+        return "Noted. Where did it begin?"
+    return None
+
+
+def _is_demo_interview_turn(prompt: str) -> bool:
+    """Whether the newest answer is one of the demo's three exact sentences."""
+    request = _line_after(prompt, REQUEST_PREFIX) or "answer"
+    return request == "answer" and _last_user_text(prompt) in _DEMO_INTERVIEW_TEXTS
+
+
+def _demo_continuation(prompt: str) -> tuple[str, ...] | None:
+    """The demo contract: its exact instruction is the prompt's final line."""
+    if prompt.rstrip().splitlines()[-1:] != [DEMO_CONTINUATION_INSTRUCTION]:
+        return None
+    return _pieces(_DEMO_CONTINUATION_TEXT)
+
+
 def _apply_interview_line(
     text: str, slots: dict[str, object], relations: list[dict[str, str]]
 ) -> None:
     """Apply the one recognized key line a writer's turn may carry."""
-    if text.startswith("Name: "):
-        slots["name"] = text.removeprefix("Name: ").strip()
-    elif text.startswith("Beschreibung: "):
-        slots["content"] = text.removeprefix("Beschreibung: ").strip()
-    elif text.startswith("Schlagworte: "):
-        slots["tags"] = _split_labels(text.removeprefix("Schlagworte: "))
-    elif text.startswith("Alias: "):
-        slots["aliases"] = _split_labels(text.removeprefix("Alias: "))
-    elif text.startswith("Beziehung: "):
-        target, _, label = text.removeprefix("Beziehung: ").partition("|")
-        target, label = target.strip(), label.strip()
-        if target and label:
-            relations.append({"target": target, "type": label})
+    for prefixes, field in _INTERVIEW_KEYS:
+        for prefix in prefixes:
+            if not text.startswith(prefix):
+                continue
+            value = text.removeprefix(prefix).strip()
+            if field == "relation":
+                target, _, label = value.partition("|")
+                target, label = target.strip(), label.strip()
+                if target and label:
+                    relations.append({"target": target, "type": label})
+            elif field in {"tags", "aliases"}:
+                slots[field] = _split_labels(value)
+            else:
+                slots[field] = value
+            return
 
 
 def _fill_open_slots(slots: dict[str, object]) -> None:
@@ -417,8 +495,11 @@ def _interview_answer(prompt: str) -> str:
         body = content if isinstance(content, str) and content else ""
         slots["content"] = f"{body} {user_text}".strip() if body else user_text
         return _interview_json(_INTERVIEW_NOTED, slots, relations, None)
+    demo_reply = _demo_interview_turn(user_text, slots, relations)
+    if demo_reply is not None:
+        return _interview_json(demo_reply, slots, relations, None)
     _apply_interview_line(user_text, slots, relations)
-    return _interview_json(_INTERVIEW_NOTED, slots, relations, None)
+    return _interview_json(_interview_reply(user_text), slots, relations, None)
 
 
 class FakeProvider:
@@ -464,6 +545,7 @@ class FakeProvider:
         )
         purpose = _purpose(prompt)
         passages = _passages(prompt)
+        demo_interview_turn = purpose == PURPOSE_INTERVIEW and _is_demo_interview_turn(prompt)
         if purpose == PURPOSE_EXTRACT:
             answer: str | None = _entities_answer("\n".join(passages).strip())
         elif purpose == PURPOSE_CHECK:
@@ -474,7 +556,9 @@ class FakeProvider:
             answer = None
         if answer is not None:
             # One piece is still a stream: the consumer sees the same protocol.
-            await asyncio.sleep(0)
+            # The demo's natural answers take one visible "thinking" beat; a
+            # near miss and the marked-line path stay synchronous.
+            await asyncio.sleep(DEMO_INTERVIEW_THINKING_SECONDS if demo_interview_turn else 0)
             yield Delta(text=answer)
             yield Usage(
                 input_tokens=int(len(prompt) / CHARS_PER_TOKEN),
@@ -483,7 +567,12 @@ class FakeProvider:
             yield DONE
             return
         source = _first_source(prompt)
-        chunks = _pieces(source) if source else self.CHUNKS
+        demo_continuation = _demo_continuation(prompt)
+        chunks = (
+            demo_continuation
+            if demo_continuation is not None
+            else (_pieces(source) if source else self.CHUNKS)
+        )
         for chunk in chunks:
             # Yield to the loop between pieces: the server flushes each event
             # instead of collapsing the whole completion into one write.

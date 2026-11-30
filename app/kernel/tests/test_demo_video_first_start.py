@@ -1,0 +1,467 @@
+"""Contracts for the reusable first-start setup capture package."""
+
+from __future__ import annotations
+
+import itertools
+from functools import partial
+from pathlib import Path
+from types import SimpleNamespace
+from typing import TYPE_CHECKING, cast
+
+import pytest
+
+from app.kernel.tests.demo_video_fakes import (
+    FAKE_ORIGIN,
+    FakeAPI,
+    FakeResponse,
+    fake_expect,
+    fake_page,
+)
+from scripts.demo_video import recorder as recorder_module
+from scripts.demo_video.focus import focus_for_locator
+from scripts.demo_video.packages import first_start
+from scripts.demo_video.packages.first_start import first_start_copy, require_fresh_instance
+from scripts.demo_video.recorder import Recorder
+from scripts.demo_video_manifest import CaptureError, Chapter, Clip, Recipe, build_video_props
+
+if TYPE_CHECKING:
+    import httpx
+    from playwright.sync_api import Locator, Page
+
+    from app.kernel.tests.demo_video_fakes import FakeLocator
+
+
+SETUP_URL = f"{FAKE_ORIGIN}/api/setup"
+# A screen this slow to arrive would read as navigation if it started the next
+# chapter early; the recorder must cut instead of easing across it.
+NAVIGATION_SETTLE_SECONDS = 0.7
+# The library route swaps into a shell whose shelf heading is on the page before the
+# content is drawn; the Dead Signal card is the content the chapter may open on.
+LIBRARY_CONTENT_SECONDS = 0.8
+CHAPTER_IDS = ("welcome", "structure", "ai_rules", "library")
+# Product controls the capture may never click: the provisioning step's two CTAs
+# are disabled in the product, so clicking one must fail here, not pass silently.
+DISABLED_PROVISIONING_CTAS = frozenset(
+    {
+        "button:Explore the entity & lore graph first",
+        "button:Enter the writing workspace directly (chapter 1)",
+    }
+)
+ROLES: dict[tuple[str, str | None], str] = {
+    ("heading", "Step in. Your unwritten work awaits."): "welcome",
+    ("radio", "English"): "english",
+    ("link", "»Dead Signal«"): "dead-signal-link",
+    ("heading", "How would you like to begin your literary work?"): "basis",
+    ("button", "Continue to step 2 — dramaturgy & structure"): "continue-step-2",
+    ("heading", "Dramaturgic framework & narrative architecture"): "structure",
+    ("radio", "The Architect (Plotter)"): "typology",
+    ("radio", "Classic three-act arc"): "form",
+    ("radiogroup", "Dramaturgic form"): "form-group",
+    ("button", "Continue to step 3 — AI partner & causality rules"): "continue-step-3",
+    ("heading", "How should your AI partner work with you?"): "ai-rules",
+    ("radio", "Silent archivist & fact-checker"): "role",
+    ("slider", "Canon strictness"): "canon",
+    ("button", "Continue to step 4 — provisioning & start"): "continue-step-4",
+    ("heading", "Your atelier for “Dead Signal” is being bound."): "provisioning",
+    ("link", "Back to the library overview"): "back-to-library",
+    ("heading", "The Bookshelf"): "bookshelf",
+    ("heading", "Dead Signal"): "book",
+}
+DESTINATIONS = {
+    "dead-signal-link": "/setup/basis?demo=dead-signal",
+    "continue-step-2": "/setup/structure?demo=dead-signal",
+    "continue-step-3": ("/setup/ai-rules?demo=dead-signal&typology=plotter&form=three-act&canon=3"),
+    "continue-step-4": (
+        "/setup/provisioning?demo=dead-signal&typology=plotter&form=three-act&canon=3&role=archivar"
+    ),
+    "back-to-library": "/",
+}
+SELECTIONS = frozenset({"typology", "form", "role"})
+# The focus element each leaving click detaches in the product; the recorder's
+# pre-click snapshot is the only thing that can keep the chapter's focus.
+LEAVING_FOCUS = {
+    "dead-signal-link": "dead-signal-link",
+    "continue-step-3": "form-group:../..",
+    "continue-step-4": "role",
+}
+
+
+def _fresh_api(*, complete: bool = False, novels: list[dict[str, str]] | None = None) -> FakeAPI:
+    return FakeAPI(
+        {
+            "/api/setup/status": {"complete": complete},
+            "/api/writing/novels": [] if novels is None else novels,
+        }
+    )
+
+
+def test_require_fresh_instance_accepts_an_unconfigured_empty_stack() -> None:
+    api = _fresh_api()
+
+    require_fresh_instance(cast("httpx.Client", api))
+
+    assert api.calls == ["/api/setup/status", "/api/writing/novels"]
+
+
+def test_require_fresh_instance_refuses_completed_setup() -> None:
+    api = _fresh_api(complete=True)
+
+    with pytest.raises(CaptureError, match="setup already complete"):
+        require_fresh_instance(cast("httpx.Client", api))
+
+    assert api.calls == ["/api/setup/status"]
+
+
+def test_require_fresh_instance_refuses_an_existing_novel() -> None:
+    api = _fresh_api(novels=[{"id": "existing"}])
+
+    with pytest.raises(CaptureError, match="already contains a novel"):
+        require_fresh_instance(cast("httpx.Client", api))
+
+
+def test_english_copy_defines_the_four_shown_chapters_in_order() -> None:
+    assert tuple(first_start_copy("en")) == CHAPTER_IDS
+    assert first_start_copy("en") == {
+        "welcome": ("Start here", "No account, no key. Start from a demo or a blank book."),
+        "structure": ("Plotter + three-act", "Pick a working style and a dramatic form."),
+        "ai_rules": ("Silent fact-checker", "The silent fact-checker never writes unasked."),
+        "library": ("Your library is ready", "Dead Signal waits on the shelf, ready to write."),
+    }
+
+
+def test_non_english_capture_is_refused_before_recording() -> None:
+    with pytest.raises(CaptureError, match="English"):
+        first_start_copy("fr")
+
+
+def _capture_first_start(
+    monkeypatch: pytest.MonkeyPatch, *, setup_ok: bool = True
+) -> SimpleNamespace:
+    """Drive the package's real script against the shared fake browser and API."""
+    state: dict[str, object] = {"complete": False, "novels": []}
+    api = FakeAPI(
+        {
+            "/api/setup/status": lambda: {"complete": state["complete"]},
+            "/api/writing/novels": lambda: state["novels"],
+        }
+    )
+    clock, page = fake_page(api=api)
+    clicks: list[tuple[str, bool]] = []
+    holds: list[float] = []
+    hold_ends: list[float] = []
+
+    class SpyRecorder(Recorder):
+        """Record each click's locator key and leaving flag before the real click."""
+
+        def click(self, locator: Locator, *, leaves: bool = False) -> None:
+            clicks.append((cast("FakeLocator", locator).key, leaves))
+            super().click(locator, leaves=leaves)
+
+        def hold(self, seconds: float) -> None:
+            holds.append(seconds)
+            super().hold(seconds)
+            hold_ends.append(clock.value)
+
+    page.roles.update(ROLES)
+    page.labels.update({"Working title (bound)": "title", "Genre (bound)": "genre"})
+    page.boxes["role:.."] = {"x": 60.0, "y": 300.0, "width": 760.0, "height": 420.0}
+    page.disabled.update({"title", "genre"})
+    page.values.update({"title": "Dead Signal", "genre": "Science Fiction", "canon": "3"})
+    page.text_queries["Ready (100%)"] = "ready"
+    # The shelf heading belongs to the route's shell and is free; the Dead Signal card
+    # is the content that only exists once the shelf renders.
+    for destination in ("basis", "structure", "ai-rules", "provisioning"):
+        page.visible_delays[destination] = NAVIGATION_SETTLE_SECONDS
+    page.visible_delays["book"] = LIBRARY_CONTENT_SECONDS
+    page.response = FakeResponse(
+        url=SETUP_URL, method="POST", ok=setup_ok, status=200 if setup_ok else 500
+    )
+
+    def react_to_click(key: str) -> None:
+        assert key not in DISABLED_PROVISIONING_CTAS, (
+            f"first_start clicked the disabled provisioning CTA {key!r}"
+        )
+        if key in SELECTIONS:
+            page.checked.add(key)
+        if key in DESTINATIONS:
+            page.url = f"{FAKE_ORIGIN}{DESTINATIONS[key]}"
+        if key == "continue-step-4":
+            state.update({"complete": True, "novels": [{"id": "created", "title": "Dead Signal"}]})
+        # Navigation detaches the chapter's focus element before the chapter closes;
+        # only a leaving click's pre-click snapshot keeps the focus non-None.
+        focus_key = LEAVING_FOCUS.get(key)
+        if focus_key is not None:
+            page.boxes[focus_key] = None
+            page.visible.discard(focus_key)
+
+    page.on_click = react_to_click
+
+    # The recorder owns the clock, so the package gets the fake one at construction.
+    monkeypatch.setattr(first_start, "Recorder", partial(SpyRecorder, clock=clock.monotonic))
+    monkeypatch.setattr(first_start, "expect", fake_expect)
+    monkeypatch.setattr(recorder_module, "expect", fake_expect)
+
+    clip = first_start.capture(cast("Page", page), cast("httpx.Client", api), "", "en")
+    return SimpleNamespace(
+        page=page,
+        api=api,
+        state=state,
+        clicks=clicks,
+        holds=holds,
+        hold_ends=hold_ends,
+        clip=clip,
+    )
+
+
+def test_capture_drives_the_real_setup_order_and_returns_no_suggestions(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured = _capture_first_start(monkeypatch)
+    page = captured.page
+    api = captured.api
+    clip = captured.clip
+    copy = first_start_copy("en")
+    chapters = {chapter.id: chapter for chapter in clip.chapters}
+
+    assert clip.id == "first_start"
+    assert clip.src == "captures/first_start.webm"
+    assert clip.suggestions == ()
+    assert clip.trim_before == pytest.approx(0.3)
+    assert [(chapter.id, chapter.title, chapter.caption) for chapter in clip.chapters] == [
+        (identifier, *copy[identifier]) for identifier in CHAPTER_IDS
+    ]
+    assert all(
+        left.end == right.start
+        for left, right in zip(clip.chapters, clip.chapters[1:], strict=False)
+    )
+    assert clip.chapters[-1].end == pytest.approx(clip.duration)
+    assert all(chapter.focus is not None for chapter in clip.chapters if chapter.id != "ai_rules")
+    assert chapters["ai_rules"].focus is None
+    role_group = page.get_by_role("radio", name="Silent archivist & fact-checker").locator("..")
+    assert chapters["ai_rules"].keep_clear == focus_for_locator(cast("Locator", role_group))
+    for identifier, minimum in {
+        "welcome": 3.4,
+        "structure": 2.8,
+        "ai_rules": 3.8,
+        "library": 5.0,
+    }.items():
+        chapter = chapters[identifier]
+        freeze_from = chapter.freeze_from
+        assert freeze_from is not None
+        assert freeze_from - chapter.start >= minimum - 1e-9
+    # The reading rule holds on the *captured* four chapters, not a synthetic fixture.
+    placed = (
+        build_video_props(
+            Recipe(
+                id="first-start",
+                title="From first open to ready",
+                demo="dead-signal",
+                locale="en",
+                packages=("first_start",),
+                output=Path("assets/video/first-start.mp4"),
+            ),
+            (clip,),
+        )
+        .clips[0]
+        .chapters
+    )
+    assert len(placed) == len(CHAPTER_IDS)
+    for chapter in placed:
+        assert chapter.hold_frames <= min(90, chapter.live_frames)
+    assert (
+        build_video_props(
+            Recipe(
+                id="first-start",
+                title="From first open to ready",
+                demo="dead-signal",
+                locale="en",
+                packages=("first_start",),
+                output=Path("assets/video/first-start.mp4"),
+            ),
+            (clip,),
+        ).total_frames
+        <= 45 * 30
+    )
+    # The first screen eases in; every later chapter follows a navigation settle.
+    assert chapters["welcome"].camera == "ease"
+    for identifier in CHAPTER_IDS[1:]:
+        assert chapters[identifier].camera == "cut"
+    # Basis and provisioning are passed through unseen: no chapter and no marker.
+    assert [marker.chapter_id for marker in clip.paint_markers] == [
+        "welcome",
+        "structure",
+        "structure",
+        "ai_rules",
+        "ai_rules",
+        "library",
+    ]
+
+    # No recorded page action precedes the first navigation; the first chapter's zero
+    # start is a separate clip-shape assertion.
+    assert page.events[0][0] == "goto"
+    assert clip.chapters[0].start == 0.0
+    assert captured.clicks == [
+        ("dead-signal-link", True),
+        ("continue-step-2", False),
+        ("typology", False),
+        ("form", False),
+        ("continue-step-3", False),
+        ("role", False),
+        ("continue-step-4", False),
+        ("back-to-library", False),
+    ]
+    assert captured.holds == [0.3, 3.4, 2.8, 3.8, 5.0]
+    click_times = {
+        cast("str", event[1]): cast("float", event[2])
+        for event in page.events
+        if event[0] == "click"
+    }
+    for identifier, hold_index, click_key in (
+        ("structure", 2, "continue-step-3"),
+        ("ai_rules", 3, "continue-step-4"),
+    ):
+        chapter_close = clip.trim_before + cast("float", chapters[identifier].freeze_from)
+        assert chapter_close == pytest.approx(captured.hold_ends[hold_index])
+        assert click_times[click_key] > chapter_close
+    assert [event[1] for event in page.events if event[0] == "click"] == [
+        "dead-signal-link",
+        "continue-step-2",
+        "typology",
+        "form",
+        "continue-step-3",
+        "role",
+        "continue-step-4",
+        "back-to-library",
+    ]
+    # Only the pre-start locale pick is a bare `check()`, and it is trimmed away; every
+    # filmed choice is a real pointer click, so the pointer shows the choice.
+    assert [event[1] for event in page.events if event[0] == "check"] == ["english"]
+    assert page.url == f"{FAKE_ORIGIN}/"
+    assert [
+        event[:-1] for event in page.events if event[0] in {"url", "disabled", "checked", "value"}
+    ] == [
+        ("url", r"/setup/basis\?demo=dead-signal$"),
+        ("disabled", "title"),
+        ("value", "title", "Dead Signal"),
+        ("disabled", "genre"),
+        ("value", "genre", "Science Fiction"),
+        ("checked", "typology"),
+        ("checked", "form"),
+        ("checked", "role"),
+        ("value", "canon", "3"),
+        ("url", r"/setup/provisioning(?:\?.*)?$"),
+        ("url", "/$"),
+    ]
+    # Every positive visibility expectation, in order.
+    assert [event[1] for event in page.events if event[0] == "visible"] == [
+        "welcome",
+        "dead-signal-link",
+        "welcome",
+        "basis",
+        "title",
+        "typology",
+        "structure",
+        "role",
+        "ai-rules",
+        "provisioning",
+        "text:Novel basis & metadata",
+        "ready",
+        "book",
+        "book:xpath=ancestor::section[1]",
+        "bookshelf",
+        "book",
+    ]
+    assert api.calls == [
+        "/api/setup/status",
+        "/api/writing/novels",
+        "/api/setup/status",
+        "/api/writing/novels",
+    ]
+    assert captured.state == {
+        "complete": True,
+        "novels": [{"id": "created", "title": "Dead Signal"}],
+    }
+
+
+def test_library_records_a_paint_marker_and_starts_immediately(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The library chapter starts on the card and leaves the frame alignment to the marker."""
+    captured = _capture_first_start(monkeypatch)
+    chapters = {chapter.id: chapter for chapter in captured.clip.chapters}
+    trim = captured.clip.trim_before
+    library_start = trim + chapters["library"].start
+    visible = [
+        (cast("str", event[1]), cast("float", event[2]))
+        for event in captured.page.events
+        if event[0] == "visible"
+    ]
+    first_visible: dict[str, float] = {}
+    for key, when in visible:
+        first_visible.setdefault(key, when)
+    shots = [cast("float", event[2]) for event in captured.page.events if event[0] == "screenshot"]
+
+    # The shelf heading is the route's shell and is free; the Dead Signal card is the
+    # content that only exists once the shelf renders.
+    assert captured.page.visible_delays.get("bookshelf", 0.0) == 0.0
+    assert captured.page.visible_delays["book"] == pytest.approx(LIBRARY_CONTENT_SECONDS)
+
+    # The four chapter screenshots: welcome outgoing, structure incoming, ai_rules
+    # incoming, library incoming.
+    assert len(shots) == 6
+    assert shots[1] == pytest.approx(first_visible["typology"])
+    assert shots[3] == pytest.approx(first_visible["role"])
+    assert shots[5] == pytest.approx(first_visible["book"])
+    assert library_start == pytest.approx(first_visible["book"])
+    assert all(left < right for left, right in itertools.pairwise(shots))
+
+    markers = captured.clip.paint_markers
+    assert [
+        (marker.chapter_id, marker.edge, marker.min_live, marker.crop) for marker in markers
+    ] == [
+        ("welcome", "outgoing", 3.4, (138, 138, 462, 222)),
+        ("structure", "incoming", 2.8, (138, 138, 462, 222)),
+        ("structure", "outgoing", 2.8, (0, 0, 1920, 144)),
+        ("ai_rules", "incoming", 3.8, (138, 138, 462, 222)),
+        ("ai_rules", "outgoing", 3.8, (0, 0, 1920, 648)),
+        # The library's marker floor accepts the shelf's measured 0.5 s paint lag:
+        # the recorded 5.0 s hold (pinned above) may lose that much to alignment.
+        ("library", "incoming", 4.5, (138, 138, 462, 222)),
+    ]
+    assert all(marker.png == b"" for marker in markers)
+
+
+def test_library_hold_survives_a_half_second_paint_alignment() -> None:
+    """The measured worst shape: 5.0 s recorded, 0.5 s lost to paint, 5.3 s to read."""
+    title, caption = first_start_copy("en")["library"]
+    recipe = Recipe(
+        id="first-start",
+        title="From first open to ready",
+        demo="dead-signal",
+        locale="en",
+        packages=("first_start",),
+        output=Path("assets/video/first-start.mp4"),
+    )
+    clip = Clip(
+        id="first_start",
+        src="captures/first_start.webm",
+        duration=5.0,
+        chapters=(Chapter("library", title, caption, 0.0, 5.0, None, freeze_from=4.5),),
+    )
+
+    placed = build_video_props(recipe, (clip,)).clips[0].chapters
+    for placed_chapter in placed:
+        assert placed_chapter.hold_frames <= min(90, placed_chapter.live_frames)
+    chapter = placed[0]
+
+    assert chapter.live_frames == 135  # 4.5 s after the alignment
+    assert chapter.hold_frames == 25  # 5.3 s reading need minus 4.5 s live
+    assert chapter.hold_frames / 30 <= 3.0
+    assert chapter.duration_frames == 160
+
+
+def test_capture_fails_when_the_setup_post_is_refused(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with pytest.raises(CaptureError, match="setup request was refused"):
+        _capture_first_start(monkeypatch, setup_ok=False)

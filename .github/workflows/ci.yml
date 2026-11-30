@@ -228,10 +228,7 @@ jobs:
   # Same job name, so `ci-required` still names `tests`; the check it
   # reports is `tests / tests`. Every run instruments: the SonarCloud
   # quality gate requires coverage on new code, and a PR scan without
-  # the report reads new_coverage as 0.0 and fails the gate on every
-  # PR. The Codecov uploads stay a main-push affair inside `_test.yml`
-  # — the dashboard keys on those runs — and `CODECOV_TOKEN` is passed
-  # explicitly, never via `secrets: inherit` (spec: reusable workflows).
+  # the report reads new_coverage as 0.0 and fails the gate on every PR.
   #
   # `./`, not `$/`: same trade as `_lint.yml`'s comment — the pinned
   # actionlint image (1.7.12) does not know the self-repository syntax
@@ -248,8 +245,6 @@ jobs:
       contents: read
     with:
       coverage: true
-    secrets:
-      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
 
   # The suites the changes job named, one runner per capability, side by
   # side — writing is the slowest and becomes the wall clock. `fail-fast:
@@ -342,9 +337,10 @@ jobs:
   #   red   — capabilities non-empty and the matrix ended anything but
   #           success,
   #   red   — any of `lint-types`, `tests`, `frontend`, `build`,
-  #           `workflow-lint` ended anything but `success`. None of them
-  #           has a legitimate skip: a `skipped` result here is a broken
-  #           graph, not a decision, and a skipped required check passes.
+  #           `workflow-lint`, `video-check` ended anything but `success`.
+  #           None of them has a legitimate skip: a `skipped` result here is
+  #           a broken graph, not a decision, and a skipped required check
+  #           passes.
   #   red   — `dependency-review` on a pull request ended anything but
   #           `success`; on any other event, anything but `skipped` or
   #           `success`. Its skip on a push or dispatch is the second
@@ -382,7 +378,8 @@ jobs:
   # They run on `pull_request_review`, once a human approved the release PR —
   # not when release-please rewrites it, which happens after every merge. The
   # image is built from that PR's tree, gated, and only then pushed as
-  # `:sha-<head>`; publish.yml re-tags that digest instead of building again.
+  # `:sha-<head>` as an additional pre-merge gate. publish.yml independently
+  # builds and promotes the tagged commit; it does not depend on this candidate.
   container:
     if: >-
       github.event_name == 'pull_request_review'
@@ -453,7 +450,7 @@ jobs:
       - uses: ./.github/actions/setup # zizmor: ignore[self-repository] — actionlint 1.7.12 rejects `$/`
       # The bytes under test are the bytes the smoke passed, not a second
       # build: this job pulls the digest `container` pushed, so every gate
-      # starts the same image the release will promote.
+      # starts the same pre-merge candidate.
       - name: Pull the image the smoke passed
         env:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -485,6 +482,7 @@ jobs:
             -e NARRE_UPDATE_CHECK_URL=off \
             -e NARRE_LLM_PROVIDER=fake \
             -e NARRE_EMBEDDING_PROVIDER=fake \
+            -e NARRE_ALLOWED_ORIGINS=http://127.0.0.1:8080 \
             narrare:candidate
           for _ in $(seq 1 90); do
             curl -sf -o /dev/null http://127.0.0.1:8080/ && exit 0
@@ -494,7 +492,9 @@ jobs:
           exit 1
       # The suite drives the container, not a spawned stack: NARRE_E2E_ATTACH
       # is one origin (the image serves the shell and the API together) and the
-      # database the tests may read is the instance's own.
+      # database the tests may read is the instance's own. The container was
+      # started with NARRE_ALLOWED_ORIGINS naming this exact attach origin: an
+      # attached instance cannot be reconfigured by the suite's environment.
       - name: Drive the image with the chat suite
         run: |
           NARRE_E2E_ATTACH=http://127.0.0.1:8080 \
@@ -524,7 +524,7 @@ jobs:
           persist-credentials: false
       # The bytes under test are the bytes the smoke passed, not a second
       # build: this job pulls the digest `container` pushed, so every gate
-      # starts the same image the release will promote.
+      # starts the same pre-merge candidate.
       - name: Pull the image the smoke passed
         env:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -644,7 +644,7 @@ jobs:
           persist-credentials: false
       # The bytes under test are the bytes the smoke passed, not a second
       # build: this job pulls the digest `container` pushed, so every gate
-      # starts the same image the release will promote.
+      # starts the same pre-merge candidate.
       - name: Pull the image the smoke passed
         env:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -727,7 +727,7 @@ jobs:
 
   ci-required:
     name: ci-required
-    needs: [changes, version-bump, lint-types, tests, frontend, build, workflow-lint, dependency-review, e2e-suites, container, container-e2e, container-upgrade, container-external]
+    needs: [changes, version-bump, lint-types, tests, frontend, build, video-check, workflow-lint, dependency-review, e2e-suites, container, container-e2e, container-upgrade, container-external]
     if: always()
     runs-on: ubuntu-latest
     permissions: {}
@@ -749,6 +749,7 @@ jobs:
           TESTS: ${{ needs.tests.result }}
           FRONTEND: ${{ needs.frontend.result }}
           BUILD: ${{ needs.build.result }}
+          VIDEO_CHECK: ${{ needs.video-check.result }}
           WORKFLOW_LINT: ${{ needs.workflow-lint.result }}
           # The dependency review is a pull-request duty: the event decides
           # whether its result is owed or legitimately skipped.
@@ -791,7 +792,7 @@ jobs:
                 result=${gate#*=}
                 [ "$result" = success ] || note "$gate"
               done
-              for gate in "lint-types=$LINT_TYPES" "tests=$TESTS" "frontend=$FRONTEND" "build=$BUILD" "workflow-lint=$WORKFLOW_LINT" "version-bump=$VERSION_BUMP" "e2e-suites=$SUITES" "dependency-review=$DEPENDENCY_REVIEW"; do
+              for gate in "lint-types=$LINT_TYPES" "tests=$TESTS" "frontend=$FRONTEND" "build=$BUILD" "video-check=$VIDEO_CHECK" "workflow-lint=$WORKFLOW_LINT" "version-bump=$VERSION_BUMP" "e2e-suites=$SUITES" "dependency-review=$DEPENDENCY_REVIEW"; do
                 result=${gate#*=}
                 [ "$result" = skipped ] || note "$gate (owed nothing on a review run, so it must be skipped)"
               done
@@ -808,7 +809,7 @@ jobs:
           if [ "$RELEASE_PR" = true ]; then
             [ "$VERSION_BUMP" = success ] || note "version-bump=$VERSION_BUMP"
             [ "$DEPENDENCY_REVIEW" = success ] || note "dependency-review=$DEPENDENCY_REVIEW (a pull request owes the review)"
-            for gate in "lint-types=$LINT_TYPES" "tests=$TESTS" "frontend=$FRONTEND" "build=$BUILD" "workflow-lint=$WORKFLOW_LINT" "e2e-suites=$SUITES" "container=$CONTAINER" "container-e2e=$CONTAINER_E2E" "container-upgrade=$CONTAINER_UPGRADE" "container-external=$CONTAINER_EXTERNAL"; do
+            for gate in "lint-types=$LINT_TYPES" "tests=$TESTS" "frontend=$FRONTEND" "build=$BUILD" "video-check=$VIDEO_CHECK" "workflow-lint=$WORKFLOW_LINT" "e2e-suites=$SUITES" "container=$CONTAINER" "container-e2e=$CONTAINER_E2E" "container-upgrade=$CONTAINER_UPGRADE" "container-external=$CONTAINER_EXTERNAL"; do
               result=${gate#*=}
               [ "$result" = skipped ] || note "$gate (owed nothing on a release PR, so it must be skipped)"
             done
@@ -828,7 +829,7 @@ jobs:
             echo "::error::e2e suites ended $SUITES"
             note "e2e-suites=$SUITES"
           fi
-          for gate in "lint-types=$LINT_TYPES" "tests=$TESTS" "frontend=$FRONTEND" "build=$BUILD" "workflow-lint=$WORKFLOW_LINT"; do
+          for gate in "lint-types=$LINT_TYPES" "tests=$TESTS" "frontend=$FRONTEND" "build=$BUILD" "video-check=$VIDEO_CHECK" "workflow-lint=$WORKFLOW_LINT"; do
             result=${gate#*=}
             if [ "$result" != success ]; then
               if [ "$result" = skipped ]; then
@@ -951,6 +952,41 @@ jobs:
         with:
           python: "false"
       - run: just build
+
+  # The Remotion renderer is a standalone workspace, so the composite setup's
+  # frozen install covers the root lock only: this job installs
+  # `video/pnpm-lock.yaml` itself, then lints, typechecks and unit-tests the
+  # renderer. No path filter: `ci-required` treats a skipped required job as a
+  # broken graph, and a path-filtered required check is the pending-check trap
+  # documented on `workflow-lint`.
+  video-check:
+    needs: changes
+    if: >-
+      github.event_name != 'pull_request_review'
+      && needs.changes.outputs.release_pr != 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Nothing below pushes; the token has no work to persist.
+          persist-credentials: false
+      - uses: ./.github/actions/setup # zizmor: ignore[self-repository] — actionlint 1.7.12 rejects `$/`
+        with:
+          node: "true"
+          python: "true"
+      - name: The renderer's workspace and lockfile are present
+        # Without `video/pnpm-workspace.yaml` pnpm resolves the root workspace,
+        # so the install and the checks below would run against the wrong lock
+        # while reporting green. Fail instead.
+        run: |
+          test -f video/pnpm-workspace.yaml
+          test -f video/pnpm-lock.yaml
+      - name: Install the renderer's dependencies (lockfile is the contract)
+        run: pnpm --dir video install --frozen-lockfile
+      - run: just video-check
 
   # Static checks for the workflow surface itself: structure (actionlint)
   # and GitHub Actions supply chain (zizmor). It runs on every event with

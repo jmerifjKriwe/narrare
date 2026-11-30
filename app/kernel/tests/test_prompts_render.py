@@ -19,6 +19,8 @@ finish on the live session before the cancellation is raised.
 """
 
 import asyncio
+from contextlib import suppress
+from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
@@ -378,3 +380,120 @@ async def test_cancellation_waits_for_the_render_to_finish(
         assert task.cancelled()
         # the include read completed on the live session before the unwind
         assert completed == ["toy.ask", "toy.frame"]
+
+
+@pytest.mark.usefixtures("two_users", "toy_registry")
+async def test_cancellation_redelivered_during_cleanup_waits_out_the_render(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A scope that keeps re-cancelling cannot cut the render's cleanup short.
+
+    The first cancellation starts the wait for the render. A cancelling
+    scope re-delivers cancellation while that wait runs; the delivery lands
+    on the handler's yield, which used to be an ordinary cancellable
+    ``asyncio.sleep(0)`` — the exception escaped there, abandoning the
+    render (and its include read) before it finished. The loop below
+    re-cancels on every turn, so the delivery necessarily reaches the yield.
+    The render must still finish, and only then does the caller's
+    ``CancelledError`` surface.
+    """
+    real_effective = PromptTemplateRepository.effective
+    started = asyncio.Event()
+    release = asyncio.Event()
+    completed: list[str] = []
+
+    async def gated_effective(
+        self: PromptTemplateRepository, prompt_key: str, novel_id: UUID | None
+    ) -> PromptTemplate | None:
+        if prompt_key == "toy.frame" and not started.is_set():
+            started.set()
+            await release.wait()
+        row = await real_effective(self, prompt_key, novel_id)
+        completed.append(prompt_key)
+        return row
+
+    monkeypatch.setattr(PromptTemplateRepository, "effective", gated_effective)
+
+    # The render's worker future is recorded so the test can wait it out even
+    # after a cancellation abandons it (the failing state leaves it unawaited).
+    real_ensure_future = asyncio.ensure_future
+    renders: list[Any] = []
+
+    def _recording_ensure_future(coro: Any, **kwargs: Any) -> Any:
+        future = real_ensure_future(coro, **kwargs)
+        renders.append(future)
+        return future
+
+    monkeypatch.setattr(asyncio, "ensure_future", _recording_ensure_future)
+
+    async with Session() as session:
+        repo = PromptTemplateRepository(session, OWNER)
+        await repo.save("toy.ask", "A[{% include 'toy.frame' %}]", None)
+        await repo.save("toy.frame", "FRAME", None)
+        await session.commit()
+
+        task = asyncio.create_task(render(session, OWNER, "toy.ask", {}))
+        await started.wait()
+
+        async def cancel_until_done() -> None:
+            while not task.done():
+                task.cancel()
+                await asyncio.sleep(0)
+
+        canceller = asyncio.create_task(cancel_until_done())
+        try:
+            for _ in range(10):
+                await asyncio.sleep(0)
+            # The gate is still closed, so a running cleanup means the render
+            # was not abandoned; without the fix the task is already done.
+            assert not task.done()
+        finally:
+            release.set()
+            with suppress(asyncio.CancelledError):
+                await task
+            await canceller
+            with suppress(Exception):
+                await renders[0]
+
+    assert task.cancelled()
+    assert completed == ["toy.ask", "toy.frame"]
+
+
+@pytest.mark.usefixtures("two_users", "toy_registry")
+async def test_cancellation_wins_over_a_render_failure_during_cleanup(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A render that dies while cancellation waits still surfaces the cancellation.
+
+    The wait's render-failure branch ends the wait and re-raises the caller's
+    cancellation; the render's own exception never replaces it.
+    """
+    real_effective = PromptTemplateRepository.effective
+    started = asyncio.Event()
+    release = asyncio.Event()
+
+    async def failing_effective(
+        self: PromptTemplateRepository, prompt_key: str, novel_id: UUID | None
+    ) -> PromptTemplate | None:
+        if prompt_key == "toy.frame" and not started.is_set():
+            started.set()
+            await release.wait()
+            raise OSError("db down")
+        return await real_effective(self, prompt_key, novel_id)
+
+    monkeypatch.setattr(PromptTemplateRepository, "effective", failing_effective)
+
+    async with Session() as session:
+        repo = PromptTemplateRepository(session, OWNER)
+        await repo.save("toy.ask", "A[{% include 'toy.frame' %}]", None)
+        await repo.save("toy.frame", "FRAME", None)
+        await session.commit()
+
+        task = asyncio.create_task(render(session, OWNER, "toy.ask", {}))
+        await started.wait()
+        task.cancel()
+        await asyncio.sleep(0)  # let the cancellation reach the render's wait
+        release.set()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+    assert task.cancelled()

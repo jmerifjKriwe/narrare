@@ -125,6 +125,13 @@ Rejected for now; Phase 6 records the revisit triggers.
 
 ### Workflow map
 
+> **Superseded 2026-11-30 for the release flow.** The `publish.yml` row below —
+> `release: published`, build/attest/SBOM from the release — is the 2026-11-05
+> decision. The image is now built and gated from the release tag and the
+> Release stays a draft until promotion succeeds: [Tag-driven container
+> release](2026-11-30-tag-driven-release-design.md). The rest of this page
+> remains the record of the platform decision.
+
 | File | Triggers | Jobs | Blocks merge |
 | --- | --- | --- | --- |
 | `ci.yml` | `pull_request`, `push: main`, `workflow_dispatch` | `changes`, `lint-types` (uses `_lint`), `tests` (uses `_test`), `frontend`, `build`, `workflow-lint`, `dependency-review` (PR), `e2e-suites` (matrix, uses `_e2e`), `ci-required` | yes, via `ci-required` |

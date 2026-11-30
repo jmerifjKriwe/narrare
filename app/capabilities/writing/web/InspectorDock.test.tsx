@@ -176,9 +176,11 @@ afterEach(() => {
 });
 
 describe("the dock's geometry after the knowledge retirement", () => {
-  it("the header names the consistency checker", async () => {
+  it("the header names the consistency checker at heading level two", async () => {
     await renderDock();
-    expect(screen.getByRole("heading", { name: de["writing.workspace.dock.title"] })).toBeTruthy();
+    expect(
+      screen.getByRole("heading", { name: de["writing.workspace.dock.title"], level: 2 }),
+    ).toBeTruthy();
   });
 
   it("the knowledge region stands empty until a dock opens — #866/#867 retired", async () => {

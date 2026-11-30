@@ -583,7 +583,14 @@ describe("the shelf — every door honest about what is not built yet", () => {
     renderShelf();
     await screen.findByRole("heading", { level: 2, name: "Dead Signal" });
 
-    expect(document.title).toBe(`${de["writing.shelf.title"]} — ${t("app.title")}`);
+    // The tab's name is pushed by `usePageTitle`'s effect, one commit after the
+    // heading exists — and the shell's `applyBaseTitle` effect re-composes it
+    // once the German catalog is active (`web/routes/__root.tsx`, on the
+    // locale). Under load either lands a tick after `findByRole` returns, so
+    // the title is awaited instead of racing the effect.
+    await waitFor(() =>
+      expect(document.title).toBe(`${de["writing.shelf.title"]} — ${t("app.title")}`),
+    );
     expect(screen.getByRole("heading", { level: 1, name: "Das Bücherregal" })).toBeTruthy();
     // The du-tone is the rendered copy, not an English fallback.
     expect(

@@ -41,6 +41,17 @@ def _bundled_interview(**variables: str) -> str:
     )
 
 
+def _bundled_continuation(**variables: str) -> str:
+    """The bundled continuation template rendered with the named variables overridden."""
+    registry = get_registry()
+    spec = registry.spec("writing.continuation")
+    return render_source(
+        spec.template,
+        {**spec.sample_variables(), **variables},
+        include=lambda name: registry.spec(name).template,
+    )
+
+
 async def _events(prompt: str) -> list[CompletionEvent]:
     """Every event of one completion, in order — the protocol a consumer sees."""
     return [event async for event in FakeProvider().stream(CompletionRequest.user(prompt))]
@@ -267,6 +278,43 @@ async def test_a_name_with_one_reading_is_no_finding() -> None:
     )
 
     assert json.loads(await _answer(prompt)) == {"items": []}
+
+
+@pytest.mark.parametrize(
+    ("user", "reply", "slot", "value"),
+    [
+        ("Entity name: Jona", "Noted. What does it do or open?", "name", "Jona"),
+        (
+            "Description: Jona lives by the lake.",
+            "Noted. Who made or owns it?",
+            "content",
+            "Jona lives by the lake.",
+        ),
+        ("Nom : Jona", "Bien noté.", "name", "Jona"),
+        (
+            "Description : Jona habite au bord du lac.",
+            "Bien noté.",
+            "content",
+            "Jona habite au bord du lac.",
+        ),
+    ],
+)
+async def test_fake_interview_accepts_localized_key_lines(
+    user: str, reply: str, slot: str, value: str
+) -> None:
+    answered = json.loads(await _answer(_interview_prompt(user=user)))
+
+    assert answered["reply"] == reply
+    assert answered["slots"] == {slot: value}
+
+
+async def test_fake_interview_asks_the_next_english_question_after_a_relation() -> None:
+    answered = json.loads(
+        await _answer(_interview_prompt(user="Relation: Dr. Maya Chen | connected to"))
+    )
+
+    assert answered["reply"] == "Noted. Where did it begin?"
+    assert answered["relations"] == [{"target": "Dr. Maya Chen", "type": "connected to"}]
 
 
 async def test_fake_interview_answers_each_act() -> None:
@@ -713,6 +761,50 @@ async def test_an_unmarked_prompt_keeps_the_chat_answer() -> None:
     assert await _answer(with_source) == "Der Leuchtturm war dunkel."
 
 
+async def test_exact_english_demo_instruction_streams_an_english_continuation() -> None:
+    # The real registry template proves the production prompt still reaches the
+    # demo contract; its editable headings are not part of that contract.
+    prompt = _bundled_continuation(
+        novel_title="Dead Signal",
+        chapter_title="Ghost in the Machine",
+        tail="Lila was out there. And I was going to bring her home.",
+        entities_section="",
+        predecessors_section="",
+        style_section="",
+        instruction=(
+            "\n\nWriter's instruction:\nContinue in English with a relay beneath the station."
+        ),
+    )
+    events = await _events(prompt)
+    deltas = [event.text for event in events if isinstance(event, Delta)]
+
+    assert "".join(deltas) == (
+        "Somewhere behind the console a relay clicked, once. "
+        "I held my breath, waiting for Lila to answer. "
+        "Her voice came through a heartbeat later, thin with static."
+    )
+    assert len(deltas) > 1
+
+    near_miss = prompt.replace(
+        "Continue in English with a relay beneath the station.",
+        "Continue in English.",
+    )
+    assert await _answer(near_miss) == "".join(FakeProvider.CHUNKS)
+
+
+async def test_demo_continuation_contract_does_not_depend_on_editable_template_headings() -> None:
+    prompt = (
+        "A differently worded continuation frame.\n"
+        "Continue in English with a relay beneath the station."
+    )
+
+    assert await _answer(prompt) == (
+        "Somewhere behind the console a relay clicked, once. "
+        "I held my breath, waiting for Lila to answer. "
+        "Her voice came through a heartbeat later, thin with static."
+    )
+
+
 async def test_an_unmarked_prompt_with_many_sources_quotes_the_first() -> None:
     """Verify chat quotes only the first source when several are supplied."""
     # The chat shape with several retrieved passages: the first one is the
@@ -775,3 +867,136 @@ async def test_usage_divides_by_chars_per_token_on_both_answer_shapes() -> None:
             input_tokens=int(len(prompt) / CHARS_PER_TOKEN),
             output_tokens=int(len(answer) / CHARS_PER_TOKEN),
         )
+
+
+DEMO_INTERVIEW_ANSWERS = (
+    "A resonance transponder, an LC-89.",
+    "A relay for the station's pressure curve.",
+    "It belongs to Dr. Maya Chen.",
+)
+
+
+def _demo_interview_prompt(
+    *answers: str,
+    slots: dict[str, object] | None = None,
+    relations: list[dict[str, str]] | None = None,
+) -> str:
+    """A cumulative interview frame whose newest USER line is the last answer."""
+    history = "".join(f"USER: {answer}\n" for answer in answers[:-1])
+    return (
+        "PURPOSE: entity-interview\n\n"
+        "Interview the writer.\n\n"
+        "TYPE: object\n"
+        f"SLOTS: {json.dumps(slots or {}, ensure_ascii=False)}\n"
+        f"RELATIONS: {json.dumps(relations or [], ensure_ascii=False)}\n"
+        "TURNS:\n"
+        "ASSISTANT: What is it?\n"
+        f"{history}"
+        f"USER: {answers[-1]}\n"
+        "ROSTER:\n"
+        "Dr. Maya Chen (character; none)\n"
+        "REQUEST: answer\n"
+    )
+
+
+async def test_fake_interview_matches_the_three_natural_demo_answers_exactly() -> None:
+    """The demo's natural sentences become the same proposal as the marked lines."""
+    name = json.loads(await _answer(_demo_interview_prompt(DEMO_INTERVIEW_ANSWERS[0])))
+    assert name["reply"] == "Noted. What does it do or open?"
+    assert name["slots"] == {"name": "Resonance Transponder LC-89"}
+    assert name["relations"] == []
+
+    described = json.loads(
+        await _answer(
+            _demo_interview_prompt(
+                DEMO_INTERVIEW_ANSWERS[0],
+                DEMO_INTERVIEW_ANSWERS[1],
+                slots={"name": "Resonance Transponder LC-89"},
+            )
+        )
+    )
+    assert described["reply"] == "Noted. Who made or owns it?"
+    assert described["slots"] == {
+        "name": "Resonance Transponder LC-89",
+        "content": "A relay that responds to the station's pressure curve.",
+    }
+
+    related = json.loads(
+        await _answer(
+            _demo_interview_prompt(
+                DEMO_INTERVIEW_ANSWERS[0],
+                DEMO_INTERVIEW_ANSWERS[1],
+                DEMO_INTERVIEW_ANSWERS[2],
+                slots={
+                    "name": "Resonance Transponder LC-89",
+                    "content": "A relay that responds to the station's pressure curve.",
+                },
+            )
+        )
+    )
+    assert related["reply"] == "Noted. Where did it begin?"
+    assert related["relations"] == [{"target": "Dr. Maya Chen", "type": "connected to"}]
+    assert "Notiert." not in json.dumps(related, ensure_ascii=False)
+
+
+@pytest.mark.parametrize(
+    "near_miss",
+    [
+        f"{DEMO_INTERVIEW_ANSWERS[0]} Please.",
+        "A resonance transponder.",
+        "An LC-89.",
+        "A relay for the station's pressure curve",
+        "It belongs to Dr. Maya Chen",
+    ],
+)
+async def test_fake_interview_requires_the_whole_exact_demo_answer(near_miss: str) -> None:
+    """A substring or a near miss keeps the marked-line fallback."""
+    answered = json.loads(await _answer(_demo_interview_prompt(near_miss)))
+
+    assert answered["reply"] == "Notiert."
+    assert answered["slots"] == {}
+    assert answered["relations"] == []
+
+
+class _SleepSpy:
+    """Record every awaited sleep instead of spending real time."""
+
+    def __init__(self) -> None:
+        self.calls: list[float] = []
+
+    async def __call__(self, seconds: float) -> None:
+        self.calls.append(seconds)
+
+
+async def test_demo_interview_answers_take_one_thinking_beat(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """One 0.4 s beat per turn whose newest answer is exact, never per history."""
+    from app.kernel.llm import fake as fake_module
+
+    spy = _SleepSpy()
+    monkeypatch.setattr(fake_module.asyncio, "sleep", spy)
+
+    await _answer(_demo_interview_prompt(DEMO_INTERVIEW_ANSWERS[0]))
+    assert [call for call in spy.calls if call == 0.4] == [0.4]
+
+    spy.calls.clear()
+    await _answer(
+        _demo_interview_prompt(
+            DEMO_INTERVIEW_ANSWERS[0],
+            DEMO_INTERVIEW_ANSWERS[1],
+            DEMO_INTERVIEW_ANSWERS[2],
+            slots={},
+            relations=[],
+        )
+    )
+    assert [call for call in spy.calls if call == 0.4] == [0.4]
+    assert fake_module.DEMO_INTERVIEW_THINKING_SECONDS == 0.4
+
+    spy.calls.clear()
+    await _answer(_demo_interview_prompt(f"{DEMO_INTERVIEW_ANSWERS[1]} Please."))
+    assert [call for call in spy.calls if call == 0.4] == []
+
+    spy.calls.clear()
+    await _answer(_demo_interview_prompt("Entity name: Resonance Transponder LC-89"))
+    assert [call for call in spy.calls if call == 0.4] == []

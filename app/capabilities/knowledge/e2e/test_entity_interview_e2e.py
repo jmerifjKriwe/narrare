@@ -566,7 +566,79 @@ def test_a_long_proposal_keeps_the_conversation_reachable(page: Page, installed:
         assert measured["scrollHeight"] > measured["clientHeight"], measured
         assert measured["overflowY"] in ("auto", "scroll"), measured
 
+    def _keyboard_scrolls(test_id: str) -> None:
+        """The bounded region is on the keyboard and really moves: ArrowDown
+        and PageDown change its own scrollTop, not the page's. Chromium applies
+        the keyboard scroll on a later task, so each key waits for the region's
+        own scrollTop to pass its prior value, then settles two equal animation
+        frames before sampling — a smooth scroll's tail can never satisfy the
+        next key's wait."""
+        region = page.get_by_test_id(test_id)
+        region.focus()
+        expect(region).to_be_focused()
+
+        measured = region.evaluate(
+            """(element) => ({
+                scrollHeight: element.scrollHeight,
+                clientHeight: element.clientHeight,
+            })"""
+        )
+        assert measured["scrollHeight"] > measured["clientHeight"], (
+            f"{test_id} is not scrollable before the keyboard proof: {measured}"
+        )
+
+        def scroll_top() -> int:
+            return region.evaluate("element => element.scrollTop")
+
+        def settle() -> None:
+            region.evaluate(
+                """(element) => new Promise((resolve) => {
+                    let previous = element.scrollTop;
+                    let stable = 0;
+                    let frames = 0;
+                    const tick = () => {
+                        const current = element.scrollTop;
+                        stable = current === previous ? stable + 1 : 0;
+                        previous = current;
+                        frames += 1;
+                        if (stable >= 2 || frames >= 120) {
+                            resolve(current);
+                            return;
+                        }
+                        requestAnimationFrame(tick);
+                    };
+                    requestAnimationFrame(tick);
+                })"""
+            )
+
+        def wait_past(previous: int) -> None:
+            page.wait_for_function(
+                "([element, previousTop]) => element.scrollTop > previousTop",
+                arg=[region.element_handle(), previous],
+            )
+
+        window_before = page.evaluate("() => window.scrollY")
+        settle()
+        start = scroll_top()
+        region.press("ArrowDown")
+        wait_past(start)
+        settle()
+        after_arrow = scroll_top()
+        assert after_arrow > start, f"ArrowDown left {test_id} at {after_arrow}px"
+        region.press("PageDown")
+        wait_past(after_arrow)
+        settle()
+        after_page = scroll_top()
+        assert after_page > after_arrow, f"PageDown left {test_id} at {after_page}px"
+        window_after = page.evaluate("() => window.scrollY")
+        assert window_after == window_before, (
+            f"{test_id} scrolled the page: {window_before}px -> {window_after}px"
+        )
+
     _bounded()
+    # The keyboard reaches both scroll containers and scrolls them for real.
+    _keyboard_scrolls("entity-interview-proposal-body")
+    _keyboard_scrolls("entity-interview-transcript")
     assert_accessible(page)
     # The small-screen overlay holds the same bound.
     page.set_viewport_size({"width": 390, "height": 844})

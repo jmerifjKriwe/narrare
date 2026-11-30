@@ -515,6 +515,33 @@ describe("the honest states", () => {
     fireEvent.click(within(alert).getByRole("button", { name: de["knowledge.graph.retry"] }));
     expect(await screen.findAllByTestId("graph-node")).toHaveLength(4);
   });
+
+  it("an unavailable relation read names the outage, and the retry re-asks both reads", async () => {
+    const asked: string[] = [];
+    const asksFor = (read: string) => asked.filter((path) => path.endsWith(`/${read}`)).length;
+    api.GET.mockImplementation((path: string) => {
+      asked.push(path);
+      if (path === "/api/knowledge/novels/{novel_id}/relations") {
+        return Promise.resolve({ data: undefined, response: new Response(null, { status: 500 }) });
+      }
+      return baseGet(path);
+    });
+    await renderGraph();
+    const alert = await screen.findByRole("alert");
+    expect(within(alert).getByText(de["knowledge.graph.loadFailed"])).toBeTruthy();
+    const entitiesBefore = asksFor("entities");
+    const relationsBefore = asksFor("relations");
+    // The swapped-in answer still records: the retry's re-asks must land in
+    // `asked`, or the counts below could not see them.
+    api.GET.mockImplementation((path: string) => {
+      asked.push(path);
+      return baseGet(path);
+    });
+    fireEvent.click(within(alert).getByRole("button", { name: de["knowledge.graph.retry"] }));
+    expect(await screen.findAllByTestId("graph-node")).toHaveLength(4);
+    expect(asksFor("entities")).toBe(entitiesBefore + 1);
+    expect(asksFor("relations")).toBe(relationsBefore + 1);
+  });
 });
 
 describe("the subbar stands in every state — the sibling doors never vanish (PR #923 fix)", () => {

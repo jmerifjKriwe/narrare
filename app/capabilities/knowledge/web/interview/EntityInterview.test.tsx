@@ -1588,3 +1588,41 @@ describe("the door is shut for the interview the handover saved", () => {
     expect((save as HTMLButtonElement).disabled).toBe(true);
   });
 });
+
+describe("the scrollable regions stay on the keyboard", () => {
+  it("the proposal's bounded body is a focusable scroll region", async () => {
+    detail = sessionDetail({ proposal: proposal({ name: "Resonanz-Transponder LC-89" }) });
+    renderPanel();
+    await readySession();
+
+    // The disclosure body scrolls inside the card. Its tabIndex keeps the
+    // scroll container itself in the tab ring; no widget role is invented.
+    const body = screen.getByTestId("entity-interview-proposal-body");
+    expect(body.getAttribute("role")).toBeNull();
+    expect(body.getAttribute("aria-label")).toBeNull();
+    expect(body.tabIndex).toBe(0);
+    body.focus();
+    expect(document.activeElement).toBe(body);
+  });
+
+  it("the transcript is one named log scroll region that takes focus", async () => {
+    detail = sessionDetail({
+      turns: [
+        turn({ seq: 1, role: "user", text: de["knowledge.interview.noIdea"], act: "no-idea" }),
+        turn({ seq: 2, text: "Notiert." }),
+      ],
+    });
+    renderPanel();
+    await readySession();
+
+    // The scroll container is the live region: one role="log", one name, and
+    // no nested duplicate wrapper around it.
+    const transcript = screen.getByTestId("entity-interview-transcript");
+    const log = screen.getByRole("log", { name: de["knowledge.interview.transcriptAria"] });
+    expect(log).toBe(transcript);
+    expect(log.tabIndex).toBe(0);
+    expect(screen.getAllByRole("log")).toHaveLength(1);
+    log.focus();
+    expect(document.activeElement).toBe(log);
+  });
+});

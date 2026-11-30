@@ -278,7 +278,7 @@ function ScenePaper({
   const failed = status === "failed";
   const dotTone = failed ? "bg-danger" : status === "saving" ? "bg-warning" : "bg-success";
   return (
-    <article className="relative flex min-h-[780px] w-full max-w-[48rem] flex-col justify-between rounded-xl border border-border bg-panel p-12 shadow-card md:p-16">
+    <article className="relative flex min-h-[max(780px,100%)] w-full max-w-[48rem] self-start flex-col justify-between rounded-xl border border-border bg-panel p-12 shadow-card md:p-16">
       <div>
         {/* Running head — book — author (D22), italic, centered, no folio. */}
         <div

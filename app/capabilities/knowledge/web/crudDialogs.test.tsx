@@ -233,6 +233,22 @@ describe("EditEntityDialog", () => {
     fireEvent.keyDown(document, { key: "Tab", shiftKey: true });
     expect(document.activeElement).toBe(last);
   });
+
+  it("the scrim is a presentation layer, not a keyboard stop; a press outside closes the form", () => {
+    mount(harnessEdit);
+    openDialog();
+    const scrim = screen.getByTestId("modal-scrim");
+    // The backdrop names itself as the presentational click-catcher it is:
+    // it closes the dialog for a pointer, and stays out of the tab ring.
+    expect(scrim.getAttribute("role")).toBe("presentation");
+    expect(scrim.hasAttribute("tabindex")).toBe(false);
+    scrim.focus();
+    expect(document.activeElement).not.toBe(scrim);
+
+    fireEvent.mouseDown(scrim);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(screen.getByText("opener"));
+  });
 });
 
 describe("DeleteEntityDialog — the destructive confirm family", () => {
@@ -255,7 +271,9 @@ describe("DeleteEntityDialog — the destructive confirm family", () => {
     mount(harnessDelete);
     openDialog();
     // A press on the scrim is not an answer.
-    fireEvent.mouseDown(screen.getByRole("alertdialog").parentElement as HTMLElement);
+    const scrim = screen.getByTestId("modal-scrim");
+    expect(scrim.getAttribute("role")).toBe("presentation");
+    fireEvent.mouseDown(scrim);
     expect(screen.getByRole("alertdialog")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: de["knowledge.crud.deleteConfirm"] }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());

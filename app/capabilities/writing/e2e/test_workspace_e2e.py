@@ -151,6 +151,17 @@ def test_the_workspace_reads_the_seeded_book(page: Page, installed: Stack) -> No
     expect(
         page.get_by_role("group", name="Dock-Ansichten").get_by_role("button", name="Wissen")
     ).to_be_visible()
+    expect(
+        page.get_by_role("heading", name="Konsistenz-Prüfer", exact=True, level=2)
+    ).to_be_visible()
+
+    # Keyboard focus reaches the prompt input and lays out the same ring as
+    # the bar's controls. jsdom cannot prove this computed geometry.
+    prompt = page.get_by_role("textbox", name="Anweisung für die Fortsetzung")
+    page.get_by_role("button", name="Weiterschreiben", exact=True).focus()
+    page.keyboard.press("Shift+Tab")
+    expect(prompt).to_be_focused()
+    expect(prompt).to_have_css("box-shadow", re.compile(r"0px 0px 0px 2px(?:,|$)"))
 
     # The chrome's book face: the breadcrumb names the route's book, the
     # word chip the book's own count, the rail's editor door current.
@@ -461,3 +472,51 @@ def test_the_settings_save_lands_on_the_db_rows(page: Page, installed: Stack) ->
         {"id": LOCAL_USER_ID},
     )
     assert user_row == [("M. Reyes Atelier", 2500)]
+
+
+def test_the_last_line_scrolls_clear_of_the_floating_prompt_bar(
+    page: Page, installed: Stack
+) -> None:
+    """A long scene's last line can scroll fully above the floating bar.
+
+    The stage is a row flex container: its scene paper must size to its prose
+    (`self-start`), or the prose overflows the stretched paper box and the
+    scroller's bottom padding sits after the short box. Then the last line can
+    never clear the bar that floats over the stage's foot.
+    """
+    novel = create_novel("Das lange Buch")
+    chapter = create_chapter(str(novel["id"]), "Kapitel")
+    write_scene(str(chapter["id"]), word_body(2000), title="Der Schluss")
+    _goto_workspace(page, str(novel["id"]))
+    expect(page.get_by_role("textbox", name="Szenenprosa")).to_be_visible()
+
+    page.evaluate(
+        """() => {
+          const prose = document.querySelector('[data-testid="workspace-prose"]');
+          let scroll = prose;
+          while (scroll) {
+            const style = getComputedStyle(scroll);
+            if (style.overflowY === "auto" || style.overflowY === "scroll") {
+              scroll.scrollTop = scroll.scrollHeight;
+              return;
+            }
+            scroll = scroll.parentElement;
+          }
+        }"""
+    )
+    gap = page.evaluate(
+        """() => {
+          const prose = document.querySelector('[data-testid="workspace-prose"]');
+          const editable = prose.querySelector('[contenteditable]');
+          const last = editable.lastElementChild;
+          const input = document.querySelector(
+            '[aria-label="Anweisung für die Fortsetzung"]'
+          );
+          const bar = input.closest('div.absolute');
+          return {
+            lastBottom: last.getBoundingClientRect().bottom,
+            barTop: bar.getBoundingClientRect().top,
+          };
+        }"""
+    )
+    assert gap["lastBottom"] < gap["barTop"]
