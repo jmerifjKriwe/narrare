@@ -9,7 +9,7 @@
 # Node exists only here. The workspace metadata is copied first so that a
 # source change does not re-run the install.
 # This stage's Node major is the major .nvmrc names, and a test holds it there.
-FROM node:24-slim@sha256:873f586f3794f52281bd039bf02c048a0be08fde619338f9941bad1eb6b34530 AS web
+FROM node:26-slim@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5 AS web
 
 # Debian bookworm, the slim base's suite, does not ship libatomic1; the
 # standalone pnpm binary copied below links against it and exits 127 without it.
