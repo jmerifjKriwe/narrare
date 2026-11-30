@@ -24,7 +24,7 @@ from typing import Any
 import pytest
 import yaml  # pyright: ignore[reportMissingTypeStubs]
 
-from scripts.screenshots_decide import decide
+from scripts.screenshots_decide import decide, main
 
 ROOT = Path(__file__).resolve().parents[3]
 WORKFLOW = ROOT / ".github" / "workflows" / "screenshots.yml"
@@ -195,6 +195,52 @@ def test_a_first_push_regenerates(tmp_path: Path, before: str) -> None:
     after = _git(repo, "rev-parse", "HEAD").stdout.strip()
 
     assert decide("push", before, after, repo) == (True, "first push: regenerate")
+
+
+@pytest.mark.parametrize(
+    ("before", "sha"),
+    [
+        ("-x", "a" * 40),
+        ("--output=/tmp/pwned", "a" * 40),
+        ("a" * 40 + " --exec=id", "b" * 40),
+        ("a" * 40, "--exec=id"),
+        ("a" * 40, "b" * 39 + "!"),
+        ("a" * 7, "b" * 40),
+        ("a" * 39, "b" * 40),
+        ("a" * 41, "b" * 40),
+    ],
+    ids=[
+        "before-dash",
+        "before-option",
+        "before-extra-arg",
+        "sha-option",
+        "sha-non-hex",
+        "before-seven-chars",
+        "before-39-chars",
+        "before-41-chars",
+    ],
+)
+def test_a_malformed_revision_is_refused_before_git_runs(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    before: str,
+    sha: str,
+) -> None:
+    def _no_git(*args: object, **kwargs: object) -> None:
+        raise AssertionError("git must not run for a malformed revision")
+
+    monkeypatch.setattr("scripts.screenshots_decide.subprocess.run", _no_git)
+
+    with pytest.raises(ValueError, match=r"40-character hex commit id"):
+        decide("push", before, sha, tmp_path)
+
+
+def test_the_cli_reports_a_malformed_revision(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit) as exit_info:
+        main(["--event", "push", "--before=-x", "--sha", "a" * 40])
+
+    assert exit_info.value.code == 2
+    assert "40-character hex commit id" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("event", ["workflow_dispatch", "schedule"])
