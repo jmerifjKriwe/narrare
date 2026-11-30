@@ -6,9 +6,9 @@
  * network chunks included — and nothing else: no buffering of the whole
  * answer (the typed client's shape), no invented events.
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
-import { readSse, type SseFrame } from "./sse";
+import { readAnswer, readSse, type SseFrame } from "./sse";
 
 const encoder = new TextEncoder();
 
@@ -100,5 +100,81 @@ describe("readSse — the kernel's frame contract", () => {
   it("strips exactly one leading space after the field colon", async () => {
     const frames = await framesOf(["data:  zwei Leerzeichen\n\n"]);
     expect(frames).toEqual([{ event: "message", data: " zwei Leerzeichen" }]);
+  });
+});
+
+describe("readAnswer — the kernel's terminal contract", () => {
+  const DELTA = 'data: {"delta": "Der Nebel hob sich "}\n\n';
+  const DONE = "event: done\ndata: {}\n\n";
+  const readerSpy = () => ({ frame: vi.fn(), done: vi.fn(), error: vi.fn() });
+
+  /** A stream the test feeds by hand, so a frame can land after the stop. */
+  function heldStream() {
+    let controller!: ReadableStreamDefaultController<Uint8Array>;
+    const stream = new ReadableStream<Uint8Array>({
+      start: (c) => {
+        controller = c;
+      },
+    });
+    const encoder = new TextEncoder();
+    return { stream, push: (text: string) => controller.enqueue(encoder.encode(text)) };
+  }
+
+  it("reads the answer's data frames to its done frame, in order", async () => {
+    const reader = readerSpy();
+    await readAnswer(streamOf([DELTA, DONE]), new AbortController().signal, reader);
+    expect(reader.frame).toHaveBeenCalledTimes(1);
+    expect(reader.frame).toHaveBeenCalledWith('{"delta": "Der Nebel hob sich "}');
+    expect(reader.done).toHaveBeenCalledTimes(1);
+    expect(reader.error).not.toHaveBeenCalled();
+  });
+
+  it("the coded error frame is the one ending — its code, or unknown when the frame names none", async () => {
+    const coded = readerSpy();
+    await readAnswer(
+      streamOf([DELTA, 'event: error\ndata: {"code": "key-unavailable"}\n\n']),
+      new AbortController().signal,
+      coded,
+    );
+    expect(coded.frame).toHaveBeenCalledTimes(1);
+    expect(coded.error).toHaveBeenCalledTimes(1);
+    expect(coded.error).toHaveBeenCalledWith("key-unavailable");
+    expect(coded.done).not.toHaveBeenCalled();
+
+    const malformed = readerSpy();
+    await readAnswer(streamOf(["event: error\ndata: not json\n\n"]), new AbortController().signal, malformed);
+    expect(malformed.error).toHaveBeenCalledWith("unknown");
+  });
+
+  it("a close without a terminal frame is interrupted", async () => {
+    const reader = readerSpy();
+    await readAnswer(streamOf([DELTA]), new AbortController().signal, reader);
+    expect(reader.frame).toHaveBeenCalledTimes(1);
+    expect(reader.error).toHaveBeenCalledWith("interrupted");
+    expect(reader.done).not.toHaveBeenCalled();
+  });
+
+  it("a read that throws is network", async () => {
+    const reader = readerSpy();
+    const stream = new ReadableStream<Uint8Array>({
+      start: (controller) => controller.error(new Error("the connection died")),
+    });
+    await readAnswer(stream, new AbortController().signal, reader);
+    expect(reader.error).toHaveBeenCalledTimes(1);
+    expect(reader.error).toHaveBeenCalledWith("network");
+  });
+
+  it("an aborted signal ends the read silently — nothing reaches the reader after the stop", async () => {
+    const wire = heldStream();
+    const controller = new AbortController();
+    const reader = readerSpy();
+    const reading = readAnswer(wire.stream, controller.signal, reader);
+    wire.push(DELTA);
+    await vi.waitFor(() => expect(reader.frame).toHaveBeenCalledTimes(1));
+    controller.abort();
+    wire.push(DONE);
+    await reading;
+    expect(reader.done).not.toHaveBeenCalled();
+    expect(reader.error).not.toHaveBeenCalled();
   });
 });
