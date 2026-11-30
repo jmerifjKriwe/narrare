@@ -81,19 +81,26 @@ class ScenePlanRepository(ScopedRepository[ScenePlan]):
         result = await self.session.scalars(self.query().where(ScenePlan.id.in_(scene_ids)))
         return {scene.id for scene in result.all()}
 
-    async def require_chapter(self, novel_id: UUID, chapter_id: UUID) -> Chapter | None:
+    async def require_chapter(
+        self, novel_id: UUID, chapter_id: UUID, *, for_update: bool = False
+    ) -> Chapter | None:
         """The chapter when it is ours and the novel's.
 
         None when absent, foreign, or filed under another novel — the
         caller's 404 either way, so a foreign novel reads as missing.
+        ``for_update`` takes the row lock. Every aggregate write takes it
+        before touching a scene row, so the guarded save and the explicit
+        overwrite share one lock order; a conditional write compares the
+        stamp under it, and two writers holding one stamp cannot both pass.
         """
-        return await self.session.scalar(
-            select(Chapter).where(
-                Chapter.id == chapter_id,
-                Chapter.novel_id == novel_id,
-                Chapter.user_id == self.user_id,
-            )
+        statement = select(Chapter).where(
+            Chapter.id == chapter_id,
+            Chapter.novel_id == novel_id,
+            Chapter.user_id == self.user_id,
         )
+        if for_update:
+            statement = statement.with_for_update()
+        return await self.session.scalar(statement)
 
     async def create(
         self,

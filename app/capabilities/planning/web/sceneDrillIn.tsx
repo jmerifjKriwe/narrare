@@ -9,13 +9,15 @@
  * its new order.
  *
  * The stale-version contract (Review Focus 1) is the save's own first
- * step: the server does NO version compare (two concurrent saves resolve
- * last-writer-wins), so the dock snapshots the chapter's stamp at load
- * and the save mutation re-reads it before the PUT — a stamp that moved
- * under the snapshot refuses as the conflict face, which offers the fresh
- * load (the server's copy, the local answers dropped) or the honest
- * overwrite (last-writer-wins, named as the overwrite it is). The face
- * carries the API's actual answer, never a guess.
+ * step: the dock snapshots the chapter's stamp at load and the save
+ * mutation re-reads it before the PUT — a stamp that moved under the
+ * snapshot refuses as the conflict face, which offers the fresh load (the
+ * server's copy, the local answers dropped) or the honest overwrite
+ * (last-writer-wins, named as the overwrite it is). The PUT carries the
+ * same snapshot as `expected_version` (#930), so a write landing in the
+ * pre-read's remaining window meets the server's compare and answers the
+ * same face with the server's copy. The face carries the API's actual
+ * answer, never a guess.
  *
  * The dock imports no other capability (rule 1): the aggregate arrives
  * through the fan-out seam (`useNovelScenes`'s per-chapter entry), and

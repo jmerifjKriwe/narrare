@@ -52,6 +52,15 @@ class SceneRefusedError(ValueError):
     or a status outside the lifecycle."""
 
 
+class SceneConflictError(Exception):
+    """A conditional aggregate PUT whose stamp moved: the stale list is
+    refused, and the server's current aggregate travels with the refusal."""
+
+    def __init__(self, aggregate: SceneAggregateRead) -> None:
+        super().__init__("the chapter changed since it was read")
+        self.aggregate = aggregate
+
+
 class TimelineRefusedError(ValueError):
     """An event write the timeline law refuses: a blank title, or a chapter
     link that is absent, foreign, or filed under another novel."""
@@ -79,11 +88,15 @@ class PlanningService:
         if await self.session.get(User, self.user_id) is None:
             raise SetupRequiredError
 
-    async def _require_chapter(self, novel_id: UUID, chapter_id: UUID) -> Chapter:
+    async def _require_chapter(
+        self, novel_id: UUID, chapter_id: UUID, *, for_update: bool = False
+    ) -> Chapter:
         """The chapter when it is ours and the novel's; NotFoundError for an
         absent or unowned chapter, a foreign novel, or a chapter filed under
-        another novel — all three read as missing, never as an oracle."""
-        chapter = await self.scenes.require_chapter(novel_id, chapter_id)
+        another novel — all three read as missing, never as an oracle.
+        ``for_update`` holds the chapter's row lock; every aggregate save
+        takes it, so guarded and overwrite writers share one lock order."""
+        chapter = await self.scenes.require_chapter(novel_id, chapter_id, for_update=for_update)
         if chapter is None:
             raise NotFoundError
         return chapter
@@ -115,14 +128,22 @@ class PlanningService:
         in one payload is a 422 before any write, so a refused PUT leaves
         the aggregate exactly as the refetch found it. An absent id deletes,
         and positions renumber 1..N by payload order. The PUT
-        replaces the chapter's whole scene list, so two concurrent saves
-        resolve last-writer-wins on positions and fields; there is no
-        field-level merge and no optimistic-concurrency version check in
-        this slice. Raise
-        NotFoundError for an absent or unowned chapter.
+        replaces the chapter's whole scene list. Every aggregate save takes
+        the chapter's row lock first, before any scene row, so a guarded save
+        and an explicit overwrite of one chapter cannot deadlock on opposite
+        lock orders — one waits, then answers. A carried `expected_version`
+        makes the save a compare-and-swap: a moved stamp raises
+        SceneConflictError carrying the server's current aggregate before any
+        write, and an absent version is the writer naming the overwrite.
+        Raise NotFoundError for an absent or unowned chapter.
         """
         await self._require_user()
-        chapter = await self._require_chapter(novel_id, chapter_id)
+        conditional = payload.expected_version is not None
+        chapter = await self._require_chapter(novel_id, chapter_id, for_update=True)
+        if conditional and payload.expected_version != chapter.updated_at:
+            raise SceneConflictError(
+                self._read(chapter, list(await self.scenes.list_for_chapter(chapter.id)))
+            )
         current = {scene.id: scene for scene in await self.scenes.list_for_chapter(chapter.id)}
         held = await self._refuse_before_write(payload.scenes, set(current))
         created = [upsert.id for upsert in payload.scenes if upsert.id not in current]

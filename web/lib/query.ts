@@ -1610,15 +1610,15 @@ export function useRemapStoryboard(
 }
 
 /**
- * The stale-aggregate answer the API's own semantics serve: the PUT has no
- * server-side version check — two concurrent saves resolve
- * last-writer-wins — so the check is the client's, at the save: the
- * chapter's stamp (`version_updated_at`, touched by every aggregate write)
- * is re-read first, and a stamp that moved since the editor's snapshot
- * throws THIS error carrying the server's fresh copy, before any PUT
- * crosses the wire. The face offers the fresh load or the honest
- * overwrite; `overwrite: true` on the retry is the writer naming
- * last-writer-wins with open eyes.
+ * The stale-aggregate answer: the save carries the editor's snapshot as the
+ * PUT's `expected_version`, so the server refuses a moved stamp with a 409
+ * carrying its current copy — the compare-and-swap the residual GET→PUT
+ * window needs (#930). The client still re-reads first, so the face usually
+ * stands before any PUT crosses; a write that lands between the pre-read
+ * and the PUT meets the server's own compare and answers this same error.
+ * The face offers the fresh load or the honest overwrite; `overwrite: true`
+ * on the retry is the writer naming last-writer-wins with open eyes, and it
+ * sends no `expected_version`.
  */
 export class SceneVersionConflict extends Error {
   constructor(readonly server: SceneAggregate) {
@@ -1642,14 +1642,16 @@ export type SceneDraft = Omit<SceneUpsert, "beats"> & { beats: string[] };
  * snapshot refuses as `SceneVersionConflict`, and the server's fresh
  * copy seeds the chapter's standing entry at once — the dock reads the
  * truth behind the face without waiting for the settle's refetch, the
- * same seeding the PUT's own answer performs. The PUT answers the
- * persisted aggregate. Settling invalidates the chapter's own scenes key
- * (the fan's entry — the plan's named seam), the board (the sync
- * statuses derive from the scenes) and the chapters list (the save
- * advances the chapter's stamp, and the workspace's last-edited rule
- * reads it). A refusal carries status and detail — a 422 names the
- * doubled id, the id owned elsewhere or the status outside the
- * lifecycle.
+ * same seeding the PUT's own answer performs. The PUT carries the same
+ * snapshot as `expected_version`; a write that lands in the window between
+ * the pre-read and the PUT answers 409 with the server's own copy, which
+ * seeds the entry the same way. The PUT answers the persisted aggregate.
+ * Settling invalidates the chapter's own scenes key (the fan's entry — the
+ * plan's named seam), the board (the sync statuses derive from the scenes)
+ * and the chapters list (the save advances the chapter's stamp, and the
+ * workspace's last-edited rule reads it). A refusal carries status and
+ * detail — a 422 names the doubled id, the id owned elsewhere or the
+ * status outside the lifecycle.
  */
 export function useSaveChapterScenes(
   novelId: string,
@@ -1690,9 +1692,22 @@ export function useSaveChapterScenes(
         "/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes",
         {
           params: { path: { novel_id: novelId, chapter_id: input.chapterId } },
-          body: { scenes: [...input.scenes] },
+          body: {
+            scenes: [...input.scenes],
+            // The overwrite names last-writer-wins by sending no stamp; the
+            // guarded save carries the snapshot the pre-read just proved.
+            expected_version: input.overwrite ? undefined : input.expectedVersion,
+          },
         },
       );
+      if (response.status === 409 && typeof error === "object" && error !== null && "aggregate" in error && error.aggregate) {
+        // The write landed between the pre-read and the PUT: the server's
+        // own compare refused it, and its copy is the answer the face shows.
+        const aggregate = error.aggregate;
+        queryClient.setQueryData(chapterScenesKey(input.chapterId), aggregate);
+        invalidateChapterScenes(input.chapterId);
+        throw new SceneVersionConflict(aggregate);
+      }
       if (!response.ok || !data) {
         throw refused("scene aggregate refused", response, error);
       }

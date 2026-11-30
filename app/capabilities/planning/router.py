@@ -4,12 +4,14 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import JSONResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.capabilities.planning.schemas import (
     PlanningErrorRead,
     RemapRead,
     RemapRequest,
+    SceneAggregateConflictRead,
     SceneAggregateRead,
     SceneAggregateUpdate,
     StageAssignmentUpdate,
@@ -22,6 +24,7 @@ from app.capabilities.planning.schemas import (
 from app.capabilities.planning.service import (
     NotFoundError,
     PlanningService,
+    SceneConflictError,
     SceneRefusedError,
     StoryboardRefusedError,
     TimelineRefusedError,
@@ -66,22 +69,37 @@ async def read_scenes(novel_id: UUID, chapter_id: UUID, service: ServiceDep) -> 
     response_model=SceneAggregateRead,
     responses={
         404: {"model": PlanningErrorRead, "description": "Chapter not found"},
-        409: {"model": PlanningErrorRead, "description": "Setup required"},
+        409: {
+            "model": SceneAggregateConflictRead,
+            "description": (
+                "Setup required, or the stale aggregate when `expected_version` moved — "
+                "`aggregate` carries the server's current copy"
+            ),
+        },
         422: {"model": PlanningErrorRead, "description": "A refused aggregate, named in `detail`"},
     },
 )
 async def save_scenes(
     novel_id: UUID, chapter_id: UUID, payload: SceneAggregateUpdate, service: ServiceDep
-) -> SceneAggregateRead:
+) -> SceneAggregateRead | JSONResponse:
     """Diff the chapter's whole scene list by stable id and return the result.
 
     A known id updates, an id from another chapter is a 422, a doubled id is
     a 422 before any write, an absent id deletes, and positions renumber 1..N
-    by payload order. Raise HTTP 404 for an absent or unowned chapter, or HTTP
-    409 when setup has not created the owning user.
+    by payload order. A carried `expected_version` makes the save a
+    compare-and-swap: a moved stamp answers 409 with the server's current
+    aggregate, and no row is written. Raise HTTP 404 for an absent or unowned
+    chapter, or HTTP 409 when setup has not created the owning user.
     """
     try:
         return await service.save_aggregate(novel_id, chapter_id, payload)
+    except SceneConflictError as error:
+        return JSONResponse(
+            status_code=409,
+            content=SceneAggregateConflictRead(
+                detail=str(error), aggregate=error.aggregate
+            ).model_dump(mode="json"),
+        )
     except NotFoundError:
         raise HTTPException(status_code=404, detail="chapter not found") from None
     except SetupRequiredError:
