@@ -5,6 +5,9 @@
     "types": ["vite/client"],
     "strict": true,
     "noEmit": true,
+    // vite.config.ts imports its worker-cap helper with the .ts extension,
+    // which Vite's native config loader needs.
+    "allowImportingTsExtensions": true,
     "esModuleInterop": true,
     "module": "esnext",
     "moduleResolution": "bundler",
