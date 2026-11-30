@@ -20,6 +20,32 @@ Commits follow [Conventional Commits](https://www.conventionalcommits.org/).
 
 ---
 
+## [0.6.2](https://github.com/jmerifjKriwe/narrare/compare/v0.6.1...v0.6.2) (2026-11-30)
+
+
+### 🐛 Bug Fixes
+
+* **api:** guard cross-origin writes by allowed origin ([1ab8a71](https://github.com/jmerifjKriwe/narrare/commit/1ab8a711126f536ba981e8ede08e96f2973d4b70)), closes [#372](https://github.com/jmerifjKriwe/narrare/issues/372)
+* **demos:** label dossier focus measurement failures ([f33e623](https://github.com/jmerifjKriwe/narrare/commit/f33e62393d94a0dc763c45cff650c1ef71e2d418))
+* **demos:** make three maintainer films prove their AI value ([73e4fba](https://github.com/jmerifjKriwe/narrare/commit/73e4fbab73928734d1791adc6f3392c8bd93590e))
+* **deploy:** require Unraid origin and clarify overrides ([74c27bd](https://github.com/jmerifjKriwe/narrare/commit/74c27bd6f9348efbb8a48821ac2b1ec59b982416))
+* **knowledge:** preserve accessible scroll and dialog behavior ([41abdea](https://github.com/jmerifjKriwe/narrare/commit/41abdeae513b8a29836f51d23202148bb93dcb25))
+* **knowledge:** restore truthful interview semantics ([4ce7459](https://github.com/jmerifjKriwe/narrare/commit/4ce7459cf5379af67ddaa74d7759152e29b27e0f))
+* **planning:** name storyboard stage controls by chapter ([5f4d68a](https://github.com/jmerifjKriwe/narrare/commit/5f4d68a7713b4957964289468f32bf1f023d32ee)), closes [#1020](https://github.com/jmerifjKriwe/narrare/issues/1020)
+* **prompts:** keep the editor mounted when a background refresh fails ([820cbbe](https://github.com/jmerifjKriwe/narrare/commit/820cbbe42da0264fa730c6d5cfc72f007d432c22)), closes [#946](https://github.com/jmerifjKriwe/narrare/issues/946)
+* **prompts:** keep the saved state when the post-save refresh fails ([84fcd64](https://github.com/jmerifjKriwe/narrare/commit/84fcd64f896cb600e833c0de95acf25dc1613236))
+* **release:** normalize image references ([acfb43b](https://github.com/jmerifjKriwe/narrare/commit/acfb43bf2822a9ae7c69f166568d346f73905420))
+* **settings:** keep the forms mounted when a background refresh fails ([280209f](https://github.com/jmerifjKriwe/narrare/commit/280209f7a68e95bc72ae9b94d314baf07c0c96e4)), closes [#1076](https://github.com/jmerifjKriwe/narrare/issues/1076) [#1077](https://github.com/jmerifjKriwe/narrare/issues/1077)
+* **web:** keep a consumer-side crash out of the network failure face ([61ec2e5](https://github.com/jmerifjKriwe/narrare/commit/61ec2e509bf738163aef5b1d6baa75339cc8d3db))
+* **writing:** show prompt focus and correct dock heading level ([9175477](https://github.com/jmerifjKriwe/narrare/commit/91754778cd40cf6e8541b6499a3fde5832897704))
+
+
+### 📚 Documentation
+
+* report coverage on SonarCloud instead of Codecov ([1bacdea](https://github.com/jmerifjKriwe/narrare/commit/1bacdea709e68f9a3db8540e0bf8098d96d031cc))
+* **user:** add user guide, glossary and troubleshooting ([0c4ee26](https://github.com/jmerifjKriwe/narrare/commit/0c4ee2699638aa48ae523a907bfdaf9272e9b118))
+* **user:** use the compose service for logs ([1f34e6b](https://github.com/jmerifjKriwe/narrare/commit/1f34e6bb75aa534021e0d8de469b1a21b9fcc1e7))
+
 ## [0.6.1](https://github.com/jmerifjKriwe/narrare/compare/v0.6.0...v0.6.1) (2026-11-29)
 
 
