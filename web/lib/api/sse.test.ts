@@ -164,6 +164,54 @@ describe("readAnswer — the kernel's terminal contract", () => {
     expect(reader.error).toHaveBeenCalledWith("network");
   });
 
+  it("a throw from the consumer's frame callback propagates — the read did not fail", async () => {
+    const bug = new Error("the dock's render crashed");
+    const reader = { frame: vi.fn(() => { throw bug; }), done: vi.fn(), error: vi.fn() };
+    await expect(readAnswer(streamOf([DELTA, DONE]), new AbortController().signal, reader)).rejects.toBe(bug);
+    // The real error is never relabeled as a transport failure.
+    expect(reader.error).not.toHaveBeenCalled();
+  });
+
+  it("a throw from the consumer's done callback propagates — the read did not fail", async () => {
+    const bug = new Error("the done handler crashed");
+    const reader = { frame: vi.fn(), done: vi.fn(() => { throw bug; }), error: vi.fn() };
+    await expect(readAnswer(streamOf([DONE]), new AbortController().signal, reader)).rejects.toBe(bug);
+    expect(reader.error).not.toHaveBeenCalled();
+  });
+
+  it("a throw from the consumer's error callback propagates — including the interrupted ending", async () => {
+    const bug = new Error("the error face crashed");
+    const coded = { frame: vi.fn(), done: vi.fn(), error: vi.fn(() => { throw bug; }) };
+    await expect(
+      readAnswer(streamOf(['event: error\ndata: {"code": "key-unavailable"}\n\n']), new AbortController().signal, coded),
+    ).rejects.toBe(bug);
+
+    const interrupted = { frame: vi.fn(), done: vi.fn(), error: vi.fn(() => { throw bug; }) };
+    await expect(readAnswer(streamOf([DELTA]), new AbortController().signal, interrupted)).rejects.toBe(bug);
+  });
+
+  it("a consumer throw retires the stream — the body is released", async () => {
+    const stream = streamOf([DELTA, DONE]);
+    const reader = { frame: vi.fn(() => { throw new Error("bug"); }), done: vi.fn(), error: vi.fn() };
+    await expect(readAnswer(stream, new AbortController().signal, reader)).rejects.toThrow("bug");
+    expect(stream.locked).toBe(false);
+  });
+
+  it("a consumer throw after the stop still propagates — a bug is no chosen stop", async () => {
+    const controller = new AbortController();
+    const bug = new Error("the callback crashed while the stop landed");
+    const reader = {
+      frame: vi.fn(() => {
+        controller.abort();
+        throw bug;
+      }),
+      done: vi.fn(),
+      error: vi.fn(),
+    };
+    await expect(readAnswer(streamOf([DELTA, DONE]), controller.signal, reader)).rejects.toBe(bug);
+    expect(reader.error).not.toHaveBeenCalled();
+  });
+
   it("an aborted signal ends the read silently — nothing reaches the reader after the stop", async () => {
     const wire = heldStream();
     const controller = new AbortController();

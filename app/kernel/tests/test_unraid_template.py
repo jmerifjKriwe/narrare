@@ -9,9 +9,13 @@ happens to agree with itself.
 """
 
 from pathlib import Path
+from typing import Any
 from xml.etree import ElementTree
 
+import yaml  # pyright: ignore[reportMissingTypeStubs]
+
 TEMPLATE = Path(__file__).resolve().parents[3] / "deploy/unraid/narrare.xml"
+COMPOSE = Path(__file__).resolve().parents[3] / "docker-compose.release.yml"
 
 VARIABLES = frozenset(
     {
@@ -86,8 +90,23 @@ def test_backups_are_a_writable_mounted_path() -> None:
 
 def test_the_container_is_the_published_image_and_not_privileged() -> None:
     root = _root()
-    assert root.findtext("Repository") == "ghcr.io/jmerifjKriwe/narrare:latest"
+    image = root.findtext("Repository")
+    assert image == "ghcr.io/jmerifjkriwe/narrare:latest"
+    assert image == image.lower()
     assert root.findtext("Privileged") == "false"
+
+
+def test_the_secret_key_description_names_the_published_image() -> None:
+    """The copy-paste command is an image reference too, and must resolve on GHCR."""
+    description = _configs()["NARRE_SECRET_KEY"].get("Description") or ""
+    image = "ghcr.io/jmerifjkriwe/narrare:latest"
+    assert image in description
+
+
+def test_the_compose_default_image_is_the_published_one() -> None:
+    compose: Any = yaml.safe_load(COMPOSE.read_text(encoding="utf-8"))
+    image = compose["services"]["app"]["image"]
+    assert image == "${NARRE_IMAGE:-ghcr.io/jmerifjkriwe/narrare:latest}"
 
 
 def test_the_overview_names_the_prerequisite() -> None:

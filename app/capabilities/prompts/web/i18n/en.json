@@ -52,6 +52,7 @@
   "prompts.live.context.title": "Test answer (streaming)",
   "prompts.live.cooldown": "Cooldown: {count} seconds",
   "prompts.live.done": "Answer received",
+  "prompts.live.error.client": "The test failed because of an error in the app.",
   "prompts.live.error.draftRefused": "The draft did not pass the save check.",
   "prompts.live.error.embeddingMismatch": "The stored knowledge corpus is indexed at a different embedding width — the test refuses to run against a foreign state.",
   "prompts.live.error.generic": "The test failed (HTTP {code}).",

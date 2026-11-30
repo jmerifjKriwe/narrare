@@ -631,8 +631,9 @@ export interface Continuation {
   phase: ContinuationPhase;
   /** The accumulated proposal — the ghost preview's text. */
   text: string;
-  /** The failure's machine code (the coded frame's own, or the client's
-   *  name for a refusal before the stream) — null while no error stands. */
+  /** The failure's machine code (the coded frame's own, the client's name
+   *  for a refusal before the stream, or `client-error` when one of the
+   *  reader's callbacks threw) — null while no error stands. */
   errorCode: string | null;
   /** Ask for a continuation; a carried prompt rides the optional body
    *  (D5), an absent one is today's bare continuation. Replaces any
@@ -682,7 +683,9 @@ interface ContinuationSink {
 /** Consume one continuation ask to its terminal frame. The refusal before
  *  the stream (the schema's 422, the 404) is a JSON answer, not SSE — named
  *  by its status; a stream that closes without done/error is the silent
- *  close the router's own docblock forbids, named `interrupted`. */
+ *  close the router's own docblock forbids, named `interrupted`. A throw
+ *  from one of the sink callbacks is this client's own bug: its stack is
+ *  logged and the ghost names it `client-error`, never the wire. */
 async function consumeContinuation(
   sceneId: string,
   prompt: string | undefined,
@@ -715,14 +718,21 @@ async function consumeContinuation(
     sink.error(`http-${response.status}`);
     return;
   }
-  await readAnswer(response.body, signal, {
-    frame: (data) => {
-      const delta = deltaOf(data);
-      if (delta !== null) sink.delta(delta);
-    },
-    done: () => sink.done(),
-    error: (code) => sink.error(code),
-  });
+  try {
+    await readAnswer(response.body, signal, {
+      frame: (data) => {
+        const delta = deltaOf(data);
+        if (delta !== null) sink.delta(delta);
+      },
+      done: () => sink.done(),
+      error: (code) => sink.error(code),
+    });
+  } catch (thrown) {
+    // A throw out of one of those callbacks is this client's own bug, not a
+    // failed read: the log keeps its stack, the ghost names it honestly.
+    console.error("[writing] the continuation's reader callback failed", thrown);
+    if (!signal.aborted) sink.error("client-error");
+  }
 }
 
 /**
