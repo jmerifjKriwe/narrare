@@ -11,7 +11,7 @@ way it is lives in the design spec, not here.
 
 | File | Triggers | Jobs | Blocks merge |
 | --- | --- | --- | --- |
-| `ci.yml` | `pull_request`, `push: main`, `workflow_dispatch` | `lint-types` (calls `_lint.yml`), `changes`, `version-bump` (release PR only), `tests` (calls `_test.yml`), `frontend`, `sonar`, `build`, `e2e-suites` (matrix, calls `_e2e.yml`), `dependency-review` (PR only), `workflow-lint`, `ci-required` | yes — `ci-required` is the ruleset's only required check |
+| `ci.yml` | `pull_request`, `pull_request_review: [submitted]`, `push: main`, `workflow_dispatch` | `lint-types` (calls `_lint.yml`), `changes`, `version-bump` (release PR only), `tests` (calls `_test.yml`), `frontend`, `sonar`, `build`, `video-check`, `e2e-suites` (matrix, calls `_e2e.yml`), `dependency-review` (PR only), `workflow-lint`, `container`, `container-e2e`, `container-upgrade`, `container-external` (approved release PR only), `ci-required` | yes — `ci-required` is the ruleset's only required check |
 | `nightly.yml` | `schedule` (daily 03:17 UTC), `workflow_dispatch` | `gate`, `audit`, `lint-types`, `tests`, `frontend`, `build`, `container` (build + smoke, no push), `e2e-suites` (every capability), `nightly-result` | no — a red run reports through the [`ci/nightly` issue](#the-nightly-and-its-audit) |
 | `release-please.yml` | `push: main`, `workflow_dispatch` | `release-please` | no |
 | `codeql.yml` | `pull_request` (every PR), `push: main` (code paths), `schedule` (weekly, Sunday 06:07 UTC), `workflow_dispatch` | `analyze` (matrix: `python`, `javascript-typescript`, `actions`) | no — advisory |
@@ -48,9 +48,11 @@ the read and the tag moves cannot interleave with another release. GitHub keeps
 one running and one queued job per group, so a third publish can displace the
 queued one; that Release stays a draft and can be dispatched again, and
 displacement can never move a shared tag backward. A failure before the final
-step leaves the Release a draft. No release image is built before the tag or a
-second time after it. SBOM and build-provenance attestation are named in the
-workflow's own header as still missing, not silently absent. The final job runs
+step leaves the Release a draft. Within `publish.yml`, no release image is built
+before the tag or a second time after it. The approval-triggered `ci.yml`
+candidate remains a separate pre-merge gate and is not the image this workflow
+promotes. SBOM and build-provenance attestation are named in the workflow's own
+header as still missing, not silently absent. The final job runs
 in the `release` environment; that environment currently has no protection
 rules, so publication is automatic once every gate succeeds — the human gate is
 the release-PR approval and the tag push, not a reviewer here.
@@ -63,7 +65,12 @@ gate. The Postgres service (pinned by digest, `pg17`) and the Playwright
 cache live inside the reusables; the composite in `.github/actions/setup`
 carries uv, Python, the locked sync, pnpm, Node and just, one place for the
 versions — with `python: false` and `node: false` for the jobs that need
-only the other half (`frontend` and `build` take no Python).
+only the other half (`frontend` and `build` take no Python). Its frozen
+`pnpm install` covers the root workspace's lock only, so `video-check`
+installs `video/pnpm-lock.yaml` itself before `just video-check` lints,
+typechecks and unit-tests the standalone renderer. That job runs on every
+normal event with no path filter, like `frontend` and `build`:
+`ci-required` treats a skipped required job as a broken graph.
 
 Three named, deliberate shapes a reader should not "fix":
 
@@ -109,12 +116,15 @@ Three named, deliberate shapes a reader should not "fix":
 ## `ci-required` — the required-check aggregator
 
 The ruleset requires `ci-required` and nothing else, so a job split never
-edits the ruleset. It judges two modes: an ordinary PR, and a release PR (the
-heavy jobs are skips by design, `version-bump` must pass). There is no review
-mode and no approval-triggered container job: the release image is built from
-its tag by `publish.yml`, outside `ci-required`. The job runs `if: always()` (a
-skipped required check passes — the hole this closes) and judges each result
-explicitly against the `needs` list it carries.
+edits the ruleset. It judges three modes: an ordinary PR, a release PR (heavy
+jobs are skips by design, `version-bump` must pass), and a review of the release
+PR. An approved release-PR review requires the four `container*` jobs to pass;
+a non-approved release-PR review stays red; a review of any other PR owes no
+artefact gate and is green when `changes` succeeded. The tag-driven `publish.yml`
+release remains separate: it builds and promotes the tagged commit outside
+`ci-required`. The job runs
+`if: always()` (a skipped required check passes — the hole this closes) and
+judges each result explicitly against the `needs` list it carries.
 
 The verdicts — which skipped gate is owed, which result is red, and why — are
 stated once, in the `ci-required` job comment in `ci.yml`. This page does not
@@ -272,10 +282,13 @@ corpus is checked in, so a fix that regresses a known shape is re-found.
 - `audit` is the lockfile sweep: `uv export --locked` writes every locked
   requirement, runtime and dev, judged directly by `uvx pip-audit==2.10.1
   --strict`; `pnpm audit --audit-level high` checks the JavaScript side, dev
-  dependencies included. It **reddens the nightly but blocks no PR**: a CVE
-  published against an existing dependency has no PR to ride in on, which is
-  exactly why the sweep exists. The package name in the report says which side
-  a finding is on. A PR's change is judged earlier by `dependency-review`
+  dependencies included. Both lockfiles are read — the root workspace's
+  `pnpm-lock.yaml` by the root step, and the standalone renderer's
+  `video/pnpm-lock.yaml` by `pnpm --dir video audit --audit-level high`, which
+  the root audit cannot reach. It **reddens the nightly but blocks no PR**: a
+  CVE published against an existing dependency has no PR to ride in on, which
+  is exactly why the sweep exists. The package name in the report says which
+  side a finding is on. A PR's change is judged earlier by `dependency-review`
   (high severity + the AGPL/GPL deny list).
 - `nightly-result` keeps **one** open issue labeled `ci/nightly`: opened
   on the first failure, a comment per further failure, closed the morning
@@ -288,13 +301,19 @@ corpus is checked in, so a fix that regresses a known shape is re-found.
 | --- | --- | --- | --- | --- |
 | `uv` | monthly | minor/patch, major | `default-days: 7`, majors 30 | `uv`, never `pip` — the pip updater cannot touch `uv.lock` |
 | `npm` | monthly | minor/patch, major | `default-days: 7`, majors 30 | entry at `/`, not `/web`, so `pnpm-lock.yaml` moves with the manifest |
+| `npm` (`/video`) | monthly | minor/patch, major | `default-days: 7`, majors 30 | the standalone Remotion renderer's own lockfile; `video/` is outside the root workspace, so a `/` entry never sees it |
 | `docker` | monthly | — | none — the docker ecosystem rejects `cooldown` | reads the `FROM` pins in the `Dockerfile` |
 | `github-actions` | weekly | minor/patch, major | `default-days: 3` — the Actions updater supports `default-days` only, so there is no 14-day major hold | two entries — workflows (`/`) and the composite tree (`/.github/actions/*`); weekly is what keeps the SHA pins current |
 
-- The file carries `uv`, `npm`, `docker` and two `github-actions` entries. No
+- The file carries `uv`, two `npm` entries (the root workspace at `/` and the
+  standalone renderer at `/video`), `docker` and two `github-actions` entries. No
   `devcontainers` entry: it returns with a dev container, and this repository
   has none. Empty entries against absent trees were part of the defect this
   platform fixed.
+- `docker` has **no cooldown**: the docker ecosystem documents no
+  `semver-major-days`, and one unsupported key makes Dependabot discard the whole
+  file, which stops every updater. Its base image pins are digest-pinned, so a
+  bump is rare.
 - The `web` stage's Node major follows `.nvmrc`, a test holds it, and
   Dependabot's allowed move is inside the major; a cross-major pull request
   stays red until `.nvmrc` moves with it.

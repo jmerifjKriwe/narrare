@@ -1,0 +1,14 @@
+{
+  "id": "first-start",
+  "title": "From first open to ready",
+  "demo": "dead-signal",
+  "locale": "en",
+  "packages": [
+    "first_start"
+  ],
+  "setup": true,
+  "output": "assets/video/first-start.mp4",
+  "outro": {
+    "title": "Begin with Dead Signal."
+  }
+}

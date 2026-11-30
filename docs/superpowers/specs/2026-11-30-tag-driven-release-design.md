@@ -1,5 +1,10 @@
 # Tag-driven container release
 
+> **PR #1084 union override (2026-11-30):** Tag-driven publication supersedes
+> the old `release: published` / PR-digest handoff only. The Stage-2
+> approval-triggered `container*` gates and `video-check` remain in `ci.yml` as
+> independent pre-merge checks; `publish.yml` never consumes their candidate.
+
 ## Intent
 
 A release must never become public before its container image has been built,
@@ -15,7 +20,7 @@ bytes; pull-request approval is only the human merge gate.
   moving `:<major.minor>` and `:latest` only forward.
 - Leave ordinary pull-request CI and its single required `ci-required` check
   unchanged.
-- Remove the approval-triggered `:sha-<PR-head>` artefact path.
+- Retire the PR-digest release handoff, not the independent Stage-2 pre-merge gates.
 
 ## Non-goals
 
@@ -40,7 +45,8 @@ bytes; pull-request approval is only the human merge gate.
 1. **Draft + tag build (chosen).** release-please creates the tag immediately and
    leaves the Release as a draft. A `push: tags: ['v*']` workflow builds and gates
    the tag, promotes and signs the digest, then publishes the draft. This removes
-   approval timing, PR-head mapping and same-name check supersession.
+   release publication's dependence on approval timing, PR-head mapping and
+   same-name check supersession.
 2. **Build on `release: published`.** Simple, but the release is already public
    when a build can fail.
 3. **Build once in the release PR and promote later.** Preserves a single build,
@@ -93,12 +99,14 @@ while the user-owned endpoint takes no query parameters and lists public
 packages only. A private user-owned package makes that request fail, and the
 publish job then fails closed before promotion.
 
-## CI retirement
+## CI union after PR #1084
 
 `ci.yml` keeps `pull_request`, `push: main`, `workflow_dispatch`, release-PR
-classification and `version-bump`. It loses the `pull_request_review` trigger,
-the four `container*` jobs, their results in `ci-required`, and review-mode
-verdicts. `ci-required` remains the ruleset's only required context.
+classification and `version-bump`. Under the PR #1084 union it also keeps the
+`pull_request_review` trigger, `video-check`, the four `container*` jobs, their
+results in `ci-required`, and review-mode verdicts as independent pre-merge
+checks. `publish.yml` alone owns the released image and never consumes the
+PR-head candidate. `ci-required` remains the ruleset's only required context.
 
 ## Proof and cleanup
 

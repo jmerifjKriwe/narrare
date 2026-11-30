@@ -2,7 +2,8 @@
 
 release-please creates a tag and a draft Release; ``publish.yml`` builds and
 gates the image from that tag and publishes the draft only in its final step.
-Ordinary pull-request CI owns no approval-triggered artefact path.
+The Stage-2 approval-triggered candidate remains a separate pre-merge gate in
+``ci.yml``; it is not the image the tag-driven release promotes.
 
 The tag resolution, the draft wait and the previous-release lookup are shell
 verdicts, so they are executed for real against fake ``gh`` and ``docker``
@@ -103,19 +104,41 @@ def test_publish_runs_on_release_tags_and_manual_dispatch_only() -> None:
     assert trigger["workflow_dispatch"]["inputs"]["tag"]["required"] == "true"
 
 
-def test_ci_keeps_no_approval_artefact_path() -> None:
+def test_ci_keeps_the_stage2_approval_gates_beside_tag_publish() -> None:
     workflow = _load_yaml(CI)
+    jobs = workflow["jobs"]
+    required = jobs["ci-required"]
 
-    assert "pull_request_review" not in workflow["on"]
+    assert workflow["on"]["pull_request_review"]["types"] == ["submitted"]
+    assert "video-check" in jobs
+    assert "video-check" in _needs(required)
+    video_guard = str(jobs["video-check"]["if"])
+    assert "github.event_name != 'pull_request_review'" in video_guard
+    assert "needs.changes.outputs.release_pr != 'true'" in video_guard
+
     for job in GATE_JOBS:
-        assert job not in workflow["jobs"], f"ci.yml still owns {job!r}"
-    assert not any(need in GATE_JOBS for need in _needs(workflow["jobs"]["ci-required"]))
+        assert job in jobs, f"ci.yml is missing the Stage-2 {job!r} gate"
+        condition = str(jobs[job]["if"])
+        assert "github.event_name == 'pull_request_review'" in condition
+        assert "github.event.review.state == 'approved'" in condition
+        assert "needs.changes.outputs.release_pr == 'true'" in condition
+    assert set(GATE_JOBS) <= set(_needs(required))
 
-    # The trigger, its concurrency suffix and the review guards are one
-    # retirement: no review-event reference may survive anywhere in the file.
-    text = CI.read_text(encoding="utf-8")
-    assert "pull_request_review" not in text
-    assert "github.event.review" not in text
+    # The aggregator consumes and judges every owned container result, while
+    # publish.yml owns the independent tag-driven release path.
+    step = _steps(required)[0]
+    env = step.get("env")
+    assert isinstance(env, dict), "ci-required has no gate-result environment"
+    verdict = str(step.get("run", ""))
+    assert env["VIDEO_CHECK"] == "${{ needs.video-check.result }}"
+    assert verdict.count('"video-check=$VIDEO_CHECK"') == 3
+    for job, variable in zip(
+        GATE_JOBS,
+        ("CONTAINER", "CONTAINER_E2E", "CONTAINER_UPGRADE", "CONTAINER_EXTERNAL"),
+        strict=True,
+    ):
+        assert env[variable] == "${{ needs." + job + ".result }}"
+        assert f'"{job}=${variable}"' in verdict
 
 
 def test_publish_owns_the_four_gates_and_publishes_the_draft_last() -> None:

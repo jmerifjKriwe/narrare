@@ -148,3 +148,28 @@ def test_an_attached_run_refuses_a_second_worker() -> None:
     )
     assert process.returncode != 0
     assert "runs serially" in process.stderr
+
+
+_GLOBAL_PROCESS_KILLS = ("pkill", "killall")
+
+
+def test_cleanup_never_kills_processes_by_a_global_name() -> None:
+    """A global process kill reaches every worktree on the machine.
+
+    The stack owns its children's process groups and its configured ports, so a
+    run's cleanup can and must target those alone. A shell prefix like
+    ``pkill -f vite`` kills another worktree's stack and its instrumented E2E;
+    this guard keeps that pattern out of the executable runner code.
+    """
+    scanned = [
+        ROOT / "justfile",
+        *sorted((ROOT / "scripts").rglob("*.py")),
+        *sorted((ROOT / "app" / "kernel" / "testing").rglob("*.py")),
+    ]
+    offenders = [
+        f"{path.relative_to(ROOT)}:{number}"
+        for path in scanned
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
+        if any(name in line for name in _GLOBAL_PROCESS_KILLS)
+    ]
+    assert offenders == []

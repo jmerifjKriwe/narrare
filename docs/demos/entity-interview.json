@@ -1,0 +1,10 @@
+{
+  "id": "entity-interview",
+  "title": "From conversation to canon",
+  "demo": "dead-signal",
+  "locale": "en",
+  "packages": [
+    "entity_interview"
+  ],
+  "output": "assets/video/entity-interview.mp4"
+}

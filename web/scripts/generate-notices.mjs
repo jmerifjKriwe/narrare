@@ -338,6 +338,24 @@ function packageLine(entry) {
   return line;
 }
 
+/** Scan only the shipped web package, never sibling documentation tooling. */
+export function licensesArgv() {
+  return ["--filter", "web", "licenses", "list", "--prod", "--json"];
+}
+
+/** Run the scoped pnpm scan from the web package and return its raw JSON. */
+export function readLicenses() {
+  const raw = execFileSync("pnpm", licensesArgv(), {
+    cwd: WEB,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "inherit"],
+  });
+  if (raw.trim() === "") {
+    throw new Error("pnpm returned no licenses for --filter web; check the workspace package name");
+  }
+  return raw;
+}
+
 /** Renders pnpm's `licenses list --prod --json` output as the notices file. */
 export function formatNotices(licenses) {
   if (typeof licenses !== "object" || licenses === null || Array.isArray(licenses)) {
@@ -391,11 +409,7 @@ function main() {
   if (!existsSync(resolve(DIST, "index.html"))) {
     throw new Error(`no build in ${DIST}: run vite build before generating the notices`);
   }
-  const raw = execFileSync("pnpm", ["licenses", "list", "--prod", "--json"], {
-    cwd: WEB,
-    encoding: "utf8",
-    stdio: ["ignore", "pipe", "inherit"],
-  });
+  const raw = readLicenses();
   const licenses = JSON.parse(raw);
   const packages = Object.values(licenses).reduce((total, group) => total + group.length, 0);
   if (packages === 0) {

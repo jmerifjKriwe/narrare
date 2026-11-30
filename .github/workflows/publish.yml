@@ -7,9 +7,9 @@ name: Publish
 # signs it, records it in the draft notes, and only then publishes the draft.
 # Any earlier failure leaves the Release private.
 #
-# Ordinary pull-request CI no longer builds a release candidate: approval is a
-# merge gate, not a handoff, and the v0.6.x releases showed the PR-head
-# artefact could go missing between the two events.
+# Ordinary pull-request CI keeps a separate approval-triggered pre-merge
+# candidate. It is not a handoff: this workflow independently builds the tagged
+# release image, so a missing PR-head artefact cannot block publication.
 #
 # Actions are pinned by commit SHA with a release comment; a mutable major tag
 # would let its owner run any commit with this workflow's token. Still

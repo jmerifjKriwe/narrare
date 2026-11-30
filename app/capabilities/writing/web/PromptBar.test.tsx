@@ -53,8 +53,8 @@ function continuationOf(overrides: Partial<Continuation> = {}): Continuation {
   };
 }
 
-function inputOf(): HTMLInputElement {
-  return screen.getByRole("textbox", { name: INPUT_LABEL }) as HTMLInputElement;
+function inputOf(): HTMLTextAreaElement {
+  return screen.getByRole("textbox", { name: INPUT_LABEL }) as HTMLTextAreaElement;
 }
 
 /** The repo drawing a pill must carry, serialized the way jsdom writes it. */
@@ -238,5 +238,30 @@ describe("the localized faces", () => {
       expect(continuation.start).toHaveBeenCalledWith(catalog["writing.workspace.promptBar.pillTension"]);
       unmount();
     }
+  });
+});
+
+describe("the prompt field submits on Enter", () => {
+  it("submits once on Enter and leaves Shift+Enter to the newline", () => {
+    const continuation = continuationOf();
+    render(<PromptBar continuation={continuation} />);
+    const field = inputOf();
+    fireEvent.change(field, { target: { value: "Weiter" } });
+    fireEvent.keyDown(field, { key: "Enter" });
+    expect(continuation.start).toHaveBeenCalledWith("Weiter");
+    fireEvent.keyDown(field, { key: "Enter", shiftKey: true });
+    expect(continuation.start).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("the prompt field shows the whole instruction", () => {
+  it("is a wrapping multi-line field, not a single-line input", () => {
+    // The pinned demo instruction is 53 characters; a single-line input at the
+    // bar's width scrolls it, so no frame ever shows the whole sentence. A
+    // two-row textarea wraps it and shows it at once.
+    render(<PromptBar continuation={continuationOf()} />);
+    const field = screen.getByRole("textbox", { name: INPUT_LABEL });
+    expect(field.tagName).toBe("TEXTAREA");
+    expect((field as HTMLTextAreaElement).rows).toBeGreaterThanOrEqual(2);
   });
 });
