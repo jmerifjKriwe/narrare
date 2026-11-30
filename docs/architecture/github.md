@@ -1,6 +1,6 @@
 # The GitHub surface — a map
 
-**Status:** as configured on 2026-11-29 (first captured 2026-11-05) (the [GitHub platform design](../superpowers/specs/2026-11-05-github-platform-design.md) is the record of the decisions and their reasons; this page is the map of what now exists, not a second rulebook)
+**Status:** as configured on 2026-11-30 (first captured 2026-11-05) (the [GitHub platform design](../superpowers/specs/2026-11-05-github-platform-design.md) and the [tag-driven release design](../superpowers/specs/2026-11-30-tag-driven-release-design.md) are the record of the decisions and their reasons; this page is the map of what now exists, not a second rulebook)
 
 What lives here: `.github/workflows/` (the workflows), `.github/actions/` (the
 composite setup), `.github/dependabot.yml`, the repository settings and the
@@ -11,7 +11,7 @@ way it is lives in the design spec, not here.
 
 | File | Triggers | Jobs | Blocks merge |
 | --- | --- | --- | --- |
-| `ci.yml` | `pull_request`, `pull_request_review: [submitted]`, `push: main`, `workflow_dispatch` | `lint-types` (calls `_lint.yml`), `changes`, `version-bump` (release PR only), `tests` (calls `_test.yml`), `frontend`, `build`, `e2e-suites` (matrix, calls `_e2e.yml`), `dependency-review` (PR only), `workflow-lint`, `container`, `container-e2e`, `container-upgrade`, `container-external` (approved release PR only), `ci-required` | yes — `ci-required` is the ruleset's only required check |
+| `ci.yml` | `pull_request`, `push: main`, `workflow_dispatch` | `lint-types` (calls `_lint.yml`), `changes`, `version-bump` (release PR only), `tests` (calls `_test.yml`), `frontend`, `sonar`, `build`, `e2e-suites` (matrix, calls `_e2e.yml`), `dependency-review` (PR only), `workflow-lint`, `ci-required` | yes — `ci-required` is the ruleset's only required check |
 | `nightly.yml` | `schedule` (daily 03:17 UTC), `workflow_dispatch` | `gate`, `audit`, `lint-types`, `tests`, `frontend`, `build`, `container` (build + smoke, no push), `e2e-suites` (every capability), `nightly-result` | no — a red run reports through the [`ci/nightly` issue](#the-nightly-and-its-audit) |
 | `release-please.yml` | `push: main`, `workflow_dispatch` | `release-please` | no |
 | `codeql.yml` | `pull_request` (every PR), `push: main` (code paths), `schedule` (weekly, Sunday 06:07 UTC), `workflow_dispatch` | `analyze` (matrix: `python`, `javascript-typescript`, `actions`) | no — advisory |
@@ -19,13 +19,41 @@ way it is lives in the design spec, not here.
 | `pins.yml` | `schedule` (monthly, 1st 08:23 UTC), `workflow_dispatch` | `check` | no — advisory; reports through the [`ci/tool-pins` issue](#dependabot) |
 | `fuzz.yml` | `schedule` (weekly, Sunday 05:17 UTC), `workflow_dispatch` | `fuzz` | no — advisory |
 | `mutation.yml` | `schedule` (monthly, 1st 04:17 UTC), `workflow_dispatch` | `mutation` (mutmut over `app/kernel`, report artifact) | no — advisory |
-| `publish.yml` | `release: published`, `workflow_dispatch` | `publish` (promote the digest the release PR's gates tested, record it in the release) | no — a failed promotion marks the release and fails |
+| `publish.yml` | `push: tags: ['v*']`, `workflow_dispatch` (a tag input) | `resolve` (checkout the tag, wait for its draft, resolve the identity), `container` (build, size ceiling, smoke, push the candidate), `container-e2e`, `container-upgrade`, `container-external`, `publish` (choose which shared tags may move, promote, sign, record the digest, publish the draft last) | no — a failed publish leaves the Release a draft and fails the run |
 
-`publish.yml` publishes the image the release pull request's gates built and
-started: it re-tags that digest, carried in GHCR as `:sha-<commit>`, as the
-version, the minor line and `latest`, and writes the digest into the release.
-It builds nothing. SBOM, provenance attestation and signing are named in the
-workflow's own header as still missing, not silently absent.
+`publish.yml` builds the release image from the tag itself. `resolve` reads the
+tag's Release and waits for its draft, then resolves the version, commit, image
+and candidate from the tag; `container` builds, enforces the 450 MB ceiling,
+smoke-starts it and pushes the candidate as `:sha-<commit>`; the other three
+gates pull that same `:sha-<commit>` candidate. The final `publish` job reads
+the package's active GHCR version tags and decides which shared tags may move:
+`:<version>` is always promoted first from the tested candidate; in a second
+call, `:<major.minor>` is copied from `:<version>` only when the candidate is at
+least the newest active version in that line, and `:latest` only when it is at
+least the newest active version overall. Active tags are what was
+actually promoted: a newer draft that moved shared tags and then failed before
+its Release went public still blocks an older release, while a newer draft whose
+promotion never ran leaves no tag and does not block. Because shared tags copy
+`:<version>`, a shared-tag move proves the strict version marker already exists.
+The read uses the organization package endpoint with `state=active`; a
+user-owned repository uses the bare user endpoint, which takes no query
+parameters and lists public packages only, so a private user package fails the
+job closed. It writes
+the digest into the draft notes and publishes the draft with `--latest=true` or
+`--latest=false` from the same verdict, as its last step. An older draft can
+therefore publish its own version image and its Release page, but never moves a
+shared tag or the Latest designation backward.
+The job carries its own non-cancelling concurrency group (`publish-promote`), so
+the read and the tag moves cannot interleave with another release. GitHub keeps
+one running and one queued job per group, so a third publish can displace the
+queued one; that Release stays a draft and can be dispatched again, and
+displacement can never move a shared tag backward. A failure before the final
+step leaves the Release a draft. No release image is built before the tag or a
+second time after it. SBOM and build-provenance attestation are named in the
+workflow's own header as still missing, not silently absent. The final job runs
+in the `release` environment; that environment currently has no protection
+rules, so publication is automatic once every gate succeeds — the human gate is
+the release-PR approval and the tag push, not a reviewer here.
 
 `_lint.yml`, `_test.yml` and `_e2e.yml` declare no trigger of their own
 (`on: workflow_call` only): each defines one job (`lint-types`, `tests`,
@@ -70,7 +98,7 @@ Three named, deliberate shapes a reader should not "fix":
   `pnpm/pnpm` has no tag there), so it moves by hand — tag and
   `package.json`'s `packageManager` together, because pnpm otherwise follows
   `packageManager` into the registry and the pin becomes decoration.
-- **The upgrade smoke's files, not pipes.** `container-external` writes each
+- **The upgrade smoke's files, not pipes.** `container-upgrade` writes each
   API answer to `/tmp` and parses it from there. Piping `curl` into `python3`
   reads the same and costs the same, but Scorecard's `downloadThenRun` audit
   flags every `curl … | <interpreter>` without looking at the URL — it read
@@ -81,12 +109,12 @@ Three named, deliberate shapes a reader should not "fix":
 ## `ci-required` — the required-check aggregator
 
 The ruleset requires `ci-required` and nothing else, so a job split never
-edits the ruleset. It judges three modes: an ordinary PR, a release PR (heavy jobs are skips by
-design, `version-bump` must pass), and an approved review of the release PR
-(the four `container*` jobs must pass; any other review owes nothing and is
-green). The job runs `if: always()` (a skipped required check
-passes — the hole this closes) and judges each result explicitly against the
-`needs` list it carries.
+edits the ruleset. It judges two modes: an ordinary PR, and a release PR (the
+heavy jobs are skips by design, `version-bump` must pass). There is no review
+mode and no approval-triggered container job: the release image is built from
+its tag by `publish.yml`, outside `ci-required`. The job runs `if: always()` (a
+skipped required check passes — the hole this closes) and judges each result
+explicitly against the `needs` list it carries.
 
 The verdicts — which skipped gate is owed, which result is red, and why — are
 stated once, in the `ci-required` job comment in `ci.yml`. This page does not
