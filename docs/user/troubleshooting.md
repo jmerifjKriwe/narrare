@@ -21,7 +21,7 @@ page:
 
 ```bash
 # compose
-docker compose -f docker-compose.release.yml logs -f narrare
+docker compose -f docker-compose.release.yml logs -f app
 
 # single container
 docker logs -f narrare
