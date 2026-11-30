@@ -1,9 +1,10 @@
 name: Container smoke
 description: >-
   Start the image against a throwaway pgvector server and assert what a first
-  boot must produce: the shell, an asset, the notices file, migrations to head,
-  the three extensions and the startup line that names the connection. One
-  definition, so the nightly build and the release gate cannot drift.
+  boot must produce: the shell, an asset, the notices file, a root favicon and
+  font, migrations to head, the three extensions and the startup line that
+  names the connection. One definition, so the nightly build and the release
+  gate cannot drift.
 
 inputs:
   image:
@@ -65,6 +66,11 @@ runs:
         [ -n "$asset" ]
         curl -sf -o /dev/null "$base$asset"
         curl -sf -o /dev/null "$base/THIRD-PARTY-NOTICES.txt"
+        # web/public/ lands at the build root: the shell links the favicons and
+        # the stylesheet fetches the fonts. Without a root-file route both 404
+        # on every page in production (#727).
+        curl -sf -o /dev/null "$base/favicon.svg"
+        curl -sf -o /dev/null "$base/fonts/eb-garamond-latin.woff2"
         # A first boot on an empty database runs the whole history.
         docker exec smoke-pg psql -U narrare -d narrare -tAc \
           'select version_num from alembic_version' | grep -q .

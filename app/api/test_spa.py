@@ -1,7 +1,7 @@
 """The built web app, served by the API: deep links work, misses stay misses.
 
 One process serves the product: FastAPI answers /api, the built SPA answers
-every other path. The five failures this pins, each of which reaches the user:
+every other path. The failures this pins, each of which reaches the user:
 
 * a deep link (``/novels/<id>``) returns 404 because no file has that name;
 * a missing bundle returns the shell with 200, so the browser reports a syntax
@@ -9,7 +9,11 @@ every other path. The five failures this pins, each of which reaches the user:
 * an unknown ``/api`` path returns HTML, so the client parses a page as JSON;
 * the shell is cached, so the next release keeps loading the old bundle;
 * the third-party notices 404, so the app serves bundled code whose licenses
-  demand an accompanying notice.
+  demand an accompanying notice;
+* a build-root file from ``web/public/`` (a font, a favicon) 404s, so the brand
+  typography and the tab icon never load in production;
+* a traversal or NUL-byte path reaches a file outside the build root or raises
+  instead of answering 404.
 """
 
 from typing import TYPE_CHECKING
@@ -26,7 +30,7 @@ ASSET = "console.log('narrare')"
 
 
 def _dist(root: Path) -> Path:
-    (root / "assets").mkdir()
+    (root / "assets").mkdir(parents=True)
     (root / "index.html").write_text(SHELL, encoding="utf-8")
     (root / "assets" / "app-abc123.js").write_text(ASSET, encoding="utf-8")
     return root
@@ -130,6 +134,151 @@ async def test_a_missing_root_file_is_not_the_shell(tmp_path: Path) -> None:
 
     assert response.status_code == 404
     assert response.text != SHELL
+
+
+async def test_a_root_font_is_served_and_revalidated(tmp_path: Path) -> None:
+    # Vite copies web/public/ to the build root, and the built stylesheet asks
+    # for the fonts by absolute URL. Without a root-file route every page falls
+    # back to system fonts in production.
+    dist = _dist(tmp_path)
+    (dist / "fonts").mkdir()
+    (dist / "fonts" / "eb-garamond-latin.woff2").write_bytes(b"wOF2")
+
+    async with _client(dist) as client:
+        response = await client.get("/fonts/eb-garamond-latin.woff2")
+
+    assert response.status_code == 200
+    assert response.content == b"wOF2"
+    assert response.headers["content-type"] == "font/woff2"
+    # The name carries no content hash: the browser may keep the bytes but must
+    # revalidate, so a release replaces a changed font instead of serving a
+    # stale copy, and an unchanged one costs a 304 instead of a re-download.
+    assert response.headers["cache-control"] == "no-cache"
+
+
+async def test_a_root_font_answers_304_when_unchanged(tmp_path: Path) -> None:
+    dist = _dist(tmp_path)
+    (dist / "fonts").mkdir()
+    (dist / "fonts" / "eb-garamond-latin.woff2").write_bytes(b"wOF2")
+
+    async with _client(dist) as client:
+        first = await client.get("/fonts/eb-garamond-latin.woff2")
+        again = await client.get(
+            "/fonts/eb-garamond-latin.woff2",
+            headers={"If-None-Match": first.headers["etag"]},
+        )
+
+    assert again.status_code == 304
+    assert not again.content
+
+
+async def test_a_changed_root_font_is_served_with_the_new_body(tmp_path: Path) -> None:
+    # A stale ETag must not pin the old bytes: after a release the file changes
+    # and the revalidation has to answer 200 with the new body.
+    dist = _dist(tmp_path)
+    (dist / "fonts").mkdir()
+    font = dist / "fonts" / "eb-garamond-latin.woff2"
+    font.write_bytes(b"old-font")
+
+    async with _client(dist) as client:
+        first = await client.get("/fonts/eb-garamond-latin.woff2")
+        font.write_bytes(b"new-font-body")
+        changed = await client.get(
+            "/fonts/eb-garamond-latin.woff2",
+            headers={"If-None-Match": first.headers["etag"]},
+        )
+
+    assert changed.status_code == 200
+    assert changed.content == b"new-font-body"
+
+
+async def test_a_root_font_revalidates_with_if_modified_since(tmp_path: Path) -> None:
+    dist = _dist(tmp_path)
+    (dist / "fonts").mkdir()
+    (dist / "fonts" / "eb-garamond-latin.woff2").write_bytes(b"wOF2")
+
+    async with _client(dist) as client:
+        first = await client.get("/fonts/eb-garamond-latin.woff2")
+        unchanged = await client.get(
+            "/fonts/eb-garamond-latin.woff2",
+            headers={"If-Modified-Since": first.headers["last-modified"]},
+        )
+        older = await client.get(
+            "/fonts/eb-garamond-latin.woff2",
+            headers={"If-Modified-Since": "Thu, 01 Jan 1970 00:00:00 GMT"},
+        )
+
+    assert unchanged.status_code == 304
+    assert older.status_code == 200
+    assert older.content == b"wOF2"
+
+
+async def test_a_root_favicon_is_served_with_no_cache(tmp_path: Path) -> None:
+    dist = _dist(tmp_path)
+    (dist / "favicon.svg").write_text("<svg/>", encoding="utf-8")
+
+    async with _client(dist) as client:
+        response = await client.get("/favicon.svg")
+
+    assert response.status_code == 200
+    assert response.text == "<svg/>"
+    assert response.headers["content-type"] == "image/svg+xml"
+    assert response.headers["cache-control"] == "no-cache"
+
+
+async def test_a_missing_root_font_is_a_404(tmp_path: Path) -> None:
+    async with _client(_dist(tmp_path)) as client:
+        response = await client.get("/fonts/missing.woff2")
+
+    assert response.status_code == 404
+    assert response.text != SHELL
+
+
+async def test_an_encoded_traversal_out_of_the_build_root_is_a_404(tmp_path: Path) -> None:
+    # The root-file route takes the request path, which arrives from the
+    # client. Encoded dot segments must not reach a file beside the build.
+    dist = _dist(tmp_path / "dist")
+    (tmp_path / "secret.txt").write_text("SECRET", encoding="utf-8")
+
+    async with _client(dist) as client:
+        for path in (
+            "/%2e%2e%2fsecret.txt",
+            "/..%2fsecret.txt",
+            "/sub/%2e%2e/%2e%2e/secret.txt",
+            # Suffixless targets are not files to the catch-all, so without an
+            # explicit dot-segment refusal they would answer with the shell.
+            "/..%2f..%2fetc%2fpasswd",
+        ):
+            response = await client.get(path)
+
+            assert response.status_code == 404, path
+            assert "SECRET" not in response.text, path
+            assert response.text != SHELL, path
+
+
+async def test_a_nul_byte_in_a_path_is_a_404(tmp_path: Path) -> None:
+    # A NUL byte cannot name a file, and realpath raises ValueError on it. The
+    # request path is attacker-controlled, so it must be a 404, not a 500.
+    async with _client(_dist(tmp_path)) as client:
+        for path in ("/%00", "/fonts/%00.woff2", "/assets/%00"):
+            response = await client.get(path)
+
+            assert response.status_code == 404, path
+            assert response.text != SHELL, path
+
+
+async def test_a_symlink_out_of_the_build_root_is_a_404(tmp_path: Path) -> None:
+    # A link at the build root that points outside it is not a file of the
+    # app: resolving the request path must not serve its target.
+    dist = _dist(tmp_path / "dist")
+    (tmp_path / "secret.txt").write_text("SECRET", encoding="utf-8")
+    (dist / "leak.txt").symlink_to(tmp_path / "secret.txt")
+
+    async with _client(dist) as client:
+        response = await client.get("/leak.txt")
+
+    assert response.status_code == 404
+    assert "SECRET" not in response.text
 
 
 async def test_an_unknown_api_path_stays_json(tmp_path: Path) -> None:
