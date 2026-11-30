@@ -41,12 +41,19 @@ import { capabilityRoutes } from "@shell/lib/generated/routes";
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient, takeNovelDeletedElsewhere } from "@shell/lib/query";
 import { rootRoute } from "@shell/routes/__root";
-import { de } from "@shell/lib/test/catalogs";
+import { de, en } from "@shell/lib/test/catalogs";
 
 import { AUTOSAVE_DELAY_MS } from "./useAutosave";
 import { requestDeskFocus } from "./workspace";
 
 const NOVEL_ID = "11111111-1111-1111-1111-111111111111";
+
+/** The words the held-clock case types and then hunts for on the wire: one
+ *  literal. The keyboard gets it as typed, leading space and period included;
+ *  the leak needle is its distinctive word, so a leaked body is caught
+ *  whatever happens to its spacing or its period. */
+const DRAFT_WORDS = " Ungesichert.";
+const DRAFT_NEEDLE = DRAFT_WORDS.trim().replace(/\.$/, "");
 
 // jsdom lays out nothing: Element geometry reports zeros, but Range geometry
 // is simply missing — and ProseMirror reads Range rects whenever it scrolls
@@ -273,6 +280,25 @@ async function renderWorkspace(novelId: string = NOVEL_ID) {
   return router;
 }
 
+/** A zen key at the page. The page's keydown listener is installed by the
+ *  passive phase of its mount commit. A cold mount — every test's first, the
+ *  query cache cleared after each — cannot lose the key: the node the caller
+ *  awaits is painted by a later data commit, and React flushes the mount's
+ *  pending passive phase at that commit's start, so the listener is in place
+ *  before the await returns (solo trace: listener 697, awaited heading painted
+ *  784). The cached remount is the one that races: this file's focus-flag case
+ *  mounts a second page with the cache warm, its ribbon door is painted before
+ *  that mount's passive phase, and a key sent as soon as the door is found can
+ *  arrive first (solo trace: door 390, listener 423; captured: the F9 148 ms
+ *  before the phase, lost, the wait polling a room that never opened until the
+ *  budget ran out). One flush here covers every zen key the file sends at a
+ *  page a just-mounted caller awaited, so no caller has to work out which
+ *  mount is cached; the Esc exits after a press need none of their own. */
+async function pressZenKey(key: string) {
+  await act(async () => {});
+  fireEvent.keyDown(document, { key });
+}
+
 beforeEach(() => {
   applyLocale("de");
   // TipTap's platform detection reads userAgent — the stub must carry it.
@@ -342,7 +368,12 @@ describe("the populated workspace", () => {
     expect(within(topbar).getByText("Dead Signal")).toBeTruthy();
     expect(await within(topbar).findByText("1.855 Wörter")).toBeTruthy();
     // The tab names the book.
-    expect(document.title).toBe("Dead Signal — Narrare");
+    // The tab's name is pushed by `usePageTitle`'s effect, one commit after the
+    // heading exists — and the shell's `applyBaseTitle` effect re-composes it
+    // once the German catalog is active (`web/routes/__root.tsx`, on the
+    // locale). Under load either lands a tick after `findByText` returns, so
+    // the title is awaited instead of racing the effect.
+    await waitFor(() => expect(document.title).toBe("Dead Signal — Narrare"));
   });
 
   it("selecting another scene moves the editor and the marker", async () => {
@@ -478,6 +509,16 @@ describe("loading, error and the 404 degrade", () => {
     expect(
       await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" }),
     ).toBeTruthy();
+  });
+
+  it("a language switch re-renders the novel failure that is on screen", async () => {
+    novelAnswer = async () => ({ data: undefined, response: new Response(null, { status: 503 }) });
+    await renderWorkspace();
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain(de["errors.server"]);
+    act(() => applyLocale("en"));
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toContain(en["errors.server"]));
   });
 
   it("a scene-list 503 names the server — never something unexpected", async () => {
@@ -716,7 +757,10 @@ describe("the delete flows — always allowed, the cascade honest", () => {
     await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
     // The draft's wire waits on the autosave's 800 ms debounce. Hold that
     // clock from the first keystroke, so the delete sequence cannot race it,
-    // then advance it only after the DELETE has landed.
+    // then advance it only after the DELETE has landed. The window opens after
+    // the render settles, and the render path arms no timer of its own: the
+    // autosave's debounce is armed by the first keystroke, after the clock is
+    // held, so no sub-second real timer can outlive the switch into it.
     vi.useFakeTimers();
     try {
       // Testing Library detects fake timers through a Jest-style global; with
@@ -728,10 +772,10 @@ describe("the delete flows — always allowed, the cascade honest", () => {
       // never flush it into a row that no longer exists.
       const user = userEvent.setup({
         pointerEventsCheck: 0,
-        advanceTimers: vi.advanceTimersByTime,
+        advanceTimers: vi.advanceTimersByTime.bind(vi),
       });
       screen.getByRole("textbox", { name: de["writing.workspace.editor.proseLabel"] }).focus();
-      await user.keyboard(" Ungesichert.");
+      await user.keyboard(DRAFT_WORDS);
       expect(await screen.findByText(de["writing.workspace.ribbon.unsaved"])).toBeTruthy();
 
       await openSceneMenu(/Szene 2 · Das Signal im Permafrost/);
@@ -757,7 +801,7 @@ describe("the delete flows — always allowed, the cascade honest", () => {
         ([path, init]) =>
           path === "/api/writing/scenes/{scene_id}" && init?.params?.path?.scene_id === "s12",
       );
-      expect(deleteCall).toBeGreaterThanOrEqual(0);
+      expect(deleteCall, "the s12 DELETE").toBeGreaterThanOrEqual(0);
       const deleteOrder = api.DELETE.mock.invocationCallOrder[deleteCall];
       const putsAfterDelete = api.PUT.mock.calls.filter(
         (_call, index) => api.PUT.mock.invocationCallOrder[index] > deleteOrder,
@@ -770,7 +814,7 @@ describe("the delete flows — always allowed, the cascade honest", () => {
       // The stronger fact the case exists for: the draft dies with the row, so
       // advancing its clock cannot put those words on any scene's wire.
       const draftLeaks = putsAfterDelete.filter((call) =>
-        ((call[1]?.body as { body?: string } | undefined)?.body ?? "").includes("Ungesichert"),
+        ((call[1]?.body as { body?: string } | undefined)?.body ?? "").includes(DRAFT_NEEDLE),
       );
       expect(draftLeaks).toEqual([]);
     } finally {
@@ -1252,7 +1296,7 @@ describe("zen mode (Task 18) — F9 clears the desk, Esc returns (D19)", () => {
   }
 
   async function enterZen() {
-    fireEvent.keyDown(document, { key: "F9" });
+    await pressZenKey("F9");
     expect(await screen.findByRole("button", { name: EXIT })).toBeTruthy();
   }
 
@@ -1303,11 +1347,11 @@ describe("zen mode (Task 18) — F9 clears the desk, Esc returns (D19)", () => {
   it("the pending focus flag dies with the page — unmount, remount, no door focus absent a fresh exit", async () => {
     await renderWorkspace();
     await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
-    await enterZen();
-    // The hazard the unmount cleanup owns (Task 21's review): an exit that
-    // navigates instead of remounting the columns leaves the flag pending
-    // with no door to take it. Set it as such an exit would — the room
-    // standing, the door gone — then leave the page without an exit.
+    // The hazard the unmount cleanup owns (Task 21's review): a focus flag
+    // still pending when the page leaves. Production sets it only while the
+    // room stands and the door is unmounted (returnFocusToDesk's other
+    // branch); the case's subject is the page's unmount, which owns the flag
+    // whatever set it, so it sets the flag directly.
     requestDeskFocus();
     cleanup();
     await renderWorkspace();
@@ -1316,15 +1360,18 @@ describe("zen mode (Task 18) — F9 clears the desk, Esc returns (D19)", () => {
     // unmount, the ref would have taken it and focused the door — unasked.
     expect(document.activeElement).not.toBe(door);
     // A fresh exit still returns the focus — the reset killed the stale
-    // flag, not the mechanism.
+    // flag, not the mechanism. One exit, not two: the case owns two full
+    // mounts already.
     await enterZen();
     fireEvent.keyDown(document, { key: "Escape" });
-    expect(await screen.findByTestId("workspace-ribbon")).toBeTruthy();
     await waitFor(() =>
       expect(document.activeElement).toBe(
         screen.getByRole("button", { name: de["writing.workspace.ribbon.focus"] }),
       ),
     );
+    // The focus wait already proves the door is back; the ribbon is the room's
+    // own face, asserted from that settled commit.
+    expect(screen.getByTestId("workspace-ribbon")).toBeTruthy();
   });
 
   it("the ribbon's Fokus door opens zen — the interim ends (Task 18)", async () => {
@@ -1340,7 +1387,7 @@ describe("zen mode (Task 18) — F9 clears the desk, Esc returns (D19)", () => {
     chaptersAnswer = async () => ({ data: [], response: ok() });
     await renderWorkspace();
     await screen.findByRole("heading", { level: 1, name: de["writing.workspace.emptyBook.editorTitle"] });
-    fireEvent.keyDown(document, { key: "F9" });
+    await pressZenKey("F9");
     expect(screen.queryByRole("button", { name: EXIT })).toBeNull();
     expect(
       screen.getByRole("heading", { level: 1, name: de["writing.workspace.emptyBook.editorTitle"] }),
@@ -1544,7 +1591,7 @@ describe("the zen swap window (the Codacy fix) — the transition locks the live
     const box = screen.getByRole("textbox", { name: PROSE });
     const user = userEvent.setup({ pointerEventsCheck: 0 });
     gate.hold();
-    fireEvent.keyDown(document, { key: "F9" });
+    await pressZenKey("F9");
     // The flush lands; the refetch the swap awaits is held — the window stands.
     await waitFor(() => expect(api.PUT).toHaveBeenCalled());
     await waitFor(() => expect(box.getAttribute("contenteditable")).toBe("false"));
@@ -1556,7 +1603,7 @@ describe("the zen swap window (the Codacy fix) — the transition locks the live
     expect(box.textContent).not.toContain("Fensterwort.");
     expect(api.PUT).toHaveBeenCalledTimes(1);
     // A second F9 in the window is ignored — one swap, not a toggle race.
-    fireEvent.keyDown(document, { key: "F9" });
+    await pressZenKey("F9");
     gate.release();
     // The swap lands: the room stands on the saved words, its editor live,
     // the pending flag lifted (the exit chip wears its resting face).
@@ -1575,7 +1622,7 @@ describe("the zen swap window (the Codacy fix) — the transition locks the live
     const gate = refetchGate();
     await renderWorkspace();
     await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
-    fireEvent.keyDown(document, { key: "F9" });
+    await pressZenKey("F9");
     expect(await screen.findByRole("button", { name: EXIT })).toBeTruthy();
     await typeIntoProse(" Noch ein Satz.");
     const box = screen.getByRole("textbox", { name: PROSE });
@@ -1610,7 +1657,7 @@ describe("the zen swap window (the Codacy fix) — the transition locks the live
     await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
     await typeIntoProse(" Ungesichert.");
     putSceneAnswer = async () => ({ data: undefined, response: new Response(null, { status: 503 }) });
-    fireEvent.keyDown(document, { key: "F9" });
+    await pressZenKey("F9");
     await waitFor(() => expect(api.PUT).toHaveBeenCalled());
     // The failed flush keeps the room closed (the writer saves first) and
     // lifts the window: the door rests, the prose edits again.

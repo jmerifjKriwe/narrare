@@ -42,7 +42,6 @@ import { useCallback, useMemo, useState } from "react";
 
 import { useTranslation } from "@shell/lib/i18n";
 import { usePageTitle } from "@shell/lib/pageTitle";
-import { useEntitiesQuery, useNovelRelationsQuery } from "@shell/lib/query";
 import { CARD_EYEBROW, FOCUS } from "@shell/ui/card";
 import { Icon } from "@shell/ui/icons";
 import { useToast } from "@shell/ui/toast";
@@ -50,6 +49,7 @@ import { useToast } from "@shell/ui/toast";
 import { EntityDossier } from "./EntityDossier";
 import { EntityCreateDialog } from "./entityCreate/EntityCreateDialog";
 import { TYPE_KEYS, entityTypeIcon, entityTypeLabel, typeTheme } from "./entityTypes";
+import { useCanonRoster, type CanonMatch } from "./useCanonRoster";
 
 const DOSSIERS_PATH = "/novels/$novelId/knowledge/dossiers";
 const GRAPH_PATH = "/novels/$novelId/knowledge/graph";
@@ -63,6 +63,11 @@ function tabClass(active: boolean): string {
   }`;
 }
 
+/** The dossiers' own search text: the name OR the body — the graph searches
+ *  the name alone, and each page's predicate is its own. */
+const matchesNameOrBody: CanonMatch = (entity, needle) =>
+  entity.name.toLowerCase().includes(needle) || entity.content.toLowerCase().includes(needle);
+
 export function DossiersPage() {
   const t = useTranslation();
   const toast = useToast();
@@ -71,15 +76,14 @@ export function DossiersPage() {
   const navigate = useNavigate();
   usePageTitle(t("knowledge.dossiers.title"));
 
-  const entities = useEntitiesQuery(novelId);
-  const relations = useNovelRelationsQuery(novelId);
-
   const [activeType, setActiveType] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [creating, setCreating] = useState(false);
 
-  const entityList = useMemo(() => entities.data ?? [], [entities.data]);
-  const relationList = useMemo(() => relations.data ?? [], [relations.data]);
+  // The canon roster — the two reads and everything both canon pages spell
+  // over them (useCanonRoster); the page's own derivations follow.
+  const { entityList, relationList, visible, selected, selectedRelations, entitiesPending, pending, failed, retry } =
+    useCanonRoster(novelId, selectedId, { activeType, query, matches: matchesNameOrBody });
 
   // The honest relation count per entity — both directions, a self-loop
   // once (the same edges the dossier's relation list shows).
@@ -93,20 +97,6 @@ export function DossiersPage() {
     }
     return counts;
   }, [relationList]);
-
-  // --- The client-side filter: type AND (name OR body) --------------------
-  const needle = query.trim().toLowerCase();
-  const visible = useMemo(
-    () =>
-      entityList.filter(
-        (entity) =>
-          (activeType === null || entity.type === activeType) &&
-          (needle === "" ||
-            entity.name.toLowerCase().includes(needle) ||
-            entity.content.toLowerCase().includes(needle)),
-      ),
-    [entityList, activeType, needle],
-  );
 
   // The tabs' real counts — the contract's eight types, in contract order.
   const typeCounts = useMemo(() => {
@@ -128,8 +118,6 @@ export function DossiersPage() {
     [navigate, novelId],
   );
 
-  const selected = selectedId !== undefined ? (entityList.find((entity) => entity.id === selectedId) ?? null) : null;
-
   // The sibling door and the rail's graph area share one crossing: only a
   // LIVING selection travels — a dead id on the URL resolves to no entity
   // and is never handed to the graph (the review's stale-param finding).
@@ -140,24 +128,6 @@ export function DossiersPage() {
       search: selected !== null ? { entity: selected.id } : {},
     });
   }, [navigate, novelId, selected]);
-
-  const selectedRelations = useMemo(
-    () =>
-      selected === null
-        ? []
-        : relationList.filter(
-            (relation) => relation.from_entity_id === selected.id || relation.to_entity_id === selected.id,
-          ),
-    [relationList, selected],
-  );
-
-  // --- The honest states --------------------------------------------------
-  const pending = entities.isPending || relations.isPending;
-  const failed = entities.isError || relations.isError;
-  function retry() {
-    void entities.refetch();
-    void relations.refetch();
-  }
 
   const selectedTheme = selected !== null ? typeTheme(selected.type) : null;
 
@@ -469,7 +439,7 @@ export function DossiersPage() {
         <EntityCreateDialog
           novelId={novelId}
           entities={entityList}
-          rosterSettled={!entities.isPending}
+          rosterSettled={!entitiesPending}
           openerId="dossiers-new-dossier"
           onClose={() => setCreating(false)}
           onCreated={(entity, relations) => {

@@ -1,6 +1,6 @@
 # The GitHub surface — a map
 
-**Status:** as configured on 2026-11-09 (first captured 2026-11-05) (the [GitHub platform design](../superpowers/specs/2026-11-05-github-platform-design.md) is the record of the decisions and their reasons; this page is the map of what now exists, not a second rulebook)
+**Status:** as configured on 2026-11-29 (first captured 2026-11-05) (the [GitHub platform design](../superpowers/specs/2026-11-05-github-platform-design.md) is the record of the decisions and their reasons; this page is the map of what now exists, not a second rulebook)
 
 What lives here: `.github/workflows/` (the workflows), `.github/actions/` (the
 composite setup), `.github/dependabot.yml`, the repository settings and the
@@ -58,10 +58,10 @@ Three named, deliberate shapes a reader should not "fix":
   `_lint.yml`, `_test.yml`, `_e2e.yml`).
 - **Pin hygiene.** Actions are pinned by commit SHA with a trailing release
   comment; Dependabot's weekly `github-actions` group keeps them current.
-  Six values it cannot see are read from the tree by
+  Five values it cannot see are read from the tree by
   `scripts/check_pins.py` and reported monthly by `pins.yml` in one
   `ci/tool-pins` issue: actionlint's version comment **and** its image
-  digest, zizmor's `version:` input, the Codecov CLI, `pip-audit`, and the
+  digest, zizmor's `version:` input, `pip-audit`, and the
   Postgres image digest. The same monthly run now also resolves every
   `owner/repo@<sha>` action pin against the GitHub API, so a SHA that never
   existed (a typo, a fabricated pin) reddens the run instead of waiting for
@@ -137,7 +137,7 @@ exits 2; an unknown changed file path still fails open to every suite.
 
 | Setting | State |
 | --- | --- |
-| `allowed_actions` | `selected`: GitHub-owned + verified creators + the explicit third-party allowlist — `astral-sh`, `pnpm`, `extractions`, `gitleaks`, `codecov`, `googleapis`, `softprops`, `docker`, `sigstore`, `ossf`, `zizmorcore`. A new third-party action is a one-line settings change |
+| `allowed_actions` | `selected`: GitHub-owned + verified creators + the explicit third-party allowlist — `astral-sh`, `pnpm`, `extractions`, `gitleaks`, `googleapis`, `softprops`, `docker`, `sigstore`, `ossf`, `zizmorcore`, `SonarSource`. A new third-party action is a one-line settings change |
 | `sha_pinning_required` | `true` — the SHA pins this directory carries stop being convention and become enforced |
 | `delete_branch_on_merge` | `false` |
 | `allow_auto_merge` | `false` |
@@ -282,7 +282,8 @@ corpus is checked in, so a fix that regresses a known shape is re-found.
   file, which stops every updater. Its base image pins are digest-pinned, so a
   bump is rare.
 - The `web` stage's Node major follows `.nvmrc`, a test holds it, and
-  Dependabot moves the image inside the major.
+  Dependabot's allowed move is inside the major; a cross-major pull request
+  stays red until `.nvmrc` moves with it.
 - `rebase-strategy` is the default (`auto`); the old `disabled` let PRs rot
   behind strict status checks.
 - Every update commits as `chore(<scope>)` — Dependabot's default

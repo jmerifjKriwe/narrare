@@ -131,7 +131,9 @@ def test_the_stage_put_moves_the_card_by_hand(page: Page, installed: Stack) -> N
     _open(page, novel_id)
 
     ankunft = page.get_by_test_id("storyboard-card").filter(has_text="Ankunft")
-    ankunft.get_by_role("combobox", name="Phase des Kapitels").select_option(label="Auflösung")
+    ankunft.get_by_role("combobox", name="Phase des Kapitels: Ankunft").select_option(
+        label="Auflösung"
+    )
     resolution = _stage(page, "Auflösung")
     moved = resolution.get_by_test_id("storyboard-card").filter(has_text="Ankunft")
     expect(moved).to_be_visible()

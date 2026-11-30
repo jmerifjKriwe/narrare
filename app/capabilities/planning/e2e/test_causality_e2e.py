@@ -33,6 +33,81 @@ if TYPE_CHECKING:
 pytestmark = [pytest.mark.e2e, pytest.mark.timeout(240)]
 
 
+def _keyboard_scrolls_track(page: Page) -> None:
+    """The causality track is on the keyboard and really moves: focus it,
+    prove it overflows horizontally, then two ArrowRight presses each advance
+    its own scrollLeft while the page's scrollY stays put. Chromium applies
+    the keyboard scroll on a later task, so each press waits for the offset
+    to pass its prior value, then settles two equal animation frames before
+    sampling — a smooth scroll's tail can never satisfy the next wait."""
+    track = page.get_by_test_id("causality-track")
+    track.focus()
+    expect(track).to_be_focused()
+
+    measured = track.evaluate(
+        """(element) => ({
+            scrollWidth: element.scrollWidth,
+            clientWidth: element.clientWidth,
+        })"""
+    )
+    assert measured["scrollWidth"] > measured["clientWidth"], (
+        f"the causality track is not scrollable before the keyboard proof: {measured}"
+    )
+
+    def scroll_left() -> int:
+        return track.evaluate("element => element.scrollLeft")
+
+    def settle() -> None:
+        result = track.evaluate(
+            """(element) => new Promise((resolve) => {
+                let previous = element.scrollLeft;
+                let stable = 0;
+                let frames = 0;
+                const tick = () => {
+                    const current = element.scrollLeft;
+                    stable = current === previous ? stable + 1 : 0;
+                    previous = current;
+                    frames += 1;
+                    if (stable >= 2) {
+                        resolve({ settled: true, value: current });
+                        return;
+                    }
+                    if (frames >= 120) {
+                        resolve({ settled: false, value: current });
+                        return;
+                    }
+                    requestAnimationFrame(tick);
+                };
+                requestAnimationFrame(tick);
+            })"""
+        )
+        assert result["settled"], (
+            "the causality track's scrollLeft never settled after 120 frames "
+            f"(two equal samples required): {result}"
+        )
+
+    def wait_past(previous: int) -> None:
+        page.wait_for_function(
+            "([element, previousLeft]) => element.scrollLeft > previousLeft",
+            arg=[track.element_handle(), previous],
+        )
+
+    window_before = page.evaluate("() => window.scrollY")
+    settle()
+    start = scroll_left()
+    for _ in range(2):
+        track.press("ArrowRight")
+        wait_past(start)
+        settle()
+        moved = scroll_left()
+        assert moved > start, f"ArrowRight left the causality track at {moved}px"
+        start = moved
+    window_after = page.evaluate("() => window.scrollY")
+    assert window_after == window_before, (
+        f"the causality track scrolled the page: {window_before}px -> {window_after}px"
+    )
+
+
 def _seed_chain(novel_id: str) -> list[str]:
     """Four chapters: a full scene, a gapped one, an answered one, a
     chapter the fan answers with nothing — the label card stands alone —
@@ -147,6 +222,15 @@ def test_the_chain_renders_the_seeded_scenes(page: Page, installed: Stack) -> No
     # the siblings (a scan after the walk would grade the storyboard, not
     # this surface).
     assert_accessible(page)
+
+    # The track is keyboard-reachable and scrolls for real on a screen where
+    # the chain cannot fit — the small viewport is the reason the region
+    # exists. The wide face's axe scan above stays the graded surface.
+    wide = page.viewport_size
+    assert wide is not None
+    page.set_viewport_size({"width": 390, "height": 844})
+    _keyboard_scrolls_track(page)
+    page.set_viewport_size(wide)
 
     # The sibling doors walk on the populated face.
     page.get_by_test_id("causality-timeline-door").click()

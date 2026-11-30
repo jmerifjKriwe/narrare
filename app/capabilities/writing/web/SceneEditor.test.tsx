@@ -194,9 +194,12 @@ describe("the editing surface", () => {
   });
 
   it("leaves the prose to the interface's language when the manuscript names none", async () => {
-    const { container } = render(
-      <SceneEditor body="Text" onChange={vi.fn()} label="Scene" language={null} />,
+    const { container, rerender } = render(
+      <SceneEditor body="Text" onChange={vi.fn()} label="Scene" language="ja" />,
     );
+    await waitFor(() => expect(container.querySelector(".ProseMirror")?.getAttribute("lang")).toBe("ja"));
+
+    rerender(<SceneEditor body="Text" onChange={vi.fn()} label="Scene" language={null} />);
     await waitFor(() =>
       expect(container.querySelector(".ProseMirror")?.hasAttribute("lang")).toBe(false),
     );

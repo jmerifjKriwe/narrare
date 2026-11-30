@@ -394,6 +394,42 @@ def test_a_well_formed_language_is_stored_as_the_archive_wrote_it() -> None:
     assert parsed.language == "DE"
 
 
+def test_a_padded_language_is_stored_trimmed_with_its_case_kept() -> None:
+    """The stored tag is the tag, not the archive's surrounding whitespace.
+
+    Validation folds (trims) before it asks whether the value names a tag, so
+    ``" de"`` is accepted; what the novel stores must be the accepted tag,
+    whose case is preserved as written.
+    """
+    files = {
+        "metadata.json": json.dumps({"title": "X", "language": " de"}).encode(),
+        "chapters/a.md": b"Text.\n",
+    }
+
+    parsed = parse_archive(open_zip(zip_bytes(files)))
+
+    assert parsed.language == "de"
+
+
+def test_a_padded_tag_is_measured_by_the_stored_width() -> None:
+    """The width check measures what is stored, not the archive's padding.
+
+    The tag is exactly the column width; the padding around it would push the
+    raw value past 64. Since the stored value is the trimmed tag, that is the
+    value the width gate must measure.
+    """
+    tag = f"de-{'-'.join(['abcdefgh'] * 6)}-abcdefg"
+    assert len(tag) == 64
+    files = {
+        "metadata.json": json.dumps({"title": "X", "language": f"  {tag}  "}).encode(),
+        "chapters/a.md": b"Text.\n",
+    }
+
+    parsed = parse_archive(open_zip(zip_bytes(files)))
+
+    assert parsed.language == tag
+
+
 def test_a_language_tag_of_exactly_the_column_width_parses() -> None:
     """Exactly 64 characters is inside the width; only 65 refuses."""
     tag = f"de-{'-'.join(['abcdefgh'] * 6)}-abcdefg"

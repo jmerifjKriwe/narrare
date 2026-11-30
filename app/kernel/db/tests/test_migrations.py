@@ -17,6 +17,7 @@ import asyncio
 import shutil
 import subprocess
 import sys
+import threading
 from os import environ, utime
 from pathlib import Path
 from time import monotonic
@@ -2296,6 +2297,43 @@ async def test_dump_retention_keeps_the_newest(url: str, tmp_path: Path) -> None
     kept_anyway = await dump_database(url, tmp_path, keep=0)
     assert kept_anyway.exists()
     assert [path.name for path in tmp_path.iterdir()] == [kept_anyway.name]
+
+
+async def test_dump_reads_never_block_the_event_loop(
+    url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """No synchronous ``Path.open`` runs on the loop thread while a dump is taken (S7493).
+
+    ``_accept_dump`` read the artifact's magic with a synchronous
+    ``Path.open`` on the event-loop thread; the write and the acceptance
+    probes already run in worker threads. The recording probe names the
+    thread each open happens on, so the regression is the loop thread and
+    not merely the presence of an ``open`` call. The dump's bytes and
+    ``keep`` retention are asserted beside it: the read is offloaded, not
+    dropped.
+    """
+    database = url.rsplit("/", 1)[-1]
+    stale = tmp_path / f"{database}-20200101T00000000000000.dump"
+    stale.write_bytes(b"an older dump")
+
+    loop_thread = threading.get_ident()
+    opens: list[tuple[str, int]] = []
+    real_open = Path.open
+
+    def _recording_open(self: Path, *args: Any, **kwargs: Any) -> Any:
+        opens.append((self.name, threading.get_ident()))
+        return cast("IO[bytes]", real_open(self, *args, **kwargs))
+
+    monkeypatch.setattr(Path, "open", _recording_open)
+
+    dump = await dump_database(url, tmp_path, keep=1)
+
+    # Snapshot before reading the dump back: ``read_bytes`` opens on the loop.
+    during = list(opens)
+    assert [name for name, thread in during if thread == loop_thread] == []
+    assert dump.read_bytes()[:5] == b"PGDMP"
+    # keep=1: the stale dump of this database was evicted, the fresh one stays.
+    assert [path.name for path in tmp_path.iterdir()] == [dump.name]
 
 
 async def test_retention_counts_only_this_database(url: str, tmp_path: Path) -> None:

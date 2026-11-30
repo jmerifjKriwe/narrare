@@ -221,8 +221,43 @@
  * base's generic family last: a generic family declared ahead of a Han family
  * is resolved against the system's whole fallback list (fontconfig), and the
  * Han families named after it would never be consulted.
+ *
+ * There are three Chinese rules because CSS's `:lang()` is extended filtering,
+ * with an implicit wildcard between subtags: the Simplified rule also matches
+ * `zh-Hant`, `zh-TW`, `zh-HK` and `zh-MO`, and `:lang(zh-TW)`/`:lang(zh-HK)`
+ * also match an explicit `zh-Hans` in those regions. The general rule stands
+ * first — after the Traditional list it would take the unscripted Traditional
+ * tags back — the Traditional rule follows it, and the explicit-`Hans` rule
+ * stands last, so each script keeps its own faces whatever the region says. A
+ * bare `zh`, `zh-CN`, `zh-SG`, `zh-Hans` and `zh-Hans-CN` keep the Simplified
+ * rule.
  */
 :lang(zh) {
+  --font-ui:
+    "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue",
+    "Noto Sans", Arial, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol",
+    "Noto Color Emoji", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC",
+    "Source Han Sans SC", sans-serif;
+  --font-serif:
+    "EB Garamond", Georgia, "Times New Roman", "Songti SC", "SimSun", "Noto Serif CJK SC",
+    "Source Han Serif SC", serif;
+}
+
+:lang(zh-Hant),
+:lang(zh-TW),
+:lang(zh-HK),
+:lang(zh-MO) {
+  --font-ui:
+    "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue",
+    "Noto Sans", Arial, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol",
+    "Noto Color Emoji", "PingFang TC", "Microsoft JhengHei", "Noto Sans CJK TC",
+    "Source Han Sans TC", sans-serif;
+  --font-serif:
+    "EB Garamond", Georgia, "Times New Roman", "Songti TC", "MingLiU", "Noto Serif CJK TC",
+    "Source Han Serif TC", serif;
+}
+
+:lang(zh-Hans) {
   --font-ui:
     "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue",
     "Noto Sans", Arial, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol",

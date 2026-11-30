@@ -31,7 +31,7 @@ from app.api.main import app
 from app.capabilities.writing.models import DailyWords
 from app.capabilities.writing.repository import DailyWordsRepository, NovelRepository
 from app.capabilities.writing.schemas import SceneCreate, SceneUpdate
-from app.capabilities.writing.service import WritingService
+from app.capabilities.writing.service import FieldRefusedError, WritingService
 from app.kernel.auth import LOCAL_USER_ID
 from app.kernel.contracts.models import User
 from app.kernel.db.session import Session
@@ -263,11 +263,23 @@ async def test_the_window_bounds_are_inclusive(days: int) -> None:
         _assert_window(body, days)
 
 
-@pytest.mark.parametrize("days", [0, -1, 366])
+@pytest.mark.parametrize("days", [0, -1, 366, 10**9])
 async def test_a_window_outside_the_bounds_is_refused(days: int) -> None:
     async with _client() as client:
         response = await client.get("/api/writing/activity", params={"days": days})
         assert response.status_code == 422
+
+
+@pytest.mark.parametrize("days", [0, -1, 366])
+async def test_the_service_refuses_a_window_outside_the_bounds(days: int) -> None:
+    """The service is the authority behind the route's query validation: a
+    window outside 1..365 is refused before the points loop, so a caller
+    that bypasses the route cannot ask for unbounded work (CWE-606)."""
+    async with Session() as session:
+        service = WritingService(session, LOCAL_USER_ID)
+        with pytest.raises(FieldRefusedError) as refused:
+            await service.activity(days)
+        assert refused.value.fields == ("days",)
 
 
 async def test_the_streak_counts_consecutive_days_ending_today() -> None:

@@ -595,6 +595,66 @@ const SETTINGS_ROW = {
   email: "h.calder@station7.de",
 };
 
+describe("useSettingsQuery — the tolerant read keeps a settled row through an outage", () => {
+  const TOLERANT_ROW = {
+    locale: "de",
+    theme: "light",
+    author_name: "H. Calder",
+    daily_goal_words: 500,
+    email: "h.calder@station7.de",
+  };
+  const NULLS = {
+    locale: null,
+    theme: null,
+    author_name: null,
+    daily_goal_words: null,
+    email: null,
+  };
+
+  it("keeps the settled row when a refetch throws", async () => {
+    api.GET.mockResolvedValueOnce({ data: SETTINGS_ROW, response: ok() });
+    const { result } = renderHook(() => useSettingsQuery(), { wrapper });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+
+    api.GET.mockRejectedValueOnce(new Error("offline"));
+    await act(async () => {
+      await queryClient.refetchQueries({ queryKey: ["settings"], exact: true });
+    });
+
+    // The outage may not erase a row the boot already adopted: the cached
+    // answer is the honest reply, not the dressed nulls.
+    await waitFor(() => expect(result.current.data).toEqual(TOLERANT_ROW));
+    expect(queryClient.getQueryData(["settings"])).toEqual(TOLERANT_ROW);
+  });
+
+  it("keeps the settled row when a refetch answers non-ok without a body", async () => {
+    api.GET.mockResolvedValueOnce({ data: SETTINGS_ROW, response: ok() });
+    const { result } = renderHook(() => useSettingsQuery(), { wrapper });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+
+    api.GET.mockResolvedValueOnce({
+      data: undefined,
+      response: new Response(null, { status: 503 }),
+    });
+    await act(async () => {
+      await queryClient.refetchQueries({ queryKey: ["settings"], exact: true });
+    });
+
+    await waitFor(() => expect(result.current.data).toEqual(TOLERANT_ROW));
+    expect(queryClient.getQueryData(["settings"])).toEqual(TOLERANT_ROW);
+  });
+
+  it("still answers the boot's outage with nulls when no row is cached", async () => {
+    api.GET.mockRejectedValueOnce(new Error("offline"));
+    const { result } = renderHook(() => useSettingsQuery(), { wrapper });
+
+    // The first read has nothing to keep: the boot's contract is the nulls
+    // that let its gate open.
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(result.current.data).toEqual(NULLS);
+  });
+});
+
 describe("useSettings — the settings surface's strict read", () => {
   it("fills [\"settings\",\"read\"] with the row a 200 carried", async () => {
     api.GET.mockResolvedValueOnce({ data: SETTINGS_ROW, response: ok() });

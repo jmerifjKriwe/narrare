@@ -90,6 +90,12 @@ def main() -> None:
     if root.exists():
         raise SystemExit(f"{root} already exists")
 
+    # Read through the generator's own `locales()` before the first mkdir: the
+    # set and its order are the ones `just generate` will demand, and a tree
+    # the generator refuses must stop the scaffolder before it writes anything —
+    # otherwise a retry on the fixed tree meets "already exists".
+    catalog_locales = locales(Path("."))
+
     (root / "tests").mkdir(parents=True)
     (root / "e2e").mkdir()
     (root / "__init__.py").write_text("", encoding="utf-8")
@@ -99,12 +105,9 @@ def main() -> None:
     )
     (root / "e2e" / "conftest.py").write_text(E2E_FIXTURE.format(name=name), encoding="utf-8")
     # Every catalog the generator discovers must carry the capability's title:
-    # the scaffold writes one file per language the registry declares — read
-    # through the generator's own `locales()`, so the set and its order are the
-    # ones `just generate` will demand — with the English label as the
-    # placeholder, so the first `just generate` is green and translation is the
-    # next edit.
-    catalog_locales = locales(Path("."))
+    # the scaffold writes one file per language the registry declares — with the
+    # English label as the placeholder, so the first `just generate` is green
+    # and translation is the next edit.
     catalog = {f"{name}.heading": name.replace("_", " ").title()}
     for locale in catalog_locales:
         source = root / "web" / "i18n" / f"{locale}.json"

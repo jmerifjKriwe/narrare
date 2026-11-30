@@ -450,3 +450,21 @@ def test_the_language_contract_rides_one_home_and_the_chrome_frames_only_the_she
     expect(page.locator("header").get_by_role("button", name="Suchen")).to_be_disabled()
     assert _rows("SELECT locale FROM users") == [("de",)]
     assert_accessible(page)
+
+
+def test_a_cross_origin_setup_write_is_refused_before_the_handler(page: Page, stack: Stack) -> None:
+    """A foreign Origin on the real setup write is the guard's 403, not the
+    route's 422.
+
+    The payload is invalid on purpose: a request that reached FastAPI's body
+    validation would answer 422. The uniform refusal proves the assembly
+    boundary answered first, and the empty novel table proves nothing ran.
+    """
+    refusal = page.request.post(
+        BASE + "/api/setup",
+        headers={"Origin": "https://evil.example", "Content-Type": "application/json"},
+        data='{"novel_title": ""}',
+    )
+    assert refusal.status == 403
+    assert refusal.json() == {"detail": "cross-origin request refused"}
+    assert _rows("SELECT id FROM novels") == []
