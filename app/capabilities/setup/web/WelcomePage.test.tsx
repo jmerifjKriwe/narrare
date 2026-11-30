@@ -141,7 +141,14 @@ describe("the welcome screen", () => {
     expect(screen.getByText(de["setup.welcome.heroBody"])).toBeTruthy();
     // The du-tone is the copy's own: "deiner", not "Ihrer".
     expect(screen.getByText(/zu deiner eigenen Erzählarchitektur/)).toBeTruthy();
-    expect(document.title).toBe(`${de["setup.welcome"]} — ${t("app.title")}`);
+    // The tab's name is pushed by `usePageTitle`'s effect, one commit after the
+    // heading exists — and the shell's `applyBaseTitle` effect re-composes it
+    // once the German catalog is active (`web/routes/__root.tsx`, on the
+    // locale). Under load either lands a tick after `findByRole` returns, so
+    // the title is awaited instead of racing the effect.
+    await waitFor(() =>
+      expect(document.title).toBe(`${de["setup.welcome"]} — ${t("app.title")}`),
+    );
     expect(screen.getByRole("radio", { name: "Deutsch" }).getAttribute("aria-checked")).toBe("true");
   });
 
