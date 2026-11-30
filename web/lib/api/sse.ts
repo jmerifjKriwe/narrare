@@ -9,7 +9,9 @@
  * it parses, and a continuation must arrive piece by piece — the ghost
  * preview grows with the wire. The reader owns only the framing (the SSE
  * field grammar the kernel spells); what a frame's payload means belongs to
- * the capability that asked.
+ * the capability that asked. `readAnswer` carries the ending on top of it:
+ * the frame loop, the abort check and the one terminal frame, spelled once
+ * for every consumer.
  */
 
 /** One frame as the wire delivers it: the event name (`message` when the
@@ -88,5 +90,59 @@ export async function* readSse(body: ReadableStream<Uint8Array>): AsyncGenerator
     if (last !== null) yield last;
   } finally {
     reader.releaseLock();
+  }
+}
+
+/** What one running stream tells its consumer: a data frame's raw payload
+ *  (`data` before the end — the consumer knows whether it carries a delta, a
+ *  context or sources), the done frame, or the one ending that failed. */
+export interface AnswerReader {
+  frame(data: string): void;
+  done(): void;
+  error(code: string): void;
+}
+
+/** The code a terminal error frame carries — the payload's own `code`, or
+ *  the contract's fallback when a malformed frame names none. */
+function errorCodeOf(data: string): string {
+  try {
+    const payload = JSON.parse(data) as { code?: unknown };
+    return typeof payload.code === "string" ? payload.code : "unknown";
+  } catch {
+    return "unknown";
+  }
+}
+
+/**
+ * Read one answer to its single terminal frame. The frame loop, the abort
+ * check and the ending rules are the same for every consumer: a data frame
+ * hands its raw payload over, `event: done` ends the read, `event: error`
+ * ends it with its code (`unknown` when the frame names none), a close
+ * without a terminal frame is the silent close the routers' docblocks
+ * forbid, named `interrupted`, and a read that throws is `network`. Every
+ * frame is checked against the stop first — after it, nothing reaches the
+ * reader and no ending is reported: a chosen stop is no failure.
+ */
+export async function readAnswer(
+  body: ReadableStream<Uint8Array>,
+  signal: AbortSignal,
+  reader: AnswerReader,
+): Promise<void> {
+  try {
+    for await (const frame of readSse(body)) {
+      if (signal.aborted) return;
+      if (frame.event === "done") {
+        reader.done();
+        return;
+      }
+      if (frame.event === "error") {
+        reader.error(errorCodeOf(frame.data));
+        return;
+      }
+      reader.frame(frame.data);
+    }
+    if (!signal.aborted) reader.error("interrupted");
+  } catch {
+    if (!signal.aborted) reader.error("network");
   }
 }

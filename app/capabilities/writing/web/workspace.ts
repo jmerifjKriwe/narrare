@@ -35,7 +35,7 @@ import {
   type Series,
   type Storyboard,
 } from "@shell/lib/api/client";
-import { readSse } from "@shell/lib/api/sse";
+import { readAnswer } from "@shell/lib/api/sse";
 import { catalogs } from "@shell/lib/generated/catalogs";
 import type { MessageKey } from "@shell/lib/i18n";
 import { queryClient, refused as refusedRequest } from "@shell/lib/query";
@@ -661,17 +661,6 @@ export function promptWithinBound(prompt: string): boolean {
   return codePoints >= 1 && codePoints <= PROMPT_MAX_LENGTH;
 }
 
-/** The code a terminal error frame carries — the payload's own `code`, or
- *  the contract's fallback when a malformed frame names none. */
-function errorCodeOf(data: string): string {
-  try {
-    const payload = JSON.parse(data) as { code?: unknown };
-    return typeof payload.code === "string" ? payload.code : "unknown";
-  } catch {
-    return "unknown";
-  }
-}
-
 /** The delta a data frame carries, or null when it carries none. */
 function deltaOf(data: string): string | null {
   try {
@@ -726,24 +715,14 @@ async function consumeContinuation(
     sink.error(`http-${response.status}`);
     return;
   }
-  try {
-    for await (const frame of readSse(response.body)) {
-      if (signal.aborted) return;
-      if (frame.event === "done") {
-        sink.done();
-        return;
-      }
-      if (frame.event === "error") {
-        sink.error(errorCodeOf(frame.data));
-        return;
-      }
-      const delta = deltaOf(frame.data);
+  await readAnswer(response.body, signal, {
+    frame: (data) => {
+      const delta = deltaOf(data);
       if (delta !== null) sink.delta(delta);
-    }
-    if (!signal.aborted) sink.error("interrupted");
-  } catch {
-    if (!signal.aborted) sink.error("network");
-  }
+    },
+    done: () => sink.done(),
+    error: (code) => sink.error(code),
+  });
 }
 
 /**

@@ -19,7 +19,7 @@
  *
  * The live test rides `fetch`, not the typed client: openapi-fetch buffers
  * the whole answer before it parses, and the test's answer must arrive piece
- * by piece — the writing continuation's transport (W4), the same `readSse`
+ * by piece — the writing continuation's transport (W4), the same `readAnswer`
  * reader, the same frame grammar (one context frame, then deltas, then the
  * one terminal event). The pre-stream failures (409/429/502/503 and the
  * save gate's 422) are JSON answers, not SSE — named by their status.
@@ -33,7 +33,7 @@ import {
   type PromptPreview,
   type PromptSummary,
 } from "@shell/lib/api/client";
-import { readSse } from "@shell/lib/api/sse";
+import { readAnswer } from "@shell/lib/api/sse";
 import { queryClient } from "@shell/lib/query";
 
 /** The wire's failure, enriched for the faces: the status picks the copy
@@ -343,43 +343,23 @@ export async function startLiveTest(
     sink.failed(response.status);
     return;
   }
-  try {
-    for await (const frame of readSse(response.body)) {
-      if (signal.aborted) return;
-      if (frame.event === "done") {
-        sink.done();
-        return;
-      }
-      if (frame.event === "error") {
-        let code = "unknown";
-        try {
-          const payload = JSON.parse(frame.data) as { code?: unknown };
-          if (typeof payload.code === "string") code = payload.code;
-        } catch {
-          // The frame's payload is the contract's own JSON; a broken one
-          // names itself unknown.
-        }
-        sink.error(code);
-        return;
-      }
+  await readAnswer(response.body, signal, {
+    frame: (data) => {
       let payload: { context?: unknown; delta?: unknown } | null = null;
       try {
-        payload = JSON.parse(frame.data) as { context?: unknown; delta?: unknown };
+        payload = JSON.parse(data) as { context?: unknown; delta?: unknown };
       } catch {
         payload = null;
       }
       if (payload !== null && isContext(payload.context)) {
         sink.context(payload.context);
-        continue;
+        return;
       }
-      if (payload !== null && typeof payload.delta === "string") {
-        sink.delta(payload.delta);
-      }
-    }
-    if (!signal.aborted) sink.error("interrupted");
-  } catch {
-    if (!signal.aborted) sink.error("network");
-  }
+      if (payload !== null && typeof payload.delta === "string") sink.delta(payload.delta);
+    },
+    done: () => sink.done(),
+    error: (code) => sink.error(code),
+  });
 }
 
 function isContext(value: unknown): value is LiveTestContext {
