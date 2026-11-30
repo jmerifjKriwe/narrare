@@ -21,6 +21,7 @@ from scripts.demo_video.packages.entity_interview import (
     THINKING,
     CaptureError,
     _one,  # pyright: ignore[reportPrivateUsage]  the postcondition read is the unit under test
+    _union_focus,  # pyright: ignore[reportPrivateUsage]  the focus measurement is the unit under test
     ensure_demo_entities,
     interview_copy,
 )
@@ -148,6 +149,40 @@ def test_focus_can_use_an_explicit_scroll_position() -> None:
     assert locator.scrolled == 0
 
 
+@pytest.mark.parametrize(
+    ("boxes", "message"),
+    [
+        pytest.param(
+            [None, DOSSIER_BOX],
+            "a lore-graph node the capture frames is not on the page",
+            id="missing-measurement",
+        ),
+        pytest.param(
+            [
+                {"x": 760.0, "y": 80.0, "width": 0.0, "height": 600.0},
+                {"x": 760.0, "y": 100.0, "width": 0.0, "height": 400.0},
+            ],
+            "the framed lore-graph nodes have no visible area",
+            id="empty-measurement",
+        ),
+    ],
+)
+def test_union_focus_keeps_the_lore_graph_measurement_diagnostic(
+    boxes: list[dict[str, float] | None], message: str
+) -> None:
+    class BoxLocator:
+        def __init__(self, box: dict[str, float] | None) -> None:
+            self.box = box
+
+        def bounding_box(self) -> dict[str, float] | None:
+            return self.box
+
+    locators = [cast("Locator", BoxLocator(box)) for box in boxes]
+
+    with pytest.raises(CaptureError, match=message):
+        _union_focus(locators)
+
+
 def test_one_returns_the_first_row_matching_the_postcondition() -> None:
     rows = [{"name": RELATION_TARGET}, {"name": NAME}]
 
@@ -212,7 +247,11 @@ def test_interview_copy_keeps_the_german_and_french_ui_copies() -> None:
         assert all(title and caption for title, caption in copy.values())
 
 
-def _capture_entity_interview(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
+def _capture_entity_interview(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    dossier_box: dict[str, float] | None = DOSSIER_BOX,
+) -> SimpleNamespace:
     """Drive the package's real script against the shared fake browser and API."""
     state: dict[str, object] = {"saved": False}
     proposal_lines: list[str] = []
@@ -236,7 +275,7 @@ def _capture_entity_interview(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespac
     page.boxes["entity-interview"] = PANEL_BOX
     page.boxes["entity-interview-proposal"] = PROPOSAL_BOX
     page.boxes["entity-create-dialog"] = DIALOG_BOX
-    page.boxes["entity-dossier"] = DOSSIER_BOX
+    page.boxes["entity-dossier"] = dossier_box
     for name, box in CLUSTER_BOXES.items():
         page.boxes[_node_key(name)] = box
     page.visible_delays["entity-interview"] = PANEL_SETTLE_SECONDS
@@ -298,6 +337,30 @@ def _capture_entity_interview(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespac
         holds=holds,
         clip=clip,
     )
+
+
+@pytest.mark.parametrize(
+    ("dossier_box", "message"),
+    [
+        pytest.param(
+            None,
+            "an entity dossier the capture frames is not on the page",
+            id="missing-measurement",
+        ),
+        pytest.param(
+            {"x": 760.0, "y": 80.0, "width": 0.0, "height": 600.0},
+            "the framed entity dossier has no visible area",
+            id="empty-measurement",
+        ),
+    ],
+)
+def test_capture_names_the_dossier_when_focus_measurement_fails(
+    monkeypatch: pytest.MonkeyPatch,
+    dossier_box: dict[str, float] | None,
+    message: str,
+) -> None:
+    with pytest.raises(CaptureError, match=message):
+        _capture_entity_interview(monkeypatch, dossier_box=dossier_box)
 
 
 def test_capture_records_the_interview_in_five_ordered_chapters(

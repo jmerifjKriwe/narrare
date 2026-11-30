@@ -70,7 +70,7 @@ Run the same two test files. Expected: all pass with the richer deterministic ou
 
 **Files:**
 - Modify: `scripts/demo_video/packages/entity_interview.py:261-277`
-- Test: `app/kernel/tests/test_demo_video_entity_interview.py`
+- Test: `app/kernel/tests/test_demo_video_package.py`
 
 **Interfaces:**
 - Consumes: existing save flow and `entity-dossier`.
@@ -82,7 +82,7 @@ Assert that capture does not click `Close dossier` or `reset-view` after save, a
 
 - [ ] **Step 2: Run the test and verify RED**
 
-Run: `just test-file app/kernel/tests/test_demo_video_entity_interview.py`
+Run: `just test-file app/kernel/tests/test_demo_video_package.py`
 
 Expected: fail because the current package closes the dossier and returns to the graph.
 

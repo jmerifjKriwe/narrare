@@ -150,11 +150,12 @@ def _node(page: Page, name: str) -> Locator:
     return page.get_by_test_id("graph-node").filter(has_text=name)
 
 
-def _union_focus(locators: Sequence[Locator]) -> Focus:
-    """The normalized union of several measured element boxes."""
+def _union_focus(locators: Sequence[Locator], *, subject: str = "lore-graph node") -> Focus:
+    """The normalized union of measured boxes for one named kind of element."""
     boxes = [box for locator in locators if (box := locator.bounding_box()) is not None]
     if len(boxes) != len(locators):
-        raise CaptureError("a lore-graph node the capture frames is not on the page")
+        article = "an" if subject[0].lower() in "aeiou" else "a"
+        raise CaptureError(f"{article} {subject} the capture frames is not on the page")
     left = min(box["x"] for box in boxes)
     top = min(box["y"] for box in boxes)
     right = max(box["x"] + box["width"] for box in boxes)
@@ -164,7 +165,9 @@ def _union_focus(locators: Sequence[Locator]) -> Focus:
     width = max(0.0, min(1.0, right / CAPTURE_WIDTH)) - x
     height = max(0.0, min(1.0, bottom / CAPTURE_HEIGHT)) - y
     if width <= 0 or height <= 0:
-        raise CaptureError("the framed lore-graph nodes have no visible area")
+        framed_subject = subject if len(locators) == 1 else f"{subject}s"
+        verb = "has" if len(locators) == 1 else "have"
+        raise CaptureError(f"the framed {framed_subject} {verb} no visible area")
     return Focus(x=x, y=y, width=width, height=height)
 
 
@@ -264,7 +267,7 @@ def capture(page: Page, api: httpx.Client, novel_id: str, locale: str) -> Clip:
     expect(dossier).to_contain_text(NAME)
     expect(dossier).to_contain_text(DESCRIPTION)
     expect(dossier).to_contain_text(RELATION_TARGET)
-    saved_focus = _union_focus([dossier])
+    saved_focus = _union_focus([dossier], subject="entity dossier")
 
     with recorder.chapter("saved", ready=dossier) as handle:
         handle.hold(4.0)
