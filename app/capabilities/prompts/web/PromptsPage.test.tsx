@@ -427,13 +427,26 @@ describe("the save gate's refusal family", () => {
     // belongs to its author: the keystroke typed while the save was in
     // flight survives, the draft is not reset to the new baseline.
     const SAVED = "# Umgestimmt\n{{tail}}";
-    let landed = false;
+    // The PUT scripts the detail its invalidated read will answer, so the
+    // landing refetch genuinely carries the saved override.
+    const savedDetail = detail({ override: { scope: "global", content: SAVED }, effective_content: SAVED });
     api.PUT.mockImplementation(async () => {
-      landed = true;
-      return { data: detail({ override: { scope: "global", content: SAVED } }), response: ok() };
+      details["writing.continuation"] = savedDetail;
+      return { data: savedDetail, response: ok() };
+    });
+    // The landing refetch is the second global detail read; the mount's own
+    // read is the first.
+    const reads = api.GET.getMockImplementation() as unknown as GetMock;
+    let detailReads = 0;
+    api.GET.mockImplementation(async (path: string, init?: { params?: { path?: Record<string, string>; query?: Record<string, unknown> } }) => {
+      if (path === "/api/prompts/{key}" && init?.params?.path?.key === "writing.continuation" && init?.params?.query?.novel_id === undefined) {
+        detailReads += 1;
+      }
+      return reads(path, init);
     });
     renderPage();
     const editor = await readyEditor();
+    expect(detailReads).toBe(1);
     const textarea = within(editor).getByTestId("draft-textarea") as HTMLTextAreaElement;
     fireEvent.change(textarea, { target: { value: SAVED } });
     fireEvent.click(within(editor).getByTestId("save-button"));
@@ -441,7 +454,12 @@ describe("the save gate's refusal family", () => {
     fireEvent.change(textarea, { target: { value: `${SAVED} und ein Nachsatz.` } });
     expect(await screen.findByTestId("saved-face")).toBeTruthy();
     // The refetch landed (the detail now carries the override).
-    await waitFor(() => expect(landed && api.GET.mock.calls.some(([path]) => path === "/api/prompts/{key}")).toBe(true));
+    await waitFor(() => expect(detailReads).toBe(2));
+    // The observer's notification is scheduled, not rendered inside the
+    // refetch's own promise: give that turn its flush before reading the page.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
     expect((screen.getByTestId("draft-textarea") as HTMLTextAreaElement).value).toBe(`${SAVED} und ein Nachsatz.`);
   });
 
@@ -1320,6 +1338,67 @@ describe("the honest gates and the shared chrome", () => {
     expect(screen.queryByTestId("prompts-outage")).toBeNull();
     const standing = screen.getByTestId("prompts-editor");
     expect((within(standing).getByTestId("draft-textarea") as HTMLTextAreaElement).value).toBe("# Ungespeicherter Entwurf\n{{tail}}");
+  });
+
+  it("a failed post-save detail refetch keeps the saved baseline and the draft pristine", async () => {
+    const SAVED = "# Gespeichert\n{{tail}}";
+    api.PUT.mockResolvedValue({
+      data: detail({ override: { scope: "global", content: SAVED }, effective_content: SAVED }),
+      response: ok(),
+    });
+
+    // Only the save's invalidated detail refetch goes down: the mount read
+    // answered the pre-save detail, every later read refuses.
+    const reads = api.GET.getMockImplementation() as unknown as GetMock;
+    let detailReads = 0;
+    api.GET.mockImplementation(async (path: string, init?: { params?: { path?: Record<string, string>; query?: Record<string, unknown> } }) => {
+      if (path === "/api/prompts/{key}" && init?.params?.path?.key === "writing.continuation" && init?.params?.query?.novel_id === undefined) {
+        detailReads += 1;
+        if (detailReads > 1) {
+          return { data: null, error: { detail: "detail down" }, response: new Response(null, { status: 503 }) };
+        }
+      }
+      return reads(path, init);
+    });
+
+    renderPage();
+    const editor = await readyEditor();
+    expect(detailReads).toBe(1);
+    const textarea = within(editor).getByTestId("draft-textarea") as HTMLTextAreaElement;
+    fireEvent.change(textarea, { target: { value: SAVED } });
+    fireEvent.click(within(editor).getByTestId("save-button"));
+    expect(await screen.findByTestId("saved-face")).toBeTruthy();
+    await waitFor(() => expect(detailReads).toBe(2));
+    // The observer's notification is scheduled, not rendered inside the
+    // refetch's own promise: give that turn its flush before reading the page.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    // The refetch did fail with its data retained — the bug's premise — but
+    // the PUT's fresh detail is what the cache kept: the editor's baseline is
+    // the saved override, not the pre-save detail it replaced.
+    expect(queryClient.getQueryState(["prompts", "detail", "writing.continuation", null])?.status).toBe("error");
+    expect(screen.queryByTestId("prompts-outage")).toBeNull();
+    expect(queryClient.getQueryData(["prompts", "detail", "writing.continuation", null])).toMatchObject({
+      override: { scope: "global", content: SAVED },
+      effective_content: SAVED,
+    });
+    const state = screen.getByTestId("editor-state");
+    expect(state.textContent).toContain(de["prompts.editor.overrideActive.global"]);
+    expect(state.textContent).not.toContain(de["prompts.sovereign.body"]);
+
+    // The pristine consequence: the saved draft no longer differs from its
+    // baseline, so the preview asks for the saved effective, not the draft.
+    api.POST.mockResolvedValue({
+      data: { rendered: "Gespeicherter Text.", variables: [], diagnostics: { chars: 18, lines: 1, contract_ok: true } },
+      response: ok(),
+    });
+    fireEvent.click(screen.getByTestId("preview-button"));
+    await waitFor(() => expect(api.POST).toHaveBeenCalledWith("/api/prompts/{key}/preview", expect.objectContaining({
+      params: expect.objectContaining({ path: { key: "writing.continuation" }, query: {} }),
+      body: undefined,
+    })));
   });
 
   it("the loading face stands while the reads ask", async () => {
