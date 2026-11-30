@@ -133,6 +133,14 @@ able to `CREATE EXTENSION vector`** — plain Postgres images cannot.
 
 ### 6. Release workflow
 
+> **Superseded 2026-11-30.** The release-PR approval handoff below — build on
+> `pull_request_review`, hold `:sha-<head>`, promote on `release: published` —
+> proved unreliable in the v0.6.x releases: pull-request approval is not a
+> reliable boundary for the image the release publishes. The current design
+> builds the image from the release tag and keeps the Release a draft until
+> promotion succeeds: [Tag-driven container release](2026-11-30-tag-driven-release-design.md).
+> The bullets stay as the record of the 2026-11-06 decision.
+
 - **Nightly** (only when `main` moved since the last successful one, as today): build
   the image and smoke it — empty database, entrypoint, migrations, `GET /` and one
   asset. No push: GHCR stays clean, and the build cache (`type=gha`) keeps the
@@ -143,21 +151,26 @@ able to `CREATE EXTENSION vector`** — plain Postgres images cannot.
   The heavy jobs are legitimate skips for this branch in `ci-required`: the tree
   differs from `main` only in the version copies, and those three are the only things
   a version bump can break.
-- **Release PR approval** (`pull_request_review`, `state == approved`): the artefact
+- **Release PR approval** (`pull_request_review`, `state == approved`) —
+  **superseded 2026-11-30** (see the notice above): the artefact
   gates, reported through `ci-required` — the ruleset's only required check, so no
   ruleset edit (`docs/architecture/github.md`). The image is built here and kept as
   `:sha-<head>` until the release.
-- **Reconciliation with the recorded platform design** (`2026-11-05-github-platform-design.md`):
-  `publish.yml` keeps its trigger (`release: published`), its `environment: release`
-  approval, provenance, SBOM, Cosign and release assets. What changes is its first
-  step: it promotes the digest built and tested on the release PR instead of building
-  a second image. Attestation and signature attach to the promoted digest, so the
-  published artefact is the tested one.
-- **Merge:** release-please tags and writes the GitHub Release; a promotion job
-  retags the tested digest (`docker buildx imagetools create`) as `:<version>`,
-  `:<major.minor>` and `:latest` — no rebuild — and appends the digest, the image
-  size and the database extension versions to the release notes.
-- **Degraded path:** if the PR image is gone (retention), the promotion job fails
+- **Reconciliation with the recorded platform design** (`2026-11-05-github-platform-design.md`)
+  — **the trigger and the PR-built digest are superseded 2026-11-30** (see the
+  notice above): `publish.yml` keeps its `environment: release`
+  mapping and Cosign signing. Provenance, SBOM and release assets from the
+  platform design are still outstanding; the workflow header names the first
+  two. What changes is its first step: it promotes the digest built and tested
+  from the tag instead of building a second image. The signature attaches to
+  the promoted digest; attestation, when it lands, must attest that digest too,
+  never a rebuilt image.
+- **Merge:** release-please creates the tag and writes the GitHub Release as a
+  draft; a promotion job retags the tested digest (`docker buildx imagetools
+  create`) as `:<version>`, `:<major.minor>` and `:latest` — no rebuild — and
+  appends the image name, the digest and the candidate size to the draft notes,
+  then publishes it.
+- **Degraded path:** if the tag build is gone (retention), the promotion job fails
   rather than rebuilding, because a rebuild is not the tested artefact.
 - Release notes carry two generated lines: the schema revision delta (from
   `alembic heads` against the previous tag) and whether a pre-migration dump will be
@@ -212,7 +225,7 @@ then upgrade (backup, pull, restart, where the pre-migration dumps land) and res
 | image against a separately provisioned pgvector server whose app role cannot create extensions, plus the incomplete-`NARRE_DB_*` refusal | the hosting and Unraid topology, the only new runtime code | the release |
 | the `chat` suite's Playwright run against the container | the UI, the API and the migrations inside the artefact, on one origin | the release |
 | previous version + seeded book → new version → same chapter text | upgrade path with dump | the release (from the second image on; the first image has no predecessor to pull) |
-| digest recorded in the release notes | what you pull is what was tested | approval |
+| digest recorded in the release notes | what you pull is what was tested | publication |
 
 ## Decisions
 
@@ -224,6 +237,9 @@ Decided with the product owner while planning:
 - The Unraid template lives in the repository and is versioned with the release.
 - **The image is built and tested on the release PR; the published image is that
   digest, promoted by re-tagging.** No second build after the tag.
+  *(Superseded 2026-11-30: the image is built and tested from the release tag,
+  still promoted by re-tagging — see
+  [the tag-driven design](2026-11-30-tag-driven-release-design.md).)*
 - `linux/amd64` only. arm64 is a later decision with its own build and gates, not a
   silent second target.
 - Unraid runs as fixed UID/GID 99:100; no PUID/PGID, no root entrypoint.
@@ -233,11 +249,17 @@ Decided with the product owner while planning:
 - **The window between `release: published` and a promoted image is accepted.**
   `:latest` only moves on a successful promotion; a failed promotion edits the
   release notes with the failure instead of leaving the page silent.
+  *(Superseded 2026-11-30: the Release is a draft until promotion succeeds, so
+  no public window exists.)*
 - A release PR still owes no browser suite for its *diff* (its tree is `main`'s); it
   owes the capability suites against the *artefact*, which is a different question.
+  *(Superseded 2026-11-30: the artefact is the tag build; the release PR owes no
+  artefact gates.)*
 - Build and smoke the image in the nightly (cache warm, nothing published) and run
   the full artefact gates on approval of the release PR. No image build on ordinary
   PRs or on merges.
+  *(Superseded 2026-11-30: the nightly still warms the cache; the full artefact
+  gates run on the tag.)*
 
 ## Left to the builder
 

@@ -49,8 +49,8 @@ bytes; pull-request approval is only the human merge gate.
 1. A human approves and merges the release-please PR.
 2. release-please writes the tag and a draft Release. The App token makes the tag
    push trigger workflows.
-3. `publish.yml` checks out the tag, waits briefly for the draft, and resolves
-   version, commit, image and candidate tag from the tag itself.
+3. `resolve` checks out the tag, waits boundedly for the draft Release, and
+   resolves version, commit, image and candidate tag from the tag itself.
 4. `container` builds `narrare:candidate` with `REVISION=<tag commit>`, enforces
    the 450 MB ceiling, runs the shared smoke action, and pushes
    `ghcr.io/<repo>:sha-<tag commit>`.
@@ -74,10 +74,61 @@ verdicts. `ci-required` remains the ruleset's only required context.
 
 Static tests parse the release config and workflows and execute the small shell
 verdicts where useful. Workflow lint, `just check`, the new unit tests and the
-`settings` E2E file prove the change. The first real v0.6.2 tag run is the live
-proof: draft exists, four gates pass, upgrade uses v0.3.1, all public tags share
-one digest, and only then is the Release published.
+`settings` E2E file prove the change.
 
-After that green publish, delete the GitHub Release entries for v0.3.0, v0.4.0,
-v0.5.0, v0.6.0 and v0.6.1 with `gh release delete` without `--cleanup-tag`.
-Verify every tag still resolves and v0.6.2 is latest.
+The first real v0.6.2 tag run is the live proof. Do not delete anything until
+every observation below is made on that run.
+
+**While the run is in progress** — from the `resolve` job log, before the final
+publish step:
+
+1. **Tag and draft exist, and the tag identity is right.** `gh release view
+   v0.6.2 --json isDraft,tagName` answers `true` and `v0.6.2`. A successful run
+   ends with `isDraft: false`, so this observation belongs to the window before
+   the final publish step. `git rev-parse "v0.6.2^{commit}"` prints the release
+   commit, and the `resolve` log line `resolved …:sha-<commit> for v0.6.2`
+   names that same commit.
+
+**After the run:**
+
+2. **All four gates passed in the tag run.** `container` (build, 450 MB
+   ceiling, smoke), `container-e2e` (the `chat` suite), `container-upgrade` and
+   `container-external` are green in the `publish.yml` run for `v0.6.2`. The
+   upgrade leg chose **v0.3.1** as the previous image — the newest published
+   release whose version image exists — and ended `upgraded: chapter intact`.
+3. **The three public tags name one digest.** `docker buildx imagetools
+   inspect ghcr.io/<owner>/narrare:0.6.2`, `:0.6` and `:latest` print the same
+   `Manifest.Digest`; that digest is also the one recorded in the release
+   notes.
+4. **The Release was published last.** `gh release view v0.6.2 --json
+   isDraft,isLatest` answers `false` and `true`, and the final `publish` step is
+   the one that ran `gh release edit --draft=false --latest`. A failed gate
+   ends the run before promotion, so that run does not move the three public
+   tags (its internal `:sha-<commit>` candidate may already exist). A failed
+   promotion may already have moved some of the three tags: read the warning
+   appended to the draft and inspect all three tags before retrying.
+
+Only after those four observations, delete the broken GitHub Release entries.
+This is a manual follow-up, never part of the workflow:
+
+```bash
+gh release delete v0.3.0
+gh release delete v0.4.0
+gh release delete v0.5.0
+gh release delete v0.6.0
+gh release delete v0.6.1
+```
+
+No command carries `--cleanup-tag`: the Git tags are history and must remain.
+Verify it:
+
+```bash
+for tag in v0.3.0 v0.4.0 v0.5.0 v0.6.0 v0.6.1; do
+  git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null || exit 1
+done
+gh release view v0.6.2 --json isDraft,isLatest
+```
+
+All five tags still resolve, and v0.6.2 is the latest release and not a draft.
+If a tag is missing, stop: the delete command was wrong, and the tag must be
+restored before anything else.
