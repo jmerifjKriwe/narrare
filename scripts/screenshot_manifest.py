@@ -175,6 +175,13 @@ SHOTS: tuple[Shot, ...] = (
         "light",
     ),
     Shot(
+        "45-setup-basis",
+        "The first setup step",
+        "The basis step: a working title, two genres and the live cover preview",
+        "Settings",
+        "light",
+    ),
+    Shot(
         "25-dossiers",
         "Dossiers",
         "The novel's knowledge organized as dossiers with a character's dossier open",

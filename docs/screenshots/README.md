@@ -120,6 +120,12 @@ The same columns, cards and statuses in the reader's stored dark theme
 
 The first-run welcome: start a new work or choose a demo
 
+### The first setup step
+
+![The basis step: a working title, two genres and the live cover preview](../../assets/screenshots/45-setup-basis.png)
+
+The basis step: a working title, two genres and the live cover preview
+
 ### The settings hub
 
 ![Language, appearance and the author profile](../../assets/screenshots/28-settings-hub.png)
