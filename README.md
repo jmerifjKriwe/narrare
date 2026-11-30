@@ -155,9 +155,10 @@ You need [Python 3.14+](https://www.python.org/downloads/) with
 [`.nvmrc`](.nvmrc) names) with [pnpm](https://pnpm.io/),
 [Docker](https://docs.docker.com/get-docker/) with Compose,
 [just](https://just.systems/), and the PostgreSQL client tools
-(`postgresql-client` 17, or the version matching the Compose Postgres —
-needed before the first upgrade of a populated database: its pre-upgrade
-copy is `pg_dump`'s to take and `pg_restore`'s to bring back):
+(`postgresql-client` 17, matching the Compose Postgres; the container image
+ships 18 for backups). They are needed before the first upgrade of a populated
+database: its pre-upgrade copy is `pg_dump`'s to take and `pg_restore`'s to
+bring back.
 
 ### Quick start
 
@@ -206,6 +207,9 @@ What is missing, in which order: [ROADMAP.md](ROADMAP.md).
 - [TESTING.md](TESTING.md) — test strategy and gates
 
 ## Development
+
+New to the code? The [contributor quickstart](docs/dev/QUICKSTART.md) goes from a
+fresh clone to a running stack and points at the pages that own the rules.
 
 The images in this README come from the app itself, captured by
 `scripts/screenshots.py`. Recapture them after changing a surface they show:

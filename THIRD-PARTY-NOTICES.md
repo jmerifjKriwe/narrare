@@ -1,9 +1,10 @@
 # Third-party notices
 
 Narrare's own code is MIT-licensed; see [LICENSE](LICENSE). This file records
-the third-party material that lives in this repository, so the MIT grant is
-never read as covering work it cannot license. Every entry names its source,
-and the license of each entry stays with it.
+the third-party material in this repository that requires attribution, so the
+MIT grant is never read as covering work it cannot license. Each third-party
+entry names its source, and its license stays with it. The agent-skill
+inventory below is by folder, not a file-by-file audit.
 
 Provenance of the agent skills is recorded here rather than in
 `skills-lock.json`: that file is local installer state (git-ignored) and also
@@ -13,20 +14,22 @@ tracks skills installed outside this repository.
 
 | Skill | Source | License | Notice |
 | --- | --- | --- | --- |
-| building-pydantic-ai-agents | [pydantic/skills](https://github.com/pydantic/skills) | MIT | [LICENSE](.agents/skills/building-pydantic-ai-agents/LICENSE) |
+| building-pydantic-ai-agents | [pydantic/skills](https://github.com/pydantic/skills) | MIT | [LICENSE](https://github.com/pydantic/skills/blob/main/LICENSE), upstream; the local copy carries no license file |
 | frontend-design | [anthropics/skills](https://github.com/anthropics/skills) | Apache-2.0 | [LICENSE.txt](.agents/skills/frontend-design/LICENSE.txt), bundled with the skill |
-| mem0 | [mem0ai/mem0](https://github.com/mem0ai/mem0) | Apache-2.0 | [LICENSE](.agents/skills/mem0/LICENSE), bundled with the skill |
-| shadcn | [shadcn/ui](https://github.com/shadcn-ui/ui) | MIT | [LICENSE.md](.agents/skills/shadcn/LICENSE.md) |
-| tailwind-design-system | [wshobson/agents](https://github.com/wshobson/agents) | MIT | [LICENSE](.agents/skills/tailwind-design-system/LICENSE) |
+| remediate-review | — | first-party | Narrare's own; covered by the MIT grant |
+| secure-issue-work | — | first-party | Narrare's own; covered by the MIT grant |
+| shadcn-ui | [google-labs-code/stitch-skills](https://github.com/google-labs-code/stitch-skills) | Apache-2.0 | [LICENSE](https://github.com/google-labs-code/stitch-skills/blob/main/LICENSE), upstream; the local copy carries no license file |
+| code-to-design, design-md, enhance-prompt, extract-design-md, extract-static-html, generate-design, manage-design-system, react-components, react-native, react-vite-dashboard, remotion, site-md, stitch-loop, taste-design, upload-to-stitch | [google-labs-code/stitch-skills](https://github.com/google-labs-code/stitch-skills) | Apache-2.0 | [LICENSE](https://github.com/google-labs-code/stitch-skills/blob/main/LICENSE), upstream; the local copies carry no license file |
+| tailwind-design-system | [wshobson/agents](https://github.com/wshobson/agents) | MIT | [LICENSE](https://github.com/wshobson/agents/blob/main/LICENSE), upstream; the local copy carries no license file |
 | vercel-composition-patterns | [vercel-labs/agent-skills](https://github.com/vercel-labs/agent-skills) | MIT | declared in the skill's frontmatter; the source repository ships no license file |
 | vercel-react-best-practices | [vercel-labs/agent-skills](https://github.com/vercel-labs/agent-skills) | MIT | declared in the skill's frontmatter; the source repository ships no license file |
-| vercel-react-view-transitions | [vercel-labs/agent-skills](https://github.com/vercel-labs/agent-skills) | MIT | declared in the skill's frontmatter; the source repository ships no license file |
 | web-design-guidelines | [vercel-labs/agent-skills](https://github.com/vercel-labs/agent-skills) | none declared | **Open item:** no license statement in the skill and no license file in the source repository — clarify upstream or remove the skill |
-| remediate-review | — | first-party | Narrare's own; covered by the MIT grant |
 
-The Apache-2.0 entries keep the license text bundled with the vendored copy,
-as section 4 of that license requires; the MIT entries carry the upstream
-license text so the copyright notice travels with the copy.
+`frontend-design` keeps its bundled Apache-2.0 `LICENSE.txt`; the Stitch-derived
+copies link the upstream Apache-2.0 license and carry no local license file. The
+MIT skills are used under the license each entry records — an upstream link
+where listed, or the skill's declared MIT where the source ships none — and
+their local copies carry no license file.
 
 ## Vendored model catalog (`app/kernel/llm/data/`)
 

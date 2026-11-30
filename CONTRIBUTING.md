@@ -14,9 +14,9 @@ You need [Python 3.14+](https://www.python.org/downloads/) with
 [just](https://just.systems/), and the PostgreSQL 17 command-line
 client (`postgresql-client-17`: `pg_dump`/`pg_restore` — the migration tests
 and the release snapshots use them; nothing shipped depends on the tools
-being on `PATH`). One command sets everything else
-up — the Python environment, web dependencies, git hooks, the Postgres
-services and the schema:
+being on `PATH`; the container image ships 18 for backups). One command sets
+everything else up — the Python environment, web dependencies, git hooks, the
+Postgres services and the schema:
 
 ```bash
 just dev-setup
@@ -185,8 +185,8 @@ change ships as two files in **one commit** — the model change and its revisio
    revision>');` — so the next release's gate exercises the versioned replay
    (the recorded revision, upgraded) directly instead of the 0.2.0 fixture's
    baseline stamp.
-   `pg_dump` comes from `postgresql-client-17` — see
-   [Getting Started](#getting-started).
+   `pg_dump` comes from `postgresql-client-17` (the container image ships 18
+   for backups) — see [Getting Started](#getting-started).
 6. **Commit both files together** — the commit message states *why* the
    schema changed; one that does not is a review finding.
 
@@ -243,13 +243,13 @@ unless a UI path changed too. Footers are read from the pushed commits, never
 from a merge commit's generated body, so a pull request title cannot trigger a
 capture.
 
-**Was bei jedem Commit läuft:** Der Secret-Scan (`scripts/check_secrets.py
---staged`) prüft die gestagten Blobs gegen `.gitleaks.toml` und blockt den
-Commit. CI scannt den Push- und PR-Bereich (`gitleaks-action` in `_lint.yml`),
-`python3 scripts/check_secrets.py` die ganze History. Einige dokumentierte
-Example-Keys alter v1-Docs (nur noch in der git history vorhanden) sind in
-`.gitleaks.toml` allowlisted; die Allowlist muss bleiben, solange ein Scan die
-History liest.
+**What runs on every commit:** The secret scan (`scripts/check_secrets.py
+--staged`) checks the staged blobs against `.gitleaks.toml` and blocks the
+commit. CI scans the push and PR range (`gitleaks-action` in `_lint.yml`), and
+`python3 scripts/check_secrets.py` scans the whole history. A few documented
+example keys from old v1 docs (present only in the git history) are allowlisted
+in `.gitleaks.toml`; the allowlist must stay as long as a scan reads the
+history.
 
 ## PR Process
 
@@ -289,9 +289,12 @@ git config merge.narrare-json.name "Narrare JSON merge"
 git config merge.narrare-json.driver "uv run python scripts/merge_json.py --base %O --ours %A --theirs %B"
 git config merge.narrare-generated.name "Narrare generated merge"
 git config merge.narrare-generated.driver "uv run python scripts/merge_json.py --generated --path %P --base %O --ours %A --theirs %B"
-
-The generated driver rebuilds the capability views and `openapi.json` in-process. `web/lib/api/schema.d.ts` is produced by the Node `openapi-typescript` step and stays manual: after a merge that touches it, run `just generate`.
 ```
+
+The generated driver rebuilds the capability views and `openapi.json`
+in-process. `web/lib/api/schema.d.ts` is produced by the Node
+`openapi-typescript` step and stays manual: after a merge that touches it, run
+`just generate`.
 
 ## Code of Conduct
 

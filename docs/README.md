@@ -28,6 +28,9 @@ Where everything lives, and what each place is for.
 the database, upgrades and restore. [TESTING.md](../TESTING.md) covers the test
 layers, the gates and how to run each of them.
 
+For a developer checkout, the [contributor quickstart](dev/QUICKSTART.md) goes
+from a fresh clone to a running stack and points at the rule pages.
+
 ## Architecture
 
 - [Constraints](_shared/CONSTRAINTS.md) — the five standing rules, the shape of a
