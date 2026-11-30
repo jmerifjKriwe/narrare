@@ -158,8 +158,9 @@ or API-key step, so the first-start video does not invent one.
 
 The `writing_continuation` package uses the exact provider-boundary instruction
 `Continue in English with a relay beneath the station.` Its deterministic stand-in
-streams `Somewhere behind the console a relay clicked, once.` Every other
-continuation prompt keeps the existing fake-provider behavior.
+streams `Somewhere behind the console a relay clicked, once. I held my breath,
+waiting for Lila to answer. Her voice came through a heartbeat later, thin with
+static.` Every other continuation prompt keeps the existing fake-provider behavior.
 
 The interview film types three natural sentences — `A resonance transponder, an
 LC-89.`, `A relay for the station's pressure curve.` and `It belongs to Dr. Maya

@@ -783,7 +783,11 @@ async def test_exact_english_demo_instruction_streams_an_english_continuation() 
     events = await _events(prompt)
     deltas = [event.text for event in events if isinstance(event, Delta)]
 
-    assert "".join(deltas) == "Somewhere behind the console a relay clicked, once."
+    assert "".join(deltas) == (
+        "Somewhere behind the console a relay clicked, once. "
+        "I held my breath, waiting for Lila to answer. "
+        "Her voice came through a heartbeat later, thin with static."
+    )
     assert len(deltas) > 1
 
     near_miss = prompt.replace(

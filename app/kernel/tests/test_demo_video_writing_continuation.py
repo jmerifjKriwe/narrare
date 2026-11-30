@@ -90,7 +90,11 @@ def test_continuation_copy_is_the_approved_english_film() -> None:
         ),
     }
     assert INSTRUCTION == "Continue in English with a relay beneath the station."
-    assert CONTINUATION == "Somewhere behind the console a relay clicked, once."
+    assert CONTINUATION == (
+        "Somewhere behind the console a relay clicked, once. "
+        "I held my breath, waiting for Lila to answer. "
+        "Her voice came through a heartbeat later, thin with static."
+    )
 
     with pytest.raises(CaptureError, match="English"):
         continuation_copy("de")

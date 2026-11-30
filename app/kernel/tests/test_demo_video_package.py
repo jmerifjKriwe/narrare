@@ -21,6 +21,7 @@ from scripts.demo_video.packages.entity_interview import (
     THINKING,
     CaptureError,
     _one,  # pyright: ignore[reportPrivateUsage]  the postcondition read is the unit under test
+    _union_focus,  # pyright: ignore[reportPrivateUsage]  the focus measurement is the unit under test
     ensure_demo_entities,
     interview_copy,
 )
@@ -70,8 +71,6 @@ CLUSTER_BOXES = {
     "Dr. Lila Chen": {"x": 180.0, "y": 360.0, "width": 220.0, "height": 70.0},
     "Nevada Tiefraumarray": {"x": 700.0, "y": 300.0, "width": 220.0, "height": 70.0},
 }
-PAYOFF_MAYA_BOX = {"x": 820.0, "y": 360.0, "width": 220.0, "height": 70.0}
-PAYOFF_NEW_BOX = {"x": 520.0, "y": 360.0, "width": 220.0, "height": 70.0}
 RELAY: dict[str, object] = {
     "id": "relay",
     "name": NAME,
@@ -88,6 +87,7 @@ RELATION: dict[str, object] = {
     "note": None,
 }
 DIALOG_BOX = {"x": 100.0, "y": 100.0, "width": 200.0, "height": 40.0}
+DOSSIER_BOX = {"x": 760.0, "y": 80.0, "width": 420.0, "height": 600.0}
 
 
 def _node_key(name: str) -> str:
@@ -147,6 +147,40 @@ def test_focus_can_use_an_explicit_scroll_position() -> None:
     focus_for_locator(cast("Locator", locator), scroll=False)
 
     assert locator.scrolled == 0
+
+
+@pytest.mark.parametrize(
+    ("boxes", "message"),
+    [
+        pytest.param(
+            [None, DOSSIER_BOX],
+            "a lore-graph node the capture frames is not on the page",
+            id="missing-measurement",
+        ),
+        pytest.param(
+            [
+                {"x": 760.0, "y": 80.0, "width": 0.0, "height": 600.0},
+                {"x": 760.0, "y": 100.0, "width": 0.0, "height": 400.0},
+            ],
+            "the framed lore-graph nodes have no visible area",
+            id="empty-measurement",
+        ),
+    ],
+)
+def test_union_focus_keeps_the_lore_graph_measurement_diagnostic(
+    boxes: list[dict[str, float] | None], message: str
+) -> None:
+    class BoxLocator:
+        def __init__(self, box: dict[str, float] | None) -> None:
+            self.box = box
+
+        def bounding_box(self) -> dict[str, float] | None:
+            return self.box
+
+    locators = [cast("Locator", BoxLocator(box)) for box in boxes]
+
+    with pytest.raises(CaptureError, match=message):
+        _union_focus(locators)
 
 
 def test_one_returns_the_first_row_matching_the_postcondition() -> None:
@@ -213,7 +247,11 @@ def test_interview_copy_keeps_the_german_and_french_ui_copies() -> None:
         assert all(title and caption for title, caption in copy.values())
 
 
-def _capture_entity_interview(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
+def _capture_entity_interview(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    dossier_box: dict[str, float] | None = DOSSIER_BOX,
+) -> SimpleNamespace:
     """Drive the package's real script against the shared fake browser and API."""
     state: dict[str, object] = {"saved": False}
     proposal_lines: list[str] = []
@@ -237,10 +275,9 @@ def _capture_entity_interview(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespac
     page.boxes["entity-interview"] = PANEL_BOX
     page.boxes["entity-interview-proposal"] = PROPOSAL_BOX
     page.boxes["entity-create-dialog"] = DIALOG_BOX
+    page.boxes["entity-dossier"] = dossier_box
     for name, box in CLUSTER_BOXES.items():
         page.boxes[_node_key(name)] = box
-    page.boxes[_node_key(RELATION_TARGET)] = PAYOFF_MAYA_BOX
-    page.boxes[_node_key(NAME)] = PAYOFF_NEW_BOX
     page.visible_delays["entity-interview"] = PANEL_SETTLE_SECONDS
     page.visible_delays["entity-dossier"] = DOSSIER_SETTLE_SECONDS
     page.visible.update({"graph-page", "graph-node:first", "entity-interview-save"})
@@ -276,13 +313,11 @@ def _capture_entity_interview(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespac
             page.values["entity-create-relation-0-entity"] = RELATION_TARGET
         elif key == "entity-create-save":
             state["saved"] = True
-            page.texts["entity-dossier"] = f"{NAME}\n{RELATION_TARGET}"
+            page.texts["entity-dossier"] = f"{NAME}\n{DESCRIPTION}\n{RELATION_TARGET}"
             # Saving closes the dialog before the chapter can measure its focus: only
             # the leaving click's pre-click snapshot can keep the review's rectangle.
             page.visible.discard("entity-create-dialog")
             page.boxes["entity-create-dialog"] = None
-        elif key == "entity-dossier:button:Close dossier":
-            page.visible.discard("entity-dossier")
 
     page.on_click = react_to_click
 
@@ -302,6 +337,30 @@ def _capture_entity_interview(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespac
         holds=holds,
         clip=clip,
     )
+
+
+@pytest.mark.parametrize(
+    ("dossier_box", "message"),
+    [
+        pytest.param(
+            None,
+            "an entity dossier the capture frames is not on the page",
+            id="missing-measurement",
+        ),
+        pytest.param(
+            {"x": 760.0, "y": 80.0, "width": 0.0, "height": 600.0},
+            "the framed entity dossier has no visible area",
+            id="empty-measurement",
+        ),
+    ],
+)
+def test_capture_names_the_dossier_when_focus_measurement_fails(
+    monkeypatch: pytest.MonkeyPatch,
+    dossier_box: dict[str, float] | None,
+    message: str,
+) -> None:
+    with pytest.raises(CaptureError, match=message):
+        _capture_entity_interview(monkeypatch, dossier_box=dossier_box)
 
 
 def test_capture_records_the_interview_in_five_ordered_chapters(
@@ -371,11 +430,24 @@ def test_capture_records_the_interview_in_five_ordered_chapters(
     assert click_times["graph-new-entity"] < panel_visible
     assert panel_visible - click_times["graph-new-entity"] == pytest.approx(PANEL_SETTLE_SECONDS)
 
-    # The saved payoff frames both named nodes; the dossier's render latency is the
-    # navigation gap, so the camera cuts instead of easing across it.
-    saved_focus = _union([PAYOFF_MAYA_BOX, PAYOFF_NEW_BOX])
+    # The saved payoff is the dossier itself: it stays open, ready and framed with
+    # the full description and relation visible.
+    dossier = page.get_by_test_id("entity-dossier")
+    saved_focus = focus_for_locator(cast("Locator", dossier))
     assert chapters["saved"].focus == saved_focus
     assert chapters["saved"].keep_clear == saved_focus
+    assert "entity-dossier" in page.visible
+    assert any(
+        event[0] == "text" and event[1] == "entity-dossier" and event[2] == DESCRIPTION
+        for event in page.events
+    )
+    saved_start = clip.trim_before + chapters["saved"].start
+    visible_before_saved = [
+        event[1]
+        for event in page.events
+        if event[0] == "visible" and cast("float", event[2]) <= saved_start
+    ]
+    assert visible_before_saved[-1] == "entity-dossier"
     assert chapters["saved"].camera == "cut"
 
     # The review is full-frame and keeps clear of the prefilled form; the form's
@@ -399,8 +471,6 @@ def test_capture_records_the_interview_in_five_ordered_chapters(
         ("entity-interview-send", False),
         ("entity-interview-save", False),
         ("entity-create-save", True),
-        ("entity-dossier:button:Close dossier", False),
-        ("reset-view", False),
     ]
     assert captured.holds == [0.3, 3.8, 0.8, 1.2, 3.75, 4.0]
     assert [(marker.chapter_id, marker.edge, marker.min_live) for marker in clip.paint_markers] == [
@@ -421,8 +491,6 @@ def test_capture_records_the_interview_in_five_ordered_chapters(
         "entity-interview-send",
         "entity-interview-save",
         "entity-create-save",
-        "entity-dossier:button:Close dossier",
-        "reset-view",
     ]
 
     # The three natural sentences are typed at the recording's pace; nothing fills.

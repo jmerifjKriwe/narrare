@@ -19,7 +19,11 @@ if TYPE_CHECKING:
 CHAPTER_TITLE = "Ghost in the Machine"
 SEED_MARKER = "Lila was out there"
 INSTRUCTION = "Continue in English with a relay beneath the station."
-CONTINUATION = "Somewhere behind the console a relay clicked, once."
+CONTINUATION = (
+    "Somewhere behind the console a relay clicked, once. "
+    "I held my breath, waiting for Lila to answer. "
+    "Her voice came through a heartbeat later, thin with static."
+)
 
 
 def continuation_copy(locale: str) -> dict[str, tuple[str, str]]:

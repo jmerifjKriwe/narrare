@@ -122,9 +122,9 @@ def test_require_fresh_instance_refuses_an_existing_novel() -> None:
 def test_english_copy_defines_the_four_shown_chapters_in_order() -> None:
     assert tuple(first_start_copy("en")) == CHAPTER_IDS
     assert first_start_copy("en") == {
-        "welcome": ("First open", "No account, no key. Start from a demo or a blank book."),
-        "structure": ("You shape the story", "Pick a working style and a dramatic form."),
-        "ai_rules": ("You set the AI's role", "The silent fact-checker never writes unasked."),
+        "welcome": ("Start here", "No account, no key. Start from a demo or a blank book."),
+        "structure": ("Plotter + three-act", "Pick a working style and a dramatic form."),
+        "ai_rules": ("Silent fact-checker", "The silent fact-checker never writes unasked."),
         "library": ("Your library is ready", "Dead Signal waits on the shelf, ready to write."),
     }
 
@@ -148,6 +148,7 @@ def _capture_first_start(
     clock, page = fake_page(api=api)
     clicks: list[tuple[str, bool]] = []
     holds: list[float] = []
+    hold_ends: list[float] = []
 
     class SpyRecorder(Recorder):
         """Record each click's locator key and leaving flag before the real click."""
@@ -159,6 +160,7 @@ def _capture_first_start(
         def hold(self, seconds: float) -> None:
             holds.append(seconds)
             super().hold(seconds)
+            hold_ends.append(clock.value)
 
     page.roles.update(ROLES)
     page.labels.update({"Working title (bound)": "title", "Genre (bound)": "genre"})
@@ -200,7 +202,15 @@ def _capture_first_start(
     monkeypatch.setattr(recorder_module, "expect", fake_expect)
 
     clip = first_start.capture(cast("Page", page), cast("httpx.Client", api), "", "en")
-    return SimpleNamespace(page=page, api=api, state=state, clicks=clicks, holds=holds, clip=clip)
+    return SimpleNamespace(
+        page=page,
+        api=api,
+        state=state,
+        clicks=clicks,
+        holds=holds,
+        hold_ends=hold_ends,
+        clip=clip,
+    )
 
 
 def test_capture_drives_the_real_setup_order_and_returns_no_suggestions(
@@ -295,12 +305,24 @@ def test_capture_drives_the_real_setup_order_and_returns_no_suggestions(
         ("continue-step-2", False),
         ("typology", False),
         ("form", False),
-        ("continue-step-3", True),
+        ("continue-step-3", False),
         ("role", False),
-        ("continue-step-4", True),
+        ("continue-step-4", False),
         ("back-to-library", False),
     ]
-    assert captured.holds == [0.3, 3.55, 2.95, 3.95, 5.0]
+    assert captured.holds == [0.3, 3.4, 2.8, 3.8, 5.0]
+    click_times = {
+        cast("str", event[1]): cast("float", event[2])
+        for event in page.events
+        if event[0] == "click"
+    }
+    for identifier, hold_index, click_key in (
+        ("structure", 2, "continue-step-3"),
+        ("ai_rules", 3, "continue-step-4"),
+    ):
+        chapter_close = clip.trim_before + cast("float", chapters[identifier].freeze_from)
+        assert chapter_close == pytest.approx(captured.hold_ends[hold_index])
+        assert click_times[click_key] > chapter_close
     assert [event[1] for event in page.events if event[0] == "click"] == [
         "dead-signal-link",
         "continue-step-2",
