@@ -24,6 +24,9 @@ docker run --rm --entrypoint /app/.venv/bin/python \
   -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
 ```
 
+Every install also names its embedding provider; the
+[Embeddings](#embeddings) section explains the choice.
+
 ## The compose installation
 
 For a machine without a PostgreSQL of its own. Download
@@ -32,6 +35,9 @@ directory, and write a `.env` beside it:
 
 ```dotenv
 NARRE_SECRET_KEY=<the key you generated above>
+# Required: fake (deterministic word hashing, no key — for tests or a keyless
+# demo) or openai-compatible (a real embedding model). See Embeddings below.
+NARRE_EMBEDDING_PROVIDER=fake
 # Optional: change the port, or the database credentials.
 # NARRE_PORT=8000
 # NARRE_DB_PASSWORD=narrare
@@ -99,6 +105,7 @@ docker run -d --name narrare --restart unless-stopped -p 8000:8000 \
   -e NARRE_DB_USER=narrare \
   -e NARRE_DB_PASSWORD='…' \
   -e NARRE_SECRET_KEY='…' \
+  -e NARRE_EMBEDDING_PROVIDER=fake \
   -v /srv/narrare/backups:/backups \
   ghcr.io/jmerifjkriwe/narrare:latest
 ```
@@ -124,14 +131,36 @@ variables control it:
 The compose installation forwards both from `.env` with the public release URL
 and one hour as their defaults.
 
+## Embeddings
+
+Document search and chat citations are ranked by an embedding model. It has no
+default: every install names `NARRE_EMBEDDING_PROVIDER`, and Narrare refuses to
+start until it does.
+
+- `fake` needs no key and is deterministic, but it matches words, not meaning.
+  Use it for tests or a keyless demo, never for a corpus you expect to retrieve
+  by similarity.
+- `openai-compatible` uses a real model through the OpenAI-shaped
+  `/embeddings` API. It needs `NARRE_EMBEDDING_MODEL`; a remote endpoint also
+  needs `NARRE_EMBEDDING_API_KEY`, while a server on this machine needs none.
+  `NARRE_EMBEDDING_BASE_URL` defaults to `https://api.openai.com/v1`, and
+  `NARRE_EMBEDDING_DIMENSIONS` optionally asks a truncation-capable vendor for
+  fewer than the model's native dimensions.
+
+The compose installation forwards all five values from `.env`; the single
+container takes them as `-e` flags. One knowledge base stays with one model: a
+switch is refused until the documents are re-uploaded, which re-embeds the
+whole corpus.
+
 ## Unraid
 
 The template lives in the repository at `deploy/unraid/narrare.xml`. Add it
 through **Docker → Add Container**, or paste its address into the template
 field. It asks for the six database variables above, plus `NARRE_SECRET_KEY`, a
 host path for `/backups` (for example
-`/mnt/user/appdata/narrare/backups`), and the required
-`NARRE_ALLOWED_ORIGINS`.
+`/mnt/user/appdata/narrare/backups`), the required `NARRE_ALLOWED_ORIGINS`, and
+the required `NARRE_EMBEDDING_PROVIDER` (the optional
+`openai-compatible` fields sit under **advanced**).
 
 Unraid's WebUI is normally a LAN address, which the loopback defaults do not
 cover. On a new install, enter the exact origin you browse, for example
@@ -154,15 +183,41 @@ revision it writes a `pg_dump` into `/backups`. Nothing else is required:
 ```bash
 docker compose -f docker-compose.release.yml pull
 docker compose -f docker-compose.release.yml up -d
-# or, for a single container:
-docker pull ghcr.io/jmerifjkriwe/narrare:latest && docker restart narrare
 ```
 
-Two things to know:
+A single container is **recreated, not restarted**: `docker restart` keeps the
+old image and its environment, so it neither upgrades nor sets
+`NARRE_EMBEDDING_PROVIDER`. Recreating from the new image without the variable is
+what enters the crash-restart loop. Pull, remove and run it again with the flags
+it already had plus the new `-e`:
+
+```bash
+docker pull ghcr.io/jmerifjkriwe/narrare:latest
+docker rm -f narrare
+docker run -d --name narrare --restart unless-stopped -p 8000:8000 \
+  -e NARRE_DB_HOST=… \
+  -e NARRE_DB_NAME=narrare \
+  -e NARRE_DB_USER=narrare \
+  -e NARRE_DB_PASSWORD='…' \
+  -e NARRE_SECRET_KEY='…' \
+  -e NARRE_EMBEDDING_PROVIDER=... \
+  -v /srv/narrare/backups:/backups \
+  ghcr.io/jmerifjkriwe/narrare:latest
+```
+
+Keep your existing database values. Replace the `...` with `fake`, or use
+`openai-compatible` with its `NARRE_EMBEDDING_MODEL` (and key) when the corpus
+uses a real model.
+
+Three things to know:
 
 - **Take your own copy first.** The automatic dump runs only when there are
   pending revisions and the database already holds tables; it is a safety net,
   not a backup plan.
+- **Name the embedding provider first.** Embeddings have no default, so an
+  install upgraded from a release that inherited the fake must add
+  `NARRE_EMBEDDING_PROVIDER` (`fake`, or `openai-compatible` and its model)
+  before the new image starts. The startup error names the variable.
 - **A failed dump stops the upgrade.** If `pg_dump` cannot write (a wrong
   owner on `/backups`, a full disk), Narrare refuses to migrate and says which
   path failed. That is deliberate: an upgrade without a restorable copy is the

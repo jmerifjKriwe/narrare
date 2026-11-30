@@ -31,6 +31,12 @@ DATABASE = test_database()
 ensure_database(DATABASE)
 os.environ["NARRE_DATABASE_URL"] = url_for(DATABASE)
 
+# The embedding boundary has no default, on purpose: a fresh install must
+# choose. The suites choose the fake here, for the whole pytest process and
+# the API stacks the E2E conftests spawn, because their seeded relevance is
+# the fake's deterministic word hashing. The LLM keeps its kernel default.
+os.environ["NARRE_EMBEDDING_PROVIDER"] = "fake"
+
 
 @pytest.fixture(scope="session", autouse=True)
 def _stop_the_shared_web() -> Iterator[None]:

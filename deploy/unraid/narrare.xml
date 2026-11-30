@@ -58,6 +58,22 @@
           Description="Generate once: docker run --rm --entrypoint /app/.venv/bin/python ghcr.io/jmerifjkriwe/narrare:latest -c &quot;from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())&quot;. It encrypts the provider keys you store in the app; a new one makes the old keys unreadable, so keep it with your backups."
           Type="Variable" Display="always" Required="true" Mask="true"></Config>
 
+  <Config Name="NARRE_EMBEDDING_PROVIDER" Target="NARRE_EMBEDDING_PROVIDER" Default="" Mode=""
+          Description="Required: fake (deterministic word hashing, no key — it matches words, not meaning, so it is for tests or a keyless demo) or openai-compatible (a real embedding model). There is no default: an install that names none refuses to start."
+          Type="Variable" Display="always" Required="true" Mask="false"></Config>
+  <Config Name="NARRE_EMBEDDING_BASE_URL" Target="NARRE_EMBEDDING_BASE_URL" Default="https://api.openai.com/v1" Mode=""
+          Description="Only for openai-compatible: the endpoint that serves the OpenAI-shaped /embeddings API."
+          Type="Variable" Display="advanced" Required="false" Mask="false">https://api.openai.com/v1</Config>
+  <Config Name="NARRE_EMBEDDING_MODEL" Target="NARRE_EMBEDDING_MODEL" Default="" Mode=""
+          Description="Only for openai-compatible: the embedding model name the endpoint expects."
+          Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
+  <Config Name="NARRE_EMBEDDING_API_KEY" Target="NARRE_EMBEDDING_API_KEY" Default="" Mode=""
+          Description="Only for openai-compatible with a remote endpoint; a server on this machine needs none."
+          Type="Variable" Display="advanced" Required="false" Mask="true"></Config>
+  <Config Name="NARRE_EMBEDDING_DIMENSIONS" Target="NARRE_EMBEDDING_DIMENSIONS" Default="" Mode=""
+          Description="Optional for openai-compatible: ask a truncation-capable vendor for fewer than the model's native dimensions."
+          Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
+
   <Config Name="NARRE_ALLOWED_ORIGINS" Target="NARRE_ALLOWED_ORIGINS" Default="" Mode=""
           Description="Required: the exact WebUI origin you browse to reach Narrare, for example http://192.168.1.50:8000 (comma-separated for several; scheme://host[:port], IPv6 hosts keep their brackets such as http://[::1]:8000, no path or trailing slash). Unraid's WebUI is normally a LAN address, which the loopback defaults do not cover, so a blank or wrong value refuses setup and every browser write. Enter it on a new install; on upgrade set it to the address you actually open."
           Type="Variable" Display="always" Required="true" Mask="false"></Config>
