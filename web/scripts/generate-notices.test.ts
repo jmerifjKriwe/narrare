@@ -5,9 +5,13 @@
 // full license text for every listed license, and a loud failure when a
 // license joins the closure whose text is not embedded.
 
-import { describe, expect, it } from "vitest";
+import { execFileSync } from "node:child_process";
 
-import { formatNotices } from "./generate-notices.mjs";
+import { describe, expect, it, vi } from "vitest";
+
+import { formatNotices, licensesArgv, readLicenses } from "./generate-notices.mjs";
+
+vi.mock("node:child_process", () => ({ execFileSync: vi.fn() }));
 
 type Entry = {
   name: string;
@@ -22,6 +26,35 @@ const pkg = (name: string, versions: string[], extra: Partial<Entry> = {}): Entr
   versions,
   license: "MIT",
   ...extra,
+});
+
+describe("licensesArgv", () => {
+  it("scans only the production closure of the web workspace package", () => {
+    expect(licensesArgv()).toEqual(["--filter", "web", "licenses", "list", "--prod", "--json"]);
+  });
+});
+
+describe("readLicenses", () => {
+  it("runs the scoped command from the web package and returns its JSON", () => {
+    vi.mocked(execFileSync).mockReturnValue('{"MIT": []}');
+
+    expect(readLicenses()).toBe('{"MIT": []}');
+    expect(execFileSync).toHaveBeenCalledWith(
+      "pnpm",
+      licensesArgv(),
+      expect.objectContaining({
+        cwd: expect.any(String),
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "inherit"],
+      }),
+    );
+  });
+
+  it("names the filter when pnpm returns nothing", () => {
+    vi.mocked(execFileSync).mockReturnValue("  \n");
+
+    expect(() => readLicenses()).toThrow(/no licenses for --filter web/);
+  });
 });
 
 describe("formatNotices", () => {

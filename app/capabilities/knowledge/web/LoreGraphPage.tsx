@@ -47,7 +47,7 @@ import {
 import type { Entity, Relation } from "@shell/lib/api/client";
 import { useTranslation } from "@shell/lib/i18n";
 import { usePageTitle } from "@shell/lib/pageTitle";
-import { useEntitiesQuery, useNovelRelationsQuery, useAssistantSessionsQuery, useCloseAssistantSession } from "@shell/lib/query";
+import { useAssistantSessionsQuery, useCloseAssistantSession } from "@shell/lib/query";
 import { CARD_EYEBROW, FOCUS } from "@shell/ui/card";
 import { Icon } from "@shell/ui/icons";
 import { useToast } from "@shell/ui/toast";
@@ -60,6 +60,7 @@ import { entityTypeIcon, entityTypeLabel, typeTheme } from "./entityTypes";
 import { compareCanonical, fitTransform, graphBounds, graphSignature, layoutGraph, type Transform } from "./graphLayout";
 import { EntityInterview } from "./interview/EntityInterview";
 import { relationTypeLabel } from "./relations";
+import { useCanonRoster, type CanonMatch } from "./useCanonRoster";
 
 const GRAPH_PATH = "/novels/$novelId/knowledge/graph";
 const DOSSIERS_PATH = "/novels/$novelId/knowledge/dossiers";
@@ -123,6 +124,10 @@ function compareParallelArcs(a: Relation, b: Relation, nodeById: Map<string, Ent
   return 0;
 }
 
+/** The graph's own search text: the name alone — the dossiers search the body
+ *  too, and each page's predicate is its own. */
+const matchesName: CanonMatch = (entity, needle) => entity.name.toLowerCase().includes(needle);
+
 export function LoreGraphPage() {
   const t = useTranslation();
   const toast = useToast();
@@ -131,8 +136,6 @@ export function LoreGraphPage() {
   const navigate = useNavigate();
   usePageTitle(t("knowledge.graph.title"));
 
-  const entities = useEntitiesQuery(novelId);
-  const relations = useNovelRelationsQuery(novelId);
   // The door's count and the panel's list read the same cached rows; the
   // panel opens on the newest open session, or on the type chooser.
   const interviewSessions = useAssistantSessionsQuery(novelId);
@@ -163,8 +166,10 @@ export function LoreGraphPage() {
   const [endedInterviews, setEndedInterviews] = useState<ReadonlySet<string>>(() => new Set());
   const closeInterview = useCloseAssistantSession();
 
-  const entityList = useMemo(() => entities.data ?? [], [entities.data]);
-  const relationList = useMemo(() => relations.data ?? [], [relations.data]);
+  // The canon roster — the two reads and everything both canon pages spell
+  // over them (useCanonRoster); the graph's own derivations of it follow.
+  const { entityList, relationList, visible: visibleEntities, selected, selectedRelations, entitiesPending, pending, failed, retry } =
+    useCanonRoster(novelId, selectedId, { activeType, query, matches: matchesName });
   const nameById = useMemo(() => new Map(entityList.map((entity) => [entity.id, entity])), [entityList]);
 
   // The one deterministic layout of the whole web; filtering hides nodes and
@@ -396,17 +401,9 @@ export function LoreGraphPage() {
     return () => document.removeEventListener("keydown", onKey);
   }, [edgeId]);
 
-  // --- The client-side filter --------------------------------------------
-  const needle = query.trim().toLowerCase();
-  const visibleEntities = useMemo(
-    () =>
-      entityList.filter(
-        (entity) =>
-          (activeType === null || entity.type === activeType) &&
-          (needle === "" || entity.name.toLowerCase().includes(needle)),
-      ),
-    [entityList, activeType, needle],
-  );
+  // --- The client-side filter's edge half ---------------------------------
+  // The nodes are the roster's `visible` (the hook's filter); the edges are
+  // the graph's own: only those whose both ends still stand.
   const visibleIds = useMemo(() => new Set(visibleEntities.map((entity) => entity.id)), [visibleEntities]);
   const visibleRelations = useMemo(
     () =>
@@ -423,25 +420,7 @@ export function LoreGraphPage() {
     return [...counts.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
   }, [entityList]);
 
-  const selected = selectedId !== undefined ? (entityList.find((entity) => entity.id === selectedId) ?? null) : null;
-  const selectedRelations = useMemo(
-    () =>
-      selected === null
-        ? []
-        : relationList.filter(
-            (relation) => relation.from_entity_id === selected.id || relation.to_entity_id === selected.id,
-          ),
-    [relationList, selected],
-  );
   const edge = edgeId !== null ? (relationList.find((relation) => relation.id === edgeId) ?? null) : null;
-
-  // --- The honest states --------------------------------------------------
-  const pending = entities.isPending || relations.isPending;
-  const failed = entities.isError || relations.isError;
-  function retry() {
-    void entities.refetch();
-    void relations.refetch();
-  }
 
   // --- The graph ----------------------------------------------------------
   const worldStyle = {
@@ -1058,7 +1037,7 @@ export function LoreGraphPage() {
         <EntityCreateDialog
           novelId={novelId}
           entities={entityList}
-          rosterSettled={!entities.isPending}
+          rosterSettled={!entitiesPending}
           openerId={createOpenerId}
           createdFocusId={createdFocusId}
           source={prefill === null ? "manual" : "interview"}

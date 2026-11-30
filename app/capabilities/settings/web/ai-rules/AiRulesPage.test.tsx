@@ -23,7 +23,7 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
-import { cleanup, configure, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@shell/lib/api/client", () => ({
@@ -316,6 +316,45 @@ describe("the honest gates — loading, outage, retry", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: de["settings.retry"] }));
     expect(await screen.findByText(de["settings.ai.heading"])).toBeTruthy();
+  });
+
+  it("a failed background refetch keeps the sections and the typed create answer — no outage face", async () => {
+    let fail = false;
+    api.GET.mockImplementation(async (path: string) => {
+      if (path === "/api/settings/providers") return { data: providers, response: ok() };
+      if (path === "/api/settings/presets") return { data: presets, response: ok() };
+      if (path === "/api/settings/models") {
+        if (fail) return { data: undefined, response: new Response(null, { status: 500 }) };
+        return { data: models, response: ok() };
+      }
+      if (path === "/api/settings/assignments") return { data: assignments, response: ok() };
+      if (path === "/api/settings/tasks") return { data: tasks, response: ok() };
+      if (path === "/api/settings/driver") return { data: { kind: driverKind }, response: ok() };
+      if (path === "/api/writing/novels") return { data: novels, response: ok() };
+      throw new Error(`unexpected GET: ${path}`);
+    });
+    renderPage();
+    await screen.findAllByTestId("task-row");
+    // The writer's unsaved create answer — the local state an outage used
+    // to eat along with the whole standing page.
+    fireEvent.change(screen.getByLabelText(de["settings.ai.create.name"]), { target: { value: "Neu" } });
+
+    // A background refresh of the models read fails while its rows are
+    // retained: the sections stay, the typed answer with them.
+    fail = true;
+    await act(async () => {
+      await queryClient.refetchQueries({ queryKey: ["settings-models"] });
+    });
+    // The observer's notification is scheduled, not rendered inside the
+    // refetch's own promise: give that turn its flush before reading the DOM.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect((screen.getByLabelText(de["settings.ai.create.name"]) as HTMLInputElement).value).toBe("Neu");
+    expect(screen.getAllByTestId("task-row").length).toBeGreaterThan(0);
+    expect(screen.queryByText(de["settings.loadFailed"])).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 });
 

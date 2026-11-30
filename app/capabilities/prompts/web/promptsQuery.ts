@@ -6,13 +6,16 @@
  * so they do not join the shell's shared seam.
  *
  * The query keys ARE each other's invalidation family under the `["prompts"]`
- * prefix: a save moves the catalog's marks beside the editor's detail, so the
- * whole prefix re-asks. A reset is narrower — it resets the exact detail entry
- * and refreshes the catalog/diff family, never a second detail read. Reads are
- * strict: a refusal or an outage throws, and the page answers with its outage
- * face and its retry — never dressed-up nulls. Writes enrich the failure with
- * the wire's status and body, so the faces can name the refusal families the
- * backend answers with (the save gate's 422 by reason).
+ * prefix: a save writes its fresh detail into the editor's cache entry and
+ * moves the catalog's marks, so the whole prefix re-asks. A reset is
+ * narrower — it resets the exact detail entry and refreshes the catalog/diff
+ * family, never a second detail read. Reads are strict: a refusal or an
+ * outage throws, and the page answers with its outage face and its retry
+ * only when the read has nothing cached to keep showing — a failed
+ * background refresh keeps the data already on screen. Never dressed-up
+ * nulls. Writes enrich the failure with the wire's status and body, so the
+ * faces can name the refusal families the backend answers with (the save
+ * gate's 422 by reason).
  *
  * The live test rides `fetch`, not the typed client: openapi-fetch buffers
  * the whole answer before it parses, and the test's answer must arrive piece
@@ -159,9 +162,11 @@ export function usePromptDiff(
   });
 }
 
-/** One override write. `novelId` null saves the global tier; the fresh
- *  detail answers and the whole `["prompts"]` family re-asks (the catalog's
- *  mark moves with the landed write). */
+/** One override write. `novelId` null saves the global tier; the PUT's fresh
+ *  detail lands in the detail cache before the whole `["prompts"]` family
+ *  re-asks (the catalog's mark moves with the landed write). A background
+ *  refetch that is down then keeps the saved baseline the PUT answered,
+ *  never the pre-save detail it replaced. */
 export function useSavePrompt(): UseMutationResult<
   PromptDetail,
   WireError,
@@ -176,7 +181,10 @@ export function useSavePrompt(): UseMutationResult<
       if (!response.ok || !data) throw enrich({ response, error }, "prompt save");
       return data;
     },
-    onSuccess: invalidate,
+    onSuccess: (detail, { key, novelId }) => {
+      queryClient.setQueryData(promptDetailQueryKey(key, novelId), detail);
+      invalidate();
+    },
   });
 }
 

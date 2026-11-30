@@ -92,7 +92,7 @@
   "planning.storyboard.loadFailed": "Das Storyboard ist nicht erreichbar.",
   "planning.storyboard.loading": "Lädt…",
   "planning.storyboard.moveDown": "Nach unten",
-  "planning.storyboard.moveLabel": "Phase des Kapitels",
+  "planning.storyboard.moveLabel": "Phase des Kapitels: {title}",
   "planning.storyboard.moveUp": "Nach oben",
   "planning.storyboard.openWorkspace": "Im Schreib-Workspace öffnen",
   "planning.storyboard.progressNoTarget": "{words} Wörter",

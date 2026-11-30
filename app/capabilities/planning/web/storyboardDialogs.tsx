@@ -85,6 +85,8 @@ function ErrorLine({ message, onRetry }: { message: string; onRetry: () => void 
   );
 }
 
+const scrimRole = "presentation" as const;
+
 /** The modal frame: the scrim, the panel, the shared keyboard discipline and
  *  the focus contract. `onDismiss` is the dialog's own guarded close (Escape
  *  and, when `scrimDismiss`, a press outside); focus lands on `focusRef` and
@@ -98,6 +100,7 @@ function Modal({
   scrimDismiss,
   focusRef,
   panelClassName,
+  scrimTestId,
   children,
 }: {
   openerId: string;
@@ -108,6 +111,9 @@ function Modal({
   scrimDismiss: boolean;
   focusRef: RefObject<HTMLElement | null>;
   panelClassName: string;
+  /** The stable hook for this dialog's scrim — distinct per dialog so a
+   *  mounted sibling can never share the same test id. */
+  scrimTestId: string;
   children: ReactNode;
 }) {
   const panelRef = useRef<HTMLDivElement | null>(null);
@@ -122,6 +128,8 @@ function Modal({
   }, [openerId]);
   return (
     <div
+      data-testid={scrimTestId}
+      role={scrimRole}
       className={`fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4 backdrop-blur-[1px]`}
       onMouseDown={(event) => {
         if (scrimDismiss && event.target === event.currentTarget) onDismiss();
@@ -281,6 +289,7 @@ export function RemapDialog({
       scrimDismiss
       focusRef={closeRef}
       panelClassName={REMAP_PANEL}
+      scrimTestId="modal-scrim-remap"
     >
       <FormHeader
         headingId={headingId}
@@ -489,6 +498,7 @@ export function SceneEditDialog({
       scrimDismiss
       focusRef={titleRef}
       panelClassName={FORM_PANEL}
+      scrimTestId="modal-scrim-scene-edit"
     >
       <FormHeader
         headingId={headingId}
@@ -630,6 +640,7 @@ export function DiscardDraftDialog({
       scrimDismiss={false}
       focusRef={cancelRef}
       panelClassName={CONFIRM_PANEL}
+      scrimTestId="modal-scrim-discard-draft"
     >
       <div className="mx-auto flex h-8 w-8 items-center justify-center rounded-full border border-warning/40 bg-warning/10 text-warning">
         <Icon name="warning" size={17} />
@@ -705,6 +716,7 @@ export function RemoveSceneDialog({
       scrimDismiss={false}
       focusRef={cancelRef}
       panelClassName={CONFIRM_PANEL}
+      scrimTestId="modal-scrim-scene-remove"
     >
       <div className="mx-auto flex h-8 w-8 items-center justify-center rounded-full border border-danger/30 bg-danger/10 text-danger">
         <Icon name="trash" size={17} />

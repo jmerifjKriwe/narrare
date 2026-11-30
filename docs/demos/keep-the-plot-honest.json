@@ -1,0 +1,13 @@
+{
+  "id": "keep-the-plot-honest",
+  "title": "Keep the plot honest",
+  "demo": "dead-signal",
+  "locale": "en",
+  "packages": [
+    "plot_planning"
+  ],
+  "output": "assets/video/keep-the-plot-honest.mp4",
+  "outro": {
+    "title": "Gaps show before you write."
+  }
+}

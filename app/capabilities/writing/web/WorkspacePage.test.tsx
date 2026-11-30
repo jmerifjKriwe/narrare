@@ -27,6 +27,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // a load allowance, not a lenience — a heading that never renders still
 // fails the assertion (the solo runs and the E2E prove the render).
 configure({ asyncUtilTimeout: 5000 });
+// The populated workspace mounts the router, full chrome and TipTap, then
+// waits on six independent reads. The default 5 s test budget can expire
+// between two successful findBy calls when the full suite runs in parallel.
+vi.setConfig({ testTimeout: 25_000 });
 
 vi.mock("@shell/lib/api/client", () => ({
   client: { GET: vi.fn(), POST: vi.fn(), PATCH: vi.fn(), PUT: vi.fn(), DELETE: vi.fn() },
@@ -364,7 +368,12 @@ describe("the populated workspace", () => {
     expect(within(topbar).getByText("Dead Signal")).toBeTruthy();
     expect(await within(topbar).findByText("1.855 Wörter")).toBeTruthy();
     // The tab names the book.
-    expect(document.title).toBe("Dead Signal — Narrare");
+    // The tab's name is pushed by `usePageTitle`'s effect, one commit after the
+    // heading exists — and the shell's `applyBaseTitle` effect re-composes it
+    // once the German catalog is active (`web/routes/__root.tsx`, on the
+    // locale). Under load either lands a tick after `findByText` returns, so
+    // the title is awaited instead of racing the effect.
+    await waitFor(() => expect(document.title).toBe("Dead Signal — Narrare"));
   });
 
   it("selecting another scene moves the editor and the marker", async () => {

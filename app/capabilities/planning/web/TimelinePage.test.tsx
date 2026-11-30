@@ -665,9 +665,16 @@ describe("the CRUD round-trips through the page", () => {
     const confirm = await screen.findByRole("alertdialog");
     // The edit waits beneath the confirm — hidden from the reader (the
     // role queries cannot see it) and inert to the keyboard.
+    const editScrim = screen.getByTestId("modal-scrim-edit-event");
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(edit.getAttribute("inert")).not.toBeNull();
-    expect(edit.parentElement?.getAttribute("aria-hidden")).not.toBeNull();
+    expect(editScrim.getAttribute("aria-hidden")).not.toBeNull();
+    // Two modals stand at once: each scrim carries its own stable id, so
+    // the intended dialog's scrim is addressed explicitly — no ambiguity.
+    const confirmScrim = screen.getByTestId("modal-scrim-delete-event");
+    expect(editScrim).not.toBe(confirmScrim);
+    fireEvent.mouseDown(confirmScrim);
+    expect(screen.getByRole("alertdialog")).toBeTruthy();
 
     fireEvent.click(within(confirm).getByRole("button", { name: de["planning.crud.cancel"] }));
     const restored = await screen.findByRole("dialog");

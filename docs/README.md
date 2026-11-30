@@ -7,6 +7,8 @@ Where everything lives, and what each place is for.
 - [User guide](user/INDEX.md) — the screens, the writing flow, settings.
 - [Screenshot collection](screenshots/README.md) — every capture of the running
   application, grouped by area.
+- [Maintainer demo videos](demos/README.md) — reusable live-demo recipes and the
+  guided videos rendered from them.
 - [Feature inventory](features/INDEX.md) — every feature, and whether it exists yet.
 
 ## Where it is going
