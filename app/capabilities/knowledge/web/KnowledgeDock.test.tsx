@@ -652,17 +652,31 @@ describe("the consistency trigger rides the job lane honestly", () => {
     // The alert watches the job the 409 named, not a lane of this dock's own.
     expect(polledJobIds()).toContain("j9");
 
-    // The blocking job is watched by its refused id; its settle clears the
-    // wait it named and reloads the queue its result landed in — the refused
-    // request itself was never accepted.
+    // The blocking job is watched by its refused id; its settle reloads the
+    // queue its result landed in BEFORE the alert leaves — the refused
+    // request itself was never accepted. Hold that refetch and prove the
+    // order: while it is parked, the alert still stands.
     const findingsPath = "/api/knowledge/novels/{novel_id}/findings";
     const findingsBefore = reads(findingsPath);
+    let releaseFindings: (() => void) | null = null;
+    let holdFindings = true;
+    api.GET.mockImplementation(async (path: string) => {
+      if (path === findingsPath && holdFindings) {
+        await new Promise<void>((resolve) => {
+          releaseFindings = resolve;
+        });
+      }
+      return baseGet(path);
+    });
     jobStatus = "done";
+    await waitFor(() => expect(reads(findingsPath)).toBe(findingsBefore + 1), { timeout: 5000 });
+    expect(screen.queryByRole("alert")).not.toBeNull();
+    holdFindings = false;
+    releaseFindings!();
     await waitFor(() => expect(screen.queryByRole("alert")).toBeNull(), { timeout: 5000 });
     expect((trigger as HTMLButtonElement).disabled).toBe(false);
-    await waitFor(() => expect(reads(findingsPath)).toBeGreaterThan(findingsBefore), {
-      timeout: 5000,
-    });
+    // One reload, not one per render of the mutation object.
+    expect(reads(findingsPath)).toBe(findingsBefore + 1);
   });
 
   it("a lane-busy check clears when the blocking job's row is gone", async () => {
@@ -686,14 +700,18 @@ describe("the consistency trigger rides the job lane honestly", () => {
       return baseGet(path);
     });
     await renderDock();
+    const findingsPath = "/api/knowledge/novels/{novel_id}/findings";
+    const findingsBefore = reads(findingsPath);
     const trigger = await screen.findByRole("button", { name: de["knowledge.dock.check"] });
     fireEvent.click(trigger);
     const alert = await screen.findByRole("alert");
     expect(within(alert).getByText(de["errors.jobLaneBusy"])).toBeTruthy();
     // The job row itself is gone: no resume can ever answer, so the alert
-    // leaves and the trigger is live again — no queue refetch is due.
+    // leaves and the trigger is live again — and nothing is reloaded,
+    // because that job filed no result this dock could show.
     await waitFor(() => expect(screen.queryByRole("alert")).toBeNull(), { timeout: 5000 });
     expect((trigger as HTMLButtonElement).disabled).toBe(false);
+    expect(reads(findingsPath)).toBe(findingsBefore);
   });
 
   it("a failed job names itself after the settle — the queue still refetches", async () => {
@@ -1051,17 +1069,32 @@ describe("the extraction trigger rides the job lane honestly", () => {
     fireEvent.click(trigger);
     const alert = await screen.findByRole("alert");
     expect(within(alert).getByText(de["errors.jobLaneBusy"])).toBeTruthy();
+
     // The alert watches the job the 409 named, not a lane of this dock's own.
     expect(polledJobIds()).toContain("j9");
 
     const suggestionsPath = "/api/knowledge/novels/{novel_id}/suggestions";
     const suggestionsBefore = reads(suggestionsPath);
+    let releaseSuggestions: (() => void) | null = null;
+    let holdSuggestions = true;
+    api.GET.mockImplementation(async (path: string) => {
+      if (path === suggestionsPath && holdSuggestions) {
+        await new Promise<void>((resolve) => {
+          releaseSuggestions = resolve;
+        });
+      }
+      return baseGet(path);
+    });
     jobStatus = "done";
-    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull(), { timeout: 5000 });
-    expect((trigger as HTMLButtonElement).disabled).toBe(false);
-    await waitFor(() => expect(reads(suggestionsPath)).toBeGreaterThan(suggestionsBefore), {
+    await waitFor(() => expect(reads(suggestionsPath)).toBe(suggestionsBefore + 1), {
       timeout: 5000,
     });
+    expect(screen.queryByRole("alert")).not.toBeNull();
+    holdSuggestions = false;
+    releaseSuggestions!();
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull(), { timeout: 5000 });
+    expect((trigger as HTMLButtonElement).disabled).toBe(false);
+    expect(reads(suggestionsPath)).toBe(suggestionsBefore + 1);
   });
 
   it("a lane-busy extraction clears when the blocking job's row is gone", async () => {
@@ -1086,12 +1119,15 @@ describe("the extraction trigger rides the job lane honestly", () => {
       return baseGet(path);
     });
     await renderDock();
+    const suggestionsPath = "/api/knowledge/novels/{novel_id}/suggestions";
+    const suggestionsBefore = reads(suggestionsPath);
     const trigger = await screen.findByRole("button", { name: de["knowledge.dock.extract"] });
     fireEvent.click(trigger);
     const alert = await screen.findByRole("alert");
     expect(within(alert).getByText(de["errors.jobLaneBusy"])).toBeTruthy();
     await waitFor(() => expect(screen.queryByRole("alert")).toBeNull(), { timeout: 5000 });
     expect((trigger as HTMLButtonElement).disabled).toBe(false);
+    expect(reads(suggestionsPath)).toBe(suggestionsBefore);
   });
 
   it("a failed job names itself after the settle — the queue still refetches", async () => {

@@ -415,6 +415,10 @@ export function KnowledgeDock() {
   // was not adopted — so its settle clears the alert that named the wait.
   const [checkBlockedJobId, setCheckBlockedJobId] = useState<string | null>(null);
   const checkBlockedJob = useJobQuery(checkBlockedJobId);
+  // `reset` is the observer's bound method (stable across renders); depending
+  // on it directly keeps the settle effect from re-running — and invalidating
+  // again — on every render the mutation object's own identity changes.
+  const checkEnqueueReset = enqueue.reset;
 
   /** Adopt the check's job for polling — the session lane and the mount
    *  move together. */
@@ -450,12 +454,18 @@ export function KnowledgeDock() {
         if (cancelled) return;
       }
       setCheckBlockedJobId(null);
-      enqueue.reset();
+      checkEnqueueReset();
     })();
     return () => {
       cancelled = true;
     };
-  }, [checkBlockedJobId, checkBlockedJob.data?.status, checkBlockedJob.error, enqueue, novelId]);
+  }, [
+    checkBlockedJobId,
+    checkBlockedJob.data?.status,
+    checkBlockedJob.error,
+    checkEnqueueReset,
+    novelId,
+  ]);
 
   // The settle beat: a done or failed row refetches the pending findings
   // (the check's result IS the queue), and only then does the busy face
@@ -569,6 +579,9 @@ export function KnowledgeDock() {
   // names the job, and its settle lifts the alert without adopting it.
   const [extractBlockedJobId, setExtractBlockedJobId] = useState<string | null>(null);
   const extractBlockedJob = useJobQuery(extractBlockedJobId);
+  // The observer's bound `reset`, stable across renders — the settle effect's
+  // dependency, so it does not re-run on the mutation object's new identity.
+  const extractEnqueueReset = extractEnqueue.reset;
   // The accept's skipped relations (D8): announced once, transient —
   // the next decision or extraction clears the note; nothing persists it.
   const [skippedNote, setSkippedNote] = useState<string | null>(null);
@@ -592,7 +605,7 @@ export function KnowledgeDock() {
         if (cancelled) return;
       }
       setExtractBlockedJobId(null);
-      extractEnqueue.reset();
+      extractEnqueueReset();
     })();
     return () => {
       cancelled = true;
@@ -601,7 +614,7 @@ export function KnowledgeDock() {
     extractBlockedJobId,
     extractBlockedJob.data?.status,
     extractBlockedJob.error,
-    extractEnqueue,
+    extractEnqueueReset,
     novelId,
   ]);
 
