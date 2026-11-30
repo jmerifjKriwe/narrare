@@ -609,8 +609,10 @@ export interface paths {
          *
          *     A known id updates, an id from another chapter is a 422, a doubled id is
          *     a 422 before any write, an absent id deletes, and positions renumber 1..N
-         *     by payload order. Raise HTTP 404 for an absent or unowned chapter, or HTTP
-         *     409 when setup has not created the owning user.
+         *     by payload order. A carried `expected_version` makes the save a
+         *     compare-and-swap: a moved stamp answers 409 with the server's current
+         *     aggregate, and no row is written. Raise HTTP 404 for an absent or unowned
+         *     chapter, or HTTP 409 when setup has not created the owning user.
          */
         put: operations["save_scenes_api_planning_novels__novel_id__chapters__chapter_id__scenes_put"];
         post?: never;
@@ -3031,6 +3033,18 @@ export interface components {
             structure_id: string;
         };
         /**
+         * SceneAggregateConflictRead
+         * @description The 409 body: the refusal sentence, and — when a conditional save
+         *     met a moved stamp — the server's current aggregate, so the writer shows
+         *     the fresh copy without a second round trip. The setup gate's 409 carries
+         *     only the sentence; ``aggregate`` stays null there.
+         */
+        SceneAggregateConflictRead: {
+            aggregate?: components["schemas"]["SceneAggregateRead"] | null;
+            /** Detail */
+            detail: string;
+        };
+        /**
          * SceneAggregateRead
          * @description The chapter's scenes in position order, with the version the dock
          *     compares its snapshot against: the chapter's own stamp, touched by
@@ -3053,8 +3067,19 @@ export interface components {
         /**
          * SceneAggregateUpdate
          * @description The PUT body: the chapter's whole scene list, in its new order.
+         *
+         *     ``expected_version`` is the chapter stamp the writer last read (the
+         *     read's ``version_updated_at``). When carried, the save is a
+         *     compare-and-swap: a stamp that moved refuses as a 409 carrying the
+         *     server's current aggregate, so a stale whole-list write cannot clobber
+         *     a newer one. Absent is the explicit overwrite — last-writer-wins, the
+         *     answer the conflict face's named overwrite uses. The stamp is the
+         *     server's tz-aware timestamp verbatim; a naive datetime is refused at the
+         *     boundary, because it could never equal the server's aware value.
          */
         SceneAggregateUpdate: {
+            /** Expected Version */
+            expected_version?: string | null;
             /** Scenes */
             scenes?: components["schemas"]["SceneUpsert"][];
         };
@@ -4964,13 +4989,13 @@ export interface operations {
                     "application/json": components["schemas"]["PlanningErrorRead"];
                 };
             };
-            /** @description Setup required */
+            /** @description Setup required, or the stale aggregate when `expected_version` moved — `aggregate` carries the server's current copy */
             409: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PlanningErrorRead"];
+                    "application/json": components["schemas"]["SceneAggregateConflictRead"];
                 };
             };
             /** @description A refused aggregate, named in `detail` */

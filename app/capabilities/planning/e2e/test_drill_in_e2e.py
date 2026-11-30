@@ -17,7 +17,7 @@ the whole list, named as the overwrite it is.
 from typing import TYPE_CHECKING
 
 import pytest
-from playwright.sync_api import Locator, Page, expect
+from playwright.sync_api import Locator, Page, Route, expect
 
 from app.capabilities.planning.e2e.conftest import (
     create_chapter,
@@ -125,6 +125,55 @@ def test_add_and_remove_ride_the_same_put(page: Page, installed: Stack) -> None:
     assert added["id"] != first["id"]
     assert added["title"] == ""
     assert added["status"] == "planned"
+
+
+def test_a_stale_put_meets_the_server_compare(page: Page, installed: Stack) -> None:
+    """The pre-read passes, then the version moves on the wire: the PUT's own
+    `expected_version` is stale and the SERVER answers 409 with its current
+    aggregate. The dock shows the same conflict face, and the fresh load is
+    the server's copy — the residual window #930 names, proven in the
+    browser."""
+    novel = create_novel("Der Riss")
+    novel_id = str(novel["id"])
+    chapter = create_chapter(novel_id, "Ankunft")
+    chapter_id = str(chapter["id"])
+    save_scenes(novel_id, chapter_id, [scene("Kalibrierung der Messsonde")])
+
+    dock = _open_with_dock(page, novel_id, "Ankunft")
+    expect(dock).to_contain_text("Kalibrierung der Messsonde")
+    _edit_scene(page, dock, "Kalibrierung der Messsonde", "Lokale Antwort, die der Server nie sah.")
+
+    pattern = "**/api/planning/novels/*/chapters/*/scenes"
+
+    def diverge_after_the_pre_read(route: Route) -> None:
+        """Hold the browser's PUT, write a divergent aggregate through the
+        real API, then let the now-stale PUT cross."""
+        if route.request.method != "PUT":
+            route.continue_()
+            return
+        current = read_scenes(novel_id, chapter_id)
+        current["scenes"][0]["title"] = "Vom Server im Fenster geschrieben"
+        save_scenes(novel_id, chapter_id, current["scenes"])
+        route.continue_()
+
+    page.route(pattern, diverge_after_the_pre_read)
+    try:
+        dock.get_by_role("button", name="Szenen speichern").click()
+
+        conflict = page.get_by_test_id("drill-in-conflict")
+        expect(conflict).to_be_visible()
+        # The server kept the divergent write; the stale whole list never landed.
+        stale = read_scenes(novel_id, chapter_id)
+        assert stale["scenes"][0]["title"] == "Vom Server im Fenster geschrieben"
+        assert stale["scenes"][0]["purpose"] == ""
+
+        # The 409's own copy is the fresh load.
+        conflict.get_by_role("button", name="Frisch laden").click()
+        expect(page.get_by_test_id("drill-in-conflict")).to_have_count(0)
+        expect(dock).to_contain_text("Vom Server im Fenster geschrieben")
+        expect(dock).not_to_contain_text("Lokale Antwort, die der Server nie sah.")
+    finally:
+        page.unroute(pattern, diverge_after_the_pre_read)
 
 
 def test_the_stale_version_refuses_as_the_conflict_face(page: Page, installed: Stack) -> None:

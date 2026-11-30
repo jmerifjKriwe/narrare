@@ -7,19 +7,25 @@ id is a 422 before any write, an absent id deletes, and positions renumber
 oracle, and the timestamps are the server's own.
 """
 
+import asyncio
 from datetime import datetime
+from typing import TYPE_CHECKING
 from uuid import UUID, uuid4
 
 import pytest
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, text
 
 from app.api.main import app
 from app.capabilities.planning.models import ScenePlan
+from app.capabilities.planning.repository import ScenePlanRepository
 from app.kernel.auth import LOCAL_USER_ID
 from app.kernel.contracts.models import Chapter, Novel, User
 from app.kernel.db.session import Session
 from app.kernel.db.testsupport import seed_user
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
 
 pytestmark = pytest.mark.timeout(60)
 
@@ -56,6 +62,29 @@ def _scene(scene_id: UUID, title: str, **overrides: object) -> dict[str, object]
 
 def _path(novel_id: str, chapter_id: str) -> str:
     return f"/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes"
+
+
+async def _wait_for_a_lock_waiter(timeout: float = 10.0) -> None:
+    """Wait until one backend of this test database waits on a row lock.
+
+    The Postgres wait state is the proof a writer reached the lock; polling
+    it keeps the test deterministic where a fixed sleep would only guess.
+    """
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + timeout
+    while loop.time() < deadline:
+        async with Session() as session:
+            waiting = await session.scalar(
+                text(
+                    "SELECT count(*) FROM pg_stat_activity"
+                    " WHERE datname = current_database()"
+                    " AND wait_event_type = 'Lock'"
+                )
+            )
+        if waiting:
+            return
+        await asyncio.sleep(0.02)
+    raise AssertionError("no backend reached a row-lock wait")
 
 
 async def test_get_returns_the_empty_aggregate_without_creating_rows() -> None:
@@ -258,6 +287,213 @@ async def test_timestamps_are_server_owned() -> None:
         )
         second_version = forged.json()["version_updated_at"]
         assert datetime.fromisoformat(second_version) > datetime.fromisoformat(first_version)
+
+
+async def test_two_writers_on_one_stamp_only_one_wins() -> None:
+    """Both writers hold the same stamp and save at once: exactly one lands,
+    the other is a 409 carrying the server's current aggregate, and the
+    server keeps the winner's rows — the loser's whole list writes nothing.
+    The compare runs under the chapter's row lock, so neither can slip
+    through the other's read window."""
+    async with _client() as client:
+        novel_id, chapter_id = await _novel_and_chapter(client)
+        scene_id = uuid4()
+        seeded = await client.put(
+            _path(novel_id, chapter_id), json={"scenes": [_scene(scene_id, "Anfang")]}
+        )
+        assert seeded.status_code == 200
+        stamp = seeded.json()["version_updated_at"]
+
+        first, second = await asyncio.gather(
+            client.put(
+                _path(novel_id, chapter_id),
+                json={
+                    "scenes": [_scene(scene_id, "Der erste Schreiber")],
+                    "expected_version": stamp,
+                },
+            ),
+            client.put(
+                _path(novel_id, chapter_id),
+                json={
+                    "scenes": [_scene(scene_id, "Der zweite Schreiber")],
+                    "expected_version": stamp,
+                },
+            ),
+        )
+
+        assert sorted([first.status_code, second.status_code]) == [200, 409]
+        winner, loser = (first, second) if first.status_code == 200 else (second, first)
+        conflict = loser.json()
+        assert conflict["aggregate"] == winner.json()
+        assert (await client.get(_path(novel_id, chapter_id))).json() == winner.json()
+
+
+async def test_the_compare_and_swap_holds_the_chapter_row(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The second writer cannot pass the compare while the first still holds
+    the row: it waits at the lock, then meets the committed stamp. Without
+    the row lock both writers would pass the compare between the first
+    writer's read and its commit — the exact window #930 names."""
+    async with _client() as client:
+        novel_id, chapter_id = await _novel_and_chapter(client)
+        scene_id = uuid4()
+        seeded = await client.put(
+            _path(novel_id, chapter_id), json={"scenes": [_scene(scene_id, "Anfang")]}
+        )
+        stamp = seeded.json()["version_updated_at"]
+
+        # Arm the pause only now: the seed's own save must run unpaused. The
+        # first read after the compare pauses the winner inside the window;
+        # a writer without the row lock would answer while it stands.
+        reached = asyncio.Event()
+        release = asyncio.Event()
+        first = True
+        original = ScenePlanRepository.list_for_chapter
+
+        async def paused(repository: ScenePlanRepository, chapter: UUID) -> Sequence[ScenePlan]:
+            nonlocal first
+            if first:
+                first = False
+                reached.set()
+                await release.wait()
+            return await original(repository, chapter)
+
+        monkeypatch.setattr(ScenePlanRepository, "list_for_chapter", paused)
+
+        winner = asyncio.create_task(
+            client.put(
+                _path(novel_id, chapter_id),
+                json={
+                    "scenes": [_scene(scene_id, "Der erste Schreiber")],
+                    "expected_version": stamp,
+                },
+            )
+        )
+        await asyncio.wait_for(reached.wait(), timeout=5.0)
+        loser = asyncio.create_task(
+            client.put(
+                _path(novel_id, chapter_id),
+                json={
+                    "scenes": [_scene(scene_id, "Der zweite Schreiber")],
+                    "expected_version": stamp,
+                },
+            )
+        )
+        # While the first holds the row lock the second provably waits on it.
+        await _wait_for_a_lock_waiter()
+
+        release.set()
+        first_response = await winner
+        second_response = await loser
+        assert first_response.status_code == 200
+        assert second_response.status_code == 409
+        assert second_response.json()["aggregate"] == first_response.json()
+
+
+async def test_an_overwrite_and_a_guarded_save_do_not_deadlock(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The overwrite writer pauses after its scene flush; the guarded writer
+    starts and meets the same chapter. Every aggregate save locks the chapter
+    first, so the guarded save waits there, the overwrite commits, and the
+    guarded save answers its documented 409 — no 5xx, no deadlock from
+    opposite lock orders."""
+    async with _client() as client:
+        novel_id, chapter_id = await _novel_and_chapter(client)
+        scene_id = uuid4()
+        seeded = await client.put(
+            _path(novel_id, chapter_id), json={"scenes": [_scene(scene_id, "Anfang")]}
+        )
+        stamp = seeded.json()["version_updated_at"]
+
+        # Arm the pause after the overwrite's scene flush: its scene row is
+        # locked, and (with the one lock order) its chapter row already is.
+        reached = asyncio.Event()
+        release = asyncio.Event()
+        first = True
+        original = ScenePlanRepository.save
+
+        async def paused(
+            repository: ScenePlanRepository, scene: ScenePlan, changes: dict[str, object]
+        ) -> ScenePlan:
+            nonlocal first
+            result = await original(repository, scene, changes)
+            if first:
+                first = False
+                reached.set()
+                await release.wait()
+            return result
+
+        monkeypatch.setattr(ScenePlanRepository, "save", paused)
+
+        overwrite = asyncio.create_task(
+            client.put(
+                _path(novel_id, chapter_id),
+                json={"scenes": [_scene(scene_id, "Der Overwrite")]},
+            )
+        )
+        await asyncio.wait_for(reached.wait(), timeout=5.0)
+        guarded = asyncio.create_task(
+            client.put(
+                _path(novel_id, chapter_id),
+                json={
+                    "scenes": [_scene(scene_id, "Der Guarded")],
+                    "expected_version": stamp,
+                },
+            )
+        )
+        # A backend (the guarded save) waits on a row lock; the statuses
+        # below carry the proof of which row it was and how it resolved.
+        await _wait_for_a_lock_waiter()
+
+        release.set()
+        overwrite_response = await overwrite
+        guarded_response = await guarded
+
+        assert overwrite_response.status_code < 500
+        assert guarded_response.status_code < 500
+        assert sorted([overwrite_response.status_code, guarded_response.status_code]) == [200, 409]
+        assert overwrite_response.json()["scenes"][0]["title"] == "Der Overwrite"
+        assert guarded_response.json()["aggregate"] == overwrite_response.json()
+
+
+async def test_an_absent_expected_version_is_the_named_overwrite() -> None:
+    """No `expected_version` is the writer naming last-writer-wins: the save
+    lands even though the stamp moved since the seed. The explicit overwrite
+    the conflict face offers rides this door."""
+    async with _client() as client:
+        novel_id, chapter_id = await _novel_and_chapter(client)
+        scene_id = uuid4()
+        await client.put(_path(novel_id, chapter_id), json={"scenes": [_scene(scene_id, "Anfang")]})
+
+        overwritten = await client.put(
+            _path(novel_id, chapter_id),
+            json={"scenes": [_scene(scene_id, "Überschrieben")]},
+        )
+
+        assert overwritten.status_code == 200
+        assert overwritten.json()["scenes"][0]["title"] == "Überschrieben"
+
+
+async def test_a_naive_expected_version_is_refused_at_the_boundary() -> None:
+    """The stamp the server serves is tz-aware; a naive datetime could never
+    equal it and would answer a permanent 409. The boundary refuses it as a
+    422 before any write, leaving the aggregate as it stood."""
+    async with _client() as client:
+        novel_id, chapter_id = await _novel_and_chapter(client)
+        scene_id = uuid4()
+        await client.put(_path(novel_id, chapter_id), json={"scenes": [_scene(scene_id, "Anfang")]})
+        before = (await client.get(_path(novel_id, chapter_id))).json()
+
+        refused = await client.put(
+            _path(novel_id, chapter_id),
+            json={
+                "scenes": [_scene(scene_id, "Naiv")],
+                "expected_version": "2026-11-19T10:00:00",
+            },
+        )
+
+        assert refused.status_code == 422
+        assert (await client.get(_path(novel_id, chapter_id))).json() == before
 
 
 async def test_put_before_setup_is_409_and_writes_nothing() -> None:

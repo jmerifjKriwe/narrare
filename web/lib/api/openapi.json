@@ -3053,6 +3053,30 @@
         "title": "RemapRequest",
         "type": "object"
       },
+      "SceneAggregateConflictRead": {
+        "description": "The 409 body: the refusal sentence, and — when a conditional save\nmet a moved stamp — the server's current aggregate, so the writer shows\nthe fresh copy without a second round trip. The setup gate's 409 carries\nonly the sentence; ``aggregate`` stays null there.",
+        "properties": {
+          "aggregate": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SceneAggregateRead"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "SceneAggregateConflictRead",
+        "type": "object"
+      },
       "SceneAggregateRead": {
         "description": "The chapter's scenes in position order, with the version the dock\ncompares its snapshot against: the chapter's own stamp, touched by\nevery aggregate write.",
         "properties": {
@@ -3083,8 +3107,20 @@
         "type": "object"
       },
       "SceneAggregateUpdate": {
-        "description": "The PUT body: the chapter's whole scene list, in its new order.",
+        "description": "The PUT body: the chapter's whole scene list, in its new order.\n\n``expected_version`` is the chapter stamp the writer last read (the\nread's ``version_updated_at``). When carried, the save is a\ncompare-and-swap: a stamp that moved refuses as a 409 carrying the\nserver's current aggregate, so a stale whole-list write cannot clobber\na newer one. Absent is the explicit overwrite — last-writer-wins, the\nanswer the conflict face's named overwrite uses. The stamp is the\nserver's tz-aware timestamp verbatim; a naive datetime is refused at the\nboundary, because it could never equal the server's aware value.",
         "properties": {
+          "expected_version": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Version"
+          },
           "scenes": {
             "items": {
               "$ref": "#/components/schemas/SceneUpsert"
@@ -6603,7 +6639,7 @@
         ]
       },
       "put": {
-        "description": "Diff the chapter's whole scene list by stable id and return the result.\n\nA known id updates, an id from another chapter is a 422, a doubled id is\na 422 before any write, an absent id deletes, and positions renumber 1..N\nby payload order. Raise HTTP 404 for an absent or unowned chapter, or HTTP\n409 when setup has not created the owning user.",
+        "description": "Diff the chapter's whole scene list by stable id and return the result.\n\nA known id updates, an id from another chapter is a 422, a doubled id is\na 422 before any write, an absent id deletes, and positions renumber 1..N\nby payload order. A carried `expected_version` makes the save a\ncompare-and-swap: a moved stamp answers 409 with the server's current\naggregate, and no row is written. Raise HTTP 404 for an absent or unowned\nchapter, or HTTP 409 when setup has not created the owning user.",
         "operationId": "save_scenes_api_planning_novels__novel_id__chapters__chapter_id__scenes_put",
         "parameters": [
           {
@@ -6662,11 +6698,11 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PlanningErrorRead"
+                  "$ref": "#/components/schemas/SceneAggregateConflictRead"
                 }
               }
             },
-            "description": "Setup required"
+            "description": "Setup required, or the stale aggregate when `expected_version` moved — `aggregate` carries the server's current copy"
           },
           "422": {
             "content": {

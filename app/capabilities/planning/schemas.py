@@ -3,7 +3,7 @@
 from datetime import datetime  # noqa: TC003  Pydantic resolves these at runtime
 from uuid import UUID  # noqa: TC003
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class PlanningErrorRead(BaseModel):
@@ -33,9 +33,27 @@ class SceneUpsert(BaseModel):
 
 
 class SceneAggregateUpdate(BaseModel):
-    """The PUT body: the chapter's whole scene list, in its new order."""
+    """The PUT body: the chapter's whole scene list, in its new order.
+
+    ``expected_version`` is the chapter stamp the writer last read (the
+    read's ``version_updated_at``). When carried, the save is a
+    compare-and-swap: a stamp that moved refuses as a 409 carrying the
+    server's current aggregate, so a stale whole-list write cannot clobber
+    a newer one. Absent is the explicit overwrite — last-writer-wins, the
+    answer the conflict face's named overwrite uses. The stamp is the
+    server's tz-aware timestamp verbatim; a naive datetime is refused at the
+    boundary, because it could never equal the server's aware value.
+    """
 
     scenes: list[SceneUpsert] = Field(default_factory=list[SceneUpsert])
+    expected_version: datetime | None = None
+
+    @field_validator("expected_version")
+    @classmethod
+    def _stamp_is_aware(cls, value: datetime | None) -> datetime | None:
+        if value is not None and value.tzinfo is None:
+            raise ValueError("expected_version must carry a timezone")
+        return value
 
 
 class SceneRead(BaseModel):
@@ -62,6 +80,16 @@ class SceneAggregateRead(BaseModel):
     chapter_id: UUID
     scenes: list[SceneRead]
     version_updated_at: datetime
+
+
+class SceneAggregateConflictRead(BaseModel):
+    """The 409 body: the refusal sentence, and — when a conditional save
+    met a moved stamp — the server's current aggregate, so the writer shows
+    the fresh copy without a second round trip. The setup gate's 409 carries
+    only the sentence; ``aggregate`` stays null there."""
+
+    detail: str
+    aggregate: SceneAggregateRead | None = None
 
 
 class TimelineEventCreate(BaseModel):

@@ -25,7 +25,8 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
-import { cleanup, configure, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, configure, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
+import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@shell/lib/api/client", () => ({
@@ -33,9 +34,10 @@ vi.mock("@shell/lib/api/client", () => ({
 }));
 
 import { client, type Chapter, type Novel, type Storyboard } from "@shell/lib/api/client";
+import { ApiError } from "@shell/lib/api/errors";
 import { structures } from "@shell/lib/generated/structures";
 import { applyLocale } from "@shell/lib/locale";
-import { queryClient } from "@shell/lib/query";
+import { queryClient, useSaveChapterScenes } from "@shell/lib/query";
 import { de, en, fr, merged } from "@shell/lib/test/catalogs";
 
 import { StoryboardPage } from "./StoryboardPage";
@@ -264,6 +266,9 @@ let remapDetail: unknown;
 let remapForeignEntry: boolean;
 let scenesPutFail: boolean;
 let scenesPutHang: boolean;
+/** The PUT itself meets a newer stamp: the pre-read passed, the server's
+ *  compare answers 409 with its current copy — the #930 window. */
+let scenesPutConflict: boolean;
 /** The next scenes GET answers; every one after it hangs forever — the
  *  pin for "the fan entry holds the rows without a refetch": whatever
  *  the dock shows after the hung refetch began can only come from the
@@ -390,6 +395,7 @@ beforeEach(() => {
   remapForeignEntry = false;
   scenesPutFail = false;
   scenesPutHang = false;
+  scenesPutConflict = false;
   scenesHangAfterNext = false;
   scenesHangServed = false;
   BOARD_CHAPTERS = freshBoardChapters();
@@ -420,6 +426,20 @@ beforeEach(() => {
     if (_path === "/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes") {
       if (scenesPutHang) return new Promise(() => {});
       if (scenesPutFail) return Promise.resolve({ data: { detail: "outage" }, response: ok(503) });
+      if (scenesPutConflict) {
+        const chapterId = init?.params?.path?.chapter_id ?? "";
+        const moved = sceneAggregate(chapterId, "2026-11-19T12:00:00Z");
+        moved.scenes[0] = { ...moved.scenes[0], title: "Vom Server nach dem Lesen geändert" };
+        // The server's truth behind the 409, so the face's reload and the
+        // settle's refetch read the same moved rows.
+        sceneVersion = moved.version_updated_at;
+        AGGREGATES.set(chapterId, moved);
+        return Promise.resolve({
+          data: undefined,
+          error: { detail: "the chapter changed since it was read", aggregate: moved },
+          response: ok(409),
+        });
+      }
       sceneVersion = "2026-11-19T11:00:00Z";
       const chapterId = init?.params?.path?.chapter_id ?? "";
       const body = init?.body as { scenes: { id: string; title: string; purpose: string; conflict: string; resolution: string; beats: string[]; status: string }[] };
@@ -871,13 +891,18 @@ describe("the scene drill-in", () => {
       api.PUT.mock.calls.some(([p, init]) => p === "/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes"),
     ).toBe(false);
 
-    // „Trotzdem speichern" names the API's last-writer-wins and PUTs.
+    // „Trotzdem speichern" names the API's last-writer-wins and PUTs — with
+    // no expected_version, the overwrite's own door.
     fireEvent.click(within(screen.getByTestId("drill-in-conflict")).getByRole("button", { name: de["planning.storyboard.conflictOverwrite"] }));
     await waitFor(() =>
       expect(
         api.PUT.mock.calls.some(([p]) => p === "/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes"),
       ).toBe(true),
     );
+    const overwrite = api.PUT.mock.calls.find(
+      ([p]) => p === "/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes",
+    );
+    expect((overwrite?.[1] as { body: { expected_version?: string } }).body.expected_version).toBeUndefined();
   });
 
   it("the conflict's fresh load adopts the server's copy and drops the draft", async () => {
@@ -991,6 +1016,33 @@ describe("the review fixes", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     return { cards, dock };
   }
+
+  it("a write landing after the pre-read meets the server's 409 — the same face, its copy (#930)", async () => {
+    await renderStoryboard();
+    await dirtySignalCopy();
+    const dock = screen.getByTestId("drill-in");
+
+    // The pre-read still sees the snapshot; the PUT itself meets a newer
+    // stamp — the window the client pre-read cannot close alone.
+    scenesPutConflict = true;
+    fireEvent.click(within(dock).getByRole("button", { name: de["planning.storyboard.saveAggregate"] }));
+
+    const conflict = await within(dock).findByTestId("drill-in-conflict");
+    expect(within(conflict).getByText(de["planning.storyboard.conflictTitle"])).toBeTruthy();
+    // The guarded PUT carried the snapshot; the server's compare answered.
+    const call = api.PUT.mock.calls.find(
+      ([p]) => p === "/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes",
+    );
+    expect((call?.[1] as { body: { expected_version?: string } }).body.expected_version).toBe(
+      "2026-11-19T10:00:00Z",
+    );
+
+    // The 409's own copy is the fresh load: the dock shows the server's rows.
+    fireEvent.click(within(conflict).getByRole("button", { name: de["planning.storyboard.conflictReload"] }));
+    await waitFor(() => expect(screen.queryByTestId("drill-in-conflict")).toBeNull());
+    expect(await within(dock).findByText(/Vom Server nach dem Lesen geändert/)).toBeTruthy();
+    expect(screen.queryByText(/Wähle mich\./)).toBeNull();
+  });
 
   it("a dirty copy survives a guarded switch — cancel keeps it, confirm folds it", async () => {
     await renderStoryboard();
@@ -1596,5 +1648,31 @@ describe("the route-leave guard (#928)", () => {
     expect(router.state.location.pathname).toBe(`/novels/${NOVEL_ID}/planning/storyboard`);
     // The fold took the copy with the switch — chapter 1's clean rows stand.
     expect(within(screen.getByTestId("drill-in")).queryByText(/Wähle mich\./)).toBeNull();
+  });
+});
+
+describe("the scene save's 409 guard", () => {
+  it("a 409 whose body is null or a string falls to the ordinary refusal — no TypeError (#930)", async () => {
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    );
+    const { result } = renderHook(() => useSaveChapterScenes(NOVEL_ID), { wrapper });
+
+    for (const body of [null, "the proxy said no"]) {
+      api.GET.mockResolvedValueOnce({
+        data: { chapter_id: "c2", version_updated_at: "2026-11-19T10:00:00Z", scenes: [] },
+        response: ok(),
+      });
+      api.PUT.mockResolvedValueOnce({ data: undefined, error: body, response: ok(409) });
+
+      const error: unknown = await result.current
+        .mutateAsync({ chapterId: "c2", scenes: [], expectedVersion: "2026-11-19T10:00:00Z" })
+        .catch((caught: unknown) => caught);
+
+      // The guard reads no property of a non-object body: the refusal keeps
+      // its HTTP status and detail instead of dying as a TypeError.
+      expect(error).toBeInstanceOf(ApiError);
+      expect((error as ApiError).status).toBe(409);
+    }
   });
 });
