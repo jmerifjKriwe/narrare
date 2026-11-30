@@ -75,7 +75,10 @@ Pure rendering and wiring do not require unit tests.
   only: `pnpm dlx` needs the network).
 - `just test` — backend integration suite, including the script tests under
   `scripts/tests/`.
-- `just test-frontend` — vitest unit suite.
+- `just test-frontend` — vitest unit suite. One isolated worker per file, but a
+  local run runs at most half the machine's available parallelism at once (CI:
+  two), so the runner's main process and foreign work keep the other half;
+  `NARRE_WEB_TEST_WORKERS` lowers the cap further. See #1072.
 - `just test-e2e` — the E2E suites the change touches (`all`, or a capability name, for more).
   Two workers when the machine has 6 GB available, one below that; the second argument
   overrides. An attached run always uses `-n 0` because one image has one database.

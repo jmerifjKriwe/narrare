@@ -1,7 +1,12 @@
+import { availableParallelism } from "node:os";
 import { fileURLToPath } from "node:url";
 
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vitest/config";
+
+// The explicit extension: Vite's native config loader, the planned default,
+// cannot resolve an extensionless local import.
+import { testWorkers } from "./lib/test/workers.ts";
 
 // The shell half of the @shell alias: capabilities under
 // app/capabilities/*/web import shell code as @shell/lib/…, and the alias
@@ -37,10 +42,12 @@ export default defineConfig({
   // never collect them. The jsdom environment stays a per-file decision —
   // the docblock in each test file — so lib tests keep node semantics.
   test: {
-    // Under full-suite load the default (cores-1 forks) churns 67 isolated
-    // workers; CI caps the concurrency to reduce scheduling jitter. Local dev
-    // keeps the default for speed. See docs/superpowers/plans/2026-11-22-web-unit-flakes.md.
-    maxWorkers: process.env.CI ? 2 : undefined,
+    // One isolated worker per file, but only a share of the machine at once:
+    // CI caps at two (T5); a local run claims half the available parallelism
+    // so the runner's main process and foreign work keep the other half
+    // (#1072). NARRE_WEB_TEST_WORKERS lowers the cap. See
+    // docs/superpowers/plans/2026-11-22-web-unit-flakes.md.
+    maxWorkers: testWorkers(process.env, availableParallelism()),
     include: [
       "**/*.{test,spec}.?(c|m)[jt]s?(x)",
       "../app/capabilities/*/web/**/*.{test,spec}.?(c|m)[jt]s?(x)",
