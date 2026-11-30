@@ -415,6 +415,26 @@ class KnowledgeService:
             tags=_clean_labels(list(tags or []), "tag"),
         )
 
+    async def _lock_ends(self, entity_ids: Sequence[UUID]) -> dict[UUID, Entity]:
+        """Lock the given entity ends FOR KEY SHARE, ascending id order.
+
+        One statement per row, because a sort above a locking clause does
+        not decide the order the locks are taken in. The merge walks the
+        same ids ascending with ``FOR UPDATE``; every knowledge relation
+        write walks them through here first, so the two cannot take
+        opposite rows. Absent ends are simply not in the answer.
+
+        Callers that touch more than one edge lock their whole end set in
+        one call, not one pair per edge: the ascending rule is global, and
+        two pairs walked in payload order can still take opposite rows.
+        """
+        found: dict[UUID, Entity] = {}
+        for entity_id in sorted(set(entity_ids)):
+            row = await self.entities.lock_end(entity_id)
+            if row is not None:
+                found[entity_id] = row
+        return found
+
     async def _place_relation(
         self,
         entity: Entity,
@@ -428,20 +448,25 @@ class KnowledgeService:
         nonblank and at most 80 characters, and the exact edge not already
         present — the add_relation contract, shared with the hand-made create
         and accept's proposal placement so the three cannot drift.
+
+        Both ends are locked FOR KEY SHARE, ascending, before the insert.
+        The insert's own foreign-key check takes the same locks but in the
+        insert's column order, which an edge added against the higher id
+        would take opposite the merge's lower-id-first ``FOR UPDATE`` — the
+        pair would wait on each other. One order everywhere is the fix. The
+        lock is also the existence check the plain read before it cannot be:
+        an end folded away between that read and this lock is the scoped
+        absence.
         """
-        target = await self.session.scalar(
-            select(Entity).where(
-                Entity.id == to_entity_id,
-                Entity.user_id == self.user_id,
-                Entity.novel_id == entity.novel_id,
-            )
-        )
-        if target is None:
+        ends = await self._lock_ends([entity.id, to_entity_id])
+        source = ends.get(entity.id)
+        target = ends.get(to_entity_id)
+        if source is None or target is None or target.novel_id != source.novel_id:
             raise NotFoundError
         checked = _validate_relation_type(relation_type)
-        if await self.relations.edge(entity.id, to_entity_id, checked) is not None:
+        if await self.relations.edge(source.id, target.id, checked) is not None:
             raise RelationExistsError
-        return await self.relations.create(entity.id, to_entity_id, checked, note)
+        return await self.relations.create(source.id, target.id, checked, note)
 
     async def accept_suggestion(self, suggestion_id: UUID) -> tuple[Entity, list[SkippedRelation]]:
         """Accept: create the entity, place its proposed relations, and consume
@@ -498,14 +523,22 @@ class KnowledgeService:
         validation, so the stored form is the same stripped identity an edge
         added by hand would carry.
 
-        Each insert rides its own savepoint: the candidate read above is
-        unlocked, so a target merged or deleted between that read and the
-        write fails the edge's foreign key. The savepoint keeps the
-        transaction — the entity, the edges already placed — alive, and the
+        The candidate read is unlocked. The whole end set — the new entity
+        and every proposal's target — is locked once, ascending, before the
+        first edge is placed: a proposal order that names the higher end
+        first would otherwise hold it while a merge holds the lower one,
+        and the two would wait on each other across pairs. A target a merge
+        folded away before the lock is then simply absent: the placement
+        refuses it as the scoped absence and the proposal skips.
+
+        Each insert rides its own savepoint, so a refusal keeps the
+        transaction — the entity, the edges already placed — alive and the
         proposal skips with its note like any other target the novel cannot
-        resolve. A unique violation cannot survive the dedupe; if the
-        constraint's race catches one anyway, the answer is add_relation's
-        duplicate refusal.
+        resolve. A committed merge or delete cannot fail the edge's foreign
+        key under the end lock; that branch stays the defensive backstop.
+        A unique violation cannot survive the dedupe; if the constraint's
+        race catches one anyway, the answer is add_relation's duplicate
+        refusal.
         """
         candidates = await self.entities.list_for_novel(suggestion.novel_id)
         by_name: dict[str, list[Entity]] = {}
@@ -514,23 +547,26 @@ class KnowledgeService:
             by_name.setdefault(candidate.name.strip().casefold(), []).append(candidate)
             for alias in candidate.aliases:
                 by_alias.setdefault(alias.strip().casefold(), []).append(candidate)
-        skipped: list[SkippedRelation] = []
-        for proposal in suggestion.relations:
+        skipped: list[tuple[int, SkippedRelation]] = []
+        placements: list[tuple[int, Entity, str, str]] = []
+        for index, proposal in enumerate(suggestion.relations):
             target_name = str(proposal.get("target", ""))
             key = target_name.strip().casefold()
             relation_type = _validate_relation_type(str(proposal.get("type", "")))
             matches = {row.id: row for row in [*by_name.get(key, []), *by_alias.get(key, [])]}
             if len(matches) != 1:
-                skipped.append(SkippedRelation(target_name, relation_type))
+                skipped.append((index, SkippedRelation(target_name, relation_type)))
                 continue
-            target = next(iter(matches.values()))
+            placements.append((index, next(iter(matches.values())), target_name, relation_type))
+        await self._lock_ends([entity.id, *(target.id for _, target, _, _ in placements)])
+        for index, target, target_name, relation_type in placements:
             try:
                 async with self.session.begin_nested():
                     await self._place_relation(entity, target.id, relation_type, None)
             except NotFoundError:
-                # The target vanished mid-race: the scoped absence's own
-                # semantics — one skip, and the next proposal goes on.
-                skipped.append(SkippedRelation(target_name, relation_type))
+                # The target vanished before the end lock was taken: the
+                # scoped absence's own semantics — one skip, the rest go on.
+                skipped.append((index, SkippedRelation(target_name, relation_type)))
                 continue
             except RelationExistsError:
                 # A repeated proposal folds into the look-before-write: the
@@ -539,12 +575,14 @@ class KnowledgeService:
             except IntegrityError as error:
                 sqlstate = getattr(error.orig, "sqlstate", None)
                 if sqlstate == FOREIGN_KEY_VIOLATION:
-                    skipped.append(SkippedRelation(target_name, relation_type))
+                    # Defensive only: the end lock refuses a vanished target
+                    # as the scoped absence before the insert can run.
+                    skipped.append((index, SkippedRelation(target_name, relation_type)))
                     continue
                 if sqlstate == UNIQUE_VIOLATION:
                     raise RelationExistsError from None
                 raise
-        return skipped
+        return [relation for _, relation in sorted(skipped)]
 
     async def discard_suggestion(self, suggestion_id: UUID) -> EntitySuggestion:
         """Discard: consume without creating, with accept's exactly-once.
@@ -741,6 +779,13 @@ class KnowledgeService:
             if getattr(error.orig, "sqlstate", None) == FOREIGN_KEY_VIOLATION:
                 raise NotFoundError from None
             raise
+        # Every end the create will touch is locked once, ascending, before
+        # the first line. Per line, the ascending rule is only local: lines
+        # [->high, ->low] would lock the high pair first and hold it while a
+        # merge holds the low end, and the two wait on each other across
+        # pairs. The whole set is the merge's own order; the per-line locks
+        # below are then already held.
+        await self._lock_ends([entity.id, *(line.to_entity_id for line in payload.relations)])
         try:
             for index, line in enumerate(payload.relations):
                 try:
@@ -748,14 +793,17 @@ class KnowledgeService:
                         entity, line.to_entity_id, line.relation_type, line.note
                     )
                 except NotFoundError:
+                    # A target the end lock did not find — deleted, foreign,
+                    # or folded away before the create reached it.
                     raise RelationTargetInvalidError(index) from None
                 except RelationExistsError as error:
                     raise RelationExistsError(index) from error
                 except IntegrityError as error:
-                    # The look-before-write raced a writer: the foreign key's
-                    # vanished target is this row's invalid target, the unique
-                    # violation its duplicate. Either way the whole create
-                    # rolls back below.
+                    # The unique violation is the concurrent create of the
+                    # same edge — both hold the ends key-share, compatible —
+                    # so this row's duplicate. The foreign-key branch is a
+                    # defensive backstop: the end lock refuses a vanished
+                    # target as the invalid row before the insert runs.
                     if getattr(error.orig, "sqlstate", None) == FOREIGN_KEY_VIOLATION:
                         raise RelationTargetInvalidError(index) from None
                     if getattr(error.orig, "sqlstate", None) == UNIQUE_VIOLATION:
@@ -791,12 +839,14 @@ class KnowledgeService:
         try:
             relation = await self._place_relation(entity, to_entity_id, relation_type, note)
         except IntegrityError as error:
-            # The constraint caught what the look-before-write missed. The two
-            # races wear different answers, told apart by the violated
-            # constraint: a concurrent create of the same edge is the unique
-            # violation's duplicate 409; a target deleted mid-race fails the
-            # foreign key and is the scoped absence's 404. The rollback gives
-            # the session back clean; this request has written nothing else.
+            # The constraint caught what the look-before-write missed: a
+            # concurrent create of the same edge — both hold the ends
+            # key-share, compatible — is the unique violation's duplicate
+            # 409. The foreign-key branch is a defensive backstop: with the
+            # ends locked, a committed delete cannot reach the insert, and
+            # the lock already refused a vanished end as the scoped
+            # absence. The rollback gives the session back clean; this
+            # request has written nothing else.
             await self.session.rollback()
             if getattr(error.orig, "sqlstate", None) == UNIQUE_VIOLATION:
                 raise RelationExistsError from None
@@ -819,6 +869,19 @@ class KnowledgeService:
         or RelationExistsError when the new type would duplicate a sibling.
         """
         relation = await self.relations.get(relation_id)
+        if relation is None:
+            raise NotFoundError
+        # The ends' locks come before the edge's own, ascending: the merge
+        # takes its pair in that order and its duplicate snapshot is read
+        # under them, so a retype that arrives in the fold's window waits
+        # for the fold instead of committing under a stale snapshot. The
+        # re-read under the edge lock then answers the folded row — or its
+        # absence, when the fold dropped it as a duplicate. The ends may
+        # have moved under the first read (a merge that already committed
+        # re-pointed the edge): the edge lock covers that write, and the
+        # new ends are committed rows that need no lock of their own.
+        await self._lock_ends([relation.from_entity_id, relation.to_entity_id])
+        relation = await self.relations.locked(relation_id)
         if relation is None:
             raise NotFoundError
         # The edge's novel, from either end: an edge joins one story —
@@ -864,6 +927,15 @@ class KnowledgeService:
         relation = await self.relations.get(relation_id)
         if relation is None:
             raise NotFoundError
+        # The same ends-then-edge order as the retype (see update_relation):
+        # a delete that arrives in a merge's window waits for the fold, and
+        # re-reads the edge afterwards so it deletes the folded row or
+        # answers its absence — never a row the merge has just re-pointed
+        # under a stale read.
+        await self._lock_ends([relation.from_entity_id, relation.to_entity_id])
+        relation = await self.relations.locked(relation_id)
+        if relation is None:
+            raise NotFoundError
         # Either end names the edge's novel (see update_relation): the
         # canon is about to lose an edge (D8), and the book was written in.
         end = await self.entities.get(relation.from_entity_id)
@@ -896,13 +968,14 @@ class KnowledgeService:
         so two concurrent merges into one survivor fold one after the
         other instead of each overwriting the other's fold. The same
         locks also serialize a concurrent edge write on the relation
-        paths: the add's insert takes ``FOR KEY SHARE`` on both entity
-        ends for its foreign-key check, a mode ``FOR UPDATE`` conflicts
-        with. An insert naming the merged-away source that lands before
-        the merge's ``FOR UPDATE`` is folded with the source's edges;
-        one that arrives while the lock is held waits for this commit
-        and is then refused as the scoped absence — the source row is
-        gone beneath its foreign key; an insert naming only the
+        paths: every knowledge relation write takes ``FOR KEY SHARE`` on
+        both entity ends — the same strength its insert's foreign-key check
+        needs — in this same ascending id order, and that mode conflicts
+        with ``FOR UPDATE``. An insert naming the merged-away source
+        that lands before the merge's ``FOR UPDATE`` is folded with the
+        source's edges; one that arrives while the lock is held waits
+        for this commit and is then refused as the scoped absence — the
+        source row is gone beneath its lock; an insert naming only the
         survivor waits on the same lock, lands after the commit, and
         stands. So an edge can be neither accepted and then cascaded
         away by the fold, nor slip past it unvisited.
@@ -920,9 +993,9 @@ class KnowledgeService:
         # two unlocked reads would both fold from the same pre-fold row
         # and the later commit would overwrite the earlier fold, whose
         # source is gone (see EntityRepository.locked). The same pair of
-        # locks stands between a concurrent edge write and the fold: the
-        # add's insert takes FOR KEY SHARE on both ends for its
-        # foreign-key check, a mode FOR UPDATE conflicts with. An insert
+        # locks stands between a concurrent edge write and the fold: a
+        # knowledge relation write takes FOR KEY SHARE on both ends,
+        # ascending (see _place_relation), a mode FOR UPDATE conflicts with. An insert
         # naming the merged-away source waits for this commit and is
         # then refused as the scoped absence; an insert naming only the
         # survivor waits on the same lock, lands after the commit, and

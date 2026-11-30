@@ -237,19 +237,42 @@ class EntityRepository(ScopedRepository[Entity]):
         fold, whose source is deleted and unrecoverable.
 
         The same lock also answers a concurrent edge write on the
-        relation paths: the child insert checks its foreign keys by
-        taking ``FOR KEY SHARE`` on both entity ends, and that mode
-        conflicts with ``FOR UPDATE``. An insert naming the merged-away
-        source that lands before the lock is folded with the merge's
-        edge work; one that arrives while the lock is held waits for the
-        merge's commit, then sees the deleted source row and fails the
-        foreign key — the scoped absence's refusal; an insert naming
-        only the survivor waits on the same lock, lands after the
-        commit, and stands. So an edge can be neither accepted and then
-        cascaded away by the merge, nor slip past it unvisited.
+        relation paths: every knowledge relation write takes
+        ``FOR KEY SHARE`` on both entity ends (see :meth:`lock_end`), and
+        that mode conflicts with ``FOR UPDATE``. An edge write naming the
+        merged-away source
+        that lands before the lock is folded with the merge's edge work;
+        one that arrives while the lock is held waits for the merge's
+        commit, then sees the deleted source row and is refused as the
+        scoped absence; one naming only the survivor waits on the same
+        lock, lands after the commit, and stands. So an edge can be
+        neither accepted and then cascaded away by the merge, nor slip
+        past it unvisited.
         """
         return await self.session.scalar(
             self.query().where(Entity.id == entity_id).with_for_update()
+        )
+
+    async def lock_end(self, entity_id: UUID) -> Entity | None:
+        """The row with its end lock taken (SELECT ... FOR KEY SHARE), scoped.
+
+        Every knowledge relation write locks an edge's two ends through
+        this method, one statement per row in ascending id order — not one ``IN`` query
+        with an ``ORDER BY``: above a locking clause the sort decides the
+        output, not the order the row locks are taken in. The merge walks
+        the same pair ascending with ``FOR UPDATE``, which conflicts with
+        this mode; two walks in one order wait for each other instead of
+        deadlocking, and the insert's own foreign-key check finds each end
+        already held at the strength it needs.
+
+        Key share, not update: two edge writes that share an end take
+        compatible locks and still run together, and a merge or a delete of
+        the end is the only thing they wait for. An absent row is the scoped
+        absence — including one a merge folded away between the caller's
+        read and this lock.
+        """
+        return await self.session.scalar(
+            self.query().where(Entity.id == entity_id).with_for_update(key_share=True)
         )
 
 
@@ -260,6 +283,27 @@ class RelationRepository(ScopedRepository[EntityRelation]):
         """The edge, scoped: another user's relation answers as absent, the
         way every scoped read in this product answers."""
         return await self.session.scalar(self.query().where(EntityRelation.id == relation_id))
+
+    async def locked(self, relation_id: UUID) -> EntityRelation | None:
+        """The edge with its row lock taken (SELECT ... FOR UPDATE), scoped.
+
+        A retype or delete reads the edge before it knows which entity ends
+        to lock (the merge's own order is ends first), so this is the re-read
+        once the ends are held: a merge that re-pointed the edge in that
+        window has committed and its row is what this answers; one that
+        folded the edge away leaves no row, the scoped absence. The lock
+        also serializes two retypes of the same edge.
+
+        ``populate_existing`` is the point: the instance carried since the
+        first read holds the pre-fold values, and this read is what makes the
+        caller write what the row now says.
+        """
+        return await self.session.scalar(
+            self.query()
+            .where(EntityRelation.id == relation_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
 
     async def list_for_entity(self, entity_id: UUID) -> Sequence[EntityRelation]:
         """The entity's edges, both directions, oldest first."""
