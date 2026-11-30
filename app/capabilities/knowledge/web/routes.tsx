@@ -1,9 +1,8 @@
-import { queryOptions } from "@tanstack/react-query";
 import { createRoute, redirect, type AnyRoute } from "@tanstack/react-router";
 import { lazy } from "react";
 
-import { client } from "@shell/lib/api/client";
-import { queryClient, refused } from "@shell/lib/query";
+import { queryClient } from "@shell/lib/query";
+import { setupStatusQueryOptions } from "@shell/lib/setupStatus";
 import { rootRoute } from "@shell/routes/__root";
 
 // React.lazy keeps the face out of the shell's bundle: it loads as its
@@ -29,27 +28,13 @@ const SourcesPage = lazy(async () => {
 /**
  * The setup gate the graph shares with the shelf and the workspace: an
  * unconfigured instance is handed to `/setup` before the page mounts. The
- * check is the public status endpoint asked directly — a capability never
- * imports another (rule 1), so the coordination is the cache key
- * (`["setup", "status"]`, the same entry setup's write invalidates), not an
- * import. `staleTime: Infinity` keeps a remount on the cached answer; a fresh
- * load asks anew. A non-ok answer throws to the root's error screen.
+ * check is the shell's `setupStatusQueryOptions` — the route imports the
+ * shell, never another capability (rule 1) — and its `["setup", "status"]`
+ * key is the seam the provisioning write invalidates, so this route and
+ * setup's inverse gate read one answer. `staleTime: Infinity` keeps a
+ * remount on the cached answer; a fresh load asks anew. A non-ok answer
+ * throws to the root's error screen.
  */
-const setupStatusQueryOptions = queryOptions({
-  queryKey: ["setup", "status"],
-  staleTime: Infinity,
-  queryFn: async () => {
-    const { data, error, response } = await client.GET("/api/setup/status");
-    if (!response.ok) {
-      throw refused("setup status unavailable", response, error);
-    }
-    if (!data) {
-      // A 2xx without a body is no refusal: the face's fallback names it.
-      throw new Error(`setup status unavailable: ${response.status}`);
-    }
-    return data.complete;
-  },
-});
 
 // The dock convention (scripts/generate_capabilities.py): routes for
 // another capability's workspace, created as factories — this file never

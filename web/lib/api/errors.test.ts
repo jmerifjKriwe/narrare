@@ -72,10 +72,22 @@ describe("the one failure shape", () => {
     }
   });
 
-  it("lets no request client throw a bare Error", () => {
+  it("lets no request client construct a bare Error", () => {
+    // Task 7 replaced `Object.assign(new Error(...), {status})` with the
+    // helpers; a scan for `throw new Error(` alone could not see that shape
+    // again, nor a bare built-in such as `TypeError`. Any construction of a
+    // built-in error type in these two files is a site that owes `refused()` —
+    // and calling a built-in Error without `new` still returns one, so the
+    // constructor keyword is optional in this scan.
+    const bare =
+      /\b(?:new\s+)?(?:Error|TypeError|RangeError|ReferenceError|SyntaxError|EvalError|URIError|AggregateError)\s*\(/;
     for (const file of ["lib/query.ts", "lib/updates.ts"]) {
       const source = readFileSync(join(WEB, file), "utf8");
-      expect(source).not.toMatch(/throw new Error\(/);
+      expect(
+        source,
+        `${file} must not construct a bare Error — request clients ` +
+          "(web/lib/query.ts, web/lib/updates.ts) use refused() from web/lib/query.ts",
+      ).not.toMatch(bare);
     }
   });
 });

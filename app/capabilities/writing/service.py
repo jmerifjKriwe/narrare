@@ -118,6 +118,12 @@ MAX_ARCHIVE_BYTES = 20_000_000
 """One archive, at most — read whole before it is parsed, so an unbounded
 upload would hold the worker for no good novel (the knowledge cap's reason)."""
 
+MIN_ACTIVITY_DAYS = 1
+MAX_ACTIVITY_DAYS = 365
+"""The activity window's inclusive bounds. The route's query validation and
+the service's own guard both read them, so a caller that bypasses the route
+cannot hand the points loop an unbounded window (CWE-606)."""
+
 _ARCHIVE = "<archive>"
 """The whole archive, when no single file is at fault — the engine's own word."""
 
@@ -373,6 +379,11 @@ class WritingService:
         are: met when today's net reaches the goal, remaining what the
         day still owes (a negative day owes the removal too).
         """
+        if not MIN_ACTIVITY_DAYS <= days <= MAX_ACTIVITY_DAYS:
+            raise FieldRefusedError(
+                ("days",),
+                f"days must be between {MIN_ACTIVITY_DAYS} and {MAX_ACTIVITY_DAYS}",
+            )
         today = datetime.now(UTC).date()
         totals = await self.daily_words.daily_totals(today)
         start = today - timedelta(days=days - 1)
@@ -992,12 +1003,14 @@ class WritingService:
             raise FieldRefusedError(("archive", "path"), "give archive or path, not both")
         if path is not None:
             source = Path(path)
-            if not source.is_dir():
-                raise FieldRefusedError(("path",), f"{path}: is not a directory")
             try:
                 tree = open_directory(source)
-            except OSError as error:
-                raise FieldRefusedError(("path",), f"{path}: {error.strerror or error}") from None
+            except OSError:
+                # One answer for every filesystem failure — missing, not a
+                # directory, unreadable. Naming the probe's verdict or the
+                # OS's strerror would let this form enumerate what the server
+                # holds (filesystem oracle, SonarCloud).
+                raise FieldRefusedError(("path",), f"{path}: is not a readable directory") from None
             except ArchiveError as error:
                 # The directory's files expand past the cap: refused by name,
                 # before the read, like the ZIP transport's own refusal.

@@ -20,6 +20,7 @@
   "errors.documentEmpty": "The document is empty.",
   "errors.embeddingMismatch": "The embedding model has changed. The knowledge corpus must be embedded again before this works.",
   "errors.keyUnavailable": "No key is stored for the AI provider this task uses.",
+  "errors.languageUnavailable": "This language could not be loaded just now. Check your connection, then choose it again or reload the page.",
   "errors.modelNotFound": "The AI model this task uses is no longer configured.",
   "errors.network": "The server could not be reached. Try again.",
   "errors.noContext": "There is no content for this request yet.",

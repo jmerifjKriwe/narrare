@@ -25,7 +25,10 @@ import { Icon } from "./icons";
  * It is a polite live region, present in the DOM from the first paint so a
  * screen reader hears the message when it appears rather than only finding
  * it later. One message at a time: a second `show` replaces the first, which
- * is the honest answer for a single-shot confirmation. WCAG 2.2.1: the
+ * is the honest answer for a single-shot confirmation. A message carries a
+ * tone: the default success shows the check, a warning shows the info glyph in
+ * the warning colour — a failed switch must never wear a green check.
+ * WCAG 2.2.1: the
  * timer pauses while the pointer rests on the message or a control inside
  * it has focus, resumes when both leave, and the named close button
  * dismisses it at once. The timer lives in the provider and clears on
@@ -33,8 +36,9 @@ import { Icon } from "./icons";
  * away can leave a timer behind.
  */
 
-type Toast = { id: number; message: string };
-type ToastApi = { show: (message: string) => void };
+type ToastTone = "success" | "warning";
+type Toast = { id: number; message: string; tone: ToastTone };
+type ToastApi = { show: (message: string, tone?: ToastTone) => void };
 
 const ToastContext = createContext<ToastApi | null>(null);
 
@@ -59,11 +63,11 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const paused = hovered || focused;
   const toastId = toast?.id ?? null;
 
-  const show = useCallback((message: string) => {
+  const show = useCallback((message: string, tone: ToastTone = "success") => {
     nextId.current += 1;
     remaining.current = TOAST_LIFETIME_MS;
     startedAt.current = null;
-    setToast({ id: nextId.current, message });
+    setToast({ id: nextId.current, message, tone });
   }, []);
 
   const dismiss = useCallback(() => {
@@ -133,8 +137,12 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             }}
             className="pointer-events-auto flex max-w-md items-start gap-2 rounded-lg border border-rule bg-panel px-3 py-2 shadow-overlay"
           >
-            <span className="mt-0.5 shrink-0 text-success">
-              <Icon name="check" size={14} />
+            <span
+              className={`mt-0.5 shrink-0 ${
+                toast.tone === "warning" ? "text-warning" : "text-success"
+              }`}
+            >
+              <Icon name={toast.tone === "warning" ? "info" : "check"} size={14} />
             </span>
             <span className="flex-1 text-meta font-medium leading-snug text-foreground">
               {toast.message}
@@ -160,4 +168,10 @@ export function useToast(): ToastApi {
   const api = useContext(ToastContext);
   if (api === null) throw new Error("useToast must be used inside ToastProvider");
   return api;
+}
+
+/** The same door without the throw: null where no provider stands, for a
+ *  shell seam whose unit tests render without one. */
+export function useOptionalToast(): ToastApi | null {
+  return useContext(ToastContext);
 }

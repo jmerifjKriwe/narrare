@@ -22,7 +22,7 @@
  */
 import { useState, type FormEvent } from "react";
 
-import type { Provider, Preset } from "@shell/lib/api/client";
+import type { Model, Provider, Preset } from "@shell/lib/api/client";
 import { CODE_KEY, codeOf } from "@shell/lib/api/errors";
 import { catalogs } from "@shell/lib/generated/catalogs";
 import { useTranslation } from "@shell/lib/i18n";
@@ -73,13 +73,38 @@ function namedModels(error: WireError): string[] {
     : [];
 }
 
+/** One blocking model's face: the card's display name with the identifier
+ *  beside it, or the identifier alone where the row carries no display name.
+ *  The wire's `models` fact is `coalesce(model, name)`, so either value may be
+ *  what arrived — the identifier is matched first, as the coalesce preferred
+ *  it, so a display name that merely spells another model's identifier cannot
+ *  win by array order. A row the page does not hold is shown as it came. */
+function namedFace(name: string, catalogue: Model[] | undefined): string {
+  const row =
+    catalogue?.find((candidate) => candidate.model === name) ??
+    catalogue?.find((candidate) => candidate.name === name);
+  if (row === undefined) return name;
+  const display = row.name.trim();
+  if (display === "") return name;
+  if (row.model.trim() === "" || display === row.model) return display;
+  return `${display} (${row.model})`;
+}
+
 /** The backend's own sentence, when one rode the refusal, is not the face's
  *  copy: the family sentence speaks the reader's language, and the code — not
  *  the wire's English — is what names the refusal. A code with its own
  *  sentence (the named delete guard, the default model) wins; any other code
  *  wears the root sentence `CODE_KEY` names for it; a refusal without a code
  *  falls back to the status family. */
-export function FamilyFace({ error, family }: { error: WireError | null; family?: MessageKey }) {
+export function FamilyFace({
+  error,
+  family,
+  catalogue,
+}: {
+  error: WireError | null;
+  family?: MessageKey;
+  catalogue?: Model[];
+}) {
   const t = useTranslation();
   if (error === null) return null;
   const code = codeOf(error);
@@ -90,7 +115,7 @@ export function FamilyFace({ error, family }: { error: WireError | null; family?
     key = family;
   } else if (code === "provider-has-models" && models.length > 0) {
     key = "settings.ai.errors.guardedNamed";
-    params = { models: models.join(", ") };
+    params = { models: models.map((name) => namedFace(name, catalogue)).join(", ") };
   } else if (code === "provider-has-models") {
     key = "settings.ai.errors.guarded";
   } else if (code === "default-profile") {
@@ -120,7 +145,15 @@ function isCatalogKey(key: string): key is MessageKey {
   return key in catalogs.en;
 }
 
-export function ProvidersSection({ providers, presets }: { providers: Provider[]; presets: Preset[] }) {
+export function ProvidersSection({
+  providers,
+  presets,
+  models,
+}: {
+  providers: Provider[];
+  presets: Preset[];
+  models: Model[];
+}) {
   const t = useTranslation();
   const createProvider = useCreateProvider();
   const updateProvider = useUpdateProvider();
@@ -306,7 +339,7 @@ export function ProvidersSection({ providers, presets }: { providers: Provider[]
                 <div className="flex items-center justify-end gap-2 border-t border-rule pt-2">
                   {deleteErrors[provider.id] !== undefined && (
                     <div className="mr-auto">
-                      <FamilyFace error={deleteErrors[provider.id]} />
+                      <FamilyFace error={deleteErrors[provider.id]} catalogue={models} />
                     </div>
                   )}
                   {editId === provider.id ? (

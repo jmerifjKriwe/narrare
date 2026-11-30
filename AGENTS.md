@@ -100,6 +100,13 @@ omitted model silently inherits the session's most capable one and defeats the
 purpose. The coordinator picks the concrete models at dispatch time from the local
 assignment each developer keeps; the roles below say who does what.
 
+**UI review stack** (2026-11-29, owner decision). Stitch is the sole design
+authority. UI review draws on the Web Interface Guidelines (`web-design-guidelines`)
+for code-level checks and on Playwright + axe for behavior, viewport, overflow
+and focus proof. Polypane is optional for manual responsive audits; visual
+regression tooling is introduced only for a concrete need. These methods add no
+gate to `just check` or CI.
+
 **Two lanes** (2026-11-22, owner decision). Which protocol a change runs is
 decided before the first dispatch, by the product surface it touches:
 

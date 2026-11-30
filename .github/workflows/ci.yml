@@ -228,10 +228,7 @@ jobs:
   # Same job name, so `ci-required` still names `tests`; the check it
   # reports is `tests / tests`. Every run instruments: the SonarCloud
   # quality gate requires coverage on new code, and a PR scan without
-  # the report reads new_coverage as 0.0 and fails the gate on every
-  # PR. The Codecov uploads stay a main-push affair inside `_test.yml`
-  # — the dashboard keys on those runs — and `CODECOV_TOKEN` is passed
-  # explicitly, never via `secrets: inherit` (spec: reusable workflows).
+  # the report reads new_coverage as 0.0 and fails the gate on every PR.
   #
   # `./`, not `$/`: same trade as `_lint.yml`'s comment — the pinned
   # actionlint image (1.7.12) does not know the self-repository syntax
@@ -248,8 +245,6 @@ jobs:
       contents: read
     with:
       coverage: true
-    secrets:
-      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
 
   # The suites the changes job named, one runner per capability, side by
   # side — writing is the slowest and becomes the wall clock. `fail-fast:
@@ -486,6 +481,7 @@ jobs:
             -e NARRE_UPDATE_CHECK_URL=off \
             -e NARRE_LLM_PROVIDER=fake \
             -e NARRE_EMBEDDING_PROVIDER=fake \
+            -e NARRE_ALLOWED_ORIGINS=http://127.0.0.1:8080 \
             narrare:candidate
           for _ in $(seq 1 90); do
             curl -sf -o /dev/null http://127.0.0.1:8080/ && exit 0
@@ -495,7 +491,9 @@ jobs:
           exit 1
       # The suite drives the container, not a spawned stack: NARRE_E2E_ATTACH
       # is one origin (the image serves the shell and the API together) and the
-      # database the tests may read is the instance's own.
+      # database the tests may read is the instance's own. The container was
+      # started with NARRE_ALLOWED_ORIGINS naming this exact attach origin: an
+      # attached instance cannot be reconfigured by the suite's environment.
       - name: Drive the image with the chat suite
         run: |
           NARRE_E2E_ATTACH=http://127.0.0.1:8080 \

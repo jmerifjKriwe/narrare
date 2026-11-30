@@ -199,12 +199,13 @@ function Segment({
               role="radio"
               aria-checked={selected}
               tabIndex={selected || (value === null && at === 0) ? 0 : -1}
+              title={option.label}
               ref={(node) => {
                 refs.current[option.id] = node;
               }}
               onClick={() => onChange(option.id)}
               onKeyDown={(event) => radioKey(event, order, at, onChange, refs)}
-              className={`rounded py-1.5 text-label transition-colors ${FOCUS} ${
+              className={`min-w-0 truncate rounded py-1.5 text-label transition-colors ${FOCUS} ${
                 selected
                   ? "bg-primary font-semibold text-primary-foreground shadow-sm"
                   : "text-muted hover:text-foreground"
@@ -460,6 +461,17 @@ function SettingsForm({
   const band = targetValue !== "invalid" && targetValue !== null ? wordBand(targetValue) : null;
   const canonName = canon !== null ? CANON_NAMES[canon] : undefined;
   const seriesOptions = series.data ?? [];
+  // The registry's codes, plus the book's own stored tag when the list does
+  // not carry it: a language the dialog cannot otherwise show (a manuscript
+  // saved as `ja` or `pt-BR`) stays visible, selected and reachable from the
+  // keyboard. The extra option is derived from the value, so it goes as soon
+  // as a listed language replaces it.
+  const languageOptions = [
+    ...localeOrder.map((code) => ({ id: code, label: code.toUpperCase() })),
+    ...(language !== null && !(localeOrder as readonly string[]).includes(language)
+      ? [{ id: language, label: language.toUpperCase() }]
+      : []),
+  ];
 
   return (
     <div
@@ -594,7 +606,7 @@ function SettingsForm({
               <div className="md:col-span-4">
                 <Segment
                   label={t("writing.settings.languageLabel")}
-                  options={localeOrder.map((code) => ({ id: code, label: code.toUpperCase() }))}
+                  options={languageOptions}
                   value={language}
                   onChange={setLanguage}
                 />

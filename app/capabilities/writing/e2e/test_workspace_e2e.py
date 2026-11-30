@@ -151,6 +151,17 @@ def test_the_workspace_reads_the_seeded_book(page: Page, installed: Stack) -> No
     expect(
         page.get_by_role("group", name="Dock-Ansichten").get_by_role("button", name="Wissen")
     ).to_be_visible()
+    expect(
+        page.get_by_role("heading", name="Konsistenz-Prüfer", exact=True, level=2)
+    ).to_be_visible()
+
+    # Keyboard focus reaches the prompt input and lays out the same ring as
+    # the bar's controls. jsdom cannot prove this computed geometry.
+    prompt = page.get_by_role("textbox", name="Anweisung für die Fortsetzung")
+    page.get_by_role("button", name="Weiterschreiben", exact=True).focus()
+    page.keyboard.press("Shift+Tab")
+    expect(prompt).to_be_focused()
+    expect(prompt).to_have_css("box-shadow", re.compile(r"0px 0px 0px 2px(?:,|$)"))
 
     # The chrome's book face: the breadcrumb names the route's book, the
     # word chip the book's own count, the rail's editor door current.

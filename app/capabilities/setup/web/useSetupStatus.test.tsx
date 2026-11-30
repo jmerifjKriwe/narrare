@@ -26,6 +26,7 @@ vi.mock("@shell/lib/api/client", () => ({
 
 import { client } from "@shell/lib/api/client";
 import { queryClient } from "@shell/lib/query";
+import { setupStatusQueryKey } from "@shell/lib/setupStatus";
 
 import { useSetupStatus } from "./useSetupStatus";
 
@@ -64,7 +65,7 @@ describe("useSetupStatus", () => {
     expect(api.GET).toHaveBeenCalledWith("/api/setup/status");
     // The key is part of the contract: the write that flips the state
     // invalidates it, and the gate reads no other question.
-    expect(queryClient.getQueryState(["setup", "status"])?.status).toBe("success");
+    expect(queryClient.getQueryState(setupStatusQueryKey)?.status).toBe("success");
   });
 
   it("answers complete from a 200", async () => {

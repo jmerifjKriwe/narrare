@@ -67,9 +67,9 @@ it("keeps the active language when a switch's catalog cannot be fetched", async 
   // German catalog is put in the store first, as the boot's hydration does.
   await loadCatalog("de");
   applyLocale("de");
-  await expect(activateLocale("fr")).resolves.toBe(false);
+  await expect(activateLocale("fr")).resolves.toBe("failed");
   expect(activeLocale()).toBe("de");
-  await expect(activateLocale("de")).resolves.toBe(true);
+  await expect(activateLocale("de")).resolves.toBe("applied");
   expect(activeLocale()).toBe("de");
 });
 
@@ -84,11 +84,25 @@ it("only the latest of two overlapping choices becomes active", async () => {
   applyLocale("de");
 
   const first = activateLocale("fr");
-  await expect(activateLocale("en")).resolves.toBe(true);
+  await expect(activateLocale("en")).resolves.toBe("applied");
   expect(activeLocale()).toBe("en");
 
   control.releaseFr?.();
-  await expect(first).resolves.toBe(false);
+  await expect(first).resolves.toBe("superseded");
   expect(activeLocale()).toBe("en");
   expect(isLoaded("fr")).toBe(true);
+});
+
+it("answers superseded for a load that fails after a newer call won", async () => {
+  vi.resetModules();
+  const { activateLocale, activeLocale, applyLocale } = await import("./locale");
+  const { loadCatalog } = await import("./catalog");
+  await loadCatalog("de");
+  applyLocale("de");
+
+  control.failFr = true;
+  const first = activateLocale("fr");
+  await expect(activateLocale("en")).resolves.toBe("applied");
+  await expect(first).resolves.toBe("superseded");
+  expect(activeLocale()).toBe("en");
 });

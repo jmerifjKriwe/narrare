@@ -158,9 +158,11 @@ def test_the_url_wins_even_when_the_dev_db_port_is_invalid() -> None:
     """A given URL returns before the dev port is parsed, so it cannot refuse."""
     config = resolve(
         {
-            "NARRE_DATABASE_URL": "postgresql+asyncpg://u:p@elsewhere:5432/other",
+            # A port that is neither the default 5432 nor the invalid dev port
+            # below: only the URL can be where 6543 comes from.
+            "NARRE_DATABASE_URL": "postgresql+asyncpg://u:p@elsewhere:6543/other",
             "NARRE_DEV_DB_PORT": "not-a-port",
         }
     )
-    assert config.url.port == 5432
+    assert config.url.port == 6543
     assert config.source == "NARRE_DATABASE_URL"

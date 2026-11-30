@@ -1,6 +1,6 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
 
-import { setupStatusQueryOptions } from "./setupStatusQuery";
+import { setupStatusQueryOptions } from "@shell/lib/setupStatus";
 
 /**
  * Whether this instance has been set up — the one fact the wizard's faces

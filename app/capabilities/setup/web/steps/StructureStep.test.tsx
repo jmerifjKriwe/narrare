@@ -113,7 +113,14 @@ describe("the structure step — the draft's catalog", () => {
     expect(
       await screen.findByRole("heading", { level: 1, name: de["setup.structure.heroTitle"] }),
     ).toBeTruthy();
-    expect(document.title).toBe(`${de["setup.structure"]} — ${t("app.title")}`);
+    // The tab's name is pushed by `usePageTitle`'s effect, one commit after the
+    // heading exists — and the shell's `applyBaseTitle` effect re-composes it
+    // once the German catalog is active (`web/routes/__root.tsx`, on the
+    // locale). Under load either lands a tick after `findByRole` returns, so
+    // the title is awaited instead of racing the effect.
+    await waitFor(() =>
+      expect(document.title).toBe(`${de["setup.structure"]} — ${t("app.title")}`),
+    );
 
     // The three typologies, by their drafted labels.
     for (const key of ["plotter", "pantser", "plantser"] as const) {

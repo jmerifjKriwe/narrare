@@ -583,7 +583,14 @@ describe("the shelf — every door honest about what is not built yet", () => {
     renderShelf();
     await screen.findByRole("heading", { level: 2, name: "Dead Signal" });
 
-    expect(document.title).toBe(`${de["writing.shelf.title"]} — ${t("app.title")}`);
+    // The tab's name is pushed by `usePageTitle`'s effect, one commit after the
+    // heading exists — and the shell's `applyBaseTitle` effect re-composes it
+    // once the German catalog is active (`web/routes/__root.tsx`, on the
+    // locale). Under load either lands a tick after `findByRole` returns, so
+    // the title is awaited instead of racing the effect.
+    await waitFor(() =>
+      expect(document.title).toBe(`${de["writing.shelf.title"]} — ${t("app.title")}`),
+    );
     expect(screen.getByRole("heading", { level: 1, name: "Das Bücherregal" })).toBeTruthy();
     // The du-tone is the rendered copy, not an English fallback.
     expect(
@@ -2424,6 +2431,21 @@ describe("the shelf — the dialog creates for real and closes honestly", () => 
     fireEvent.change(titleField(dialog), { target: { value: "Die Winterchronik" } });
     expect(retry.hasAttribute("disabled")).toBe(false);
     expect(alert.textContent).toContain(de["errors.server"]);
+  });
+
+  it("a language switch re-renders the new-book dialog's refused create", async () => {
+    createAnswer = async () => ({ data: undefined, response: new Response(null, { status: 503 }) });
+    renderShelf();
+    await screen.findByRole("heading", { level: 2, name: "Dead Signal" });
+
+    const dialog = openNewBook();
+    fireEvent.change(titleField(dialog), { target: { value: "Die Winterchronik" } });
+    fireEvent.click(createButton(dialog));
+    const alert = await within(dialog).findByRole("alert");
+    expect(alert.textContent).toContain(de["errors.server"]);
+
+    act(() => applyLocale("en"));
+    await waitFor(() => expect(within(dialog).getByRole("alert").textContent).toContain(en["errors.server"]));
   });
 
   it("Escape, the scrim, Abbrechen and the cross close — focus returns to the opener", async () => {

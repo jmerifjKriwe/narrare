@@ -57,8 +57,10 @@ stays out.
   `docs/_shared/CONSTRAINTS.md` says so.
 - **R5 — Tags resolve without throwing.** Any browser or stored tag maps onto a registry
   language — the exact code, then the same language and script, then the same language when the
-  tag names no script — and keeps its region for dates and numbers. A tag that maps onto
-  nothing resolves to the source language. Only the Settings API refuses an unknown stored code.
+  tag names no script — and keeps its region for dates and numbers. A tag that names no script
+  matches only a candidate with the script the tag implies: `zh-TW` is not served `zh-Hans`, and
+  `de-AT` still reads `de`. A tag that maps onto nothing resolves to the source language. Only
+  the Settings API refuses an unknown stored code.
 - **R6 — Both language columns hold any registry code.** `users.locale` and `novels.language`
   are 64 characters wide. A novel's language is any well-formed tag up to that width. Every
   registry code is one. The API does not check it for registry membership.
@@ -91,8 +93,6 @@ stays out.
   generator that already runs checks the registry.
 - Extending the formality overlay. It stays supported as it is: a sparse, currently empty
   generated map with no control that sets it.
-- Structured diagnostic parameters on the wire, such as a line number as a parameter instead of
-  a sentence. It needs a wire change per endpoint and stays a candidate for a follow-up.
 - Migrating the capability enrichers to `ApiError` — `enrich` in the prompts and the settings
   AI-rules query modules, `refused` in the writing workspace module. The seam reads their
   shapes structurally.
@@ -124,7 +124,7 @@ stays out.
   the same code path there as in the build, which is why this design needs no production-only
   route to test.
 - Everything under `web/`, `i18n/`, `app/api/` and `app/kernel/` is a shared surface for the
-  affected resolver (`scripts/affected.py`, `SHARED`). CI owes all six E2E suites for every push
+  affected resolver (`scripts/affected.py`, `SHARED`). CI owes all seven E2E suites for every push
   of this branch.
 
 ## 6. Approaches considered
@@ -198,9 +198,10 @@ stays out.
 
 - **One pull request per task.** Rejected. Lane A prescribes one whole-branch review, and
   sequential pull requests would have none.
-- **One branch, one pull request, one commit per task (chosen).** Every commit leaves the tree
-  green and the app behaving. The coordinator pushes after each green task group, so review
-  never meets a wall of commits.
+- **Two branches, two pull requests, one commit per task (chosen).** The first pull request
+  carried Tasks 0 to 12 and the wave's first fix tasks; the fix wave's rest lands on a second
+  branch in a second pull request. Every commit leaves the tree green and the app behaving. The
+  coordinator pushes after each green task group, so review never meets a wall of commits.
 
 ## 7. Governance budget
 
@@ -307,15 +308,18 @@ language has — except a lone `many` where the language's set is exactly `one/m
 
 ## 10. Failures
 
-**The wire does not change.** A refusal stays `{"detail": {"code": …, "detail": …}}` and a
-stream still ends with `event: error` and `{"code": …}`.
+**The wire's shape.** A refusal stays `{"detail": {"code": …, "detail": …}}`, and a stream still
+ends with `event: error` and `{"code": …}`. A refusal that carries structure adds its facts as
+sibling keys after the code and the sentence: `row` for a relation line's index in the sent list,
+`field` for an entity field's name, and any further named fact in the caller's order. Absent
+structure adds no key, and the code stays first.
 
-**Typed codes.** `app/kernel/errors.py` owns `class ErrorCode(StrEnum)` with the 24 codes a
-failure can carry: `archive_invalid`, `embedding-mismatch`, `entity-invalid`,
-`entity-type-required`, `entity-type-unknown`, `extraction-failed`, `key-unavailable`,
-`mode-unknown`, `model-not-found`, `no-context`, `not-found`, `order_mismatch`,
-`prompt-refused`, `provider-auth`, `provider-error`, `provider-unavailable`, `rate-limited`,
-`relation-duplicate`, `relation-limit`, `relation-target-invalid`, `session-closed`,
+**Typed codes.** `app/kernel/errors.py` owns `class ErrorCode(StrEnum)` with the 27 codes a
+failure can carry: `archive_invalid`, `default-profile`, `document-empty`, `embedding-mismatch`,
+`entity-invalid`, `entity-type-required`, `entity-type-unknown`, `extraction-failed`,
+`key-unavailable`, `mode-unknown`, `model-not-found`, `no-context`, `not-found`, `order_mismatch`,
+`prompt-refused`, `provider-auth`, `provider-error`, `provider-has-models`, `provider-unavailable`,
+`rate-limited`, `relation-duplicate`, `relation-limit`, `relation-target-invalid`, `session-closed`,
 `suggestion-mismatch`, `target_not_empty`, `unknown`. Every place that emits one is typed:
 `coded_detail(code: ErrorCode, …)`, a second helper `coded(code: ErrorCode, **facts)` for the
 refusals that carry their own facts instead of a sentence, `error_frame`, `error_events`,
@@ -329,11 +333,13 @@ out. The generator writes the members to `web/lib/generated/errorCodes.ts`:
 has 57 throw sites in five shapes today; its request-failure sites lose their bare English
 messages and carry the response's status, code and detail. `web/lib/updates.ts` uses the same
 helper for its non-ok and missing-body branches, without inventing a code.
-The root error face binds a code-less failure to its status, so all six copies of the setup-status
-`queryFn` — the five capability routes and `app/capabilities/setup/web/setupStatusQuery.ts` —
-change together in this task: the thrown failure carries the response's status and any body code and detail,
-a 2xx without a body stays a status-less failure (`errors.unexpected`), and each gate has a
-503 → `errors.server` test. `SceneVersionConflict` remains its own domain exception. The console
+The root error face binds a code-less failure to its status, so the one setup-status question is
+shared query options in `web/lib/setupStatus.ts`: the wizard's hook and the six route loaders that
+gate `/setup` and their own routes — among them `app/capabilities/setup/web/routes.tsx`'s
+`redirectIfSetUp`, the wizard's inverse gate — read the same key, freshness and ask. Its non-ok
+answer throws `refused("setup status unavailable", response, error)` with the response's status
+and any body code and detail; a 2xx without a body stays a status-less failure
+(`errors.unexpected`), and the gate has a 503 → `errors.server` test. `SceneVersionConflict` remains its own domain exception. The console
 message keeps today's form (`create refused: 422`). A request that never reached the server is
 the browser's own `TypeError`, or the `TransportError` this seam wraps it in; `isNetworkFailure`
 recognizes both.
@@ -348,10 +354,13 @@ names a sentence in the shared catalog:
 | `not-found` | `errors.notFound` |
 | `session-closed` | `errors.closed` |
 | `rate-limited` | `errors.rateLimited` |
+| `default-profile` | `errors.defaultProfile` |
+| `document-empty` | `errors.documentEmpty` |
 | `embedding-mismatch` | `errors.embeddingMismatch` |
 | `key-unavailable` | `errors.keyUnavailable` |
 | `model-not-found` | `errors.modelNotFound` |
 | `provider-auth` | `errors.providerAuth` |
+| `provider-has-models` | `errors.providerHasModels` |
 | `provider-unavailable` | `errors.providerUnavailable` |
 | `provider-error` | `errors.providerFailed` |
 | `prompt-refused` | `errors.promptUnavailable` |
@@ -382,10 +391,10 @@ remote content rather than failure prose. The plan converts `updates.ts` to `Api
 stay untouched. It adds no code, wire field or catalog key for the coded-less 409.
 
 **Accepted trade-offs.** The mono diagnostic lines that showed a failure's own message go; the
-console keeps them. The AI rules' 409 delete guard no longer names the models that block the
-deletion, nor the remedy, and the prompt editor's refusal no longer names the line of a template
-error; both sentences survive only as follow-ups. Where a face shows a stable code in parentheses
-(`The test failed (HTTP 503)`), it stays: a code is not prose.
+console keeps them. The AI rules' 409 delete guard names the models that block the deletion — the
+display name with the identifier beside it — and the remedy, from the wire's facts; the prompt
+editor's refusal names the place of a template error from a wire fact. Where a face shows a stable
+code in parentheses (`The test failed (HTTP 503)`), it stays: a code is not prose.
 
 ## 11. Catalogs on demand
 
@@ -417,15 +426,22 @@ complete it.
   the reader's — the row, the mirror and `chosen` — and a language counts as already selected
   only when it is both the stored choice and the active one.
 - **A switch.** `activateLocale(locale)` loads, then applies. If the chunk cannot be fetched
-  the active language stays as it was and the call resolves `false`; a click on the row's
+  the active language stays as it was and the call resolves `failed`; a click on the row's
   language while the source fallback shows is a retry through `activateLocale`, and takes
   `choose`'s ordinary path only when the retry succeeds. The pre-setup mirror takes the same
-  path.
-- **`applyLocale`.** It records the choice but announces only a catalog the store holds: a
-  language whose catalog is not there leaves the choice stored and makes the source active, so
-  the restore after a refused write announces `previous` only when its catalog is in the store
-  (for `null`, the browser's language it would resolve to). `adoptServerLocale` announces
-  directly at the boot, behind the closed ready gate.
+  path, and a post-setup browser-follow choice spends a stale mirror at the click.
+- **A choice and the restore.** A click patches the settings caches at once, after cancelling the
+  settings reads in flight and before any catalog loads, so a save that lands mid-switch sees the
+  pending choice. The language becomes active only once its catalog is here: a failed load shows
+  one toast (`errors.languageUnavailable`), writes nothing and restores; a superseded choice is
+  silent and restores nothing. An applied choice's write goes through one chain, so the server
+  applies choices in click order and a rejected older write does not block the latest. Every
+  click is one layer of the seam's bookkeeping; the invariant the layers exist for: after any
+  settle the caches, the stored choice, the active language and the mirror show the state the
+  server holds or will hold once the writes still in flight land. A layer whose load failed or
+  whose write was refused is abandoned wherever it sits; the floor then asks the server once and
+  writes the answer into the caches itself, while a fetch that lands during that request keeps
+  its row. `adoptServerLocale` announces directly at the boot, behind the closed ready gate.
 
 **What this replaces.** The eager table loses every non-source language in the same commit that
 makes the runtime read the store. Nothing else changes for the reader: endonyms come from the
@@ -455,12 +471,17 @@ sets it as the `lang` attribute of the ProseMirror element — the element that 
 `font-family: var(--font-serif)`. `EditorColumn` and `ZenMode` pass `novel.language`. A novel
 without a language leaves the attribute off, and the prose inherits the interface's language.
 
-**Stacks by language.** Three rules follow the base tokens in `web/globals.css`. They are
+**Stacks by language.** Five rules follow the base tokens in `web/globals.css`. They are
 unlayered and come later in the file, so they win over `:root` on any element whose language
 they match, and their custom properties inherit to everything below it:
 
 ```css
 :lang(zh) { --font-ui: …"PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", "Source Han Sans SC", sans-serif;
+            --font-serif: …"Songti SC", "SimSun", "Noto Serif CJK SC", "Source Han Serif SC", serif; }
+:lang(zh-Hant), :lang(zh-TW), :lang(zh-HK), :lang(zh-MO) {
+            --font-ui: …"PingFang TC", "Microsoft JhengHei", "Noto Sans CJK TC", "Source Han Sans TC", sans-serif;
+            --font-serif: …"Songti TC", "MingLiU", "Noto Serif CJK TC", "Source Han Serif TC", serif; }
+:lang(zh-Hans) { --font-ui: …"PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", "Source Han Sans SC", sans-serif;
             --font-serif: …"Songti SC", "SimSun", "Noto Serif CJK SC", "Source Han Serif SC", serif; }
 :lang(ja) { --font-ui: …"Hiragino Sans", "Yu Gothic", "Meiryo", "Noto Sans CJK JP", sans-serif;
             --font-serif: …"Yu Mincho", "Hiragino Mincho ProN", "Noto Serif CJK JP", serif; }
@@ -468,19 +489,32 @@ they match, and their custom properties inherit to everything below it:
             --font-serif: …"AppleMyungjo", "Batang", "Noto Serif CJK KR", serif; }
 ```
 
+There are three Chinese rules because CSS's `:lang()` is extended filtering, with an implicit
+wildcard between subtags: the Simplified rule also matches `zh-Hant`, `zh-TW`, `zh-HK` and
+`zh-MO`, and `:lang(zh-TW)`/`:lang(zh-HK)` also match an explicit `zh-Hans` in those regions.
+The general rule stands first — moved after the Traditional list it would take the unscripted
+Traditional tags back — the Traditional rule follows it with a selector list of equal
+specificity, and the explicit-`Hans` rule stands last, so a `zh-Hans-TW` manuscript keeps the
+Simplified faces. The Traditional rule mirrors the Simplified row's four sources with their
+Traditional faces (Apple, Microsoft, Noto CJK, Source Han; sans for `--font-ui`, Ming for
+`--font-serif`); the explicit-`Hans` rule carries the Simplified row again. A bare `zh`,
+`zh-CN`, `zh-SG`, `zh-Hans` and `zh-Hans-CN` keep the Simplified rule.
+
 Each declaration has three parts, in order: the base token's named families in the base's order
-(emoji fonts included, its generic family left out), then the rule's Han families in the table's
-order, then the base's generic family last (`sans-serif` for `--font-ui`, `serif` for
+(emoji fonts included, its generic family left out), then the rule's Han families in the order
+above, then the base's generic family last (`sans-serif` for `--font-ui`, `serif` for
 `--font-serif`). No generic family may stand before a Han family: a browser resolves a generic
 against the system's fallback list and would never consult the later Han families on fontconfig
 systems. A Latin word inside the manuscript still reads in the brand face, and every other
 language keeps the base stacks and the system's own choice.
 
-**What is proven, and how.** A unit test reads `web/globals.css` as text and pins the three
-rules and that the base stacks name no Han family — the precedent is `web/lib/tokens.test.ts`.
-Component tests pin the attribute. One writing E2E leg opens a book whose language is Japanese
-and asserts `lang="ja"` on the prose. No test asserts a glyph, a computed font or a pixel: the
-E2E runner has no CJK font, and the project decided not to measure glyphs.
+**What is proven, and how.** A unit test reads `web/globals.css` as text and pins the five
+rules and their cascade order, deriving each declaration's prelude from `:root` — so a family
+added there reaches the rules or fails the suite — and pins that the base stacks name no Han
+family; the precedent is `web/lib/tokens.test.ts`. Component tests pin the attribute. One writing
+E2E leg opens a book whose language is Japanese and asserts `lang="ja"` on the prose. No test
+asserts a glyph, a computed font or a pixel: the E2E runner has no CJK font, and the project
+decided not to measure glyphs.
 
 ## 13. Persistence and validation of language tags
 
@@ -496,7 +530,8 @@ primary subtag folded to lowercase. Every registry code is such a tag. The API d
 novel's language against the registry, because archives carry languages the app does not
 speak: a book written in Italian imports, exports and round-trips although Italian is not a
 registry language. A membership check would refuse such archives and break existing imports.
-The manuscript segment offers the registry's languages; the API's set is a superset of it.
+The manuscript segment offers the registry's languages, plus the book's own stored tag as an
+option of its own when the list does not carry it; the API's set is a superset of it.
 
 **The interchange guard follows.** The archive parser has no language regex today; its width
 table gives `language` 64 characters, so an export of anything the column holds imports again.
@@ -520,8 +555,8 @@ The five inputs the requirements imply that a person is most likely to meet:
 
 ## 15. Tasks and pull request
 
-One branch, `feat/i18n-hardening`; one pull request; one commit per task; a whole-branch review
-at the end. Every commit leaves the tree green and the app behaving.
+Two branches, `feat/i18n-hardening` and `feat/i18n-hardening-2`; two pull requests; one commit per
+task; a whole-branch review at the end. Every commit leaves the tree green and the app behaving.
 
 | Task | Seam | Commit |
 | --- | --- | --- |

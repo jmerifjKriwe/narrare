@@ -81,10 +81,12 @@ function StageSelect({
   const t = useTranslation();
   const assign = useSetChapterStage(novelId);
   const failed = assign.error !== null;
+  const title =
+    chapter.title.trim() === "" ? t("planning.crud.untitledChapter") : chapter.title;
   return (
     <div className="flex min-w-0 flex-col gap-0.5">
       <select
-        aria-label={t("planning.storyboard.moveLabel")}
+        aria-label={t("planning.storyboard.moveLabel", { title })}
         value={chapter.stage_key}
         disabled={assign.isPending}
         onChange={(event) => assign.mutate({ chapterId: chapter.chapter_id, stageKey: event.target.value })}

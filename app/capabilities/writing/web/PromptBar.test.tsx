@@ -100,6 +100,17 @@ describe("the idle face — the drafted bar", () => {
     }
   });
 
+  it("the input wears the bar's keyboard focus ring", () => {
+    render(<PromptBar continuation={continuationOf()} />);
+    for (const focusClass of [
+      "focus-visible:outline-hidden",
+      "focus-visible:ring-2",
+      "focus-visible:ring-focus",
+    ]) {
+      expect(inputOf().classList.contains(focusClass), focusClass).toBe(true);
+    }
+  });
+
   it("draws each pill with its repo icon and leaves the label as the only text", () => {
     render(<PromptBar continuation={continuationOf()} />);
     const pills = [
