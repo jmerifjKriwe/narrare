@@ -378,7 +378,8 @@ jobs:
   # They run on `pull_request_review`, once a human approved the release PR —
   # not when release-please rewrites it, which happens after every merge. The
   # image is built from that PR's tree, gated, and only then pushed as
-  # `:sha-<head>`; publish.yml re-tags that digest instead of building again.
+  # `:sha-<head>` as an additional pre-merge gate. publish.yml independently
+  # builds and promotes the tagged commit; it does not depend on this candidate.
   container:
     if: >-
       github.event_name == 'pull_request_review'
@@ -449,7 +450,7 @@ jobs:
       - uses: ./.github/actions/setup # zizmor: ignore[self-repository] — actionlint 1.7.12 rejects `$/`
       # The bytes under test are the bytes the smoke passed, not a second
       # build: this job pulls the digest `container` pushed, so every gate
-      # starts the same image the release will promote.
+      # starts the same pre-merge candidate.
       - name: Pull the image the smoke passed
         env:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -523,7 +524,7 @@ jobs:
           persist-credentials: false
       # The bytes under test are the bytes the smoke passed, not a second
       # build: this job pulls the digest `container` pushed, so every gate
-      # starts the same image the release will promote.
+      # starts the same pre-merge candidate.
       - name: Pull the image the smoke passed
         env:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -643,7 +644,7 @@ jobs:
           persist-credentials: false
       # The bytes under test are the bytes the smoke passed, not a second
       # build: this job pulls the digest `container` pushed, so every gate
-      # starts the same image the release will promote.
+      # starts the same pre-merge candidate.
       - name: Pull the image the smoke passed
         env:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
