@@ -475,6 +475,15 @@ jobs:
     # never a reviewer here. Adding required reviewers later is a repository
     # settings change, not a workflow change.
     environment: release
+    # The shared tags (`:<major.minor>`, `:latest`) and the Latest designation
+    # are one resource across every release tag, so their promotion runs one
+    # at a time even though the workflow's own group is per tag. GitHub keeps
+    # at most one pending job per group: a third release arriving while one
+    # publishes and one waits cancels the waiting job, which leaves its
+    # Release a draft to publish again by dispatch.
+    concurrency:
+      group: publish-shared-tags
+      cancel-in-progress: false
     timeout-minutes: 20
     steps:
       - name: Log in to GHCR
@@ -482,6 +491,45 @@ jobs:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
           ACTOR: ${{ github.actor }}
         run: echo "$TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
+
+      - name: Decide which shared tags this version may move
+        # A draft retried after a newer release published, or two tags that
+        # finish out of order, must not move the shared tags backward. The
+        # version tag always moves; the minor tag moves only for the newest
+        # published version of its line, `:latest` and the Latest designation
+        # only for the newest published version overall. A pre-release moves
+        # neither. Published releases are the record: this job is serialized
+        # and publishing the draft is its last step.
+        id: order
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.resolve.outputs.version }}
+          MAJOR_MINOR: ${{ needs.resolve.outputs.major_minor }}
+        run: |
+          set -euo pipefail
+          tags=$(gh release list --exclude-drafts --limit 100 --json tagName --jq '.[].tagName')
+          # Final versions only; a published pre-release never outranks one.
+          published=$(printf '%s\n' "$tags" | sed -n 's/^v\([0-9]\{1,\}\(\.[0-9]\{1,\}\)*\)$/\1/p')
+          line=$(printf '%s\n' "$published" | awk -v prefix="$MAJOR_MINOR." 'index($0, prefix) == 1')
+          newest() { printf '%s\n' "$VERSION" "$@" | sed '/^$/d' | sort -V | tail -n 1; }
+          minor=false
+          latest=false
+          case "$VERSION" in
+            *-*) echo "::notice::$VERSION is a pre-release; only :$VERSION moves" ;;
+            *)
+              # shellcheck disable=SC2086 # one version per word
+              if [ "$(newest $line)" = "$VERSION" ]; then minor=true; fi
+              # shellcheck disable=SC2086 # one version per word
+              if [ "$(newest $published)" = "$VERSION" ]; then latest=true; fi
+              [ "$minor" = true ] || echo "::notice::a newer $MAJOR_MINOR release is published; :$MAJOR_MINOR stays"
+              [ "$latest" = true ] || echo "::notice::a newer release is published; :latest and the Latest designation stay"
+              ;;
+          esac
+          {
+            echo "minor=$minor"
+            echo "latest=$latest"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Promote the tested digest to the version tags
         id: promote
@@ -491,13 +539,14 @@ jobs:
           SOURCE: ${{ needs.container.outputs.source }}
           VERSION: ${{ needs.resolve.outputs.version }}
           MAJOR_MINOR: ${{ needs.resolve.outputs.major_minor }}
+          MOVE_MINOR: ${{ steps.order.outputs.minor }}
+          MOVE_LATEST: ${{ steps.order.outputs.latest }}
         run: |
           set -euo pipefail
-          docker buildx imagetools create \
-            --tag "$IMAGE:$VERSION" \
-            --tag "$IMAGE:$MAJOR_MINOR" \
-            --tag "$IMAGE:latest" \
-            "$SOURCE"
+          tags=(--tag "$IMAGE:$VERSION")
+          if [ "$MOVE_MINOR" = true ]; then tags+=(--tag "$IMAGE:$MAJOR_MINOR"); fi
+          if [ "$MOVE_LATEST" = true ]; then tags+=(--tag "$IMAGE:latest"); fi
+          docker buildx imagetools create "${tags[@]}" "$SOURCE"
 
       - name: Install Cosign (keyless signing)
         uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
@@ -582,7 +631,7 @@ jobs:
 
           ---
           **Image:** \`$IMAGE:$VERSION\` · digest \`$digest\` · candidate size $SIZE bytes · pull by digest for production.
-          The image was built from tag \`$TAG\` and gated by the tag workflow; every published tag names this digest.
+          The image was built from tag \`$TAG\` and gated by the tag workflow; every tag this run promoted names this digest.
           EOF
           gh release edit "$TAG" --notes-file "$body_file"
 
@@ -625,6 +674,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ needs.resolve.outputs.tag }}
+          LATEST: ${{ steps.order.outputs.latest }}
         run: |
           set -euo pipefail
-          gh release edit "$TAG" --draft=false --latest
+          gh release edit "$TAG" --draft=false --latest="$LATEST"

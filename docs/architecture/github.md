@@ -26,10 +26,14 @@ tag's Release and waits for its draft, then resolves the version, commit, image
 and candidate from the tag; `container` builds, enforces the 450 MB ceiling,
 smoke-starts it and pushes the candidate as `:sha-<commit>`; the other three
 gates pull that same `:sha-<commit>` candidate; and the final `publish` job
-promotes it to `:<version>`, `:<major.minor>` and `:latest`, signs it, writes
-the digest into the draft notes, and publishes the draft with
-`gh release edit --draft=false --latest` as its last step. A failure before
-that step leaves the Release a draft. No release image is built before the tag
+promotes it to `:<version>`, signs it, writes the digest into the draft notes,
+and publishes the draft with `gh release edit --draft=false` as its last step.
+`:<major.minor>` moves only when the version is the newest published one of its
+line, and `:latest` and the Latest designation only when it is the newest
+published release, so an older draft retried after a newer release cannot move
+them backward; the `publish` job runs one release at a time so that check and
+the moves cannot interleave. A failure before the last step leaves the Release a
+draft. No release image is built before the tag
 or a second time after it. SBOM and build-provenance attestation are named in
 the workflow's own header as still missing, not silently absent. The final job
 runs in the `release` environment; that environment currently has no protection

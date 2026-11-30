@@ -28,7 +28,7 @@ CI = WORKFLOWS / "ci.yml"
 CONFIG = ROOT / "release-please-config.json"
 
 GATE_JOBS = ("container", "container-e2e", "container-upgrade", "container-external")
-DRAFT_PUBLISH = 'gh release edit "$TAG" --draft=false --latest'
+DRAFT_PUBLISH = 'gh release edit "$TAG" --draft=false --latest="$LATEST"'
 
 
 @pytest.fixture(autouse=True)
@@ -586,3 +586,73 @@ def test_warning_cleanup_leaves_clean_notes_unedited(tmp_path: Path) -> None:
     assert completed.returncode == 0, completed.stderr
     assert not notes_out.exists(), "clean notes were rewritten without a stale block"
     assert "no stale workflow block" in completed.stdout
+
+
+def _run_order(
+    tmp_path: Path, version: str, releases: list[str]
+) -> tuple[subprocess.CompletedProcess[str], dict[str, str]]:
+    step = _step(
+        _load_yaml(PUBLISH)["jobs"]["publish"], "Decide which shared tags this version may move"
+    )
+    run = step.get("run")
+    assert isinstance(run, str), "the version-order step has no shell script"
+
+    bin_dir, _gh_log, _docker_log = _fake_tools(tmp_path, releases, set())
+    output = tmp_path / "github-output"
+    output.write_text("", encoding="utf-8")
+    bash = shutil.which("bash")
+    assert bash is not None, "bash is required to run the workflow step"
+
+    env = {
+        **_base_env(bin_dir, tmp_path, output),
+        "VERSION": version,
+        "MAJOR_MINOR": version.split("-")[0].rsplit(".", 1)[0],
+    }
+    completed = subprocess.run(  # noqa: S603  # nosec  # fixed argv, trusted workflow script
+        [bash, "-c", run],
+        check=False,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        env=env,
+    )
+    return completed, _outputs(output)
+
+
+@pytest.mark.parametrize(
+    ("version", "releases", "minor", "latest"),
+    [
+        ("0.6.2", [], "true", "true"),
+        ("0.6.2", ["v0.6.1", "v0.5.9"], "true", "true"),
+        # An older draft retried after a newer release published.
+        ("0.6.2", ["v0.6.3", "v0.6.1"], "false", "false"),
+        # A patch on an older line keeps its minor tag but not `:latest`.
+        ("0.6.4", ["v0.7.0", "v0.6.3"], "true", "false"),
+        # Version order, not string order.
+        ("0.10.0", ["v0.9.0", "v0.10.0-rc.1"], "true", "true"),
+        ("0.9.1", ["v0.10.0"], "true", "false"),
+        ("0.7.0-rc.1", ["v0.6.3"], "false", "false"),
+    ],
+)
+def test_shared_tags_move_only_for_the_newest_version(
+    tmp_path: Path, version: str, releases: list[str], minor: str, latest: str
+) -> None:
+    completed, outputs = _run_order(tmp_path, version, releases)
+
+    assert completed.returncode == 0, completed.stderr
+    assert outputs == {"minor": minor, "latest": latest}
+
+
+def test_publish_gates_every_shared_move_on_the_version_order() -> None:
+    publish = _load_yaml(PUBLISH)["jobs"]["publish"]
+
+    assert publish["concurrency"]["cancel-in-progress"] == "false"
+    assert "${{" not in publish["concurrency"]["group"], "shared-tag promotion is not serialized"
+    names = [step.get("name") for step in _steps(publish)]
+    order = names.index("Decide which shared tags this version may move")
+    assert order < names.index("Promote the tested digest to the version tags")
+
+    promote = _step(publish, "Promote the tested digest to the version tags")
+    assert promote["env"]["MOVE_MINOR"] == "${{ steps.order.outputs.minor }}"
+    assert promote["env"]["MOVE_LATEST"] == "${{ steps.order.outputs.latest }}"
+    assert _steps(publish)[-1]["env"]["LATEST"] == "${{ steps.order.outputs.latest }}"
