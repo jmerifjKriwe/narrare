@@ -490,6 +490,7 @@ def test_first_start_recipe_loads_in_setup_mode() -> None:
     assert recipe.packages == ("first_start",)
     assert recipe.setup is True
     assert recipe.output == Path("assets/video/first-start.mp4")
+    assert recipe.outro == OutroCopy(title="Begin with Dead Signal.")
 
 
 def test_build_video_props_rejects_a_clip_source_outside_its_package_capture() -> None:

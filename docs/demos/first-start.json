@@ -9,6 +9,6 @@
   "setup": true,
   "output": "assets/video/first-start.mp4",
   "outro": {
-    "title": "Your atelier is ready."
+    "title": "Begin with Dead Signal."
   }
 }

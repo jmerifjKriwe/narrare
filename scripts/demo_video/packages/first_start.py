@@ -30,7 +30,7 @@ LIVE_MINIMUMS: dict[str, float] = {
     "library": 5.0,
 }
 # The shelf paints up to half a second after its route shell, and the recorded 5.0 s
-# library hold exists to absorb exactly that lag (the caption needs 7.1 s either
+# library hold exists to absorb exactly that lag (the caption needs 5.3 s either
 # way). The marker's post-alignment floor therefore accepts the lag: a 0.5 s shift
 # still passes, a larger one fails loudly instead of shipping a too-short chapter.
 LIBRARY_PAINT_LAG_SECONDS = 0.5
@@ -48,13 +48,13 @@ def first_start_copy(locale: str) -> dict[str, tuple[str, str]]:
     if locale != "en":
         raise CaptureError("first_start package currently records the English UI")
     return {
-        "welcome": ("First open", "No account, no key. Start from a demo or a blank book."),
+        "welcome": ("Start here", "No account, no key. Start from a demo or a blank book."),
         "structure": (
-            "You shape the story",
+            "Plotter + three-act",
             "Pick a working style and a dramatic form.",
         ),
         "ai_rules": (
-            "You set the AI's role",
+            "Silent fact-checker",
             "The silent fact-checker never writes unasked.",
         ),
         "library": (
@@ -104,7 +104,7 @@ def capture(page: Page, api: httpx.Client, novel_id: str, locale: str) -> Clip:
     dead_signal_link = page.get_by_role("link", name="»Dead Signal«")
     with recorder.chapter("welcome", dead_signal_link) as handle:
         expect(welcome).to_be_visible()
-        handle.hold(3.55)
+        handle.hold(3.4)
         # The card is content-rich: a viewport crop matched the blank page a leaving
         # click paints under the 8.0 MAD threshold, so the freeze stayed on the blank.
         welcome_out = paint_marker(
@@ -152,7 +152,7 @@ def capture(page: Page, api: httpx.Client, novel_id: str, locale: str) -> Clip:
         expect(typology).to_be_checked()
         handle.click(form)
         expect(form).to_be_checked()
-        handle.hold(2.95)
+        handle.hold(2.8)
         structure_out = band_marker(
             page.screenshot(),
             "structure",
@@ -160,7 +160,7 @@ def capture(page: Page, api: httpx.Client, novel_id: str, locale: str) -> Clip:
             bottom_css=STRUCTURE_OUTGOING_BAND_BOTTOM_CSS,
             min_live=LIVE_MINIMUMS["structure"],
         )
-        handle.click(continue_step_3, leaves=True)
+    recorder.click(continue_step_3)
 
     rules = page.get_by_role("heading", name="How should your AI partner work with you?")
     role = page.get_by_role("radio", name="Silent archivist & fact-checker")
@@ -180,21 +180,19 @@ def capture(page: Page, api: httpx.Client, novel_id: str, locale: str) -> Clip:
         handle.click(role)
         expect(role).to_be_checked()
         expect(canon).to_have_value("3")
-        handle.hold(3.95)
+        handle.hold(3.8)
         rules_out = viewport_marker(
             page.screenshot(),
             "ai_rules",
             edge="outgoing",
             min_live=LIVE_MINIMUMS["ai_rules"],
         )
-        with page.expect_response(
-            lambda response: (
-                response.url.endswith("/api/setup") and response.request.method == "POST"
-            )
-        ) as setup:
-            handle.click(continue_step_4, leaves=True)
-        if not setup.value.ok:
-            raise CaptureError(f"setup request was refused with status {setup.value.status}")
+    with page.expect_response(
+        lambda response: response.url.endswith("/api/setup") and response.request.method == "POST"
+    ) as setup:
+        recorder.click(continue_step_4)
+    if not setup.value.ok:
+        raise CaptureError(f"setup request was refused with status {setup.value.status}")
 
     # The provisioning page is passed through as well: it is real work, not a step
     # the film narrates.

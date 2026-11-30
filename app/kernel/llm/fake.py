@@ -360,7 +360,11 @@ def _interview_reply(text: str) -> str:
 
 
 _DEMO_CONTINUATION_INSTRUCTION = "Continue in English with a relay beneath the station."
-_DEMO_CONTINUATION_TEXT = "Somewhere behind the console a relay clicked, once."
+_DEMO_CONTINUATION_TEXT = (
+    "Somewhere behind the console a relay clicked, once. "
+    "I held my breath, waiting for Lila to answer. "
+    "Her voice came through a heartbeat later, thin with static."
+)
 
 # The maintainer demo types three natural sentences, not the marked key-line
 # syntax. A whole-line exact match stands in for the model's understanding;

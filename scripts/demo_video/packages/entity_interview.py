@@ -262,18 +262,11 @@ def capture(page: Page, api: httpx.Client, novel_id: str, locale: str) -> Clip:
     expect(dialog).not_to_be_visible()
     expect(dossier).to_be_visible()
     expect(dossier).to_contain_text(NAME)
+    expect(dossier).to_contain_text(DESCRIPTION)
     expect(dossier).to_contain_text(RELATION_TARGET)
-    recorder.click(dossier.get_by_role("button", name="Close dossier"))
-    expect(dossier).not_to_be_visible()
-    recorder.click(page.get_by_test_id("reset-view"))
-    maya = _node(page, RELATION_TARGET)
-    new_node = _node(page, NAME)
-    expect(graph_page).to_be_visible()
-    expect(maya).to_be_visible()
-    expect(new_node).to_be_visible()
-    saved_focus = _union_focus([maya, new_node])
+    saved_focus = _union_focus([dossier])
 
-    with recorder.chapter("saved", ready=new_node) as handle:
+    with recorder.chapter("saved", ready=dossier) as handle:
         handle.hold(4.0)
 
     entities = api.get(f"/api/knowledge/novels/{novel_id}/entities")
