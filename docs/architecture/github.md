@@ -117,10 +117,12 @@ Three named, deliberate shapes a reader should not "fix":
 
 The ruleset requires `ci-required` and nothing else, so a job split never
 edits the ruleset. It judges three modes: an ordinary PR, a release PR (heavy
-jobs are skips by design, `version-bump` must pass), and an approved review of
-the release PR (the four `container*` jobs must pass; any other review owes
-nothing and is green). The tag-driven `publish.yml` release remains separate:
-it builds and promotes the tagged commit outside `ci-required`. The job runs
+jobs are skips by design, `version-bump` must pass), and a review of the release
+PR. An approved release-PR review requires the four `container*` jobs to pass;
+a non-approved release-PR review stays red; a review of any other PR owes no
+artefact gate and is green when `changes` succeeded. The tag-driven `publish.yml`
+release remains separate: it builds and promotes the tagged commit outside
+`ci-required`. The job runs
 `if: always()` (a skipped required check passes — the hole this closes) and
 judges each result explicitly against the `needs` list it carries.
 

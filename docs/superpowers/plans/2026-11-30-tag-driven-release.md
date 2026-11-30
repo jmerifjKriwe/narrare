@@ -4,11 +4,16 @@
 
 **Goal:** Build, gate, promote and sign the container from the release tag, and publish the GitHub Release only after every gate succeeds.
 
-**Architecture:** release-please creates a draft Release and an immediate tag. `publish.yml` runs on `push: tags: ['v*']`, owns the four container gates, builds one candidate from the tag, promotes one digest, and publishes the draft last. Ordinary PR CI keeps `ci-required` as its only required check and loses the approval-triggered artefact path.
+**Architecture:** release-please creates a draft Release and an immediate tag. `publish.yml` runs on `push: tags: ['v*']`, owns the four container gates, builds one candidate from the tag, promotes one digest, and publishes the draft last. Ordinary PR CI keeps `ci-required` as its only required check; under PR #1084 it retains the independent Stage-2 approval gates and `video-check` while the old PR-digest release handoff stays retired.
 
 **Tech Stack:** GitHub Actions, Docker Buildx, GHCR, Cosign, release-please, PyYAML/pytest, just.
 
 **Spec:** `docs/superpowers/specs/2026-11-30-tag-driven-release-design.md`
+
+> **PR #1084 union override (2026-11-30):** The tag-driven workflow supersedes
+> the old PR-digest release handoff only. Stage-2 `video-check` and the four
+> approval-triggered `container*` gates remain in `ci.yml` as independent
+> pre-merge checks; `publish.yml` builds and promotes the tagged commit.
 
 ## Global Constraints
 
@@ -41,7 +46,7 @@
 
 **Interfaces:**
 - Consumes: existing `.github/actions/container-smoke`; existing four container gate implementations.
-- Produces: tag-triggered `Publish` workflow with jobs `container`, `container-e2e`, `container-upgrade`, `container-external`, `publish`; ordinary CI without review artefact jobs.
+- Produces: tag-triggered `Publish` workflow with jobs `container`, `container-e2e`, `container-upgrade`, `container-external`, `publish`; ordinary CI retains the independent Stage-2 review gates and `video-check`.
 
 - [ ] **Step 1: Write failing tests for the release contract**
 
@@ -55,12 +60,12 @@ workflow["on"]["push"]["tags"] == ["v*"]
 workflow["on"]["workflow_dispatch"]["inputs"]["tag"]["required"] is True
 ```
 
-For `ci.yml`, assert `pull_request_review` is absent, all four `container*` jobs are absent, and `ci-required.needs` contains no container job. For `publish.yml`, assert the four gate jobs and final `publish` job exist, `publish` needs all gates, and the last publish step contains `gh release edit "$TAG" --draft=false --latest` while no earlier step does.
+For `ci.yml`, assert the PR #1084 union: `pull_request_review`, `video-check`, all four `container*` jobs, their approval guards, and their `ci-required` needs/env/verdict wiring remain. For `publish.yml`, assert the four gate jobs and final `publish` job exist, `publish` needs all gates, and the last publish step contains `gh release edit "$TAG" --draft=false --latest` while no earlier step does.
 
 - [ ] **Step 2: Run the tests and verify the expected red**
 
 Run: `just test-file app/kernel/tests/test_release_pipeline.py -v`
-Expected: FAIL because the config keys are absent, `publish.yml` has a release trigger, and `ci.yml` still owns the approval artefact jobs.
+Expected: FAIL because the config keys are absent and `publish.yml` has a release trigger; the PR #1084 union assertions also protect the retained Stage-2 gates.
 
 - [ ] **Step 3: Add a shell-verdict test for previous-release selection and verify red**
 
@@ -80,7 +85,7 @@ Resolve `TAG` from `inputs.tag || github.ref_name`, `VERSION="${TAG#v}"`, `COMMI
 
 - [ ] **Step 7: Move `container` into `publish.yml`**
 
-Copy the existing build, 450 MB check, shared smoke and candidate push. Build with `REVISION=<tag commit>` and push `SOURCE`; no PR-head expression remains.
+Copy the existing build, 450 MB check, shared smoke and candidate push. Build with `REVISION=<tag commit>` and push `SOURCE`; no PR-head expression remains in `publish.yml`.
 
 - [ ] **Step 8: Move the three downstream container gates**
 
@@ -90,9 +95,9 @@ Copy `container-e2e`, `container-upgrade` and `container-external`; each needs `
 
 It needs all four gates, runs only after success, uses the `release` environment and existing permissions, logs in to GHCR, promotes `SOURCE` to version/minor/latest, installs the pinned Cosign action, signs the digest, appends digest and candidate size to the draft notes, and runs `gh release edit "$TAG" --draft=false --latest` as the last step. On failure, append a draft-only warning and exit non-zero without publishing.
 
-- [ ] **Step 10: Retire the approval artefact path from `ci.yml`**
+- [ ] **Step 10: Retain the Stage-2 approval gates under the PR #1084 union**
 
-Remove `pull_request_review`, its concurrency suffix and review guards; remove all four `container*` jobs; remove their `needs`, environment values, review-mode verdict block and release-PR skip entries from `ci-required`. Keep release-PR detection, `version-bump`, normal PR gates and the single required context.
+Keep `pull_request_review`, its concurrency suffix and review guards; keep all four `container*` jobs and their `needs`, environment values, review-mode verdict block and release-PR skip entries in `ci-required`. Keep `video-check` required and judged. Release-PR detection, `version-bump`, normal PR gates and the single required context stay; only the old PR-digest release handoff is retired.
 
 - [ ] **Step 11: Run the contract tests**
 
@@ -112,7 +117,7 @@ Expected: PASS.
 
 - [ ] **Step 14: Self-review the complete uncommitted diff**
 
-Read `git diff --stat` and `git diff -U10`. Confirm no PR-head artefact expression remains, no release trigger remains, the draft publish is last, and normal PR conditions lost only review-specific guards. Do not commit; the controller commits after independent review.
+Read `git diff --stat` and `git diff -U10`. Confirm PR-head expressions remain only in the independent Stage-2 pre-merge gates, none remain in `publish.yml`, no release trigger remains in `publish.yml`, the draft publish is last, and normal PR conditions keep their review guards. Do not commit; the controller commits after independent review.
 
 ### Task 2: Update the release record and operational proof checklist
 
@@ -128,11 +133,11 @@ Read `git diff --stat` and `git diff -U10`. Confirm no PR-head artefact expressi
 
 - [ ] **Step 1: Update the workflow map and `ci-required` description**
 
-`ci.yml` loses review/container jobs; `publish.yml` lists tag/dispatch triggers and the five tag-driven jobs; document that the draft is published last and `ci-required` remains the only required check.
+`ci.yml` retains the PR #1084 review/container gates and `video-check`; `publish.yml` lists tag/dispatch triggers and the five tag-driven jobs; document that the draft is published last and `ci-required` remains the only required check.
 
 - [ ] **Step 2: Mark the old approval-artefact design as superseded**
 
-Keep the historical decision, but state that v0.6.x exposed the PR-approval handoff as unreliable and link the new design. Update install wording so digest notes describe the tag-built image.
+Keep the historical decision, but state that v0.6.x exposed the PR-approval handoff as unreliable and link the new design. Record the PR #1084 override: only that handoff is superseded; the independent Stage-2 pre-merge gates remain. Update install wording so digest notes describe the tag-built image.
 
 - [ ] **Step 3: Add the live proof and cleanup checklist**
 

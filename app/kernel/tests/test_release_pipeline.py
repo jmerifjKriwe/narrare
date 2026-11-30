@@ -130,6 +130,8 @@ def test_ci_keeps_the_stage2_approval_gates_beside_tag_publish() -> None:
     env = step.get("env")
     assert isinstance(env, dict), "ci-required has no gate-result environment"
     verdict = str(step.get("run", ""))
+    assert env["VIDEO_CHECK"] == "${{ needs.video-check.result }}"
+    assert verdict.count('"video-check=$VIDEO_CHECK"') == 3
     for job, variable in zip(
         GATE_JOBS,
         ("CONTAINER", "CONTAINER_E2E", "CONTAINER_UPGRADE", "CONTAINER_EXTERNAL"),
