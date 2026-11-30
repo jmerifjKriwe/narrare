@@ -32,4 +32,12 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    pass
+    """A merge has no downward script; the pre-migration dump is the way back.
+
+    Design D6 / ADR-103 — the history never runs destructive DDL downward.
+    The splice ran nothing upward, so there is nothing to undo; refusing loud
+    keeps the merge from reading as a revision whose downgrade silently works.
+    """
+    raise RuntimeError(
+        "downgrade is not supported; restore the pre-migration dump (design D6, ADR-103)"
+    )

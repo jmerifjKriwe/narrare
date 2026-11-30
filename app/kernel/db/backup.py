@@ -262,7 +262,15 @@ async def _accept_dump(
 
 
 def _retain_dumps(directory: Path, database: str, file: Path, keep: int) -> None:
-    """Keep the newest ``keep`` dumps of this database; evict the rest."""
+    """Keep the newest ``keep`` dumps of this database; evict the rest.
+
+    ``keep`` counts the dump just written, so one is the floor: zero would
+    slice ``dumps[-1:]`` and evict the wrong set, and the dump this run wrote
+    is never its own victim. The clamp sits here, beside the slice, so a
+    direct caller meets the same contract as ``dump_database`` (#758); it is
+    deliberate, not a silent default (#490).
+    """
+    keep = max(keep, 1)
     # Only this database's dumps count: the filename prefix carries the
     # database, and another stack's dumps sharing the directory are not
     # eviction victims (CodeRabbit round 1, 2026-11-01).
@@ -325,10 +333,8 @@ async def dump_database(database_url: str, directory: Path, *, keep: int = 3) ->
                 "it must contain the {url} and {file} placeholders, and quote any path "
                 "that has spaces"
             ) from exc
-        # A dump that was just written is never its own victim, so "keep" can
-        # never drop below one (issue #490: the clamp is deliberate, not a
-        # silent default).
-        keep = max(keep, 1)
+        # A dump that was just written is never its own victim; the helper
+        # clamps "keep" to that floor, so a direct caller cannot slice it away.
         file_existed_before = file.exists()  # the name is unique per run; it never does
         # The timeout is resolved before the sink is opened: a bad
         # NARRE_BACKUP_TIMEOUT must not leave a file descriptor behind.
