@@ -475,6 +475,15 @@ jobs:
     # never a reviewer here. Adding required reviewers later is a repository
     # settings change, not a workflow change.
     environment: release
+    # Every release shares one promotion lane. The workflow-level group above
+    # is per tag, so without this an older draft (v0.6.2) finishing after a
+    # newer release (v0.6.3) could read the published releases, move the
+    # shared tags, and then lose a race the newer run had already won. The
+    # lane is global and non-cancelling: a queued release must not cancel a
+    # promotion that is already moving tags.
+    concurrency:
+      group: publish-promote
+      cancel-in-progress: false
     timeout-minutes: 20
     steps:
       - name: Log in to GHCR
@@ -482,6 +491,65 @@ jobs:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
           ACTOR: ${{ github.actor }}
         run: echo "$TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
+
+      # Read the published releases before anything moves, and decide which
+      # shared tags this release may touch. The version tag is always safe: it
+      # names this release's own image. `:<major.minor>` may move only when the
+      # candidate is at least the newest published release in that same line,
+      # and `:latest` only when it is at least the newest published release
+      # overall. Tags that are not strict `vMAJOR.MINOR.PATCH` are not releases
+      # and are ignored; a candidate that is not strict is a failure, never a
+      # guess. The job's concurrency group makes this read atomic with the moves.
+      - name: Choose the shared tags this release may move
+        id: shared
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.resolve.outputs.version }}
+        run: |
+          set -euo pipefail
+          tags_file=$(mktemp)
+          trap 'rm -f "$tags_file"' EXIT
+          gh release list --exclude-drafts --limit 100 --json tagName --jq '.[].tagName' > "$tags_file"
+          python3 - "$tags_file" "$VERSION" <<'PY' >> "$GITHUB_OUTPUT"
+          import re
+          import sys
+
+          RELEASE = re.compile(r"^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$")
+
+
+          def parse(raw):
+              match = RELEASE.match(raw.strip())
+              if match is None:
+                  return None
+              return (int(match.group(1)), int(match.group(2)), int(match.group(3)))
+
+
+          path, version = sys.argv[1], sys.argv[2]
+          candidate = parse("v" + version)
+          if candidate is None:
+              print(
+                  "candidate version %r is not strict vMAJOR.MINOR.PATCH" % version,
+                  file=sys.stderr,
+              )
+              sys.exit(1)
+
+          with open(path, encoding="utf-8") as handle:
+              published = [parsed for raw in handle if (parsed := parse(raw)) is not None]
+
+          same_line = [entry for entry in published if entry[:2] == candidate[:2]]
+          newest_line = max(same_line) if same_line else None
+          newest_overall = max(published) if published else None
+          promote_minor = newest_line is None or candidate >= newest_line
+          promote_latest = newest_overall is None or candidate >= newest_overall
+          print(
+              "candidate=%s newest-in-line=%s newest-overall=%s"
+              % (candidate, newest_line, newest_overall),
+              file=sys.stderr,
+          )
+          print("promote_minor=%s" % ("true" if promote_minor else "false"))
+          print("promote_latest=%s" % ("true" if promote_latest else "false"))
+          PY
 
       - name: Promote the tested digest to the version tags
         id: promote
@@ -491,13 +559,18 @@ jobs:
           SOURCE: ${{ needs.container.outputs.source }}
           VERSION: ${{ needs.resolve.outputs.version }}
           MAJOR_MINOR: ${{ needs.resolve.outputs.major_minor }}
+          PROMOTE_MINOR: ${{ steps.shared.outputs.promote_minor }}
+          PROMOTE_LATEST: ${{ steps.shared.outputs.promote_latest }}
         run: |
           set -euo pipefail
-          docker buildx imagetools create \
-            --tag "$IMAGE:$VERSION" \
-            --tag "$IMAGE:$MAJOR_MINOR" \
-            --tag "$IMAGE:latest" \
-            "$SOURCE"
+          tags=(--tag "$IMAGE:$VERSION")
+          if [ "$PROMOTE_MINOR" = true ]; then
+            tags+=(--tag "$IMAGE:$MAJOR_MINOR")
+          fi
+          if [ "$PROMOTE_LATEST" = true ]; then
+            tags+=(--tag "$IMAGE:latest")
+          fi
+          docker buildx imagetools create "${tags[@]}" "$SOURCE"
 
       - name: Install Cosign (keyless signing)
         uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
@@ -625,6 +698,17 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ needs.resolve.outputs.tag }}
+          # The same verdict that guarded `:latest`: only a release at least as
+          # new as every published one takes GitHub's Latest designation, and
+          # an older one explicitly says it does not.
+          LATEST: ${{ steps.shared.outputs.promote_latest }}
         run: |
           set -euo pipefail
-          gh release edit "$TAG" --draft=false --latest
+          case "$LATEST" in
+            true|false) ;;
+            *)
+              echo "::error::the shared-tag decision did not decide whether this release is latest"
+              exit 1
+              ;;
+          esac
+          gh release edit "$TAG" --draft=false --latest="$LATEST"

@@ -11,7 +11,8 @@ bytes; pull-request approval is only the human merge gate.
 - Build the release image from the tag, once.
 - Keep the GitHub Release as a draft until every container gate and the final
   promotion succeed.
-- Publish `:<version>`, `:<major.minor>` and `:latest` from one tested digest.
+- Publish `:<version>`, `:<major.minor>` and `:latest` from one tested digest,
+  moving `:<major.minor>` and `:latest` only forward.
 - Leave ordinary pull-request CI and its single required `ci-required` check
   unchanged.
 - Remove the approval-triggered `:sha-<PR-head>` artefact path.
@@ -28,6 +29,8 @@ bytes; pull-request approval is only the human merge gate.
 - Actions stay pinned by commit SHA with a release comment.
 - Workflow changes owe the `settings` smoke suite.
 - The release draft is published only by the final successful step.
+- An older draft may publish its own version image and Release, but never moves
+  `:<major.minor>`, `:latest` or GitHub's Latest designation backward.
 - A missing previous image skips only the upgrade leg; registry outages fail.
 - Broken GitHub Release entries are deleted only after the first green
   tag-driven publish, and their Git tags are retained.
@@ -57,11 +60,24 @@ bytes; pull-request approval is only the human merge gate.
 5. `container-e2e`, `container-upgrade` and `container-external` pull that exact
    candidate. Upgrade walks published releases newest-first and uses the first
    one whose version image exists.
-6. After all four gates succeed, `publish` promotes the candidate to the version,
-   minor-line and `latest` tags, signs the digest, appends the digest to the draft
-   notes, and runs `gh release edit "$TAG" --draft=false --latest` last.
+6. After all four gates succeed, `publish` reads the published releases and
+   decides which shared tags this release may move: `:<major.minor>` only when
+   the candidate is at least the newest published release in its own line,
+   `:latest` only when it is at least the newest published release overall. It
+   always promotes and signs `:<version>`, adds a shared tag only when the
+   verdict allows it, appends the digest to the draft notes, and sets GitHub's
+   Latest designation to the same verdict before publishing the draft last.
 7. Any earlier failure leaves the Release as a draft. The failure path may append
    a warning to the draft, but never publishes it.
+
+An older draft that finishes after a newer release therefore still publishes its
+own version image and its Release page, but never moves `:<major.minor>`,
+`:latest` or the Latest designation backward. The read and the tag moves share
+one job-level concurrency group with `cancel-in-progress: false`, so two
+releases cannot interleave them. GitHub keeps one running and one queued job per
+group, so a third publish that arrives while one is running and one is waiting
+can displace the queued one. The displaced Release stays a draft and can be
+dispatched again; displacement can never move a shared tag backward.
 
 ## CI retirement
 
@@ -96,17 +112,19 @@ publish step:
    `container-external` are green in the `publish.yml` run for `v0.6.2`. The
    upgrade leg chose **v0.3.1** as the previous image — the newest published
    release whose version image exists — and ended `upgraded: chapter intact`.
-3. **The three public tags name one digest.** `docker buildx imagetools
-   inspect ghcr.io/<owner>/narrare:0.6.2`, `:0.6` and `:latest` print the same
-   `Manifest.Digest`; that digest is also the one recorded in the release
-   notes.
+3. **The promoted public tags name one digest.** v0.6.2 is newer than every
+   published release, so `:<version>`, `:0.6` and `:latest` all moved.
+   `docker buildx imagetools inspect ghcr.io/<owner>/narrare:0.6.2`, `:0.6` and
+   `:latest` print the same `Manifest.Digest`; that digest is also the one
+   recorded in the release notes. The `Choose the shared tags this release may
+   move` step printed `promote_minor=true` and `promote_latest=true`.
 4. **The Release was published last.** `gh release view v0.6.2 --json
    isDraft,isLatest` answers `false` and `true`, and the final `publish` step is
-   the one that ran `gh release edit --draft=false --latest`. A failed gate
-   ends the run before promotion, so that run does not move the three public
-   tags (its internal `:sha-<commit>` candidate may already exist). A failed
-   promotion may already have moved some of the three tags: read the warning
-   appended to the draft and inspect all three tags before retrying.
+   the one that ran `gh release edit --draft=false --latest=true`. A failed gate
+   ends the run before promotion, so that run does not move any public tag (its
+   internal `:sha-<commit>` candidate may already exist). A failed promotion may
+   already have moved some of the public tags: read the warning appended to the
+   draft and inspect every tag before retrying.
 
 Only after those four observations, delete the broken GitHub Release entries.
 This is a manual follow-up, never part of the workflow:

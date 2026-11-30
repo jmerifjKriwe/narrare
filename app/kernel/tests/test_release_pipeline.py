@@ -28,7 +28,7 @@ CI = WORKFLOWS / "ci.yml"
 CONFIG = ROOT / "release-please-config.json"
 
 GATE_JOBS = ("container", "container-e2e", "container-upgrade", "container-external")
-DRAFT_PUBLISH = 'gh release edit "$TAG" --draft=false --latest'
+DRAFT_PUBLISH = 'gh release edit "$TAG" --draft=false --latest="$LATEST"'
 
 
 @pytest.fixture(autouse=True)
@@ -242,6 +242,7 @@ def _fake_tools(
         "  exit 0\n"
         "fi\n"
         'if [ "${1:-}" = release ] && [ "${2:-}" = list ]; then\n'
+        '  if [ "${FAKE_LIST_STATUS:-0}" != 0 ]; then exit "${FAKE_LIST_STATUS}"; fi\n'
         '  cat "$FAKE_RELEASES"\n'
         "  exit 0\n"
         "fi\n"
@@ -284,6 +285,7 @@ def _base_env(bin_dir: Path, tmp_path: Path, output: Path) -> dict[str, str]:
         "FAKE_RELEASES": str(tmp_path / "releases"),
         "FAKE_EXISTING": str(tmp_path / "existing"),
         "FAKE_INSPECT_ERROR": "",
+        "FAKE_LIST_STATUS": "0",
     }
 
 
@@ -586,3 +588,266 @@ def test_warning_cleanup_leaves_clean_notes_unedited(tmp_path: Path) -> None:
     assert completed.returncode == 0, completed.stderr
     assert not notes_out.exists(), "clean notes were rewritten without a stale block"
     assert "no stale workflow block" in completed.stdout
+
+
+SHARED_TAG_STEP = "Choose the shared tags this release may move"
+PROMOTE_STEP = "Promote the tested digest to the version tags"
+PUBLISH_STEP = "Publish the draft"
+
+
+def _publish_steps() -> list[dict[str, Any]]:
+    return _steps(_load_yaml(PUBLISH)["jobs"]["publish"])
+
+
+def _run_shared_tags(
+    tmp_path: Path,
+    published: list[str],
+    *,
+    version: str = "0.6.2",
+    list_status: int = 0,
+) -> tuple[subprocess.CompletedProcess[str], dict[str, str], str]:
+    step = _step(_load_yaml(PUBLISH)["jobs"]["publish"], SHARED_TAG_STEP)
+    run = step.get("run")
+    assert isinstance(run, str), "the shared-tag step has no shell script"
+
+    bin_dir, gh_log, _docker_log = _fake_tools(tmp_path, published, set())
+    output = tmp_path / "github-output"
+    output.write_text("", encoding="utf-8")
+    bash = shutil.which("bash")
+    assert bash is not None, "bash is required to run the workflow step"
+
+    env = {
+        **_base_env(bin_dir, tmp_path, output),
+        "VERSION": version,
+        "FAKE_LIST_STATUS": str(list_status),
+    }
+    completed = subprocess.run(  # noqa: S603  # nosec  # fixed argv, trusted workflow script
+        [bash, "-c", run],
+        check=False,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        env=env,
+    )
+    return completed, _outputs(output), gh_log.read_text(encoding="utf-8")
+
+
+def test_the_shared_tags_decision_wiring_is_exact() -> None:
+    publish = _load_yaml(PUBLISH)["jobs"]["publish"]
+    decision = _step(publish, SHARED_TAG_STEP)
+    promote = _step(publish, PROMOTE_STEP)
+    final = _step(publish, PUBLISH_STEP)
+
+    assert decision["id"] == "shared"
+    assert decision["env"]["VERSION"] == "${{ needs.resolve.outputs.version }}"
+    assert promote["env"]["PROMOTE_MINOR"] == "${{ steps.shared.outputs.promote_minor }}"
+    assert promote["env"]["PROMOTE_LATEST"] == "${{ steps.shared.outputs.promote_latest }}"
+    assert final["env"]["LATEST"] == "${{ steps.shared.outputs.promote_latest }}"
+
+
+@pytest.mark.parametrize(
+    ("published", "version", "promote_minor", "promote_latest"),
+    [
+        # No published release yet: both shared tags may move.
+        ([], "0.6.2", "true", "true"),
+        # The candidate is newer than its line and overall.
+        (["v0.6.1"], "0.6.2", "true", "true"),
+        # An older draft finishing after a newer release moves nothing shared.
+        (["v0.6.3"], "0.6.2", "false", "false"),
+        # A newer line blocks only latest; the candidate tops its own line.
+        (["v0.7.0"], "0.6.2", "true", "false"),
+        # A newer release in both the line and overall blocks both.
+        (["v0.6.3", "v0.7.0"], "0.6.2", "false", "false"),
+        # Equality is not backward: a re-run may republish its own version.
+        (["v0.6.2"], "0.6.2", "true", "true"),
+        # Patch numbers compare as numbers, not strings: 10 is newer than 9.
+        (["v0.6.9"], "0.6.10", "true", "true"),
+        # Tags that are not strict vMAJOR.MINOR.PATCH are not releases.
+        (["nightly", "v0.6.1", "release-0.9.0", "v0.7"], "0.6.2", "true", "true"),
+    ],
+)
+def test_shared_tags_move_only_forward(
+    tmp_path: Path,
+    published: list[str],
+    version: str,
+    promote_minor: str,
+    promote_latest: str,
+) -> None:
+    completed, outputs, _gh_log = _run_shared_tags(tmp_path, published, version=version)
+
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    assert outputs == {
+        "promote_minor": promote_minor,
+        "promote_latest": promote_latest,
+    }
+
+
+def test_the_decision_reads_only_published_release_tags(tmp_path: Path) -> None:
+    completed, _outputs, gh_log = _run_shared_tags(tmp_path, ["v0.6.1"])
+
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    calls = [line.split() for line in gh_log.splitlines()]
+    assert [
+        "release",
+        "list",
+        "--exclude-drafts",
+        "--limit",
+        "100",
+        "--json",
+        "tagName",
+        "--jq",
+        ".[].tagName",
+    ] in calls
+
+
+def test_a_failed_release_list_decides_nothing(tmp_path: Path) -> None:
+    completed, outputs, _gh_log = _run_shared_tags(tmp_path, ["v0.6.1"], list_status=1)
+
+    assert completed.returncode != 0
+    assert outputs == {}, "a failed list must not promote anything"
+
+
+def test_an_invalid_candidate_version_fails_closed(tmp_path: Path) -> None:
+    completed, outputs, _gh_log = _run_shared_tags(tmp_path, ["v0.6.1"], version="0.6.2-rc1")
+
+    assert completed.returncode != 0
+    assert outputs == {}, "a failed decision must not promote anything"
+    assert "MAJOR.MINOR.PATCH" in completed.stdout + completed.stderr
+
+
+def test_the_shared_tag_decision_runs_before_promotion() -> None:
+    names = [step.get("name") for step in _publish_steps()]
+
+    assert names.index(SHARED_TAG_STEP) < names.index(PROMOTE_STEP)
+    assert names.index(SHARED_TAG_STEP) < names.index(PUBLISH_STEP)
+
+
+def test_the_final_publish_job_serializes_every_tag_globally() -> None:
+    publish = _load_yaml(PUBLISH)["jobs"]["publish"]
+    concurrency = publish["concurrency"]
+
+    group = str(concurrency["group"])
+    assert group.strip(), "the promotion lane needs a name"
+    assert "${{" not in group, "the promotion lane must be a constant shared by every tag"
+    assert concurrency["cancel-in-progress"] == "false"
+
+
+def _run_promotion(
+    tmp_path: Path, promote_minor: str, promote_latest: str
+) -> tuple[subprocess.CompletedProcess[str], list[str]]:
+    step = _step(_load_yaml(PUBLISH)["jobs"]["publish"], PROMOTE_STEP)
+    run = step.get("run")
+    assert isinstance(run, str), "the promotion step has no shell script"
+
+    bin_dir, _gh_log, docker_log = _fake_tools(tmp_path, [], set())
+    output = tmp_path / "github-output"
+    output.write_text("", encoding="utf-8")
+    bash = shutil.which("bash")
+    assert bash is not None, "bash is required to run the workflow step"
+
+    env = {
+        **_base_env(bin_dir, tmp_path, output),
+        "IMAGE": "ghcr.io/owner/repo",
+        "SOURCE": "ghcr.io/owner/repo:sha-abc123",
+        "VERSION": "0.6.2",
+        "MAJOR_MINOR": "0.6",
+        "PROMOTE_MINOR": promote_minor,
+        "PROMOTE_LATEST": promote_latest,
+    }
+    completed = subprocess.run(  # noqa: S603  # nosec  # fixed argv, trusted workflow script
+        [bash, "-c", run],
+        check=False,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        env=env,
+    )
+    return completed, docker_log.read_text(encoding="utf-8").split()
+
+
+@pytest.mark.parametrize(
+    ("promote_minor", "promote_latest", "expected"),
+    [
+        (
+            "false",
+            "false",
+            ["ghcr.io/owner/repo:0.6.2"],
+        ),
+        (
+            "true",
+            "false",
+            ["ghcr.io/owner/repo:0.6.2", "ghcr.io/owner/repo:0.6"],
+        ),
+        (
+            "false",
+            "true",
+            ["ghcr.io/owner/repo:0.6.2", "ghcr.io/owner/repo:latest"],
+        ),
+        (
+            "true",
+            "true",
+            [
+                "ghcr.io/owner/repo:0.6.2",
+                "ghcr.io/owner/repo:0.6",
+                "ghcr.io/owner/repo:latest",
+            ],
+        ),
+    ],
+)
+def test_promotion_moves_the_version_tag_always_and_the_shared_tags_conditionally(
+    tmp_path: Path,
+    promote_minor: str,
+    promote_latest: str,
+    expected: list[str],
+) -> None:
+    completed, tokens = _run_promotion(tmp_path, promote_minor, promote_latest)
+
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    assert tokens[:3] == ["buildx", "imagetools", "create"]
+    expected_arguments = [value for tag in expected for value in ("--tag", tag)]
+    assert tokens[3:] == [*expected_arguments, "ghcr.io/owner/repo:sha-abc123"], (
+        "the promotion must name exactly the tags the decision allowed"
+    )
+
+
+def _run_publish(tmp_path: Path, latest: str) -> tuple[subprocess.CompletedProcess[str], str]:
+    step = _step(_load_yaml(PUBLISH)["jobs"]["publish"], PUBLISH_STEP)
+    run = step.get("run")
+    assert isinstance(run, str), "the publish step has no shell script"
+
+    bin_dir, gh_log, _docker_log = _fake_tools(tmp_path, [], set())
+    output = tmp_path / "github-output"
+    output.write_text("", encoding="utf-8")
+    bash = shutil.which("bash")
+    assert bash is not None, "bash is required to run the workflow step"
+
+    env = {
+        **_base_env(bin_dir, tmp_path, output),
+        "TAG": "v0.6.2",
+        "LATEST": latest,
+    }
+    completed = subprocess.run(  # noqa: S603  # nosec  # fixed argv, trusted workflow script
+        [bash, "-c", run],
+        check=False,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        env=env,
+    )
+    return completed, gh_log.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("latest", ["true", "false"])
+def test_publish_uses_the_computed_latest_flag(tmp_path: Path, latest: str) -> None:
+    completed, gh_log = _run_publish(tmp_path, latest)
+
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    assert f"release edit v0.6.2 --draft=false --latest={latest}" in gh_log
+
+
+def test_publish_refuses_an_undecided_latest_flag(tmp_path: Path) -> None:
+    completed, gh_log = _run_publish(tmp_path, "")
+
+    assert completed.returncode != 0
+    assert "did not decide" in completed.stdout + completed.stderr
+    assert "release edit" not in gh_log, "an undecided release must never publish"

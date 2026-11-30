@@ -19,20 +19,29 @@ way it is lives in the design spec, not here.
 | `pins.yml` | `schedule` (monthly, 1st 08:23 UTC), `workflow_dispatch` | `check` | no — advisory; reports through the [`ci/tool-pins` issue](#dependabot) |
 | `fuzz.yml` | `schedule` (weekly, Sunday 05:17 UTC), `workflow_dispatch` | `fuzz` | no — advisory |
 | `mutation.yml` | `schedule` (monthly, 1st 04:17 UTC), `workflow_dispatch` | `mutation` (mutmut over `app/kernel`, report artifact) | no — advisory |
-| `publish.yml` | `push: tags: ['v*']`, `workflow_dispatch` (a tag input) | `resolve` (checkout the tag, wait for its draft, resolve the identity), `container` (build, size ceiling, smoke, push the candidate), `container-e2e`, `container-upgrade`, `container-external`, `publish` (promote, sign, record the digest, publish the draft last) | no — a failed publish leaves the Release a draft and fails the run |
+| `publish.yml` | `push: tags: ['v*']`, `workflow_dispatch` (a tag input) | `resolve` (checkout the tag, wait for its draft, resolve the identity), `container` (build, size ceiling, smoke, push the candidate), `container-e2e`, `container-upgrade`, `container-external`, `publish` (choose which shared tags may move, promote, sign, record the digest, publish the draft last) | no — a failed publish leaves the Release a draft and fails the run |
 
 `publish.yml` builds the release image from the tag itself. `resolve` reads the
 tag's Release and waits for its draft, then resolves the version, commit, image
 and candidate from the tag; `container` builds, enforces the 450 MB ceiling,
 smoke-starts it and pushes the candidate as `:sha-<commit>`; the other three
-gates pull that same `:sha-<commit>` candidate; and the final `publish` job
-promotes it to `:<version>`, `:<major.minor>` and `:latest`, signs it, writes
-the digest into the draft notes, and publishes the draft with
-`gh release edit --draft=false --latest` as its last step. A failure before
-that step leaves the Release a draft. No release image is built before the tag
-or a second time after it. SBOM and build-provenance attestation are named in
-the workflow's own header as still missing, not silently absent. The final job
-runs in the `release` environment; that environment currently has no protection
+gates pull that same `:sha-<commit>` candidate. The final `publish` job reads
+the published releases and always promotes and signs `:<version>`; it moves
+`:<major.minor>` only when the candidate is at least the newest published
+release in that line, and `:latest` only when it is at least the newest published
+release overall. It writes the digest into the draft notes and publishes the
+draft with `--latest=true` or `--latest=false` from the same verdict, as its
+last step. An older draft can therefore publish its own version image and its
+Release page, but never moves a shared tag or the Latest designation backward.
+The job carries its own non-cancelling concurrency group (`publish-promote`), so
+the read and the tag moves cannot interleave with another release. GitHub keeps
+one running and one queued job per group, so a third publish can displace the
+queued one; that Release stays a draft and can be dispatched again, and
+displacement can never move a shared tag backward. A failure before the final
+step leaves the Release a draft. No release image is built before the tag or a
+second time after it. SBOM and build-provenance attestation are named in the
+workflow's own header as still missing, not silently absent. The final job runs
+in the `release` environment; that environment currently has no protection
 rules, so publication is automatic once every gate succeeds — the human gate is
 the release-PR approval and the tag push, not a reviewer here.
 
