@@ -81,8 +81,15 @@ export function useResetPending(): boolean {
  *  cache-only entry outlives MutationCache GC, so clearing an old mutation
  *  cannot roll the editor identity backward and discard an unsaved draft. */
 export function useResetRevision(key: string | null, novelId: string | null): number {
+  const queryKey = promptResetRevisionQueryKey(key, novelId);
   return useQuery({
-    queryKey: promptResetRevisionQueryKey(key, novelId),
+    queryKey,
+    // The counter is written by the reset's completion, never read from the
+    // wire. React Query only logs an observed query without a queryFn (in the
+    // development build); `enabled: false` is what keeps invalidate/refetch
+    // from running it, so the function never fires on the normal path. If it
+    // ever does, it returns the entry the reset wrote rather than a default.
+    queryFn: () => queryClient.getQueryData<number>(queryKey) ?? 0,
     initialData: 0,
     enabled: false,
     staleTime: Infinity,

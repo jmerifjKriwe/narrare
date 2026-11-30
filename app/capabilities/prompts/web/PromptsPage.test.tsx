@@ -1430,3 +1430,62 @@ describe("the honest gates and the shared chrome", () => {
     expect(expander.textContent).toContain(de["prompts.reasons.marker.title"]);
   });
 });
+
+describe("the reset revision observer", () => {
+  it("stands as a real query, so the page and its family sweep log no missing-queryFn error", async () => {
+    // Only the known missing-queryFn message is swallowed. Any other
+    // console.error still reaches the original sink and fails the test below.
+    const missingQueryFn: unknown[][] = [];
+    const unexpected: unknown[][] = [];
+    const originalError = console.error.bind(console);
+    const error = vi.spyOn(console, "error").mockImplementation((...args: unknown[]) => {
+      if (args.map(String).join(" ").includes("No queryFn")) {
+        missingQueryFn.push(args);
+        return;
+      }
+      unexpected.push(args);
+      originalError(...args);
+    });
+    const SAVED = "# Gespeichert\n{{tail}}";
+    api.DELETE.mockResolvedValue({ data: undefined, response: new Response(null, { status: 204 }) });
+    api.PUT.mockResolvedValue({
+      data: detail({ override: { scope: "global", content: SAVED }, effective_content: SAVED }),
+      response: ok(),
+    });
+
+    try {
+      renderPage();
+      const editor = await readyEditor();
+      const revisionKey = ["prompts", "reset-revision", "writing.continuation", null] as const;
+      expect(queryClient.getQueryData<number>(revisionKey)).toBe(0);
+
+      fireEvent.click(within(editor).getByTestId("reset-button"));
+      fireEvent.click(within(editor).getByTestId("reset-go"));
+      await waitFor(() => expect(queryClient.getQueryData<number>(revisionKey)).toBe(1));
+
+      // Save sweeps the whole `["prompts"]` family, the revision entry included.
+      const remounted = await screen.findByTestId("prompts-editor");
+      const textarea = within(remounted).getByTestId("draft-textarea") as HTMLTextAreaElement;
+      fireEvent.change(textarea, { target: { value: SAVED } });
+      fireEvent.click(screen.getByTestId("save-button"));
+      await screen.findByTestId("saved-face");
+
+      // The sweep reaches the entry (it is marked invalidated) but never rolls
+      // its value back: the revision is the editor identity, not a default.
+      await waitFor(() => expect(queryClient.getQueryState(revisionKey)?.isInvalidated).toBe(true));
+      expect(queryClient.getQueryData<number>(revisionKey)).toBe(1);
+
+      // If the entry is ever fetched explicitly, the declared function
+      // supplies the cached counter instead of a cache default. In the normal
+      // path `enabled: false` keeps it dormant. The state is pinned again right
+      // before the fetch, so a reorder cannot degrade it to a cache read.
+      expect(queryClient.getQueryState(revisionKey)?.isInvalidated).toBe(true);
+      await expect(queryClient.fetchQuery<number>({ queryKey: revisionKey })).resolves.toBe(1);
+      expect(queryClient.getQueryData<number>(revisionKey)).toBe(1);
+      expect(missingQueryFn).toEqual([]);
+      expect(unexpected).toEqual([]);
+    } finally {
+      error.mockRestore();
+    }
+  });
+});
