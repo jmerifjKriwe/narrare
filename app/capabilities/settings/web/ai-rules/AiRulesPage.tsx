@@ -24,8 +24,10 @@
  *   answers provider health.
  *
  * Honest page states: the loading skeleton while the five strict reads
- * stand, the outage face with its retry when any fails — never dressed-up
- * nulls, never a partial page that claims a configuration it could not see.
+ * stand, the outage face with its retry only when a read failed with
+ * nothing to show — never dressed-up nulls, never a partial page that
+ * claims a configuration it could not see. A failed background refetch
+ * keeps the standing sections and their typed answers.
  */
 import { Link } from "@tanstack/react-router";
 
@@ -146,8 +148,11 @@ export function AiRulesPage() {
           ) : null}
         </section>
 
-        {reads.some((read) => read.isError) ? (
-          /* The outage: named, with the retry — never dressed-up nulls. */
+        {reads.some((read) => read.isError) && data === null ? (
+          /* The outage: named, with the retry — never dressed-up nulls. It
+             answers only a read that failed with nothing to show; a failed
+             background refetch keeps the standing sections and their typed
+             answers. */
           <div className="flex justify-center p-6">
             <div role="alert" className="space-y-2 rounded-lg border border-danger/40 bg-panel p-5 text-center">
               <p className="text-body text-danger">{t("settings.loadFailed")}</p>
