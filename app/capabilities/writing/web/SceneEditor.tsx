@@ -383,7 +383,9 @@ function GhostPending({ text, onAccept }: { text: string; onAccept: () => void }
  *  wash fails the AA floor for small text in the dark half (the amber
  *  pill's discipline again — the identity rides the ink and the border).
  *  A `client-error` — the reader's own callback threw — keeps the face but
- *  swaps in the app-fault copy: the connection was never the failure. */
+ *  swaps in the app-fault copy: the connection was never the failure. A
+ *  `budget-refused` names the too-small context window and its fix — the
+ *  output profile or a shorter override — never a lost connection. */
 function GhostError({
   errorCode,
   onRetry,
@@ -397,6 +399,20 @@ function GhostError({
   // A throw from the reader's own callbacks is this client's bug, not a lost
   // connection — the face names the app, never the wire.
   const clientBug = errorCode === "client-error";
+  // A refused budget is no lost connection: the window cannot hold the ask,
+  // and the writer's fix is a shorter instruction (or the prompt override) or
+  // a smaller output profile.
+  const budget = errorCode === "budget-refused";
+  const chip = budget
+    ? "writing.workspace.ghost.errorBudgetChip"
+    : clientBug
+      ? "writing.workspace.ghost.errorClientChip"
+      : "writing.workspace.ghost.errorChip";
+  const body = budget
+    ? "writing.workspace.ghost.errorBudgetBody"
+    : clientBug
+      ? "writing.workspace.ghost.errorClientBody"
+      : "writing.workspace.ghost.errorBody";
   return (
     <div
       role="alert"
@@ -405,14 +421,14 @@ function GhostError({
     >
       <span className="inline-flex items-center gap-1.5 rounded-full border border-danger/40 bg-surface-container-low px-2 py-0.5 text-[10px] font-semibold text-danger">
         <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-danger" />
-        {t(clientBug ? "writing.workspace.ghost.errorClientChip" : "writing.workspace.ghost.errorChip")}
+        {t(chip)}
       </span>
       <div className="flex items-center gap-1.5 text-xs font-semibold text-danger">
         <Icon name="warning" size={15} />
         <span>{t(clientBug ? "writing.workspace.ghost.errorClientTitle" : "writing.workspace.ghost.errorTitle")}</span>
       </div>
       <p className="text-[11px] leading-relaxed text-muted">
-        {t(clientBug ? "writing.workspace.ghost.errorClientBody" : "writing.workspace.ghost.errorBody")}
+        {t(body)}
       </p>
       <div className="flex items-center gap-2 pt-1 font-sans">
         <button

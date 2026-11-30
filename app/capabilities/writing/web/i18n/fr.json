@@ -315,6 +315,8 @@
   "writing.workspace.ghost.accept": "Accepter la suggestion",
   "writing.workspace.ghost.discard": "Ignorer",
   "writing.workspace.ghost.errorBody": "La connexion à l'assistant d'écriture a été interrompue. Ton texte existant reste entièrement intact.",
+  "writing.workspace.ghost.errorBudgetBody": "Cette continuation ne tient pas dans la fenêtre de contexte du modèle. Réduis le profil de sortie ou raccourcis l'instruction (ou l'override du prompt) — ton texte reste inchangé.",
+  "writing.workspace.ghost.errorBudgetChip": "Fenêtre de contexte trop petite",
   "writing.workspace.ghost.errorChip": "Partenaire IA injoignable",
   "writing.workspace.ghost.errorClientBody": "La suggestion a échoué à cause d'une erreur dans l'application. Ton texte existant reste entièrement intact.",
   "writing.workspace.ghost.errorClientChip": "Erreur de l'application",

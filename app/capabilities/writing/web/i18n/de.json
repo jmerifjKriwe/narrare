@@ -315,6 +315,8 @@
   "writing.workspace.ghost.accept": "Vorschlag übernehmen",
   "writing.workspace.ghost.discard": "Verwerfen",
   "writing.workspace.ghost.errorBody": "Die Verbindung zur Schreib-Assistenz wurde unterbrochen. Der bisherige Text bleibt vollständig erhalten.",
+  "writing.workspace.ghost.errorBudgetBody": "Diese Fortsetzung passt nicht in das Kontextfenster des Modells. Verringere das Ausgabe-Profil oder kürze die Anweisung (oder den Prompt-Override) — der bisherige Text bleibt vollständig erhalten.",
+  "writing.workspace.ghost.errorBudgetChip": "Kontextfenster zu klein",
   "writing.workspace.ghost.errorChip": "KI-Partner nicht erreichbar",
   "writing.workspace.ghost.errorClientBody": "Der Vorschlag ist an einem Fehler in der App gescheitert. Der bisherige Text bleibt vollständig erhalten.",
   "writing.workspace.ghost.errorClientChip": "Fehler in der App",

@@ -315,6 +315,8 @@
   "writing.workspace.ghost.accept": "Accept suggestion",
   "writing.workspace.ghost.discard": "Discard",
   "writing.workspace.ghost.errorBody": "The connection to the writing assistant was interrupted. Your existing text remains fully intact.",
+  "writing.workspace.ghost.errorBudgetBody": "This continuation does not fit the model's context window. Lower the output profile or shorten the instruction (or the prompt override) — your text stays unchanged.",
+  "writing.workspace.ghost.errorBudgetChip": "Context window too small",
   "writing.workspace.ghost.errorChip": "AI partner unreachable",
   "writing.workspace.ghost.errorClientBody": "The suggestion failed because of an error in the app. Your existing text remains fully intact.",
   "writing.workspace.ghost.errorClientChip": "App error",

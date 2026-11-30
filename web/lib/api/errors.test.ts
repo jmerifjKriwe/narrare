@@ -42,6 +42,9 @@ describe("the one failure shape", () => {
     expect(failureKey(new ApiError("x", { status: 429, code: "rate-limited" }))).toBe(
       "errors.rateLimited",
     );
+    expect(failureKey(new ApiError("x", { code: "budget-refused" }))).toBe(
+      "errors.budgetRefused",
+    );
     expect(failureKey(new ApiError("x", { status: 404 }))).toBe("errors.notFound");
     expect(failureKey(new ApiError("x", { status: 422 }))).toBe("errors.refused");
     expect(failureKey(new ApiError("x", { status: 503 }))).toBe("errors.server");

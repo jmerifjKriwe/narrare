@@ -90,6 +90,7 @@ export function isNetworkFailure(error: unknown): boolean {
  */
 export const CODE_KEY: Record<ErrorCode, MessageKey> = {
   archive_invalid: "errors.refused",
+  "budget-refused": "errors.budgetRefused",
   "default-profile": "errors.defaultProfile",
   "document-empty": "errors.documentEmpty",
   "embedding-mismatch": "errors.embeddingMismatch",

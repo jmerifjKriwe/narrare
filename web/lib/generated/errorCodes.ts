@@ -6,6 +6,7 @@
 
 export const ERROR_CODES = [
   "archive_invalid",
+  "budget-refused",
   "default-profile",
   "document-empty",
   "embedding-mismatch",
