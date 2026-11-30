@@ -364,7 +364,12 @@ describe("the populated workspace", () => {
     expect(within(topbar).getByText("Dead Signal")).toBeTruthy();
     expect(await within(topbar).findByText("1.855 Wörter")).toBeTruthy();
     // The tab names the book.
-    expect(document.title).toBe("Dead Signal — Narrare");
+    // The tab's name is pushed by `usePageTitle`'s effect, one commit after the
+    // heading exists — and the shell's `applyBaseTitle` effect re-composes it
+    // once the German catalog is active (`web/routes/__root.tsx`, on the
+    // locale). Under load either lands a tick after `findByText` returns, so
+    // the title is awaited instead of racing the effect.
+    await waitFor(() => expect(document.title).toBe("Dead Signal — Narrare"));
   });
 
   it("selecting another scene moves the editor and the marker", async () => {
