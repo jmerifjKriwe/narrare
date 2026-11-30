@@ -532,7 +532,7 @@ def build_video_props(
                     f"chapter {chapter.id!r} zoom is {chapter.zoom:g}; "
                     f"it must be between 1.0 and {MAX_CAMERA_SCALE}"
                 )
-            if chapter.focus is None and chapter.zoom != 1.0:
+            if chapter.focus is None and chapter.zoom > 1.0:
                 raise TimelineError(
                     f"chapter {chapter.id!r} sets a zoom without a focus to magnify"
                 )
