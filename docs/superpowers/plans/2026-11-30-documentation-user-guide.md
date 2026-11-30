@@ -146,7 +146,7 @@ Cover startup/origins/secret key, extensions, upgrade/dump/restore, and provider
 - [ ] **Step 4: Correct the entry points**
 
 - `docs/README.md`: point "User guide" at `user/guide.md`; point the installation path at `user/install.md`, not `README.md#getting-started`.
-- Root README: link the guide, installation, glossary/troubleshooting, and `docs/dev/QUICKSTART.md` from the existing user and developer entry points.
+- Root README: link the guide, installation, and glossary/troubleshooting from the existing user entry points. Do not link the quickstart yet; Task 4 adds that after the file exists.
 - `install.md`: link the guide and troubleshooting page.
 
 - [ ] **Step 5: Verify documentation**
@@ -186,7 +186,7 @@ Four blocks: orientation links to `AGENTS.md`, `CONSTRAINTS.md`, `CONTRIBUTING.m
 
 - Remove the trailing colon from the requirements paragraph.
 - Update the Postgres client version to 18.
-- Link the contributor quickstart in the developer section.
+- Link the contributor quickstart in the developer section and the corresponding developer entry point in `docs/README.md`.
 
 - [ ] **Step 4: Repair the third-party notices**
 
