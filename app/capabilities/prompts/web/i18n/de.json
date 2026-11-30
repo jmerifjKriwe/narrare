@@ -52,6 +52,7 @@
   "prompts.live.context.title": "Test-Antwort (Streaming)",
   "prompts.live.cooldown": "Cooldown: {count} Sekunden",
   "prompts.live.done": "Antwort erhalten",
+  "prompts.live.error.client": "Der Test ist an einem Fehler in der App gescheitert.",
   "prompts.live.error.draftRefused": "Der Entwurf hat die Speicherprüfung nicht bestanden.",
   "prompts.live.error.embeddingMismatch": "Der gespeicherte Wissens-Korpus ist mit einer anderen Einbettungsbreite indiziert — der Test läuft nicht gegen einen fremden Stand.",
   "prompts.live.error.generic": "Der Test ist fehlgeschlagen (HTTP {code}).",

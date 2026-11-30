@@ -282,6 +282,9 @@ export interface LiveTestSink {
    *  of the above, and the call that never reached the server. */
   failed(status: number): void;
   network(): void;
+  /** The reader's own callbacks threw — a bug in this surface, neither the
+   *  wire's failure nor a refusal. Its stack is logged at the throw site. */
+  crashed(): void;
 }
 
 /** One live-test ask over the writing continuation's transport. The body
@@ -343,23 +346,30 @@ export async function startLiveTest(
     sink.failed(response.status);
     return;
   }
-  await readAnswer(response.body, signal, {
-    frame: (data) => {
-      let payload: { context?: unknown; delta?: unknown } | null = null;
-      try {
-        payload = JSON.parse(data) as { context?: unknown; delta?: unknown };
-      } catch {
-        payload = null;
-      }
-      if (payload !== null && isContext(payload.context)) {
-        sink.context(payload.context);
-        return;
-      }
-      if (payload !== null && typeof payload.delta === "string") sink.delta(payload.delta);
-    },
-    done: () => sink.done(),
-    error: (code) => sink.error(code),
-  });
+  try {
+    await readAnswer(response.body, signal, {
+      frame: (data) => {
+        let payload: { context?: unknown; delta?: unknown } | null = null;
+        try {
+          payload = JSON.parse(data) as { context?: unknown; delta?: unknown };
+        } catch {
+          payload = null;
+        }
+        if (payload !== null && isContext(payload.context)) {
+          sink.context(payload.context);
+          return;
+        }
+        if (payload !== null && typeof payload.delta === "string") sink.delta(payload.delta);
+      },
+      done: () => sink.done(),
+      error: (code) => sink.error(code),
+    });
+  } catch (thrown) {
+    // A throw out of one of those callbacks is this surface's own bug, not a
+    // failed read: the log keeps its stack, the face names it honestly.
+    console.error("[prompts] the live test's reader callback failed", thrown);
+    if (!signal.aborted) sink.crashed();
+  }
 }
 
 function isContext(value: unknown): value is LiveTestContext {

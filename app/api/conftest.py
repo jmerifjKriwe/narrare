@@ -10,7 +10,7 @@ fixture runs the same ``init_schema`` first so every test starts from head).
 import os
 from asyncio import run
 from contextlib import AbstractContextManager, contextmanager
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING
 
 import pytest
 from fastapi.testclient import TestClient
@@ -99,11 +99,9 @@ async def client() -> AsyncIterator[TestClient]:
         try:
             yield started
         finally:
-            # The cast keeps the argument's type honest; the ignore covers the
-            # member access itself — starlette 1.3.1 ships no types for the
-            # attribute, so pyright reads it as Unknown. A completed __enter__
-            # left a portal; the runtime contract is unchanged.
-            _drain_on_the_portal(cast("BlockingPortal | None", started.portal))  # pyright: ignore[reportUnknownMemberType]
+            # Starlette types the portal as `BlockingPortal | None`; a completed
+            # __enter__ left one, and that is exactly what the drain helper takes.
+            _drain_on_the_portal(started.portal)
 
 
 @pytest.fixture
@@ -121,8 +119,8 @@ async def client_factory() -> AsyncIterator[Callable[[], AbstractContextManager[
             try:
                 yield started
             finally:
-                # starlette 1.3.1 ships no types for the attribute — the ignore
-                # covers the member access; the cast keeps the argument honest.
-                _drain_on_the_portal(cast("BlockingPortal | None", started.portal))  # pyright: ignore[reportUnknownMemberType]
+                # Starlette types the portal; the drain helper takes exactly
+                # that `BlockingPortal | None`, so no cast is needed here.
+                _drain_on_the_portal(started.portal)
 
     yield factory

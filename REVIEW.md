@@ -33,9 +33,10 @@ diff.
   finding, not a style question.
 - A new route, API endpoint, schema change or user-visible surface without its
   E2E leg — the leg lands with the surface, never as a cleanup task at the end.
-- A change that crosses a Lane B limit (more than one capability folder, more than
-  15 hand-edited files or 400 changed lines, a new route/endpoint/schema/surface)
-  while presenting itself as Lane B.
+- A change that crosses a Lane B limit — more than one capability folder (a pure
+  test-only change across several folders excepted), more than 15 hand-edited files
+  or 400 changed lines, a new route/endpoint/schema/surface — while presenting itself
+  as Lane B.
 - An E2E suite demanded for, or added to, a maintainer- or developer-only tool
   (a demo, generator, screenshot/showcase tool, or CI hook). Such a tool has no
   user-reachable path and owes unit or integration tests. A CI-harness change

@@ -286,6 +286,7 @@ function GhostHarness({
   body = BODY,
   initialPhase = "pending" as ContinuationPhase,
   text = GHOST_TEXT,
+  errorCode = "network",
   onChange = () => {},
   onDismiss,
   onRetry,
@@ -296,6 +297,7 @@ function GhostHarness({
   body?: string;
   initialPhase?: ContinuationPhase;
   text?: string;
+  errorCode?: string | null;
   onChange?: (body: string) => void;
   onDismiss?: () => void;
   onRetry?: () => void;
@@ -310,7 +312,7 @@ function GhostHarness({
   const continuation: Continuation = {
     phase,
     text,
-    errorCode: phase === "error" ? "network" : null,
+    errorCode: phase === "error" ? errorCode : null,
     start: () => setPhase("streaming"),
     dismiss: () => {
       onDismiss?.();
@@ -597,6 +599,17 @@ describe("the ghost's error face — KACHEL 8, the corrected copy", () => {
     expect(screen.getByRole("textbox").textContent).toBe(BODY);
     expect(screen.getByRole("button", { name: de["writing.workspace.ghost.retry"] })).not.toBeNull();
     expect(screen.getByRole("button", { name: de["writing.workspace.ghost.discard"] })).not.toBeNull();
+  });
+
+  it("a client-side crash names the app, never the lost connection", async () => {
+    render(<GhostHarness initialPhase="error" errorCode="client-error" />);
+    await screen.findByRole("textbox");
+    const face = screen.getByRole("alert");
+    expect(face.textContent).toContain(de["writing.workspace.ghost.errorClientChip"]);
+    expect(face.textContent).toContain(de["writing.workspace.ghost.errorClientTitle"]);
+    expect(face.textContent).toContain(de["writing.workspace.ghost.errorClientBody"]);
+    expect(face.textContent).not.toContain(de["writing.workspace.ghost.errorChip"]);
+    expect(face.textContent).not.toContain(de["writing.workspace.ghost.errorBody"]);
   });
 
   it("Erneut versuchen re-runs the ask; Verwerfen clears the face", async () => {
