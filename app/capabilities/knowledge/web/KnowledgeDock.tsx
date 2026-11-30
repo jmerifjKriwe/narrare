@@ -85,6 +85,16 @@ import { Icon } from "@shell/ui/icons";
 import { entityTypeIcon, entityTypeLabel } from "./entityTypes";
 import { relationTypeLabel } from "./relations";
 
+/** The job a lane-busy refusal names, or null for any other failure. The
+ *  coded 409 carries the id, so the dock can watch that job without
+ *  adopting it: the refused request was never accepted. */
+function laneBusyJobId(error: unknown): string | null {
+  if (codeOf(error) !== "job-lane-busy") return null;
+  const detail = (error as { detail?: unknown } | null | undefined)?.detail;
+  const jobId = (detail as { job_id?: unknown } | null | undefined)?.job_id;
+  return typeof jobId === "string" ? jobId : null;
+}
+
 /** The session's job lanes, keyed by novel: the outstanding check and
  *  extraction job ids a dock adopted. The map lives at module scope on
  *  purpose — the lane is the session's, not the mount's: a dock closed
@@ -401,6 +411,10 @@ export function KnowledgeDock() {
   const [checkJobId, setCheckJobId] = useState<string | null>(() => laneJob(novelId, "check"));
   const [checkJobFailed, setCheckJobFailed] = useState(false);
   const checkJob = useJobQuery(checkJobId);
+  // The lane-busy refusal names another tab's job. Poll it separately — it
+  // was not adopted — so its settle clears the alert that named the wait.
+  const [checkBlockedJobId, setCheckBlockedJobId] = useState<string | null>(null);
+  const checkBlockedJob = useJobQuery(checkBlockedJobId);
 
   /** Adopt the check's job for polling — the session lane and the mount
    *  move together. */
@@ -418,6 +432,18 @@ export function KnowledgeDock() {
   // A lane-busy refusal is not a failure: another tab's check is queued or
   // already reading the novel, so the honest face names that wait.
   const checkLaneBusy = codeOf(enqueue.error) === "job-lane-busy";
+
+  // The wait's end: when the job the refusal named settles (or its row is
+  // gone), the alert leaves. The refused request stays unaccepted — nothing
+  // here adopts the job or polls it into a lane of this dock's own.
+  useEffect(() => {
+    if (checkBlockedJobId === null) return;
+    const status = checkBlockedJob.data?.status;
+    const settled = status === "done" || status === "failed";
+    if (!settled && !jobGone(checkBlockedJob.error)) return;
+    setCheckBlockedJobId(null);
+    enqueue.reset();
+  }, [checkBlockedJobId, checkBlockedJob.data?.status, checkBlockedJob.error, enqueue]);
 
   // The settle beat: a done or failed row refetches the pending findings
   // (the check's result IS the queue), and only then does the busy face
@@ -460,11 +486,14 @@ export function KnowledgeDock() {
       setCheckJobId(null);
     }
     setCheckJobFailed(false);
+    setCheckBlockedJobId(null);
     try {
       const accepted = await enqueue.mutateAsync();
       adoptCheckJob(accepted.job_id);
-    } catch {
-      // The refusal's alert stands on the mutation's own error face.
+    } catch (error) {
+      // A lane-busy refusal names the job to wait for; its settle clears the
+      // alert. Any other refusal keeps the mutation's own error face.
+      setCheckBlockedJobId(laneBusyJobId(error));
     }
   }
 
@@ -524,6 +553,10 @@ export function KnowledgeDock() {
   );
   const [extractJobFailed, setExtractJobFailed] = useState(false);
   const extractJob = useJobQuery(extractJobId);
+  // The extraction lane's own blocked wait, the check's discipline: the 409
+  // names the job, and its settle lifts the alert without adopting it.
+  const [extractBlockedJobId, setExtractBlockedJobId] = useState<string | null>(null);
+  const extractBlockedJob = useJobQuery(extractBlockedJobId);
   // The accept's skipped relations (D8): announced once, transient —
   // the next decision or extraction clears the note; nothing persists it.
   const [skippedNote, setSkippedNote] = useState<string | null>(null);
@@ -534,6 +567,15 @@ export function KnowledgeDock() {
   // The lane-busy 409 is the same wait the check trigger names: another tab
   // holds the novel's extraction lane; retry after it settles.
   const extractLaneBusy = codeOf(extractEnqueue.error) === "job-lane-busy";
+
+  useEffect(() => {
+    if (extractBlockedJobId === null) return;
+    const status = extractBlockedJob.data?.status;
+    const settled = status === "done" || status === "failed";
+    if (!settled && !jobGone(extractBlockedJob.error)) return;
+    setExtractBlockedJobId(null);
+    extractEnqueue.reset();
+  }, [extractBlockedJobId, extractBlockedJob.data?.status, extractBlockedJob.error, extractEnqueue]);
 
   useEffect(() => {
     const status = extractJob.data?.status;
@@ -570,12 +612,15 @@ export function KnowledgeDock() {
     if (chapterId === null) return;
     setExtractJobFailed(false);
     setSkippedNote(null);
+    setExtractBlockedJobId(null);
     try {
       const accepted = await extractEnqueue.mutateAsync({ chapterId });
       setLaneJob(novelId, "extract", accepted.job_id);
       setExtractJobId(accepted.job_id);
-    } catch {
-      // The refusal's alert stands on the mutation's own error face.
+    } catch (error) {
+      // The lane-busy refusal names the job to wait for; its settle clears
+      // the alert. Any other refusal keeps the mutation's own error face.
+      setExtractBlockedJobId(laneBusyJobId(error));
     }
   }
 
