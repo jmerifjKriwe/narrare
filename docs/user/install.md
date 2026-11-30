@@ -52,8 +52,10 @@ brackets, for example `http://[::1]:8000`).
 
 `NARRE_IMAGE` in `.env` pins the image; leave it out and it follows
 `ghcr.io/jmerifjKriwe/narrare:latest`. To pin an exact build, pull it by digest
-(`docker pull ghcr.io/jmerifjKriwe/narrare@sha256:…`, printed in every release's
-notes) and set `NARRE_IMAGE` to that digest.
+when the release notes record one — tag-built releases from v0.6.2 onward
+record the digest of the image built from their tag and gated before
+publication — with `docker pull ghcr.io/jmerifjKriwe/narrare@sha256:…`, and
+set `NARRE_IMAGE` to that digest. v0.6.0 and v0.6.1 record no digest.
 
 Open <http://localhost:8000> (or the port you set as `NARRE_PORT`). Two volumes
 are created: `pgdata` holds the database, `backups` holds the dump taken before
