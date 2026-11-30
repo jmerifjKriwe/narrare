@@ -13,6 +13,7 @@ from app.kernel.embeddings.fake import WIDTH as FAKE_EMBEDDING_WIDTH
 from app.kernel.testing.a11y import assert_accessible
 from app.kernel.testing.db_rows import rows
 from app.kernel.testing.stack import API_URL, ATTACH, WEB_URL, Stack
+from app.kernel.testing.streams import event_names
 
 from .conftest import DATABASE
 
@@ -117,7 +118,7 @@ def test_the_image_shell_retrieves_and_streams_a_sourced_answer(
     assert len(deltas) >= 2
     assert "".join(deltas) == answer_text
     assert "event: done\ndata: {}\n\n" in body
-    assert "event: error" not in body
+    assert "error" not in event_names(body)
 
     # audited_stream commits before _events yields DONE_FRAME; the body is complete here.
     status, response_text = rows(

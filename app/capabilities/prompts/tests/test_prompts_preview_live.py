@@ -14,7 +14,8 @@ under its honest mark; a lost key is the named 503 face and a provider that
 dies before its first token the named 502 face; the second immediate call
 is refused with the 429 and the wait. The audit lands under the key's task
 — every provider call's row — while no domain table ever carries the draft
-or the answer.
+or the answer. A reader who walks away at the context frame leaves the
+already-primed call's row, marked interrupted.
 """
 
 import json
@@ -22,11 +23,13 @@ from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
 import pytest
+from anyio import Event
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import text
 
 from app.api.main import app
 from app.capabilities.prompts import service as prompts_service
+from app.capabilities.prompts.router import live_test_prompt
 from app.kernel.auth import LOCAL_USER_ID
 from app.kernel.contracts.models import Chapter, Chunk, Document, Entity, Novel, Scene
 from app.kernel.db.session import Session
@@ -34,9 +37,11 @@ from app.kernel.db.testsupport import seed_user
 from app.kernel.embeddings import FakeEmbeddingProvider
 from app.kernel.llm.repositories import AssignmentRepository, ProfileRepository, ProviderRepository
 from app.kernel.llm.resolution import ResolvedProvider
+from app.kernel.llm.streaming import FinalizingStreamingResponse
 from app.kernel.prompts import get_registry, no_includes, render_source
 from app.kernel.prompts.models import PromptTemplateRepository
 from app.kernel.secrets import KeyUnavailableError
+from app.kernel.testing.streams import StreamProbeProvider, interrupt_response
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
@@ -336,6 +341,54 @@ async def test_the_live_test_streams_the_fakes_answer_with_its_honest_mark() -> 
     assert row["prompt_key"] == CONTINUATION
     assert row["status"] == "ok"
     assert row["novel_id"] is None
+
+
+async def test_a_walkaway_at_the_context_frame_audits_the_primed_call(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The context frame arrives after the call was primed: a reader who walks
+    away there leaves exactly that call's row, marked interrupted.
+
+    D1 of the streaming-seams design keeps the live test's context frame inside
+    ``answer_events``' ``try``, so closing the response closes the audited
+    stream before the close returns. The row is the interrupted stream's — the
+    primed delta as its text, ``stream interrupted`` as its error — not a row
+    the loop's finalizer might have lost.
+    """
+    novel_id = await _novel()
+    chapter_id = await _chapter(novel_id)
+    await _scene(chapter_id, "Der Hafen lag im Dunkel.")
+
+    async def probe(session: AsyncSession, user_id: UUID, task_key: str) -> ResolvedProvider:
+        return _resolved(StreamProbeProvider())
+
+    monkeypatch.setattr(prompts_service, "resolve_provider", probe)
+
+    async with Session() as session:
+        response = await live_test_prompt(
+            prompts_service.PromptService(session, LOCAL_USER_ID),
+            CONTINUATION,
+            LOCAL_USER_ID,
+            FakeEmbeddingProvider(),
+        )
+        assert isinstance(response, FinalizingStreamingResponse)
+        await interrupt_response(
+            response, spec_version="2.0", frame="context", disconnected=Event()
+        )
+
+    async with Session() as session:
+        found = (
+            await session.execute(
+                text("SELECT task_key, prompt_key, status, error, response_text FROM llm_calls")
+            )
+        ).all()
+    assert len(found) == 1
+    task_key, prompt_key, status, error, response_text = found[0]
+    assert task_key == CONTINUATION
+    assert prompt_key == CONTINUATION
+    assert status == "error"
+    assert error == "stream interrupted"
+    assert response_text == "partial"
 
 
 async def test_the_live_test_assembles_the_real_manuscript_not_the_samples() -> None:
