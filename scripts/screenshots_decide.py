@@ -17,6 +17,10 @@ lines to ``$GITHUB_OUTPUT``. Manual dispatch and the schedule always run, a
 first push treats everything as changed, and the explicit commit footers keep
 their precedence: ``Screenshots: regenerate`` wins over everything, ``skip``
 suppresses only when no UI path changed.
+
+Push revisions are accepted only as plain 40-character commit ids. GitHub
+supplies exactly that; checking before any git call keeps a crafted CLI value
+from being read as a git option instead of a revision.
 """
 
 from __future__ import annotations
@@ -48,6 +52,7 @@ SKIP_FOOTER = re.compile(
 )
 
 SKIP_REASON = "no UI path changed and no regenerate override; skipping"
+COMMIT_ID = re.compile(r"[0-9a-fA-F]{40}")
 
 
 def _git(root: Path, *args: str) -> str:
@@ -77,6 +82,13 @@ def decide(event: str, before: str, sha: str, root: Path) -> tuple[bool, str]:
     if not before or not before.strip("0"):
         return True, "first push: regenerate"
 
+    # Validate at the boundary before the values reach argv: a leading dash or
+    # option text in a revision would otherwise become a git option, not a ref.
+    if not COMMIT_ID.fullmatch(before):
+        raise ValueError(f"--before must be a 40-character hex commit id, got {before!r}")
+    if not COMMIT_ID.fullmatch(sha):
+        raise ValueError(f"--sha must be a 40-character hex commit id, got {sha!r}")
+
     # A merge commit's body carries GitHub's editable PR title; only commits
     # an author wrote may override the path decision.
     commits = _git(root, "log", "--no-merges", "--format=%B", f"{before}..{sha}")
@@ -103,7 +115,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--sha", required=True, help="the pushed commit")
     parser.add_argument("--root", type=Path, default=Path(), help="the repository root")
     args = parser.parse_args(argv)
-    run, reason = decide(args.event, args.before, args.sha, args.root)
+    try:
+        run, reason = decide(args.event, args.before, args.sha, args.root)
+    except ValueError as exc:
+        parser.error(str(exc))
     print(f"run={'true' if run else 'false'}")
     print(f"reason={reason}")
     return 0

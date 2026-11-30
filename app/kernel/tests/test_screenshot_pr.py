@@ -26,7 +26,7 @@ from typing import Any
 import pytest
 import yaml  # pyright: ignore[reportMissingTypeStubs]
 
-from scripts.screenshots_pr import pending_screenshot_pr
+from scripts.screenshots_pr import main, pending_screenshot_pr
 
 ROOT = Path(__file__).resolve().parents[3]
 WORKFLOW = ROOT / ".github" / "workflows" / "screenshots.yml"
@@ -93,6 +93,25 @@ def test_no_open_screenshot_pr_returns_none(
     assert args[args.index("--state") + 1] == "open"
     assert "headRefName" in args[args.index("--json") + 1]
     assert token_file.read_text(encoding="utf-8") == "token-123"
+    assert all("token-123" not in arg for arg in args), "the token must stay out of argv"
+
+
+@pytest.mark.parametrize(
+    "repository",
+    ["acme/.github", "acme/_private", "a/b", "acme/narrare.py"],
+    ids=["dot-name", "underscore-name", "single-chars", "dotted-name"],
+)
+def test_plain_owner_name_repositories_are_accepted(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    repository: str,
+) -> None:
+    bin_dir, args_file, token_file = _fake_gh(tmp_path, [])
+    _use_fake_gh(monkeypatch, bin_dir, args_file, token_file)
+
+    assert pending_screenshot_pr(repository, "token-123") is None
+    args = _args(args_file)
+    assert args[args.index("--repo") + 1] == repository
 
 
 def test_one_open_screenshot_pr_returns_its_number(
@@ -120,6 +139,48 @@ def test_multiple_open_screenshot_prs_return_the_oldest_number(
     _use_fake_gh(monkeypatch, bin_dir, args_file, token_file)
 
     assert pending_screenshot_pr("acme/narrare", "token-123") == 42
+
+
+@pytest.mark.parametrize(
+    "repository",
+    [
+        "--hostname evil.example",
+        "-x/acme",
+        "acme/narrare --verbose",
+        "acme",
+        "acme/narrare/extra",
+        "acme/narrare with space",
+        "acme/-repo",
+    ],
+    ids=[
+        "option",
+        "leading-dash",
+        "extra-arg",
+        "no-slash",
+        "extra-slash",
+        "space",
+        "repo-leading-dash",
+    ],
+)
+def test_a_malformed_repository_is_refused_before_gh_runs(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    repository: str,
+) -> None:
+    bin_dir, args_file, token_file = _fake_gh(tmp_path, [])
+    _use_fake_gh(monkeypatch, bin_dir, args_file, token_file)
+
+    with pytest.raises(ValueError, match=r"--repository must be owner/name"):
+        pending_screenshot_pr(repository, "token-123")
+    assert not args_file.exists(), "gh must not run for a malformed repository"
+
+
+def test_the_cli_reports_a_malformed_repository(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit) as exit_info:
+        main(["--repository", "acme/narrare extra", "--token", "token-123"])
+
+    assert exit_info.value.code == 2
+    assert "--repository must be owner/name" in capsys.readouterr().err
 
 
 def _git(repo: Path, *args: str) -> subprocess.CompletedProcess[str]:

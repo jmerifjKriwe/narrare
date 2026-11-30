@@ -9,7 +9,9 @@ the newer captured diff matters.
 
 Only a same-repository PR counts: a fork may use the same branch name without
 being the workflow's branch. ``gh`` is invoked with a fixed argv and no shell,
-and the token is passed through its environment. The CLI prints
+and the token is passed through its environment. The repository is accepted
+only as ``owner/name``: GitHub supplies exactly that, and checking before the
+call keeps a crafted CLI value from being read as a ``gh`` option. The CLI prints
 ``pending=<positive number>`` or ``pending=none`` for the workflow; finding a PR
 is a successful outcome, not a failure. The workflow treats any other output,
 including ``pending=0``, as a broken lookup and fails before creating a branch.
@@ -20,6 +22,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import shutil
 import subprocess  # nosec B404 - fixed argv gh query, no shell
 from typing import TYPE_CHECKING
@@ -31,6 +34,11 @@ SCREENSHOT_BRANCH_PREFIX = "chore/screenshots-"
 BASE_BRANCH = "main"
 JSON_FIELDS = "number,headRefName,isCrossRepository"
 NONE = "pending=none"
+REPOSITORY = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9_.][A-Za-z0-9_.-]*")
+
+
+class InvalidRepositoryError(ValueError):
+    """The repository argument is not a plain ``owner/name``."""
 
 
 def _gh_binary() -> str:
@@ -46,6 +54,8 @@ def pending_screenshot_pr(repository: str, token: str) -> int | None:
 
     Existence only: the PR may be stale and is never updated or closed here.
     """
+    if not REPOSITORY.fullmatch(repository):
+        raise InvalidRepositoryError(f"--repository must be owner/name, got {repository!r}")
     completed = subprocess.run(  # noqa: S603  # nosec  # fixed argv, no shell
         [
             _gh_binary(),
@@ -95,7 +105,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     token = args.token or os.environ.get("GH_TOKEN", "")
     if not token:
         parser.error("--token or GH_TOKEN is required")
-    number = pending_screenshot_pr(args.repository, token)
+    try:
+        number = pending_screenshot_pr(args.repository, token)
+    except InvalidRepositoryError as exc:
+        parser.error(str(exc))
     print(NONE if number is None else f"pending={number}")
     return 0
 
