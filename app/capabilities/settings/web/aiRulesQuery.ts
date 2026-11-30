@@ -16,7 +16,9 @@
  * guard proves it), so no cascade can move behind it.
  *
  * Reads are strict: a refusal or an outage throws, and the page answers
- * with its outage face and its retry — never dressed-up nulls. Writes
+ * with its outage face and its retry only for a read that failed with
+ * nothing to show — never dressed-up nulls; a failed background refetch
+ * keeps the standing sections on the data it retained. Writes
  * enrich the failure with the wire's status and detail, so the faces can
  * name the refusal families the backend answers with (the delete guard's
  * 409, the discovery's 502, the key store's 503).
