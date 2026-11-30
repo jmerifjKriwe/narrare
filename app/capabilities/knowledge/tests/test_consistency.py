@@ -39,14 +39,16 @@ pytestmark = pytest.mark.timeout(60)
 OTHER_USER = uuid4()
 
 # Chapter titles without numbers, on purpose: the fake's passage assembly
-# carries every chapter heading after the first marker inside a passage, and
-# a numbered title ("Kapitel 2") would feed the derivation a (word, number)
-# pair of its own. The bodies steer the derivation; the titles stay inert.
+# carries every chapter heading after the first marker inside a passage, and a
+# numbered title ("Kapitel 2") is a label without a state verb, so it no longer
+# feeds the derivation a (word, number) pair of its own. The bodies steer the
+# derivation; the titles stay inert.
 CHAPTER_TITLES = ("Ankunft", "Später", "Danach", "Ende")
 
 # Two chapters that disagree about Mira's age: the check's bread and butter.
-# The texts steer the fake provider's derivation — a capitalized word given
-# two different numbers across the chapters is the contradiction.
+# The texts steer the fake provider's derivation — a state verb binds a
+# capitalized subject to a number, and two different numbers across the
+# chapters are the contradiction.
 CONTRADICTING_BODIES = (
     "Mira ist 34 Jahre alt und kennt das Dorf.",
     "Später steht geschrieben: Mira ist 37 und will fort.",
