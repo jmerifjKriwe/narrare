@@ -381,9 +381,22 @@ function GhostPending({ text, onAccept }: { text: string; onAccept: () => void }
  *  re-runs the very ask, Verwerfen clears the face. No blocking dialog.
  *  The body's muted ink rides the panel, not the draft's red wash: the
  *  wash fails the AA floor for small text in the dark half (the amber
- *  pill's discipline again — the identity rides the ink and the border). */
-function GhostError({ onRetry, onDismiss }: { onRetry: () => void; onDismiss: () => void }) {
+ *  pill's discipline again — the identity rides the ink and the border).
+ *  A `client-error` — the reader's own callback threw — keeps the face but
+ *  swaps in the app-fault copy: the connection was never the failure. */
+function GhostError({
+  errorCode,
+  onRetry,
+  onDismiss,
+}: {
+  errorCode: string | null;
+  onRetry: () => void;
+  onDismiss: () => void;
+}) {
   const t = useTranslation();
+  // A throw from the reader's own callbacks is this client's bug, not a lost
+  // connection — the face names the app, never the wire.
+  const clientBug = errorCode === "client-error";
   return (
     <div
       role="alert"
@@ -392,13 +405,15 @@ function GhostError({ onRetry, onDismiss }: { onRetry: () => void; onDismiss: ()
     >
       <span className="inline-flex items-center gap-1.5 rounded-full border border-danger/40 bg-surface-container-low px-2 py-0.5 text-[10px] font-semibold text-danger">
         <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-danger" />
-        {t("writing.workspace.ghost.errorChip")}
+        {t(clientBug ? "writing.workspace.ghost.errorClientChip" : "writing.workspace.ghost.errorChip")}
       </span>
       <div className="flex items-center gap-1.5 text-xs font-semibold text-danger">
         <Icon name="warning" size={15} />
-        <span>{t("writing.workspace.ghost.errorTitle")}</span>
+        <span>{t(clientBug ? "writing.workspace.ghost.errorClientTitle" : "writing.workspace.ghost.errorTitle")}</span>
       </div>
-      <p className="text-[11px] leading-relaxed text-muted">{t("writing.workspace.ghost.errorBody")}</p>
+      <p className="text-[11px] leading-relaxed text-muted">
+        {t(clientBug ? "writing.workspace.ghost.errorClientBody" : "writing.workspace.ghost.errorBody")}
+      </p>
       <div className="flex items-center gap-2 pt-1 font-sans">
         <button
           type="button"
@@ -651,7 +666,11 @@ export function SceneEditor({
       {phase === "streaming" && <GhostStreaming text={continuation?.text ?? ""} />}
       {phase === "pending" && <GhostPending text={continuation?.text ?? ""} onAccept={accept} />}
       {phase === "error" && (
-        <GhostError onRetry={() => continuation?.retry()} onDismiss={() => continuation?.dismiss()} />
+        <GhostError
+          errorCode={continuation?.errorCode ?? null}
+          onRetry={() => continuation?.retry()}
+          onDismiss={() => continuation?.dismiss()}
+        />
       )}
     </>
   );

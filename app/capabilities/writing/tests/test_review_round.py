@@ -1,5 +1,6 @@
 """Review-round regressions: setup guard, empty chapter titles, stream hygiene."""
 
+import json
 from collections.abc import AsyncIterator  # noqa: TC003
 from uuid import UUID
 
@@ -9,7 +10,9 @@ from sqlalchemy import text
 
 from app.api.main import app
 from app.kernel.db.session import Session
+from app.kernel.llm.contract import CompletionEvent, CompletionRequest, Delta
 from app.kernel.llm.resolution import ENV_PROVIDERS
+from app.kernel.testing.streams import event_names
 
 pytestmark = pytest.mark.timeout(60)
 
@@ -26,12 +29,32 @@ async def _remove_users() -> None:
         await session.commit()
 
 
-class _FailingProvider:
-    """A catalog entry whose stream dies on the first pull."""
+def _deltas(body: str) -> list[str]:
+    """The text of every SSE data line that carries a delta, in order."""
+    deltas: list[str] = []
+    for line in body.splitlines():
+        if line.startswith("data: "):
+            payload = json.loads(line[len("data: ") :])
+            if "delta" in payload:
+                deltas.append(payload["delta"])
+    return deltas
 
-    async def stream(self, prompt: str) -> AsyncIterator[str]:
+
+class _FailingProvider:
+    """A catalog entry that may echo a frame marker, then dies on the next pull.
+
+    With a marker the delta's text carries the literal ``event: done`` the old
+    substring assertion read as a frame; ``event_names`` sees a message, then
+    the error. Without one it fails on the first pull, the zero-delta body.
+    """
+
+    def __init__(self, marker: str | None = None) -> None:
+        self.marker = marker
+
+    async def stream(self, request: CompletionRequest) -> AsyncIterator[CompletionEvent]:
+        if self.marker is not None:
+            yield Delta(self.marker)
         raise RuntimeError("provider unavailable")
-        yield ""  # pragma: no cover — makes this an async generator
 
 
 async def test_a_novel_cannot_be_created_before_setup() -> None:
@@ -64,10 +87,11 @@ async def test_the_continuation_stream_is_not_cached() -> None:
         assert response.headers["cache-control"] == "no-cache"
 
 
+@pytest.mark.parametrize("marker", [None, "event: done"], ids=["no-delta", "marker-delta"])
 async def test_a_failing_provider_ends_the_stream_with_an_error_event(
-    monkeypatch: pytest.MonkeyPatch,
+    marker: str | None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setitem(ENV_PROVIDERS, "failing", _FailingProvider)
+    monkeypatch.setitem(ENV_PROVIDERS, "failing", lambda: _FailingProvider(marker))
     monkeypatch.setenv("NARRE_LLM_PROVIDER", "failing")
     async with _client() as client:
         novel = await client.post("/api/writing/novels", json={"title": "Nebel"})
@@ -79,5 +103,7 @@ async def test_a_failing_provider_ends_the_stream_with_an_error_event(
         )
         response = await client.post(f"/api/writing/scenes/{scene.json()['id']}/continue")
         assert response.status_code == 200
-        assert "event: error" in response.text
-        assert "event: done" not in response.text
+        assert _deltas(response.text) == ([] if marker is None else [marker])
+        names = event_names(response.text)
+        assert "error" in names
+        assert "done" not in names

@@ -514,7 +514,7 @@ type LivePhase =
   | { phase: "idle" }
   | { phase: "running"; context: LiveTestContext | null; answer: string }
   | { phase: "done"; context: LiveTestContext | null; answer: string }
-  | { phase: "failed"; kind: "rateLimited" | "noContext" | "embeddingMismatch" | "keyUnavailable" | "provider" | "interrupted" | "network" | "generic"; code?: string; retryAfter?: number }
+  | { phase: "failed"; kind: "rateLimited" | "noContext" | "embeddingMismatch" | "keyUnavailable" | "provider" | "interrupted" | "network" | "client" | "generic"; code?: string; retryAfter?: number }
   | { phase: "refused"; failure: WireError };
 
 function LiveTest({ promptKey, novelId, dirty, draft, disabled }: { promptKey: string; novelId: string | null; dirty: boolean; draft: string | null; disabled: boolean }) {
@@ -578,6 +578,7 @@ function LiveTest({ promptKey, novelId, dirty, draft, disabled }: { promptKey: s
           setPhase({ phase: "refused", failure: Object.assign(new Error("live test refused"), { status: 422, body }) }),
         failed: (status) => setPhase({ phase: "failed", kind: status === 502 ? "provider" : "generic", code: `http-${status}` }),
         network: () => setPhase({ phase: "failed", kind: "network" }),
+        crashed: () => setPhase({ phase: "failed", kind: "client" }),
       },
     );
   }
@@ -683,6 +684,8 @@ function LiveErrorFace({ phase }: { phase: Extract<LivePhase, { phase: "failed" 
         return t("prompts.live.error.interrupted");
       case "network":
         return t("prompts.live.error.network");
+      case "client":
+        return t("prompts.live.error.client");
       default:
         return t("prompts.live.error.generic", { code: phase.code ?? "unknown" });
     }

@@ -102,6 +102,22 @@ export interface AnswerReader {
   error(code: string): void;
 }
 
+/** A consumer callback's own throw, wrapped so the frame loop can tell it
+ *  from a read that failed: only the transport degrades to `network`. */
+class ConsumerCallbackError {
+  constructor(readonly thrown: unknown) {}
+}
+
+/** Run one consumer callback. Its throw leaves the loop as the consumer's
+ *  own error, never as a network failure. */
+function callConsumer(callback: () => void): void {
+  try {
+    callback();
+  } catch (thrown) {
+    throw new ConsumerCallbackError(thrown);
+  }
+}
+
 /** The code a terminal error frame carries — the payload's own `code`, or
  *  the contract's fallback when a malformed frame names none. */
 function errorCodeOf(data: string): string {
@@ -119,9 +135,11 @@ function errorCodeOf(data: string): string {
  * hands its raw payload over, `event: done` ends the read, `event: error`
  * ends it with its code (`unknown` when the frame names none), a close
  * without a terminal frame is the silent close the routers' docblocks
- * forbid, named `interrupted`, and a read that throws is `network`. Every
- * frame is checked against the stop first — after it, nothing reaches the
- * reader and no ending is reported: a chosen stop is no failure.
+ * forbid, named `interrupted`, and a read that throws is `network`. A throw
+ * from one of the reader's own callbacks is not a read failure: it reaches
+ * the caller unchanged, so a consumer's bug never wears the network face.
+ * Every frame is checked against the stop first — after it, nothing reaches
+ * the reader and no ending is reported: a chosen stop is no failure.
  */
 export async function readAnswer(
   body: ReadableStream<Uint8Array>,
@@ -132,17 +150,18 @@ export async function readAnswer(
     for await (const frame of readSse(body)) {
       if (signal.aborted) return;
       if (frame.event === "done") {
-        reader.done();
+        callConsumer(() => reader.done());
         return;
       }
       if (frame.event === "error") {
-        reader.error(errorCodeOf(frame.data));
+        callConsumer(() => reader.error(errorCodeOf(frame.data)));
         return;
       }
-      reader.frame(frame.data);
+      callConsumer(() => reader.frame(frame.data));
     }
-    if (!signal.aborted) reader.error("interrupted");
-  } catch {
+    if (!signal.aborted) callConsumer(() => reader.error("interrupted"));
+  } catch (cause) {
+    if (cause instanceof ConsumerCallbackError) throw cause.thrown;
     if (!signal.aborted) reader.error("network");
   }
 }
