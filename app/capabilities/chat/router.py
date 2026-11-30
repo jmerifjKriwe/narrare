@@ -30,13 +30,12 @@ from app.kernel.db.session import get_session
 from app.kernel.embeddings import EmbeddingProvider, get_embedding_provider
 from app.kernel.errors import ErrorCode, coded, coded_detail
 from app.kernel.llm.audit import audited_stream
-from app.kernel.llm.contract import CompletionRequest, Delta
+from app.kernel.llm.contract import CompletionRequest
 from app.kernel.llm.resolution import ResolvedProvider, resolve_provider
 from app.kernel.llm.streaming import (
-    DONE_FRAME,
     FinalizingStreamingResponse,
+    answer_events,
     error_events,
-    failure_frame,
 )
 from app.kernel.prompts import PromptRenderError
 from app.kernel.retrieval import EmbeddingMismatchError, Passage
@@ -74,7 +73,7 @@ def _refusal(error: InterviewRefusalError) -> HTTPException:
     return HTTPException(status_code=error.status, detail=coded_detail(error.code, str(error)))
 
 
-async def _events(
+def _events(
     resolved: ResolvedProvider, prompt: str, passages: list[Passage], user_id: UUID
 ) -> AsyncGenerator[str]:
     """Sources first, then the answer, then done.
@@ -95,26 +94,14 @@ async def _events(
         }
         for passage in passages
     ]
-    yield f"data: {json.dumps({'sources': sources})}\n\n"
     events = audited_stream(
         resolved, CompletionRequest.user(prompt), user_id=user_id, task_key="chat.ask"
     )
-    try:
-        async for event in events:
-            if isinstance(event, Delta):
-                yield f"data: {json.dumps({'delta': event.text})}\n\n"
-    except Exception as failure:
-        logger.exception("chat stream failed")
-        # The coded frame — what the surfaces translate: the failure's wire
-        # code, the model a missing one names, the detail behind the reader's
-        # disclosure. One spelling for both routers.
-        yield failure_frame(failure)
-    else:
-        yield DONE_FRAME
-    finally:
-        # The inner finalizer must run deterministically: relying on the loop's
-        # async-generator finalizer would lose the audit row on a disconnect.
-        await events.aclose()
+    return answer_events(
+        events,
+        prelude=[f"data: {json.dumps({'sources': sources})}\n\n"],
+        log="chat stream failed",
+    )
 
 
 @router.post(
