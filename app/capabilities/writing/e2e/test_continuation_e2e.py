@@ -43,6 +43,7 @@ from app.kernel.llm.fake import FakeProvider
 from app.kernel.testing.a11y import assert_accessible
 from app.kernel.testing.db_rows import rows
 from app.kernel.testing.stack import WEB_URL
+from app.kernel.testing.streams import event_names
 
 if TYPE_CHECKING:
     from app.kernel.testing.stack import Stack
@@ -76,8 +77,9 @@ def test_the_scene_continuation_streams_and_audits(installed: object) -> None:
     deltas = _deltas(response.text)
     assert len(deltas) > 1  # framed per chunk, not one data frame
     assert "".join(deltas) == "".join(FakeProvider.CHUNKS)
-    assert "event: done" in response.text
-    assert "event: error" not in response.text
+    names = event_names(response.text)
+    assert "done" in names
+    assert "error" not in names
 
     # The honest check: the call left its row, named for the scene's novel.
     audit = rows(
