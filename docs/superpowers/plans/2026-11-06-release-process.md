@@ -6,6 +6,13 @@
 
 **Architecture:** A multi-stage `Dockerfile` produces an app-only image; the database comes from `NARRE_DB_*` (external, the hosting and Unraid case) or from `docker-compose.release.yml` (bundled pgvector). The image is built and smoked nightly, built and fully gated when the release PR is approved, and published by re-tagging that digest when the release goes out. No second build after the tag.
 
+> **Superseded 2026-11-30 for Tasks 7–8.** The approval-triggered artefact gates
+> and the `release: published` promotion are the 2026-11-06 plan. The image is
+> now built and gated from the release tag, and the Release stays a draft until
+> promotion succeeds: [Tag-driven container
+> release](../specs/2026-11-30-tag-driven-release-design.md). Tasks 7 and 8 stay
+> as the historical record; the other tasks are unaffected.
+
 **Tech Stack:** Python 3.14 · FastAPI · SQLAlchemy async · Alembic · PostgreSQL 17/18 + pgvector · Docker/Buildx · GitHub Actions · release-please.
 
 **Spec:** `~/.opencode/plan/2026-11-06-release-process-design.md` (moves to `docs/superpowers/specs/` with this plan).

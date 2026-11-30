@@ -4,7 +4,21 @@ import logging
 
 import pytest
 
-from app.kernel.configuration import validate_configuration
+from app.kernel.configuration import (
+    DEFAULT_ALLOWED_ORIGINS,
+    allowed_origins,
+    normalize_origin,
+    validate_configuration,
+)
+
+LOOPBACK_ORIGINS = frozenset(
+    {
+        "http://127.0.0.1:3100",
+        "http://localhost:3100",
+        "http://127.0.0.1:8000",
+        "http://localhost:8000",
+    }
+)
 
 
 def test_the_active_providers_are_logged(caplog: pytest.LogCaptureFixture) -> None:
@@ -39,6 +53,74 @@ def test_a_half_configured_real_embedding_provider_fails_fast(
 def test_an_unknown_provider_fails_fast(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("NARRE_LLM_PROVIDER", "nonsense")
     with pytest.raises(RuntimeError, match="unknown LLM provider"):
+        validate_configuration()
+
+
+def test_loopback_origins_are_allowed_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("NARRE_ALLOWED_ORIGINS", raising=False)
+    assert DEFAULT_ALLOWED_ORIGINS == LOOPBACK_ORIGINS
+    assert allowed_origins() == LOOPBACK_ORIGINS
+
+
+def test_a_blank_setting_adds_no_origin(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("NARRE_ALLOWED_ORIGINS", "   ")
+    assert allowed_origins() == LOOPBACK_ORIGINS
+
+
+def test_configured_public_origins_extend_the_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(
+        "NARRE_ALLOWED_ORIGINS",
+        "https://narrare.example,https://narrare.example:443",
+    )
+    assert allowed_origins() == LOOPBACK_ORIGINS | {"https://narrare.example"}
+
+
+def test_normalize_origin_lowercases_and_drops_default_ports() -> None:
+    assert normalize_origin("HTTPS://Narrare.Example:443") == "https://narrare.example"
+    assert normalize_origin("http://127.0.0.1:80") == "http://127.0.0.1"
+
+
+def test_normalize_origin_rebrackets_ipv6_literals() -> None:
+    assert normalize_origin("http://[::1]:3100") == "http://[::1]:3100"
+    assert normalize_origin("http://[2001:DB8::1]:9000") == "http://[2001:db8::1]:9000"
+    assert normalize_origin("https://[::1]") == "https://[::1]"
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "https://narrare.example/app",
+        "https://narrare.example/",
+        "https://narrare.example?",
+        "https://narrare.example#",
+        "https://narrare.example/#",
+        "ftp://narrare.example",
+        "https://user:secret@narrare.example",
+        "https://narrare.example:70000",
+    ],
+)
+def test_malformed_allowed_origins_fail_fast(monkeypatch: pytest.MonkeyPatch, value: str) -> None:
+    monkeypatch.setenv("NARRE_ALLOWED_ORIGINS", value)
+    with pytest.raises(RuntimeError, match="NARRE_ALLOWED_ORIGINS"):
+        allowed_origins()
+
+
+def test_startup_logs_the_resolved_origins(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setenv("NARRE_ALLOWED_ORIGINS", "https://narrare.example")
+    with caplog.at_level(logging.INFO, logger="narrare"):
+        validate_configuration()
+    assert "allowed origins" in caplog.text
+    for origin in LOOPBACK_ORIGINS | {"https://narrare.example"}:
+        assert origin in caplog.text
+
+
+def test_startup_validation_refuses_malformed_origins(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("NARRE_ALLOWED_ORIGINS", "https://narrare.example/app")
+    with pytest.raises(RuntimeError, match="NARRE_ALLOWED_ORIGINS"):
         validate_configuration()
 
 

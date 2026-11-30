@@ -87,13 +87,14 @@ jobs:
           echo "::notice::the nightly owes: $capabilities"
           echo "capabilities=$capabilities" >> "$GITHUB_OUTPUT"
 
-  # The lockfile audit: every dependency `uv.lock` and `pnpm-lock.yaml`
+  # The lockfile audit: every dependency `uv.lock`, the root
+  # `pnpm-lock.yaml` and the standalone renderer's `video/pnpm-lock.yaml`
   # carry, runtime and dev. The shipped runtime does not carry pytest and
   # friends, but a CVE published against a dev dependency after merge has no
   # PR to ride in on either — and that is the only case this sweep exists
-  # for. One export, one audit; the package name in the report says which
-  # side a finding is on. It reddens the nightly but blocks nothing on the
-  # PR path.
+  # for. One export with one pip audit, plus two pnpm audits — root and
+  # video; the package name in the report says which side a finding is on.
+  # It reddens the nightly but blocks nothing on the PR path.
   audit:
     needs: gate
     if: needs.gate.outputs.proceed == 'true'
@@ -117,6 +118,15 @@ jobs:
         # No --prod: the dev tree is part of the lock a developer installs,
         # and an advisory against one of its packages is still news.
         run: pnpm audit --audit-level high
+      - name: pnpm audit (video renderer)
+        # video/ is standalone, so the root audit never reads its lockfile.
+        # The guards are the measured failure mode: with `video/pnpm-workspace.yaml`
+        # gone, `pnpm --dir video` walks up to the root workspace and audits the
+        # root lock, green and blind to the renderer's. Fail instead.
+        run: |
+          test -f video/pnpm-workspace.yaml
+          test -f video/pnpm-lock.yaml
+          pnpm --dir video audit --audit-level high
 
   # Lint, typecheck, generated-file freshness and secrets scan — one definition
   # for every workflow: `_lint.yml`. Same job name as ci.yml's caller, same

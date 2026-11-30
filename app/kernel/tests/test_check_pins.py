@@ -27,14 +27,12 @@ def test_reads_every_pin_from_the_tree() -> None:
         "actionlint-digest",
         "zizmor",
         "pip-audit",
-        "codecov-cli",
         "pgvector",
     }
     assert re.fullmatch(r"\d+\.\d+\.\d+", states["actionlint"].current)
     assert states["actionlint-digest"].current.startswith("sha256:")
     assert re.fullmatch(r"\d+\.\d+\.\d+", states["zizmor"].current)
     assert re.fullmatch(r"\d+\.\d+\.\d+", states["pip-audit"].current)
-    assert re.fullmatch(r"v\d+\.\d+\.\d+", states["codecov-cli"].current)
     # Four blocks across three files, one digest: read_pins raises otherwise.
     assert states["pgvector"].current.startswith("sha256:")
 
@@ -213,7 +211,7 @@ def test_a_commented_digest_does_not_satisfy_a_pin(tmp_path: Path) -> None:
     ("current", "upstream", "is_behind"),
     [
         ("1.30.1", "v1.32.0", True),
-        ("v11.3.2", "11.3.2", False),
+        ("2.0.0", "v2.0.0", False),
         ("1.7.12", "v1.7.12", False),
         ("2.0.0", "1.9.9", False),
     ],

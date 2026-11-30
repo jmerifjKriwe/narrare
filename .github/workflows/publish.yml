@@ -1,169 +1,754 @@
 name: Publish
 
-# The release is public before this runs: GitHub starts no workflow for a draft
-# release, so a release-triggered job is necessarily after the fact. What this
-# step must never do is build. The image it publishes was built and gated on the
-# release pull request (`ci.yml`, jobs `container*`) and lives in GHCR as
-# `:sha-<commit>`; this job re-tags that digest, signs nothing it did not test,
-# and fails — loudly, and with a warning in the release body — when the digest
-# is gone rather than shipping a second build that no gate started.
+# The release tag is the only source of the released image. release-please
+# creates the tag and leaves the GitHub Release as a draft, so the public page
+# cannot name an image that does not exist yet: this workflow checks out the
+# tag, builds one candidate, gates it four ways, promotes that single digest,
+# signs it, records it in the draft notes, and only then publishes the draft.
+# Any earlier failure leaves the Release private.
 #
-# `:latest` moves only here, and only on success, so a release page briefly
-# naming an image that does not exist yet is the whole cost of the window.
+# Ordinary pull-request CI keeps a separate approval-triggered pre-merge
+# candidate. It is not a handoff: this workflow independently builds the tagged
+# release image, so a missing PR-head artefact cannot block publication.
 #
-# Not yet in this file, and named rather than silently missing: SBOM,
-# build-provenance attestation and keyless Cosign signing from the GitHub
-# platform design (`2026-11-05-github-platform-design.md`). They need pinned
-# action SHAs and a release to verify against; they belong here, after the
-# promotion, and they must attest the digest — never a rebuilt image.
+# Actions are pinned by commit SHA with a release comment; a mutable major tag
+# would let its owner run any commit with this workflow's token. Still
+# outstanding from the platform design: SBOM and build-provenance attestation.
+# They must attest the promoted digest, never a rebuilt image.
 
 on:
-  release:
-    types: [published]
+  push:
+    tags: ['v*']
   workflow_dispatch:
     inputs:
       tag:
         description: The release tag to publish (for example v0.3.0).
         required: true
 
+concurrency:
+  # One run per tag, and a second dispatch of the same tag must not cancel the
+  # first: the losing run could already have pushed the candidate digest.
+  group: publish-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
 permissions: {}
 
 jobs:
-  publish:
+  # A draft Release is visible only with push access, so this job holds the one
+  # `contents: write` the build and gates do not need. It runs before the build
+  # so a tag without a draft fails before four gates spend time.
+  resolve:
     runs-on: ubuntu-latest
     permissions:
       contents: write
-      packages: write
-# nosemgrep
-      id-token: write
-      attestations: write
-    # Required reviewers: a promotion is an approval, like the artefact gates.
-    environment: release
-    timeout-minutes: 20
+    timeout-minutes: 10
+    outputs:
+      tag: ${{ steps.resolve.outputs.tag }}
+      version: ${{ steps.resolve.outputs.version }}
+      commit: ${{ steps.resolve.outputs.commit }}
+      image: ${{ steps.resolve.outputs.image }}
+      major_minor: ${{ steps.resolve.outputs.major_minor }}
+      source: ${{ steps.resolve.outputs.source }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
+          # The tag is the released source; a dispatch names its tag directly.
+          ref: ${{ inputs.tag || github.ref_name }}
           persist-credentials: false
 
-      - name: Resolve the release, its commit and the tested image
+      - name: Resolve the tag and wait for its draft
         id: resolve
         env:
-          TAG: ${{ inputs.tag || github.event.release.tag_name }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TAG_INPUT: ${{ inputs.tag }}
+          REF_NAME: ${{ github.ref_name }}
         run: |
           set -euo pipefail
-          version="${TAG#v}"
-          # CI built the release PR's head, and the release lands as a merge
-          # commit: its second parent is the tree the gates started. A tag
-          # without a second parent (an admin merge) is its own commit.
-          if tested=$(git rev-parse "$TAG^2" 2>/dev/null); then
-            commit="$tested"
-          else
-            commit=$(git rev-list -n1 "$TAG")
-          fi
+          tag="${TAG_INPUT:-$REF_NAME}"
+          case "$tag" in
+            v*) ;;
+            *) echo "::error::release tag '$tag' does not start with v"; exit 1 ;;
+          esac
+          version="${tag#v}"
+          commit=$(git rev-parse HEAD)
           image="ghcr.io/${GITHUB_REPOSITORY,,}"
           major_minor="${version%.*}"
+          # The tag push and the draft Release are two events, and either may
+          # land first. Wait boundedly, then fail: a release that never
+          # appears must not be guessed at. The two knobs let the contract test
+          # run this same step quickly; the workflow sets neither and keeps 30
+          # attempts at 5 s.
+          attempts="${DRAFT_WAIT_ATTEMPTS:-30}"
+          interval="${DRAFT_WAIT_INTERVAL_SECONDS:-5}"
+          draft=""
+          for _ in $(seq 1 "$attempts"); do
+            if draft=$(gh release view "$tag" --json isDraft --jq .isDraft 2>/dev/null); then
+              break
+            fi
+            draft=""
+            sleep "$interval"
+          done
+          if [ -z "$draft" ]; then
+            echo "::error::no GitHub Release for $tag after $attempts attempt(s); nothing to publish"
+            exit 1
+          fi
+          if [ "$draft" != true ]; then
+            echo "::error::release $tag is already published; refusing to rebuild a public release"
+            exit 1
+          fi
           {
-            echo "tag=$TAG"
+            echo "tag=$tag"
             echo "version=$version"
             echo "commit=$commit"
             echo "image=$image"
             echo "major_minor=$major_minor"
             echo "source=$image:sha-$commit"
           } >> "$GITHUB_OUTPUT"
-          echo "publishing $image:sha-$commit as $version"
+          echo "resolved $image:sha-$commit for $tag"
 
-      - name: The image the gates tested must still exist
-        id: tested
-        env:
-          SOURCE: ${{ steps.resolve.outputs.source }}
+  container:
+    needs: resolve
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    timeout-minutes: 30
+    outputs:
+      # The exact candidate this job pushed, so promotion names the bytes the
+      # gates tested even though the tag identity came from `resolve`.
+      source: ${{ needs.resolve.outputs.source }}
+      size: ${{ steps.size.outputs.bytes }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.resolve.outputs.tag }}
+          persist-credentials: false
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+
+      - name: Build the image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          context: .
+          load: true
+          tags: narrare:candidate
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          build-args: |
+            REVISION=${{ needs.resolve.outputs.commit }}
+
+      - name: The image is not bloated
+        id: size
         run: |
           set -euo pipefail
-          if docker buildx imagetools inspect "$SOURCE" >/dev/null 2>&1; then
-            echo "found=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "found=false" >> "$GITHUB_OUTPUT"
-            echo "::error::$SOURCE does not exist; the gates never pushed it, so there is nothing to publish and nothing is rebuilt"
-            # Fail the job: the warning step runs on failure, and a green run
-            # would leave the release page naming an image that is not there.
+          size=$(docker image inspect narrare:candidate --format '{{.Size}}')
+          echo "image bytes: $size"
+          if [ "$size" -gt 450000000 ]; then
+            echo "::error::image is $size bytes, over the 450 MB ceiling"
             exit 1
           fi
+          echo "bytes=$size" >> "$GITHUB_OUTPUT"
 
+      - uses: ./.github/actions/container-smoke # zizmor: ignore[self-repository] — actionlint 1.7.12 rejects `$/`
+        with:
+          image: narrare:candidate
+
+      # Pushed only after the smoke: a tag in the registry always names an
+      # image that was started. Re-tagging the local image keeps its digest.
+      - name: Push the tested image under its commit
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ACTOR: ${{ github.actor }}
+          SOURCE: ${{ needs.resolve.outputs.source }}
+        run: |
+          set -euo pipefail
+          echo "$TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
+          docker tag narrare:candidate "$SOURCE"
+          docker push "$SOURCE"
+
+  container-e2e:
+    needs: [resolve, container]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.resolve.outputs.tag }}
+          persist-credentials: false
+      - uses: ./.github/actions/setup # zizmor: ignore[self-repository] — actionlint 1.7.12 rejects `$/`
+      # The bytes under test are the bytes the smoke passed, not a second
+      # build: this job pulls the digest `container` pushed, so every gate
+      # starts the same image the release will promote.
+      - name: Pull the image the smoke passed
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ACTOR: ${{ github.actor }}
+          SOURCE: ${{ needs.resolve.outputs.source }}
+        run: |
+          set -euo pipefail
+          echo "$TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
+          docker pull "$SOURCE"
+          docker tag "$SOURCE" narrare:candidate
+      - run: uv run playwright install --with-deps chromium
+      - name: Start the image and its database
+        run: |
+          set -euo pipefail
+          docker network create e2e
+          docker run -d --name e2e-pg --network e2e -p 5439:5432 \
+            -e POSTGRES_USER=narrare -e POSTGRES_PASSWORD=narrare -e POSTGRES_DB=narrare \
+            pgvector/pgvector@sha256:7d0a41464797aeb9862dfdc0bbf1526b82cfd324cdd8036df19e3545f4a9ccb8
+          for _ in $(seq 1 60); do
+            docker exec e2e-pg pg_isready -U narrare -d narrare && break
+            sleep 1
+          done
+          key=$(docker run --rm --entrypoint .venv/bin/python narrare:candidate \
+            -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())')
+          docker run -d --name e2e-app --network e2e -p 8080:8000 \
+            -e NARRE_DB_HOST=e2e-pg -e NARRE_DB_NAME=narrare -e NARRE_DB_USER=narrare \
+            -e NARRE_DB_PASSWORD=narrare -e NARRE_SECRET_KEY="$key" \
+            -e NARRE_UPDATE_CHECK_URL=off \
+            -e NARRE_LLM_PROVIDER=fake \
+            -e NARRE_EMBEDDING_PROVIDER=fake \
+            -e NARRE_ALLOWED_ORIGINS=http://127.0.0.1:8080 \
+            narrare:candidate
+          for _ in $(seq 1 90); do
+            curl -sf -o /dev/null http://127.0.0.1:8080/ && exit 0
+            sleep 1
+          done
+          docker logs e2e-app
+          exit 1
+      # The suite drives the container, not a spawned stack: NARRE_E2E_ATTACH
+      # is one origin (the image serves the shell and the API together) and the
+      # database the tests may read is the instance's own. The container was
+      # started with NARRE_ALLOWED_ORIGINS naming this exact attach origin: an
+      # attached instance cannot be reconfigured by the suite's environment.
+      - name: Drive the image with the chat suite
+        run: |
+          NARRE_E2E_ATTACH=http://127.0.0.1:8080 \
+          NARRE_DATABASE_URL=postgresql+asyncpg://narrare:narrare@127.0.0.1:5439/narrare \
+          just test-e2e chat
+      - name: Clean up
+        if: always()
+        run: |
+          docker logs e2e-app 2>&1 | tail -60 || true
+          docker rm -f e2e-app e2e-pg >/dev/null 2>&1 || true
+          docker network rm e2e >/dev/null 2>&1 || true
+
+  container-upgrade:
+    needs: [resolve, container]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.resolve.outputs.tag }}
+          persist-credentials: false
+      # The bytes under test are the bytes the smoke passed, not a second
+      # build: this job pulls the digest `container` pushed, so every gate
+      # starts the same image the release will promote.
+      - name: Pull the image the smoke passed
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ACTOR: ${{ github.actor }}
+          SOURCE: ${{ needs.resolve.outputs.source }}
+        run: |
+          set -euo pipefail
+          echo "$TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
+          docker pull "$SOURCE"
+          docker tag "$SOURCE" narrare:candidate
+      # The newest releases may predate or have missed the image pipeline
+      # (v0.6.0 and v0.6.1 shipped without one), so walking back to the newest
+      # release that has a manifest is the only honest canary. Only an unknown
+      # manifest means "no image for that tag"; any other inspect failure is a
+      # registry problem and fails the gate.
+      - name: Find the previous release's image
+        id: previous
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          IMAGE: ${{ needs.resolve.outputs.image }}
+        run: |
+          set -euo pipefail
+          tags=$(gh release list --exclude-drafts --limit 100 --json tagName --jq '.[].tagName')
+          if [ -z "$tags" ]; then
+            echo "::notice::no published release yet; this is the first container release"
+            exit 0
+          fi
+          reason_file=$(mktemp)
+          trap 'rm -f "$reason_file"' EXIT
+          image=""
+          while IFS= read -r tag; do
+            [ -n "$tag" ] || continue
+            candidate="$IMAGE:${tag#v}"
+            if docker buildx imagetools inspect "$candidate" >/dev/null 2>"$reason_file"; then
+              image="$candidate"
+              break
+            fi
+            reason=$(cat "$reason_file")
+            case "$reason" in
+              *"not found"*|*"manifest unknown"*|*"NAME_UNKNOWN"*) continue ;;
+              *)
+                echo "::error::could not read $candidate: $reason"
+                exit 1
+                ;;
+            esac
+          done <<< "$tags"
+          if [ -z "$image" ]; then
+            echo "::notice::no published release carries an image yet; this is the first container release"
+            exit 0
+          fi
+          docker pull "$image"
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+      - name: Seed a book on the previous version, then upgrade it
+        if: steps.previous.outputs.image != ''
+        env:
+          PREVIOUS: ${{ steps.previous.outputs.image }}
+        run: |
+          set -euo pipefail
+          base=http://127.0.0.1:8080
+          start() {
+            key=$(docker run --rm --entrypoint .venv/bin/python "$1" \
+              -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())')
+            docker run -d --name upgrade-app --network upgrade -p 8080:8000 \
+              -e NARRE_DB_HOST=upgrade-pg -e NARRE_DB_NAME=narrare -e NARRE_DB_USER=narrare \
+              -e NARRE_DB_PASSWORD=narrare -e NARRE_SECRET_KEY="$key" "$1"
+            for _ in $(seq 1 90); do
+              curl -sf -o /dev/null "$base/" && return 0
+              sleep 1
+            done
+            docker logs upgrade-app
+            return 1
+          }
+          docker network create upgrade
+          docker run -d --name upgrade-pg --network upgrade -p 5439:5432 \
+            -e POSTGRES_USER=narrare -e POSTGRES_PASSWORD=narrare -e POSTGRES_DB=narrare \
+            pgvector/pgvector@sha256:7d0a41464797aeb9862dfdc0bbf1526b82cfd324cdd8036df19e3545f4a9ccb8
+          for _ in $(seq 1 60); do
+            docker exec upgrade-pg pg_isready -U narrare -d narrare && break
+            sleep 1
+          done
+          # The one secret the book must keep across the upgrade.
+          start "$PREVIOUS"
+          # Each answer goes to a file and is parsed from there, never piped
+          # into python3: Scorecard's downloadThenRun audit flags every
+          # `curl … | <interpreter>` without reading the URL — these three
+          # local-container calls were alerts #18–#20 (docs/architecture/github.md).
+          curl -sf -o /tmp/setup.json -X POST "$base/api/setup" \
+            -H 'content-type: application/json' -d '{"novel_title":"Upgrade"}'
+          novel=$(python3 -c 'import json; print(json.load(open("/tmp/setup.json"))["novel_id"])')
+          curl -sf -o /tmp/chapter.json -X POST "$base/api/writing/novels/$novel/chapters" \
+            -H 'content-type: application/json' -d '{"title":"First"}'
+          chapter=$(python3 -c 'import json; print(json.load(open("/tmp/chapter.json"))["id"])')
+          curl -sf -X PUT "$base/api/writing/chapters/$chapter" \
+            -H 'content-type: application/json' -d '{"body":"Der Regen fiel."}' >/dev/null
+          docker rm -f upgrade-app >/dev/null
+          start narrare:candidate
+          curl -sf -o /tmp/read.json "$base/api/writing/chapters/$chapter"
+          body=$(python3 -c 'import json; print(json.load(open("/tmp/read.json"))["body"])')
+          [ "$body" = "Der Regen fiel." ]
+          echo "upgraded: chapter intact"
+      - name: Clean up
+        if: always()
+        run: |
+          docker logs upgrade-app 2>&1 | tail -60 || true
+          docker rm -f upgrade-app upgrade-pg >/dev/null 2>&1 || true
+          docker network rm upgrade >/dev/null 2>&1 || true
+
+  container-external:
+    needs: [resolve, container]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.resolve.outputs.tag }}
+          persist-credentials: false
+      # The bytes under test are the bytes the smoke passed, not a second
+      # build: this job pulls the digest `container` pushed, so every gate
+      # starts the same image the release will promote.
+      - name: Pull the image the smoke passed
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ACTOR: ${{ github.actor }}
+          SOURCE: ${{ needs.resolve.outputs.source }}
+        run: |
+          set -euo pipefail
+          echo "$TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
+          docker pull "$SOURCE"
+          docker tag "$SOURCE" narrare:candidate
+      - name: A plain PostgreSQL is refused by name
+        run: |
+          set -euo pipefail
+          docker network create ext
+          docker run -d --name ext-plain --network ext \
+            -e POSTGRES_USER=narrare -e POSTGRES_PASSWORD=narrare -e POSTGRES_DB=narrare \
+            postgres:17@sha256:748a18a54d3842d43bc156f0840d78029b8d349e0feca98c12b9c4ce3404a6b3
+          for _ in $(seq 1 60); do
+            docker exec ext-plain pg_isready -U narrare -d narrare && break
+            sleep 1
+          done
+          key=$(docker run --rm --entrypoint .venv/bin/python narrare:candidate \
+            -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())')
+          docker run -d --name ext-app --network ext \
+            -e NARRE_DB_HOST=ext-plain -e NARRE_DB_NAME=narrare -e NARRE_DB_USER=narrare \
+            -e NARRE_DB_PASSWORD=narrare -e NARRE_SECRET_KEY="$key" narrare:candidate
+          code=$(docker wait ext-app)
+          logs=$(docker logs ext-app 2>&1)
+          echo "$logs" | tail -5
+          [ "$code" -ne 0 ]
+          echo "$logs" | grep -q "cannot provide the extension"
+          echo "$logs" | grep -q "'vector'"
+      - name: An unprivileged user on a prepared server is served
+        run: |
+          set -euo pipefail
+          # The hosting topology: the platform creates the extensions and the
+          # database, the app user only owns the tables.
+          docker run -d --name ext-pg --network ext -p 5439:5432 \
+            -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD=postgres \
+            pgvector/pgvector@sha256:c29f30688a9ad961691bdf0ec1650717cc132a5814619d80f80463d6e4c42e47
+          for _ in $(seq 1 60); do
+            docker exec ext-pg pg_isready -U postgres && break
+            sleep 1
+          done
+          docker exec -i ext-pg psql -U postgres -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE DATABASE narrare;
+          \c narrare
+          CREATE EXTENSION vector; CREATE EXTENSION pg_trgm; CREATE EXTENSION unaccent;
+          CREATE ROLE app LOGIN PASSWORD 'app';
+          GRANT ALL ON DATABASE narrare TO app;
+          GRANT CREATE, USAGE ON SCHEMA public TO app;
+          SQL
+          key=$(docker run --rm --entrypoint .venv/bin/python narrare:candidate \
+            -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())')
+          docker run -d --name ext-user --network ext -p 8091:8000 \
+            -e NARRE_DB_HOST=ext-pg -e NARRE_DB_NAME=narrare -e NARRE_DB_USER=app \
+            -e NARRE_DB_PASSWORD=app -e NARRE_SECRET_KEY="$key" narrare:candidate
+          for _ in $(seq 1 90); do
+            curl -sf -o /dev/null http://127.0.0.1:8091/ && break
+            sleep 1
+          done
+          curl -sf -o /dev/null http://127.0.0.1:8091/
+      - name: Incomplete parts are refused by name
+        run: |
+          set -euo pipefail
+          docker run -d --name ext-incomplete --network ext \
+            -e NARRE_DB_HOST=ext-plain narrare:candidate
+          code=$(docker wait ext-incomplete)
+          logs=$(docker logs ext-incomplete 2>&1)
+          echo "$logs" | tail -3
+          [ "$code" -ne 0 ]
+          echo "$logs" | grep -q "NARRE_DB_NAME"
+          echo "$logs" | grep -q "NARRE_DB_USER"
+      - name: Clean up
+        if: always()
+        run: |
+          docker rm -f ext-app ext-user ext-incomplete ext-pg ext-plain >/dev/null 2>&1 || true
+          docker network rm ext >/dev/null 2>&1 || true
+
+  # The four gates are the only path to a promotion. The job's default
+  # `success()` condition means a failed gate skips it: the draft stays
+  # private and nothing is promoted. A failure inside this job appends a
+  # warning to the still-draft notes, exits non-zero, and leaves the final
+  # publish step unrun.
+  publish:
+    needs: [resolve, container, container-e2e, container-upgrade, container-external]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: write
+# nosemgrep
+      id-token: write
+    # The job runs in the `release` environment, which is the deployment
+    # target the live repository records. That environment currently has no
+    # protection rules, so publication is automatic once every gate above
+    # succeeded: the human gate is the release-PR approval and the tag push,
+    # never a reviewer here. Adding required reviewers later is a repository
+    # settings change, not a workflow change.
+    environment: release
+    # Every release shares one promotion lane. The workflow-level group above
+    # is per tag, so without this an older draft (v0.6.2) finishing after a
+    # newer release (v0.6.3) could read the active package tags, move the
+    # shared tags, and then lose a race the newer run had already won. The
+    # lane is global and non-cancelling: a queued release must not cancel a
+    # promotion that is already moving tags.
+    concurrency:
+      group: publish-promote
+      cancel-in-progress: false
+    timeout-minutes: 20
+    steps:
       - name: Log in to GHCR
-        if: steps.tested.outputs.found == 'true'
         env:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
           ACTOR: ${{ github.actor }}
         run: echo "$TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
 
-      - name: Promote the tested digest to the version tags
-        id: promote
-        if: steps.tested.outputs.found == 'true'
+      # Read the package's active version tags before anything moves, and decide
+      # which shared tags this release may touch. The published Releases are the
+      # wrong source: a newer draft can have promoted its image and then failed
+      # before its Release page went public, while an unpromoted newer draft
+      # leaves no tag behind. GHCR records exactly what was promoted. The
+      # version tag is always safe: it names this release's own image.
+      # `:<major.minor>` may move only when the candidate is at least the newest
+      # active version tag in that same line, and `:latest` only when it is at
+      # least the newest active version tag overall. Organization packages list
+      # with the documented `per_page`/`state=active` query; the user-package
+      # endpoint takes no query and lists public packages only, so a private
+      # user package fails closed.
+      # Alias, `sha-*`, prerelease and malformed tags are ignored; a candidate
+      # that is not strict MAJOR.MINOR.PATCH is a failure, never a guess. The
+      # job's concurrency group makes this read atomic with the moves.
+      - name: Choose the shared tags this release may move
+        id: shared
         env:
-          IMAGE: ${{ steps.resolve.outputs.image }}
-          SOURCE: ${{ steps.resolve.outputs.source }}
-          VERSION: ${{ steps.resolve.outputs.version }}
-          MAJOR_MINOR: ${{ steps.resolve.outputs.major_minor }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.resolve.outputs.version }}
         run: |
           set -euo pipefail
-          docker buildx imagetools create \
-            --tag "$IMAGE:$VERSION" \
-            --tag "$IMAGE:$MAJOR_MINOR" \
-            --tag "$IMAGE:latest" \
-            "$SOURCE"
+          owner_type=$(gh api "repos/$GITHUB_REPOSITORY" --jq .owner.type)
+          owner="${GITHUB_REPOSITORY%%/*}"
+          package="${GITHUB_REPOSITORY#*/}"
+          package="${package,,}"
+          case "$owner_type" in
+            Organization)
+              # Organization packages expose the active filter directly.
+              scope=orgs
+              filter="?per_page=100&state=active"
+              ;;
+            User)
+              # The user-package endpoint documents no query parameters and no
+              # state filter: `--paginate` discovers the public listing, and a
+              # private user package makes this request fail, which fails the
+              # step closed.
+              scope=users
+              filter=""
+              ;;
+            *)
+              echo "::error::repository owner type '$owner_type' is neither User nor Organization"
+              exit 1
+              ;;
+          esac
+          tags_file=$(mktemp)
+          trap 'rm -f "$tags_file"' EXIT
+          gh api --paginate \
+            "$scope/$owner/packages/container/$package/versions$filter" \
+            --jq '.[].metadata.container.tags[]?' > "$tags_file"
+          python3 - "$tags_file" "$VERSION" <<'PY' >> "$GITHUB_OUTPUT"
+          import re
+          import sys
+
+          VERSION_TAG = re.compile(r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$")
+
+
+          def parse(raw):
+              match = VERSION_TAG.match(raw.strip())
+              if match is None:
+                  return None
+              return (int(match.group(1)), int(match.group(2)), int(match.group(3)))
+
+
+          path, version = sys.argv[1], sys.argv[2]
+          candidate = parse(version)
+          if candidate is None:
+              print(
+                  "candidate version %r is not strict MAJOR.MINOR.PATCH" % version,
+                  file=sys.stderr,
+              )
+              sys.exit(1)
+
+          with open(path, encoding="utf-8") as handle:
+              active = [parsed for raw in handle if (parsed := parse(raw)) is not None]
+
+          same_line = [entry for entry in active if entry[:2] == candidate[:2]]
+          newest_line = max(same_line) if same_line else None
+          newest_overall = max(active) if active else None
+          promote_minor = newest_line is None or candidate >= newest_line
+          promote_latest = newest_overall is None or candidate >= newest_overall
+          print(
+              "candidate=%s newest-in-line=%s newest-overall=%s"
+              % (candidate, newest_line, newest_overall),
+              file=sys.stderr,
+          )
+          print("promote_minor=%s" % ("true" if promote_minor else "false"))
+          print("promote_latest=%s" % ("true" if promote_latest else "false"))
+          PY
+
+      - name: Promote the tested digest to the version tags
+        id: promote
+        env:
+          IMAGE: ${{ needs.resolve.outputs.image }}
+          # The candidate `container` pushed, not a separately resolved name.
+          SOURCE: ${{ needs.container.outputs.source }}
+          VERSION: ${{ needs.resolve.outputs.version }}
+          MAJOR_MINOR: ${{ needs.resolve.outputs.major_minor }}
+          PROMOTE_MINOR: ${{ steps.shared.outputs.promote_minor }}
+          PROMOTE_LATEST: ${{ steps.shared.outputs.promote_latest }}
+        run: |
+          set -euo pipefail
+          # Stage one: the release's own version tag always moves, directly from
+          # the tested candidate. It is the strict marker the shared tags need.
+          docker buildx imagetools create --tag "$IMAGE:$VERSION" "$SOURCE"
+          # Stage two: shared tags are copied from the version tag, never from
+          # the candidate, so any shared-tag move implies the version marker
+          # already exists. No allowed shared tag means no second call.
+          tags=()
+          if [ "$PROMOTE_MINOR" = true ]; then
+            tags+=(--tag "$IMAGE:$MAJOR_MINOR")
+          fi
+          if [ "$PROMOTE_LATEST" = true ]; then
+            tags+=(--tag "$IMAGE:latest")
+          fi
+          if [ "${#tags[@]}" -gt 0 ]; then
+            docker buildx imagetools create "${tags[@]}" "$IMAGE:$VERSION"
+          fi
 
       - name: Install Cosign (keyless signing)
-        if: steps.tested.outputs.found == 'true'
         uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
 
       - name: Sign the promoted image (keyless, Sigstore)
-        if: steps.tested.outputs.found == 'true'
         env:
-          IMAGE: ${{ steps.resolve.outputs.image }}
-          VERSION: ${{ steps.resolve.outputs.version }}
+          IMAGE: ${{ needs.resolve.outputs.image }}
+          VERSION: ${{ needs.resolve.outputs.version }}
         run: |
           set -euo pipefail
           digest=$(docker buildx imagetools inspect "$IMAGE:$VERSION" --format '{{.Manifest.Digest}}')
           cosign sign --yes "$IMAGE@$digest"
 
-      - name: Record the digest and the size in the release
-        if: steps.tested.outputs.found == 'true'
+      - name: Remove stale workflow blocks from the draft notes
+        # An earlier attempt can leave two kinds of block in the still-draft
+        # notes: a `**⚠ ` warning from a failure, and the `**Image:** ` digest
+        # block a failure after recording but before publication left behind.
+        # A retry must not publish either beside the new digest, so both are
+        # removed before the digest is recorded. Only the workflow's own
+        # markers (`---` followed by `**⚠ ` or `**Image:**`) are touched; the
+        # release-please notes stay.
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
-          TAG: ${{ steps.resolve.outputs.tag }}
-          IMAGE: ${{ steps.resolve.outputs.image }}
-          VERSION: ${{ steps.resolve.outputs.version }}
+          TAG: ${{ needs.resolve.outputs.tag }}
+        run: |
+          set -euo pipefail
+          body_file=$(mktemp)
+          clean_file=$(mktemp)
+          trap 'rm -f "$body_file" "$clean_file"' EXIT
+          gh release view "$TAG" --json body --jq .body > "$body_file"
+          python3 - "$body_file" "$clean_file" <<'PY'
+          import sys
+
+          source, target = sys.argv[1], sys.argv[2]
+          with open(source, encoding="utf-8") as handle:
+              lines = handle.read().splitlines(keepends=True)
+          kept: list[str] = []
+          removed = False
+          index = 0
+          while index < len(lines):
+              if (
+                  lines[index].strip() == "---"
+                  and index + 1 < len(lines)
+                  and lines[index + 1].lstrip().startswith(("**⚠ ", "**Image:**"))
+              ):
+                  removed = True
+                  index += 1
+                  while index < len(lines) and lines[index].strip():
+                      index += 1
+                  continue
+              kept.append(lines[index])
+              index += 1
+          if removed:
+              while kept and not kept[-1].strip():
+                  kept.pop()
+          with open(target, "w", encoding="utf-8") as handle:
+              handle.writelines(kept)
+          PY
+          if cmp -s "$body_file" "$clean_file"; then
+            echo "no stale workflow block to remove"
+            exit 0
+          fi
+          gh release edit "$TAG" --notes-file "$clean_file"
+
+      - name: Record the digest and the size in the draft notes
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.resolve.outputs.tag }}
+          IMAGE: ${{ needs.resolve.outputs.image }}
+          VERSION: ${{ needs.resolve.outputs.version }}
+          SIZE: ${{ needs.container.outputs.size }}
         run: |
           set -euo pipefail
           digest=$(docker buildx imagetools inspect "$IMAGE:$VERSION" --format '{{.Manifest.Digest}}')
-          body=$(cat <<EOF
+          body_file=$(mktemp)
+          trap 'rm -f "$body_file"' EXIT
+          # A failed read fails the step here, before any edit is attempted.
+          gh release view "$TAG" --json body --jq .body > "$body_file"
+          cat >> "$body_file" <<EOF
 
           ---
-          **Image:** \`$IMAGE:$VERSION\` · digest \`$digest\` · pull by digest for production.
-          The published image is the one the release pull request's gates started, not a second build.
+          **Image:** \`$IMAGE:$VERSION\` · digest \`$digest\` · candidate size $SIZE bytes · pull by digest for production.
+          The image was built from tag \`$TAG\` and gated by the tag workflow; every tag this run promoted names this digest.
           EOF
-          )
-          gh release edit "$TAG" --notes-file <(gh release view "$TAG" --json body --jq .body; printf '%s\n' "$body")
+          gh release edit "$TAG" --notes-file "$body_file"
 
       - name: Say so when the promotion did not happen
-        # Any failure after the release is public — a missing digest, a refused
-        # login, a registry error — leaves the page naming an image that is not
-        # there. It says which, instead of staying silent.
+        # A failure after the gates leaves the Release as a draft. The warning
+        # goes on the draft page, never on a public one, and the step fails so
+        # the run cannot look green.
         if: failure()
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
-          TAG: ${{ steps.resolve.outputs.tag }}
-          IMAGE: ${{ steps.resolve.outputs.image }}
+          TAG: ${{ needs.resolve.outputs.tag }}
+          IMAGE: ${{ needs.resolve.outputs.image }}
           PROMOTED: ${{ steps.promote.outcome }}
         run: |
           set -euo pipefail
-          if [ "$PROMOTED" = success ]; then
-            # The tags moved; what failed was recording them.
-            body=$(printf '\n---\n**⚠ The image was published, but this page could not record its digest.** See the Publish workflow run.\n')
-          else
-            body=$(printf '\n---\n**⚠ No image was published.** %s carries no tested image tag; nothing was rebuilt. See the Publish workflow run for the failing step.\n' "$IMAGE")
-          fi
-          gh release edit "$TAG" --notes-file <(gh release view "$TAG" --json body --jq .body; printf '%s\n' "$body") || true
+          body_file=$(mktemp)
+          trap 'rm -f "$body_file"' EXIT
+          # A failed read fails the step before any edit is attempted.
+          gh release view "$TAG" --json body --jq .body > "$body_file"
+          case "$PROMOTED" in
+            success)
+              # The tags moved; what failed was recording them.
+              printf '\n---\n**⚠ The image tags moved, but this page could not record the digest.** See the Publish workflow run.\n' >> "$body_file"
+              ;;
+            failure)
+              # `imagetools create` may have moved some tags before failing, so
+              # this must not claim that no image was published.
+              printf '\n---\n**⚠ The image promotion did not complete.** Some tags for %s may have moved; the Release stays a draft. See the Publish workflow run for the failing step.\n' "$IMAGE" >> "$body_file"
+              ;;
+            *)
+              printf '\n---\n**⚠ No image was published.** %s was not promoted; the Release stays a draft. See the Publish workflow run for the failing step.\n' "$IMAGE" >> "$body_file"
+              ;;
+          esac
+          gh release edit "$TAG" --notes-file "$body_file" || true
           exit 1
+
+      - name: Publish the draft
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.resolve.outputs.tag }}
+          # The same verdict that guarded `:latest`: only a release at least as
+          # new as every published one takes GitHub's Latest designation, and
+          # an older one explicitly says it does not.
+          LATEST: ${{ steps.shared.outputs.promote_latest }}
+        run: |
+          set -euo pipefail
+          case "$LATEST" in
+            true|false) ;;
+            *)
+              echo "::error::the shared-tag decision did not decide whether this release is latest"
+              exit 1
+              ;;
+          esac
+          gh release edit "$TAG" --draft=false --latest="$LATEST"

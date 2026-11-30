@@ -538,3 +538,23 @@ describe("the prompt bar and the ghost (Task 16)", () => {
     expect(screen.getByRole("button", { name: de["writing.workspace.promptBar.stop"] })).toBeTruthy();
   });
 });
+
+describe("the scrolling stage clears the floating prompt bar", () => {
+  it("lets a long scene size its own paper without unstretching the empty faces", async () => {
+    // A row-flex stage stretches its item to the stage's cross size. A long scene's
+    // prose then overflows the short paper box, and the scroller's bottom padding —
+    // which clears the floating prompt bar — sits after that box, not after the last
+    // line, so the last line can never scroll above the bar. The paper opts out of
+    // the stretch itself (`self-start`), keeping the empty faces' full-height stage;
+    // `max(780px,100%)` keeps the design floor and fills a taller stage.
+    renderColumn();
+    const box = await screen.findByRole("textbox", {
+      name: de["writing.workspace.editor.proseLabel"],
+    });
+    const article = box.closest("article");
+    expect(article).not.toBeNull();
+    expect(article!.className).toContain("self-start");
+    expect(article!.className).toContain("min-h-[max(780px,100%)]");
+    expect(article!.parentElement!.className).not.toContain("items-start");
+  });
+});
