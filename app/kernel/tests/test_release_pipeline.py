@@ -16,6 +16,7 @@ import json
 import os
 import shutil
 import subprocess  # nosec B404 - fixed argv invocations of bash, git and fakes, no shell
+import sys
 from pathlib import Path
 from typing import Any, cast
 
@@ -28,6 +29,7 @@ PUBLISH = WORKFLOWS / "publish.yml"
 CI = WORKFLOWS / "ci.yml"
 RELEASE_GATES = WORKFLOWS / "release-gates.yml"
 RELEASE_PR_ACTION = ROOT / ".github" / "actions" / "release-pr" / "action.yml"
+CONTAINER_SMOKE = ROOT / ".github" / "actions" / "container-smoke" / "action.yml"
 CONFIG = ROOT / "release-please-config.json"
 
 GATE_JOBS = ("container", "container-e2e", "container-upgrade", "container-external")
@@ -1183,3 +1185,223 @@ def test_publish_refuses_an_undecided_latest_flag(tmp_path: Path) -> None:
     assert completed.returncode != 0
     assert "did not decide" in completed.stdout + completed.stderr
     assert "release edit" not in gh_log, "an undecided release must never publish"
+
+
+FIRST_BOOT_STEP = "Assert the first boot"
+CURL_REQUESTS_LOG = "curl-requests"
+
+# The two fakes the container smoke talks to. The docker one matters most: it
+# writes its log in chunks and dies of SIGPIPE when the reader leaves early,
+# exactly like the real client, so the old `docker logs | grep -q` loses the
+# race here instead of only on a runner.
+_FAKE_DOCKER = """#!@PYTHON@
+import os
+import signal
+import sys
+import time
+
+# Python ignores SIGPIPE; docker does not. A write after the reader left must
+# kill this process (exit 141), not raise a swallowed BrokenPipeError.
+signal.signal(signal.SIGPIPE, signal.SIG_DFL)
+
+STARTUP = "database NARRE_DB_* → narrare@smoke-pg:5432/narrare"
+
+
+def startup_log():
+    lines = []
+    for index in range(1, 37):
+        lines.append(
+            "2026-11-30T12:00:%02dZ INFO     boot stage %02d %s" % (index, index, "x" * 140)
+        )
+    if os.environ.get("FAKE_LOG_WITHOUT_STARTUP") == "1":
+        lines[3] = "2026-11-30T12:00:04Z INFO     startup line withheld"
+    else:
+        lines[3] = STARTUP
+    return lines
+
+
+def psql(sql):
+    if "alembic_version" in sql:
+        return "" if os.environ.get("FAKE_ALEMBIC_EMPTY") == "1" else "0001_init"
+    if "pg_extension" in sql:
+        return "2" if os.environ.get("FAKE_EXTENSIONS") == "2" else "3"
+    sys.stderr.write("fake docker: unexpected sql %r\\n" % sql)
+    raise SystemExit(2)
+
+
+def main(arguments):
+    if arguments[:2] == ["logs", "smoke-app"]:
+        lines = startup_log()
+        # Three chunks, the startup line inside the first one, 0.3 s apart.
+        for number, start in enumerate((0, 12, 24)):
+            if number:
+                time.sleep(0.3)
+            for line in lines[start : start + 12]:
+                sys.stdout.write(line + "\\n")
+            sys.stdout.flush()
+        return 0
+    if arguments[:2] == ["exec", "smoke-pg"]:
+        command = arguments[2:]
+        if command[:5] == ["psql", "-U", "narrare", "-d", "narrare"]:
+            if command[5:6] == ["-tAc"] and len(command) == 7:
+                sys.stdout.write(psql(command[6]) + "\\n")
+                return 0
+    sys.stderr.write("fake docker: unexpected invocation %r\\n" % (arguments,))
+    return 2
+
+
+raise SystemExit(main(sys.argv[1:]))
+"""
+
+_FAKE_CURL = """#!@PYTHON@
+import os
+import sys
+
+ASSET = "/assets/index-abc123.js"
+STATIC = ("/THIRD-PARTY-NOTICES.txt", "/favicon.svg", "/fonts/eb-garamond-latin.woff2")
+CURL_LOG = os.environ["FAKE_CURL_LOG"]
+
+output = None
+url = ""
+arguments = sys.argv[1:]
+index = 0
+while index < len(arguments):
+    argument = arguments[index]
+    if argument == "-o":
+        output = arguments[index + 1]
+        index += 2
+    elif argument.startswith("-"):
+        index += 1
+    else:
+        url = argument
+        index += 1
+with open(CURL_LOG, "a", encoding="utf-8") as handle:
+    handle.write(url + "\\n")
+body = None
+if url.endswith("/"):
+    if os.environ.get("FAKE_SHELL_WITHOUT_ASSET") == "1":
+        body = '<!doctype html><title>Narrare</title><div id="root"></div>\\n'
+    else:
+        body = (
+            '<!doctype html><html><head>'
+            '<script type="module" src="/assets/index-abc123.js"></script>'
+            '</head><body><div id="root"></div></body></html>\\n'
+        )
+elif url.endswith(ASSET):
+    body = "console.log('narrare');\\n"
+elif any(url.endswith(path) for path in STATIC):
+    body = "static asset\\n"
+if body is None:
+    sys.stderr.write("fake curl: unexpected path %r\\n" % url)
+    raise SystemExit(22)
+# `curl -s` prints the body; `curl -s -o <file>` writes it to the file instead.
+if output is None:
+    sys.stdout.write(body)
+    sys.stdout.flush()
+else:
+    with open(output, "w", encoding="utf-8") as handle:
+        handle.write(body)
+raise SystemExit(0)
+"""
+
+
+def _install_fakes(tmp_path: Path, docker: str, curl: str) -> Path:
+    """A PATH holding the ``docker`` and ``curl`` scripts a step talks to."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    for name, script in (("docker", docker), ("curl", curl)):
+        executable = bin_dir / name
+        executable.write_text(script.replace("@PYTHON@", sys.executable), encoding="utf-8")
+        executable.chmod(0o755)
+    return bin_dir
+
+
+def _run_first_boot(
+    tmp_path: Path,
+    *,
+    without_startup: bool = False,
+    alembic_empty: bool = False,
+    extensions: str = "3",
+    without_asset: bool = False,
+) -> subprocess.CompletedProcess[str]:
+    """Run the container smoke's "Assert the first boot" script against fakes."""
+    action = _load_yaml(CONTAINER_SMOKE)
+    step = _step(action["runs"], FIRST_BOOT_STEP)
+    run = step.get("run")
+    assert isinstance(run, str), "the first-boot step has no shell script"
+
+    bin_dir = _install_fakes(tmp_path, _FAKE_DOCKER, _FAKE_CURL)
+    bash = shutil.which("bash")
+    assert bash is not None, "bash is required to run the action"
+    env = {
+        **os.environ,
+        "PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}",
+        "PORT": "8080",
+        "FAKE_LOG_WITHOUT_STARTUP": "1" if without_startup else "0",
+        "FAKE_ALEMBIC_EMPTY": "1" if alembic_empty else "0",
+        "FAKE_EXTENSIONS": extensions,
+        "FAKE_SHELL_WITHOUT_ASSET": "1" if without_asset else "0",
+        "FAKE_CURL_LOG": str(tmp_path / CURL_REQUESTS_LOG),
+    }
+    return subprocess.run(  # noqa: S603  # nosec  # fixed argv, trusted action script
+        [bash, "-c", run],
+        cwd=tmp_path,
+        check=False,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        env=env,
+    )
+
+
+def _smoke_failure(completed: subprocess.CompletedProcess[str]) -> str:
+    return (
+        f"exit {completed.returncode}\n"
+        f"--- stdout ---\n{completed.stdout}\n"
+        f"--- stderr ---\n{completed.stderr}"
+    )
+
+
+def test_the_first_boot_survives_a_log_reader_that_leaves_early(tmp_path: Path) -> None:
+    """The 0.3 s delay only shapes the RED; the green path does not depend on timing."""
+    # The fake docker dies of SIGPIPE on the write after its reader left, as
+    # the real one does: piping its log into `grep -q` loses that race under
+    # `pipefail` (publish run 46469290808 ended in exit 141 this way).
+    completed = _run_first_boot(tmp_path)
+
+    assert completed.returncode == 0, _smoke_failure(completed)
+    requests = (tmp_path / CURL_REQUESTS_LOG).read_text(encoding="utf-8").splitlines()
+    for path in (
+        "/",
+        "/assets/index-abc123.js",
+        "/THIRD-PARTY-NOTICES.txt",
+        "/favicon.svg",
+        "/fonts/eb-garamond-latin.woff2",
+    ):
+        assert any(url.endswith(path) for url in requests), (
+            f"{path} was never requested:\n" + "\n".join(requests)
+        )
+
+
+def test_the_first_boot_refuses_a_log_without_the_startup_line(tmp_path: Path) -> None:
+    completed = _run_first_boot(tmp_path, without_startup=True)
+
+    assert completed.returncode != 0, _smoke_failure(completed)
+
+
+def test_the_first_boot_refuses_an_empty_alembic_version(tmp_path: Path) -> None:
+    completed = _run_first_boot(tmp_path, alembic_empty=True)
+
+    assert completed.returncode != 0, _smoke_failure(completed)
+
+
+def test_the_first_boot_refuses_an_extension_count_below_three(tmp_path: Path) -> None:
+    completed = _run_first_boot(tmp_path, extensions="2")
+
+    assert completed.returncode != 0, _smoke_failure(completed)
+
+
+def test_the_first_boot_refuses_a_shell_without_an_asset(tmp_path: Path) -> None:
+    completed = _run_first_boot(tmp_path, without_asset=True)
+
+    assert completed.returncode != 0, _smoke_failure(completed)
