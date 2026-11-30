@@ -10,7 +10,7 @@ name: narrare
 
 services:
   app:
-    image: ${NARRE_IMAGE:-ghcr.io/jmerifjKriwe/narrare:latest}
+    image: ${NARRE_IMAGE:-ghcr.io/jmerifjkriwe/narrare:latest}
     restart: unless-stopped
     ports:
       # Change NARRE_PORT when 8000 is taken. Everything is same-origin, so
