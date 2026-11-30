@@ -34,6 +34,7 @@ from app.capabilities.knowledge.service import (
     FindingAlreadyReviewedError,
     InvalidEntityUpdateError,
     InvalidRelationError,
+    JobLaneBusyError,
     KnowledgeService,
     NotFoundError,
     RelationExistsError,
@@ -147,13 +148,28 @@ async def start_extraction(
     """Enqueue entity extraction for a chapter. The worker does the rest; poll
     ``GET /api/jobs/{job_id}`` — the row's state is the answer.
 
+    One extraction runs per novel at a time. Asking again for the same chapter
+    answers the queued or running job's id (202). Asking for another chapter
+    while one is queued or running is HTTP 409, and the detail names that job:
+    the requested chapter is refused, never silently replaced or adopted.
+
     Respond with HTTP 404 for an absent or unowned novel or chapter, including
-    a chapter from a different novel, or HTTP 409 when setup is required.
+    a chapter from a different novel. Respond with HTTP 409 when setup is
+    required, or when the novel's extraction lane already carries a job for
+    another chapter.
     """
     try:
         job = await service.enqueue_extraction(novel_id, payload.chapter_id)
     except NotFoundError:
         raise HTTPException(status_code=404, detail="novel or chapter not found") from None
+    except JobLaneBusyError as busy:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "an extraction for another chapter is already queued or running"
+                f" (job {busy.job.id})"
+            ),
+        ) from None
     except SetupRequiredError:
         raise HTTPException(status_code=409, detail="setup required") from None
     return ExtractionAccepted(job_id=job.id)
@@ -246,6 +262,9 @@ async def discard_suggestion(suggestion_id: UUID, service: ServiceDep) -> Sugges
 async def start_consistency(novel_id: UUID, service: ServiceDep) -> ConsistencyAccepted:
     """Enqueue the whole-novel consistency check. The worker does the rest;
     poll ``GET /api/jobs/{job_id}`` — the row's state is the answer.
+
+    One check runs per novel: when the book already has a queued or running
+    check, the answer is that job's id (202), not a second run.
 
     Raise HTTP 404 for an absent or unowned novel, or HTTP 409 if setup is required.
     """

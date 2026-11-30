@@ -144,6 +144,9 @@ export interface paths {
          * @description Enqueue the whole-novel consistency check. The worker does the rest;
          *     poll ``GET /api/jobs/{job_id}`` — the row's state is the answer.
          *
+         *     One check runs per novel: when the book already has a queued or running
+         *     check, the answer is that job's id (202), not a second run.
+         *
          *     Raise HTTP 404 for an absent or unowned novel, or HTTP 409 if setup is required.
          */
         post: operations["start_consistency_api_knowledge_consistency__novel_id__post"];
@@ -325,8 +328,15 @@ export interface paths {
          * @description Enqueue entity extraction for a chapter. The worker does the rest; poll
          *     ``GET /api/jobs/{job_id}`` — the row's state is the answer.
          *
+         *     One extraction runs per novel at a time. Asking again for the same chapter
+         *     answers the queued or running job's id (202). Asking for another chapter
+         *     while one is queued or running is HTTP 409, and the detail names that job:
+         *     the requested chapter is refused, never silently replaced or adopted.
+         *
          *     Respond with HTTP 404 for an absent or unowned novel or chapter, including
-         *     a chapter from a different novel, or HTTP 409 when setup is required.
+         *     a chapter from a different novel. Respond with HTTP 409 when setup is
+         *     required, or when the novel's extraction lane already carries a job for
+         *     another chapter.
          */
         post: operations["start_extraction_api_knowledge_extraction__novel_id__post"];
         delete?: never;

@@ -20,7 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from app.kernel.db.session import Session
 from app.kernel.db.testsupport import seed_user, url_for
 from app.kernel.db.testsupport import test_database as this_run
-from app.kernel.jobs import Job, enqueue
+from app.kernel.jobs import Job, active_job, enqueue
 from app.kernel.jobs import runtime as jobs_runtime
 from app.kernel.jobs import worker as jobs_worker
 from app.kernel.jobs.models import DONE, FAILED, QUEUED, RUNNING
@@ -92,6 +92,52 @@ async def test_an_uncommitted_enqueue_leaves_nothing_behind(a_user: None) -> Non
         await session.rollback()
 
     assert await _count() == 0
+
+
+async def test_active_job_answers_only_queued_or_running_rows_for_the_subject(
+    a_user: None,
+) -> None:
+    """The enqueue look skips settled rows and other subjects' work.
+
+    Only queued and running rows claim a lane, and only the rows whose payload
+    names the requested subject: a done row for this novel is history, and a
+    fresh row for another novel is not this lane's.
+    """
+    settled = await _enqueue("kind", {"novel_id": "first-novel", "chapter_id": "c1"})
+    async with Session() as session:
+        await session.execute(update(Job).where(Job.id == settled.id).values(status=DONE))
+        await session.commit()
+    other = await _enqueue("kind", {"novel_id": "second-novel"})
+    running = await _enqueue("kind", {"novel_id": "first-novel", "chapter_id": "c2"})
+    async with Session() as session:
+        await session.execute(update(Job).where(Job.id == running.id).values(status=RUNNING))
+        await session.commit()
+
+    async with Session() as session:
+        found = await active_job(session, OWNER, "kind", {"novel_id": "first-novel"})
+
+    assert found is not None
+    assert found.id == running.id
+    assert found.id != other.id
+
+
+async def test_active_job_breaks_a_created_at_tie_by_id(a_user: None) -> None:
+    """Two rows stamped the same instant still adopt deterministically.
+
+    The guard's answer must not depend on heap order when timestamps tie, so
+    the id is the tiebreaker — the oldest row, then the lowest id.
+    """
+    first = await _enqueue("kind", {"novel_id": "novel"})
+    second = await _enqueue("kind", {"novel_id": "novel"})
+    async with Session() as session:
+        await session.execute(update(Job).values(created_at=datetime(2026, 1, 1, tzinfo=UTC)))
+        await session.commit()
+
+    async with Session() as session:
+        found = await active_job(session, OWNER, "kind", {"novel_id": "novel"})
+
+    assert found is not None
+    assert found.id == min(first.id, second.id)
 
 
 async def test_two_concurrent_claims_exactly_one_wins(a_user: None) -> None:

@@ -5491,7 +5491,7 @@
     },
     "/api/knowledge/consistency/{novel_id}": {
       "post": {
-        "description": "Enqueue the whole-novel consistency check. The worker does the rest;\npoll ``GET /api/jobs/{job_id}`` — the row's state is the answer.\n\nRaise HTTP 404 for an absent or unowned novel, or HTTP 409 if setup is required.",
+        "description": "Enqueue the whole-novel consistency check. The worker does the rest;\npoll ``GET /api/jobs/{job_id}`` — the row's state is the answer.\n\nOne check runs per novel: when the book already has a queued or running\ncheck, the answer is that job's id (202), not a second run.\n\nRaise HTTP 404 for an absent or unowned novel, or HTTP 409 if setup is required.",
         "operationId": "start_consistency_api_knowledge_consistency__novel_id__post",
         "parameters": [
           {
@@ -5922,7 +5922,7 @@
     },
     "/api/knowledge/extraction/{novel_id}": {
       "post": {
-        "description": "Enqueue entity extraction for a chapter. The worker does the rest; poll\n``GET /api/jobs/{job_id}`` — the row's state is the answer.\n\nRespond with HTTP 404 for an absent or unowned novel or chapter, including\na chapter from a different novel, or HTTP 409 when setup is required.",
+        "description": "Enqueue entity extraction for a chapter. The worker does the rest; poll\n``GET /api/jobs/{job_id}`` — the row's state is the answer.\n\nOne extraction runs per novel at a time. Asking again for the same chapter\nanswers the queued or running job's id (202). Asking for another chapter\nwhile one is queued or running is HTTP 409, and the detail names that job:\nthe requested chapter is refused, never silently replaced or adopted.\n\nRespond with HTTP 404 for an absent or unowned novel or chapter, including\na chapter from a different novel. Respond with HTTP 409 when setup is\nrequired, or when the novel's extraction lane already carries a job for\nanother chapter.",
         "operationId": "start_extraction_api_knowledge_extraction__novel_id__post",
         "parameters": [
           {
