@@ -1,14 +1,17 @@
 """The mechanical viewport floor under every E2E flow: the page fits, panels cover.
 
-Two assertions, the ones a narrow window fails first. ``assert_page_fits`` is
-the honest whole-page measure — the document's ``scrollWidth`` against the
-viewport's width, not a screenshot's — and, where an editor is on screen, the
-prose column's **content box** (its bounding rect minus its own computed
-horizontal paddings) against the 320 px a sentence needs. ``assert_overlay``
-is the narrow-window panel contract: a panel floating over the editor must
-lie at least half onto it, and the editor's width must not move by so much as
-a pixel when the panel arrives — a panel that squeezes instead of covers or
-merely clips an edge fails here, at the delta, not by eye.
+``assert_page_fits`` measures the layout itself, not a screenshot: the
+document's ``scrollWidth`` against the viewport's width; the shell's ``#main``
+box against its own client width (since P8 the shell scrolls *inside* main, so
+the document can stay narrow while that box overflows); and the document's
+``scrollHeight`` against the viewport's height (chrome must not manufacture a
+scrollbar). Where an editor is on screen, the prose column's **content box**
+(its bounding rect minus its own computed horizontal paddings) must also clear
+the 320 px a sentence needs. ``assert_overlay`` is the narrow-window panel
+contract: a panel floating over the editor must lie at least half onto it, and
+the editor's width must not move by so much as a pixel when the panel arrives
+— a panel that squeezes instead of covers or merely clips an edge fails here,
+at the delta, not by eye.
 
 Like the a11y floor beside it, the helper is deliberately unable to pass
 without having measured: a missing viewport, a selector that matches nothing
@@ -46,14 +49,15 @@ _MEASURE_CONTENT_BOX = r"""
 """
 
 # Every fit number in one layout read: the document's two scroll faces, the
-# shell's own main box, and the viewport — one evaluate so the numbers cannot
-# disagree about a layout that changed between two reads.
+# shell's own main box, and the viewport height — one evaluate so the numbers
+# cannot disagree about a layout that changed between two reads. The viewport
+# width comes from ``page.viewport_size``; a second copy here would be dead
+# weight that could disagree with the size the page was actually given.
 _MEASURE_FITS = r"""
 () => {
   const main = document.getElementById("main");
   return {
     documentScrollWidth: document.documentElement.scrollWidth,
-    viewportWidth: window.innerWidth,
     main: main === null ? null : { scrollWidth: main.scrollWidth, clientWidth: main.clientWidth },
     documentScrollHeight: document.documentElement.scrollHeight,
     viewportHeight: window.innerHeight,
@@ -94,16 +98,13 @@ def assert_page_fits(page: Page, *, prose_selector: str | None = None) -> None:
         pytest.fail(f"the fit measurement came back malformed on {page.url}: {measured!r}")
     fits = cast("dict[str, object]", measured)
 
-    def number(key: str) -> float:
-        value = fits.get(key)
-        if not isinstance(value, (int, float)):
-            pytest.fail(f"the fit measurement came back malformed on {page.url}: {measured!r}")
-        return float(value)
-
-    if number("documentScrollWidth") > viewport["width"]:
+    document_scroll_width = fits.get("documentScrollWidth")
+    if not isinstance(document_scroll_width, (int, float)):
+        pytest.fail(f"the fit measurement came back malformed on {page.url}: {measured!r}")
+    if float(document_scroll_width) > viewport["width"]:
         pytest.fail(
             f"the page overflows its viewport on {page.url}: "
-            f"scrollWidth {fits.get('documentScrollWidth')} > {viewport['width']}px"
+            f"scrollWidth {document_scroll_width} > {viewport['width']}px"
         )
     main = fits.get("main")
     if not isinstance(main, dict):
@@ -118,11 +119,17 @@ def assert_page_fits(page: Page, *, prose_selector: str | None = None) -> None:
             f"main scrollWidth {main_scroll}px > clientWidth {main_client}px — "
             f"the shell's own box scrolls sideways though the document does not"
         )
-    if number("documentScrollHeight") > number("viewportHeight") + 1:
+    document_scroll_height = fits.get("documentScrollHeight")
+    viewport_height = fits.get("viewportHeight")
+    if not isinstance(document_scroll_height, (int, float)) or not isinstance(
+        viewport_height, (int, float)
+    ):
+        pytest.fail(f"the fit measurement came back malformed on {page.url}: {measured!r}")
+    if float(document_scroll_height) > float(viewport_height) + 1:
         pytest.fail(
             f"chrome manufactures a scrollbar on {page.url}: document "
-            f"scrollHeight {fits.get('documentScrollHeight')}px > viewport "
-            f"{fits.get('viewportHeight')}px"
+            f"scrollHeight {document_scroll_height}px > viewport "
+            f"{viewport_height}px"
         )
     if prose_selector is None:
         return
