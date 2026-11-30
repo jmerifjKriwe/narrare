@@ -22,11 +22,11 @@ name: Release Please
 #
 # The token is a GitHub App installation token, not `secrets.GITHUB_TOKEN`, for
 # two reasons. Resources created with `GITHUB_TOKEN` trigger no workflow runs, so
-# `ci-required`, the ruleset's single required status check, would never appear
-# on the release PR and it could only be merged with an admin bypass. And this
-# repository keeps "Allow GitHub
-# Actions to create and approve pull requests" off, so automation can never
-# satisfy the required approval itself: the App authors the PR, a human approves.
+# `ci-required` and `release-gates-required`, the ruleset's two required status
+# checks, would never appear on the release PR and it could only be merged with
+# an admin bypass. And this repository keeps "Allow GitHub Actions to create
+# and approve pull requests" off, so automation can never satisfy the required
+# approval itself: the App authors the PR, a human approves.
 
 on:
   push:

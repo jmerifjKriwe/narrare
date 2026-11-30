@@ -3,15 +3,16 @@
 **Status:** as configured on 2026-11-30 (first captured 2026-11-05) (the [GitHub platform design](../superpowers/specs/2026-11-05-github-platform-design.md) and the [tag-driven release design](../superpowers/specs/2026-11-30-tag-driven-release-design.md) are the record of the decisions and their reasons; this page is the map of what now exists, not a second rulebook)
 
 What lives here: `.github/workflows/` (the workflows), `.github/actions/` (the
-composite setup), `.github/dependabot.yml`, the repository settings and the
-main ruleset. Everything below describes state — why each piece is shaped the
-way it is lives in the design spec, not here.
+composite setup and the `release-pr` detector), `.github/dependabot.yml`, the
+repository settings and the main ruleset. Everything below describes state —
+why each piece is shaped the way it is lives in the design spec, not here.
 
 ## Workflow map
 
 | File | Triggers | Jobs | Blocks merge |
 | --- | --- | --- | --- |
-| `ci.yml` | `pull_request`, `pull_request_review: [submitted]`, `push: main`, `workflow_dispatch` | `lint-types` (calls `_lint.yml`), `changes`, `version-bump` (release PR only), `tests` (calls `_test.yml`), `frontend`, `sonar`, `build`, `video-check`, `e2e-suites` (matrix, calls `_e2e.yml`), `dependency-review` (PR only), `workflow-lint`, `container`, `container-e2e`, `container-upgrade`, `container-external` (approved release PR only), `ci-required` | yes — `ci-required` is the ruleset's only required check |
+| `ci.yml` | `pull_request`, `push: main`, `workflow_dispatch` | `lint-types` (calls `_lint.yml`), `changes` (calls the `release-pr` composite action), `tests` (calls `_test.yml`), `frontend`, `sonar`, `build`, `video-check`, `e2e-suites` (matrix, calls `_e2e.yml`), `dependency-review` (PR only), `workflow-lint`, `ci-required` | yes — `ci-required` is one of the ruleset's two required checks |
+| `release-gates.yml` | `pull_request`, `pull_request_review: [submitted]` | `changes` (calls the `release-pr` composite action), `version-bump` (release PR only), `container`, `container-e2e`, `container-upgrade`, `container-external` (approved release PR only), `release-gates-required` | yes — `release-gates-required` is the other required check; it reports green on a non-release PR so every PR carries it |
 | `nightly.yml` | `schedule` (daily 03:17 UTC), `workflow_dispatch` | `gate`, `audit`, `lint-types`, `tests`, `frontend`, `build`, `container` (build + smoke, no push), `e2e-suites` (every capability), `nightly-result` | no — a red run reports through the [`ci/nightly` issue](#the-nightly-and-its-audit) |
 | `release-please.yml` | `push: main`, `workflow_dispatch` | `release-please` | no |
 | `codeql.yml` | `pull_request` (every PR), `push: main` (code paths), `schedule` (weekly, Sunday 06:07 UTC), `workflow_dispatch` | `analyze` (matrix: `python`, `javascript-typescript`, `actions`) | no — advisory |
@@ -49,13 +50,13 @@ one running and one queued job per group, so a third publish can displace the
 queued one; that Release stays a draft and can be dispatched again, and
 displacement can never move a shared tag backward. A failure before the final
 step leaves the Release a draft. Within `publish.yml`, no release image is built
-before the tag or a second time after it. The approval-triggered `ci.yml`
-candidate remains a separate pre-merge gate and is not the image this workflow
-promotes. SBOM and build-provenance attestation are named in the workflow's own
-header as still missing, not silently absent. The final job runs
-in the `release` environment; that environment currently has no protection
-rules, so publication is automatic once every gate succeeds — the human gate is
-the release-PR approval and the tag push, not a reviewer here.
+before the tag or a second time after it. The approval-triggered
+`release-gates.yml` candidate remains a separate pre-merge gate and is not the
+image this workflow promotes. SBOM and build-provenance attestation are named
+in the workflow's own header as still missing, not silently absent. The final
+job runs in the `release` environment; that environment currently has no
+protection rules, so publication is automatic once every gate succeeds — the
+human gate is the release-PR approval and the tag push, not a reviewer here.
 
 `_lint.yml`, `_test.yml` and `_e2e.yml` declare no trigger of their own
 (`on: workflow_call` only): each defines one job (`lint-types`, `tests`,
@@ -84,8 +85,8 @@ Three named, deliberate shapes a reader should not "fix":
   1. an actionlint release ships `$/` support and the pin is bumped to it, or
   2. `sha_pinning_required` (see settings below) rejects the `./`
      self-reference.
-  The trade is commented at every site (`ci.yml`, `nightly.yml`,
-  `_lint.yml`, `_test.yml`, `_e2e.yml`).
+  The trade is commented at every site (`ci.yml`, `release-gates.yml`,
+  `nightly.yml`, `_lint.yml`, `_test.yml`, `_e2e.yml`).
 - **Pin hygiene.** Actions are pinned by commit SHA with a trailing release
   comment; Dependabot's weekly `github-actions` group keeps them current.
   Five values it cannot see are read from the tree by
@@ -113,22 +114,28 @@ Three named, deliberate shapes a reader should not "fix":
   Keep the steps apart; a pipe there re-opens them and drops
   Pinned-Dependencies below 10.
 
-## `ci-required` — the required-check aggregator
+## `ci-required` and `release-gates-required` — the required-check aggregators
 
-The ruleset requires `ci-required` and nothing else, so a job split never
-edits the ruleset. It judges three modes: an ordinary PR, a release PR (heavy
-jobs are skips by design, `version-bump` must pass), and a review of the release
-PR. An approved release-PR review requires the four `container*` jobs to pass;
-a non-approved release-PR review stays red; a review of any other PR owes no
-artefact gate and is green when `changes` succeeded. The tag-driven `publish.yml`
-release remains separate: it builds and promotes the tagged commit outside
-`ci-required`. The job runs
+The ruleset requires `ci-required` and `release-gates-required`, so moving a
+gate between workflows edits the ruleset once and then stays put. `ci-required`
+covers the PR/push/dispatch work; a release PR still owes the dependency
+review there, while every other heavy gate is a skip and the release gates
+live in `release-gates.yml`. The two workflows share the
+`.github/actions/release-pr` composite action, so the release-PR verdict has
+one definition: the release branch in this repository, and a diff that touches
+only `scripts/affected.py`'s RELEASE set.
+
+`release-gates-required` judges three modes: a non-release PR (green, so the
+required check is present on every PR), a release PR (`version-bump` must pass),
+and a review of the release PR (approval and all four `container*` gates must
+pass). The tag-driven `publish.yml` release remains separate: it builds and
+promotes the tagged commit outside both aggregators. Both jobs run
 `if: always()` (a skipped required check passes — the hole this closes) and
-judges each result explicitly against the `needs` list it carries.
+judge each result explicitly against the `needs` list they carry.
 
 The verdicts — which skipped gate is owed, which result is red, and why — are
-stated once, in the `ci-required` job comment in `ci.yml`. This page does not
-repeat them: a second copy is a second thing to drift.
+stated once, in the aggregator job comments in the two workflows. This page
+does not repeat them: a second copy is a second thing to drift.
 
 ## `scripts/affected.py` — who owes which suite
 
@@ -158,7 +165,7 @@ exits 2; an unknown changed file path still fails open to every suite.
 
 | Element | State |
 | --- | --- |
-| Required status checks | `ci-required` only, strict (branches must be up to date) |
+| Required status checks | `ci-required` and `release-gates-required`, strict (branches must be up to date) |
 | Merge methods | `merge` only — squash and rebase are off |
 | `pull_request` | 1 approval; `require_last_push_approval`; `dismiss_stale_reviews_on_push: false`; `require_extra_approval_for_unattributed_changes: true`; review-thread resolution required |
 | `copilot_code_review`, `code_quality` | kept |
@@ -191,8 +198,8 @@ dashboard, not in a repository file. Current state:
   allowlist: empty.
 - "Let Sourcery approve pull requests": **off** — a bot approval would
   satisfy the 1-approval rule for foreign PRs too.
-- The "Sourcery review" check is advisory: it names no context in
-  `ci-required`, so it never blocks a merge. The dependency review is what
+- The "Sourcery review" check is advisory: it names no context in either
+  aggregator, so it never blocks a merge. The dependency review is what
   blocks a pull request; CodeQL — advisory like Sourcery — feeds the
   Security tab for triage.
 
@@ -205,7 +212,7 @@ stay untouched.
 ## CodeQL (advanced setup)
 
 `codeql.yml`, advanced-setup CodeQL replacing repository default setup, and
-advisory — it names no context in `ci-required`, so a finding is a triage
+advisory — it names no context in either aggregator, so a finding is a triage
 item, never a blocked merge.
 
 - Languages: `python`, `javascript-typescript`, `actions` — one runner per

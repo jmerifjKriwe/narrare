@@ -3,7 +3,7 @@
 release-please creates a tag and a draft Release; ``publish.yml`` builds and
 gates the image from that tag and publishes the draft only in its final step.
 The Stage-2 approval-triggered candidate remains a separate pre-merge gate in
-``ci.yml``; it is not the image the tag-driven release promotes.
+``release-gates.yml``; it is not the image the tag-driven release promotes.
 
 The tag resolution, the draft wait and the previous-release lookup are shell
 verdicts, so they are executed for real against fake ``gh`` and ``docker``
@@ -26,6 +26,8 @@ ROOT = Path(__file__).resolve().parents[3]
 WORKFLOWS = ROOT / ".github" / "workflows"
 PUBLISH = WORKFLOWS / "publish.yml"
 CI = WORKFLOWS / "ci.yml"
+RELEASE_GATES = WORKFLOWS / "release-gates.yml"
+RELEASE_PR_ACTION = ROOT / ".github" / "actions" / "release-pr" / "action.yml"
 CONFIG = ROOT / "release-please-config.json"
 
 GATE_JOBS = ("container", "container-e2e", "container-upgrade", "container-external")
@@ -104,41 +106,227 @@ def test_publish_runs_on_release_tags_and_manual_dispatch_only() -> None:
     assert trigger["workflow_dispatch"]["inputs"]["tag"]["required"] == "true"
 
 
-def test_ci_keeps_the_stage2_approval_gates_beside_tag_publish() -> None:
-    workflow = _load_yaml(CI)
-    jobs = workflow["jobs"]
-    required = jobs["ci-required"]
+def test_ci_and_release_gates_split_the_stage2_approval_gates() -> None:
+    ci = _load_yaml(CI)
+    release = _load_yaml(RELEASE_GATES)
+    ci_jobs = ci["jobs"]
+    release_jobs = release["jobs"]
+    required = ci_jobs["ci-required"]
+    assert required["name"] == "ci-required"
 
-    assert workflow["on"]["pull_request_review"]["types"] == ["submitted"]
-    assert "video-check" in jobs
+    # ci.yml is the PR/push/dispatch gate only: a review starts no second
+    # run full of skips, and the release gates have moved out.
+    assert "pull_request_review" not in ci["on"]
+    assert "pull_request" in ci["on"]
+    assert ci["on"]["push"]["branches"] == ["main"]
+    assert "workflow_dispatch" in ci["on"]
+    for job in ("version-bump", *GATE_JOBS):
+        assert job not in ci_jobs, f"ci.yml still carries the release gate {job!r}"
+
+    # video-check stays a normal PR gate and is judged by ci-required.
+    assert "video-check" in ci_jobs
     assert "video-check" in _needs(required)
-    video_guard = str(jobs["video-check"]["if"])
-    assert "github.event_name != 'pull_request_review'" in video_guard
-    assert "needs.changes.outputs.release_pr != 'true'" in video_guard
+    assert "needs.changes.outputs.release_pr != 'true'" in str(ci_jobs["video-check"]["if"])
 
+    # The review workflow owns the approval-triggered artefact gates.
+    assert release["on"]["pull_request_review"]["types"] == ["submitted"]
+    assert "pull_request" in release["on"]
+    version_guard = str(release_jobs["version-bump"]["if"])
+    assert "github.event_name == 'pull_request'" in version_guard
+    assert "needs.changes.outputs.release_pr == 'true'" in version_guard
     for job in GATE_JOBS:
-        assert job in jobs, f"ci.yml is missing the Stage-2 {job!r} gate"
-        condition = str(jobs[job]["if"])
+        assert job in release_jobs, f"release-gates.yml is missing the {job!r} gate"
+        condition = str(release_jobs[job]["if"])
         assert "github.event_name == 'pull_request_review'" in condition
         assert "github.event.review.state == 'approved'" in condition
         assert "needs.changes.outputs.release_pr == 'true'" in condition
-    assert set(GATE_JOBS) <= set(_needs(required))
 
-    # The aggregator consumes and judges every owned container result, while
-    # publish.yml owns the independent tag-driven release path.
-    step = _steps(required)[0]
-    env = step.get("env")
-    assert isinstance(env, dict), "ci-required has no gate-result environment"
-    verdict = str(step.get("run", ""))
-    assert env["VIDEO_CHECK"] == "${{ needs.video-check.result }}"
-    assert verdict.count('"video-check=$VIDEO_CHECK"') == 3
+    # Both workflows take the release-PR verdict from the same composite.
+    for workflow in (ci, release):
+        changes = workflow["jobs"]["changes"]
+        release_step = next(step for step in _steps(changes) if step.get("id") == "release")
+        assert str(release_step["uses"]).startswith("./.github/actions/release-pr")
+        assert set(release_step["with"]) == {
+            "event",
+            "base_sha",
+            "head_sha",
+            "head_repo",
+            "head_ref",
+            "repo",
+        }
+        assert release_step["with"]["event"] == "${{ github.event_name }}"
+        assert changes["outputs"]["release_pr"] == "${{ steps.release.outputs.release_pr }}"
+
+    # Each aggregator judges only the gates it owns, while publish.yml owns
+    # the independent tag-driven release path. Both run `always()`: a skipped
+    # required check passes, which is the hole the aggregators close.
+    assert required["if"] == "always()"
+    assert release_jobs["release-gates-required"]["if"] == "always()"
+    required_env = _steps(required)[0]["env"]
+    assert isinstance(required_env, dict), "ci-required has no gate-result environment"
+    for variable in (
+        "VERSION_BUMP",
+        "CONTAINER",
+        "CONTAINER_E2E",
+        "CONTAINER_UPGRADE",
+        "CONTAINER_EXTERNAL",
+    ):
+        assert variable not in required_env
+    assert required_env["VIDEO_CHECK"] == "${{ needs.video-check.result }}"
+    ci_verdict = str(_steps(required)[0].get("run", ""))
+    # The release branch still owes the dependency review (the normal branch
+    # carries the same note, so the line appears twice).
+    assert (
+        ci_verdict.count('"dependency-review=$DEPENDENCY_REVIEW (a pull request owes the review)"')
+        == 2
+    )
+    # Every heavy gate is named in the release-PR skip loop: dropping one from
+    # the loop must fail here, not slip through a single count.
+    release_loop = next(
+        line
+        for line in ci_verdict.splitlines()
+        if line.strip().startswith('for gate in "lint-types=$LINT_TYPES"')
+        and '"e2e-suites=$SUITES"' in line
+    )
+    for gate in (
+        "lint-types",
+        "tests",
+        "frontend",
+        "build",
+        "video-check",
+        "workflow-lint",
+        "e2e-suites",
+    ):
+        assert f'"{gate}=' in release_loop, f"{gate} is missing from the release-PR skip guard"
+
+    release_required = release_jobs["release-gates-required"]
+    assert release_required["name"] == "release-gates-required"
+    assert set(_needs(release_required)) == {"changes", "version-bump", *GATE_JOBS}
+    release_env = _steps(release_required)[0]["env"]
+    assert isinstance(release_env, dict), "release-gates-required has no gate-result environment"
+    release_verdict = str(_steps(release_required)[0].get("run", ""))
     for job, variable in zip(
         GATE_JOBS,
         ("CONTAINER", "CONTAINER_E2E", "CONTAINER_UPGRADE", "CONTAINER_EXTERNAL"),
         strict=True,
     ):
-        assert env[variable] == "${{ needs." + job + ".result }}"
-        assert f'"{job}=${variable}"' in verdict
+        assert release_env[variable] == "${{ needs." + job + ".result }}"
+        assert f'"{job}=${variable}"' in release_verdict
+
+
+def _release_pr_step() -> dict[str, Any]:
+    action = _load_yaml(RELEASE_PR_ACTION)
+    return next(step for step in action["runs"]["steps"] if step.get("id") == "detect")
+
+
+def _action_input_env(step: dict[str, Any], inputs: dict[str, str]) -> dict[str, str]:
+    """Resolve the action's ``env:`` block from its ``${{ inputs.* }}`` values."""
+    env: dict[str, str] = {}
+    for key, value in step["env"].items():
+        text = str(value)
+        prefix, suffix = "${{ inputs.", " }}"
+        assert text.startswith(prefix) and text.endswith(suffix), text
+        env[key] = inputs[text[len(prefix) : -len(suffix)]]
+    return env
+
+
+def _release_repo(tmp_path: Path) -> tuple[Path, str, str, str]:
+    """A repo with the real resolver: base, release-only and mixed commits."""
+    repo = tmp_path / "release-repo"
+    repo.mkdir()
+    _git(repo, "init", "-b", "main")
+    _git(repo, "config", "user.name", "Test")
+    _git(repo, "config", "user.email", "test@example.com")
+    _git(repo, "config", "commit.gpgsign", "false")
+    (repo / "scripts").mkdir()
+    shutil.copy2(ROOT / "scripts" / "affected.py", repo / "scripts" / "affected.py")
+    (repo / "CHANGELOG.md").write_text("1.0.0\n", encoding="utf-8")
+    (repo / "other.txt").write_text("base\n", encoding="utf-8")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-m", "chore: fixture")
+    base = _git(repo, "rev-parse", "HEAD").stdout.strip()
+    (repo / "CHANGELOG.md").write_text("1.0.1\n", encoding="utf-8")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-m", "chore: release")
+    release = _git(repo, "rev-parse", "HEAD").stdout.strip()
+    (repo / "other.txt").write_text("changed\n", encoding="utf-8")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-m", "chore: other")
+    other = _git(repo, "rev-parse", "HEAD").stdout.strip()
+    return repo, base, release, other
+
+
+def _run_release_pr(
+    tmp_path: Path,
+    repo: Path,
+    *,
+    base: str,
+    head: str,
+    event: str = "pull_request",
+    head_repo: str = "Owner/Repo",
+    head_ref: str = "release-please--branches--main--components--narrare",
+    repo_name: str = "Owner/Repo",
+) -> tuple[subprocess.CompletedProcess[str], dict[str, str]]:
+    step = _release_pr_step()
+    run = step.get("run")
+    assert isinstance(run, str), "the release-pr action has no shell script"
+    output = tmp_path / "release-pr-output"
+    output.write_text("", encoding="utf-8")
+    bash = shutil.which("bash")
+    assert bash is not None, "bash is required to run the action"
+    inputs = {
+        "event": event,
+        "base_sha": base,
+        "head_sha": head,
+        "head_repo": head_repo,
+        "head_ref": head_ref,
+        "repo": repo_name,
+    }
+    env = {
+        **os.environ,
+        **_action_input_env(step, inputs),
+        "GITHUB_OUTPUT": str(output),
+    }
+    completed = subprocess.run(  # noqa: S603  # nosec  # fixed argv, trusted action script
+        [bash, "-c", run],
+        cwd=repo,
+        check=False,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        env=env,
+    )
+    return completed, _outputs(output)
+
+
+def test_the_release_pr_action_classifies_the_release_branch(tmp_path: Path) -> None:
+    repo, base, release, other = _release_repo(tmp_path)
+
+    completed, outputs = _run_release_pr(tmp_path, repo, base=base, head=release)
+    assert completed.returncode == 0, completed.stderr
+    assert outputs == {"release_pr": "true"}
+
+    # A fork may reuse the branch name; only this repository's head counts.
+    completed, outputs = _run_release_pr(
+        tmp_path, repo, base=base, head=release, head_repo="Fork/Repo"
+    )
+    assert completed.returncode == 0, completed.stderr
+    assert outputs == {"release_pr": "false"}
+
+    # Only a pull request can be a release PR.
+    completed, outputs = _run_release_pr(tmp_path, repo, event="push", base="", head="")
+    assert completed.returncode == 0, completed.stderr
+    assert outputs == {"release_pr": "false"}
+
+    # An empty diff is a broken handoff, not "nothing changed".
+    completed, _empty_outputs = _run_release_pr(tmp_path, repo, base=base, head=base)
+    assert completed.returncode != 0
+    assert "empty change set" in completed.stdout + completed.stderr
+
+    # The release branch carrying a non-release file is refused, not judged.
+    completed, _mixed_outputs = _run_release_pr(tmp_path, repo, base=base, head=other)
+    assert completed.returncode != 0
+    assert "non-release diff" in completed.stdout + completed.stderr
 
 
 def test_publish_owns_the_four_gates_and_publishes_the_draft_last() -> None:
