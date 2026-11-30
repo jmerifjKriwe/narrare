@@ -61,8 +61,15 @@ runs:
         base="http://127.0.0.1:$PORT"
         # The startup line names the connection the app resolved: a wrong
         # NARRE_DB_* parsing is otherwise invisible on a green smoke.
-        docker logs smoke-app 2>&1 | grep -q 'database NARRE_DB_\* → narrare@smoke-pg:5432/narrare'
-        asset=$(curl -sf "$base/" | grep -o '/assets/[^"]*\.js' | head -1)
+        # Read the log to EOF before asserting: `docker logs | grep -q` closes
+        # the pipe on the first match, and the writer then dies of SIGPIPE
+        # under `pipefail` (the v0.6.2 release lost exactly that race).
+        log=$(docker logs smoke-app 2>&1)
+        [[ $log == *'database NARRE_DB_* → narrare@smoke-pg:5432/narrare'* ]]
+        shell=$(curl -sf "$base/")
+        asset_re='/assets/[^"]*\.js'
+        asset=""
+        if [[ $shell =~ $asset_re ]]; then asset=${BASH_REMATCH[0]}; fi
         [ -n "$asset" ]
         curl -sf -o /dev/null "$base$asset"
         curl -sf -o /dev/null "$base/THIRD-PARTY-NOTICES.txt"
@@ -72,10 +79,12 @@ runs:
         curl -sf -o /dev/null "$base/favicon.svg"
         curl -sf -o /dev/null "$base/fonts/eb-garamond-latin.woff2"
         # A first boot on an empty database runs the whole history.
-        docker exec smoke-pg psql -U narrare -d narrare -tAc \
-          'select version_num from alembic_version' | grep -q .
-        docker exec smoke-pg psql -U narrare -d narrare -tAc \
-          "select count(*) from pg_extension where extname in ('vector','pg_trgm','unaccent')" | grep -qx 3
+        version=$(docker exec smoke-pg psql -U narrare -d narrare -tAc \
+          'select version_num from alembic_version')
+        grep -q . <<<"$version"
+        extensions=$(docker exec smoke-pg psql -U narrare -d narrare -tAc \
+          "select count(*) from pg_extension where extname in ('vector','pg_trgm','unaccent')")
+        grep -qx 3 <<<"$extensions"
 
     - name: Log the container's output when something failed
       if: failure()

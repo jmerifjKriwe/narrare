@@ -16,6 +16,7 @@ import json
 import os
 import shutil
 import subprocess  # nosec B404 - fixed argv invocations of bash, git and fakes, no shell
+import sys
 from pathlib import Path
 from typing import Any, cast
 
@@ -28,6 +29,7 @@ PUBLISH = WORKFLOWS / "publish.yml"
 CI = WORKFLOWS / "ci.yml"
 RELEASE_GATES = WORKFLOWS / "release-gates.yml"
 RELEASE_PR_ACTION = ROOT / ".github" / "actions" / "release-pr" / "action.yml"
+CONTAINER_SMOKE = ROOT / ".github" / "actions" / "container-smoke" / "action.yml"
 CONFIG = ROOT / "release-please-config.json"
 
 GATE_JOBS = ("container", "container-e2e", "container-upgrade", "container-external")
@@ -1183,3 +1185,539 @@ def test_publish_refuses_an_undecided_latest_flag(tmp_path: Path) -> None:
     assert completed.returncode != 0
     assert "did not decide" in completed.stdout + completed.stderr
     assert "release edit" not in gh_log, "an undecided release must never publish"
+
+
+FIRST_BOOT_STEP = "Assert the first boot"
+CURL_REQUESTS_LOG = "curl-requests"
+
+# The two fakes the container smoke talks to. The docker one matters most: it
+# writes its log in chunks and dies of SIGPIPE when the reader leaves early,
+# exactly like the real client, so the old `docker logs | grep -q` loses the
+# race here instead of only on a runner.
+_FAKE_DOCKER = """#!@PYTHON@
+import os
+import signal
+import sys
+import time
+
+# Python ignores SIGPIPE; docker does not. A write after the reader left must
+# kill this process (exit 141), not raise a swallowed BrokenPipeError.
+signal.signal(signal.SIGPIPE, signal.SIG_DFL)
+
+STARTUP = "database NARRE_DB_* → narrare@smoke-pg:5432/narrare"
+
+
+def startup_log():
+    lines = []
+    for index in range(1, 37):
+        lines.append(
+            "2026-11-30T12:00:%02dZ INFO     boot stage %02d %s" % (index, index, "x" * 140)
+        )
+    if os.environ.get("FAKE_LOG_WITHOUT_STARTUP") == "1":
+        lines[3] = "2026-11-30T12:00:04Z INFO     startup line withheld"
+    else:
+        lines[3] = STARTUP
+    return lines
+
+
+def psql(sql):
+    if "alembic_version" in sql:
+        return "" if os.environ.get("FAKE_ALEMBIC_EMPTY") == "1" else "0001_init"
+    if "pg_extension" in sql:
+        return "2" if os.environ.get("FAKE_EXTENSIONS") == "2" else "3"
+    sys.stderr.write("fake docker: unexpected sql %r\\n" % sql)
+    raise SystemExit(2)
+
+
+def main(arguments):
+    if arguments[:2] == ["logs", "smoke-app"]:
+        lines = startup_log()
+        # Three chunks, the startup line inside the first one, 0.3 s apart.
+        for number, start in enumerate((0, 12, 24)):
+            if number:
+                time.sleep(0.3)
+            for line in lines[start : start + 12]:
+                sys.stdout.write(line + "\\n")
+            sys.stdout.flush()
+        return 0
+    if arguments[:2] == ["exec", "smoke-pg"]:
+        command = arguments[2:]
+        if command[:5] == ["psql", "-U", "narrare", "-d", "narrare"]:
+            if command[5:6] == ["-tAc"] and len(command) == 7:
+                sys.stdout.write(psql(command[6]) + "\\n")
+                return 0
+    sys.stderr.write("fake docker: unexpected invocation %r\\n" % (arguments,))
+    return 2
+
+
+raise SystemExit(main(sys.argv[1:]))
+"""
+
+_FAKE_CURL = """#!@PYTHON@
+import os
+import sys
+
+ASSET = "/assets/index-abc123.js"
+STATIC = ("/THIRD-PARTY-NOTICES.txt", "/favicon.svg", "/fonts/eb-garamond-latin.woff2")
+CURL_LOG = os.environ["FAKE_CURL_LOG"]
+
+output = None
+url = ""
+arguments = sys.argv[1:]
+index = 0
+while index < len(arguments):
+    argument = arguments[index]
+    if argument == "-o":
+        output = arguments[index + 1]
+        index += 2
+    elif argument.startswith("-"):
+        index += 1
+    else:
+        url = argument
+        index += 1
+with open(CURL_LOG, "a", encoding="utf-8") as handle:
+    handle.write(url + "\\n")
+body = None
+if url.endswith("/"):
+    if os.environ.get("FAKE_SHELL_WITHOUT_ASSET") == "1":
+        body = '<!doctype html><title>Narrare</title><div id="root"></div>\\n'
+    else:
+        body = (
+            '<!doctype html><html><head>'
+            '<script type="module" src="/assets/index-abc123.js"></script>'
+            '</head><body><div id="root"></div></body></html>\\n'
+        )
+elif url.endswith(ASSET):
+    body = "console.log('narrare');\\n"
+elif any(url.endswith(path) for path in STATIC):
+    body = "static asset\\n"
+if body is None:
+    sys.stderr.write("fake curl: unexpected path %r\\n" % url)
+    raise SystemExit(22)
+# `curl -s` prints the body; `curl -s -o <file>` writes it to the file instead.
+if output is None:
+    sys.stdout.write(body)
+    sys.stdout.flush()
+else:
+    with open(output, "w", encoding="utf-8") as handle:
+        handle.write(body)
+raise SystemExit(0)
+"""
+
+
+def _install_fakes(tmp_path: Path, docker: str, curl: str) -> Path:
+    """A PATH holding the ``docker`` and ``curl`` scripts a step talks to."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    for name, script in (("docker", docker), ("curl", curl)):
+        executable = bin_dir / name
+        executable.write_text(script.replace("@PYTHON@", sys.executable), encoding="utf-8")
+        executable.chmod(0o755)
+    return bin_dir
+
+
+def _run_first_boot(
+    tmp_path: Path,
+    *,
+    without_startup: bool = False,
+    alembic_empty: bool = False,
+    extensions: str = "3",
+    without_asset: bool = False,
+) -> subprocess.CompletedProcess[str]:
+    """Run the container smoke's "Assert the first boot" script against fakes."""
+    action = _load_yaml(CONTAINER_SMOKE)
+    step = _step(action["runs"], FIRST_BOOT_STEP)
+    run = step.get("run")
+    assert isinstance(run, str), "the first-boot step has no shell script"
+
+    bin_dir = _install_fakes(tmp_path, _FAKE_DOCKER, _FAKE_CURL)
+    bash = shutil.which("bash")
+    assert bash is not None, "bash is required to run the action"
+    env = {
+        **os.environ,
+        "PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}",
+        "PORT": "8080",
+        "FAKE_LOG_WITHOUT_STARTUP": "1" if without_startup else "0",
+        "FAKE_ALEMBIC_EMPTY": "1" if alembic_empty else "0",
+        "FAKE_EXTENSIONS": extensions,
+        "FAKE_SHELL_WITHOUT_ASSET": "1" if without_asset else "0",
+        "FAKE_CURL_LOG": str(tmp_path / CURL_REQUESTS_LOG),
+    }
+    return subprocess.run(  # noqa: S603  # nosec  # fixed argv, trusted action script
+        [bash, "-c", run],
+        cwd=tmp_path,
+        check=False,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        env=env,
+    )
+
+
+def _smoke_failure(completed: subprocess.CompletedProcess[str]) -> str:
+    return (
+        f"exit {completed.returncode}\n"
+        f"--- stdout ---\n{completed.stdout}\n"
+        f"--- stderr ---\n{completed.stderr}"
+    )
+
+
+def test_the_first_boot_survives_a_log_reader_that_leaves_early(tmp_path: Path) -> None:
+    """The 0.3 s delay only shapes the RED; the green path does not depend on timing."""
+    # The fake docker dies of SIGPIPE on the write after its reader left, as
+    # the real one does: piping its log into `grep -q` loses that race under
+    # `pipefail` (publish run 46469290808 ended in exit 141 this way).
+    completed = _run_first_boot(tmp_path)
+
+    assert completed.returncode == 0, _smoke_failure(completed)
+    requests = (tmp_path / CURL_REQUESTS_LOG).read_text(encoding="utf-8").splitlines()
+    for path in (
+        "/",
+        "/assets/index-abc123.js",
+        "/THIRD-PARTY-NOTICES.txt",
+        "/favicon.svg",
+        "/fonts/eb-garamond-latin.woff2",
+    ):
+        assert any(url.endswith(path) for url in requests), (
+            f"{path} was never requested:\n" + "\n".join(requests)
+        )
+
+
+def test_the_first_boot_refuses_a_log_without_the_startup_line(tmp_path: Path) -> None:
+    completed = _run_first_boot(tmp_path, without_startup=True)
+
+    assert completed.returncode != 0, _smoke_failure(completed)
+
+
+def test_the_first_boot_refuses_an_empty_alembic_version(tmp_path: Path) -> None:
+    completed = _run_first_boot(tmp_path, alembic_empty=True)
+
+    assert completed.returncode != 0, _smoke_failure(completed)
+
+
+def test_the_first_boot_refuses_an_extension_count_below_three(tmp_path: Path) -> None:
+    completed = _run_first_boot(tmp_path, extensions="2")
+
+    assert completed.returncode != 0, _smoke_failure(completed)
+
+
+def test_the_first_boot_refuses_a_shell_without_an_asset(tmp_path: Path) -> None:
+    completed = _run_first_boot(tmp_path, without_asset=True)
+
+    assert completed.returncode != 0, _smoke_failure(completed)
+
+
+UPGRADE_SEED_STEP = "Seed a book on the previous version, then upgrade it"
+
+# The two fakes the upgrade step talks to. The docker one only tracks which
+# image is running; the curl one answers from a JSON "database" shared by the
+# two images, so data seeded on the previous image is still there after the
+# swap — and it models the wrap migration that moved chapter prose into a
+# scene.
+_FAKE_UPGRADE_DOCKER = """#!@PYTHON@
+import json
+import os
+import sys
+
+STATE = os.environ["FAKE_DOCKER_STATE"]
+
+
+def load():
+    try:
+        with open(STATE, encoding="utf-8") as handle:
+            return json.load(handle)
+    except FileNotFoundError:
+        return {"image": ""}
+
+
+def save(state):
+    with open(STATE, "w", encoding="utf-8") as handle:
+        json.dump(state, handle)
+
+
+def option(arguments, name):
+    if name in arguments:
+        index = arguments.index(name)
+        if index + 1 < len(arguments):
+            return arguments[index + 1]
+    return ""
+
+
+def main(arguments):
+    if arguments[:2] == ["network", "create"]:
+        print("network-id")
+        return 0
+    if arguments[:1] == ["run"]:
+        name = option(arguments, "--name")
+        if name == "upgrade-pg":
+            print("pg-container-id")
+            return 0
+        if name == "upgrade-app":
+            state = load()
+            state["image"] = arguments[-1]
+            save(state)
+            print("app-container-id")
+            return 0
+        if "--rm" in arguments:
+            print("fake-fernet-key")
+            return 0
+    if arguments[:2] == ["exec", "upgrade-pg"]:
+        return 0
+    if arguments[:1] == ["logs"]:
+        return 0
+    if arguments[:2] == ["rm", "-f"]:
+        if "upgrade-app" in arguments[2:]:
+            state = load()
+            state["image"] = ""
+            save(state)
+        return 0
+    if arguments[:2] == ["network", "rm"]:
+        return 0
+    sys.stderr.write("fake docker: unexpected invocation %r\\n" % (arguments,))
+    return 2
+
+
+raise SystemExit(main(sys.argv[1:]))
+"""
+
+_FAKE_UPGRADE_CURL = """#!@PYTHON@
+import json
+import os
+import sys
+
+NOVEL = "11111111-1111-4111-8111-111111111111"
+CHAPTER = "22222222-2222-4222-8222-222222222222"
+SCENE = "33333333-3333-4333-8333-333333333333"
+CANDIDATE = "narrare:candidate"
+NOVEL_CHAPTERS = "/api/writing/novels/%s/chapters" % NOVEL
+CHAPTER_URL = "/api/writing/chapters/%s" % CHAPTER
+CHAPTER_SCENES = CHAPTER_URL + "/scenes"
+
+DATABASE = os.environ["FAKE_UPGRADE_DB"]
+STATE = os.environ["FAKE_DOCKER_STATE"]
+
+
+def load():
+    try:
+        with open(DATABASE, encoding="utf-8") as handle:
+            return json.load(handle)
+    except FileNotFoundError:
+        return {"chapter_body": "", "scenes": []}
+
+
+def save(database):
+    with open(DATABASE, "w", encoding="utf-8") as handle:
+        json.dump(database, handle)
+
+
+def running_image():
+    try:
+        with open(STATE, encoding="utf-8") as handle:
+            return json.load(handle)["image"]
+    except FileNotFoundError:
+        return ""
+
+
+def wrap_migration(database):
+    # The candidate's migration chain wraps every chapter body into one
+    # untitled scene; the previous image kept it on the chapter. Modelled
+    # here so the candidate is asked for scenes, as the real one is.
+    if database["chapter_body"]:
+        database["scenes"] = [
+            {
+                "id": SCENE,
+                "chapter_id": CHAPTER,
+                "position": 1,
+                "title": "",
+                "body": database["chapter_body"],
+                "setting": None,
+                "story_time": None,
+            }
+        ]
+        database["chapter_body"] = ""
+        save(database)
+
+
+def chapter_read(database):
+    bodies = [scene["body"] for scene in database["scenes"]]
+    return {
+        "id": CHAPTER,
+        "novel_id": NOVEL,
+        "title": "First",
+        "position": 1,
+        "word_count": sum(len(body.split()) for body in bodies),
+        "scene_count": len(bodies),
+    }
+
+
+def parse(arguments):
+    output = "/dev/null"
+    method = "GET"
+    data = None
+    url = ""
+    index = 0
+    while index < len(arguments):
+        argument = arguments[index]
+        if argument == "-o":
+            output = arguments[index + 1]
+            index += 2
+        elif argument == "-X":
+            method = arguments[index + 1]
+            index += 2
+        elif argument == "-d":
+            data = arguments[index + 1]
+            index += 2
+        elif argument == "-H":
+            index += 2
+        else:
+            url = argument
+            index += 1
+    return output, method, data, url
+
+
+def answer(status, payload, output):
+    # `curl -s -o <file>` writes the body to the file and nothing to stdout.
+    with open(output, "w", encoding="utf-8") as handle:
+        json.dump(payload, handle)
+    return 0 if status < 400 else 22
+
+
+def main(arguments):
+    output, method, data, url = parse(arguments)
+    database = load()
+    image = running_image()
+    new_api = image == CANDIDATE or os.environ.get("FAKE_PREVIOUS_API") == "new"
+    if image == CANDIDATE:
+        wrap_migration(database)
+    body = json.loads(data).get("body", "") if data else ""
+    if method == "GET" and url.endswith("/"):
+        # `start()`'s health probe: any 2xx means the app is up.
+        return 0
+    if method == "POST" and url.endswith("/api/setup"):
+        return answer(201, {"novel_id": NOVEL, "novel_title": "Upgrade"}, output)
+    if method == "POST" and url.endswith(NOVEL_CHAPTERS):
+        return answer(
+            201,
+            {"id": CHAPTER, "novel_id": NOVEL, "title": "First", "position": 1},
+            output,
+        )
+    if method == "PUT" and url.endswith(CHAPTER_URL):
+        if new_api:
+            # The candidate ignores `body` on a chapter: prose lives on scenes.
+            return answer(200, chapter_read(database), output)
+        database["chapter_body"] = body
+        save(database)
+        payload = chapter_read(database)
+        payload["body"] = body
+        return answer(200, payload, output)
+    if method == "POST" and url.endswith(CHAPTER_SCENES):
+        if not new_api:
+            return answer(404, {"detail": "Not Found"}, output)
+        database["scenes"].append(
+            {
+                "id": SCENE,
+                "chapter_id": CHAPTER,
+                "position": len(database["scenes"]) + 1,
+                "title": "",
+                "body": body,
+                "setting": None,
+                "story_time": None,
+            }
+        )
+        save(database)
+        return answer(201, database["scenes"][-1], output)
+    if method == "GET" and url.endswith(CHAPTER_SCENES):
+        if not new_api:
+            return answer(404, {"detail": "Not Found"}, output)
+        scenes = [] if os.environ.get("FAKE_PROSE_LOST") == "1" else database["scenes"]
+        return answer(200, scenes, output)
+    if method == "GET" and url.endswith(CHAPTER_URL):
+        payload = chapter_read(database)
+        if not new_api and database["chapter_body"]:
+            payload["body"] = database["chapter_body"]
+        return answer(200, payload, output)
+    sys.stderr.write("fake curl: unexpected invocation %r\\n" % (arguments,))
+    return 22
+
+
+raise SystemExit(main(sys.argv[1:]))
+"""
+
+
+def _run_upgrade_seed(
+    tmp_path: Path,
+    *,
+    previous_api: str,
+    prose_lost: bool = False,
+) -> subprocess.CompletedProcess[str]:
+    """Run the upgrade step against fakes for the previous and candidate images."""
+    step = _step(_load_yaml(PUBLISH)["jobs"]["container-upgrade"], UPGRADE_SEED_STEP)
+    run = step.get("run")
+    assert isinstance(run, str), "the upgrade step has no shell script"
+
+    bin_dir = _install_fakes(tmp_path, _FAKE_UPGRADE_DOCKER, _FAKE_UPGRADE_CURL)
+    bash = shutil.which("bash")
+    assert bash is not None, "bash is required to run the workflow step"
+    env = {
+        **os.environ,
+        "PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}",
+        "PREVIOUS": "ghcr.io/owner/repo:0.3.1",
+        "RUNNER_TEMP": str(tmp_path),
+        "FAKE_DOCKER_STATE": str(tmp_path / "docker-state"),
+        "FAKE_UPGRADE_DB": str(tmp_path / "upgrade-database.json"),
+        "FAKE_PREVIOUS_API": previous_api,
+        "FAKE_PROSE_LOST": "1" if prose_lost else "0",
+    }
+    return subprocess.run(  # noqa: S603  # nosec  # fixed argv, trusted workflow script
+        [bash, "-c", run],
+        cwd=tmp_path,
+        check=False,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        env=env,
+    )
+
+
+def _upgrade_failure(completed: subprocess.CompletedProcess[str]) -> str:
+    return (
+        f"exit {completed.returncode}\n"
+        f"--- stdout ---\n{completed.stdout}\n"
+        f"--- stderr ---\n{completed.stderr}"
+    )
+
+
+def test_the_upgrade_seeds_prose_on_a_chapter_before_the_wrap_migration(
+    tmp_path: Path,
+) -> None:
+    # v0.6.2's case: the previous image is 0.3.1, which keeps prose on the
+    # chapter; the wrap migration turns it into a scene on the candidate.
+    completed = _run_upgrade_seed(tmp_path, previous_api="old")
+
+    assert completed.returncode == 0, _upgrade_failure(completed)
+    assert "upgraded" in completed.stdout, _upgrade_failure(completed)
+
+
+def test_the_upgrade_seeds_prose_as_a_scene_on_a_newer_previous_image(
+    tmp_path: Path,
+) -> None:
+    # Every release after v0.6.2: the previous image ignores `body` on a
+    # chapter, so the prose must be posted as a scene.
+    completed = _run_upgrade_seed(tmp_path, previous_api="new")
+
+    assert completed.returncode == 0, _upgrade_failure(completed)
+
+
+def test_the_upgrade_fails_when_no_scene_carries_the_prose(tmp_path: Path) -> None:
+    completed = _run_upgrade_seed(tmp_path, previous_api="old", prose_lost=True)
+
+    assert completed.returncode != 0, _upgrade_failure(completed)
+    assert "no scene carries" in completed.stdout + completed.stderr, _upgrade_failure(completed)
+
+
+def test_both_upgrade_step_copies_are_identical() -> None:
+    publish = _step(_load_yaml(PUBLISH)["jobs"]["container-upgrade"], UPGRADE_SEED_STEP)
+    release = _step(_load_yaml(RELEASE_GATES)["jobs"]["container-upgrade"], UPGRADE_SEED_STEP)
+
+    for field in ("name", "env", "if", "run"):
+        assert publish[field] == release[field], f"the upgrade steps' {field!r} drifted"
