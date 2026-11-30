@@ -468,8 +468,12 @@ jobs:
       packages: write
 # nosemgrep
       id-token: write
-      attestations: write
-    # Required reviewers: publishing is an approval.
+    # The job runs in the `release` environment, which is the deployment
+    # target the live repository records. That environment currently has no
+    # protection rules, so publication is automatic once every gate above
+    # succeeded: the human gate is the release-PR approval and the tag push,
+    # never a reviewer here. Adding required reviewers later is a repository
+    # settings change, not a workflow change.
     environment: release
     timeout-minutes: 20
     steps:
@@ -506,6 +510,58 @@ jobs:
           set -euo pipefail
           digest=$(docker buildx imagetools inspect "$IMAGE:$VERSION" --format '{{.Manifest.Digest}}')
           cosign sign --yes "$IMAGE@$digest"
+
+      - name: Remove stale workflow blocks from the draft notes
+        # An earlier attempt can leave two kinds of block in the still-draft
+        # notes: a `**⚠ ` warning from a failure, and the `**Image:** ` digest
+        # block a failure after recording but before publication left behind.
+        # A retry must not publish either beside the new digest, so both are
+        # removed before the digest is recorded. Only the workflow's own
+        # markers (`---` followed by `**⚠ ` or `**Image:**`) are touched; the
+        # release-please notes stay.
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.resolve.outputs.tag }}
+        run: |
+          set -euo pipefail
+          body_file=$(mktemp)
+          clean_file=$(mktemp)
+          trap 'rm -f "$body_file" "$clean_file"' EXIT
+          gh release view "$TAG" --json body --jq .body > "$body_file"
+          python3 - "$body_file" "$clean_file" <<'PY'
+          import sys
+
+          source, target = sys.argv[1], sys.argv[2]
+          with open(source, encoding="utf-8") as handle:
+              lines = handle.read().splitlines(keepends=True)
+          kept: list[str] = []
+          removed = False
+          index = 0
+          while index < len(lines):
+              if (
+                  lines[index].strip() == "---"
+                  and index + 1 < len(lines)
+                  and lines[index + 1].lstrip().startswith(("**⚠ ", "**Image:**"))
+              ):
+                  removed = True
+                  index += 1
+                  while index < len(lines) and lines[index].strip():
+                      index += 1
+                  continue
+              kept.append(lines[index])
+              index += 1
+          if removed:
+              while kept and not kept[-1].strip():
+                  kept.pop()
+          with open(target, "w", encoding="utf-8") as handle:
+              handle.writelines(kept)
+          PY
+          if cmp -s "$body_file" "$clean_file"; then
+            echo "no stale workflow block to remove"
+            exit 0
+          fi
+          gh release edit "$TAG" --notes-file "$clean_file"
 
       - name: Record the digest and the size in the draft notes
         env:

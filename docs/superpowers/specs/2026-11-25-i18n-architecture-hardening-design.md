@@ -148,6 +148,9 @@ stays out.
   production does not do today (#727, open, major). Its only production path — the templating
   and the route — is driven by no E2E: the suites run against Vite, and the container gate runs
   the chat suite on release pull requests only.
+  *(Superseded 2026-11-30: the container gate now runs the chat suite on the release tag, not
+  on a release pull request — [Tag-driven container
+  release](2026-11-30-tag-driven-release-design.md). The catalog decision below is unaffected.)*
 - **Lazy modules through dynamic `import()`, emitted by the generator (chosen).** Only the
   source language is in the eager bundle. Each other language is an immutable, cached asset
   under `/assets/`, which production already serves. Dev, E2E and production take one code

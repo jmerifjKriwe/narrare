@@ -225,7 +225,20 @@ def _fake_tools(
         'printf \'%s\\n\' "$*" >> "$FAKE_GH_LOG"\n'
         'if [ "${1:-}" = release ] && [ "${2:-}" = view ]; then\n'
         '  if [ "${FAKE_VIEW_STATUS:-0}" != 0 ]; then exit "${FAKE_VIEW_STATUS}"; fi\n'
+        '  case " $* " in\n'
+        '    *" --json body "*) cat "${FAKE_BODY:?}"; exit 0 ;;\n'
+        "  esac\n"
         "  printf '%s\\n' \"${FAKE_DRAFT:-true}\"\n"
+        "  exit 0\n"
+        "fi\n"
+        'if [ "${1:-}" = release ] && [ "${2:-}" = edit ]; then\n'
+        '  previous=""\n'
+        '  for argument in "$@"; do\n'
+        '    if [ "$previous" = --notes-file ]; then\n'
+        '      cp "$argument" "${FAKE_NOTES_OUT:?}"; exit 0\n'
+        "    fi\n"
+        '    previous="$argument"\n'
+        "  done\n"
         "  exit 0\n"
         "fi\n"
         'if [ "${1:-}" = release ] && [ "${2:-}" = list ]; then\n'
@@ -459,3 +472,117 @@ def test_resolve_fails_when_the_draft_never_appears(tmp_path: Path) -> None:
     assert completed.returncode != 0
     assert "no GitHub Release" in completed.stdout
     assert _outputs(output) == {}
+
+
+def test_publish_keeps_the_release_security_envelope() -> None:
+    workflow = _load_yaml(PUBLISH)
+    publish = workflow["jobs"]["publish"]
+
+    assert workflow["concurrency"]["cancel-in-progress"] == "false"
+    assert publish["environment"] == "release"
+    assert publish["permissions"]["id-token"] == "write"
+    assert "attestations" not in publish["permissions"], (
+        "publish grants attestations: write without an attestation step"
+    )
+
+
+def test_a_successful_retry_drops_stale_workflow_blocks_first() -> None:
+    publish = _load_yaml(PUBLISH)["jobs"]["publish"]
+    names = [step.get("name") for step in _steps(publish)]
+
+    assert "Remove stale workflow blocks from the draft notes" in names
+    assert names.index("Remove stale workflow blocks from the draft notes") < names.index(
+        "Record the digest and the size in the draft notes"
+    )
+
+
+def _run_notes_cleanup(tmp_path: Path, body: str) -> tuple[subprocess.CompletedProcess[str], Path]:
+    steps = _steps(_load_yaml(PUBLISH)["jobs"]["publish"])
+    cleanup = next(
+        (
+            step
+            for step in steps
+            if step.get("name") == "Remove stale workflow blocks from the draft notes"
+        ),
+        None,
+    )
+    assert cleanup is not None, "publish has no stale-notes cleanup step"
+    run = cleanup.get("run")
+    assert isinstance(run, str), "the stale-warning cleanup step has no shell script"
+
+    bin_dir, _gh_log, _docker_log = _fake_tools(tmp_path, [], set())
+    body_path = tmp_path / "draft-body"
+    body_path.write_text(body, encoding="utf-8")
+    notes_out = tmp_path / "edited-notes"
+    output = tmp_path / "github-output"
+    output.write_text("", encoding="utf-8")
+    bash = shutil.which("bash")
+    assert bash is not None, "bash is required to run the workflow step"
+
+    env = {
+        **_base_env(bin_dir, tmp_path, output),
+        "TAG": "v1.2.3",
+        "FAKE_BODY": str(body_path),
+        "FAKE_NOTES_OUT": str(notes_out),
+    }
+    completed = subprocess.run(  # noqa: S603  # nosec  # fixed argv, trusted workflow script
+        [bash, "-c", run],
+        check=False,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        env=env,
+    )
+    return completed, notes_out
+
+
+def test_warning_cleanup_removes_only_the_workflow_block(tmp_path: Path) -> None:
+    body = (
+        "## What's Changed\n"
+        "\n"
+        "* a real change by @someone in #1\n"
+        "\n"
+        "---\n"
+        "**⚠ No image was published.** ghcr.io/owner/repo was not promoted; "
+        "the Release stays a draft. See the Publish workflow run for the failing step.\n"
+    )
+
+    completed, notes_out = _run_notes_cleanup(tmp_path, body)
+
+    assert completed.returncode == 0, completed.stderr
+    assert notes_out.exists(), "the successful retry did not rewrite the draft notes"
+    assert notes_out.read_text(encoding="utf-8") == (
+        "## What's Changed\n\n* a real change by @someone in #1\n"
+    )
+
+
+def test_cleanup_removes_an_old_digest_block(tmp_path: Path) -> None:
+    body = (
+        "## What's Changed\n"
+        "\n"
+        "* a real change by @someone in #1\n"
+        "\n"
+        "---\n"
+        "**Image:** `ghcr.io/owner/repo:0.5.0` · digest `sha256:old` · "
+        "candidate size 100 bytes · pull by digest for production.\n"
+        "The image was built from tag `v0.5.0` and gated by the tag workflow; "
+        "every published tag names this digest.\n"
+    )
+
+    completed, notes_out = _run_notes_cleanup(tmp_path, body)
+
+    assert completed.returncode == 0, completed.stderr
+    assert notes_out.exists(), "the successful retry did not rewrite the draft notes"
+    assert notes_out.read_text(encoding="utf-8") == (
+        "## What's Changed\n\n* a real change by @someone in #1\n"
+    )
+
+
+def test_warning_cleanup_leaves_clean_notes_unedited(tmp_path: Path) -> None:
+    body = "## What's Changed\n\n* a real change by @someone in #1\n"
+
+    completed, notes_out = _run_notes_cleanup(tmp_path, body)
+
+    assert completed.returncode == 0, completed.stderr
+    assert not notes_out.exists(), "clean notes were rewritten without a stale block"
+    assert "no stale workflow block" in completed.stdout

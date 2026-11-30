@@ -11,7 +11,7 @@ way it is lives in the design spec, not here.
 
 | File | Triggers | Jobs | Blocks merge |
 | --- | --- | --- | --- |
-| `ci.yml` | `pull_request`, `push: main`, `workflow_dispatch` | `lint-types` (calls `_lint.yml`), `changes`, `version-bump` (release PR only), `tests` (calls `_test.yml`), `frontend`, `build`, `e2e-suites` (matrix, calls `_e2e.yml`), `dependency-review` (PR only), `workflow-lint`, `ci-required` | yes — `ci-required` is the ruleset's only required check |
+| `ci.yml` | `pull_request`, `push: main`, `workflow_dispatch` | `lint-types` (calls `_lint.yml`), `changes`, `version-bump` (release PR only), `tests` (calls `_test.yml`), `frontend`, `sonar`, `build`, `e2e-suites` (matrix, calls `_e2e.yml`), `dependency-review` (PR only), `workflow-lint`, `ci-required` | yes — `ci-required` is the ruleset's only required check |
 | `nightly.yml` | `schedule` (daily 03:17 UTC), `workflow_dispatch` | `gate`, `audit`, `lint-types`, `tests`, `frontend`, `build`, `container` (build + smoke, no push), `e2e-suites` (every capability), `nightly-result` | no — a red run reports through the [`ci/nightly` issue](#the-nightly-and-its-audit) |
 | `release-please.yml` | `push: main`, `workflow_dispatch` | `release-please` | no |
 | `codeql.yml` | `pull_request` (every PR), `push: main` (code paths), `schedule` (weekly, Sunday 06:07 UTC), `workflow_dispatch` | `analyze` (matrix: `python`, `javascript-typescript`, `actions`) | no — advisory |
@@ -31,7 +31,10 @@ the digest into the draft notes, and publishes the draft with
 `gh release edit --draft=false --latest` as its last step. A failure before
 that step leaves the Release a draft. No release image is built before the tag
 or a second time after it. SBOM and build-provenance attestation are named in
-the workflow's own header as still missing, not silently absent.
+the workflow's own header as still missing, not silently absent. The final job
+runs in the `release` environment; that environment currently has no protection
+rules, so publication is automatic once every gate succeeds — the human gate is
+the release-PR approval and the tag push, not a reviewer here.
 
 `_lint.yml`, `_test.yml` and `_e2e.yml` declare no trigger of their own
 (`on: workflow_call` only): each defines one job (`lint-types`, `tests`,

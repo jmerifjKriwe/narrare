@@ -170,7 +170,7 @@ able to `CREATE EXTENSION vector`** — plain Postgres images cannot.
   create`) as `:<version>`, `:<major.minor>` and `:latest` — no rebuild — and
   appends the image name, the digest and the candidate size to the draft notes,
   then publishes it.
-- **Degraded path:** if the tag build is gone (retention), the promotion job fails
+- **Degraded path:** if the PR image is gone (retention), the promotion job fails
   rather than rebuilding, because a rebuild is not the tested artefact.
 - Release notes carry two generated lines: the schema revision delta (from
   `alembic heads` against the previous tag) and whether a pre-migration dump will be
@@ -268,6 +268,10 @@ Decided with the product owner while planning:
   `SELECT 1` route and probing `/`).
 - How the promotion job finds the tested digest (PR comment, job artefact, or
   `:sha-<head>` lookup), and how a failure edits the release notes.
+  *(Answered 2026-11-30: the job resolves it from the tag itself and the
+  `:sha-<commit>` candidate that run pushed; a failure appends a warning to the
+  draft — see [the tag-driven design](2026-11-30-tag-driven-release-design.md)
+  and its supersession notice at §6.)*
 - Whether the preflight lives in `prepare_database` or beside it.
 - The Unraid template's category, icon and exact field order.
 - How the harness seeds a capability's preconditions when it cannot reset: which
