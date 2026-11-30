@@ -1151,6 +1151,26 @@ def _capture(
     return written
 
 
+def _capture_setup_basis(page: Page, out: Path, written: list[Path]) -> None:
+    """Capture the first wizard step: the blank canvas with a title and two genres."""
+    page.goto(f"{WEB}/setup/basis")
+    expect(
+        page.get_by_role("heading", name="How would you like to begin your literary work?")
+    ).to_be_visible()
+    page.get_by_label("Working title of the manuscript").fill("The Sound of the Ice")
+    page.get_by_role("button", name="Mystery & noir", exact=True).click()
+    page.get_by_role("button", name="Literary fiction", exact=True).click()
+    expect(page.get_by_role("button", name="Mystery & noir", exact=True)).to_have_attribute(
+        "aria-pressed", "true"
+    )
+    expect(page.get_by_role("button", name="Literary fiction", exact=True)).to_have_attribute(
+        "aria-pressed", "true"
+    )
+    page.get_by_label("Target length of the manuscript").fill("80000")
+    page.evaluate("() => document.activeElement?.blur()")
+    written.append(_shot(page, out, "45-setup-basis"))
+
+
 def capture(out: Path) -> list[Path]:
     """Boot the stack, seed a writer's novel, and write every frame.
 
@@ -1218,22 +1238,7 @@ def capture(out: Path) -> list[Path]:
             # 45. The first wizard step: the blank canvas with a title and two
             #     genres. The continue stays unclicked, so the frame is the
             #     step's own state, not the next step's.
-            page.goto(f"{WEB}/setup/basis")
-            expect(
-                page.get_by_role("heading", name="How would you like to begin your literary work?")
-            ).to_be_visible()
-            page.get_by_label("Working title of the manuscript").fill("The Sound of the Ice")
-            page.get_by_role("button", name="Mystery & noir", exact=True).click()
-            page.get_by_role("button", name="Literary fiction", exact=True).click()
-            expect(page.get_by_role("button", name="Mystery & noir", exact=True)).to_have_attribute(
-                "aria-pressed", "true"
-            )
-            expect(
-                page.get_by_role("button", name="Literary fiction", exact=True)
-            ).to_have_attribute("aria-pressed", "true")
-            page.get_by_label("Target length of the manuscript").fill("80000")
-            page.evaluate("() => document.activeElement?.blur()")
-            written.append(_shot(page, out, "45-setup-basis"))
+            _capture_setup_basis(page, out, written)
 
             _, chapters = _seed(api)
             # Bump the demo so it stays the shelf hero; the clean writing
