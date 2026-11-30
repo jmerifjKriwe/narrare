@@ -180,20 +180,22 @@ Four blocks: orientation links to `AGENTS.md`, `CONSTRAINTS.md`, `CONTRIBUTING.m
 
 - Translate the German paragraph at `:246-252` into English without changing its meaning.
 - Move the prose sentence out of the bash block at `:287-294`.
-- Update both Postgres client references to version 18.
+- Update both Postgres client references to version 17 for the local Compose stack, noting that the container image ships 18 for backups.
 
 - [ ] **Step 3: Correct the README**
 
 - Remove the trailing colon from the requirements paragraph.
-- Update the Postgres client version to 18.
+- Update the Postgres client version to 17, matching Compose, with the container-image 18 note.
 - Link the contributor quickstart in the developer section and the corresponding developer entry point in `docs/README.md`.
 
 - [ ] **Step 4: Repair the third-party notices**
 
 - `building-pydantic-ai-agents`: link `https://github.com/pydantic/skills/blob/main/LICENSE`.
 - `mem0`: remove the entry because no local skill remains.
-- `shadcn-ui`: correct the name and link `https://github.com/shadcn-ui/ui/blob/main/LICENSE.md`; do not claim the local skill was bundled from that path without provenance.
+- `shadcn-ui` and the other 15 Stitch-derived skills: group them under `google-labs-code/stitch-skills` and its Apache-2.0 license; do not claim `shadcn-ui/ui` provenance.
+- Remove the stale `vercel-react-view-transitions` row; add `secure-issue-work` as first-party.
 - `tailwind-design-system`: link `https://github.com/wshobson/agents/blob/main/LICENSE`.
+- Represent all 24 local skill folders at folder level; state that this is not a file-by-file audit.
 
 - [ ] **Step 5: Correct ROADMAP claims**
 
