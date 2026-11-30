@@ -73,7 +73,7 @@ jobs:
       contents: read
     timeout-minutes: 10
     outputs:
-      capabilities: ${{ steps.suites.outputs.capabilities }}
+      capabilities: ${{ steps.resolve.outputs.capabilities }}
       release_pr: ${{ steps.release.outputs.release_pr }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -90,7 +90,7 @@ jobs:
           head_repo: ${{ github.event.pull_request.head.repo.full_name }}
           head_ref: ${{ github.event.pull_request.head.ref }}
           repo: ${{ github.repository }}
-      - id: suites
+      - id: resolve
         env:
           # What kind of event this is: the resolver's mode differs per event.
           EVENT: ${{ github.event_name }}
@@ -115,7 +115,13 @@ jobs:
             if [ -n "$base_sha" ] && git cat-file -e "${base_sha}^{commit}" 2>/dev/null; then
               mode="--base $base_sha"
             else
-              git fetch origin main
+              # A transient fetch failure must not redden the step on its own:
+              # the checkout already carries origin/main (fetch-depth: 0), and
+              # a range that is still unreadable answers with every suite and
+              # names the reason in the notice.
+              if ! git fetch origin main; then
+                echo "::warning::could not refresh origin/main; using the checkout's tip"
+              fi
               mode="--base origin/main"
             fi
           elif [ "$EVENT" = push ]; then
@@ -140,10 +146,13 @@ jobs:
           # The runner's python3, before any uv sync: the resolver is stdlib
           # only. A resolver that cannot name a range answers with every
           # suite (fail-open). Every resolution exits 0, except when the
-          # script cannot do its job — bad usage, or an every-suite answer
-          # with no nameable suite (3) — and that reddens this job by
-          # design. The exit status is captured so the reason notice
-          # precedes the exit.
+          # script cannot do its job — bad usage (2), an import or runtime
+          # error, or an every-suite answer with no nameable suite (3) — and
+          # that reddens this job by design. The exit status is captured so
+          # the reason notice precedes the exit. The `git fetch` above is
+          # guarded; the `$GITHUB_OUTPUT` append is left to fail the step on
+          # its own, because an output that cannot be written is a broken
+          # handoff.
           reason_file=$(mktemp)
           status=0
           # Splitting is deliberate: $mode expands to two arguments (`--base`
@@ -187,8 +196,10 @@ jobs:
   # to that capability's own e2e directory — no name is ever expanded into a
   # path by string surgery on the JSON list. One definition for every
   # workflow: `_e2e.yml` — same job name, so `ci-required` still names
-  # `e2e-suites`; the check each runner reports is `e2e-suites / e2e
-  # (<capability>)`.
+  # `e2e-suites`; the check each runner reports is `e2e-suites
+  # (<capability>) / e2e`, the matrix value appended by GitHub to the caller
+  # and the called job's static name. A skipped matrix keeps the bare
+  # `e2e-suites` check, never an unexpanded template.
   #
   # `./`, not `$/`: same trade as `_lint.yml`'s comment — the pinned
   # actionlint image (1.7.12) does not know the self-repository syntax
@@ -200,6 +211,7 @@ jobs:
     if: >-
       needs.changes.outputs.release_pr != 'true'
       && needs.changes.outputs.capabilities != '[]'
+      && needs.changes.outputs.capabilities != ''
     strategy:
       fail-fast: false
       matrix:
@@ -417,14 +429,21 @@ jobs:
 
   # SonarCloud analysis: single scan combining backend + frontend coverage.
   # Runs on pull requests, pushes and manual dispatches — never on the
-  # release PR, or on a pull request authored by Dependabot, whichever actor
-  # triggered or re-triggered the run: only
-  # Dependabot secrets are available to those runs, so the scan would fail on a
-  # missing SONAR_TOKEN. The author is the guard, not the actor: a human
-  # reopening a Dependabot PR or pushing to its branch is still a
-  # Dependabot-authored PR, and its run must skip the scan too. Non-PR events
-  # carry no `pull_request` payload, so the author check leaves them
-  # unaffected. The downloads are unconditional: `tests` and `frontend`
+  # release PR, on a pull request authored by Dependabot, or on a pull
+  # request whose head is a fork: GitHub withholds repository Actions secrets
+  # from those runs, so `SONAR_TOKEN` would be empty and the scan would exit
+  # with "Not authorized" while the code is fine. The author and the head
+  # repo are the guards, not the actor: a human reopening a Dependabot PR or
+  # pushing to its branch is still a Dependabot-authored PR, and a fork PR
+  # stays a fork PR when a maintainer re-triggers it. Non-PR events carry no
+  # `pull_request` payload, so both guards leave them unaffected — the fork
+  # test is `!= true` for exactly that reason (a null payload is not a fork).
+  #
+  # `fetch-depth: 0` is what lets Sonar tell a pre-existing smell in a
+  # touched file from a new one: a shallow checkout has no base to compare
+  # against, so every old issue in that file counts as new code and can fail
+  # the gate (PR #1099: two old `python:S8786` findings blocked a one-line
+  # change). The downloads are unconditional: `tests` and `frontend`
   # instrument on the same events too, so the artifacts are always here when
   # this job runs — a PR scan without them has no new_coverage, reads 0.0, and
   # fails the quality gate on every PR.
@@ -433,6 +452,7 @@ jobs:
     if: >-
       needs.changes.outputs.release_pr != 'true'
       && github.event.pull_request.user.login != 'dependabot[bot]'
+      && github.event.pull_request.head.repo.fork != true
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -440,6 +460,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # The full history is the analysis input: see the comment above.
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
