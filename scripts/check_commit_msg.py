@@ -95,12 +95,26 @@ def is_placeholder(value: str) -> bool:
 
 
 def has_real_user_visible(lines: list[str]) -> bool:
-    """Whether any line names a user-visible effect rather than a placeholder."""
-    for line in lines:
-        match = USER_VISIBLE.match(line.strip())
+    """Whether any trailer names a user-visible effect rather than a placeholder.
+
+    Git reads a trailer value across wrapped lines only while those lines are
+    indented; an unindented line starts another trailer or ends the block. So a
+    continuation is joined to the value it completes, and indented text is
+    never read as a ``User-visible:`` trailer of its own.
+    """
+    for index, line in enumerate(lines):
+        if line[:1].isspace():
+            # A continuation line completes the trailer above it.
+            continue
+        match = USER_VISIBLE.match(line)
         if match is None:
             continue
-        value = match.group(1).strip()
+        parts = [match.group(1).strip()]
+        for following in lines[index + 1 :]:
+            if not following[:1].isspace() or not following.strip():
+                break
+            parts.append(following.strip())
+        value = " ".join(parts)
         if value and not is_placeholder(value):
             return True
     return False
