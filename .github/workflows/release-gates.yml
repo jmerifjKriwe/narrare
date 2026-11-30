@@ -327,8 +327,8 @@ jobs:
             -H 'content-type: application/json' -d '{"title":"First"}'
           chapter=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["id"])' \
             "$work/upgrade-chapter.json")
-          # A chapter carried its prose up to 0.3.1; the wrap migration moved
-          # every body into a scene, so a newer image keeps it under /scenes.
+          # A chapter carried its prose up to 0.5.0; since 0.6.0 the wrap
+          # migration holds every body in a scene, under /scenes.
           curl -sf -o "$work/upgrade-seed.json" -X PUT "$base/api/writing/chapters/$chapter" \
             -H 'content-type: application/json' -d "{\"body\":\"$prose\"}"
           body=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1])).get("body", ""))' \
