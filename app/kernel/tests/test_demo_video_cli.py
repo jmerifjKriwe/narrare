@@ -1,5 +1,6 @@
 """Boundary contracts for capture-package loading and Remotion rendering."""
 
+import stat
 import subprocess
 from contextlib import contextmanager
 from dataclasses import replace
@@ -137,6 +138,7 @@ def _capture_fakes(
     shutdown_order: list[str] = []
     watchdog_trace: list[tuple[str, str]] = []
     watchdog_timeouts: list[float] = []
+    watchdog_cleanups: list[object] = []
 
     class Response:
         def __init__(self, payload: object) -> None:
@@ -237,8 +239,14 @@ def _capture_fakes(
             watchdog_trace.append(("call", "playwright"))
 
     @contextmanager
-    def fake_watchdog(stage: str, *, timeout: float = DEFAULT_SHUTDOWN_TIMEOUT):
+    def fake_watchdog(
+        stage: str,
+        *,
+        timeout: float = DEFAULT_SHUTDOWN_TIMEOUT,
+        cleanup: object = None,
+    ):
         watchdog_timeouts.append(timeout)
+        watchdog_cleanups.append(cleanup)
         watchdog_trace.append(("enter", stage))
         try:
             yield
@@ -281,6 +289,7 @@ def _capture_fakes(
         shutdown_order=shutdown_order,
         watchdog_trace=watchdog_trace,
         watchdog_timeouts=watchdog_timeouts,
+        watchdog_cleanups=watchdog_cleanups,
     ), package_ids
 
 
@@ -391,6 +400,20 @@ def test_every_shutdown_call_runs_inside_its_own_stage_watchdog(
         assert secret not in lowered
 
 
+def test_every_shutdown_watchdog_shares_the_same_run_scoped_cleanup(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls, _package_ids = _capture_fakes(monkeypatch, [{"id": "seeded"}])
+
+    demo_video_cli.capture(_capture_recipe(False, ("entity_interview",)), tmp_path)
+
+    assert len(calls.watchdog_cleanups) == 6
+    cleanup = calls.watchdog_cleanups[0]
+    assert callable(cleanup)
+    assert all(candidate is cleanup for candidate in calls.watchdog_cleanups)
+
+
 def test_capture_pairs_the_context_scale_with_the_window_scale_flag(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -455,6 +478,42 @@ def test_isolated_database_drops_after_a_failed_capture(
         raise RuntimeError("capture failed")
 
     assert dropped == ["run-database"]
+
+
+def test_capture_cleanup_stops_only_the_owned_stack_and_database_once(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    events: list[tuple[str, str]] = []
+    staging = tmp_path / "staging"
+    staging.mkdir()
+    (staging / "raw").write_bytes(b"raw")
+
+    class OwnedStack:
+        def stop_api(self) -> None:
+            events.append(("stop-api", "owned"))
+
+    def stop_web() -> None:
+        events.append(("stop-web", "owned"))
+
+    def drop(database: str) -> None:
+        events.append(("drop", database))
+
+    monkeypatch.setattr(demo_video_cli, "stop_shared_web", stop_web)
+    monkeypatch.setattr(demo_video_cli, "drop_database", drop)
+    cleanup = demo_video_cli._capture_cleanup(  # pyright: ignore[reportPrivateUsage]  the scoped cleanup is the unit under test
+        "run-database", cast("demo_video_cli.Stack", OwnedStack()), staging
+    )
+
+    cleanup()
+    cleanup()
+
+    assert events == [
+        ("stop-api", "owned"),
+        ("stop-web", "owned"),
+        ("drop", "run-database"),
+    ]
+    assert not staging.exists()
 
 
 def _render_fixture(
@@ -564,6 +623,46 @@ def test_produce_prints_the_review_sheets_and_timing_table(
     assert "review sheets:" in captured.out
     assert "characters_per_s" in captured.out
     assert "graph" in captured.out
+
+
+def test_produce_uses_a_private_sheets_root_instead_of_the_predictable_parent(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    output, recipe_path, _events = _render_fixture(tmp_path, monkeypatch, _probe_payload())
+    temp_root = tmp_path / "temp"
+    temp_root.mkdir()
+    sentinel = tmp_path / "sentinel"
+    (sentinel / "demo").mkdir(parents=True)
+    marker = sentinel / "demo" / "keep.txt"
+    marker.write_bytes(b"keep")
+    (temp_root / "narrare-demo-video").symlink_to(sentinel, target_is_directory=True)
+    sheets: list[Path] = []
+
+    def record_sheets(
+        ffmpeg: Path,
+        rendered: Path,
+        props: object,
+        destination: Path,
+    ) -> list[Path]:
+        sheets.append(destination)
+        return []
+
+    monkeypatch.setattr(demo_video_cli.tempfile, "gettempdir", lambda: str(temp_root))
+    monkeypatch.setattr(demo_video_cli, "write_sheets", record_sheets)
+
+    demo_video_cli.produce(recipe_path, output)
+
+    assert marker.read_bytes() == b"keep"
+    assert len(sheets) == 1
+    destination = sheets[0]
+    assert destination.name == "demo"
+    assert destination.parent.parent == temp_root
+    assert destination.parent.name.startswith("narrare-demo-video-")
+    assert stat.S_IMODE(destination.parent.stat().st_mode) == 0o700
+    assert destination.parent.stat().st_uid == demo_video_cli.os.geteuid()
+    assert f"review sheets: {destination}" in capsys.readouterr().out
 
 
 def test_failed_sheets_do_not_stop_publication(

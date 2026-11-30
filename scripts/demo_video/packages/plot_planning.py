@@ -7,10 +7,9 @@ from typing import TYPE_CHECKING
 
 from playwright.sync_api import expect
 
+from scripts.demo_video.focus import union_focus
 from scripts.demo_video.recorder import Recorder
 from scripts.demo_video_manifest import (
-    CAPTURE_HEIGHT,
-    CAPTURE_WIDTH,
     CaptureError,
     Clip,
     Focus,
@@ -52,17 +51,10 @@ def _union(locators: list[Locator]) -> Focus:
     boxes = [box for locator in locators if (box := locator.bounding_box()) is not None]
     if len(boxes) != len(locators):
         raise CaptureError("a planning block the capture frames is not on the page")
-    left = min(box["x"] for box in boxes)
-    top = min(box["y"] for box in boxes)
-    right = max(box["x"] + box["width"] for box in boxes)
-    bottom = max(box["y"] + box["height"] for box in boxes)
-    x = max(0.0, min(1.0, left / CAPTURE_WIDTH))
-    y = max(0.0, min(1.0, top / CAPTURE_HEIGHT))
-    width = max(0.0, min(1.0, right / CAPTURE_WIDTH)) - x
-    height = max(0.0, min(1.0, bottom / CAPTURE_HEIGHT)) - y
-    if width <= 0 or height <= 0:
+    focus = union_focus(boxes)
+    if focus is None:
         raise CaptureError("the framed planning blocks have no visible area")
-    return Focus(x=x, y=y, width=width, height=height)
+    return focus
 
 
 def capture(page: Page, api: httpx.Client, novel_id: str, locale: str) -> Clip:

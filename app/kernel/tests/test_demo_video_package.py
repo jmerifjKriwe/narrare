@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, cast
 import pytest
 
 from app.kernel.tests.demo_video_fakes import FakeAPI, fake_expect, fake_page
+from scripts.demo_video import focus as focus_module
 from scripts.demo_video import recorder as recorder_module
 from scripts.demo_video.focus import focus_for_locator
 from scripts.demo_video.packages import entity_interview
@@ -30,6 +31,7 @@ from scripts.demo_video_manifest import (
     CAPTURE_HEIGHT,
     CAPTURE_SCALE,
     CAPTURE_WIDTH,
+    TITLE_MAX_CHARS,
     EntitySuggestion,
     Focus,
     Recipe,
@@ -44,6 +46,11 @@ if TYPE_CHECKING:
 
 
 CHAPTER_IDS = ("graph", "start", "answers", "review", "saved")
+UI_THINKING = {
+    "de": "Der Assistent überlegt ...",
+    "en": THINKING,
+    "fr": "L'assistant réfléchit ...",
+}
 # The composer's textarea, keyed the way the fake page addresses a descendant.
 COMPOSER = "entity-interview-composer:textarea"
 # The product takes a moment to render the saved dossier; the wait sits after the
@@ -130,6 +137,23 @@ def test_focus_normalizes_a_measured_box_against_the_css_viewport() -> None:
     assert focus.y == pytest.approx(0.0888888889)
     assert focus.width == pytest.approx(0.296875)
     assert focus.height == pytest.approx(0.9111111111)
+
+
+def test_shared_union_focus_clamps_the_measured_union_to_the_capture_frame() -> None:
+    focus = focus_module.union_focus(
+        [
+            {"x": -100.0, "y": -50.0, "width": 600.0, "height": 400.0},
+            {"x": 900.0, "y": 500.0, "width": 500.0, "height": 400.0},
+        ]
+    )
+
+    assert focus == Focus(x=0.0, y=0.0, width=1.0, height=1.0)
+
+
+def test_shared_union_focus_reports_zero_area_as_no_focus() -> None:
+    focus = focus_module.union_focus([{"x": 760.0, "y": 80.0, "width": 0.0, "height": 600.0}])
+
+    assert focus is None
 
 
 def test_focus_can_use_an_explicit_scroll_position() -> None:
@@ -247,9 +271,33 @@ def test_interview_copy_keeps_the_german_and_french_ui_copies() -> None:
         assert all(title and caption for title, caption in copy.values())
 
 
+def test_interview_copy_titles_fit_the_renderer_limit_in_every_locale() -> None:
+    for locale in ("de", "en", "fr"):
+        assert all(
+            len(title) <= TITLE_MAX_CHARS for title, _caption in interview_copy(locale).values()
+        )
+
+
+@pytest.mark.parametrize("locale", ("de", "fr"))
+def test_localized_capture_waits_for_the_ui_locales_thinking_text(
+    monkeypatch: pytest.MonkeyPatch,
+    locale: str,
+) -> None:
+    captured = _capture_entity_interview(monkeypatch, locale=locale)
+    reads = [
+        cast("tuple[str, object]", event[1:3])
+        for event in captured.page.events
+        if event[0] == "text"
+    ]
+
+    assert reads.count(("entity-interview-transcript", UI_THINKING[locale])) == len(ANSWERS)
+    assert ("entity-interview-transcript", UI_THINKING["en"]) not in reads
+
+
 def _capture_entity_interview(
     monkeypatch: pytest.MonkeyPatch,
     *,
+    locale: str = "en",
     dossier_box: dict[str, float] | None = DOSSIER_BOX,
 ) -> SimpleNamespace:
     """Drive the package's real script against the shared fake browser and API."""
@@ -303,7 +351,8 @@ def _capture_entity_interview(
             )
             page.values[COMPOSER] = ""
             page.texts["entity-interview-transcript"] = (
-                page.texts.get("entity-interview-transcript", "") + f"\n{THINKING}\n{reply}"
+                page.texts.get("entity-interview-transcript", "")
+                + f"\n{UI_THINKING[locale]}\n{reply}"
             ).strip()
             proposal_lines.append(update)
             page.texts["entity-interview-proposal"] = "\n".join(proposal_lines)
@@ -326,7 +375,7 @@ def _capture_entity_interview(
     monkeypatch.setattr(entity_interview, "expect", fake_expect)
     monkeypatch.setattr(recorder_module, "expect", fake_expect)
 
-    clip = entity_interview.capture(cast("Page", page), cast("httpx.Client", api), "novel", "en")
+    clip = entity_interview.capture(cast("Page", page), cast("httpx.Client", api), "novel", locale)
     return SimpleNamespace(
         page=page,
         api=api,

@@ -7,10 +7,9 @@ from typing import TYPE_CHECKING
 
 from playwright.sync_api import expect
 
+from scripts.demo_video.focus import union_focus
 from scripts.demo_video.recorder import Recorder
 from scripts.demo_video_manifest import (
-    CAPTURE_HEIGHT,
-    CAPTURE_WIDTH,
     CaptureError,
     Clip,
     Focus,
@@ -54,6 +53,11 @@ CLUSTER = (
     "Nevada Tiefraumarray",
 )
 THINKING = "The assistant is thinking ..."
+THINKING_BY_LOCALE = {
+    "de": "Der Assistent überlegt ...",
+    "en": THINKING,
+    "fr": "L'assistant réfléchit ...",
+}
 
 
 def _one[Row](rows: Iterable[Row], predicate: Callable[[Row], bool], message: str) -> Row:
@@ -133,7 +137,7 @@ def interview_copy(locale: str) -> dict[str, tuple[str, str]]:
                 "Nom, description, relation — avec vos propres mots.",
             ),
             "review": (
-                "Une proposition, pas encore le canon",
+                "Une proposition, pas le canon",
                 "Enregistrer ouvre le formulaire prérempli. Rien n'est stocké avant votre accord.",
             ),
             "saved": (
@@ -156,19 +160,12 @@ def _union_focus(locators: Sequence[Locator], *, subject: str = "lore-graph node
     if len(boxes) != len(locators):
         article = "an" if subject[0].lower() in "aeiou" else "a"
         raise CaptureError(f"{article} {subject} the capture frames is not on the page")
-    left = min(box["x"] for box in boxes)
-    top = min(box["y"] for box in boxes)
-    right = max(box["x"] + box["width"] for box in boxes)
-    bottom = max(box["y"] + box["height"] for box in boxes)
-    x = max(0.0, min(1.0, left / CAPTURE_WIDTH))
-    y = max(0.0, min(1.0, top / CAPTURE_HEIGHT))
-    width = max(0.0, min(1.0, right / CAPTURE_WIDTH)) - x
-    height = max(0.0, min(1.0, bottom / CAPTURE_HEIGHT)) - y
-    if width <= 0 or height <= 0:
+    focus = union_focus(boxes)
+    if focus is None:
         framed_subject = subject if len(locators) == 1 else f"{subject}s"
         verb = "has" if len(locators) == 1 else "have"
         raise CaptureError(f"the framed {framed_subject} {verb} no visible area")
-    return Focus(x=x, y=y, width=width, height=height)
+    return focus
 
 
 def _replace_focus(clip: Clip, chapter_id: str, focus: Focus) -> Clip:
@@ -228,7 +225,7 @@ def capture(page: Page, api: httpx.Client, novel_id: str, locale: str) -> Clip:
             handle.type_text(composer, answer)
             expect(composer).to_have_value(answer)
             handle.click(send)
-            expect(transcript).to_contain_text(THINKING)
+            expect(transcript).to_contain_text(THINKING_BY_LOCALE[locale])
             expect(transcript).to_contain_text(reply)
             expect(proposal).to_contain_text(expected)
             # Keep the newest exchange in the transcript's viewport: the panel is

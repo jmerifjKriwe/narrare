@@ -7,7 +7,28 @@ from typing import TYPE_CHECKING
 from scripts.demo_video_manifest import CAPTURE_HEIGHT, CAPTURE_WIDTH, Focus
 
 if TYPE_CHECKING:
-    from playwright.sync_api import Locator
+    from collections.abc import Mapping, Sequence
+
+    from playwright.sync_api import FloatRect, Locator
+
+    Box = FloatRect | Mapping[str, float]
+
+
+def union_focus(boxes: Sequence[Box]) -> Focus | None:
+    """Normalize the union of measured boxes, or None when it has no visible area."""
+    if not boxes:
+        return None
+    left = min(box["x"] for box in boxes)
+    top = min(box["y"] for box in boxes)
+    right = max(box["x"] + box["width"] for box in boxes)
+    bottom = max(box["y"] + box["height"] for box in boxes)
+    x = max(0.0, min(1.0, left / CAPTURE_WIDTH))
+    y = max(0.0, min(1.0, top / CAPTURE_HEIGHT))
+    width = max(0.0, min(1.0, right / CAPTURE_WIDTH)) - x
+    height = max(0.0, min(1.0, bottom / CAPTURE_HEIGHT)) - y
+    if width <= 0 or height <= 0:
+        return None
+    return Focus(x=x, y=y, width=width, height=height)
 
 
 def focus_for_locator(locator: Locator, *, scroll: bool = True) -> Focus | None:

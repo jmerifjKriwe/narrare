@@ -18,6 +18,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from contextlib import contextmanager
 from pathlib import Path
@@ -37,7 +38,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app.kernel.db.testsupport import drop_database, test_database
 from app.kernel.interchange.demos import DEMO_SLUGS
-from app.kernel.testing.stack import API_URL, ATTACH, WEB_URL, run_stack, stop_shared_web
+from app.kernel.testing.stack import API_URL, ATTACH, WEB_URL, Stack, run_stack, stop_shared_web
 from scripts.demo_video.alignment import align_marked_clip
 from scripts.demo_video.overlay import OVERLAY_SCRIPT
 from scripts.demo_video.review import timing_table, write_sheets
@@ -60,7 +61,7 @@ from scripts.demo_video_manifest import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Generator
+    from collections.abc import Callable, Generator
 
 ROOT = Path(__file__).resolve().parents[1]
 DATABASE_PREFIX = "narrare_v2_demo_video"
@@ -296,6 +297,31 @@ def isolated_database() -> Generator[str]:
                 print(f"{database}: {error}", file=sys.stderr)
 
 
+def _capture_cleanup(database: str, stack: Stack, staging: Path) -> Callable[[], None]:
+    """One idempotent cleanup for this run's owned stack, database and staging."""
+    lock = threading.Lock()
+    cleaned = False
+
+    def cleanup() -> None:
+        nonlocal cleaned
+        with lock:
+            if cleaned:
+                return
+            cleaned = True
+        try:
+            stack.stop_api()
+        finally:
+            try:
+                stop_shared_web()
+            finally:
+                try:
+                    drop_database(database)
+                finally:
+                    shutil.rmtree(staging, ignore_errors=True)
+
+    return cleanup
+
+
 def capture(recipe: Recipe, staging: Path) -> tuple[Clip, ...]:
     """Run every package against one fresh demo instance and save its WebM."""
     if not recipe.packages:
@@ -318,9 +344,10 @@ def capture(recipe: Recipe, staging: Path) -> tuple[Clip, ...]:
                 "NARRE_EMBEDDING_PROVIDER": "fake",
                 "NARRE_UPDATE_CHECK_URL": "off",
             },
-        ),
+        ) as stack,
         httpx.Client(base_url=API_URL, timeout=30.0) as api,
     ):
+        cleanup = _capture_cleanup(database, stack, staging)
         # Playwright and its browser are closed explicitly, each stage inside its own
         # watchdog, because a Chromium/CDP stall in any of them must not hang the
         # capture: the context managers would otherwise close unbounded. Starting the
@@ -330,7 +357,9 @@ def capture(recipe: Recipe, staging: Path) -> tuple[Clip, ...]:
         page_url = ""
         raw = staging / "raw" / last_package
         destination = captures / f"{last_package}.webm"
-        with shutdown_watchdog("playwright.start", timeout=DEFAULT_SHUTDOWN_TIMEOUT):
+        with shutdown_watchdog(
+            "playwright.start", timeout=DEFAULT_SHUTDOWN_TIMEOUT, cleanup=cleanup
+        ):
             playwright = sync_playwright().start()
         try:
             browser = playwright.chromium.launch(
@@ -368,21 +397,25 @@ def capture(recipe: Recipe, staging: Path) -> tuple[Clip, ...]:
                         "page.close", package, page_url, browser.is_connected(), raw, destination
                     )
                     with shutdown_watchdog(
-                        f"page.close {package}", timeout=DEFAULT_SHUTDOWN_TIMEOUT
+                        f"page.close {package}", timeout=DEFAULT_SHUTDOWN_TIMEOUT, cleanup=cleanup
                     ):
                         page.close()
                     _log_shutdown(
                         "context.close", package, page_url, browser.is_connected(), raw, destination
                     )
                     with shutdown_watchdog(
-                        f"context.close {package}", timeout=DEFAULT_SHUTDOWN_TIMEOUT
+                        f"context.close {package}",
+                        timeout=DEFAULT_SHUTDOWN_TIMEOUT,
+                        cleanup=cleanup,
                     ):
                         context.close()
                     _log_shutdown(
                         "video.save_as", package, page_url, browser.is_connected(), raw, destination
                     )
                     with shutdown_watchdog(
-                        f"video.save_as {package}", timeout=DEFAULT_SHUTDOWN_TIMEOUT
+                        f"video.save_as {package}",
+                        timeout=DEFAULT_SHUTDOWN_TIMEOUT,
+                        cleanup=cleanup,
                     ):
                         video.save_as(destination)
                     _log_shutdown(
@@ -421,12 +454,16 @@ def capture(recipe: Recipe, staging: Path) -> tuple[Clip, ...]:
                 # pyright narrows the assignment above to Browser here.
                 connected = browser.is_connected()
                 _log_shutdown("browser.close", last_package, page_url, connected, raw, destination)
-                with shutdown_watchdog("browser.close", timeout=DEFAULT_SHUTDOWN_TIMEOUT):
+                with shutdown_watchdog(
+                    "browser.close", timeout=DEFAULT_SHUTDOWN_TIMEOUT, cleanup=cleanup
+                ):
                     browser.close()
         finally:
             connected = browser.is_connected() if browser is not None else False
             _log_shutdown("playwright.stop", last_package, page_url, connected, raw, destination)
-            with shutdown_watchdog("playwright.stop", timeout=DEFAULT_SHUTDOWN_TIMEOUT):
+            with shutdown_watchdog(
+                "playwright.stop", timeout=DEFAULT_SHUTDOWN_TIMEOUT, cleanup=cleanup
+            ):
                 playwright.stop()
     return tuple(clips)
 
@@ -465,7 +502,6 @@ def produce(recipe_path: Path, output: Path | None = None) -> Path:
         print(" ".join(command))
         subprocess.run(command, cwd=ROOT, check=True)  # noqa: S603 fixed argv, no shell
         validate_render(probe_video(Path(pnpm), ROOT, rendered), props)
-        sheets_dir = Path(tempfile.gettempdir()) / "narrare-demo-video" / recipe.id
         ffmpeg = shutil.which("ffmpeg")
         if ffmpeg is None:
             print(
@@ -473,6 +509,8 @@ def produce(recipe_path: Path, output: Path | None = None) -> Path:
                 file=sys.stderr,
             )
         else:
+            sheets_root = Path(tempfile.mkdtemp(prefix="narrare-demo-video-"))
+            sheets_dir = sheets_root / recipe.id
             try:
                 write_sheets(Path(ffmpeg), rendered, props, sheets_dir)
             except (subprocess.CalledProcessError, OSError) as error:

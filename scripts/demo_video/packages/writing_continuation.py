@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, cast
 
 from playwright.sync_api import expect
 
+from app.kernel.llm.fake import DEMO_CONTINUATION_INSTRUCTION
 from scripts.demo_video.recorder import Recorder
 from scripts.demo_video_manifest import CaptureError, Clip
 
@@ -18,7 +19,7 @@ if TYPE_CHECKING:
 
 CHAPTER_TITLE = "Ghost in the Machine"
 SEED_MARKER = "Lila was out there"
-INSTRUCTION = "Continue in English with a relay beneath the station."
+INSTRUCTION = DEMO_CONTINUATION_INSTRUCTION
 CONTINUATION = (
     "Somewhere behind the console a relay clicked, once. "
     "I held my breath, waiting for Lila to answer. "

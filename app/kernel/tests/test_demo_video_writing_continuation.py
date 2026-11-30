@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, cast
 
 import pytest
 
+from app.kernel.llm import fake as fake_provider
 from app.kernel.tests.demo_video_fakes import FakeAPI, FakeResponse, fake_expect, fake_page
 from scripts.demo_video import recorder as recorder_module
 from scripts.demo_video.packages import writing_continuation
@@ -89,7 +90,7 @@ def test_continuation_copy_is_the_approved_english_film() -> None:
             "The accepted lines are in the chapter. Autosave does the rest.",
         ),
     }
-    assert INSTRUCTION == "Continue in English with a relay beneath the station."
+    assert INSTRUCTION == fake_provider.DEMO_CONTINUATION_INSTRUCTION
     assert CONTINUATION == (
         "Somewhere behind the console a relay clicked, once. "
         "I held my breath, waiting for Lila to answer. "

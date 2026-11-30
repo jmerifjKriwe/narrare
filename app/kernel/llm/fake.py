@@ -359,7 +359,7 @@ def _interview_reply(text: str) -> str:
     return _interview_language(text)
 
 
-_DEMO_CONTINUATION_INSTRUCTION = "Continue in English with a relay beneath the station."
+DEMO_CONTINUATION_INSTRUCTION = "Continue in English with a relay beneath the station."
 _DEMO_CONTINUATION_TEXT = (
     "Somewhere behind the console a relay clicked, once. "
     "I held my breath, waiting for Lila to answer. "
@@ -400,11 +400,8 @@ def _is_demo_interview_turn(prompt: str) -> bool:
 
 
 def _demo_continuation(prompt: str) -> tuple[str, ...] | None:
-    """The maintainer demo's exact English continuation, streamed in visible pieces."""
-    if "Text so far:" not in prompt or "Continue the chapter" not in prompt:
-        return None
-    _, marker, instruction = prompt.rpartition("Writer's instruction:")
-    if not marker or instruction.strip() != _DEMO_CONTINUATION_INSTRUCTION:
+    """The demo contract: its exact instruction is the prompt's final line."""
+    if prompt.rstrip().splitlines()[-1:] != [DEMO_CONTINUATION_INSTRUCTION]:
         return None
     return _pieces(_DEMO_CONTINUATION_TEXT)
 

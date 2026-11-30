@@ -22,6 +22,7 @@ from scripts.demo_video.recorder import Recorder
 from scripts.demo_video_manifest import (
     CAPTURE_HEIGHT,
     CAPTURE_WIDTH,
+    CaptureError,
     Focus,
     Recipe,
     build_video_props,
@@ -30,7 +31,7 @@ from scripts.demo_video_manifest import (
 
 if TYPE_CHECKING:
     import httpx
-    from playwright.sync_api import Page
+    from playwright.sync_api import Locator, Page
 
 
 CHAPTER_IDS = ("storyboard", "remap", "scene_plan", "causality")
@@ -64,6 +65,40 @@ def _union(boxes: list[dict[str, float]]) -> Focus:
             - min(box["y"] for box in boxes),
         }
     )
+
+
+@pytest.mark.parametrize(
+    ("boxes", "message"),
+    [
+        pytest.param(
+            [None, DIALOG_BOX],
+            "a planning block the capture frames is not on the page",
+            id="missing-measurement",
+        ),
+        pytest.param(
+            [
+                {"x": 300.0, "y": 150.0, "width": 0.0, "height": 560.0},
+                {"x": 300.0, "y": 150.0, "width": 0.0, "height": 560.0},
+            ],
+            "the framed planning blocks have no visible area",
+            id="empty-measurement",
+        ),
+    ],
+)
+def test_union_keeps_the_planning_measurement_diagnostic(
+    boxes: list[dict[str, float] | None], message: str
+) -> None:
+    class BoxLocator:
+        def __init__(self, box: dict[str, float] | None) -> None:
+            self.box = box
+
+        def bounding_box(self) -> dict[str, float] | None:
+            return self.box
+
+    locators = [cast("Locator", BoxLocator(box)) for box in boxes]
+
+    with pytest.raises(CaptureError, match=message):
+        plot_planning._union(locators)  # pyright: ignore[reportPrivateUsage]  the contextual diagnostic is the unit under test
 
 
 def test_bundled_recipe_is_the_english_planning_film() -> None:

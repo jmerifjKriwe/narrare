@@ -762,9 +762,8 @@ async def test_an_unmarked_prompt_keeps_the_chat_answer() -> None:
 
 
 async def test_exact_english_demo_instruction_streams_an_english_continuation() -> None:
-    # The production continuation template, not a hand-written copy of it: a
-    # change to its wording fails here instead of silently falling back to the
-    # chat answer while this test stays green.
+    # The real registry template proves the production prompt still reaches the
+    # demo contract; its editable headings are not part of that contract.
     prompt = _bundled_continuation(
         novel_title="Dead Signal",
         chapter_title="Ghost in the Machine",
@@ -776,10 +775,6 @@ async def test_exact_english_demo_instruction_streams_an_english_continuation() 
             "\n\nWriter's instruction:\nContinue in English with a relay beneath the station."
         ),
     )
-    assert "Text so far:" in prompt
-    assert "Continue the chapter" in prompt
-    assert "Writer's instruction:" in prompt
-
     events = await _events(prompt)
     deltas = [event.text for event in events if isinstance(event, Delta)]
 
@@ -795,6 +790,19 @@ async def test_exact_english_demo_instruction_streams_an_english_continuation() 
         "Continue in English.",
     )
     assert await _answer(near_miss) == "".join(FakeProvider.CHUNKS)
+
+
+async def test_demo_continuation_contract_does_not_depend_on_editable_template_headings() -> None:
+    prompt = (
+        "A differently worded continuation frame.\n"
+        "Continue in English with a relay beneath the station."
+    )
+
+    assert await _answer(prompt) == (
+        "Somewhere behind the console a relay clicked, once. "
+        "I held my breath, waiting for Lila to answer. "
+        "Her voice came through a heartbeat later, thin with static."
+    )
 
 
 async def test_an_unmarked_prompt_with_many_sources_quotes_the_first() -> None:
