@@ -172,7 +172,48 @@ async def test_a_root_font_answers_304_when_unchanged(tmp_path: Path) -> None:
     assert not again.content
 
 
-async def test_a_root_favicon_is_served_and_revalidated(tmp_path: Path) -> None:
+async def test_a_changed_root_font_is_served_with_the_new_body(tmp_path: Path) -> None:
+    # A stale ETag must not pin the old bytes: after a release the file changes
+    # and the revalidation has to answer 200 with the new body.
+    dist = _dist(tmp_path)
+    (dist / "fonts").mkdir()
+    font = dist / "fonts" / "eb-garamond-latin.woff2"
+    font.write_bytes(b"old-font")
+
+    async with _client(dist) as client:
+        first = await client.get("/fonts/eb-garamond-latin.woff2")
+        font.write_bytes(b"new-font-body")
+        changed = await client.get(
+            "/fonts/eb-garamond-latin.woff2",
+            headers={"If-None-Match": first.headers["etag"]},
+        )
+
+    assert changed.status_code == 200
+    assert changed.content == b"new-font-body"
+
+
+async def test_a_root_font_revalidates_with_if_modified_since(tmp_path: Path) -> None:
+    dist = _dist(tmp_path)
+    (dist / "fonts").mkdir()
+    (dist / "fonts" / "eb-garamond-latin.woff2").write_bytes(b"wOF2")
+
+    async with _client(dist) as client:
+        first = await client.get("/fonts/eb-garamond-latin.woff2")
+        unchanged = await client.get(
+            "/fonts/eb-garamond-latin.woff2",
+            headers={"If-Modified-Since": first.headers["last-modified"]},
+        )
+        older = await client.get(
+            "/fonts/eb-garamond-latin.woff2",
+            headers={"If-Modified-Since": "Thu, 01 Jan 1970 00:00:00 GMT"},
+        )
+
+    assert unchanged.status_code == 304
+    assert older.status_code == 200
+    assert older.content == b"wOF2"
+
+
+async def test_a_root_favicon_is_served_with_no_cache(tmp_path: Path) -> None:
     dist = _dist(tmp_path)
     (dist / "favicon.svg").write_text("<svg/>", encoding="utf-8")
 

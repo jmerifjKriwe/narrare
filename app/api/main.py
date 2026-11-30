@@ -145,7 +145,7 @@ def _not_modified(request: Request, response: Response) -> bool:
 
 
 def _serve_shell(app: FastAPI, dist: Path) -> None:
-    """Mount the built app: immutable assets, uncached root files and shell."""
+    """Mount the built app: immutable assets, revalidated root files, uncached shell."""
     root = dist.resolve()
     inside_root = f"{root}{sep}"
     assets = root / "assets"
