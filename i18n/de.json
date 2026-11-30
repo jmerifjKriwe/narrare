@@ -14,6 +14,7 @@
   "docs.table.needs": "Benötigt",
   "docs.table.path": "Pfad",
   "errors.answerUnreadable": "Die Antwort war nicht lesbar.",
+  "errors.budgetRefused": "Die Anfrage passt nicht in das Kontextfenster des Modells. Verringere das Ausgabe-Profil oder kürze die Anweisung (oder den Prompt-Override).",
   "errors.changedMeanwhile": "Das hat sich inzwischen anderswo geändert. Lade es neu und versuche es erneut.",
   "errors.closed": "Das wurde inzwischen geschlossen.",
   "errors.defaultProfile": "Das ist das Standardmodell. Mache ein anderes Modell zum Standard, bevor du dieses löschst.",

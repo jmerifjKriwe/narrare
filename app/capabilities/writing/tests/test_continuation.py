@@ -5,7 +5,7 @@ the continuation, and the context is assembled nearest-first from the prose on
 scenes — the active scene's tail, the chapter's earlier scenes, then earlier
 chapters' scenes, chapter titles as separators. The SSE contract is the chapter
 endpoint's own, unchanged: the same data/done/error frames, the same headers, the
-same coded refusals (key-unavailable, prompt-refused incl. budget), the same
+same coded refusals (key-unavailable, budget-refused, prompt-refused), the same
 FinalizingStreamingResponse audit. These tests mirror the chapter oracle on scenes.
 """
 
@@ -51,6 +51,7 @@ from app.kernel.llm.fake import FakeProvider
 from app.kernel.llm.repositories import ProfileRepository, ProviderRepository
 from app.kernel.llm.resolution import ResolvedProvider
 from app.kernel.llm.streaming import FinalizingStreamingResponse
+from app.kernel.prompts.registry import PromptRenderError
 from app.kernel.testing.streams import StreamProbeProvider, event_names, interrupt_response
 
 pytestmark = pytest.mark.timeout(60)
@@ -428,11 +429,44 @@ async def test_an_impossible_budget_pair_ends_the_stream_with_the_one_error_fram
         response = await client.post(f"/api/writing/scenes/{scene_id}/continue")
 
     assert response.status_code == 200
-    assert response.text == 'event: error\ndata: {"code": "prompt-refused", "reason": "budget"}\n\n'
+    assert response.text == 'event: error\ndata: {"code": "budget-refused"}\n\n'
     async with Session() as session:
         assert await session.scalar(text("SELECT count(*) FROM llm_calls")) == 0
     refusals = [
         record for record in caplog.records if record.getMessage() == "continuation budget refused"
+    ]
+    assert len(refusals) == 1
+    assert refusals[0].exc_info is not None
+
+
+async def test_a_refused_prompt_ends_the_stream_with_the_one_error_frame(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A builder refusal by name is the one prompt-refused frame, no audit row.
+
+    A template whose frame grows as the tail shrinks refuses with
+    ``PromptRenderError`` after resolution has succeeded. The stream ends the
+    way the other coded refusals end it: one error frame naming the prompt,
+    no provider call, no llm_calls row claiming either.
+    """
+
+    async def _refused(*_: object, **__: object) -> str:
+        raise PromptRenderError(
+            "budget",
+            "the template's frame grew to 5000 characters and leaves no room for the tail",
+        )
+
+    monkeypatch.setattr(writing_service.WritingService, "continuation_prompt", _refused)
+    async with _client() as client:
+        scene_id = await _create_scene(client)
+        response = await client.post(f"/api/writing/scenes/{scene_id}/continue")
+
+    assert response.status_code == 200
+    assert response.text == 'event: error\ndata: {"code": "prompt-refused"}\n\n'
+    async with Session() as session:
+        assert await session.scalar(text("SELECT count(*) FROM llm_calls")) == 0
+    refusals = [
+        record for record in caplog.records if record.getMessage() == "continuation prompt refused"
     ]
     assert len(refusals) == 1
     assert refusals[0].exc_info is not None
@@ -1376,7 +1410,7 @@ async def test_a_prompt_the_window_cannot_hold_is_the_budget_frame(
     assert bare.status_code == 200
     assert "done" in event_names(bare.text)
     assert refused.status_code == 200
-    assert refused.text == 'event: error\ndata: {"code": "prompt-refused", "reason": "budget"}\n\n'
+    assert refused.text == 'event: error\ndata: {"code": "budget-refused"}\n\n'
     async with Session() as session:
         # The bare call audited; the refused one never ran.
         rows = (await session.execute(text("SELECT status FROM llm_calls"))).all()

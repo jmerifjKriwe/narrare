@@ -612,6 +612,18 @@ describe("the ghost's error face — KACHEL 8, the corrected copy", () => {
     expect(face.textContent).not.toContain(de["writing.workspace.ghost.errorBody"]);
   });
 
+  it("a budget refusal names the window, never the lost connection", async () => {
+    render(<GhostHarness initialPhase="error" errorCode="budget-refused" />);
+    await screen.findByRole("textbox");
+    const face = screen.getByRole("alert");
+    expect(face.textContent).toContain(de["writing.workspace.ghost.errorBudgetChip"]);
+    expect(face.textContent).toContain(de["writing.workspace.ghost.errorBudgetBody"]);
+    expect(face.textContent).not.toContain(de["writing.workspace.ghost.errorChip"]);
+    expect(face.textContent).not.toContain(de["writing.workspace.ghost.errorBody"]);
+    // The reassurance is true here too: the scene's own words stand.
+    expect(screen.getByRole("textbox").textContent).toBe(BODY);
+  });
+
   it("Erneut versuchen re-runs the ask; Verwerfen clears the face", async () => {
     const onRetry = vi.fn();
     const onDismiss = vi.fn();

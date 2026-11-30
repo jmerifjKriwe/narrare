@@ -8,7 +8,7 @@ and the door's own content-type and cache-control headers on the wire, and the
 audit row written by the deployed stack. The response is read whole, so it
 does not prove incremental delivery. Everything else about the door — the
 missing scene's 404, the over-long prompt's 422, the coded refusal frames
-(key-unavailable, prompt-refused incl. budget), the prompt that reaches the
+(key-unavailable, budget-refused, prompt-refused), the prompt that reaches the
 provider byte for byte, and the foreign-user boundary — is pinned by the
 integration oracle (``tests/test_continuation.py``).
 

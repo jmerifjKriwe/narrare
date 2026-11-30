@@ -20,6 +20,7 @@ class ErrorCode(StrEnum):
     """
 
     ARCHIVE_INVALID = "archive_invalid"
+    BUDGET_REFUSED = "budget-refused"
     DEFAULT_PROFILE = "default-profile"
     DOCUMENT_EMPTY = "document-empty"
     EMBEDDING_MISMATCH = "embedding-mismatch"

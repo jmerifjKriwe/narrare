@@ -743,7 +743,7 @@ async def continue_scene(
     except BudgetImpossibleError:
         logger.exception("continuation budget refused")
         return FinalizingStreamingResponse(
-            error_events(ErrorCode.PROMPT_REFUSED, reason="budget"),
+            error_events(ErrorCode.BUDGET_REFUSED),
             media_type="text/event-stream",
             headers=SSE_HEADERS,
         )
