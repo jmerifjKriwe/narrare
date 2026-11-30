@@ -28,6 +28,7 @@ class ErrorCode(StrEnum):
     ENTITY_TYPE_REQUIRED = "entity-type-required"
     ENTITY_TYPE_UNKNOWN = "entity-type-unknown"
     EXTRACTION_FAILED = "extraction-failed"
+    JOB_LANE_BUSY = "job-lane-busy"
     KEY_UNAVAILABLE = "key-unavailable"
     MODE_UNKNOWN = "mode-unknown"
     MODEL_NOT_FOUND = "model-not-found"

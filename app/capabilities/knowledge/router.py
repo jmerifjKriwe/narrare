@@ -148,15 +148,16 @@ async def start_extraction(
     """Enqueue entity extraction for a chapter. The worker does the rest; poll
     ``GET /api/jobs/{job_id}`` — the row's state is the answer.
 
-    One extraction runs per novel at a time. Asking again for the same chapter
-    answers the queued or running job's id (202). Asking for another chapter
-    while one is queued or running is HTTP 409, and the detail names that job:
-    the requested chapter is refused, never silently replaced or adopted.
+    One extraction runs per novel at a time. Asking again while its job is
+    queued for the same chapter answers that job's id (202). A queued job for
+    another chapter, or any running job, is HTTP 409 with the coded
+    ``job-lane-busy`` detail naming that job: a running job already read its
+    inputs, so it cannot cover the requested chapter's edits.
 
     Respond with HTTP 404 for an absent or unowned novel or chapter, including
     a chapter from a different novel. Respond with HTTP 409 when setup is
-    required, or when the novel's extraction lane already carries a job for
-    another chapter.
+    required, or when the novel's extraction lane holds work this request
+    cannot reuse.
     """
     try:
         job = await service.enqueue_extraction(novel_id, payload.chapter_id)
@@ -165,10 +166,7 @@ async def start_extraction(
     except JobLaneBusyError as busy:
         raise HTTPException(
             status_code=409,
-            detail=(
-                "an extraction for another chapter is already queued or running"
-                f" (job {busy.job.id})"
-            ),
+            detail=coded(ErrorCode.JOB_LANE_BUSY, job_id=str(busy.job.id)),
         ) from None
     except SetupRequiredError:
         raise HTTPException(status_code=409, detail="setup required") from None
@@ -263,15 +261,23 @@ async def start_consistency(novel_id: UUID, service: ServiceDep) -> ConsistencyA
     """Enqueue the whole-novel consistency check. The worker does the rest;
     poll ``GET /api/jobs/{job_id}`` — the row's state is the answer.
 
-    One check runs per novel: when the book already has a queued or running
-    check, the answer is that job's id (202), not a second run.
+    One check runs per novel: a queued check answers that job's id (202). A
+    running check is HTTP 409 with the coded ``job-lane-busy`` detail naming
+    it — the running check already read the novel, so it could not cover edits
+    saved since; retry after it settles.
 
-    Raise HTTP 404 for an absent or unowned novel, or HTTP 409 if setup is required.
+    Raise HTTP 404 for an absent or unowned novel. Raise HTTP 409 if setup is
+    required, or while the novel's check lane holds a running job.
     """
     try:
         job = await service.enqueue_consistency(novel_id)
     except NotFoundError:
         raise HTTPException(status_code=404, detail="novel not found") from None
+    except JobLaneBusyError as busy:
+        raise HTTPException(
+            status_code=409,
+            detail=coded(ErrorCode.JOB_LANE_BUSY, job_id=str(busy.job.id)),
+        ) from None
     except SetupRequiredError:
         raise HTTPException(status_code=409, detail="setup required") from None
     return ConsistencyAccepted(job_id=job.id)

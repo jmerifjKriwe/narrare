@@ -52,6 +52,7 @@ from app.kernel.contracts.models import (
 )
 from app.kernel.embeddings import EmbeddingProvider  # noqa: TC001
 from app.kernel.jobs import Job, active_job, enqueue, lock_enqueue_lane
+from app.kernel.jobs.models import RUNNING
 from app.kernel.retrieval import EmbeddingMismatchError, Passage, PassageRepository
 
 MAX_UPLOAD_BYTES = 1_000_000
@@ -83,17 +84,18 @@ class FindingAlreadyReviewedError(Exception):
 
 
 class JobLaneBusyError(Exception):
-    """The novel's lane already carries another request's job.
+    """The novel's lane is busy with work this request cannot reuse.
 
-    The enqueue doors adopt a matching outstanding job. Extraction additionally
-    requires the same chapter, because a job for another chapter is different
-    work: answering its id as accepted would silently drop the requested
-    chapter. ``job`` is the queued or running row that holds the lane, so the
-    surface can answer 409 with its id.
+    The enqueue doors adopt a *queued* job — it has not read anything yet, so
+    it will still read this request's inputs. A running job is refused: it
+    captured its inputs before this request, and adopting it would answer 202
+    for text that may have changed since. Extraction additionally refuses a
+    queued job for another chapter, because that is different work. ``job`` is
+    the row that holds the lane, so the surface can answer 409 with its id.
     """
 
     def __init__(self, job: Job) -> None:
-        super().__init__("the novel's lane already carries another request's job")
+        super().__init__("the novel's lane is busy with work this request cannot reuse")
         self.job = job
 
 
@@ -375,11 +377,13 @@ class KnowledgeService:
         The request only enqueues (D14): the provider call is the worker's.
         The enqueue rides this transaction and becomes durable on commit.
 
-        One extraction runs per novel: a queued or running job for the same
-        chapter is adopted — its id is the answer — instead of stacking a
-        second one. A job for another chapter holds the lane with different
-        work, so this request is refused with JobLaneBusyError (HTTP 409,
-        naming that job) rather than pretending the requested chapter was
+        One extraction runs per novel: a *queued* job for the same chapter is
+        adopted — its id is the answer — instead of stacking a second one. A
+        *running* job is refused with JobLaneBusyError (HTTP 409, naming that
+        job) whether or not the chapter matches, because it already read its
+        inputs and could not cover edits saved since; the caller retries after
+        it settles. A queued job for another chapter is refused for the same
+        reason: answering its id would pretend the requested chapter was
         accepted. The novel's lane is looked at and written under the lane
         lock, so a concurrent request waits and then takes the same branch.
 
@@ -419,23 +423,23 @@ class KnowledgeService:
         *,
         adopt_requires: dict[str, object] | None = None,
     ) -> Job:
-        """Adopt the novel's queued or running job of this kind, or enqueue one.
+        """Adopt the novel's queued job of this kind, or enqueue one.
 
         The look and the insert ride one transaction-scoped advisory lock per
         (user, kind, novel), so two concurrent requests are ordered: the
-        first inserts and commits, the second's look then sees that row and
-        answers with its id. A settled job is not adopted — the lane is free
-        again. Nothing outside this novel-and-kind lane waits on it.
+        first inserts and commits, the second's look then sees that row. A
+        queued row had not read anything yet, so it is adopted when it also
+        matches ``adopt_requires``; a running row already captured its inputs
+        and is refused instead, as is a queued row with a mismatched subject
+        (another chapter's work). A settled job is not adopted — the lane is
+        free again. Nothing outside this novel-and-kind lane waits on it.
 
         The payload is built here: ``novel_id`` is added from the same value
         the lane and the look use, so the stored subject and the query cannot
-        drift. ``adopt_requires`` names the payload keys an adopted job must
-        also match; a mismatch is another request's work and raises
-        JobLaneBusyError carrying that job.
+        drift.
 
-        Commit either way: the fresh job becomes durable, and the adoption
-        and the refusal only release the lock. Return the job the lane now
-        carries.
+        Commit either way: the fresh job becomes durable, and the adoption or
+        the 409 only releases the lock. Return the job the lane now carries.
         """
         subject = str(novel_id)
         stored = {**payload, "novel_id": subject}
@@ -443,8 +447,8 @@ class KnowledgeService:
         existing = await active_job(self.session, self.user_id, kind, {"novel_id": subject})
         if existing is not None:
             await self.session.commit()
-            if adopt_requires is not None and any(
-                existing.payload.get(key) != value for key, value in adopt_requires.items()
+            if existing.status == RUNNING or any(
+                existing.payload.get(key) != value for key, value in (adopt_requires or {}).items()
             ):
                 raise JobLaneBusyError(existing)
             return existing
@@ -733,10 +737,12 @@ class KnowledgeService:
         in the check's handler. The enqueue becomes durable on commit. The whole novel is the
         work — a novel without chapters is also valid to enqueue.
 
-        One check runs per novel: an outstanding job for the book is adopted
-        — its id is the answer — instead of stacking a second one, under the
-        same lane-lock mechanism the extraction uses. A settled job frees the
-        lane.
+        One check runs per novel: a queued check is adopted — its id is the
+        answer — instead of stacking a second one, under the same lane-lock
+        mechanism the extraction uses. A running check is refused with
+        JobLaneBusyError (HTTP 409) because it already read the novel, so it
+        could not cover edits saved since; retry after it settles. A settled
+        job frees the lane.
 
         Commit and return the job. Raise SetupRequiredError if the user is
         missing, or NotFoundError if the novel is absent or unowned.

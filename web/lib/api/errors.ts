@@ -98,6 +98,7 @@ export const CODE_KEY: Record<ErrorCode, MessageKey> = {
   "entity-type-required": "errors.refused",
   "entity-type-unknown": "errors.refused",
   "extraction-failed": "errors.answerUnreadable",
+  "job-lane-busy": "errors.jobLaneBusy",
   "key-unavailable": "errors.keyUnavailable",
   "mode-unknown": "errors.refused",
   "model-not-found": "errors.modelNotFound",

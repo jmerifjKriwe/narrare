@@ -1,14 +1,14 @@
-"""The knowledge job lanes: one queued or running job per novel and kind.
+"""The knowledge job lanes: one job per novel and kind, adopted only when safe.
 
-Both enqueue doors — extraction and the consistency check — adopt the lane's
-outstanding job instead of stacking a second one. Extraction has two cases:
-the same chapter adopts the queued or running job, while a different chapter is
-refused with HTTP 409 naming that job, because adopting another chapter's work
-would silently drop the requested one. The look and the insert ride one
-transaction-scoped lock per lane, so two requests that arrive together still
-land on one row: the first commits, the second adopts or refuses it. A settled
-job frees the lane, and neither another novel nor the other job kind is blocked
-by it.
+Both enqueue doors — extraction and the consistency check — answer a queued
+lane job instead of stacking a second one. A queued job has not read anything
+yet, so adopting it still covers this request's inputs; a running job already
+captured its inputs, so it is refused with HTTP 409 naming that job, and the
+caller retries after it settles. Extraction adds the chapter rule: a queued job
+for the same chapter adopts, while another chapter's queued job is refused.
+The look and the insert ride one transaction-scoped lock per lane, so two
+requests that arrive together still land on one row. A settled job frees the
+lane, and neither another novel nor the other job kind is blocked by it.
 """
 
 import asyncio
@@ -212,7 +212,7 @@ async def test_two_concurrent_extractions_for_one_chapter_adopt_one_job(
 async def test_a_concurrent_cross_chapter_extraction_is_refused(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Another chapter waiting on the lane gets the running job, not a 202.
+    """Another chapter waiting on the lane gets the holding job, not a 202.
 
     The second request is parked behind the first by the lane lock; when it
     proceeds it finds the other chapter's job and must refuse, carrying that
@@ -261,16 +261,34 @@ async def test_a_queued_check_is_adopted_instead_of_stacked() -> None:
     ]
 
 
-async def test_a_running_check_is_adopted_too() -> None:
-    """The lane covers a job the worker already claimed: running still adopts."""
+async def test_a_running_check_is_refused_with_the_job() -> None:
+    """A running job already read its inputs: the request is refused, not adopted.
+
+    Adopting it would answer 202 for text the job captured before this
+    request, so edits saved in between would never be analysed.
+    """
     novel_id, _ = await _novel_with_chapters()
     first = await _check(novel_id)
     await _mark(first, RUNNING)
 
-    second = await _check(novel_id)
+    with pytest.raises(JobLaneBusyError) as busy:
+        await _check(novel_id)
 
-    assert second.id == first.id
-    assert [job.status for job in await _jobs()] == [RUNNING]
+    assert busy.value.job.id == first.id
+    assert [(job.id, job.status) for job in await _jobs()] == [(first.id, RUNNING)]
+
+
+async def test_a_running_extraction_is_refused_with_the_job() -> None:
+    """The same chapter does not rescue a running job: its read is already past."""
+    novel_id, [chapter_id] = await _novel_with_chapters()
+    first = await _extract(novel_id, chapter_id)
+    await _mark(first, RUNNING)
+
+    with pytest.raises(JobLaneBusyError) as busy:
+        await _extract(novel_id, chapter_id)
+
+    assert busy.value.job.id == first.id
+    assert [job.id for job in await _jobs()] == [first.id]
 
 
 @pytest.mark.parametrize("settled", [DONE, FAILED])
@@ -386,15 +404,15 @@ async def test_another_novel_is_a_lane_of_its_own() -> None:
     assert len(await _jobs()) == 2
 
 
-async def test_a_cross_chapter_extraction_answers_409_with_the_running_job() -> None:
+async def test_a_cross_chapter_extraction_answers_409_with_the_holding_job() -> None:
     """Another chapter's extraction is a conflict, never a silent adoption.
 
-    Answering the running chapter's job id would pretend the requested
-    chapter was accepted while it never runs; the surface must say 409 and
-    name the job that holds the lane. No second row appears.
+    Answering the other chapter's job id would pretend the requested chapter
+    was accepted while it never runs; the surface must say 409 and name the
+    job that holds the lane. No second row appears.
     """
     novel_id, [first_chapter, second_chapter] = await _novel_with_chapters(count=2)
-    running = await _extract(novel_id, first_chapter)
+    holding = await _extract(novel_id, first_chapter)
 
     async with _client() as client:
         refused = await client.post(
@@ -403,14 +421,45 @@ async def test_a_cross_chapter_extraction_answers_409_with_the_running_job() -> 
         )
 
     assert refused.status_code == 409
-    assert str(running.id) in refused.json()["detail"]
+    assert refused.json()["detail"] == {"code": "job-lane-busy", "job_id": str(holding.id)}
+    assert [job.id for job in await _jobs()] == [holding.id]
+
+
+async def test_a_running_extraction_answers_409_for_the_same_chapter() -> None:
+    """The same chapter is refused while the job runs: its read is already past."""
+    novel_id, [chapter_id] = await _novel_with_chapters()
+    running = await _extract(novel_id, chapter_id)
+    await _mark(running, RUNNING)
+
+    async with _client() as client:
+        refused = await client.post(
+            f"/api/knowledge/extraction/{novel_id}",
+            json={"chapter_id": str(chapter_id)},
+        )
+
+    assert refused.status_code == 409
+    assert refused.json()["detail"] == {"code": "job-lane-busy", "job_id": str(running.id)}
+    assert [job.id for job in await _jobs()] == [running.id]
+
+
+async def test_a_running_check_answers_409_with_the_job() -> None:
+    """The consistency route shares the rule: a running check is refused."""
+    novel_id, _ = await _novel_with_chapters()
+    running = await _check(novel_id)
+    await _mark(running, RUNNING)
+
+    async with _client() as client:
+        refused = await client.post(f"/api/knowledge/consistency/{novel_id}")
+
+    assert refused.status_code == 409
+    assert refused.json()["detail"] == {"code": "job-lane-busy", "job_id": str(running.id)}
     assert [job.id for job in await _jobs()] == [running.id]
 
 
 async def test_asking_again_for_the_same_chapter_answers_202_with_that_job() -> None:
     """The same chapter is adopted through the API: 202 and the same job id."""
     novel_id, [chapter_id] = await _novel_with_chapters()
-    running = await _extract(novel_id, chapter_id)
+    queued = await _extract(novel_id, chapter_id)
 
     async with _client() as client:
         adopted = await client.post(
@@ -419,5 +468,5 @@ async def test_asking_again_for_the_same_chapter_answers_202_with_that_job() -> 
         )
 
     assert adopted.status_code == 202
-    assert adopted.json()["job_id"] == str(running.id)
-    assert [job.id for job in await _jobs()] == [running.id]
+    assert adopted.json()["job_id"] == str(queued.id)
+    assert [job.id for job in await _jobs()] == [queued.id]

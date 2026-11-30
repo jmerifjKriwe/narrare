@@ -78,6 +78,7 @@ import {
   useJobQuery,
   usePendingSuggestionsQuery,
 } from "@shell/lib/query";
+import { codeOf } from "@shell/lib/api/errors";
 import { CARD_EYEBROW, FOCUS } from "@shell/ui/card";
 import { Icon } from "@shell/ui/icons";
 
@@ -414,6 +415,9 @@ export function KnowledgeDock() {
   const checkPollFailed = checkJob.isError;
   const checkBusy = enqueue.isPending || (checkJobId !== null && !checkPollFailed);
   const checkFailed = enqueue.isError || checkJobFailed;
+  // A lane-busy refusal is not a failure: another tab's check is queued or
+  // already reading the novel, so the honest face names that wait.
+  const checkLaneBusy = codeOf(enqueue.error) === "job-lane-busy";
 
   // The settle beat: a done or failed row refetches the pending findings
   // (the check's result IS the queue), and only then does the busy face
@@ -527,6 +531,9 @@ export function KnowledgeDock() {
   const extractPollFailed = extractJob.isError;
   const extractBusy = extractEnqueue.isPending || (extractJobId !== null && !extractPollFailed);
   const extractFailed = extractEnqueue.isError || extractJobFailed;
+  // The lane-busy 409 is the same wait the check trigger names: another tab
+  // holds the novel's extraction lane; retry after it settles.
+  const extractLaneBusy = codeOf(extractEnqueue.error) === "job-lane-busy";
 
   useEffect(() => {
     const status = extractJob.data?.status;
@@ -619,7 +626,7 @@ export function KnowledgeDock() {
         </button>
         {checkFailed && (
           <p role="alert" className="text-meta text-danger">
-            {t("knowledge.dock.checkFailed")}
+            {checkLaneBusy ? t("errors.jobLaneBusy") : t("knowledge.dock.checkFailed")}
           </p>
         )}
         {checkPollFailed && !checkFailed && (
@@ -769,7 +776,7 @@ export function KnowledgeDock() {
         )}
         {extractFailed && (
           <p role="alert" className="text-meta text-danger">
-            {t("knowledge.dock.extractFailed")}
+            {extractLaneBusy ? t("errors.jobLaneBusy") : t("knowledge.dock.extractFailed")}
           </p>
         )}
         {extractPollFailed && !extractFailed && (
