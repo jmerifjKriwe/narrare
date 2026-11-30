@@ -92,7 +92,7 @@
   "planning.storyboard.loadFailed": "The storyboard is unreachable.",
   "planning.storyboard.loading": "Loading…",
   "planning.storyboard.moveDown": "Move down",
-  "planning.storyboard.moveLabel": "The chapter's stage",
+  "planning.storyboard.moveLabel": "The chapter's stage: {title}",
   "planning.storyboard.moveUp": "Move up",
   "planning.storyboard.openWorkspace": "Open in the writing workspace",
   "planning.storyboard.progressNoTarget": "{words} words",

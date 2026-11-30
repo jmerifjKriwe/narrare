@@ -139,6 +139,24 @@ describe("CreateEventDialog", () => {
     expect(document.activeElement).toBe(opener);
   });
 
+  it("the scrim is a presentation layer, not a keyboard stop; a press outside closes and returns focus", () => {
+    mount(harness((onClose) => (
+      <CreateEventDialog novelId={NOVEL_ID} chapters={CHAPTERS} openerId="opener" onClose={onClose} />
+    )));
+    openDialog();
+    const scrim = screen.getByTestId("modal-scrim-create-event");
+    // The backdrop names itself as the presentational click-catcher it is:
+    // it closes the dialog for the pointer and stays out of the tab ring.
+    expect(scrim.getAttribute("role")).toBe("presentation");
+    expect(scrim.hasAttribute("tabindex")).toBe(false);
+    scrim.focus();
+    expect(document.activeElement).not.toBe(scrim);
+
+    fireEvent.mouseDown(scrim);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(screen.getByText("opener"));
+  });
+
   it("refuses a blank title with its own words — the server never sees it", async () => {
     mount(harness((onClose) => (
       <CreateEventDialog novelId={NOVEL_ID} chapters={CHAPTERS} openerId="opener" onClose={onClose} />
@@ -315,7 +333,7 @@ describe("CreateEventDialog", () => {
     expect(
       (screen.getByRole("button", { name: de["planning.crud.close"] }) as HTMLButtonElement).disabled,
     ).toBe(true);
-    fireEvent.mouseDown(screen.getByRole("dialog").parentElement as HTMLElement);
+    fireEvent.mouseDown(screen.getByTestId("modal-scrim-create-event"));
     expect(screen.getByRole("dialog")).toBeTruthy();
     // Committing the chip keeps the hold — now as a real name change.
     fireEvent.keyDown(names, { key: "Enter" });
@@ -514,7 +532,9 @@ describe("DeleteEventDialog", () => {
     expect(within(dialog).getByText(de["planning.crud.deleteBody"].replace("{title}", EVENT.title))).toBeTruthy();
     expect(document.activeElement).toBe(screen.getByRole("button", { name: de["planning.crud.cancel"] }));
 
-    fireEvent.mouseDown(screen.getByRole("alertdialog").parentElement as HTMLElement);
+    const scrim = screen.getByTestId("modal-scrim-delete-event");
+    expect(scrim.getAttribute("role")).toBe("presentation");
+    fireEvent.mouseDown(scrim);
     expect(screen.getByRole("alertdialog")).toBeTruthy();
 
     fireEvent.click(within(dialog).getByRole("button", { name: de["planning.crud.deleteConfirm"] }));

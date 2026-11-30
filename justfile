@@ -15,9 +15,17 @@ dev-services-stop:
 # NARRE_E2E_API_PORT / NARRE_E2E_WEB_PORT configures `just dev` and the E2E
 # stacks (stack.py forwards its environment to `pnpm dev`, which vite reads),
 # so two stacks on one machine are an env difference, not a code edit.
+# `just dev-api` likewise allows the matching web origin on both loopback
+# spellings (http://127.0.0.1:$NARRE_E2E_WEB_PORT and
+# http://localhost:$NARRE_E2E_WEB_PORT, default port 3100) unless
+# NARRE_ALLOWED_ORIGINS is set explicitly.
 
 # API with reload on the configured port (default 8000).
 dev-api:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    web_port="${NARRE_E2E_WEB_PORT:-3100}"
+    export NARRE_ALLOWED_ORIGINS="${NARRE_ALLOWED_ORIGINS:-http://127.0.0.1:${web_port},http://localhost:${web_port}}"
     uv run uvicorn app.api.main:app --reload --port "${NARRE_E2E_API_PORT:-8000}"
 
 # Web app on the configured port (default 3100): vite reads
@@ -96,10 +104,10 @@ test:
 test-file file:
     uv run pytest {{file}} -v
 
-# Every integration test with coverage, for the main-push report. Both roots,
-# like `test`.
+# Every integration test with coverage; its report feeds the SonarCloud scan.
+# Both roots, like `test`.
 test-cov:
-    uv run pytest app scripts/tests --cov --cov-branch --cov-report=xml --junitxml=junit.xml -o junit_family=legacy
+    uv run pytest app scripts/tests --cov --cov-branch --cov-report=xml
 
 # Every capability E2E: real browser, real API, real Postgres. `all` or a
 # capability name overrides the affected default. Workers: the second argument,

@@ -89,6 +89,8 @@ function ErrorLine({ message, onRetry }: { message: string; onRetry: () => void 
   );
 }
 
+const backdropRole = "presentation" as const;
+
 /** The modal frame: the scrim, the panel, the shared keyboard discipline and
  *  the focus contract. `onDismiss` is the dialog's own guarded close (Escape
  *  and, when `scrimDismiss`, a press outside); focus lands on `focusRef` and
@@ -105,6 +107,7 @@ function Modal({
   scrimDismiss,
   focusRef,
   panelClassName,
+  backdropTestId,
   survivorFocusId,
   retiredRef,
   suspended = false,
@@ -118,6 +121,10 @@ function Modal({
   scrimDismiss: boolean;
   focusRef: RefObject<HTMLElement | null>;
   panelClassName: string;
+  /** The stable hook for this dialog's scrim — distinct per dialog so two
+   *  simultaneously mounted modals (a confirm over a suspended edit) stay
+   *  separable in tests. */
+  backdropTestId: string;
   survivorFocusId?: string;
   retiredRef?: RefObject<boolean>;
   /** A confirm stands over this dialog: keep its state, stand its trap
@@ -145,6 +152,8 @@ function Modal({
   return (
     <div
       aria-hidden={suspended || undefined}
+      data-testid={backdropTestId}
+      role={backdropRole}
       className={`fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4 backdrop-blur-[1px] ${suspended ? "pointer-events-none" : ""}`}
       onMouseDown={(event) => {
         if (scrimDismiss && event.target === event.currentTarget) onDismiss();
@@ -531,6 +540,7 @@ export function CreateEventDialog({
       scrimDismiss
       focusRef={titleRef}
       panelClassName={FORM_PANEL}
+      backdropTestId="modal-scrim-create-event"
       survivorFocusId={survivorFocusId}
       retiredRef={retiredRef}
     >
@@ -610,6 +620,7 @@ export function EditEventDialog({
       scrimDismiss
       focusRef={titleRef}
       panelClassName={FORM_PANEL}
+      backdropTestId="modal-scrim-edit-event"
       suspended={suspended}
       survivorFocusId={survivorFocusId}
       retiredRef={retiredRef}
@@ -789,6 +800,7 @@ export function DeleteEventDialog({
       scrimDismiss={false}
       focusRef={cancelRef}
       panelClassName={CONFIRM_PANEL}
+      backdropTestId="modal-scrim-delete-event"
       survivorFocusId={fallbackFocusId}
       retiredRef={retiredRef}
     >

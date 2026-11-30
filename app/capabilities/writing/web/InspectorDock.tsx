@@ -89,9 +89,9 @@ export function InspectorDock({ novel }: { novel: Novel }) {
           <span className="text-primary">
             <Icon name="checkCircle" size={15} />
           </span>
-          <h3 className={`${SERIF} text-body font-bold text-foreground`}>
+          <h2 className={`${SERIF} text-body font-bold text-foreground`}>
             {t("writing.workspace.dock.title")}
-          </h3>
+          </h2>
         </div>
         <span
           data-testid="dock-findings-badge"

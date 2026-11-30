@@ -92,7 +92,7 @@
   "planning.storyboard.loadFailed": "Le storyboard est injoignable.",
   "planning.storyboard.loading": "Charge…",
   "planning.storyboard.moveDown": "Vers le bas",
-  "planning.storyboard.moveLabel": "Phase du chapitre",
+  "planning.storyboard.moveLabel": "Phase du chapitre : {title}",
   "planning.storyboard.moveUp": "Vers le haut",
   "planning.storyboard.openWorkspace": "Ouvrir dans l'atelier d'écriture",
   "planning.storyboard.progressNoTarget": "{words} mots",

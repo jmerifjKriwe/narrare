@@ -1,6 +1,6 @@
 [project]
 name = "narrare"
-version = "0.6.0"
+version = "0.6.1"
 description = "Local-first, AI-assisted creative writing."
 requires-python = ">=3.14"
 license = "MIT"
@@ -160,6 +160,7 @@ source = ["app", "scripts"]
 branch = true
 
 [tool.coverage.report]
+omit = ["**/tests/**", "**/test_*.py", "**/conftest.py"]
 show_missing = true
 exclude_lines = [
   "pragma: no cover",

@@ -551,7 +551,14 @@ describe("the stage assignment PUT", () => {
     await renderStoryboard();
     const cards = await screen.findAllByTestId("storyboard-card");
     const ankunft = cards.find((card) => within(card).queryByText("Ankunft auf Horizon Station") !== null) as HTMLElement;
-    const select = within(ankunft).getByLabelText(de["planning.storyboard.moveLabel"]);
+    const signal = cards.find((card) => within(card).queryByText("Das Signal im Permafrost") !== null) as HTMLElement;
+    // Each card's select names its own chapter, so assistive technology can
+    // tell the controls apart without reading the surrounding card.
+    const ankunftName = de["planning.storyboard.moveLabel"].replace("{title}", "Ankunft auf Horizon Station");
+    const signalName = de["planning.storyboard.moveLabel"].replace("{title}", "Das Signal im Permafrost");
+    expect(ankunftName).not.toBe(signalName);
+    const select = within(ankunft).getByRole("combobox", { name: ankunftName });
+    expect(within(signal).getByRole("combobox", { name: signalName })).toBeTruthy();
     fireEvent.change(select, { target: { value: "resolution" } });
     await waitFor(() =>
       expect(api.PUT).toHaveBeenCalledWith(
@@ -564,6 +571,20 @@ describe("the stage assignment PUT", () => {
     await waitFor(() =>
       expect(within(stages[2]).getByText("Ankunft auf Horizon Station")).toBeTruthy(),
     );
+  });
+
+  it("an untitled chapter's stage select names the card's fallback title", async () => {
+    BOARD_CHAPTERS.c1 = { ...BOARD_CHAPTERS.c1, title: "   " };
+    await renderStoryboard();
+    const cards = await screen.findAllByTestId("storyboard-card");
+    const untitled = cards.find(
+      (card) => within(card).queryByText(de["planning.crud.untitledChapter"]) !== null,
+    ) as HTMLElement;
+    const name = de["planning.storyboard.moveLabel"].replace(
+      "{title}",
+      de["planning.crud.untitledChapter"],
+    );
+    expect(within(untitled).getByRole("combobox", { name })).toBeTruthy();
   });
 });
 
@@ -900,6 +921,44 @@ describe("the scene drill-in", () => {
     fireEvent.click(within(dock).getByRole("button", { name: de["planning.storyboard.discardAggregate"] }));
     expect(screen.queryByText("Weg damit.")).toBeNull();
     expect(api.PUT).not.toHaveBeenCalled();
+  });
+});
+
+describe("the storyboard modal scrim", () => {
+  it("is a presentation layer, not a keyboard stop; a press outside closes the scene edit and returns focus", async () => {
+    await renderStoryboard();
+    const cards = await screen.findAllByTestId("storyboard-card");
+    fireEvent.click(within(cards[1]).getByText("Das Signal im Permafrost"));
+    const dock = await screen.findByTestId("drill-in");
+    const scenes = await within(dock).findAllByTestId("drill-in-scene");
+    const editButton = within(scenes[0]).getByRole("button", { name: de["planning.storyboard.editScene"] });
+    fireEvent.click(editButton);
+
+    const scrim = await screen.findByTestId("modal-scrim-scene-edit");
+    // The backdrop names itself as the presentational click-catcher it is:
+    // it closes the dialog for the pointer and stays out of the tab ring.
+    expect(scrim.getAttribute("role")).toBe("presentation");
+    expect(scrim.hasAttribute("tabindex")).toBe(false);
+    scrim.focus();
+    expect(document.activeElement).not.toBe(scrim);
+
+    fireEvent.mouseDown(scrim);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(editButton);
+  });
+
+  it("the destructive confirm's scrim does not dismiss", async () => {
+    await renderStoryboard();
+    const cards = await screen.findAllByTestId("storyboard-card");
+    fireEvent.click(within(cards[1]).getByText("Das Signal im Permafrost"));
+    const dock = await screen.findByTestId("drill-in");
+    const scenes = await within(dock).findAllByTestId("drill-in-scene");
+    fireEvent.click(within(scenes[0]).getByRole("button", { name: de["planning.storyboard.removeScene"] }));
+
+    const scrim = await screen.findByTestId("modal-scrim-scene-remove");
+    expect(scrim.getAttribute("role")).toBe("presentation");
+    fireEvent.mouseDown(scrim);
+    expect(screen.getByRole("alertdialog")).toBeTruthy();
   });
 });
 
