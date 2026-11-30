@@ -1,7 +1,7 @@
 # Monthly mutation-testing sweep over the kernel and service layer.
-# Advisory only: it names no context in `ci-required`, so a surviving mutant
-# is a finding to triage, never a blocked merge. Mutation testing finds weak
-# tests that coverage alone cannot (a test that never fails is a test that
+# Advisory only: it names no context in either required check, so a surviving
+# mutant is a finding to triage, never a blocked merge. Mutation testing finds
+# weak tests that coverage alone cannot (a test that never fails is a test that
 # never bites).
 name: Mutation
 

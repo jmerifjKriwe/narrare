@@ -1,7 +1,8 @@
 # Weekly Atheris run over the interchange parser — the one reader that takes
 # untrusted bytes (an imported archive) and the only hand-written YAML/JSON
 # frontmatter surface. Advisory like CodeQL and Scorecard: it names no context
-# in `ci-required`, so a crash is a finding to triage, never a blocked merge.
+# in either required check, so a crash is a finding to triage, never a blocked
+# merge.
 # `just fuzz 60` runs the same target locally in under a minute.
 #
 # The slot is off every other timed job (nightly 03:17, CodeQL 06:07,

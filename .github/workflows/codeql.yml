@@ -2,8 +2,9 @@ name: CodeQL
 
 # Advanced-setup CodeQL (spec §`codeql.yml`): the security signal the old
 # default setup carried, as an explicit workflow. Advisory by design — it
-# names no context in `ci-required` — a red here is a finding to triage, not
-# a blocked merge; the pull request's required gates live in ci.yml.
+# names no context in either required check — a red here is a finding to
+# triage, not a blocked merge; the required gates live in `ci.yml` and
+# `release-gates.yml`.
 #
 # A pull request is analyzed unfiltered. It used to be path-filtered, and
 # Scorecard's SAST check counts a merged PR's commits as checked only when

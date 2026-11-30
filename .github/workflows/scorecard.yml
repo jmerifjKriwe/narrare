@@ -7,8 +7,8 @@ name: Scorecard
 # is public, which is what makes the published score and its OSSF badge
 # valid) and uploads the same SARIF to the Security tab via code scanning.
 #
-# Advisory by design — it names no context in `ci-required` — a red or a
-# dropping score here is a finding to triage, not a blocked merge.
+# Advisory by design — it names no context in either required check — a red
+# or a dropping score here is a finding to triage, not a blocked merge.
 #
 # The `branch_protection_rule` trigger re-runs the analysis whenever a classic
 # protection rule changes, because branch protection is one of Scorecard's
