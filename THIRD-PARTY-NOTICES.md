@@ -10,7 +10,7 @@ Provenance of the agent skills is recorded here rather than in
 `skills-lock.json`: that file is local installer state (git-ignored) and also
 tracks skills installed outside this repository.
 
-## Vendored agent skills (`.agents/skills/`)
+## Agent skills (`.agents/skills/`)
 
 | Skill | Source | License | Notice |
 | --- | --- | --- | --- |
