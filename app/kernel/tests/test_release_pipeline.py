@@ -1,0 +1,461 @@
+"""The release pipeline: the tag is the only source of the released image.
+
+release-please creates a tag and a draft Release; ``publish.yml`` builds and
+gates the image from that tag and publishes the draft only in its final step.
+Ordinary pull-request CI owns no approval-triggered artefact path.
+
+The tag resolution, the draft wait and the previous-release lookup are shell
+verdicts, so they are executed for real against fake ``gh`` and ``docker``
+executables rather than read as text.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess  # nosec B404 - fixed argv invocations of bash, git and fakes, no shell
+from pathlib import Path
+from typing import Any, cast
+
+import pytest
+import yaml  # pyright: ignore[reportMissingTypeStubs]
+
+ROOT = Path(__file__).resolve().parents[3]
+WORKFLOWS = ROOT / ".github" / "workflows"
+PUBLISH = WORKFLOWS / "publish.yml"
+CI = WORKFLOWS / "ci.yml"
+CONFIG = ROOT / "release-please-config.json"
+
+GATE_JOBS = ("container", "container-e2e", "container-upgrade", "container-external")
+DRAFT_PUBLISH = 'gh release edit "$TAG" --draft=false --latest'
+
+
+@pytest.fixture(autouse=True)
+def _no_ambient_git_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep a leaked ``GIT_DIR`` from pointing fixture commits at another repo."""
+    for key in list(os.environ):
+        if key.startswith("GIT_"):
+            monkeypatch.delenv(key)
+
+
+def _load_yaml(path: Path) -> dict[str, Any]:
+    # BaseLoader keeps `on` a string key: YAML 1.1 reads an unquoted `on` as
+    # the boolean true, which hides the trigger from `workflow["on"]`. Every
+    # scalar is a string here, so a workflow `true` is asserted as "true";
+    # release-please-config.json keeps real JSON booleans.
+    data: Any = yaml.load(
+        path.read_text(encoding="utf-8"),
+        Loader=yaml.BaseLoader,  # noqa: S506 — scalars, lists and maps only
+    )
+    assert isinstance(data, dict), f"{path.name} is not a mapping"
+    return cast("dict[str, Any]", data)
+
+
+def _load_config() -> dict[str, Any]:
+    data: Any = json.loads(CONFIG.read_text(encoding="utf-8"))
+    assert isinstance(data, dict), "release-please-config.json is not an object"
+    return cast("dict[str, Any]", data)
+
+
+def _needs(job: dict[str, Any]) -> list[str]:
+    needs: Any = job.get("needs", [])
+    if isinstance(needs, str):
+        return [needs]
+    assert isinstance(needs, list), "needs is neither a string nor a list"
+    return [str(item) for item in cast("list[Any]", needs)]
+
+
+def _steps(job: dict[str, Any]) -> list[dict[str, Any]]:
+    steps: Any = job.get("steps", [])
+    assert isinstance(steps, list), "steps is not a list"
+    return cast("list[dict[str, Any]]", steps)
+
+
+def _step(job: dict[str, Any], name: str) -> dict[str, Any]:
+    for step in _steps(job):
+        if step.get("name") == name:
+            return step
+    raise AssertionError(f"no step {name!r}")
+
+
+def _outputs(path: Path) -> dict[str, str]:
+    values: dict[str, str] = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        key, _, value = line.partition("=")
+        values[key] = value
+    return values
+
+
+def test_release_please_keeps_the_release_draft_and_creates_the_tag() -> None:
+    config = _load_config()
+
+    assert config["draft"] is True
+    assert config["force-tag-creation"] is True
+
+
+def test_publish_runs_on_release_tags_and_manual_dispatch_only() -> None:
+    workflow = _load_yaml(PUBLISH)
+    trigger = workflow["on"]
+
+    assert trigger["push"]["tags"] == ["v*"]
+    assert "release" not in trigger
+    assert trigger["workflow_dispatch"]["inputs"]["tag"]["required"] == "true"
+
+
+def test_ci_keeps_no_approval_artefact_path() -> None:
+    workflow = _load_yaml(CI)
+
+    assert "pull_request_review" not in workflow["on"]
+    for job in GATE_JOBS:
+        assert job not in workflow["jobs"], f"ci.yml still owns {job!r}"
+    assert not any(need in GATE_JOBS for need in _needs(workflow["jobs"]["ci-required"]))
+
+    # The trigger, its concurrency suffix and the review guards are one
+    # retirement: no review-event reference may survive anywhere in the file.
+    text = CI.read_text(encoding="utf-8")
+    assert "pull_request_review" not in text
+    assert "github.event.review" not in text
+
+
+def test_publish_owns_the_four_gates_and_publishes_the_draft_last() -> None:
+    workflow = _load_yaml(PUBLISH)
+    jobs = workflow["jobs"]
+
+    assert "resolve" in jobs, "publish.yml is missing the resolve job"
+    for job in GATE_JOBS:
+        assert job in jobs, f"publish.yml is missing the {job!r} gate"
+    assert "publish" in jobs
+    assert set(_needs(jobs["publish"])) == set(GATE_JOBS) | {"resolve"}
+    assert set(_needs(jobs["container"])) == {"resolve"}
+    for job in GATE_JOBS[1:]:
+        assert {"container", "resolve"} <= set(_needs(jobs[job]))
+
+    publish = jobs["publish"]
+    assert "if" not in publish, "publish must keep the default success condition"
+    steps = _steps(publish)
+    assert "if" not in steps[-1], "the final publish step must not be conditional"
+    assert steps[-2].get("if") == "failure()"
+    assert steps[-2].get("name") == "Say so when the promotion did not happen"
+
+    runs = [str(step.get("run", "")) for step in steps]
+    assert DRAFT_PUBLISH in runs[-1], "the draft is not published by the final step"
+    assert all(DRAFT_PUBLISH not in run for run in runs[:-1]), (
+        "a step before the final one publishes the draft"
+    )
+
+
+def test_draft_visibility_write_stays_out_of_the_build_job() -> None:
+    jobs = _load_yaml(PUBLISH)["jobs"]
+
+    # A draft Release is visible only with push access, so the resolve job
+    # needs contents: write; the build job only reads the checked-out tag.
+    assert jobs["resolve"]["permissions"]["contents"] == "write"
+    assert jobs["container"]["permissions"]["contents"] == "read"
+    assert jobs["container"]["permissions"]["packages"] == "write"
+
+
+def test_every_gate_pulls_the_one_candidate_and_the_tag() -> None:
+    workflow = _load_yaml(PUBLISH)
+    jobs = workflow["jobs"]
+
+    _step(jobs["resolve"], "Resolve the tag and wait for its draft")
+
+    container = jobs["container"]
+    build = next(
+        step
+        for step in _steps(container)
+        if str(step.get("uses", "")).startswith("docker/build-push")
+    )
+    assert build["with"]["build-args"].strip() == "REVISION=${{ needs.resolve.outputs.commit }}"
+    push = _step(container, "Push the tested image under its commit")
+    assert push["env"]["SOURCE"] == "${{ needs.resolve.outputs.source }}"
+    assert container["outputs"]["source"] == "${{ needs.resolve.outputs.source }}"
+
+    for job in GATE_JOBS[1:]:
+        steps = _steps(jobs[job])
+        checkout = next(
+            step for step in steps if str(step.get("uses", "")).startswith("actions/checkout@")
+        )
+        assert checkout["with"]["ref"] == "${{ needs.resolve.outputs.tag }}"
+        pull = _step(jobs[job], "Pull the image the smoke passed")
+        assert pull["env"]["SOURCE"] == "${{ needs.resolve.outputs.source }}"
+
+    promote = _step(jobs["publish"], "Promote the tested digest to the version tags")
+    assert promote["env"]["SOURCE"] == "${{ needs.container.outputs.source }}"
+
+    assert "pull_request" not in PUBLISH.read_text(encoding="utf-8")
+
+
+def test_release_notes_are_read_before_they_are_edited() -> None:
+    jobs = _load_yaml(PUBLISH)["jobs"]
+
+    for step in _steps(jobs["publish"]):
+        run = str(step.get("run", ""))
+        if "--notes-file" not in run:
+            continue
+        assert "<(" not in run, f"{step.get('name')!r} uses process substitution"
+        assert run.index("gh release view") < run.index("gh release edit")
+
+
+def _fake_tools(
+    tmp_path: Path,
+    releases: list[str],
+    existing: set[str],
+    inspect_error: str = "",
+    draft: str = "true",
+    view_status: int = 0,
+) -> tuple[Path, Path, Path]:
+    """A PATH holding a ``gh`` that answers releases and a ``docker`` that inspects."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (tmp_path / "releases").write_text("".join(f"{tag}\n" for tag in releases), encoding="utf-8")
+    (tmp_path / "existing").write_text(
+        "".join(f"{image}\n" for image in sorted(existing)), encoding="utf-8"
+    )
+    gh_log = tmp_path / "gh-log"
+    gh_log.write_text("", encoding="utf-8")
+    docker_log = tmp_path / "docker-log"
+    docker_log.write_text("", encoding="utf-8")
+
+    gh = bin_dir / "gh"
+    gh.write_text(
+        "#!/usr/bin/env bash\n"
+        "set -euo pipefail\n"
+        'printf \'%s\\n\' "$*" >> "$FAKE_GH_LOG"\n'
+        'if [ "${1:-}" = release ] && [ "${2:-}" = view ]; then\n'
+        '  if [ "${FAKE_VIEW_STATUS:-0}" != 0 ]; then exit "${FAKE_VIEW_STATUS}"; fi\n'
+        "  printf '%s\\n' \"${FAKE_DRAFT:-true}\"\n"
+        "  exit 0\n"
+        "fi\n"
+        'if [ "${1:-}" = release ] && [ "${2:-}" = list ]; then\n'
+        '  cat "$FAKE_RELEASES"\n'
+        "  exit 0\n"
+        "fi\n"
+        "exit 1\n",
+        encoding="utf-8",
+    )
+    gh.chmod(0o755)
+
+    docker = bin_dir / "docker"
+    docker.write_text(
+        "#!/usr/bin/env bash\n"
+        "set -euo pipefail\n"
+        'printf \'%s\\n\' "$*" >> "$FAKE_DOCKER_LOG"\n'
+        'if [ "${1:-}" = buildx ] && [ "${2:-}" = imagetools ] && [ "${3:-}" = inspect ]; then\n'
+        '  image="${4:-}"\n'
+        '  if grep -qxF "$image" "$FAKE_EXISTING"; then exit 0; fi\n'
+        '  if [ -n "${FAKE_INSPECT_ERROR:-}" ]; then\n'
+        "    printf '%s\\n' \"$FAKE_INSPECT_ERROR\" >&2\n"
+        "  else\n"
+        "    printf 'ERROR: %s: not found\\n' \"$image\" >&2\n"
+        "  fi\n"
+        "  exit 1\n"
+        "fi\n"
+        "exit 0\n",
+        encoding="utf-8",
+    )
+    docker.chmod(0o755)
+    return bin_dir, gh_log, docker_log
+
+
+def _base_env(bin_dir: Path, tmp_path: Path, output: Path) -> dict[str, str]:
+    return {
+        **os.environ,
+        "PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}",
+        "GH_TOKEN": "token-123",
+        "GH_REPO": "Owner/Repo",
+        "GITHUB_OUTPUT": str(output),
+        "FAKE_GH_LOG": str(tmp_path / "gh-log"),
+        "FAKE_DOCKER_LOG": str(tmp_path / "docker-log"),
+        "FAKE_RELEASES": str(tmp_path / "releases"),
+        "FAKE_EXISTING": str(tmp_path / "existing"),
+        "FAKE_INSPECT_ERROR": "",
+    }
+
+
+def _run_previous_lookup(
+    tmp_path: Path,
+    releases: list[str],
+    existing: set[str],
+    inspect_error: str = "",
+) -> tuple[subprocess.CompletedProcess[str], Path, Path, Path]:
+    step = _step(
+        _load_yaml(PUBLISH)["jobs"]["container-upgrade"], "Find the previous release's image"
+    )
+    run = step.get("run")
+    assert isinstance(run, str), "the previous-release step has no shell script"
+
+    bin_dir, gh_log, docker_log = _fake_tools(tmp_path, releases, existing, inspect_error)
+    output = tmp_path / "github-output"
+    output.write_text("", encoding="utf-8")
+    bash = shutil.which("bash")
+    assert bash is not None, "bash is required to run the workflow step"
+
+    env = {
+        **_base_env(bin_dir, tmp_path, output),
+        "IMAGE": "ghcr.io/owner/repo",
+        "FAKE_INSPECT_ERROR": inspect_error,
+        "FAKE_VIEW_STATUS": "0",
+        "FAKE_DRAFT": "true",
+    }
+    completed = subprocess.run(  # noqa: S603  # nosec  # fixed argv, trusted workflow script
+        [bash, "-c", run],
+        check=False,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        env=env,
+    )
+    return completed, output, docker_log, gh_log
+
+
+def _git(repo: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    executable = shutil.which("git")
+    assert executable is not None, "git is required to build the fixture repository"
+    return subprocess.run(  # noqa: S603  # nosec  # fixed argv, no shell
+        [executable, *args],
+        cwd=repo,
+        check=True,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+    )
+
+
+def _resolve_repo(tmp_path: Path) -> tuple[Path, str]:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init", "-b", "main")
+    _git(repo, "config", "user.name", "Test")
+    _git(repo, "config", "user.email", "test@example.com")
+    _git(repo, "config", "commit.gpgsign", "false")
+    (repo / "README.md").write_text("fixture\n", encoding="utf-8")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-m", "chore: fixture")
+    return repo, _git(repo, "rev-parse", "HEAD").stdout.strip()
+
+
+def _run_resolve(
+    tmp_path: Path,
+    *,
+    draft: str = "true",
+    view_status: int = 0,
+    attempts: int = 2,
+    tag_input: str = "",
+    ref_name: str = "v1.2.3",
+) -> tuple[subprocess.CompletedProcess[str], Path, str]:
+    step = _step(_load_yaml(PUBLISH)["jobs"]["resolve"], "Resolve the tag and wait for its draft")
+    run = step.get("run")
+    assert isinstance(run, str), "the resolve step has no shell script"
+
+    repo, sha = _resolve_repo(tmp_path)
+    bin_dir, _gh_log, _docker_log = _fake_tools(
+        tmp_path, [], set(), draft=draft, view_status=view_status
+    )
+    output = tmp_path / "github-output"
+    output.write_text("", encoding="utf-8")
+    bash = shutil.which("bash")
+    assert bash is not None, "bash is required to run the workflow step"
+
+    env = {
+        **_base_env(bin_dir, tmp_path, output),
+        "GITHUB_REPOSITORY": "Owner/Repo",
+        "TAG_INPUT": tag_input,
+        "REF_NAME": ref_name,
+        "DRAFT_WAIT_ATTEMPTS": str(attempts),
+        "DRAFT_WAIT_INTERVAL_SECONDS": "0",
+        "FAKE_VIEW_STATUS": str(view_status),
+        "FAKE_DRAFT": draft,
+    }
+    completed = subprocess.run(  # noqa: S603  # nosec  # fixed argv, trusted workflow script
+        [bash, "-c", run],
+        cwd=repo,
+        check=False,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        env=env,
+    )
+    return completed, output, sha
+
+
+def test_previous_release_falls_back_to_an_older_existing_image(tmp_path: Path) -> None:
+    completed, output, docker_log, gh_log = _run_previous_lookup(
+        tmp_path,
+        releases=["v0.6.1", "v0.6.0", "v0.3.1"],
+        existing={"ghcr.io/owner/repo:0.3.1"},
+    )
+
+    assert completed.returncode == 0, completed.stderr
+    assert _outputs(output) == {"image": "ghcr.io/owner/repo:0.3.1"}
+    calls = docker_log.read_text(encoding="utf-8")
+    assert "pull ghcr.io/owner/repo:0.3.1" in calls
+    assert "pull ghcr.io/owner/repo:0.6.1" not in calls
+    gh_calls = gh_log.read_text(encoding="utf-8")
+    assert "--exclude-drafts" in gh_calls
+    assert "--limit 100" in gh_calls
+
+
+def test_no_releases_skips_the_upgrade(tmp_path: Path) -> None:
+    completed, output, docker_log, _gh_log = _run_previous_lookup(
+        tmp_path, releases=[], existing=set()
+    )
+
+    assert completed.returncode == 0, completed.stderr
+    assert _outputs(output) == {}
+    assert "pull" not in docker_log.read_text(encoding="utf-8")
+    assert "first container release" in completed.stdout
+
+
+def test_no_release_with_an_image_skips_the_upgrade(tmp_path: Path) -> None:
+    completed, output, docker_log, _gh_log = _run_previous_lookup(
+        tmp_path, releases=["v0.6.1", "v0.6.0"], existing=set()
+    )
+
+    assert completed.returncode == 0, completed.stderr
+    assert _outputs(output) == {}
+    assert "pull" not in docker_log.read_text(encoding="utf-8")
+
+
+def test_an_inspect_error_other_than_not_found_fails(tmp_path: Path) -> None:
+    completed, output, _docker_log, _gh_log = _run_previous_lookup(
+        tmp_path,
+        releases=["v0.6.1"],
+        existing=set(),
+        inspect_error="unauthorized: authentication required",
+    )
+
+    assert completed.returncode != 0
+    assert _outputs(output) == {}
+    assert "unauthorized" in completed.stdout + completed.stderr
+
+
+def test_resolve_waits_for_the_draft_and_exports_the_tag_identity(tmp_path: Path) -> None:
+    completed, output, sha = _run_resolve(tmp_path)
+
+    assert completed.returncode == 0, completed.stderr
+    assert _outputs(output) == {
+        "tag": "v1.2.3",
+        "version": "1.2.3",
+        "commit": sha,
+        "image": "ghcr.io/owner/repo",
+        "major_minor": "1.2",
+        "source": f"ghcr.io/owner/repo:sha-{sha}",
+    }
+
+
+def test_resolve_refuses_an_already_published_release(tmp_path: Path) -> None:
+    completed, output, _sha = _run_resolve(tmp_path, draft="false")
+
+    assert completed.returncode != 0
+    assert "already published" in completed.stdout
+    assert _outputs(output) == {}
+
+
+def test_resolve_fails_when_the_draft_never_appears(tmp_path: Path) -> None:
+    completed, output, _sha = _run_resolve(tmp_path, view_status=1, attempts=2)
+
+    assert completed.returncode != 0
+    assert "no GitHub Release" in completed.stdout
+    assert _outputs(output) == {}
