@@ -4,7 +4,13 @@ Where everything lives, and what each place is for.
 
 ## Using the application
 
-- [User guide](user/INDEX.md) — the screens, the writing flow, settings.
+- [User guide](user/guide.md) — first-run setup, the bookshelf, writing and
+  continuation, Zen, providers, and the remaining surfaces.
+- [Glossary](user/glossary.md) — the vocabulary the interface and the guide use.
+- [Troubleshooting](user/troubleshooting.md) — startup, origins, keys,
+  extensions, upgrades, and provider or embedding errors.
+- [Capability index](user/INDEX.md) — the app's surfaces, generated from the
+  capability facts.
 - [Screenshot collection](screenshots/README.md) — every capture of the running
   application, grouped by area.
 - [Maintainer demo videos](demos/README.md) — reusable live-demo recipes and the
@@ -18,8 +24,8 @@ Where everything lives, and what each place is for.
 
 ## Installing and running it
 
-[The README](../README.md#getting-started) is the installation path: prerequisites,
-`just dev-setup`, and the first run. [TESTING.md](../TESTING.md) covers the test
+[Installing Narrare](user/install.md) is the installation path: the container,
+the database, upgrades and restore. [TESTING.md](../TESTING.md) covers the test
 layers, the gates and how to run each of them.
 
 ## Architecture

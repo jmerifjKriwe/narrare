@@ -10,6 +10,10 @@ database comes from is the only choice to make:
 | You already run a Postgres | [your own database](#your-own-database) — one container, four values |
 | You run Unraid | [Unraid](#unraid) — one template, one container |
 
+After installation, the [user guide](guide.md) covers the application itself. If
+a start, a browser write or an upgrade is refused, the
+[troubleshooting page](troubleshooting.md) names the cause.
+
 Every path needs one secret and one writable directory:
 
 ```bash

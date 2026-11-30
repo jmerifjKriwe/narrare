@@ -1,0 +1,199 @@
+# Troubleshooting
+
+Most Narrare failures say what is wrong in the interface and offer the action
+that fixes it. This page covers the failures that need the environment around
+the application: startup, browser origins, the secret key, database extensions,
+upgrades and restores, and the model boundary.
+
+The exact installation commands and variables live on the
+[installation page](install.md); this page points there rather than repeating
+them. For a tour of the application itself, see the [user guide](guide.md).
+
+## First: read the message and the logs
+
+The page that failed usually names the cause: a connection that was refused, a
+missing extension, a key that the provider rejected, or a model that is no
+longer configured. The **System diagnostics** panel under **Settings → AI
+rules** reports the active driver and the last model test.
+
+The container's log carries the startup and request errors that never reach a
+page:
+
+```bash
+# compose
+docker compose -f docker-compose.release.yml logs -f narrare
+
+# single container
+docker logs -f narrare
+```
+
+## Narrare does not start
+
+The process refuses at startup rather than running half configured. Check the
+log for the named cause:
+
+- **The database is unreachable.** `NARRE_DB_HOST`, the port, the credentials
+  or the container network is wrong. For the compose install the database is
+  part of the compose project; for your own database, confirm that the address
+  is reachable from the Narrare container, not only from the host.
+- **A required extension is missing.** Narrare refuses to start and names the
+  missing extension. The database must provide `vector`, `pg_trgm` and
+  `unaccent`; a plain `postgres:17` image does not ship pgvector. The
+  [database section](install.md#your-own-database) has the check query and the
+  requirement that the database user may create tables and extensions.
+- **`NARRE_ALLOWED_ORIGINS` is invalid.** A malformed origin stops startup
+  instead of turning every browser write into a 403. An origin is exactly
+  `scheme://host[:port]`: no path, query, fragment, trailing slash or user
+  information. IPv6 hosts keep their brackets.
+- **The port is already taken.** Change `NARRE_PORT` in the compose `.env`, or
+  the published port on the single container.
+- **The backups directory is not writable.** Fix the owner or the mount; an
+  upgrade cannot take its pre-upgrade dump without it.
+
+## Every browser write is refused with 403
+
+A state-changing browser request must carry an allowed `Origin`. Safe reads
+still work, which is why the interface may load while creating, saving, setup
+and other writes fail. The API answers `403` with `cross-origin request
+refused`.
+
+The loopback origins on ports 3100 and 8000 are always allowed. Every other
+scheme, host or published port must be named exactly:
+
+- a LAN address: `NARRE_ALLOWED_ORIGINS=http://192.168.1.50:8000`;
+- a reverse proxy: its own `https://…` origin;
+- several origins: a comma-separated list;
+- IPv6: keep the brackets, for example `http://[::1]:8000`.
+
+An explicit `NARRE_ALLOWED_ORIGINS` in the compose file **replaces** the value
+the compose file would derive from `NARRE_PORT`; include the loopback spelling
+you use yourself when you set it. On Unraid, setup and every browser write stay
+refused until the field matches the address you actually open. The
+[compose](install.md#the-compose-installation), [own
+database](install.md#your-own-database) and [Unraid](install.md#unraid)
+sections have the field in context.
+
+## The secret key is missing, changed or lost
+
+`NARRE_SECRET_KEY` is generated once and kept with the backups. It is the
+encryption key for provider keys that are stored in the database rather than in
+an operating system keychain.
+
+- **A new key makes old stored provider keys unreadable.** The provider still
+  exists, but its key cannot be decrypted. Restore the old key, or replace the
+  provider key in **Settings → AI rules**.
+- **A restored database can lose the keychain side.** If the original install
+  stored a key in the operating system's keychain, a restore on another machine
+  or a cleared keychain cannot produce it. Re-enter that provider's key.
+- **No key store is available.** If the operating system has no usable keychain
+  and `NARRE_SECRET_KEY` is unset, storing a provider key is refused with a
+  message that names the key-store problem, never the key. Set the secret key
+  (the install instructions generate one) or make a keychain available. A
+  stored key that can no longer be read is the other failure: that message
+  names the provider row, still never the key.
+
+A missing key never deletes a draft. Only the provider configuration is
+affected.
+
+## Database extensions
+
+Narrare needs `vector`, `pg_trgm` and `unaccent`. If one is missing it refuses
+at startup and names it; it does not run half configured. The database user
+must be allowed to create the extensions, and the server must actually ship
+them. Use a pgvector image or install the extension into your PostgreSQL, as
+described under [your own database](install.md#your-own-database).
+
+## Upgrading, dumping and restoring
+
+Narrare migrates its own schema at startup. Before applying pending revisions it
+writes a `pg_dump` into `/backups`, but only when the database already holds
+tables. That dump is a safety net, not a backup plan: take your own copy before
+an upgrade.
+
+- **A failed dump stops the upgrade.** If the dump cannot write — a wrong owner
+  on `/backups`, a full disk — Narrare refuses to migrate and names the path.
+  Fix the cause and start the container again; the schema is unchanged.
+- **The backups volume is the backup.** In the compose install it is the
+  `backups` volume; in the single container it is the directory mounted at
+  `/backups`. A copy of that volume (and the database volume) is a complete
+  backup.
+- **Restore into the database you mean to overwrite.** The dump is a
+  `pg_dump` custom archive. Restore it with the image's `pg_restore`, which is
+  version 18 and reads every server from 16 up. `--clean` replaces what the
+  dump contains.
+
+The exact commands and the compose network name are under
+[Upgrading](install.md#upgrading) and [Restoring](install.md#restoring).
+
+## The provider does not answer
+
+The error text usually names which of these happened:
+
+- **"The endpoint is unreachable."** Check the base URL and that the service is
+  running. If Narrare runs in a container and the model runs on the host,
+  `localhost` points at the container; use an address the container can reach.
+- **"The AI provider did not accept the stored key."** Replace the provider's
+  key in **Settings → AI rules**. The stored key is never shown again.
+- **"No key is stored for the AI provider this task uses."** The key was
+  removed, the keychain was cleared, or `NARRE_SECRET_KEY` changed. Re-enter it.
+- **"The system's secure key store declined the request."** No usable keychain
+  and no secret key are configured; see [the secret key
+  section](#the-secret-key-is-missing-changed-or-lost).
+- **"The AI provider failed."** The provider answered with an error. Try again,
+  then check the provider's own status or quota.
+
+**Test connection** on a model card asks the endpoint directly and reports the
+latency or the failure code. A failed test means the address, the key or the
+provider, not the manuscript.
+
+## A model or task is not configured
+
+- **"No AI provider is configured for this task yet."** Assign a model to the
+  task in **Settings → AI rules → Cascaded model assignment**, or configure a
+  provider and model first.
+- **"The AI model this task uses is no longer configured."** The model was
+  deleted or its provider was removed. Register it again or point the task at
+  another model. A task with no assignment follows the cascade.
+- **"The provider still has models pointed at it."** Move or delete those
+  models before deleting the provider.
+- **"This is the default model."** Make another model the default before
+  deleting this one.
+
+With no provider at all, the local offline driver answers. If the prose looks
+canned, that is the driver, not a provider failure; configure a real endpoint
+when you want real model output.
+
+## Rate limits
+
+**"Too many requests in quick succession."** Wait for the interval the message
+names or the provider's quota to reset. The prompt editor's live test allows one
+run per 30-second window; a second immediate run is refused rather than sent.
+A provider can also rate-limit independently of Narrare. No draft is lost by a
+rate-limit refusal.
+
+## The embedding model changed
+
+Search and upload refuse with a message that the embedding model has changed and
+the corpus must be embedded again. This is deliberate: vectors made by one
+model cannot be compared with vectors made by another. The knowledge base and
+the sources are still there.
+
+The safe route back is to keep using the embedding model the corpus was built
+with. Embedding the corpus again with a different model is an operator step;
+this build has no re-embed button. Until the corpus is embedded again, semantic
+search and new uploads stay refused; the rest of the application is unaffected.
+
+## The interface reports the local service as unreachable
+
+A page that cannot reach the API says so and keeps your text where it is:
+
+- **The bookshelf could not be loaded.** The local service is not answering.
+  Check that the container is running, then retry.
+- **Automatic save failed.** The words remain in the editor until a retry
+  succeeds. The shell's save indicator says **Save failed**; a scene switch or a
+  route change asks before discarding the unsaved draft.
+- **A continuation failed.** The existing prose is untouched; **Try again**
+  starts a new attempt.
+- **A change happened elsewhere.** A message that the structure or the record
+  changed in another window means the page is holding an older copy. Load the
+  fresh copy and repeat the change.
