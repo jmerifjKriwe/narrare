@@ -838,11 +838,8 @@ async def prepare_database(
                     backup_dir=backup_dir,
                 )
 
-                stamp_target = head
                 if bootstrapped:
                     stamp_target = await _bootstrap_or_refuse(config, engine, database_url)
-
-                if bootstrapped:
                     await asyncio.to_thread(command.stamp, config, stamp_target)
 
                 await asyncio.to_thread(command.upgrade, config, "head")

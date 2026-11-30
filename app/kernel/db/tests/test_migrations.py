@@ -26,6 +26,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from alembic import command
+from alembic.script import ScriptDirectory
 from sqlalchemy import Uuid, event, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import ProgrammingError
@@ -1017,6 +1018,22 @@ async def test_the_scene_step_refuses_a_destructive_downgrade(url: str) -> None:
     assert scene_count == len(seeds)
 
 
+def test_the_merge_revision_refuses_a_downgrade() -> None:
+    """The head-joining merge carries the house refusal, not a silent ``pass`` (#712).
+
+    A merge revision has no downward script, and a ``pass`` reports success
+    where every sibling names the refusal. The next revision drafted from its
+    shape would inherit the silent success. The way back is the same one every
+    sibling names: the pre-migration dump.
+    """
+    revision = ScriptDirectory.from_config(default_config()).get_revision("1da751030eab")
+    assert revision is not None
+    with pytest.raises(RuntimeError) as refused:
+        revision.module.downgrade()
+    assert "downgrade is not supported" in str(refused.value)
+    assert "pre-migration dump" in str(refused.value)
+
+
 # ---------------------------------------------------------------------------
 # prepare_database — the unattended startup path (D3.4, D4, D6)
 # ---------------------------------------------------------------------------
@@ -1064,6 +1081,47 @@ async def test_models_created_database_is_stamped(url: str) -> None:
         await engine.dispose()
     assert await _version_row(url) == head_revision()
     assert await _models_diff(url) == []
+
+
+async def test_bootstrap_stamps_once_before_upgrading(
+    url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The folded bootstrap block keeps its one stamp before the upgrade (#759).
+
+    Two consecutive ``if bootstrapped:`` guards read as though the condition
+    could change between them, though it is a local that cannot. Their real
+    behavior is one stamp of the chosen target, then the upgrade to head; the
+    call counts keep the fold from becoming a second stamp or a skipped one.
+    """
+    await reset_schema(url)
+    events: list[tuple[str, str]] = []
+    stamps: list[str] = []
+    upgrades: list[str] = []
+    real_stamp = migrate_module.command.stamp
+    real_upgrade = migrate_module.command.upgrade
+
+    def _recording_stamp(config: Config, revision: str, **kwargs: Any) -> None:
+        events.append(("stamp", revision))
+        stamps.append(revision)
+        real_stamp(config, revision, **kwargs)
+
+    def _recording_upgrade(config: Config, revision: str, **kwargs: Any) -> None:
+        events.append(("upgrade", revision))
+        upgrades.append(revision)
+        real_upgrade(config, revision, **kwargs)
+
+    monkeypatch.setattr(migrate_module.command, "stamp", _recording_stamp)
+    monkeypatch.setattr(migrate_module.command, "upgrade", _recording_upgrade)
+
+    outcome = await prepare_database(url)
+
+    assert outcome.bootstrapped is True
+    # The baseline replay is its own upgrade; the run ends with one head replay.
+    assert stamps == [head_revision()]
+    assert upgrades[-1] == "head"
+    assert upgrades.count("head") == 1
+    # The stamp precedes the head upgrade; the two guards are one ordered block.
+    assert events.index(("stamp", head_revision())) < events.index(("upgrade", "head"))
 
 
 async def test_drifted_database_is_refused(url: str) -> None:
@@ -2297,6 +2355,26 @@ async def test_dump_retention_keeps_the_newest(url: str, tmp_path: Path) -> None
     kept_anyway = await dump_database(url, tmp_path, keep=0)
     assert kept_anyway.exists()
     assert [path.name for path in tmp_path.iterdir()] == [kept_anyway.name]
+
+
+def test_retention_helper_clamps_keep_to_one(tmp_path: Path) -> None:
+    """The helper's own contract: ``keep`` never drops below one (#758).
+
+    ``dump_database`` passes ``keep`` through; the helper floors it for every
+    caller, so a direct caller meets the same contract. Zero must still mean
+    "the dump just written", not ``dumps[-1:]`` — which evicts the wrong set.
+    """
+    database = "narrare_v2_migrations"
+    written = tmp_path / f"{database}-20260104T00000000000000.dump"
+    older = [tmp_path / f"{database}-2026010{day}T0000000000000{day}.dump" for day in range(1, 4)]
+    for path in [written, *older]:
+        path.write_bytes(b"a dump")
+    for position, path in enumerate(older):
+        utime(path, (1_000_000_000 + position, 1_000_000_000 + position))
+
+    backup_module._retain_dumps(tmp_path, database, written, keep=0)  # pyright: ignore[reportPrivateUsage]  the direct-caller contract is the unit under test
+
+    assert [path.name for path in tmp_path.iterdir()] == [written.name]
 
 
 async def test_dump_reads_never_block_the_event_loop(
