@@ -115,12 +115,14 @@ decided before the first dispatch, by the product surface it touches:
   design doc, plan, one implementer and one reviewer per task, one whole-branch
   review, a new E2E leg.
 - **Lane B — a bounded change.** A fix, a follow-up, a refactor or a UI correction
-  inside one capability folder that changes no surface. One task: one implementer,
+  inside one capability folder — or several for a pure test-only change, see below —
+  that changes no surface. One task: one implementer,
   one independent review of the whole diff, no design doc, no plan, no gap ledger, no index
   issue. The capability's existing E2E leg must run green; if it does not cover the
   change, the change is Lane A.
 
-Lane B holds only while all of this holds: one capability folder, at most 15
+Lane B holds only while all of this holds: one capability folder (several for a
+pure test-only change, see below), at most 15
 hand-edited files and 400 changed lines (insertions plus deletions; generated files
 do not count), no new route, no new endpoint, no schema or migration change, no new
 user-visible surface. A surface is a screen, dialog or element the user could not
@@ -130,9 +132,16 @@ new is the coordinator's routing call, made before the first dispatch and, in do
 Lane A. A change that crosses one of these mid-flight is re-routed to Lane A on a
 fresh branch, not patched back into the lane.
 
+**Test-only exception** (2026-11-30, owner decision). A pure test-only change may
+span several capability folders. It edits test files only — no production code and no
+test configuration that other capabilities share — and the other limits above still
+hold. The existing E2E leg of every touched capability folder must run green; if one
+does not cover the change, the change is Lane A.
+
 The line is deliberately conservative: a Lane B change cannot produce the failure
-Lane A's E2E leg exists to catch, because it cannot add reachability. Neither lane
-trades the E2E proof, the independent reviewer or a gate.
+Lane A's E2E leg exists to catch, because it cannot add reachability, and a test-only
+change adds none either. Neither lane trades the E2E proof, the independent reviewer
+or a gate.
 
 **Lane B's review loop** (2026-11-28, owner decision). The implementer runs the
 full `just verify` for the change's affected scope once, before the first review,
