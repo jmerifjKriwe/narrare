@@ -52,6 +52,7 @@
   "prompts.live.context.title": "Réponse de test (streaming)",
   "prompts.live.cooldown": "Repos : {count} secondes",
   "prompts.live.done": "Réponse reçue",
+  "prompts.live.error.client": "Le test a échoué à cause d'une erreur dans l'application.",
   "prompts.live.error.draftRefused": "Le brouillon n'a pas passé la vérification d'enregistrement.",
   "prompts.live.error.embeddingMismatch": "Le corpus de connaissances enregistré est indexé avec une autre largeur d'embedding — le test refuse de courir contre un état étranger.",
   "prompts.live.error.generic": "Le test a échoué (HTTP {code}).",
