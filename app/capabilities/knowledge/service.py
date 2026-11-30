@@ -148,6 +148,14 @@ class RelationTargetInvalidError(ValueError):
         self.index = index
 
 
+class _EndsMovedError(Exception):
+    """Internal: a merge re-pointed the edge between the read and its lock."""
+
+
+class _RelationFoldedError(Exception):
+    """Internal: the edge is gone by the time its row lock is taken."""
+
+
 class SkippedRelation(NamedTuple):
     """A proposed relation accept could not place. The target's name rides
     as the proposal spelled it; the type rides as accept stores it — the
@@ -434,6 +442,47 @@ class KnowledgeService:
             if row is not None:
                 found[entity_id] = row
         return found
+
+    async def _relation_under_lock(self, relation_id: UUID) -> EntityRelation | None:
+        """The edge, its current ends locked first and its row lock last.
+
+        The ends are read before they can be locked, and a merge can commit
+        in between: it re-points the edge, so the pair just locked is stale
+        and the new end — which a second merge locks before re-pointing this
+        same row — is unprotected. The row lock alone cannot repair that:
+        taking it first and locking the ends after it would invert the
+        global ends-before-edge order and deadlock with a merge that holds
+        the ends and waits for the row.
+
+        A moved pair is therefore discarded through a savepoint, whose
+        rollback releases the locks it took, and the walk restarts on the
+        ends the row now carries — still ends first, ascending. Each restart
+        needs a merge to have committed inside that narrow window, so the
+        walk converges as the merges do.
+
+        Return the edge under both locks, or ``None`` when it is absent
+        (scoped, or folded away as a duplicate).
+        """
+        relation = await self.relations.get(relation_id)
+        if relation is None:
+            return None
+        while True:
+            ends = sorted({relation.from_entity_id, relation.to_entity_id})
+            try:
+                async with self.session.begin_nested():
+                    await self._lock_ends(ends)
+                    locked = await self.relations.locked(relation_id)
+                    if locked is None:
+                        raise _RelationFoldedError
+                    if sorted({locked.from_entity_id, locked.to_entity_id}) != ends:
+                        raise _EndsMovedError
+                    return locked
+            except _RelationFoldedError:
+                return None
+            except _EndsMovedError:
+                relation = await self.relations.get(relation_id)
+                if relation is None:
+                    return None
 
     async def _place_relation(
         self,
@@ -868,20 +917,14 @@ class KnowledgeService:
         unowned edge, InvalidRelationError for a blank or over-long type,
         or RelationExistsError when the new type would duplicate a sibling.
         """
-        relation = await self.relations.get(relation_id)
-        if relation is None:
-            raise NotFoundError
         # The ends' locks come before the edge's own, ascending: the merge
         # takes its pair in that order and its duplicate snapshot is read
         # under them, so a retype that arrives in the fold's window waits
-        # for the fold instead of committing under a stale snapshot. The
-        # re-read under the edge lock then answers the folded row — or its
-        # absence, when the fold dropped it as a duplicate. The ends may
-        # have moved under the first read (a merge that already committed
-        # re-pointed the edge): the edge lock covers that write, and the
-        # new ends are committed rows that need no lock of their own.
-        await self._lock_ends([relation.from_entity_id, relation.to_entity_id])
-        relation = await self.relations.locked(relation_id)
+        # for the fold instead of committing under a stale snapshot. A pair
+        # that moved under the first read is walked again on the ends the
+        # row now carries (see _relation_under_lock), so a later merge on
+        # the new source cannot flush onto an unguarded row.
+        relation = await self._relation_under_lock(relation_id)
         if relation is None:
             raise NotFoundError
         # The edge's novel, from either end: an edge joins one story —
@@ -924,16 +967,12 @@ class KnowledgeService:
 
         Commit the deletion; raise NotFoundError for an absent or unowned edge.
         """
-        relation = await self.relations.get(relation_id)
-        if relation is None:
-            raise NotFoundError
-        # The same ends-then-edge order as the retype (see update_relation):
-        # a delete that arrives in a merge's window waits for the fold, and
-        # re-reads the edge afterwards so it deletes the folded row or
-        # answers its absence — never a row the merge has just re-pointed
+        # The same ends-then-edge order and restart as the retype (see
+        # _relation_under_lock): a delete that arrives in a merge's window
+        # waits for the fold, then deletes the row under its current ends or
+        # answers its absence — never a row a second merge is re-pointing
         # under a stale read.
-        await self._lock_ends([relation.from_entity_id, relation.to_entity_id])
-        relation = await self.relations.locked(relation_id)
+        relation = await self._relation_under_lock(relation_id)
         if relation is None:
             raise NotFoundError
         # Either end names the edge's novel (see update_relation): the

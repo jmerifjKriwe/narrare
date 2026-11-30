@@ -270,9 +270,13 @@ class EntityRepository(ScopedRepository[Entity]):
         the end is the only thing they wait for. An absent row is the scoped
         absence — including one a merge folded away between the caller's
         read and this lock.
+
+        ``read=True`` is not decoration: SQLAlchemy emits
+        ``FOR NO KEY UPDATE`` for ``key_share`` alone, a mode that conflicts
+        with itself, and only ``FOR KEY SHARE`` when both flags ride along.
         """
         return await self.session.scalar(
-            self.query().where(Entity.id == entity_id).with_for_update(key_share=True)
+            self.query().where(Entity.id == entity_id).with_for_update(read=True, key_share=True)
         )
 
 
