@@ -49,12 +49,8 @@ from app.kernel.db.session import get_session
 from app.kernel.embeddings import EmbeddingProvider, get_embedding_provider
 from app.kernel.errors import ErrorCode, coded_detail
 from app.kernel.llm.audit import audited_stream
-from app.kernel.llm.contract import CompletionEvent, CompletionRequest, Delta, Message, error_code
-from app.kernel.llm.streaming import (
-    DONE_FRAME,
-    FinalizingStreamingResponse,
-    failure_frame,
-)
+from app.kernel.llm.contract import CompletionEvent, CompletionRequest, Message, error_code
+from app.kernel.llm.streaming import FinalizingStreamingResponse, answer_events
 from app.kernel.prompts import LiveContextMissingError
 from app.kernel.retrieval import EmbeddingMismatchError
 from app.kernel.secrets import KeyUnavailableError
@@ -240,7 +236,7 @@ def _live_test_responses() -> dict[int | str, dict[str, Any]]:
     }
 
 
-async def _live_test_events(
+def _live_test_events(
     prepared: LiveTestPrepared,
     events: AsyncGenerator[CompletionEvent],
     first: CompletionEvent,
@@ -259,23 +255,12 @@ async def _live_test_events(
         "novel_id": str(prepared.novel_id) if prepared.novel_id is not None else None,
         "facts": prepared.facts,
     }
-    yield f"data: {json.dumps({'context': context})}\n\n"
-    try:
-        if isinstance(first, Delta):
-            yield f"data: {json.dumps({'delta': first.text})}\n\n"
-        async for event in events:
-            if isinstance(event, Delta):
-                yield f"data: {json.dumps({'delta': event.text})}\n\n"
-    except Exception as failure:
-        logger.exception("live test stream failed")
-        yield failure_frame(failure)
-    else:
-        yield DONE_FRAME
-    finally:
-        # The inner finalizer must run deterministically: relying on the
-        # loop's async-generator finalizer would lose the audit row on a
-        # disconnect.
-        await events.aclose()
+    return answer_events(
+        events,
+        prelude=[f"data: {json.dumps({'context': context})}\n\n"],
+        first=first,
+        log="live test stream failed",
+    )
 
 
 @router.post(

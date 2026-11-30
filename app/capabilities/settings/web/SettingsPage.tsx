@@ -22,10 +22,12 @@
  * byte-stable, and the hub carries the two routes that exist.
  *
  * Honest states throughout: the loading skeleton while the strict read
- * stands, the outage face with its retry (the read is the settings
- * capability's own `useSettings` — a dressed-up null would be a lie here),
- * and the empty profile, where the email answers as the label — not an
- * error. The page imports no other capability (rule 1).
+ * stands, the outage face with its retry only for a read that failed with
+ * nothing to show (the read is the settings capability's own `useSettings`
+ * — a dressed-up null would be a lie here), and the empty profile, where
+ * the email answers as the label — not an error. A failed background
+ * refetch keeps the row and the forms standing, the typed answers with
+ * them. The page imports no other capability (rule 1).
  */
 import { useRouterState } from "@tanstack/react-router";
 import { useEffect } from "react";
@@ -63,8 +65,11 @@ export function SettingsPage() {
   // doors) focuses the field it names once the row stands — the landing is
   // the field, not just a scroll. The map is the address table: a hash
   // that names no field (or no hash at all) lands nowhere, and the ids are
-  // the fields' own.
-  const ready = settings.isSuccess;
+  // the fields' own. The flag rides the row's presence, not the read's
+  // success: a failed background refetch keeps the row, so the effect does
+  // not re-fire, and the recovery never re-lands the door's focus on a
+  // writer who moved on.
+  const ready = settings.data !== undefined;
   useEffect(() => {
     if (!ready) return;
     const fieldId = SECTION_FIELD[hash];
@@ -104,8 +109,11 @@ export function SettingsPage() {
               <div className="h-40 animate-pulse rounded bg-soft" />
             </div>
           </div>
-        ) : settings.isError ? (
-          /* The outage: named, with the retry — never dressed-up nulls. */
+        ) : settings.isError && settings.data === undefined ? (
+          /* The outage: named, with the retry — never dressed-up nulls. It
+             answers only a read that failed with nothing to show; a failed
+             background refetch keeps the row and the forms standing, the
+             typed answers with them. */
           <div className="flex justify-center p-6">
             <div role="alert" className="space-y-2 rounded-lg border border-danger/40 bg-panel p-5 text-center">
               <p className="text-body text-danger">{t("settings.loadFailed")}</p>

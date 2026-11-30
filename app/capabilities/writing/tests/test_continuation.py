@@ -51,7 +51,7 @@ from app.kernel.llm.fake import FakeProvider
 from app.kernel.llm.repositories import ProfileRepository, ProviderRepository
 from app.kernel.llm.resolution import ResolvedProvider
 from app.kernel.llm.streaming import FinalizingStreamingResponse
-from app.kernel.testing.streams import StreamProbeProvider, interrupt_response
+from app.kernel.testing.streams import StreamProbeProvider, event_names, interrupt_response
 
 pytestmark = pytest.mark.timeout(60)
 
@@ -91,8 +91,9 @@ async def test_audit_failure_does_not_truncate_the_response(
     # ASGITransport asserts that more_body=False was received before returning.
     assert result.status_code == 200
     assert '"delta": "partial"' in result.text
-    assert ("event: error" in result.text) is fail
-    assert ("event: done" in result.text) is not fail
+    names = event_names(result.text)
+    assert (names.count("error") == 1) is fail
+    assert ("done" in names) is not fail
     failures = [
         record
         for record in caplog.records
@@ -231,7 +232,7 @@ async def test_the_continuation_streams_the_provider_chunks() -> None:
     # More than one event: the endpoint streams, it does not buffer one blob.
     assert len(deltas) > 1
     assert "".join(deltas) == "".join(FakeProvider.CHUNKS)
-    assert "event: done" in response.text
+    assert "done" in event_names(response.text)
 
 
 async def test_the_continuation_records_its_audit_row() -> None:
@@ -334,9 +335,10 @@ async def test_a_provider_that_dies_mid_stream_ends_with_its_coded_frame(
     assert _deltas(response.text) == ["Halb"]  # what arrived, arrived
     # The coded frame, byte for byte — and exactly once: one dead stream is
     # one ending, and a second frame would mean the reader sees two failures.
-    assert response.text.count("event: error") == 1
+    names = event_names(response.text)
+    assert names.count("error") == 1
     assert response.text.endswith(frame)
-    assert "event: done" not in response.text
+    assert "done" not in names
 
 
 async def test_a_provider_that_dies_mid_stream_errors_and_audits_the_failure(
@@ -354,8 +356,8 @@ async def test_a_provider_that_dies_mid_stream_errors_and_audits_the_failure(
 
     assert response.status_code == 200
     assert _deltas(response.text) == ["Halb"]  # what arrived, arrived
-    assert "event: error" in response.text
-    assert "event: done" not in response.text
+    assert "error" in event_names(response.text)
+    assert "done" not in event_names(response.text)
 
     async with Session() as session:
         row = (
@@ -510,7 +512,7 @@ async def test_the_continuation_request_carries_the_reservation_and_set_facts_on
         response = await client.post(f"/api/writing/scenes/{scene_id}/continue")
 
     assert response.status_code == 200
-    assert "event: done" in response.text
+    assert "done" in event_names(response.text)
     assert probe.request is not None
     assert probe.request.messages[0].role == "user"
     # The prompt that reaches the provider is the one the builder assembled,
@@ -1227,7 +1229,7 @@ async def test_the_prompt_flows_into_the_provider_call(monkeypatch: pytest.Monke
         )
 
     assert response.status_code == 200
-    assert "event: done" in response.text
+    assert "done" in event_names(response.text)
     assert probe.request is not None
     assert probe.request.messages[0].content == (
         _TODAYS_PROMPT + "\n\nWriter's instruction:\nLass Mira zögern."
@@ -1279,7 +1281,7 @@ async def test_absent_null_and_empty_bodies_are_todays_prompt(
             response = await client.post(f"/api/writing/scenes/{scene_id}/continue", json=body)
 
     assert response.status_code == 200
-    assert "event: done" in response.text
+    assert "done" in event_names(response.text)
     assert probe.request is not None
     assert probe.request.messages[0].content == _TODAYS_PROMPT
 
@@ -1315,7 +1317,7 @@ async def test_prompts_at_the_bounds_stream(length: int) -> None:
 
     assert response.status_code == 200
     assert "".join(_deltas(response.text)) == "".join(FakeProvider.CHUNKS)
-    assert "event: done" in response.text
+    assert "done" in event_names(response.text)
 
 
 @pytest.mark.parametrize(("count", "status"), [(2000, 200), (2001, 422)])
@@ -1332,7 +1334,7 @@ async def test_the_bound_counts_code_points_not_utf16_units(count: int, status: 
 
     assert response.status_code == status
     if status == 200:
-        assert "event: done" in response.text
+        assert "done" in event_names(response.text)
 
 
 async def test_a_prompt_the_window_cannot_hold_is_the_budget_frame(
@@ -1372,7 +1374,7 @@ async def test_a_prompt_the_window_cannot_hold_is_the_budget_frame(
         )
 
     assert bare.status_code == 200
-    assert "event: done" in bare.text
+    assert "done" in event_names(bare.text)
     assert refused.status_code == 200
     assert refused.text == 'event: error\ndata: {"code": "prompt-refused", "reason": "budget"}\n\n'
     async with Session() as session:
@@ -1392,8 +1394,8 @@ async def test_the_stream_and_audit_are_unchanged_with_a_prompt() -> None:
         assert response.status_code == 200
 
     assert "".join(_deltas(response.text)) == "".join(FakeProvider.CHUNKS)
-    assert "event: done" in response.text
-    assert "event: error" not in response.text
+    assert "done" in event_names(response.text)
+    assert "error" not in event_names(response.text)
     async with Session() as session:
         novel_id = await session.scalar(
             text(
@@ -1432,11 +1434,12 @@ async def test_a_dying_provider_with_a_prompt_keeps_the_coded_frame(
 
     assert response.status_code == 200
     assert _deltas(response.text) == ["Halb"]
-    assert response.text.count("event: error") == 1
+    names = event_names(response.text)
+    assert names.count("error") == 1
     assert response.text.endswith(
         'event: error\ndata: {"code": "unknown", "detail": "the provider died"}\n\n'
     )
-    assert "event: done" not in response.text
+    assert "done" not in names
 
 
 async def test_a_foreign_scene_with_a_prompt_is_still_a_404() -> None:

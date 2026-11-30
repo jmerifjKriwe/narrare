@@ -233,6 +233,81 @@ describe("the Allgemein surface — the draft's geometry", () => {
     expect(await screen.findByLabelText(de["settings.author.label"])).toBeTruthy();
   });
 
+  it("a failed background refetch keeps the form and its typed answer — no outage face", async () => {
+    let refuse = false;
+    api.GET.mockImplementation(async (path: string) => {
+      if (path === "/api/setup/status") return { data: { complete: true }, response: ok() };
+      if (path === "/api/settings/driver") return { data: { kind: driverKind }, response: ok() };
+      if (refuse) throw new Error("offline");
+      if (path === "/api/settings") return { data: { ...settingsRow }, response: ok() };
+      throw new Error(`unexpected request: ${path}`);
+    });
+    renderSettings();
+    await screen.findByLabelText(de["settings.author.label"]);
+    // The writer's unsaved answers — the local state an outage used to eat.
+    fireEvent.change(authorInput(), { target: { value: "Ungespeichert" } });
+    fireEvent.change(goalInput(), { target: { value: "750" } });
+
+    // A background refresh (a write's invalidation, a remount) fails while
+    // the row is retained: the forms stay, the typed answers with them.
+    refuse = true;
+    await act(async () => {
+      await queryClient.refetchQueries({ queryKey: ["settings", "read"] });
+    });
+    // The observer's notification is scheduled, not rendered inside the
+    // refetch's own promise: give that turn its flush before reading the DOM.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(authorInput().value).toBe("Ungespeichert");
+    expect(goalInput().value).toBe("750");
+    expect(screen.queryByText(de["settings.loadFailed"])).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("a failed background refetch and its recovery never re-land the door's focus", async () => {
+    let refuse = false;
+    api.GET.mockImplementation(async (path: string) => {
+      if (path === "/api/setup/status") return { data: { complete: true }, response: ok() };
+      if (path === "/api/settings/driver") return { data: { kind: driverKind }, response: ok() };
+      if (refuse) throw new Error("offline");
+      if (path === "/api/settings") return { data: { ...settingsRow }, response: ok() };
+      throw new Error(`unexpected request: ${path}`);
+    });
+    renderSettings("/settings#profil-sektion");
+    await screen.findByLabelText(de["settings.author.label"]);
+    // The door landed on the field it names.
+    await waitFor(() => expect(document.activeElement).toBe(authorInput()));
+
+    // The writer moves on to the goal field.
+    goalInput().focus();
+    expect(document.activeElement).toBe(goalInput());
+
+    // A background refresh fails, then recovers: the row stands throughout,
+    // so the door must not land again on a writer who moved on.
+    refuse = true;
+    await act(async () => {
+      await queryClient.refetchQueries({ queryKey: ["settings", "read"] });
+    });
+    // The observer's notification is scheduled, not rendered inside the
+    // refetch's own promise: give that turn its flush before reading the DOM.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    refuse = false;
+    await act(async () => {
+      await queryClient.refetchQueries({ queryKey: ["settings", "read"] });
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(document.activeElement).toBe(goalInput());
+    expect(authorInput().value).toBe("H. Calder");
+    expect(goalInput().value).toBe("500");
+  });
+
   it("the empty profile is no error: the neutral hint answers, the fields open empty", async () => {
     settingsRow = row({ author_name: null, daily_goal_words: null, email: null });
     renderSettings();
