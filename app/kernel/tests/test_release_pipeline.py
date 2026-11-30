@@ -205,11 +205,18 @@ def _fake_tools(
     inspect_error: str = "",
     draft: str = "true",
     view_status: int = 0,
+    *,
+    owner_type: str = "Organization",
+    active_tags: list[str] | None = None,
 ) -> tuple[Path, Path, Path]:
-    """A PATH holding a ``gh`` that answers releases and a ``docker`` that inspects."""
+    """A PATH holding a ``gh`` that answers releases and packages, and a ``docker``."""
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     (tmp_path / "releases").write_text("".join(f"{tag}\n" for tag in releases), encoding="utf-8")
+    (tmp_path / "active-tags").write_text(
+        "".join(f"{tag}\n" for tag in active_tags or []), encoding="utf-8"
+    )
+    (tmp_path / "owner-type").write_text(f"{owner_type}\n", encoding="utf-8")
     (tmp_path / "existing").write_text(
         "".join(f"{image}\n" for image in sorted(existing)), encoding="utf-8"
     )
@@ -223,6 +230,21 @@ def _fake_tools(
         "#!/usr/bin/env bash\n"
         "set -euo pipefail\n"
         'printf \'%s\\n\' "$*" >> "$FAKE_GH_LOG"\n'
+        'if [ "${1:-}" = api ]; then\n'
+        '  case "$*" in\n'
+        '    *" --paginate "*)\n'
+        '      if [ "${FAKE_TAGS_STATUS:-0}" != 0 ]; then exit "${FAKE_TAGS_STATUS}"; fi\n'
+        '      cat "$FAKE_ACTIVE_TAGS"\n'
+        "      exit 0\n"
+        "      ;;\n"
+        '    *" --jq .owner.type"*)\n'
+        '      if [ "${FAKE_OWNER_STATUS:-0}" != 0 ]; then exit "${FAKE_OWNER_STATUS}"; fi\n'
+        '      cat "$FAKE_OWNER_TYPE"\n'
+        "      exit 0\n"
+        "      ;;\n"
+        "  esac\n"
+        "  exit 1\n"
+        "fi\n"
         'if [ "${1:-}" = release ] && [ "${2:-}" = view ]; then\n'
         '  if [ "${FAKE_VIEW_STATUS:-0}" != 0 ]; then exit "${FAKE_VIEW_STATUS}"; fi\n'
         '  case " $* " in\n'
@@ -242,7 +264,6 @@ def _fake_tools(
         "  exit 0\n"
         "fi\n"
         'if [ "${1:-}" = release ] && [ "${2:-}" = list ]; then\n'
-        '  if [ "${FAKE_LIST_STATUS:-0}" != 0 ]; then exit "${FAKE_LIST_STATUS}"; fi\n'
         '  cat "$FAKE_RELEASES"\n'
         "  exit 0\n"
         "fi\n"
@@ -256,6 +277,14 @@ def _fake_tools(
         "#!/usr/bin/env bash\n"
         "set -euo pipefail\n"
         'printf \'%s\\n\' "$*" >> "$FAKE_DOCKER_LOG"\n'
+        'if [ "${1:-}" = buildx ] && [ "${2:-}" = imagetools ] && [ "${3:-}" = create ]; then\n'
+        "  count=0\n"
+        '  if [ -f "${FAKE_DOCKER_COUNTER:?}" ]; then count=$(cat "${FAKE_DOCKER_COUNTER:?}"); fi\n'
+        "  count=$((count + 1))\n"
+        '  printf \'%s\\n\' "$count" > "${FAKE_DOCKER_COUNTER:?}"\n'
+        '  if [ "${FAKE_CREATE_FAIL_ON:-0}" = "$count" ]; then exit 1; fi\n'
+        "  exit 0\n"
+        "fi\n"
         'if [ "${1:-}" = buildx ] && [ "${2:-}" = imagetools ] && [ "${3:-}" = inspect ]; then\n'
         '  image="${4:-}"\n'
         '  if grep -qxF "$image" "$FAKE_EXISTING"; then exit 0; fi\n'
@@ -283,9 +312,14 @@ def _base_env(bin_dir: Path, tmp_path: Path, output: Path) -> dict[str, str]:
         "FAKE_GH_LOG": str(tmp_path / "gh-log"),
         "FAKE_DOCKER_LOG": str(tmp_path / "docker-log"),
         "FAKE_RELEASES": str(tmp_path / "releases"),
+        "FAKE_ACTIVE_TAGS": str(tmp_path / "active-tags"),
+        "FAKE_OWNER_TYPE": str(tmp_path / "owner-type"),
         "FAKE_EXISTING": str(tmp_path / "existing"),
         "FAKE_INSPECT_ERROR": "",
-        "FAKE_LIST_STATUS": "0",
+        "FAKE_OWNER_STATUS": "0",
+        "FAKE_TAGS_STATUS": "0",
+        "FAKE_CREATE_FAIL_ON": "0",
+        "FAKE_DOCKER_COUNTER": str(tmp_path / "docker-count"),
     }
 
 
@@ -568,7 +602,7 @@ def test_cleanup_removes_an_old_digest_block(tmp_path: Path) -> None:
         "**Image:** `ghcr.io/owner/repo:0.5.0` · digest `sha256:old` · "
         "candidate size 100 bytes · pull by digest for production.\n"
         "The image was built from tag `v0.5.0` and gated by the tag workflow; "
-        "every published tag names this digest.\n"
+        "every tag this run promoted names this digest.\n"
     )
 
     completed, notes_out = _run_notes_cleanup(tmp_path, body)
@@ -601,16 +635,21 @@ def _publish_steps() -> list[dict[str, Any]]:
 
 def _run_shared_tags(
     tmp_path: Path,
-    published: list[str],
+    active: list[str],
     *,
     version: str = "0.6.2",
-    list_status: int = 0,
+    owner_type: str = "Organization",
+    owner_status: int = 0,
+    tags_status: int = 0,
+    repository: str = "Owner/Repo",
 ) -> tuple[subprocess.CompletedProcess[str], dict[str, str], str]:
     step = _step(_load_yaml(PUBLISH)["jobs"]["publish"], SHARED_TAG_STEP)
     run = step.get("run")
     assert isinstance(run, str), "the shared-tag step has no shell script"
 
-    bin_dir, gh_log, _docker_log = _fake_tools(tmp_path, published, set())
+    bin_dir, gh_log, _docker_log = _fake_tools(
+        tmp_path, [], set(), owner_type=owner_type, active_tags=active
+    )
     output = tmp_path / "github-output"
     output.write_text("", encoding="utf-8")
     bash = shutil.which("bash")
@@ -619,7 +658,9 @@ def _run_shared_tags(
     env = {
         **_base_env(bin_dir, tmp_path, output),
         "VERSION": version,
-        "FAKE_LIST_STATUS": str(list_status),
+        "GITHUB_REPOSITORY": repository,
+        "FAKE_OWNER_STATUS": str(owner_status),
+        "FAKE_TAGS_STATUS": str(tags_status),
     }
     completed = subprocess.run(  # noqa: S603  # nosec  # fixed argv, trusted workflow script
         [bash, "-c", run],
@@ -646,34 +687,39 @@ def test_the_shared_tags_decision_wiring_is_exact() -> None:
 
 
 @pytest.mark.parametrize(
-    ("published", "version", "promote_minor", "promote_latest"),
+    ("active", "version", "promote_minor", "promote_latest"),
     [
-        # No published release yet: both shared tags may move.
+        # Nothing promoted yet: both shared tags may move.
         ([], "0.6.2", "true", "true"),
         # The candidate is newer than its line and overall.
-        (["v0.6.1"], "0.6.2", "true", "true"),
-        # An older draft finishing after a newer release moves nothing shared.
-        (["v0.6.3"], "0.6.2", "false", "false"),
+        (["0.6.1"], "0.6.2", "true", "true"),
+        # A newer promotion is already active, even if its Release is a draft.
+        (["0.6.3"], "0.6.2", "false", "false"),
         # A newer line blocks only latest; the candidate tops its own line.
-        (["v0.7.0"], "0.6.2", "true", "false"),
-        # A newer release in both the line and overall blocks both.
-        (["v0.6.3", "v0.7.0"], "0.6.2", "false", "false"),
+        (["0.7.0", "0.6.1"], "0.6.2", "true", "false"),
+        # A newer version in both the line and overall blocks both.
+        (["0.6.3", "0.7.0"], "0.6.2", "false", "false"),
         # Equality is not backward: a re-run may republish its own version.
-        (["v0.6.2"], "0.6.2", "true", "true"),
+        (["0.6.2"], "0.6.2", "true", "true"),
         # Patch numbers compare as numbers, not strings: 10 is newer than 9.
-        (["v0.6.9"], "0.6.10", "true", "true"),
-        # Tags that are not strict vMAJOR.MINOR.PATCH are not releases.
-        (["nightly", "v0.6.1", "release-0.9.0", "v0.7"], "0.6.2", "true", "true"),
+        (["0.6.9"], "0.6.10", "true", "true"),
+        # Only strict MAJOR.MINOR.PATCH images count; aliases and sha tags do not.
+        (
+            ["latest", "0.6", "sha-abc123", "0.6.3-rc1", "nightly", "0.6.1"],
+            "0.6.2",
+            "true",
+            "true",
+        ),
     ],
 )
 def test_shared_tags_move_only_forward(
     tmp_path: Path,
-    published: list[str],
+    active: list[str],
     version: str,
     promote_minor: str,
     promote_latest: str,
 ) -> None:
-    completed, outputs, _gh_log = _run_shared_tags(tmp_path, published, version=version)
+    completed, outputs, _gh_log = _run_shared_tags(tmp_path, active, version=version)
 
     assert completed.returncode == 0, completed.stdout + completed.stderr
     assert outputs == {
@@ -682,33 +728,89 @@ def test_shared_tags_move_only_forward(
     }
 
 
-def test_the_decision_reads_only_published_release_tags(tmp_path: Path) -> None:
-    completed, _outputs, gh_log = _run_shared_tags(tmp_path, ["v0.6.1"])
+def test_a_promoted_newer_draft_blocks_an_older_release(tmp_path: Path) -> None:
+    # Its Release may still be a draft, but its promotion already moved tags.
+    completed, outputs, _gh_log = _run_shared_tags(tmp_path, ["0.6.3"], version="0.6.2")
+
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    assert outputs == {"promote_minor": "false", "promote_latest": "false"}
+
+
+def test_an_unpromoted_newer_draft_does_not_block_an_older_release(tmp_path: Path) -> None:
+    # Its promotion never ran, so the package carries no 0.6.3 tag yet.
+    completed, outputs, _gh_log = _run_shared_tags(tmp_path, ["0.6.1"], version="0.6.2")
+
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    assert outputs == {"promote_minor": "true", "promote_latest": "true"}
+
+
+def test_the_decision_reads_active_package_tags(tmp_path: Path) -> None:
+    completed, _decision_outputs, gh_log = _run_shared_tags(tmp_path, ["0.6.1"])
+
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    calls = [line.split() for line in gh_log.splitlines()]
+    assert ["api", "repos/Owner/Repo", "--jq", ".owner.type"] in calls
+    assert [
+        "api",
+        "--paginate",
+        "orgs/Owner/packages/container/repo/versions?per_page=100&state=active",
+        "--jq",
+        ".[].metadata.container.tags[]?",
+    ] in calls
+    # The active package tags are the only version source: the draft-release
+    # list is no longer consulted, under either spelling (`list`/`ls`).
+    assert "release list" not in gh_log
+    assert "release ls" not in gh_log
+    assert not any(call[:2] in (["release", "list"], ["release", "ls"]) for call in calls)
+
+
+def test_a_user_owner_reads_the_public_user_package_scope(tmp_path: Path) -> None:
+    completed, _decision_outputs, gh_log = _run_shared_tags(tmp_path, ["0.6.1"], owner_type="User")
 
     assert completed.returncode == 0, completed.stdout + completed.stderr
     calls = [line.split() for line in gh_log.splitlines()]
     assert [
-        "release",
-        "list",
-        "--exclude-drafts",
-        "--limit",
-        "100",
-        "--json",
-        "tagName",
+        "api",
+        "--paginate",
+        "users/Owner/packages/container/repo/versions",
         "--jq",
-        ".[].tagName",
+        ".[].metadata.container.tags[]?",
     ] in calls
+    # The user endpoint documents no query at all: `--paginate` discovers the
+    # pages, and the listing is public packages only.
+    assert "users/Owner/packages/container/repo/versions?" not in gh_log
 
 
-def test_a_failed_release_list_decides_nothing(tmp_path: Path) -> None:
-    completed, outputs, _gh_log = _run_shared_tags(tmp_path, ["v0.6.1"], list_status=1)
+def test_an_unknown_owner_type_fails_closed(tmp_path: Path) -> None:
+    completed, outputs, _gh_log = _run_shared_tags(tmp_path, [], owner_type="Enterprise")
 
     assert completed.returncode != 0
-    assert outputs == {}, "a failed list must not promote anything"
+    assert outputs == {}, "an unknown owner type must not promote anything"
+
+
+def test_an_empty_owner_type_fails_closed(tmp_path: Path) -> None:
+    completed, outputs, _gh_log = _run_shared_tags(tmp_path, [], owner_type="")
+
+    assert completed.returncode != 0
+    assert outputs == {}, "an empty owner type must not promote anything"
+
+
+def test_a_failed_owner_lookup_decides_nothing(tmp_path: Path) -> None:
+    completed, outputs, _gh_log = _run_shared_tags(tmp_path, ["0.6.1"], owner_status=1)
+
+    assert completed.returncode != 0
+    assert outputs == {}, "a failed owner lookup must not promote anything"
+
+
+def test_a_failed_package_listing_decides_nothing(tmp_path: Path) -> None:
+    completed, outputs, _gh_log = _run_shared_tags(tmp_path, ["0.6.1"], tags_status=1)
+
+    assert completed.returncode != 0
+    assert outputs == {}, "a failed package listing must not promote anything"
 
 
 def test_an_invalid_candidate_version_fails_closed(tmp_path: Path) -> None:
-    completed, outputs, _gh_log = _run_shared_tags(tmp_path, ["v0.6.1"], version="0.6.2-rc1")
+    completed, outputs, _gh_log = _run_shared_tags(tmp_path, ["0.6.1"], version="0.6.2-rc1")
 
     assert completed.returncode != 0
     assert outputs == {}, "a failed decision must not promote anything"
@@ -733,8 +835,12 @@ def test_the_final_publish_job_serializes_every_tag_globally() -> None:
 
 
 def _run_promotion(
-    tmp_path: Path, promote_minor: str, promote_latest: str
-) -> tuple[subprocess.CompletedProcess[str], list[str]]:
+    tmp_path: Path,
+    promote_minor: str,
+    promote_latest: str,
+    *,
+    fail_on: int = 0,
+) -> tuple[subprocess.CompletedProcess[str], list[list[str]]]:
     step = _step(_load_yaml(PUBLISH)["jobs"]["publish"], PROMOTE_STEP)
     run = step.get("run")
     assert isinstance(run, str), "the promotion step has no shell script"
@@ -753,6 +859,7 @@ def _run_promotion(
         "MAJOR_MINOR": "0.6",
         "PROMOTE_MINOR": promote_minor,
         "PROMOTE_LATEST": promote_latest,
+        "FAKE_CREATE_FAIL_ON": str(fail_on),
     }
     completed = subprocess.run(  # noqa: S603  # nosec  # fixed argv, trusted workflow script
         [bash, "-c", run],
@@ -762,52 +869,66 @@ def _run_promotion(
         encoding="utf-8",
         env=env,
     )
-    return completed, docker_log.read_text(encoding="utf-8").split()
+    calls = [line.split() for line in docker_log.read_text(encoding="utf-8").splitlines()]
+    return completed, calls
 
 
 @pytest.mark.parametrize(
-    ("promote_minor", "promote_latest", "expected"),
+    ("promote_minor", "promote_latest", "shared"),
     [
-        (
-            "false",
-            "false",
-            ["ghcr.io/owner/repo:0.6.2"],
-        ),
-        (
-            "true",
-            "false",
-            ["ghcr.io/owner/repo:0.6.2", "ghcr.io/owner/repo:0.6"],
-        ),
-        (
-            "false",
-            "true",
-            ["ghcr.io/owner/repo:0.6.2", "ghcr.io/owner/repo:latest"],
-        ),
+        ("false", "false", []),
+        ("true", "false", ["ghcr.io/owner/repo:0.6"]),
+        ("false", "true", ["ghcr.io/owner/repo:latest"]),
         (
             "true",
             "true",
-            [
-                "ghcr.io/owner/repo:0.6.2",
-                "ghcr.io/owner/repo:0.6",
-                "ghcr.io/owner/repo:latest",
-            ],
+            ["ghcr.io/owner/repo:0.6", "ghcr.io/owner/repo:latest"],
         ),
     ],
 )
-def test_promotion_moves_the_version_tag_always_and_the_shared_tags_conditionally(
+def test_promotion_creates_the_version_tag_then_the_allowed_shared_tags(
     tmp_path: Path,
     promote_minor: str,
     promote_latest: str,
-    expected: list[str],
+    shared: list[str],
 ) -> None:
-    completed, tokens = _run_promotion(tmp_path, promote_minor, promote_latest)
+    completed, calls = _run_promotion(tmp_path, promote_minor, promote_latest)
 
     assert completed.returncode == 0, completed.stdout + completed.stderr
-    assert tokens[:3] == ["buildx", "imagetools", "create"]
-    expected_arguments = [value for tag in expected for value in ("--tag", tag)]
-    assert tokens[3:] == [*expected_arguments, "ghcr.io/owner/repo:sha-abc123"], (
-        "the promotion must name exactly the tags the decision allowed"
-    )
+    assert calls[0] == [
+        "buildx",
+        "imagetools",
+        "create",
+        "--tag",
+        "ghcr.io/owner/repo:0.6.2",
+        "ghcr.io/owner/repo:sha-abc123",
+    ], "the release's own version tag always moves, first, from the candidate"
+    if not shared:
+        assert len(calls) == 1, "no shared tag was allowed, so there is no second call"
+        return
+    assert len(calls) == 2, "the shared tags move in one call after the version tag"
+    expected_arguments = [value for tag in shared for value in ("--tag", tag)]
+    assert calls[1] == [
+        "buildx",
+        "imagetools",
+        "create",
+        *expected_arguments,
+        "ghcr.io/owner/repo:0.6.2",
+    ], "the shared tags copy the version tag, so the version marker must already exist"
+
+
+def test_a_failed_version_promotion_stops_before_any_shared_tag(tmp_path: Path) -> None:
+    completed, calls = _run_promotion(tmp_path, "true", "true", fail_on=1)
+
+    assert completed.returncode != 0
+    assert len(calls) == 1, "a failed version tag must not start the shared-tag call"
+
+
+def test_a_failed_shared_promotion_fails_the_step(tmp_path: Path) -> None:
+    completed, calls = _run_promotion(tmp_path, "true", "false", fail_on=2)
+
+    assert completed.returncode != 0
+    assert len(calls) == 2
 
 
 def _run_publish(tmp_path: Path, latest: str) -> tuple[subprocess.CompletedProcess[str], str]:

@@ -477,7 +477,7 @@ jobs:
     environment: release
     # Every release shares one promotion lane. The workflow-level group above
     # is per tag, so without this an older draft (v0.6.2) finishing after a
-    # newer release (v0.6.3) could read the published releases, move the
+    # newer release (v0.6.3) could read the active package tags, move the
     # shared tags, and then lose a race the newer run had already won. The
     # lane is global and non-cancelling: a queued release must not cancel a
     # promotion that is already moving tags.
@@ -492,14 +492,21 @@ jobs:
           ACTOR: ${{ github.actor }}
         run: echo "$TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
 
-      # Read the published releases before anything moves, and decide which
-      # shared tags this release may touch. The version tag is always safe: it
-      # names this release's own image. `:<major.minor>` may move only when the
-      # candidate is at least the newest published release in that same line,
-      # and `:latest` only when it is at least the newest published release
-      # overall. Tags that are not strict `vMAJOR.MINOR.PATCH` are not releases
-      # and are ignored; a candidate that is not strict is a failure, never a
-      # guess. The job's concurrency group makes this read atomic with the moves.
+      # Read the package's active version tags before anything moves, and decide
+      # which shared tags this release may touch. The published Releases are the
+      # wrong source: a newer draft can have promoted its image and then failed
+      # before its Release page went public, while an unpromoted newer draft
+      # leaves no tag behind. GHCR records exactly what was promoted. The
+      # version tag is always safe: it names this release's own image.
+      # `:<major.minor>` may move only when the candidate is at least the newest
+      # active version tag in that same line, and `:latest` only when it is at
+      # least the newest active version tag overall. Organization packages list
+      # with the documented `per_page`/`state=active` query; the user-package
+      # endpoint takes no query and lists public packages only, so a private
+      # user package fails closed.
+      # Alias, `sha-*`, prerelease and malformed tags are ignored; a candidate
+      # that is not strict MAJOR.MINOR.PATCH is a failure, never a guess. The
+      # job's concurrency group makes this read atomic with the moves.
       - name: Choose the shared tags this release may move
         id: shared
         env:
@@ -508,38 +515,63 @@ jobs:
           VERSION: ${{ needs.resolve.outputs.version }}
         run: |
           set -euo pipefail
+          owner_type=$(gh api "repos/$GITHUB_REPOSITORY" --jq .owner.type)
+          owner="${GITHUB_REPOSITORY%%/*}"
+          package="${GITHUB_REPOSITORY#*/}"
+          package="${package,,}"
+          case "$owner_type" in
+            Organization)
+              # Organization packages expose the active filter directly.
+              scope=orgs
+              filter="?per_page=100&state=active"
+              ;;
+            User)
+              # The user-package endpoint documents no query parameters and no
+              # state filter: `--paginate` discovers the public listing, and a
+              # private user package makes this request fail, which fails the
+              # step closed.
+              scope=users
+              filter=""
+              ;;
+            *)
+              echo "::error::repository owner type '$owner_type' is neither User nor Organization"
+              exit 1
+              ;;
+          esac
           tags_file=$(mktemp)
           trap 'rm -f "$tags_file"' EXIT
-          gh release list --exclude-drafts --limit 100 --json tagName --jq '.[].tagName' > "$tags_file"
+          gh api --paginate \
+            "$scope/$owner/packages/container/$package/versions$filter" \
+            --jq '.[].metadata.container.tags[]?' > "$tags_file"
           python3 - "$tags_file" "$VERSION" <<'PY' >> "$GITHUB_OUTPUT"
           import re
           import sys
 
-          RELEASE = re.compile(r"^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$")
+          VERSION_TAG = re.compile(r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$")
 
 
           def parse(raw):
-              match = RELEASE.match(raw.strip())
+              match = VERSION_TAG.match(raw.strip())
               if match is None:
                   return None
               return (int(match.group(1)), int(match.group(2)), int(match.group(3)))
 
 
           path, version = sys.argv[1], sys.argv[2]
-          candidate = parse("v" + version)
+          candidate = parse(version)
           if candidate is None:
               print(
-                  "candidate version %r is not strict vMAJOR.MINOR.PATCH" % version,
+                  "candidate version %r is not strict MAJOR.MINOR.PATCH" % version,
                   file=sys.stderr,
               )
               sys.exit(1)
 
           with open(path, encoding="utf-8") as handle:
-              published = [parsed for raw in handle if (parsed := parse(raw)) is not None]
+              active = [parsed for raw in handle if (parsed := parse(raw)) is not None]
 
-          same_line = [entry for entry in published if entry[:2] == candidate[:2]]
+          same_line = [entry for entry in active if entry[:2] == candidate[:2]]
           newest_line = max(same_line) if same_line else None
-          newest_overall = max(published) if published else None
+          newest_overall = max(active) if active else None
           promote_minor = newest_line is None or candidate >= newest_line
           promote_latest = newest_overall is None or candidate >= newest_overall
           print(
@@ -563,14 +595,22 @@ jobs:
           PROMOTE_LATEST: ${{ steps.shared.outputs.promote_latest }}
         run: |
           set -euo pipefail
-          tags=(--tag "$IMAGE:$VERSION")
+          # Stage one: the release's own version tag always moves, directly from
+          # the tested candidate. It is the strict marker the shared tags need.
+          docker buildx imagetools create --tag "$IMAGE:$VERSION" "$SOURCE"
+          # Stage two: shared tags are copied from the version tag, never from
+          # the candidate, so any shared-tag move implies the version marker
+          # already exists. No allowed shared tag means no second call.
+          tags=()
           if [ "$PROMOTE_MINOR" = true ]; then
             tags+=(--tag "$IMAGE:$MAJOR_MINOR")
           fi
           if [ "$PROMOTE_LATEST" = true ]; then
             tags+=(--tag "$IMAGE:latest")
           fi
-          docker buildx imagetools create "${tags[@]}" "$SOURCE"
+          if [ "${#tags[@]}" -gt 0 ]; then
+            docker buildx imagetools create "${tags[@]}" "$IMAGE:$VERSION"
+          fi
 
       - name: Install Cosign (keyless signing)
         uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
@@ -655,7 +695,7 @@ jobs:
 
           ---
           **Image:** \`$IMAGE:$VERSION\` · digest \`$digest\` · candidate size $SIZE bytes · pull by digest for production.
-          The image was built from tag \`$TAG\` and gated by the tag workflow; every published tag names this digest.
+          The image was built from tag \`$TAG\` and gated by the tag workflow; every tag this run promoted names this digest.
           EOF
           gh release edit "$TAG" --notes-file "$body_file"
 

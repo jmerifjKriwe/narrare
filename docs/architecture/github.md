@@ -26,13 +26,23 @@ tag's Release and waits for its draft, then resolves the version, commit, image
 and candidate from the tag; `container` builds, enforces the 450 MB ceiling,
 smoke-starts it and pushes the candidate as `:sha-<commit>`; the other three
 gates pull that same `:sha-<commit>` candidate. The final `publish` job reads
-the published releases and always promotes and signs `:<version>`; it moves
-`:<major.minor>` only when the candidate is at least the newest published
-release in that line, and `:latest` only when it is at least the newest published
-release overall. It writes the digest into the draft notes and publishes the
-draft with `--latest=true` or `--latest=false` from the same verdict, as its
-last step. An older draft can therefore publish its own version image and its
-Release page, but never moves a shared tag or the Latest designation backward.
+the package's active GHCR version tags and decides which shared tags may move:
+`:<version>` is always promoted first from the tested candidate; in a second
+call, `:<major.minor>` is copied from `:<version>` only when the candidate is at
+least the newest active version in that line, and `:latest` only when it is at
+least the newest active version overall. Active tags are what was
+actually promoted: a newer draft that moved shared tags and then failed before
+its Release went public still blocks an older release, while a newer draft whose
+promotion never ran leaves no tag and does not block. Because shared tags copy
+`:<version>`, a shared-tag move proves the strict version marker already exists.
+The read uses the organization package endpoint with `state=active`; a
+user-owned repository uses the bare user endpoint, which takes no query
+parameters and lists public packages only, so a private user package fails the
+job closed. It writes
+the digest into the draft notes and publishes the draft with `--latest=true` or
+`--latest=false` from the same verdict, as its last step. An older draft can
+therefore publish its own version image and its Release page, but never moves a
+shared tag or the Latest designation backward.
 The job carries its own non-cancelling concurrency group (`publish-promote`), so
 the read and the tag moves cannot interleave with another release. GitHub keeps
 one running and one queued job per group, so a third publish can displace the

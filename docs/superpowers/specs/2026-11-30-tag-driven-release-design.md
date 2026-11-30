@@ -60,24 +60,38 @@ bytes; pull-request approval is only the human merge gate.
 5. `container-e2e`, `container-upgrade` and `container-external` pull that exact
    candidate. Upgrade walks published releases newest-first and uses the first
    one whose version image exists.
-6. After all four gates succeed, `publish` reads the published releases and
-   decides which shared tags this release may move: `:<major.minor>` only when
-   the candidate is at least the newest published release in its own line,
-   `:latest` only when it is at least the newest published release overall. It
-   always promotes and signs `:<version>`, adds a shared tag only when the
-   verdict allows it, appends the digest to the draft notes, and sets GitHub's
-   Latest designation to the same verdict before publishing the draft last.
+6. After all four gates succeed, `publish` reads the package's active GHCR
+   version tags and decides which shared tags this release may move:
+   `:<major.minor>` only when the candidate is at least the newest active version
+   in its own line, `:latest` only when it is at least the newest active version
+   overall. It promotes `:<version>` first, directly from the tested candidate,
+   then copies the allowed shared tags from that version tag in a second call,
+   signs the digest, appends it to the draft notes, and sets GitHub's Latest
+   designation to the same verdict before publishing the draft last. Because
+   shared tags copy `:<version>`, any shared-tag move implies the strict version
+   marker already exists.
 7. Any earlier failure leaves the Release as a draft. The failure path may append
    a warning to the draft, but never publishes it.
 
-An older draft that finishes after a newer release therefore still publishes its
-own version image and its Release page, but never moves `:<major.minor>`,
-`:latest` or the Latest designation backward. The read and the tag moves share
-one job-level concurrency group with `cancel-in-progress: false`, so two
-releases cannot interleave them. GitHub keeps one running and one queued job per
-group, so a third publish that arrives while one is running and one is waiting
-can displace the queued one. The displaced Release stays a draft and can be
-dispatched again; displacement can never move a shared tag backward.
+The active package tags are the honest record of what was promoted, unlike the
+published Releases: a newer draft can have moved `:<major.minor>` and `:latest`
+and then failed before its Release page went public, and that promotion must
+still block an older draft. A newer draft whose promotion never ran leaves no
+version tag behind and must not block. An older draft that finishes after a
+newer released version therefore still publishes its own version image and its
+Release page, but never moves `:<major.minor>`, `:latest` or the Latest
+designation backward. The read and the tag moves share one job-level concurrency
+group with `cancel-in-progress: false`, so two releases cannot interleave them.
+GitHub keeps one running and one queued job per group, so a third publish that
+arrives while one is running and one is waiting can displace the queued one. The
+displaced Release stays a draft and can be dispatched again; displacement can
+never move a shared tag backward.
+
+The package endpoint follows the repository owner type: an organization lists
+its container versions with the documented `per_page`/`state=active` query,
+while the user-owned endpoint takes no query parameters and lists public
+packages only. A private user-owned package makes that request fail, and the
+publish job then fails closed before promotion.
 
 ## CI retirement
 
@@ -113,7 +127,8 @@ publish step:
    upgrade leg chose **v0.3.1** as the previous image — the newest published
    release whose version image exists — and ended `upgraded: chapter intact`.
 3. **The promoted public tags name one digest.** v0.6.2 is newer than every
-   published release, so `:<version>`, `:0.6` and `:latest` all moved.
+   active version tag the package carries, so `:<version>`, `:0.6` and `:latest`
+   all moved.
    `docker buildx imagetools inspect ghcr.io/<owner>/narrare:0.6.2`, `:0.6` and
    `:latest` print the same `Manifest.Digest`; that digest is also the one
    recorded in the release notes. The `Choose the shared tags this release may
