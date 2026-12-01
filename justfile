@@ -1,6 +1,8 @@
 # Narrare v2. One backend under app/, one web app under web/.
 # Public recipes; private helpers start with `_`.
-# .env is the whole configuration surface; a missing file is fine.
+# .env is the whole configuration surface: copy .env.example to .env before
+# `just dev`. The API refuses to start without NARRE_EMBEDDING_PROVIDER, from
+# .env or the process environment.
 set dotenv-load := true
 
 # Start the Postgres services the app and the tests need.
@@ -67,7 +69,7 @@ check:
 
 # check, the integration tests, the web unit suite, the production build and
 # the E2E — the E2E leg narrows like test-e2e's, one scope for both.
-# Full gate: check, every suite and the web build; affected by default, `all` for everything.
+# Full gate: check, every suite and the web build; the E2E narrows to affected capabilities unless `all`.
 verify scope="affected":
     just check
     just test
@@ -109,12 +111,11 @@ test-file file:
 test-cov:
     uv run pytest app scripts/tests --cov --cov-branch --cov-report=xml
 
-# Every capability E2E: real browser, real API, real Postgres. `all` or a
-# capability name overrides the affected default. Workers: the second argument,
-# else two when the machine has 6 GB to spare and one below that — this host
-# OOM-killed a browser on a nine-gigabyte box shared with other sessions (#776).
-# An attached instance (the container gate) always runs serially: it has one
-# database and no stack per worker.
+# `all` or a capability name overrides the affected default; workers are the
+# second argument, else two with 6 GB to spare, and an attached instance (the
+# container gate) runs serially on one database. Issue #776 records the OOM
+# that made the default conservative on a shared host.
+# Run the capability E2E suites in a real browser, real API and real Postgres, for the affected capabilities by default.
 test-e2e scope="affected" workers="":
     #!/usr/bin/env bash
     set -euo pipefail
@@ -189,8 +190,7 @@ video-check:
     pnpm --dir video typecheck
     pnpm --dir video test
 
-# Bring the development database to the migration history's head. A missing
-# schema is created; an existing one keeps its tables and is upgraded.
+# Create or upgrade the development database to the migration history's head.
 db-init:
     uv run python -m app.kernel.db.init
 

@@ -4,7 +4,8 @@
 #
 # Configuration lives in `.env` beside this file. NARRE_SECRET_KEY is required
 # and must not change: it is how a stored provider key is decrypted, and a new
-# one makes the old keys unreadable.
+# one makes the old keys unreadable. NARRE_EMBEDDING_PROVIDER is required too:
+# embeddings have no default, because the fake matches words, not meaning.
 
 name: narrare
 
@@ -25,6 +26,14 @@ services:
       # No default on purpose: a generated key would decrypt nothing next
       # restart, and an empty one refuses to store provider keys at all.
       NARRE_SECRET_KEY: ${NARRE_SECRET_KEY:?set NARRE_SECRET_KEY in .env}
+      # No default on purpose: the fake matches words, not meaning, so the
+      # install names it explicitly or names a real embedding model. The four
+      # below matter only for openai-compatible.
+      NARRE_EMBEDDING_PROVIDER: "${NARRE_EMBEDDING_PROVIDER:?set NARRE_EMBEDDING_PROVIDER in .env (fake or openai-compatible)}"
+      NARRE_EMBEDDING_BASE_URL: ${NARRE_EMBEDDING_BASE_URL:-https://api.openai.com/v1}
+      NARRE_EMBEDDING_MODEL: ${NARRE_EMBEDDING_MODEL:-}
+      NARRE_EMBEDDING_API_KEY: ${NARRE_EMBEDDING_API_KEY:-}
+      NARRE_EMBEDDING_DIMENSIONS: ${NARRE_EMBEDDING_DIMENSIONS:-}
       NARRE_BACKUP_DIR: /backups
       # The browser origin(s) this install serves. Unset means the published
       # NARRE_PORT on both loopback spellings. An explicit value replaces that

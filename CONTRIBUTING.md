@@ -19,6 +19,7 @@ everything else up — the Python environment, web dependencies, git hooks, the
 Postgres services and the schema:
 
 ```bash
+cp .env.example .env   # names the deterministic provider stand-ins
 just dev-setup
 just dev          # API on :8000, web on :3100
 ```
@@ -271,12 +272,13 @@ history.
 4. CI runs on every PR and on every push to `main`: lint and types, the
    integration tests and the web build. The E2E runs on the PR — in parallel
    per capability behind one `e2e` check, for the capabilities the change
-   touches: all of them when kernel, web, the justfile, `pyproject.toml`, the
-   locks or the CI workflow change, none of them for a documentation-only
-   change. A push to `main` owes no E2E: what it merges is the tree the PR
-   tested, and a direct push is covered by the nightly, which tests
-   everything but only when `main` moved since the last one. Coverage is
-   measured on `main`. There is no bypass.
+   touches: all of them when a shared surface moved (`SHARED` in
+   `scripts/affected.py` names the set); the `settings` smoke for a CI-only
+   change, none of them for a documentation-only change. A push to `main`
+   owes no E2E: what it merges is the tree the PR tested, and a direct push
+   is covered by the nightly, which tests everything but only when `main`
+   moved since the last one. Coverage is measured on `main`.
+   There is no bypass.
 5. Address review feedback with new commits.
 
 ## Git merge drivers

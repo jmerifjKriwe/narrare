@@ -101,6 +101,7 @@ const S11: Scene = {
   story_time: null,
   position: 1,
   word_count: 342,
+  body_version: "v-s11",
   created_at: "2026-11-01T10:00:00Z",
   updated_at: "2026-11-11T08:00:00Z",
 };
@@ -113,6 +114,7 @@ const S12: Scene = {
   story_time: null,
   position: 2,
   word_count: 423,
+  body_version: "v-s12",
   created_at: "2026-11-01T10:00:00Z",
   updated_at: "2026-11-14T09:30:00Z",
 };
@@ -125,6 +127,7 @@ const S21: Scene = {
   story_time: null,
   position: 1,
   word_count: 1090,
+  body_version: "v-s21",
   created_at: "2026-11-01T10:00:00Z",
   updated_at: "2026-11-12T07:00:00Z",
 };

@@ -781,6 +781,7 @@
           "relation-duplicate",
           "relation-limit",
           "relation-target-invalid",
+          "scene_conflict",
           "session-closed",
           "suggestion-mismatch",
           "target_not_empty",
@@ -3134,6 +3135,35 @@
         "title": "SceneAggregateUpdate",
         "type": "object"
       },
+      "SceneConflictDetail": {
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ErrorCode",
+            "default": "scene_conflict"
+          },
+          "scene": {
+            "$ref": "#/components/schemas/app__capabilities__writing__schemas__SceneRead"
+          }
+        },
+        "required": [
+          "scene"
+        ],
+        "title": "SceneConflictDetail",
+        "type": "object"
+      },
+      "SceneConflictRead": {
+        "description": "The 409 body for a stale scene write: the stored scene, so the\nwriter's surface can name the other tab's copy without a second read.",
+        "properties": {
+          "detail": {
+            "$ref": "#/components/schemas/SceneConflictDetail"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "SceneConflictRead",
+        "type": "object"
+      },
       "SceneContinue": {
         "description": "The continue body (W4 D5): the writer's optional instruction.\n\nAn absent body, an empty object and a carried ``null`` are one behavior —\ntoday's continuation, no instruction. The bound is the chat question's own\n(``ChatRequest.question``: 1-2000 characters of the raw string, no trim):\nthe schema's one refusal, a 422 naming the field before any stream starts.\nWhat the window cannot hold beside the scaffold is the builder's refusal,\nthe coded budget frame — never a truncated instruction.",
         "properties": {
@@ -3260,6 +3290,18 @@
               }
             ],
             "title": "Body"
+          },
+          "expected_version": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Version"
           },
           "setting": {
             "anyOf": [
@@ -3946,7 +3988,8 @@
                 "type": "null"
               }
             ],
-            "title": "Update Check Interval Days"
+            "title": "Update Check Interval Days",
+            "x-narrare-null-reset": 7
           }
         },
         "required": [
@@ -5087,6 +5130,11 @@
         "properties": {
           "body": {
             "title": "Body",
+            "type": "string"
+          },
+          "body_version": {
+            "default": "",
+            "title": "Body Version",
             "type": "string"
           },
           "chapter_id": {
@@ -9835,7 +9883,7 @@
         ]
       },
       "put": {
-        "description": "Update an owned scene: only the fields the body carries change.\n\nRespond with HTTP 404 when it is not found, or HTTP 422 for an over-long\ntitle or label.",
+        "description": "Update an owned scene: only the fields the body carries change.\n\nRespond with HTTP 404 when it is not found, or HTTP 422 for an over-long\ntitle or label. A carried ``expected_version`` on a body write that moved\nanswers with HTTP 409 and the stored scene (``detail.scene``): the stale\nbody write is refused, never silently landed. A metadata write ignores\nthe stamp. Absent is the explicit overwrite.",
         "operationId": "update_scene_api_writing_scenes__scene_id__put",
         "parameters": [
           {
@@ -9879,6 +9927,16 @@
               }
             },
             "description": "Scene not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SceneConflictRead"
+                }
+              }
+            },
+            "description": "A carried expected_version on a body write moved — another writer saved the prose first; detail.scene carries the copy"
           },
           "422": {
             "content": {

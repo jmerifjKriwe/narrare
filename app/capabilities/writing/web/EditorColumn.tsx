@@ -212,15 +212,47 @@ function Ribbon({
   );
 }
 
-/** The card foot's autosave face — one status, the draft's three voices.
+/** The card foot's autosave face — one status, the draft's voices.
  *  At rest the green „Automatisch gesichert"; engaged the amber „Sicherung
  *  läuft …"; refused KACHEL 9's red line with the retry that re-sends the
- *  body still held in the editor. The dot wears the state's tone. */
-function SaveFoot({ status, onRetry }: { status: SaveStatus; onRetry: () => void }) {
+ *  body still held in the editor. A refused write that lost the prose to
+ *  another tab says so and offers only the named overwrite (#896). The dot
+ *  wears the state's tone. */
+function SaveFoot({
+  status,
+  conflict,
+  onRetry,
+  onOverwrite,
+}: {
+  status: SaveStatus;
+  conflict: boolean;
+  onRetry: () => void;
+  onOverwrite: () => void;
+}) {
   const t = useTranslation();
+  if (status === "failed" && conflict) {
+    // The stale scene body (#896): another tab saved the prose first. The
+    // draft stays here, the generic failure sentence would hide the cause,
+    // and the one honest door is the named overwrite — never a silent win.
+    return (
+      <div
+        data-testid="save-conflict"
+        className="flex flex-wrap items-center justify-end gap-x-2 gap-y-1 text-right text-danger"
+      >
+        <span className="text-[11px] font-medium">{t("writing.workspace.foot.conflict")}</span>
+        <button
+          type="button"
+          onClick={onOverwrite}
+          className={`flex items-center gap-1 text-[11px] font-semibold underline underline-offset-2 hover:opacity-80 ${FOCUS}`}
+        >
+          <span>{t("writing.workspace.foot.overwrite")}</span>
+        </button>
+      </div>
+    );
+  }
   if (status === "failed") {
     return (
-      <div className="flex items-center gap-2 text-danger">
+      <div className="flex flex-wrap items-center justify-end gap-x-2 gap-y-1 text-right text-danger">
         <span className="text-[11px] font-medium">{t("writing.workspace.foot.failed")}</span>
         <button
           type="button"
@@ -249,7 +281,9 @@ function ScenePaper({
   novel,
   entry,
   status,
+  conflict,
   onRetry,
+  onOverwrite,
   onBodyChange,
   continuation,
   zenBusy,
@@ -257,7 +291,9 @@ function ScenePaper({
   novel: Novel;
   entry: SceneEntry;
   status: SaveStatus;
+  conflict: boolean;
   onRetry: () => void;
+  onOverwrite: () => void;
   onBodyChange: (body: string) => void;
   continuation: Continuation;
   zenBusy: boolean;
@@ -329,7 +365,7 @@ function ScenePaper({
           (one status owner with the topbar and the rail). KACHEL 9's failure
           tints the whole foot; the dot pulses while engaged or refused. */}
       <footer
-        className={`mt-14 flex select-none items-center justify-between border-t pt-4 text-meta ${
+        className={`mt-14 flex select-none flex-wrap items-center justify-between gap-2 border-t pt-4 text-meta ${
           failed ? "border-danger/30 bg-danger/10 text-danger" : "border-rule text-muted"
         }`}
       >
@@ -340,7 +376,12 @@ function ScenePaper({
           />
           <span>{t("writing.workspace.foot.words", { count: words })}</span>
         </div>
-        <SaveFoot status={status} onRetry={onRetry} />
+        <SaveFoot
+          status={status}
+          conflict={conflict}
+          onRetry={onRetry}
+          onOverwrite={onOverwrite}
+        />
       </footer>
     </article>
   );
@@ -351,7 +392,9 @@ export function EditorColumn({
   entry,
   emptyChapter,
   status,
+  conflict = false,
   onRetry,
+  onOverwrite,
   onBodyChange,
   onCreateScene,
   onEnterZen,
@@ -366,8 +409,12 @@ export function EditorColumn({
   emptyChapter: boolean;
   /** The one save-status owner's state (the page's autosave). */
   status: SaveStatus;
+  /** The last write lost the prose to another tab (the autosave's conflict). */
+  conflict?: boolean;
   /** Re-send the refused body (KACHEL 9's Wiederholen). */
   onRetry: () => void;
+  /** Land the held body over the other tab's copy — the conflict face's one door. */
+  onOverwrite?: () => void;
   /** Every prose edit, handed to the page's autosave debounce. */
   onBodyChange: (body: string) => void;
   /** Kachel 4's first-scene door — the page creates under the empty
@@ -387,6 +434,9 @@ export function EditorColumn({
   zenBusy: boolean;
 }) {
   const t = useTranslation();
+  // An absent door stays inert rather than falling back to a retry that
+  // would re-send the same stale stamp. The page always passes the real one.
+  const overwrite = onOverwrite ?? (() => undefined);
   return (
     <section
       aria-label={t("writing.workspace.editor.label")}
@@ -410,7 +460,9 @@ export function EditorColumn({
             novel={novel}
             entry={entry}
             status={status}
+            conflict={conflict}
             onRetry={onRetry}
+            onOverwrite={overwrite}
             onBodyChange={onBodyChange}
             continuation={continuation}
             zenBusy={zenBusy}

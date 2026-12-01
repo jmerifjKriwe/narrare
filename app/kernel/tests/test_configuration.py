@@ -21,11 +21,42 @@ LOOPBACK_ORIGINS = frozenset(
 )
 
 
-def test_the_active_providers_are_logged(caplog: pytest.LogCaptureFixture) -> None:
+def test_the_active_providers_are_logged(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setenv("NARRE_EMBEDDING_PROVIDER", "fake")
     with caplog.at_level(logging.INFO, logger="narrare"):
         validate_configuration()
     assert "llm=fake" in caplog.text
     assert "embedding=fake" in caplog.text
+
+
+@pytest.mark.parametrize(
+    "value",
+    [pytest.param(None, id="unset"), pytest.param("  ", id="blank")],
+)
+def test_a_fresh_configuration_refuses_a_silent_embedding_fake(
+    monkeypatch: pytest.MonkeyPatch, value: str | None
+) -> None:
+    """An unset or blank provider stops startup, naming the choice.
+
+    The fake matches words, not meaning, and nothing in the retrieval surface
+    says so. A fresh install must therefore choose: ``fake`` when that is what
+    it wants, or a real model. It cannot inherit the fake from a default, and
+    whitespace is not a choice either.
+    """
+    if value is None:
+        monkeypatch.delenv("NARRE_EMBEDDING_PROVIDER", raising=False)
+    else:
+        monkeypatch.setenv("NARRE_EMBEDDING_PROVIDER", value)
+    with pytest.raises(
+        RuntimeError,
+        match=(
+            r"NARRE_EMBEDDING_PROVIDER.*\.env.*fake, openai-compatible"
+            r".*matches words, not meaning"
+        ),
+    ):
+        validate_configuration()
 
 
 def test_a_half_configured_real_provider_fails_fast(

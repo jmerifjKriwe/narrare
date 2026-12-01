@@ -72,8 +72,8 @@ Corrections and notes:
   invocation moved into `tests` and runs only there. The target is therefore ≤ 7,
   with the two scheduling guards called out as non-gate jobs.
 - **CI jobs: 7 again, not 6.** Since 2026-10-31 the E2E gate is a matrix of
-  per-capability suites (job `e2e-suites`, each entry named `e2e (<capability>)`)
-  plus an aggregator named `e2e` (the required check); the matrix is one job
+  per-capability suites (job `e2e-suites`, each entry running one capability's
+  suite) plus an aggregator named `e2e` (the required check); the matrix is one job
   definition, so the workflow holds seven. The local gate runs the suites a change
   touches; `just verify all` runs every one.
 - **CI jobs: the 2026-11-05 GitHub platform deliberately exceeds the ≤ 7
@@ -255,7 +255,7 @@ the whole tree.
 
 **CI — seven job definitions:** five functional gates (`lint-types`; `tests`, which
 also uploads the coverage on a `main` push; `e2e-suites`, the per-capability
-matrix, each entry named `e2e (<capability>)`; `e2e`, the aggregator behind which
+matrix, each entry running one capability's suite; `e2e`, the aggregator behind which
 the required check keeps its name; `build`) plus `changes` (range narrowing: a PR
 against where it branched, a push to `main` answers none) and `nightly-guard`
 (skip on unchanged `main`). The matrix runs the affected capabilities on a PR; a
@@ -545,12 +545,13 @@ trigger that would build the missing piece.
 - **CI runs the E2E of the affected capabilities on each PR, in parallel per
   capability behind one `e2e` check; a push to `main` owes nothing; all of them
   nightly (§6):** a `changes` job narrows a PR to the capabilities
-  it touched — everything when kernel, api, the generated views, web, i18n,
-  the justfile, `pyproject.toml`, the locks or the CI workflow moved — so a
-  documentation-only change runs no browser, and the merge tree a push lands
-  is the tree the PR already tested. The nightly runs only when `main` carries a commit the last
-  successful nightly did not test; an unchanged `main` skips every job through
-  one guard, and a direct push to `main` is covered by it.
+  it touched — everything when a shared surface moved (`SHARED` in
+  `scripts/affected.py` names the set); the `settings` smoke for a CI-only
+  change — so a documentation-only change runs no browser, and the
+  merge tree a push lands is the tree the PR already tested. The nightly runs
+  only when `main` carries a commit the last successful nightly did not test;
+  an unchanged `main` skips every job through one guard, and a direct push
+  to `main` is covered by it.
 - **Recipes: 27** — the justfile's count; §6 budgets 24 and §2 records the
   three-recipe deviation.
 - **The web shell is a Vite SPA, not Next.js.** Every page was a client

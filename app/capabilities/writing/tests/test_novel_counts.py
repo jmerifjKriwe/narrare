@@ -105,7 +105,7 @@ async def test_near_spaces_are_whitespace() -> None:
 
 async def test_the_wide_space_trims_like_it_splits() -> None:
     """U+3000 is inside the database's ``\\s`` class yet outside an
-    ASCII trim set: round 2 shipped that drift as phantom words — an
+    ASCII trim set: round 1 shipped that drift as phantom words — an
     ideographic-space body counted 2, and its leading space glued
     itself onto the first word's count."""
     async with _client() as client:

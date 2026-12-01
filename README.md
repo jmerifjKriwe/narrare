@@ -163,14 +163,14 @@ bring back.
 ### Quick start
 
 ```bash
-just dev-setup     # python env, web deps, git hooks, Postgres, schema
-just dev           # API on :8000, web on :3100
+cp .env.example .env   # names the deterministic provider stand-ins
+just dev-setup         # python env, web deps, git hooks, Postgres, schema
+just dev               # API on :8000, web on :3100
 ```
 
 Open <http://localhost:3100>. A fresh database lands on the setup page, where a demo
-novel is one click away and a blank one is a title field. Nothing needs configuring
-first: the default provider is a deterministic stand-in, so a first run needs no key
-and no `.env`.
+novel is one click away and a blank one is a title field. The copied `.env` names the
+deterministic stand-ins for both providers, so a first run needs no key.
 
 To write with a real model, open **Settings → AI rules**, add an OpenAI-compatible
 endpoint as a provider profile, and point each task at the profile it should use. A

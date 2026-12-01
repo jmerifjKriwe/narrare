@@ -25,7 +25,12 @@ permissions: {}
 
 jobs:
   e2e:
-    name: e2e (${{ inputs.capability }})
+    # A static name, deliberately: the caller's matrix already appends the
+    # capability to the check name (`e2e-suites (writing) / e2e`), so a second
+    # `${{ inputs.capability }}` here would repeat it
+    # (`e2e-suites (writing) / e2e (writing)`). The caller owns the matrix;
+    # this reusable definition names the work, not the input.
+    name: e2e
     runs-on: ubuntu-latest
     permissions:
       contents: read

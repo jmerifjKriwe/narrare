@@ -1,0 +1,185 @@
+"""The stack's teardown owns exactly the process group it spawned.
+
+``start_new_session=True`` puts every spawned server — and everything it
+forks — into its own process group. Teardown must signal that group, and only
+that group. ``pnpm`` exits as soon as Vite takes over, so waiting for the
+leader is not enough: the group is what keeps the port (#449). The second
+test is the other half of "only its own": a neighbouring group must survive.
+"""
+
+import subprocess
+import sys
+import time
+from typing import TYPE_CHECKING, Any
+from unittest import mock
+
+import pytest
+
+from app.kernel.testing import stack
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+_CHILD = "import time; time.sleep(60)"
+
+# A child that ignores the graceful signal, so teardown must reach SIGKILL. It
+# writes a readiness file only after the handler is installed: sending SIGTERM
+# to a not-yet-started interpreter would kill it on the default disposition and
+# never exercise the escalation.
+_STUBBORN_CHILD = (
+    "import pathlib, signal, time\n"
+    "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+    "pathlib.Path({ready!r}).write_text('ready')\n"
+    "time.sleep(60)\n"
+)
+
+
+def _spawn_with_child(child_script: str = _CHILD) -> tuple[subprocess.Popen[bytes], int]:
+    """A leader that forks one child into its group and exits at once.
+
+    Self-cleaning: if the leader never reports its child, teardown ends the
+    leader's group here instead of leaving the test's own process behind.
+    """
+    script = (
+        "import subprocess, sys\n"
+        f"child = subprocess.Popen([sys.executable, '-c', {child_script!r}],"
+        " stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)\n"
+        "print(child.pid, flush=True)\n"
+    )
+    leader = subprocess.Popen(  # noqa: S603  fixed argument list, this interpreter
+        [sys.executable, "-c", script],
+        stdout=subprocess.PIPE,
+        start_new_session=True,
+    )
+    try:
+        assert leader.stdout is not None
+        child_pid = int(leader.stdout.readline())
+        leader.wait(timeout=10)
+    except BaseException:
+        stack._stop(leader)  # pyright: ignore[reportPrivateUsage]
+        if leader.stdout is not None:
+            leader.stdout.close()
+        raise
+    leader.stdout.close()
+    return leader, child_pid
+
+
+def _spawn_ignoring_term(tmp_path: Path) -> tuple[subprocess.Popen[bytes], int]:
+    """A leader whose child ignores SIGTERM; return once the handler is live.
+
+    The readiness file only appears after the handler is installed; until then
+    a SIGTERM would kill the child on the default disposition and hide the
+    escalation. Self-cleaning: a child that never signals readiness has its
+    leader's group ended here, so a broken run leaves nothing behind.
+    """
+    ready = tmp_path / "stubborn-ready"
+    leader, child_pid = _spawn_with_child(_STUBBORN_CHILD.format(ready=str(ready)))
+    deadline = time.monotonic() + 10
+    try:
+        while not ready.exists() and time.monotonic() < deadline:
+            time.sleep(0.02)
+        assert ready.exists(), "the stubborn child never installed its SIGTERM handler"
+    except BaseException:
+        stack._stop(leader)  # pyright: ignore[reportPrivateUsage]
+        raise
+    return leader, child_pid
+
+
+def _alive(pid: int) -> bool:
+    """Whether ``pid`` is a live (non-zombie) process."""
+    try:
+        with open(f"/proc/{pid}/stat", encoding="ascii") as stat:
+            state = stat.read().split(") ", 1)[1].split(" ", 1)[0]
+    except FileNotFoundError:
+        return False
+    return state != "Z"
+
+
+def _wait_dead(pid: int, timeout: float = 10.0) -> bool:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if not _alive(pid):
+            return True
+        time.sleep(0.05)
+    return False
+
+
+def test_stop_ends_the_group_after_its_leader_exited() -> None:
+    leader, child_pid = _spawn_with_child()
+    try:
+        assert leader.poll() is not None, "the test's leader did not exit"
+        assert _alive(child_pid), "the test's child did not start"
+        stack._stop(leader)  # pyright: ignore[reportPrivateUsage]
+        assert _wait_dead(child_pid), "teardown left the exited leader's child running"
+    finally:
+        stack._stop(leader)  # pyright: ignore[reportPrivateUsage]
+
+
+def test_stop_escalates_to_sigkill_for_a_group_that_ignores_sigterm(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The grace is a wait, not a promise: SIGKILL still ends the owned group.
+
+    The leader exits at once, so the surviving child is orphaned and reaped by
+    PID 1 / the container's subreaper; ``_group_exists`` goes false only once
+    that reap happens. ``SHUTDOWN_TIMEOUT`` is the SIGTERM grace, pinned to 1 s
+    so the escalation does not spend the 15 s default; the second, post-SIGKILL
+    poll gets the same 1 s deadline, which is ample for the reap.
+    """
+    monkeypatch.setattr(stack, "SHUTDOWN_TIMEOUT", 1.0)
+    leader, child_pid = _spawn_ignoring_term(tmp_path)
+    try:
+        assert leader.poll() is not None, "the test's leader did not exit"
+        assert _alive(child_pid), "the test's stubborn child did not start"
+        stack._stop(leader)  # pyright: ignore[reportPrivateUsage]
+        assert _wait_dead(child_pid), "SIGKILL did not end a group that ignored SIGTERM"
+        assert not stack._group_exists(leader.pid)  # pyright: ignore[reportPrivateUsage]
+    finally:
+        stack._stop(leader)  # pyright: ignore[reportPrivateUsage]
+
+
+def test_stop_leaves_a_foreign_group_running() -> None:
+    ours, our_child = _spawn_with_child()
+    foreign = subprocess.Popen(  # noqa: S603  fixed argument list, this interpreter
+        [sys.executable, "-c", _CHILD],
+        start_new_session=True,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    try:
+        stack._stop(ours)  # pyright: ignore[reportPrivateUsage]
+        assert _wait_dead(our_child), "teardown left our own child running"
+        assert _alive(foreign.pid), "teardown signalled a process group it did not spawn"
+    finally:
+        stack._stop(ours)  # pyright: ignore[reportPrivateUsage]
+        stack._stop(foreign)  # pyright: ignore[reportPrivateUsage]
+
+
+def test_a_web_server_that_fails_its_health_wait_is_stopped(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The spawn site owns the process until the shared slot owns it.
+
+    A Vite that never answers used to be spawned, fail its health wait and be
+    dropped on the floor: it was not yet in ``_shared_web``, so nothing alive
+    knew it existed and the port stayed bound into the next run (#449).
+    """
+    spawned = mock.MagicMock()
+    stopped: list[Any] = []
+
+    def _fail(*args: Any, **kwargs: Any) -> None:
+        raise RuntimeError("the web server never answered")
+
+    def _free(*args: Any, **kwargs: Any) -> None:
+        return None
+
+    monkeypatch.setattr(stack, "_shared_web", None)
+    monkeypatch.setattr(stack, "_wait_for_free_port", _free)
+    monkeypatch.setattr(stack, "_spawn_web", lambda: spawned)
+    monkeypatch.setattr(stack, "_wait_for", _fail)
+    monkeypatch.setattr(stack, "_stop", stopped.append)
+
+    with pytest.raises(RuntimeError, match="never answered"):
+        stack._shared_web_process()  # pyright: ignore[reportPrivateUsage]
+
+    assert stopped == [spawned], "a web server that failed startup was not stopped"

@@ -237,6 +237,13 @@ class SceneUpdate(BaseModel):
     body: str | None = None
     setting: str | None = Field(default=None, max_length=200)
     story_time: str | None = Field(default=None, max_length=200)
+    # The prose's stamp the writer's document was initialized from (the
+    # read's ``body_version``). When carried on a body write, the write is a
+    # compare-and-swap: a stamp that moved — another tab saved the body —
+    # refuses as a 409 carrying the stored scene, so the stale body cannot
+    # silently win. A metadata write ignores it (the stamp is the prose's),
+    # and absence is the explicit overwrite the conflict face offers.
+    expected_version: str | None = Field(default=None, max_length=64)
 
 
 class SceneContinue(BaseModel):
@@ -281,6 +288,22 @@ class SceneRead(BaseModel):
     # Derived, not stored: a word per whitespace-separated token of the
     # trimmed body, an empty body worth nothing — the shelf's one rule.
     word_count: int = 0
+    # Derived, not stored: the prose's own stamp (the body's SHA-256), the
+    # value a body write carries back as ``expected_version``. A title or
+    # label edit leaves it alone, so only a second writer's prose moves it.
+    body_version: str = ""
+
+
+class SceneConflictDetail(BaseModel):
+    code: ErrorCode = ErrorCode.SCENE_CONFLICT
+    scene: SceneRead
+
+
+class SceneConflictRead(BaseModel):
+    """The 409 body for a stale scene write: the stored scene, so the
+    writer's surface can name the other tab's copy without a second read."""
+
+    detail: SceneConflictDetail
 
 
 class ActivityPoint(BaseModel):

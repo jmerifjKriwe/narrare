@@ -131,6 +131,7 @@ function sceneRow(overrides: Partial<Scene> = {}): Scene {
     story_time: "27. Oktober 2094, 03:14 UTC",
     position: 2,
     word_count: countWords(BODY),
+    body_version: "v-s2",
     created_at: "2026-11-01T10:00:00Z",
     updated_at: "2026-11-14T09:30:00Z",
     ...overrides,
@@ -146,8 +147,10 @@ function renderColumn(
     entry?: SceneEntry | null;
     emptyChapter?: boolean;
     status?: SaveStatus;
+    conflict?: boolean;
     novel?: Novel;
     onRetry?: () => void;
+    onOverwrite?: () => void;
     onBodyChange?: (body: string) => void;
     onCreateScene?: () => void;
     onEnterZen?: () => void;
@@ -157,6 +160,7 @@ function renderColumn(
   } = {},
 ) {
   const onRetry = props.onRetry ?? vi.fn();
+  const onOverwrite = props.onOverwrite ?? vi.fn();
   const onBodyChange = props.onBodyChange ?? vi.fn();
   const onCreateScene = props.onCreateScene ?? vi.fn();
   const onEnterZen = props.onEnterZen ?? vi.fn();
@@ -167,7 +171,9 @@ function renderColumn(
       entry={props.entry === undefined ? entryOf() : props.entry}
       emptyChapter={props.emptyChapter ?? false}
       status={props.status ?? "idle"}
+      conflict={props.conflict ?? false}
       onRetry={onRetry}
+      onOverwrite={onOverwrite}
       onBodyChange={onBodyChange}
       onCreateScene={onCreateScene}
       onEnterZen={onEnterZen}
@@ -176,7 +182,7 @@ function renderColumn(
       zenBusy={props.zenBusy ?? false}
     />,
   );
-  return { ...utils, onRetry, onBodyChange, onCreateScene, onEnterZen, onEditTarget };
+  return { ...utils, onRetry, onOverwrite, onBodyChange, onCreateScene, onEnterZen, onEditTarget };
 }
 
 beforeEach(() => {
@@ -357,6 +363,18 @@ describe("the foot — one status owner, three faces", () => {
     fireEvent.click(retry);
     expect(onRetry).toHaveBeenCalledTimes(1);
     expect(screen.queryByText(de["writing.workspace.foot.saved"])).toBeNull();
+  });
+
+  it("a conflict names the other tab and offers the explicit overwrite", () => {
+    const onOverwrite = vi.fn();
+    renderColumn({ status: "failed", conflict: true, onOverwrite });
+    expect(screen.getByText(de["writing.workspace.foot.conflict"])).toBeTruthy();
+    // The generic failure sentence does not stand in for the real cause.
+    expect(screen.queryByText(de["writing.workspace.foot.failed"])).toBeNull();
+    fireEvent.click(
+      screen.getByRole("button", { name: de["writing.workspace.foot.overwrite"] }),
+    );
+    expect(onOverwrite).toHaveBeenCalledTimes(1);
   });
 });
 

@@ -1606,7 +1606,10 @@ export interface paths {
          * @description Update an owned scene: only the fields the body carries change.
          *
          *     Respond with HTTP 404 when it is not found, or HTTP 422 for an over-long
-         *     title or label.
+         *     title or label. A carried ``expected_version`` on a body write that moved
+         *     answers with HTTP 409 and the stored scene (``detail.scene``): the stale
+         *     body write is refused, never silently landed. A metadata write ignores
+         *     the stamp. Absent is the explicit overwrite.
          */
         put: operations["update_scene_api_writing_scenes__scene_id__put"];
         post?: never;
@@ -2093,7 +2096,7 @@ export interface components {
          *     serializes as itself.
          * @enum {string}
          */
-        ErrorCode: "archive_invalid" | "budget-refused" | "default-profile" | "document-empty" | "embedding-mismatch" | "entity-invalid" | "entity-type-required" | "entity-type-unknown" | "extraction-failed" | "job-lane-busy" | "key-unavailable" | "mode-unknown" | "model-not-found" | "no-context" | "not-found" | "order_mismatch" | "prompt-refused" | "provider-auth" | "provider-error" | "provider-has-models" | "provider-unavailable" | "rate-limited" | "relation-duplicate" | "relation-limit" | "relation-target-invalid" | "session-closed" | "suggestion-mismatch" | "target_not_empty" | "unknown";
+        ErrorCode: "archive_invalid" | "budget-refused" | "default-profile" | "document-empty" | "embedding-mismatch" | "entity-invalid" | "entity-type-required" | "entity-type-unknown" | "extraction-failed" | "job-lane-busy" | "key-unavailable" | "mode-unknown" | "model-not-found" | "no-context" | "not-found" | "order_mismatch" | "prompt-refused" | "provider-auth" | "provider-error" | "provider-has-models" | "provider-unavailable" | "rate-limited" | "relation-duplicate" | "relation-limit" | "relation-target-invalid" | "scene_conflict" | "session-closed" | "suggestion-mismatch" | "target_not_empty" | "unknown";
         /**
          * ExportDone
          * @description The receipt of a path export: where it went and how much.
@@ -3097,6 +3100,20 @@ export interface components {
             /** Scenes */
             scenes?: components["schemas"]["SceneUpsert"][];
         };
+        /** SceneConflictDetail */
+        SceneConflictDetail: {
+            /** @default scene_conflict */
+            code: components["schemas"]["ErrorCode"];
+            scene: components["schemas"]["app__capabilities__writing__schemas__SceneRead"];
+        };
+        /**
+         * SceneConflictRead
+         * @description The 409 body for a stale scene write: the stored scene, so the
+         *     writer's surface can name the other tab's copy without a second read.
+         */
+        SceneConflictRead: {
+            detail: components["schemas"]["SceneConflictDetail"];
+        };
         /**
          * SceneContinue
          * @description The continue body (W4 D5): the writer's optional instruction.
@@ -3172,6 +3189,8 @@ export interface components {
         SceneUpdate: {
             /** Body */
             body?: string | null;
+            /** Expected Version */
+            expected_version?: string | null;
             /** Setting */
             setting?: string | null;
             /** Story Time */
@@ -3931,6 +3950,11 @@ export interface components {
         app__capabilities__writing__schemas__SceneRead: {
             /** Body */
             body: string;
+            /**
+             * Body Version
+             * @default
+             */
+            body_version: string;
             /**
              * Chapter Id
              * Format: uuid
@@ -7223,6 +7247,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WritingErrorRead"];
+                };
+            };
+            /** @description A carried expected_version on a body write moved — another writer saved the prose first; detail.scene carries the copy */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SceneConflictRead"];
                 };
             };
             /** @description Validation Error */

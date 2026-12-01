@@ -3,7 +3,9 @@
 Called once from the app's lifespan. The silent failure it refuses: a fallback
 to a fake provider that looks like a configured one, or a real provider that is
 half configured — that one would otherwise fail with the user's first prompt
-instead. The vector width is not validated here because nothing fixes it: the
+instead. The embedding boundary has no fallback at all: an unset
+``NARRE_EMBEDDING_PROVIDER`` refuses startup by name, because the fake matches
+words, not meaning. The vector width is not validated here because nothing fixes it: the
 column accepts any width, and the corpus guard refuses a model switch at the
 moment it happens.
 

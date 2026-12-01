@@ -705,11 +705,15 @@ def python_registry(entries: tuple[Facts, ...]) -> str:
     )
 
 
-def typescript_nav(entries: tuple[Facts, ...]) -> str:
-    """The web-side view: the nav entries the home page renders."""
+def typescript_nav(entries: tuple[Facts, ...], root: Path) -> str:
+    """The web-side view: the nav entries the home page renders.
+
+    The rows come from ``ui_facts``: the view applies the one UI-less rule
+    itself, the way ``docs_index`` does, so no caller has to remember it.
+    """
     rows = "".join(
         f'  {{ id: "{entry.id}", path: "{entry.path}", titleKey: "{_title_key(entry)}" }},\n'
-        for entry in entries
+        for entry in ui_facts(entries, root)
         if entry.nav and entry.path
     )
     return (
@@ -1758,7 +1762,7 @@ def main() -> None:
     outputs: dict[str, str] = {
         "app/generated/capabilities.py": python_registry(loaded_facts),
         "app/generated/locales.py": python_locales(known),
-        "web/lib/generated/capabilities.ts": typescript_nav(ui_facts(loaded_facts, root)),
+        "web/lib/generated/capabilities.ts": typescript_nav(loaded_facts, root),
         "web/lib/generated/catalogs.ts": typescript_catalogs(root, known, order),
         "web/lib/generated/overlays.ts": typescript_overlays(known, overlays),
         "web/lib/generated/errorCodes.ts": typescript_error_codes(),

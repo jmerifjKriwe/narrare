@@ -93,7 +93,7 @@ count stays 22 — a parameter, not a new recipe.
 - `changes` emits `capabilities` as a JSON array (`[]` when none, `all` expanded to the six
   names). A push to `main` emits `[]`: the merge tree is the tree the PR just tested, so the
   push repeats nothing. Direct pushes to `main` get their E2E from the nightly.
-- `e2e-suites` is a matrix job over that array (`fail-fast: false`, name `e2e (<name>)`),
+- `e2e-suites` is a matrix job over that array (`fail-fast: false`),
   each entry running `app/capabilities/<name>/e2e/` with `-m e2e --timeout=60`.
 - `e2e` is the aggregator and the only required check. Green only if: `changes` succeeded,
   and either the list was legitimately empty, or every matrix entry succeeded. Red if

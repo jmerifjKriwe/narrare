@@ -50,6 +50,7 @@ import { useEffect, useRef, useState } from "react";
 
 import type { Novel } from "@shell/lib/api/client";
 import { useTranslation } from "@shell/lib/i18n";
+import type { SaveStatus } from "@shell/lib/saveStatus";
 import { Icon } from "@shell/ui/icons";
 
 import { todayState } from "./activity";
@@ -94,6 +95,9 @@ export function ZenMode({
   onBodyChange,
   onExit,
   zenBusy,
+  status,
+  conflict = false,
+  onOverwrite,
 }: {
   novel: Novel;
   /** The active scene — the room's prose, overline and chapter head. */
@@ -111,6 +115,14 @@ export function ZenMode({
    *  → swap): the exit chip wears the family's busy face and the prose is
    *  locked — keystrokes in the window would die with the unmount. */
   zenBusy: boolean;
+  /** The one save-status owner's state (the page's autosave). */
+  status: SaveStatus;
+  /** A prose write lost to another tab (#896). The room names it and offers
+   *  the overwrite in place — leaving zen to reach the desk's face would
+   *  put the draft behind the leave guard. */
+  conflict?: boolean;
+  /** Land the held body over the other tab's copy. */
+  onOverwrite: () => void;
 }) {
   const t = useTranslation();
   const roomRef = useRef<HTMLDivElement>(null);
@@ -226,7 +238,7 @@ export function ZenMode({
       {/* The floating status bar — the exit chip left, the counters and the
           pomodoro right. Pointer-transparent between the controls. */}
       <header className="pointer-events-none fixed inset-x-0 top-0 z-30 flex items-center justify-between px-6 py-4">
-        <div className="pointer-events-auto">
+        <div className="pointer-events-auto flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={onExit}
@@ -241,6 +253,24 @@ export function ZenMode({
               Esc
             </kbd>
           </button>
+          {/* The prose conflict (#896): the desk foot's own two keys, in the
+              room's bar — a 409 here is visible and resolvable without
+              leaving zen (Esc would put the draft behind the leave guard). */}
+          {status === "failed" && conflict && (
+            <div
+              data-testid="zen-conflict"
+              className="flex flex-wrap items-center gap-2 rounded-lg border border-danger/40 bg-card/80 px-3 py-1.5 text-meta text-danger shadow-sm backdrop-blur-md"
+            >
+              <span>{t("writing.workspace.foot.conflict")}</span>
+              <button
+                type="button"
+                onClick={onOverwrite}
+                className={`flex items-center gap-1 text-[11px] font-semibold underline underline-offset-2 hover:opacity-80 ${FOCUS}`}
+              >
+                {t("writing.workspace.foot.overwrite")}
+              </button>
+            </div>
+          )}
         </div>
         <div className="pointer-events-auto flex items-center gap-3">
           {/* The counters — today the aggregate's net (neutral when
