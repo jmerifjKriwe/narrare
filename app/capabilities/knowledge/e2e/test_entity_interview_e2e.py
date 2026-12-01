@@ -38,6 +38,7 @@ import pytest
 from playwright.sync_api import Page, Route, expect
 
 from app.capabilities.knowledge.e2e.conftest import (
+    BOOT_TIMEOUT,
     create_chapter,
     create_novel,
     list_entities,
@@ -54,11 +55,6 @@ pytestmark = [pytest.mark.e2e, pytest.mark.timeout(240)]
 
 BASE = WEB_URL
 
-# The shell's first paint waits for the settings row and its catalog, so a
-# cold stack can legitimately take longer than expect()'s five seconds. The
-# boot's named wait stands meanwhile; the navigation waits for the page
-# behind it.
-BOOT_TIMEOUT = 15_000
 
 CAST_PROSE = "Mira trifft Kavic auf Forschungsstation."
 NAME = "Resonanz-Transponder LC-89"
