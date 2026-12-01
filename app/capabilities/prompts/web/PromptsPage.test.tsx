@@ -217,6 +217,13 @@ afterEach(() => {
 });
 
 describe("the catalog with its override marks", () => {
+  it("adds no second main landmark — the shell owns the one (#1019)", async () => {
+    renderPage();
+    const page = await screen.findByTestId("prompts-page");
+    expect(page.tagName).toBe("DIV");
+    expect(screen.queryAllByRole("main")).toHaveLength(0);
+  });
+
   it("renders the five keys on the global scope, every card on the standard mark", async () => {
     renderPage();
     const cards = await screen.findAllByTestId("prompt-card");

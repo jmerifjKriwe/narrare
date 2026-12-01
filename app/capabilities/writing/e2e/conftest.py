@@ -17,6 +17,7 @@ from this module. The helpers drive the same HTTP surface the browser uses —
 real API, real Postgres, never a database insert.
 """
 
+import time
 from collections.abc import Iterator  # noqa: TC003
 from typing import Any
 
@@ -28,6 +29,26 @@ from app.kernel.testing.db_rows import reset
 from app.kernel.testing.stack import API_URL, Stack, acquire_stack
 
 DATABASE = testsupport.test_database("narrare_v2_writing_e2e")
+
+
+def await_stored_body(scene_id: str, expected: str, *, timeout: float = 10.0) -> None:
+    """Wait for the scene's row to read ``expected`` — the overwrite is a
+    write in flight, and the conflict bar can close a breath before a separate
+    API read observes the commit (the writing E2E race of 2026-12-01). Polls
+    the row; the last body is raised when the timeout runs out, so a write that
+    never lands still fails the test."""
+    deadline = time.monotonic() + timeout
+    body = ""
+    while time.monotonic() < deadline:
+        with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+            response = client.get(f"/api/writing/scenes/{scene_id}")
+        response.raise_for_status()
+        body = str(response.json()["body"])
+        if body == expected:
+            return
+        time.sleep(0.05)
+    raise AssertionError(f"scene {scene_id} body stayed {body!r}, expected {expected!r}")
+
 
 # The blank path's known answers — the wizard's step-1 defaults and one of
 # each settings vocabulary, so the installed instance is a real, complete one.

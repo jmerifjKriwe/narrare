@@ -158,7 +158,7 @@ export function PromptsPage() {
   const novelOverrides = novelId !== null ? (list.data ?? []).filter((row) => row.override_novel).length : 0;
 
   return (
-    <main id="main-content" data-testid="prompts-page" aria-busy={data === null || resetPending} className="h-full overflow-y-auto">
+    <div id="main-content" data-testid="prompts-page" aria-busy={data === null || resetPending} className="h-full overflow-y-auto">
       <div className="mx-auto max-w-6xl space-y-6 px-8 py-10 pb-24">
         <SettingsHub />
 
@@ -315,7 +315,7 @@ export function PromptsPage() {
           </div>
         )}
       </div>
-    </main>
+    </div>
   );
 }
 

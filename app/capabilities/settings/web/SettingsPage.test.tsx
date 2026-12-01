@@ -178,6 +178,16 @@ afterEach(() => {
 });
 
 describe("the Allgemein surface — the draft's geometry", () => {
+  it("adds no second main landmark — the shell owns the one (#1019)", async () => {
+    renderSettings();
+    const page = await screen.findByTestId("settings-page");
+    // The capability renders inside the shell's <main>; a page-level main
+    // would nest a landmark inside it and split the document's one content
+    // region. The root is a plain block the shell frames.
+    expect(page.tagName).toBe("DIV");
+    expect(screen.queryAllByRole("main")).toHaveLength(0);
+  });
+
   it("renders the real fields from the row: name, goal, email hint, offline note", async () => {
     renderSettings();
     expect(await screen.findByLabelText(de["settings.author.label"])).toBeTruthy();

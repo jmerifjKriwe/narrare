@@ -192,6 +192,8 @@ describe("the chapter rename dialog", () => {
     );
     fireEvent.keyDown(document, { key: "Escape" });
     expect(onClose).not.toHaveBeenCalled();
+    // The hold is spoken, not swallowed (#1024).
+    expect(screen.getByTestId("modal-hold").textContent).toBe(de["shell.modal.busyHold"]);
     release?.();
     await waitFor(() => expect(onClose).toHaveBeenCalled());
   });
@@ -312,12 +314,14 @@ describe("the dirty-state rule — typed changes hold the silent paths", () => {
     ).toBe("Ein neuer Name");
   });
 
-  it("dirty: Escape holds — only the named answers leave", () => {
+  it("dirty: Escape holds and names why — only the named answers leave (#1024)", () => {
     const onClose = renderChapter();
     typeTitle("Ein neuer Name");
     fireEvent.keyDown(document, { key: "Escape" });
     expect(onClose).not.toHaveBeenCalled();
     expect(screen.getByRole("dialog")).toBeTruthy();
+    // The silent no-op is gone: the dialog's own live region speaks the hold.
+    expect(screen.getByTestId("modal-hold").textContent).toBe(de["shell.modal.dirtyHold"]);
   });
 
   it("dirty: the cross is honestly unavailable — Abbrechen and Speichern alone answer", () => {

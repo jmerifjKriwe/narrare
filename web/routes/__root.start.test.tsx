@@ -48,7 +48,7 @@ it("starts at the source, whatever the browser asks for", async () => {
   expect(document.documentElement.lang).toBe("en");
 });
 
-it("a route that fails before the boot settles paints nothing, then the source's face", async () => {
+it("a route that fails before the boot settles paints the named wait, then the source's face", async () => {
   // A browser the catalogue knows nothing about: the boot's target is the
   // source, the one language the store holds before any adoption.
   vi.stubGlobal("navigator", { language: "ja-JP", languages: ["ja-JP"] });
@@ -87,11 +87,13 @@ it("a route that fails before the boot settles paints nothing, then the source's
     </QueryClientProvider>,
   );
 
-  // The settings read is out, so the boot has not settled and the shell's
-  // gate is closed: no face paints at all — there is no English error under
-  // a `de` tag for a reader to see while the boot is still reading.
+  // The settings read is out, so the boot has not settled: the shell paints
+  // its named wait in the source language — never a blank root (#1034) — and
+  // the failing route's face waits for the gate to open, so no error shows
+  // under a `de` tag while the boot is still reading.
   await act(async () => {});
-  expect(document.body.textContent).toBe("");
+  expect(screen.getByTestId("shell-boot").textContent).toContain(en["shell.loading"]);
+  expect(screen.queryByRole("heading", { name: en["shell.error"] })).toBeNull();
 
   answer({ data: { locale: null, theme: null }, response: new Response(null, { status: 200 }) });
 

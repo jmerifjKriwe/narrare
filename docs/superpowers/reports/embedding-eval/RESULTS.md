@@ -20,6 +20,9 @@ Fingerprint: `9c3a2496826744c7a7095da6bd0a8dc52dcd76b737a5e4a07ba9f1aebd646baa`
 
 | Date | Provider | Variant | Dim | Corpus | R@1 | R@5 | R@5 sem | R@5 xling | MRR@5 | p50 ms | Note |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 2026-12-01 15:39:04 | openai-compatible | multilingual-e5-base+prefixes dense@800/5 | 768 | 9c3a2496 | 0.704 | 0.926 | 1.000 | 0.778 | 0.809 | 4 | e5-base with its required query/passage prefixes, applied by the shim; not the app's contract, which carries no role |
+| 2026-12-01 15:30:03 | openai-compatible | multilingual-e5-base dense@800/5 | 768 | 9c3a2496 | 0.630 | 0.963 | 1.000 | 0.889 | 0.765 | 5 | multilingual-e5-base via fastembed, no query/passage prefixes (provider contract has no role) |
+| 2026-12-01 15:28:18 | openai-compatible | multilingual-e5-small dense@800/5 | 384 | 9c3a2496 | 0.704 | 0.815 | 1.000 | 0.444 | 0.753 | 3 | multilingual-e5-small via fastembed, no query/passage prefixes (provider contract has no role) |
 | 2026-12-01 15:22:41 | openai-compatible | granite-embedding:278m dense@800/5 | 768 | 9c3a2496 | 0.889 | 1.000 | 1.000 | 1.000 | 0.935 | 4 | granite-embedding 278m via local Ollama |
 | 2026-12-01 15:22:09 | openai-compatible | embeddinggemma:300m dense@800/5 | 768 | 9c3a2496 | 0.889 | 1.000 | 1.000 | 1.000 | 0.938 | 6 | embeddinggemma 300m via local Ollama |
 | 2026-12-01 14:22:21 | openai-compatible | bge-m3 dense@800/5 | 1024 | 9c3a2496 | 0.889 | 1.000 | 1.000 | 1.000 | 0.938 | 7 | bge-m3 via local Ollama, first real measurement |
