@@ -890,7 +890,9 @@ export function formatClock(totalSeconds: number): string {
  */
 export function sentenceSpans(text: string): Array<readonly [number, number]> {
   const spans: Array<readonly [number, number]> = [];
-  const terminal = /[.!?…]+[»"“”'’)\]]*(?=\s|$)/g;
+  // One terminal plus its trailing closers keeps the scan linear on a
+  // terminal run — no nested quantifier to rescan the run.
+  const terminal = /[.!?…][»"“”'’)\]]*(?=\s|$)/g;
   let start = 0;
   let match: RegExpExecArray | null;
   while ((match = terminal.exec(text)) !== null) {

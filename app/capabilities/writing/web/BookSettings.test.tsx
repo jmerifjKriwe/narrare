@@ -586,6 +586,10 @@ describe("the modal discipline", () => {
 
   it("pristine: Escape and the scrim close; dirty: both are held and the cross waits", async () => {
     await openDialog();
+    // The scrim is the dismissal surface, not a control of its own.
+    const scrim = screen.getByRole("dialog").parentElement as HTMLElement;
+    expect(scrim.className).toContain("bg-scrim");
+    expect(scrim.getAttribute("role")).toBe("presentation");
     // Pristine — Escape closes.
     fireEvent.keyDown(document, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());

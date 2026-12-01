@@ -287,6 +287,10 @@ describe("the dirty-state rule — typed changes hold the silent paths", () => {
 
   it("pristine: the scrim closes — no typed change stands to lose", () => {
     const onClose = renderChapter();
+    // The scrim is the dismissal surface, not a control of its own.
+    const scrim = screen.getByRole("dialog").parentElement as HTMLElement;
+    expect(scrim.className).toContain("bg-scrim");
+    expect(scrim.getAttribute("role")).toBe("presentation");
     pressScrim();
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole("dialog")).toBeNull();

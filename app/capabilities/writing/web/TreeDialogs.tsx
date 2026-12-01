@@ -225,6 +225,7 @@ export function TreeEditDialog({
 
   return (
     <div
+      role="presentation"
       className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4 backdrop-blur-[1px]"
       onMouseDown={(event) => {
         // The dirty rule: a press outside is not an answer while typed
