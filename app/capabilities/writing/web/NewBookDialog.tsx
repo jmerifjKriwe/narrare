@@ -55,7 +55,7 @@ import { useTranslation, type MessageKey } from "@shell/lib/i18n";
 import { useCreateNovel } from "@shell/lib/query";
 import { formatWordCount } from "@shell/lib/words";
 import { Icon } from "@shell/ui/icons";
-import { useModalKeys } from "@shell/ui/modalKeys";
+import { useEscapeRefusal, useModalKeys } from "@shell/ui/modalKeys";
 
 import {
   DEFAULT_TARGET_WORDS,
@@ -151,8 +151,9 @@ export function NewBookDialog({ onClose }: { onClose: (created: boolean) => void
   // Escape closes — never mid-flight — and Tab wraps inside the panel at
   // both ends: the shell's one modal discipline (@shell/ui/modalKeys,
   // #895), the busy hold the dialog's own Escape rule.
-  useModalKeys(panelRef, () => {
-    if (!busy) onClose(false);
+  const escapeRefusal = useEscapeRefusal(busy, false);
+  const escapeNotice = useModalKeys(panelRef, () => onClose(false), {
+    refusal: escapeRefusal,
   });
 
   function togglePill(value: string) {
@@ -206,6 +207,7 @@ export function NewBookDialog({ onClose }: { onClose: (created: boolean) => void
       >
         {/* The bookbinder's accent strip, the draft's own gradient. */}
         <div aria-hidden="true" className="h-1 shrink-0 bg-gradient-to-r from-primary via-focus to-primary" />
+        {escapeNotice}
 
         <header className="flex shrink-0 items-start justify-between gap-4 border-b border-rule px-6 pb-4 pt-5 md:px-8">
           <div>

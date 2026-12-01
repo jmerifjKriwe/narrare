@@ -121,7 +121,7 @@
   "writing.shelf.archived": "Archived",
   "writing.shelf.banner.average": "{value} w/day",
   "writing.shelf.banner.body": "No writing activity yet — the first writing day begins with the first chapter.",
-  "writing.shelf.banner.dailyGoal": "Today''s writing goal",
+  "writing.shelf.banner.dailyGoal": "Today's writing goal",
   "writing.shelf.banner.dailyMet": "Daily goal reached.",
   "writing.shelf.banner.dailyRemaining": "{count, number} words to go until the daily goal.",
   "writing.shelf.banner.error.body": "Your text is safe — check the connection to the local service and try again.",

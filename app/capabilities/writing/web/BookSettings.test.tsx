@@ -595,6 +595,8 @@ describe("the modal discipline", () => {
     fireEvent.change(screen.getByLabelText(de["writing.settings.titleLabel"]), { target: { value: "Anders" } });
     fireEvent.keyDown(document, { key: "Escape" });
     expect(screen.queryByRole("dialog")).not.toBeNull();
+    // The held key names its reason in the dialog itself (#1024).
+    expect(screen.getByTestId("modal-hold").textContent).toBe(de["shell.modal.dirtyHold"]);
     const done = screen.getByRole("button", { name: `${de["writing.settings.close"]} (${de["writing.workspace.crud.close"]})` });
     expect(done.hasAttribute("disabled")).toBe(true);
     // Abbrechen still answers — the named discard.

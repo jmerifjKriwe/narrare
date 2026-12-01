@@ -279,7 +279,7 @@ export function WorkspacePage() {
   const autosaveRef = useRef(autosave);
   autosaveRef.current = autosave;
 
-  // A route leave (the rail's switcher, the topbar's Manuscripts link, the
+  // A route leave (the rail's switcher, the topbar's Atelier link, the
   // shelf mini-card, the browser's back) flushes a healthy pending body
   // first; only a failed write blocks. The resolver then raises the guard.
   const shouldBlock = useCallback(async () => {

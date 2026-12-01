@@ -299,6 +299,8 @@ describe("the shared discipline", () => {
     fireEvent.change(field, { target: { value: "600" } });
     fireEvent.keyDown(document, { key: "Escape" });
     expect(screen.queryByRole("dialog")).not.toBeNull();
+    // The hold is spoken, not swallowed (#1024).
+    expect(screen.getByTestId("modal-hold").textContent).toBe(de["shell.modal.dirtyHold"]);
     fireEvent.change(field, { target: { value: "500" } });
     fireEvent.keyDown(document, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
