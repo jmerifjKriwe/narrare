@@ -458,15 +458,16 @@ def test_the_writes_never_wipe_a_standing_sibling(page: Page, installed: Stack) 
     expect(page.locator("html")).not_to_have_attribute("data-theme", ".+")
 
 
-def test_the_settings_area_holds_one_main_landmark(page: Page, installed: Stack) -> None:
-    """#1019: the shell owns the page's one ``<main>``; each settings-area
-    page renders its content inside it, never a second landmark. The pages'
-    own roots are blocks (the vitest suites pin that); this leg proves the
-    composed document in the browser."""
+def test_the_settings_pages_hold_one_main_landmark(page: Page, installed: Stack) -> None:
+    """#1019: the shell owns the page's one ``<main>``; each settings page
+    renders its content inside it, never a second landmark. The pages' own
+    roots are blocks (the vitest suites pin that); this leg proves the
+    composed document in the browser for the two pages this capability owns.
+    The prompts page is the prompts capability's, so its landmark proof
+    lives in that capability's suite (capability isolation)."""
     for path, marker in (
         ("/settings", "settings-page"),
         ("/settings/ai-regeln", "ai-rules-page"),
-        ("/settings/prompts", "prompts-page"),
     ):
         page.goto(BASE + path)
         expect(page.get_by_test_id(marker)).to_be_visible()

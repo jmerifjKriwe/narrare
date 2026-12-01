@@ -433,3 +433,15 @@ def test_interview_key_previews_and_tests_live(page: Page, installed: Stack) -> 
     expect(editor.get_by_test_id("live-answer")).to_contain_text('"reply"')
     expect(editor.get_by_test_id("live-done")).to_contain_text(LIVE_DONE)
     assert_accessible(page)
+
+
+def test_the_prompts_page_holds_one_main_landmark(page: Page, installed: Stack) -> None:
+    """#1019: the shell owns the page's one ``<main>``; this capability's
+    page renders its content inside it, never a second landmark. The proof
+    lives here because ``scripts/affected.py`` selects a suite by capability
+    folder — a prompts-only change must run the assertion it can break. The
+    settings suite proves its own two pages."""
+    goto_prompts(page)
+    expect(page.get_by_role("main")).to_have_count(1)
+    # The page's content stands inside the shell's main, not beside it.
+    expect(page.get_by_test_id("prompts-page").locator("xpath=ancestor::main")).to_have_count(1)
