@@ -54,6 +54,15 @@ def test_the_favicon_is_generated_from_the_same_source_as_the_icon() -> None:
         (brand_assets.ICON_PATH, '<svg style="font-family: Georgia"><path d="M0 0"/></svg>'),
         (brand_assets.WORDMARK_PATH, '<svg><path d="M0 0"/></svg>'),
         (brand_assets.ICON_PATH, "<svg><rect/><path/></svg>"),
+        # An extra paint must not slip past the palette check.
+        (
+            brand_assets.ICON_PATH,
+            '<svg><rect fill="#743B1F"/><path d="M0 0" fill="#FCFAF6" stroke="red"/></svg>',
+        ),
+        (
+            brand_assets.ICON_PATH,
+            '<svg><rect fill="#743B1F"/><path d="M0 0" style="fill:#FCFAF6;color:red"/></svg>',
+        ),
     ],
 )
 def test_the_invariants_reject_a_violation(path: Path, svg: str) -> None:
