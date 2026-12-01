@@ -1,7 +1,7 @@
 {
   "settings.ai.cancel": "Abbrechen",
   "settings.ai.create.apiKey": "API-Schlüssel",
-  "settings.ai.create.apiKeyHint": "Lokale Endpunkte (localhost) laufen ohne Schlüssel; ferne Endpunkte brauchen einen, und ein Schlüssel cross nur verschlüsselt das Netz.",
+  "settings.ai.create.apiKeyHint": "Lokale Endpunkte (localhost) laufen ohne Schlüssel; ferne Endpunkte brauchen einen, und zu einem entfernten Endpunkt wird ein Schlüssel nur verschlüsselt übertragen.",
   "settings.ai.create.apiKeyPlaceholder": "Optional bei lokalen Netzen",
   "settings.ai.create.badge": "Erweiterbar",
   "settings.ai.create.baseUrl": "Basis-Endpunkt-URL",
