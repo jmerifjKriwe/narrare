@@ -21,6 +21,7 @@ import {
   genreComponents,
   genreFacets,
   hasActiveFilters,
+  matchesFilters,
   matchesSearch,
   parseFigure,
   statusFacets,
@@ -267,6 +268,26 @@ describe("filterGrid — search × facets compose, OR within, AND across", () =>
       "salt",
     ]);
     expect(filterGrid(rows, { query: "24150", genres: ["Mystery"], statuses: [] })).toEqual([]);
+  });
+});
+
+describe("matchesFilters — the one rule the hero and the grid share", () => {
+  const hero = row("hero", {
+    title: "Dead Signal",
+    genre: "Science Fiction",
+    status: "draft",
+    word_count: 48342,
+  });
+
+  it("answers the composed search × facets exactly like the grid", () => {
+    expect(matchesFilters(hero, { query: "", genres: [], statuses: [] })).toBe(true);
+    expect(matchesFilters(hero, { query: "signal", genres: [], statuses: [] })).toBe(true);
+    expect(matchesFilters(hero, { query: "winter", genres: [], statuses: [] })).toBe(false);
+    expect(matchesFilters(hero, { query: "", genres: ["Science Fiction"], statuses: [] })).toBe(true);
+    expect(matchesFilters(hero, { query: "", genres: ["Mystery"], statuses: [] })).toBe(false);
+    expect(matchesFilters(hero, { query: "", genres: [], statuses: ["draft"] })).toBe(true);
+    expect(matchesFilters(hero, { query: "", genres: [], statuses: ["final"] })).toBe(false);
+    expect(matchesFilters(hero, { query: "signal", genres: [], statuses: ["final"] })).toBe(false);
   });
 });
 

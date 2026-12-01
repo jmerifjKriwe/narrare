@@ -8,7 +8,7 @@ import { formatWordCount } from "@shell/lib/words";
 import { Icon, type IconName } from "@shell/ui/icons";
 
 import { pickHero, shelfGrid } from "./shelf";
-import { filterGrid, genreFacets, hasActiveFilters, statusFacets } from "./shelfFilter";
+import { filterGrid, genreFacets, hasActiveFilters, matchesFilters, statusFacets } from "./shelfFilter";
 import { NewBookDialog } from "./NewBookDialog";
 import { ShelfBanner } from "./ShelfBanner";
 import { BookCard } from "./ShelfBookCard";
@@ -115,7 +115,6 @@ export function ShelfPage() {
   // The atelier's activity aggregate — the streak chip's read; the banner
   // subscribes to the same key, so one ask serves both surfaces.
   const activity = useActivityQuery();
-  const heroNoteId = useId();
   const doorsNoteId = useId();
   const bannerNoteId = useId();
   const emptyNoteId = useId();
@@ -184,6 +183,11 @@ export function ShelfPage() {
   const gridAll = shelfGrid(rows, hero, includeArchived);
   const grid = filterGrid(gridAll, filterState);
   const narrowing = hasActiveFilters(filterState);
+  // The lead answers the very same filter as the grid (#1013): a narrowing
+  // it does not match hides it, so the visible cards and the announced
+  // count agree. The count spans both surfaces — the hero is a book too.
+  const visibleHero = hero !== null && matchesFilters(hero, filterState) ? hero : null;
+  const resultCount = grid.length + (visibleHero !== null ? 1 : 0);
   // The facets answer the whole loaded population — the hero included,
   // the archive too when the toggle asked for it. The grid never doubles
   // the hero (the shelf's fixed lead), so a facet may count a book the
@@ -314,8 +318,10 @@ export function ShelfPage() {
             the toggle asked) — is the drafted empty panel, no chrome.
             With books, the hero leads when an active one exists (the
             archive-only shelf answers with the grid alone), and the grid
-            under the chrome is the filtered rest — or the honest
-            empty-search panel when a real narrowing answers nothing. */}
+            under the chrome is the filtered rest. Both surfaces answer the
+            same filter (#1013): the hero hides when the narrowing misses
+            it, and the honest empty-search panel answers only when neither
+            the hero nor a grid row matches. */}
         {showLoading ? (
           <ShelfLoading />
         ) : showError ? (
@@ -329,7 +335,7 @@ export function ShelfPage() {
           />
         ) : (
           <>
-            {hero !== null && <ShelfHero novel={hero} noteId={heroNoteId} />}
+            {visibleHero !== null && <ShelfHero novel={visibleHero} />}
             <div className="space-y-6">
               <ShelfSearch
                 query={query}
@@ -339,13 +345,13 @@ export function ShelfPage() {
                 includeArchived={includeArchived}
                 genreFacets={genreOptions}
                 statusFacets={statusOptions}
-                resultCount={grid.length}
+                resultCount={resultCount}
                 onToggleGenre={toggleGenre}
                 onToggleStatus={toggleStatus}
                 onToggleArchived={() => setIncludeArchived((previous) => !previous)}
                 onResetFilters={resetFilters}
               />
-              {narrowing && grid.length === 0 ? (
+              {narrowing && grid.length === 0 && visibleHero === null ? (
                 <ShelfSearchEmpty onClear={clearSearchAndFilters} />
               ) : (
                 <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-4">
