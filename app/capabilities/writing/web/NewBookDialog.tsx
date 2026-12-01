@@ -192,6 +192,7 @@ export function NewBookDialog({ onClose }: { onClose: (created: boolean) => void
     // The scrim: the token's own 40% pair over the shelf, the draft's soft
     // blur. A press on the scrim itself closes; a press inside does not.
     <div
+      role="presentation"
       className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4 backdrop-blur-[4px]"
       onClick={(event) => {
         if (!busy && event.target === event.currentTarget) onClose(false);

@@ -86,6 +86,10 @@ describe("the daily goal setter", () => {
     expect(valueOf(field)).toBe("500");
     expect(document.activeElement).toBe(field);
     expect(screen.getByRole("heading", { name: de["writing.workspace.goal.dailyTitle"] })).toBeTruthy();
+    // The scrim is the dismissal surface, not a control of its own.
+    const scrim = screen.getByRole("dialog").parentElement as HTMLElement;
+    expect(scrim.className).toContain("bg-scrim");
+    expect(scrim.getAttribute("role")).toBe("presentation");
 
     fireEvent.change(field, { target: { value: "750" } });
     fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.crud.save"] }));
