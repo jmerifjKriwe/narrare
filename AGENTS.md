@@ -78,13 +78,6 @@ both. Move, never copy: one state, not two.
 
 ## Tools (optional)
 
-`just callers <path> <symbol>` answers "who calls X" from pyright's own call
-hierarchy — the analysis `just typecheck` already runs. It sees through the
-`service: Service = Depends(...)` receivers that a separate index cannot, and
-there is nothing to keep fresh. Everything else (where a symbol is defined,
-which files mention it) is `rg`. Neither is a required step: both are cheaper
-than reading when grep already answers.
-
 A whole-repo index was measured against this repo on 2026-10-29 and removed:
 codebase-memory-mcp needed a re-index nobody ran (five days and 201 commits
 behind), its extractor found 0 of 3 dependency-injected callers, and its tool
