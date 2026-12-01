@@ -133,7 +133,7 @@ names another file.
 `schema: 1`, written to `runs/YYYY-MM-DD-HHMM-<model-slug>.json`:
 
     corpus:    {file, sha256, scenes, queries, chunk_size, limit}
-    embedding: {provider, model, dimensions, base_url_host}
+    embedding: {provider, model, dimensions, base_url_host, batch_size}
     # provider is the catalog entry (fake, openai-compatible), never the free
     # description; the endpoint appears only as hostname.
     retrieval: {strategy: "dense", limit}

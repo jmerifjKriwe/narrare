@@ -193,6 +193,7 @@ async def test_run_bench_writes_one_record(tmp_path: Path) -> None:
     assert record["corpus"]["chunk_size"] == 800
     assert record["corpus"]["sha256"] == fingerprint(load_corpus(corpus_path), 800, 5)
     assert record["retrieval"] == {"strategy": "dense", "limit": 5}
+    assert record["embedding"]["batch_size"] == 16
     assert record["per_query"][0]["id"] == "q1"
     assert record["metrics"]["recall_at_5"] == 1.0
     assert set(record["metrics"]["by_kind"]) == {"semantic"}

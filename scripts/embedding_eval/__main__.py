@@ -52,6 +52,7 @@ class EmbeddingRef(TypedDict):
     model: str
     dimensions: int
     base_url_host: str
+    batch_size: int
 
 
 class RetrievalRef(TypedDict):
@@ -255,6 +256,7 @@ async def run_bench(
             "model": model,
             "dimensions": dimensions,
             "base_url_host": base_url_host(provider),
+            "batch_size": batch_size,
         },
         "retrieval": {"strategy": "dense", "limit": limit},
         "metrics": _metrics(per_query, limit),

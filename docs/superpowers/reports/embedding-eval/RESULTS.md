@@ -10,9 +10,9 @@ Fingerprint: `c23bf12120604f55c02257a05cf96bc668e144a3b69f81673b5d6480196d588c`
 
 | Date | Provider | Variant | Dim | Corpus | R@1 | R@5 | R@5 sem | R@5 xling | MRR@5 | p50 ms | Note |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 2026-12-01 21:14:28 | openai-compatible | granite-embedding:278m dense@800/5 | 768 | c23bf121 | 0.833 | 0.963 | 0.944 | 1.000 | 0.884 | 14 | v2: granite-embedding 278m via local Ollama, batch 8 |
-| 2026-12-01 21:13:11 | openai-compatible | embeddinggemma:300m dense@800/5 | 768 | c23bf121 | 0.815 | 1.000 | 1.000 | 1.000 | 0.885 | 8 | v2: embeddinggemma 300m via local Ollama, batch 8 |
-| 2026-12-01 21:11:46 | openai-compatible | bge-m3 dense@800/5 | 1024 | c23bf121 | 0.815 | 0.981 | 0.944 | 1.000 | 0.881 | 15 | v2: bge-m3 via local Ollama, batch 8 (all 39 chunks in one call need ~97 s, over the adapter's 60 s read timeout) |
+| 2026-12-01 21:24:27 | openai-compatible | granite-embedding:278m dense@800/5 | 768 | c23bf121 | 0.833 | 0.963 | 0.944 | 1.000 | 0.884 | 9 | v2: granite-embedding:278m via local Ollama, batch 8 |
+| 2026-12-01 21:23:28 | openai-compatible | embeddinggemma:300m dense@800/5 | 768 | c23bf121 | 0.815 | 1.000 | 1.000 | 1.000 | 0.885 | 10 | v2: embeddinggemma:300m via local Ollama, batch 8 |
+| 2026-12-01 21:22:09 | openai-compatible | bge-m3 dense@800/5 | 1024 | c23bf121 | 0.815 | 0.981 | 0.944 | 1.000 | 0.881 | 10 | v2: bge-m3 via local Ollama, batch 8 |
 | 2026-12-01 16:18:37 | fastembed | intfloat/multilingual-e5-large dense@800/5 | 1024 | c23bf121 | 0.667 | 0.907 | 0.944 | 0.778 | 0.773 | 6 | v2: e5-large via fastembed with its query/passage templates |
 
 ---

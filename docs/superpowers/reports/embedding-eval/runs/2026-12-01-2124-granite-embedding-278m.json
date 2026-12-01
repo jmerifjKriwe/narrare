@@ -1,8 +1,8 @@
 {
   "schema": 1,
-  "created": "2026-12-01T21:14:28Z",
+  "created": "2026-12-01T21:24:27Z",
   "variant": "granite-embedding:278m dense@800/5",
-  "note": "v2: granite-embedding 278m via local Ollama, batch 8",
+  "note": "v2: granite-embedding:278m via local Ollama, batch 8",
   "corpus": {
     "file": "scripts/embedding_eval/corpus/cases-v2.json",
     "sha256": "c23bf12120604f55c02257a05cf96bc668e144a3b69f81673b5d6480196d588c",
@@ -15,7 +15,8 @@
     "provider": "openai-compatible",
     "model": "granite-embedding:278m",
     "dimensions": 768,
-    "base_url_host": "127.0.0.1"
+    "base_url_host": "127.0.0.1",
+    "batch_size": 8
   },
   "retrieval": {
     "strategy": "dense",
@@ -47,8 +48,8 @@
     }
   },
   "timings": {
-    "embed_ms": 52129,
-    "query_p50_ms": 14.03058499636245
+    "embed_ms": 42125,
+    "query_p50_ms": 8.816286001092521
   },
   "per_query": [
     {
