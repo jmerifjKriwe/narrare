@@ -48,23 +48,44 @@ def _scan(text: str) -> tuple[list[tuple[int, str]], list[list[tuple[int, str]]]
     prose: list[tuple[int, str]] = []
     blocks: list[list[tuple[int, str]]] = []
     marker: str | None = None
+    length = 0
     block: list[tuple[int, str]] = []
     for number, line in enumerate(text.splitlines(), 1):
         match = FENCE.match(line)
         if match:
-            char = match.group(1)[0]
+            fence = match.group(1)
+            char, run = fence[0], len(fence)
             if marker is None:
-                marker, block = char, []
-            elif char == marker:
+                marker, length, block = char, run, []
+                continue
+            if char == marker and run >= length and not line[match.end() :].strip():
                 blocks.append(block)
                 marker = None
-            continue
+                continue
         (prose if marker is None else block).append((number, line))
     return prose, blocks
 
 
 def _blank(match: re.Match[str]) -> str:
     return re.sub(r"[^\n]", " ", match.group(0))
+
+
+def _mask(text: str) -> str:
+    """Blank HTML comments, then inline code one Markdown paragraph at a time."""
+    commented = HTML_COMMENT.sub(_blank, text)
+    output: list[str] = []
+    paragraph: list[str] = []
+    for line in commented.split("\n"):
+        if line.strip():
+            paragraph.append(line)
+            continue
+        if paragraph:
+            output.extend(INLINE_CODE.sub(_blank, "\n".join(paragraph)).split("\n"))
+            paragraph = []
+        output.append(line)
+    if paragraph:
+        output.extend(INLINE_CODE.sub(_blank, "\n".join(paragraph)).split("\n"))
+    return "\n".join(output)
 
 
 def _target(raw: str) -> str:
@@ -96,7 +117,7 @@ def _link_targets(line: str) -> list[str]:
 def _link_problems(doc: Path, text: str) -> list[str]:
     prose, _ = _scan(text)
     joined = "\n".join(line for _, line in prose)
-    masked = INLINE_CODE.sub(_blank, HTML_COMMENT.sub(_blank, joined)).split("\n") if prose else []
+    masked = _mask(joined).split("\n") if prose else []
     problems: list[str] = []
     reported: set[str] = set()
     for (number, _), line in zip(prose, masked, strict=True):
@@ -180,3 +201,20 @@ def test_regressions() -> None:
 def test_regression_missing_tree_directory_is_reported() -> None:
     text = "```\napp/\n  kernel/\n    db/     built\n    missing/   not built\n```\n"
     assert _tree_problems(Path("synthetic.md"), text) == ["synthetic.md:5: app/kernel/missing/"]
+
+
+def test_regression_inline_code_does_not_cross_paragraphs() -> None:
+    text = "First ` paragraph.\n\n[guide](missing.md) and a stray ` tick.\n"
+    assert _link_problems(Path("synthetic.md"), text) == ["synthetic.md:3: missing.md"]
+
+
+def test_regression_fence_closer_matches_opener() -> None:
+    text = "````\n```\n[inside](missing-inside.md)\n````\n[after](missing-after.md)\n"
+    assert _link_problems(Path("synthetic.md"), text) == ["synthetic.md:5: missing-after.md"]
+
+
+def test_planned_exemptions_are_still_planned() -> None:
+    trees = {relative for doc in DOCUMENTS for _, relative in _tree_directories(_read(doc))}
+    for planned in PLANNED:
+        assert planned in trees, f"{planned} left the documented tree; remove its PLANNED entry"
+        assert not (ROOT / planned).is_dir(), f"{planned} now exists; remove its PLANNED entry"
