@@ -740,10 +740,14 @@ def test_the_scrubbed_environment_resolves_the_fixture_tree() -> None:
 
 
 def test_a_hook_exported_git_dir_cannot_redirect_the_fixture(tmp_path: Path) -> None:
-    """Git exports GIT_DIR (and a work-tree location) into hook processes,
-    and the pre-push gate runs this suite. Without the autouse scrub the
-    decoy wins and the inner assertion sees the decoy's empty capabilities;
-    with it, the fixture tree answers."""
+    """Git exports GIT_DIR (and a work-tree location) into hook processes.
+
+    The configured pre-push hook runs only the lockfile check and the full
+    pyright; Python suites run in CI and via `just test`/`just test-file`.
+    The scrub still matters whenever this suite is started from a shell that
+    inherited a hook's environment: without it the decoy wins and the inner
+    assertion sees the decoy's empty capabilities; with it, the fixture tree
+    answers."""
     decoy = tmp_path / "decoy"
     decoy.mkdir()
     _git(decoy, "init", "-b", "main")
