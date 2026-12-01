@@ -93,6 +93,11 @@ typecheck:
 callers *args:
     uv run python -m scripts.callers "$@"
 
+# Measure embedding retrieval quality (advisory, not a gate)
+[positional-arguments]
+embed-eval *args:
+    uv run python -m scripts.embedding_eval "$@"
+
 # Apply formatting and the import fixes ruff can make.
 format:
     uv run ruff check --fix app scripts

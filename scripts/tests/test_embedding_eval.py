@@ -1,13 +1,14 @@
 """Tests for the embedding eval bench."""
 
 import json
+from collections import Counter
+from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 import pytest
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
-    from pathlib import Path
 
 from scripts.embedding_eval.__main__ import RunRecord, render_report, run_bench, slug
 from scripts.embedding_eval.corpus import CorpusError, fingerprint, load_corpus
@@ -357,3 +358,16 @@ def test_render_report_is_deterministic() -> None:
         ),
     ]
     assert render_report(records) == render_report(records)
+
+
+def test_committed_gold_set_is_balanced() -> None:
+    corpus = load_corpus(Path("scripts/embedding_eval/corpus/cases.json"))
+    assert len(corpus.scenes) == 24
+    assert len(corpus.queries) == 27
+    assert Counter(scene.lang for scene in corpus.scenes) == {"de": 8, "en": 8, "fr": 8}
+    assert Counter(query.kind for query in corpus.queries) == {
+        "lexical": 9,
+        "semantic": 9,
+        "crosslingual": 9,
+    }
+    assert all(600 <= len(scene.text) <= 1200 for scene in corpus.scenes)
