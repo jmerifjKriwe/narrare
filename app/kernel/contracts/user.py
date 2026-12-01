@@ -8,6 +8,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.kernel.db.base import Base
 from app.kernel.language_tag import LANGUAGE_TAG_MAX_LENGTH
+from app.kernel.updates.constants import UPDATE_CHECK_INTERVAL_DEFAULT
 
 
 class User(Base):
@@ -34,7 +35,10 @@ class User(Base):
     # seven days is the product default. The last-known fields keep the answer
     # readable when the release source is offline, and the dismissed version is
     # the one banner the reader asked to stop seeing.
-    update_check_interval_days: Mapped[int] = mapped_column(default=7, server_default="7")
+    update_check_interval_days: Mapped[int] = mapped_column(
+        default=UPDATE_CHECK_INTERVAL_DEFAULT,
+        server_default=str(UPDATE_CHECK_INTERVAL_DEFAULT),
+    )
     last_update_check_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     dismissed_update_version: Mapped[str | None] = mapped_column(String(64))
     last_known_latest_version: Mapped[str | None] = mapped_column(String(64))
