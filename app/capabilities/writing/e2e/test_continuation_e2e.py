@@ -159,6 +159,12 @@ def test_continue_streams_into_the_ghost_and_tab_inserts_and_saves(
     # The ghost stands OUTSIDE the document — the textbox holds the scene's
     # own words until Tab accepts.
     expect(page.get_by_role("textbox", name=PROSE)).to_have_text(SEED_BODY)
+    # #900: the hidden live region carries the arrival text. The streaming
+    # chip's absent role is pinned in the unit suite — the fake crosses
+    # localhost too fast to hold the streaming face on this leg.
+    expect(page.get_by_test_id("ghost-announcement")).to_have_text(
+        "Vorschlag bereit — Tab übernimmt"
+    )
 
     # Tab accepts (the streaming start seated the caret in the prose).
     with page.expect_response(
@@ -192,6 +198,30 @@ def test_esc_dismisses_the_ghost_and_the_body_stays(page: Page, installed: Stack
     expect(page.get_by_role("button", name=PILL)).to_have_count(0)
     expect(page.get_by_role("textbox", name=PROSE)).to_have_text(SEED_BODY)
     expect(page.get_by_text("Automatisch gesichert")).to_be_visible()
+    assert_accessible(page)
+
+
+def test_esc_closes_the_foreground_dialog_before_the_ghost(page: Page, installed: Stack) -> None:
+    """#1012: with a proposal standing, Esc belongs to the dialog the writer
+    opened. Buch-Einstellungen closes first; the ghost waits for the next
+    press, then dismisses — the foreground surface owns the keyboard."""
+    novel_id, _scene_id = _seed_scene()
+    _open(page, novel_id)
+    _continue(page)
+
+    page.get_by_role("button", name="Buch-Einstellungen", exact=True).click()
+    dialog = page.get_by_role("dialog")
+    expect(dialog.get_by_role("heading", name="Buch-Einstellungen")).to_be_visible()
+
+    page.keyboard.press("Escape")
+    expect(page.get_by_role("dialog")).to_have_count(0)
+    # The foreground surface answered; the proposal still stands.
+    expect(page.get_by_role("button", name=PILL)).to_be_visible()
+
+    # The next Esc is the ghost's own.
+    page.keyboard.press("Escape")
+    expect(page.get_by_role("button", name=PILL)).to_have_count(0)
+    expect(page.get_by_role("textbox", name=PROSE)).to_have_text(SEED_BODY)
     assert_accessible(page)
 
 

@@ -19,15 +19,17 @@
  * The continuation is LIVE (Task 16): the prompt bar's ask streams into
  * the ghost preview at the active scene's tail (the page's
  * `useContinuation`); Tab accepts into the autosave chain — the one write
- * path — Esc dismisses before the leave guard's own Esc, and typing
- * dismisses. A scene switch retires the ghost: it belongs to the tail it
- * was asked for. Every ask FLUSHES the autosave first (the leave guard's
- * flush-first rule): the server continues the saved body, and a failed
- * save keeps the ask home — the writer saves first.
+ * path — and typing dismisses. Esc dismisses the ghost while the prose has
+ * the floor; a foreground guard, dialog or row menu owns the first Esc
+ * instead (#1012), and the ghost waits for the next one. A scene switch
+ * retires the ghost: it belongs to the tail it was asked for. Every ask
+ * FLUSHES the autosave first (the leave guard's flush-first rule): the
+ * server continues the saved body, and a failed save keeps the ask home —
+ * the writer saves first.
  *
  * The zen room is LIVE (Task 18, D19): F9 toggles it, Esc exits — the
- * ghost owns Esc first, the guard and the dialogs own theirs, the room
- * exits last. Entry and exit both FLUSH the autosave and let the scene
+ * guard and the dialogs own the foreground Esc, the ghost yields to them,
+ * the room exits last. Entry and exit both FLUSH the autosave and let the scene
  * cache catch up before the surface swaps (each face's editor initializes
  * from the cache on mount — a stale remount would drop unsaved words); a
  * failed exit flush raises the same guard: stay in zen, or discard and
@@ -185,6 +187,20 @@ export function WorkspacePage() {
   // inline goal setters (D20 — the ring's daily, the pill's chapter).
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [goalDialog, setGoalDialog] = useState<{ kind: "daily" } | { kind: "chapter"; chapter: Chapter } | null>(null);
+  // The tree row menus are portaled dialogs too (#1012): the page keeps
+  // their open set, so a standing menu stands the ghost's Esc down like
+  // every other overlay. The ids are the tree's own (`chapter:<id>` /
+  // `scene:<id>`), so a tree swap's unmount report cannot free another.
+  const [openRowMenus, setOpenRowMenus] = useState<ReadonlySet<string>>(() => new Set());
+  const handleRowMenuOpenChange = useCallback((id: string, open: boolean) => {
+    setOpenRowMenus((previous) => {
+      if (open === previous.has(id)) return previous;
+      const next = new Set(previous);
+      if (open) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  }, []);
 
   // The dialog's deep link (W8 Task 9): the AI-Regeln surface's pointer
   // door lands at `#buch-einstellungen` — the mirror of the dialog's own
@@ -442,10 +458,17 @@ export function WorkspacePage() {
           : null;
   // The keyboard contract reads the live guard and dialogs through refs —
   // a room's Esc defers to whichever owns the ask (the listener above).
-  // The settings dialog and the goal setters own their Esc too (Task 19).
+  // The settings dialog, the tree dialogs, the goal setters, the row
+  // menus and the leave guard all own the foreground Esc (#1012): the
+  // ghost stands down while one stands, so the surface answers first.
   const guardRef = useRef(guard);
   guardRef.current = guard;
-  const overlayOpen = dialog !== null || settingsOpen || goalDialog !== null;
+  const overlayOpen =
+    dialog !== null ||
+    settingsOpen ||
+    goalDialog !== null ||
+    guard !== null ||
+    openRowMenus.size > 0;
   const overlayRef = useRef(overlayOpen);
   overlayRef.current = overlayOpen;
 
@@ -650,6 +673,7 @@ export function WorkspacePage() {
           entry={activeEntry}
           todayWords={activity.data?.today_words ?? null}
           continuation={continuation}
+          overlayOpen={overlayOpen}
           onBodyChange={handleBodyChange}
           onExit={requestZenExit}
           zenBusy={zenTransition}
@@ -692,6 +716,7 @@ export function WorkspacePage() {
             onEditScene={(entry, openerId) => setDialog({ kind: "editScene", entry, openerId })}
             onDeleteChapter={(chapter, openerId) => setDialog({ kind: "deleteChapter", chapter, openerId })}
             onDeleteScene={(entry, openerId) => setDialog({ kind: "deleteScene", entry, openerId })}
+            onMenuOpenChange={handleRowMenuOpenChange}
             onReorderChapters={(ids) => commitReorder("chapters", null, ids)}
             onReorderScenes={(chapterId, ids) => commitReorder("scenes", chapterId, ids)}
             reorderBusy={reorderBusy}
@@ -721,6 +746,7 @@ export function WorkspacePage() {
               if (activeChapter !== null) setGoalDialog({ kind: "chapter", chapter: activeChapter });
             }}
             continuation={continuation}
+            overlayOpen={overlayOpen}
             zenBusy={zenTransition}
           />
           <InspectorDock novel={novel.data} />
