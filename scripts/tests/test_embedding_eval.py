@@ -13,8 +13,14 @@ if TYPE_CHECKING:
 
 from app.capabilities.knowledge.chunking import chunk_text
 from app.kernel.embeddings.fake import FakeEmbeddingProvider
+from app.kernel.embeddings.openai_compat import (
+    DEFAULT_BASE_URL,
+    OpenAICompatibleEmbeddingProvider,
+    OpenAIEmbeddingSettings,
+)
 from scripts.embedding_eval.__main__ import (
     RunRecord,
+    base_url_host,
     main,
     render_report,
     run_bench,
@@ -22,7 +28,7 @@ from scripts.embedding_eval.__main__ import (
     write_report,
 )
 from scripts.embedding_eval.corpus import CorpusError, fingerprint, load_corpus
-from scripts.embedding_eval.metrics import cosine, mrr_at, rank_scenes, recall_at
+from scripts.embedding_eval.metrics import cosine, mrr_at, rank_chunks, recall_at
 
 
 def test_cosine_is_one_for_identical_vectors() -> None:
@@ -37,14 +43,19 @@ def test_cosine_is_zero_for_a_zero_vector() -> None:
     assert cosine([0.0, 0.0], [1.0, 1.0]) == 0.0
 
 
-def test_rank_scenes_keeps_one_slot_per_scene() -> None:
+def test_rank_chunks_keeps_every_chunk_in_its_own_slot() -> None:
     chunks = [("s1", [1.0, 0.0]), ("s1", [1.0, 0.0]), ("s2", [0.9, 0.1])]
-    assert rank_scenes([1.0, 0.0], chunks) == ["s1", "s2"]
+    assert rank_chunks([1.0, 0.0], chunks) == ["s1", "s1", "s2"]
 
 
-def test_rank_scenes_orders_by_best_chunk_per_scene() -> None:
+def test_rank_chunks_orders_by_chunk_score() -> None:
     chunks = [("s1", [0.0, 1.0]), ("s2", [1.0, 0.0])]
-    assert rank_scenes([1.0, 0.0], chunks) == ["s2", "s1"]
+    assert rank_chunks([1.0, 0.0], chunks) == ["s2", "s1"]
+
+
+def test_rank_chunks_breaks_a_tie_by_scene_id() -> None:
+    chunks = [("s2", [1.0, 0.0]), ("s1", [1.0, 0.0])]
+    assert rank_chunks([1.0, 0.0], chunks) == ["s1", "s2"]
 
 
 def test_recall_at_counts_ranks_within_k() -> None:
@@ -462,6 +473,7 @@ async def test_run_bench_does_not_borrow_a_model_name_for_the_fake_provider(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("NARRE_EMBEDDING_MODEL", "bge-m3")
+    monkeypatch.setenv("NARRE_EMBEDDING_PROVIDER", "fake")
     written = await run_bench(
         corpus_path=_write_cases(tmp_path),
         chunk_size=800,
@@ -714,3 +726,78 @@ def test_free_path_never_reuses_a_taken_name(tmp_path: Path) -> None:
     assert first.name == "2026-12-01-1341-fake.json"
     assert second.name == "2026-12-01-1341-fake-134143.json"
     assert third.name == "2026-12-01-1341-fake-134143-2.json"
+
+
+async def test_run_bench_counts_a_second_chunk_in_the_retrieval_cut(tmp_path: Path) -> None:
+    path = tmp_path / "cases.json"
+    path.write_text(
+        json.dumps(
+            {
+                "scenes": [
+                    {
+                        "id": "s1",
+                        "lang": "de",
+                        "text": "a" * 500 + "\n\n" + "b" * 400,
+                        "source": "t",
+                    },
+                    {"id": "s2", "lang": "de", "text": "c", "source": "t"},
+                ],
+                "queries": [
+                    {"id": "q1", "lang": "de", "kind": "lexical", "text": "x", "expected": ["s2"]}
+                ],
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+    written = await run_bench(
+        corpus_path=path,
+        chunk_size=800,
+        limit=2,
+        note="unit",
+        runs_dir=tmp_path / "runs",
+        provider=_StubProvider(),
+    )
+    record = json.loads(written.read_text(encoding="utf-8"))
+    assert record["per_query"][0]["rank"] == 3
+    assert record["per_query"][0]["hit_ids"] == ["s1", "s1"]
+    assert record["metrics"]["recall_at_5"] == 0.0
+
+
+class _LeakyProvider:
+    def describe(self) -> str:
+        return "openai-compatible model=m base_url=https://user:pass@example.test/v1?token=abc"
+
+    def configuration_problems(self) -> list[str]:
+        return []
+
+    async def embed(self, texts: Sequence[str]) -> list[list[float]]:
+        return [[1.0, 0.0] for _ in texts]
+
+
+async def test_run_bench_does_not_store_the_endpoint_description(tmp_path: Path) -> None:
+    written = await run_bench(
+        corpus_path=_write_cases(tmp_path),
+        chunk_size=800,
+        limit=5,
+        note="unit",
+        runs_dir=tmp_path / "runs",
+        provider=_LeakyProvider(),
+    )
+    record = json.loads(written.read_text(encoding="utf-8"))
+    assert "http" not in record["embedding"]["provider"]
+    assert record["embedding"]["base_url_host"] == ""
+
+
+def test_base_url_host_reads_the_providers_effective_endpoint() -> None:
+    default = OpenAICompatibleEmbeddingProvider(
+        OpenAIEmbeddingSettings(base_url=DEFAULT_BASE_URL, model="m", api_key="")
+    )
+    assert base_url_host(default) == "api.openai.com"
+    custom = OpenAICompatibleEmbeddingProvider(
+        OpenAIEmbeddingSettings(
+            base_url="https://user:secret@gateway.test/v1", model="m", api_key=""
+        )
+    )
+    assert base_url_host(custom) == "gateway.test"
+    assert base_url_host(_StubProvider()) == ""

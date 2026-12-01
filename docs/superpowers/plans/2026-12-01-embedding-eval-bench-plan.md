@@ -28,7 +28,7 @@
 - **A model id is not filename-safe** (`openai/text-embedding-3-small`, `BAAI/bge-m3`). A slash in the run filename is a path-traversal bug.
 - **German and French text with accents and typographic quotes.** The corpus must survive JSON round-trip byte-identically and the fingerprint must be stable across two loads.
 - **An expected scene that never reaches the top N.** It must count as a miss (`rank: null`), not crash the mean and not disappear from `per_query`.
-- **A scene that splits into two or more chunks.** A scene occupies one ranking slot, so a duplicate chunk cannot inflate recall.
+- **A scene that splits into two or more chunks.** Every chunk keeps its own slot, because the app's `.limit(5)` does not deduplicate: two good chunks of one scene can push another scene out of the cut, and the bench must count that miss.
 
 ## Bootstrap
 
@@ -333,7 +333,7 @@ Expected: `ImportError` for `run_bench`.
 
 - [ ] **Step 4: Implement the run path in `scripts/embedding_eval/__main__.py`**
 
-`build_chunks` calls `chunk_text(scene.text, chunk_size)` per scene and returns `(scene_id, chunk_text)` pairs in corpus order. Vectors are requested in two calls: all chunk texts (in that order), then all query texts. Width is `len(response[0])`; a response whose length differs from its input raises `RuntimeError` before anything is written. Ranking is `rank_scenes(query_vector, list(zip(scene_ids, chunk_vectors, strict=True)))`; `rank` is the 1-based position of the first expected scene over the whole ranking, `hit_ids` the first `limit` entries. `embedding.provider` is `provider.describe()`, `model` and `base_url_host` come from `NARRE_EMBEDDING_MODEL` and the host of `NARRE_EMBEDDING_BASE_URL` (empty string when unset). The file is `runs/{created:%Y-%m-%d-%H%M}-{slug(model)}.json`, written with `indent=2, ensure_ascii=False` and a trailing newline. `variant` is `f"{model or 'fake'} dense@{chunk_size}/{limit}"`; `corpus.file` is the corpus path as given. `main` parses `run --note --corpus --chunk-size --limit --runs-dir` and wraps the coroutine in `asyncio.run`.
+`build_chunks` calls `chunk_text(scene.text, chunk_size)` per scene and returns `(scene_id, chunk_text)` pairs in corpus order. Vectors are requested in two calls: all chunk texts (in that order), then all query texts. Width is `len(response[0])`; a response whose length differs from its input raises `RuntimeError` before anything is written. Ranking is `rank_chunks(query_vector, list(zip(scene_ids, chunk_vectors, strict=True)))`; every chunk keeps its own slot, `rank` is the 1-based position of the first chunk belonging to an expected scene over the whole ranking, `hit_ids` the first `limit` entries. `embedding.provider` is the catalog entry from `NARRE_EMBEDDING_PROVIDER` (the class name when unset), never `provider.describe()`, which can carry the endpoint; `model` comes from `NARRE_EMBEDDING_MODEL`; `base_url_host` is the host of the provider's effective endpoint (the default OpenAI host when unset, empty for non-HTTP entries). The file is `runs/{created:%Y-%m-%d-%H%M}-{slug(model)}.json`, written with `indent=2, ensure_ascii=False` and a trailing newline. `variant` is `f"{model or 'fake'} dense@{chunk_size}/{limit}"`; `corpus.file` is the corpus path as given. `main` parses `run --note --corpus --chunk-size --limit --runs-dir` and wraps the coroutine in `asyncio.run`.
 
 - [ ] **Step 5: Run to verify it passes**
 

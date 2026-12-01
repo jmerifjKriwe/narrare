@@ -11,24 +11,24 @@ def cosine(a: Sequence[float], b: Sequence[float]) -> float:
     """Return the cosine similarity, or 0.0 when either vector has no length."""
     norm_a = math.sqrt(math.fsum(value * value for value in a))
     norm_b = math.sqrt(math.fsum(value * value for value in b))
-    if norm_a == 0.0 or norm_b == 0.0:
+    if norm_a <= 0.0 or norm_b <= 0.0:
         return 0.0
     dot = math.fsum(left * right for left, right in zip(a, b, strict=True))
     return dot / (norm_a * norm_b)
 
 
-def rank_scenes(
+def rank_chunks(
     query: Sequence[float],
     chunks: Sequence[tuple[str, Sequence[float]]],
 ) -> list[str]:
-    """Order scene ids by their best chunk, one slot per scene."""
-    best: dict[str, float] = {}
-    for scene_id, vector in chunks:
-        score = cosine(query, vector)
-        if scene_id not in best or score > best[scene_id]:
-            best[scene_id] = score
-    ordered = sorted(best.items(), key=lambda item: (-item[1], item[0]))
-    return [scene_id for scene_id, _score in ordered]
+    """Order scene ids by chunk score, one entry per chunk, as the app returns them.
+
+    The app applies its cut to individual chunks and never folds two chunks of one
+    scene together, so a scene with two good chunks can occupy two of the slots.
+    """
+    scored = [(scene_id, cosine(query, vector)) for scene_id, vector in chunks]
+    scored.sort(key=lambda item: (-item[1], item[0]))
+    return [scene_id for scene_id, _score in scored]
 
 
 def recall_at(ranks: Sequence[int | None], k: int) -> float:

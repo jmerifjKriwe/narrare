@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "created": "2026-12-01T13:41:43Z",
+  "created": "2026-12-01T14:11:05Z",
   "variant": "fake dense@800/5",
   "note": "fake baseline, word hashing, not a model comparison",
   "corpus": {
@@ -47,8 +47,8 @@
     }
   },
   "timings": {
-    "embed_ms": 7,
-    "query_p50_ms": 1.8406279996270314
+    "embed_ms": 10,
+    "query_p50_ms": 1.2036739972245414
   },
   "per_query": [
     {
@@ -162,13 +162,13 @@
     {
       "id": "q-sem-de-1",
       "kind": "semantic",
-      "rank": 16,
+      "rank": 17,
       "hit_ids": [
         "de-5",
         "en-7",
+        "en-7",
         "de-8",
-        "en-3",
-        "en-8"
+        "en-3"
       ]
     },
     {
@@ -198,13 +198,13 @@
     {
       "id": "q-sem-en-1",
       "kind": "semantic",
-      "rank": 6,
+      "rank": 7,
       "hit_ids": [
         "en-6",
         "en-7",
         "en-3",
         "en-2",
-        "en-5"
+        "en-7"
       ]
     },
     {
@@ -228,7 +228,7 @@
         "en-3",
         "en-5",
         "en-4",
-        "en-1"
+        "en-7"
       ]
     },
     {
@@ -282,7 +282,7 @@
     {
       "id": "q-x-de-en-2",
       "kind": "crosslingual",
-      "rank": 21,
+      "rank": 24,
       "hit_ids": [
         "en-5",
         "de-4",
@@ -294,7 +294,7 @@
     {
       "id": "q-x-de-fr-1",
       "kind": "crosslingual",
-      "rank": 9,
+      "rank": 10,
       "hit_ids": [
         "de-6",
         "de-1",
@@ -306,55 +306,55 @@
     {
       "id": "q-x-en-de-1",
       "kind": "crosslingual",
-      "rank": 20,
+      "rank": 22,
       "hit_ids": [
+        "en-7",
         "en-7",
         "en-4",
         "en-2",
-        "en-3",
-        "en-1"
+        "en-3"
       ]
     },
     {
       "id": "q-x-en-fr-1",
       "kind": "crosslingual",
-      "rank": 23,
+      "rank": 26,
       "hit_ids": [
         "en-7",
         "en-2",
         "en-3",
-        "en-5",
-        "en-6"
+        "en-7",
+        "en-5"
       ]
     },
     {
       "id": "q-x-en-fr-2",
       "kind": "crosslingual",
-      "rank": 17,
+      "rank": 18,
       "hit_ids": [
         "en-5",
         "en-7",
         "en-3",
-        "en-2",
-        "en-1"
+        "en-7",
+        "en-2"
       ]
     },
     {
       "id": "q-x-fr-de-1",
       "kind": "crosslingual",
-      "rank": 23,
+      "rank": 26,
       "hit_ids": [
         "fr-5",
         "fr-7",
         "fr-3",
-        "fr-2",
-        "fr-4"
+        "fr-3",
+        "fr-2"
       ]
     },
     {
       "id": "q-x-fr-de-2",
       "kind": "crosslingual",
-      "rank": 23,
+      "rank": 26,
       "hit_ids": [
         "fr-6",
         "fr-5",
@@ -366,7 +366,7 @@
     {
       "id": "q-x-fr-en-1",
       "kind": "crosslingual",
-      "rank": 21,
+      "rank": 23,
       "hit_ids": [
         "fr-7",
         "fr-5",

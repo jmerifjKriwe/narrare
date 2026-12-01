@@ -112,7 +112,9 @@ Excerpts stay at quotation scale.
 
 Each query carries `id`, `text`, `lang`, `kind`, `expected` (scene ids). A hit is
 a returned chunk belonging to an expected scene; the chunk-to-scene mapping is
-recorded when chunking.
+recorded when chunking. Ranking and the cut are over chunks, never over distinct
+scenes: one scene with two good chunks can occupy two of the five slots, exactly
+as the app's own `.limit(5)` does.
 
 ### Run record
 
@@ -120,6 +122,8 @@ recorded when chunking.
 
     corpus:    {file, sha256, scenes, queries, chunk_size, limit}
     embedding: {provider, model, dimensions, base_url_host}
+    # provider is the catalog entry (fake, openai-compatible), never the free
+    # description; the endpoint appears only as hostname.
     retrieval: {strategy: "dense", limit}
     variant:   "bge-m3 dense@800/5"      # dashboard label, free text per experiment
     note:      "..."                     # optional, why this run exists

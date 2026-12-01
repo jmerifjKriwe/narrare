@@ -10,4 +10,4 @@ Fingerprint: `9c3a2496826744c7a7095da6bd0a8dc52dcd76b737a5e4a07ba9f1aebd646baa`
 
 | Date | Provider | Variant | Dim | Corpus | R@1 | R@5 | R@5 sem | R@5 xling | MRR@5 | p50 ms | Note |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 2026-12-01 13:41:43 | fake | fake dense@800/5 | 384 | 9c3a2496 | 0.296 | 0.556 | 0.667 | 0.000 | 0.398 | 2 | fake baseline, word hashing, not a model comparison |
+| 2026-12-01 14:11:05 | fake | fake dense@800/5 | 384 | 9c3a2496 | 0.296 | 0.556 | 0.667 | 0.000 | 0.398 | 1 | fake baseline, word hashing, not a model comparison |

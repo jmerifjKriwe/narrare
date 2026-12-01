@@ -22,8 +22,9 @@ from app.capabilities.knowledge.chunking import chunk_text
 from app.kernel.embeddings import get_embedding_provider
 from app.kernel.embeddings.contract import EmbeddingProvider  # noqa: TC001
 from app.kernel.embeddings.fake import FakeEmbeddingProvider
+from app.kernel.embeddings.openai_compat import OpenAICompatibleEmbeddingProvider
 from scripts.embedding_eval.corpus import KINDS, Corpus, fingerprint, load_corpus
-from scripts.embedding_eval.metrics import mrr_at, rank_scenes, recall_at
+from scripts.embedding_eval.metrics import mrr_at, rank_chunks, recall_at
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -99,6 +100,18 @@ def slug(model: str) -> str:
     """Turn a model id into a filename that cannot leave its directory."""
     cleaned = re.sub(r"[^a-z0-9._-]+", "-", model.lower()).strip("-")
     return cleaned or "model"
+
+
+def provider_label(provider: EmbeddingProvider) -> str:
+    """The catalog entry, never the free description, which can carry the endpoint."""
+    return os.environ.get("NARRE_EMBEDDING_PROVIDER", "").strip() or type(provider).__name__
+
+
+def base_url_host(provider: EmbeddingProvider) -> str:
+    """Only the host of the endpoint the provider actually uses."""
+    if isinstance(provider, OpenAICompatibleEmbeddingProvider):
+        return urlsplit(provider.settings.base_url).hostname or ""
+    return ""
 
 
 def build_chunks(corpus: Corpus, chunk_size: int) -> list[tuple[str, str]]:
@@ -182,7 +195,7 @@ async def run_bench(
     durations: list[float] = []
     for query, vector in zip(corpus.queries, query_vectors, strict=True):
         query_started = time.perf_counter()
-        ranked = rank_scenes(vector, ranked_chunks)
+        ranked = rank_chunks(vector, ranked_chunks)
         durations.append((time.perf_counter() - query_started) * 1000)
         rank = next(
             (place for place, scene_id in enumerate(ranked, start=1) if scene_id in query.expected),
@@ -192,7 +205,7 @@ async def run_bench(
             {"id": query.id, "kind": query.kind, "rank": rank, "hit_ids": ranked[:limit]}
         )
 
-    provider_name = provider.describe()
+    provider_name = provider_label(provider)
     configured = os.environ.get("NARRE_EMBEDDING_MODEL", "").strip()
     # The fake entry matches words, not a model; borrowing a real model id would mislabel it.
     is_fake = isinstance(provider, FakeEmbeddingProvider)
@@ -215,8 +228,7 @@ async def run_bench(
             "provider": provider_name,
             "model": model,
             "dimensions": dimensions,
-            "base_url_host": urlsplit(os.environ.get("NARRE_EMBEDDING_BASE_URL", "")).hostname
-            or "",
+            "base_url_host": base_url_host(provider),
         },
         "retrieval": {"strategy": "dense", "limit": limit},
         "metrics": _metrics(per_query, limit),
