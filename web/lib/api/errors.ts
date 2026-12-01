@@ -105,6 +105,7 @@ export const CODE_KEY: Record<ErrorCode, MessageKey> = {
   "no-context": "errors.noContext",
   "not-found": "errors.notFound",
   order_mismatch: "errors.changedMeanwhile",
+  "output-profile": "errors.refused",
   "prompt-refused": "errors.promptUnavailable",
   "provider-auth": "errors.providerAuth",
   "provider-error": "errors.providerFailed",

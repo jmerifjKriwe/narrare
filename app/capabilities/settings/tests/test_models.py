@@ -1022,6 +1022,44 @@ async def test_a_named_profile_above_the_catalogs_known_limit_is_refused(
     assert fit.json()["output_profile"] == "balanced"
 
 
+async def test_the_output_profile_refusal_carries_the_limit_it_missed(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The task editor cannot act on a sentence alone: the 422 names the
+    refused field and the known ceiling the choice exceeded, as a coded
+    detail its face localizes. The catalog's number answers when the row
+    stores none; a stored ceiling answers when it does."""
+    monkeypatch.setattr(
+        catalog,
+        "load_catalog",
+        lambda: {"acme/mini": ACME},
+    )
+    acme = await _create_provider(client, vendor="acme")
+    known = await _create(client, str(acme["id"]), "Known", model="mini")
+
+    above = await client.put(
+        "/api/settings/assignments/chat.ask",
+        json={"profile_id": known["id"], "output_profile": "comprehensive"},
+    )
+    assert above.status_code == 422
+    detail = above.json()["detail"]
+    assert detail["code"] == "output-profile"
+    assert detail["field"] == "output_profile"
+    assert detail["limit"] == 4_096
+    assert "4096" in detail["detail"]
+
+    capped = await _create(client, str(acme["id"]), "Capped", model="mini", max_output_tokens=2_048)
+    custom = await client.put(
+        "/api/settings/assignments/chat.ask",
+        json={"profile_id": capped["id"], "output_profile": 3_000},
+    )
+    assert custom.status_code == 422
+    stored = custom.json()["detail"]
+    assert stored["code"] == "output-profile"
+    assert stored["limit"] == 2_048
+    assert "2048" in stored["detail"]
+
+
 async def test_a_stored_ceiling_stays_the_models_limit_beside_the_catalog(
     client: AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
