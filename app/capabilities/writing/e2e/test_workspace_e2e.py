@@ -166,7 +166,8 @@ def test_the_workspace_reads_the_seeded_book(page: Page, installed: Stack) -> No
     # The chrome's book face: the breadcrumb names the route's book, the
     # word chip the book's own count, the rail's editor door current.
     topbar = page.locator("header")
-    expect(topbar.get_by_role("link", name="Manuscripts")).to_have_attribute("href", "/")
+    # The brand link keeps the atelier's name on the book face too (#1027).
+    expect(topbar.get_by_role("link", name="Atelier")).to_have_attribute("href", "/")
     expect(topbar.get_by_text(KLANG)).to_be_visible()
     expect(topbar.get_by_text("1.855 Wörter")).to_be_visible()
     rail = page.get_by_role("navigation", name="Navigation")

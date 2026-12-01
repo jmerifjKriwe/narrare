@@ -270,9 +270,10 @@ describe("CreateEventDialog", () => {
     expect(
       (screen.getByRole("button", { name: de["planning.crud.cancel"] }) as HTMLButtonElement).disabled,
     ).toBe(true);
-    // Escape holds too — the write is engaged.
+    // Escape holds too — the write is engaged — and says so (#1024).
     fireEvent.keyDown(document, { key: "Escape" });
     expect(screen.getByRole("dialog")).toBeTruthy();
+    expect(screen.getByTestId("modal-hold").textContent).toBe(de["shell.modal.busyHold"]);
 
     resolvePost({ data: EVENT, response: ok(201) });
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -317,6 +318,7 @@ describe("CreateEventDialog", () => {
     fireEvent.change(field(de["planning.crud.titleLabel"]), { target: { value: "x" } });
     fireEvent.keyDown(document, { key: "Escape" });
     expect(screen.getByRole("dialog")).toBeTruthy();
+    expect(screen.getByTestId("modal-hold").textContent).toBe(de["shell.modal.dirtyHold"]);
   });
 
   it("a typed-but-uncommitted name holds every silent close path", () => {

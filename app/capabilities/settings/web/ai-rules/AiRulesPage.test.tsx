@@ -263,6 +263,13 @@ afterEach(() => {
 });
 
 describe("the hub chrome — the three routes of the settings area", () => {
+  it("adds no second main landmark — the shell owns the one (#1019)", async () => {
+    renderPage();
+    const page = await screen.findByTestId("ai-rules-page");
+    expect(page.tagName).toBe("DIV");
+    expect(screen.queryAllByRole("main")).toHaveLength(0);
+  });
+
   it("carries Allgemein, KI-Regeln and Prompts, the active face on the route the page stands on", async () => {
     renderPage();
     await screen.findAllByTestId("task-row");

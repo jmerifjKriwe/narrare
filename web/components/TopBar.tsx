@@ -6,17 +6,21 @@
  * Two faces, one bar: on the shelf the breadcrumb reads „Atelier / Das
  * Bücherregal" and the word chip the atelier's real total (tile 7, light
  * wins over the dark's book count); on a workspace route it reads
- * „Manuscripts / <book>" with the book's own word count and the volume
- * chip when the book belongs to a series (the live stage). The workspace
- * route rides Task 11 — the book face is structurally ready now.
+ * „Atelier / <book>" with the book's own word count and the volume chip
+ * when the book belongs to a series (the live stage). The brand link is
+ * the same door (`/`) on every face, so it carries the same name
+ * everywhere (#1027) — a second label would rename the destination, not
+ * describe it.
  *
  * Beside the breadcrumb: the save chip, reading the same LIVE sync owner
  * as the rail foot and the editor foot (`saveStatus.ts` — Task 12 wired it;
  * the draft's tile-3 faces, Gespeichert / Sicherung läuft … / Sicherung
  * fehlgeschlagen). On the
- * right: the ⌘K search chip, honestly disabled with the drafted tooltip
+ * right: the search chip, honestly disabled with the drafted tooltip
  * (INTERIM #882 — the command palette is a later shell wave's; the chip
- * keeps its geometry and its note, never a pretend door), the real word
+ * keeps its geometry and its note, never a pretend door), carrying the
+ * platform's own shortcut (#1023 — ⌘K on Apple platforms, Ctrl+K
+ * elsewhere), the real word
  * chip (the rows' own Σ, the family's dash on a failure, never an invented
  * zero), the language chip as the REAL switcher (D17 — the shared
  * contract's fifth face, `@shell/lib/language`), and the user block (W7
@@ -41,6 +45,7 @@ import {
 
 import { useTranslation } from "../lib/i18n";
 import { LanguageChip } from "../lib/language";
+import { isMac } from "../lib/platform";
 import { useSettingsQuery } from "../lib/query";
 import { SAVE_FACES, SAVE_TONE_CLASS, useSaveStatus } from "../lib/saveStatus";
 import { Icon } from "../ui/icons";
@@ -298,6 +303,19 @@ export function TopBar() {
   // rides as the tooltip.
   const saveStatus = useSaveStatus();
   const saveFace = SAVE_FACES[saveStatus];
+  // The search chip's modifier follows the platform the app runs on (#1023):
+  // the Linux and Windows keyboard has no ⌘, so the chip shows the Ctrl key
+  // it actually asks for. The accessible name spells the same cap.
+  const mac = isMac();
+  const searchShortcut = mac ? "⌘K" : "Ctrl+K";
+  // The cap's own text is what the reader sees: on Apple platforms the SVG
+  // mark is aria-hidden and only the K reads, elsewhere the cap spells
+  // Ctrl+K itself. The name therefore carries the visible run verbatim
+  // (WCAG 2.5.3), with the spelled-out shortcut beside it where the mark
+  // alone would leave the modifier out of the accessibility tree.
+  const searchLabel = mac
+    ? `${t("shell.topbar.search")} K (${searchShortcut})`
+    : `${t("shell.topbar.search")} ${searchShortcut}`;
   const saveTone = SAVE_TONE_CLASS[saveFace.tone];
   const searchNoteId = useId();
 
@@ -337,7 +355,7 @@ export function TopBar() {
         {bookFace ? (
           <>
             <Link to="/" className={`shrink-0 text-muted transition-colors hover:text-foreground ${FOCUS}`}>
-              {t("shell.topbar.manuscripts")}
+              {t("shell.topbar.atelier")}
             </Link>
             <span aria-hidden="true" className="text-outline-variant">
               /
@@ -389,8 +407,9 @@ export function TopBar() {
       </div>
 
       <div className="flex shrink-0 items-center gap-3">
-        {/* The ⌘K search chip: INTERIM #882 — honestly disabled until the
-            * shell palette wave ships the command palette. The drafted
+        {/* The search chip: INTERIM #882 — honestly disabled until the
+            * shell palette wave ships the command palette, carrying the
+            * platform's own shortcut (#1023). The drafted
             * tooltip names the reason; aria-describedby carries it to
             * assistive tech even while it waits for hover. Below the sm
             * breakpoint the chip folds away (#911): it is the one interim
@@ -403,18 +422,19 @@ export function TopBar() {
             type="button"
             disabled
             // The visible label rides the name (WCAG 2.5.3): the name spells
-            // out what the keycap shows — the search word, the K, and the
-            // command shortcut in its ⌘K notation — so the visible
-            // "Suchen K" is a literal substring of the accessible name. The
-            // note below carries the reason the shortcut does not work yet.
-            aria-label={`${t("shell.topbar.search")} K (⌘K)`}
+            // out what the keycap shows — the search word and the platform's
+            // real shortcut, whose visible run ("Suchen K" on Apple platforms,
+            // "Suchen Ctrl+K" elsewhere) it carries verbatim, so the cap and
+            // the name never disagree (#1023). The note below carries the
+            // reason the shortcut does not work yet.
+            aria-label={searchLabel}
             aria-describedby={searchNoteId}
             className="flex cursor-not-allowed items-center gap-2 rounded border border-border/80 bg-surface-container-low px-2.5 py-1 text-meta text-muted opacity-75"
           >
             <Icon name="search" size={17} />
             <span>{t("shell.topbar.search")}</span>
             {/* The space keeps the visible label two words in the text
-                content as it is on screen, so the name's "Suchen K" is a
+                content as it is on screen, so the name's visible run stays a
                 literal substring of what a reader sees. A whitespace-only
                 flex child paints nothing, so the bar's gap stays the only
                 spacing. */}
@@ -423,12 +443,13 @@ export function TopBar() {
                 the bundled mono K, and the name already spells out the
                 shortcut. The command mark is the app's own SVG — the bundled
                 mono's Latin subset has no U+2318, and setting the glyph as
-                text would hand the cap back to the machine's system font. */}
+                text would hand the cap back to the machine's system font.
+                Off Apple platforms the cap names the Ctrl key it means. */}
             <kbd
               aria-hidden="true"
               className="inline-flex items-center gap-px rounded border border-border bg-surface-container-lowest px-1.5 py-0.5 font-mono text-[10px] text-muted"
             >
-              <Icon name="command" size={10} />
+              {mac ? <Icon name="command" size={10} /> : "Ctrl+"}
               K
             </kbd>
           </button>
