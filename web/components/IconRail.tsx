@@ -67,6 +67,7 @@ import { coverModel } from "../lib/cover/cover";
 import { useTranslation, type MessageKey } from "../lib/i18n";
 import { useSettingsQuery, useTheme } from "../lib/query";
 import { SAVE_FACES, SAVE_TONE_CLASS, useSaveStatus } from "../lib/saveStatus";
+import { useShellOverlay } from "../lib/shellOverlays";
 import type { Theme } from "../lib/theme";
 import { Icon, type IconName } from "../ui/icons";
 import { initialsFrom, useChromeNovels } from "./chrome";
@@ -193,6 +194,10 @@ export function IconRail() {
   });
 
   const [menuOpen, setMenuOpen] = useState(false);
+  // The switcher owns Escape while it stands — the shell registry tells the
+  // page under the chrome, whose ghost would otherwise eat the first press
+  // (#1135).
+  useShellOverlay(menuOpen);
   const [menuPos, setMenuPos] = useState<{ left: number; top: number } | null>(null);
   const menuId = useId();
   const wrapperRef = useRef<HTMLDivElement | null>(null);

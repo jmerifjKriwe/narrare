@@ -48,6 +48,7 @@ import { LanguageChip } from "../lib/language";
 import { isMac } from "../lib/platform";
 import { useSettingsQuery } from "../lib/query";
 import { SAVE_FACES, SAVE_TONE_CLASS, useSaveStatus } from "../lib/saveStatus";
+import { useShellOverlay } from "../lib/shellOverlays";
 import { Icon } from "../ui/icons";
 import { initialsFrom, useChromeNovels } from "./chrome";
 
@@ -93,6 +94,9 @@ function UserBlock() {
   const onSettings = pathname.startsWith("/settings");
 
   const [open, setOpen] = useState(false);
+  // The menu owns Escape while it stands — the shell registry tells the page
+  // under the chrome, whose ghost would otherwise eat the first press (#1135).
+  useShellOverlay(open);
   const menuId = useId();
   const wrapperRef = useRef<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);

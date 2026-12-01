@@ -24,6 +24,7 @@ import { useState, type FormEvent } from "react";
 
 import type { Model, Provider, Preset } from "@shell/lib/api/client";
 import { CODE_KEY, codeOf } from "@shell/lib/api/errors";
+import { formatNumber } from "@shell/lib/format";
 import { catalogs } from "@shell/lib/generated/catalogs";
 import { useTranslation } from "@shell/lib/i18n";
 import type { MessageKey } from "@shell/lib/i18n";
@@ -91,6 +92,16 @@ function namedFace(name: string, catalogue: Model[] | undefined): string {
   return `${display} (${row.model})`;
 }
 
+/** The known ceiling an `output-profile` refusal names; null when the detail
+ *  carries no finite numeric limit (a stale or foreign wire) — the generic
+ *  sentence stands then, never an unformatted placeholder. */
+function refusedLimit(error: WireError): number | null {
+  const detail = error.detail;
+  if (typeof detail !== "object" || detail === null) return null;
+  const limit = (detail as { limit?: unknown }).limit;
+  return typeof limit === "number" && Number.isFinite(limit) ? limit : null;
+}
+
 /** The backend's own sentence, when one rode the refusal, is not the face's
  *  copy: the family sentence speaks the reader's language, and the code — not
  *  the wire's English — is what names the refusal. A code with its own
@@ -110,10 +121,14 @@ export function FamilyFace({
   if (error === null) return null;
   const code = codeOf(error);
   const models = namedModels(error);
+  const limit = code === "output-profile" ? refusedLimit(error) : null;
   let key: MessageKey;
   let params: Record<string, string> | undefined;
   if (family !== undefined) {
     key = family;
+  } else if (code === "output-profile" && limit !== null) {
+    key = "settings.ai.profile.refusedLimit";
+    params = { tokens: formatNumber(limit) };
   } else if (code === "provider-has-models" && models.length > 0) {
     key = "settings.ai.errors.guardedNamed";
     params = { models: models.map((name) => namedFace(name, catalogue)).join(", ") };

@@ -408,6 +408,35 @@ class AssignmentRead(BaseModel):
     output_profile_custom: int | None
 
 
+class AssignmentFieldRefusalRead(BaseModel):
+    """One refused field inside the assignment PUT's field-list 422."""
+
+    loc: list[str]
+    msg: str
+    type: str
+
+
+class OutputProfileRefusalRead(BaseModel):
+    """The assignment PUT's 422 when the output choice missed a known limit.
+
+    The coded detail the task editor's face reads: the field and the ceiling
+    the service compared, so the face names the refusing number instead of
+    deriving a second one from the model row.
+    """
+
+    code: Literal["output-profile"]
+    detail: str
+    field: Literal["output_profile"]
+    limit: int
+
+
+class AssignmentRefusalsRead(BaseModel):
+    """The assignment PUT's 422 body: a refused field list, or the coded
+    output-profile conflict naming its limit."""
+
+    detail: list[AssignmentFieldRefusalRead] | OutputProfileRefusalRead
+
+
 class TaskEffectiveRead(BaseModel):
     """One known task key and the tier that actually serves it.
 

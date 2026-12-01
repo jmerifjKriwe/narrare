@@ -1769,6 +1769,18 @@ export interface components {
             reason: string;
         };
         /**
+         * AssignmentFieldRefusalRead
+         * @description One refused field inside the assignment PUT's field-list 422.
+         */
+        AssignmentFieldRefusalRead: {
+            /** Loc */
+            loc: string[];
+            /** Msg */
+            msg: string;
+            /** Type */
+            type: string;
+        };
+        /**
          * AssignmentRead
          * @description A stored assignment as every read shows it: the model and the profile.
          *
@@ -1784,6 +1796,15 @@ export interface components {
             profile_id: string | null;
             /** Task Key */
             task_key: string;
+        };
+        /**
+         * AssignmentRefusalsRead
+         * @description The assignment PUT's 422 body: a refused field list, or the coded
+         *     output-profile conflict naming its limit.
+         */
+        AssignmentRefusalsRead: {
+            /** Detail */
+            detail: components["schemas"]["AssignmentFieldRefusalRead"][] | components["schemas"]["OutputProfileRefusalRead"];
         };
         /**
          * AssignmentUpdate
@@ -2099,7 +2120,7 @@ export interface components {
          *     serializes as itself.
          * @enum {string}
          */
-        ErrorCode: "archive_invalid" | "budget-refused" | "default-profile" | "document-empty" | "embedding-mismatch" | "entity-invalid" | "entity-type-required" | "entity-type-unknown" | "extraction-failed" | "job-lane-busy" | "key-unavailable" | "mode-unknown" | "model-not-found" | "no-context" | "not-found" | "order_mismatch" | "prompt-refused" | "provider-auth" | "provider-error" | "provider-has-models" | "provider-unavailable" | "rate-limited" | "relation-duplicate" | "relation-limit" | "relation-target-invalid" | "scene_conflict" | "session-closed" | "suggestion-mismatch" | "target_not_empty" | "unknown";
+        ErrorCode: "archive_invalid" | "budget-refused" | "default-profile" | "document-empty" | "embedding-mismatch" | "entity-invalid" | "entity-type-required" | "entity-type-unknown" | "extraction-failed" | "job-lane-busy" | "key-unavailable" | "mode-unknown" | "model-not-found" | "no-context" | "not-found" | "order_mismatch" | "output-profile" | "prompt-refused" | "provider-auth" | "provider-error" | "provider-has-models" | "provider-unavailable" | "rate-limited" | "relation-duplicate" | "relation-limit" | "relation-target-invalid" | "scene_conflict" | "session-closed" | "suggestion-mismatch" | "target_not_empty" | "unknown";
         /**
          * ExportDone
          * @description The receipt of a path export: where it went and how much.
@@ -2527,6 +2548,30 @@ export interface components {
          */
         OrderMismatchRead: {
             detail: components["schemas"]["OrderMismatchDetail"];
+        };
+        /**
+         * OutputProfileRefusalRead
+         * @description The assignment PUT's 422 when the output choice missed a known limit.
+         *
+         *     The coded detail the task editor's face reads: the field and the ceiling
+         *     the service compared, so the face names the refusing number instead of
+         *     deriving a second one from the model row.
+         */
+        OutputProfileRefusalRead: {
+            /**
+             * Code
+             * @constant
+             */
+            code: "output-profile";
+            /** Detail */
+            detail: string;
+            /**
+             * Field
+             * @constant
+             */
+            field: "output_profile";
+            /** Limit */
+            limit: number;
         };
         /**
          * PlanningErrorRead
@@ -5874,13 +5919,13 @@ export interface operations {
                     "application/json": components["schemas"]["AssignmentRead"];
                 };
             };
-            /** @description Validation Error */
+            /** @description A refused field list, or the coded output-profile conflict naming the model's known limit */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["AssignmentRefusalsRead"];
                 };
             };
         };

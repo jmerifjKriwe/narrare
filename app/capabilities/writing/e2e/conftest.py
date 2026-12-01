@@ -27,6 +27,7 @@ import httpx
 import pytest
 
 from app.kernel.db import testsupport
+from app.kernel.llm.fake import STREAM_CHUNK_DELAY_ENV
 from app.kernel.testing.db_rows import reset
 from app.kernel.testing.stack import API_URL, Stack, acquire_stack
 
@@ -231,7 +232,15 @@ def word_body(count: int) -> str:
 
 @pytest.fixture(scope="module")
 def stack() -> Iterator[Stack]:
-    running = acquire_stack("writing", database=DATABASE, seed_user=False)
+    """The writing stack holds every prose stream open for a beat between
+    delta chunks: #899 runs axe against the live streaming face, and the fake
+    otherwise crosses localhost before the assertion can see it."""
+    running = acquire_stack(
+        "writing",
+        database=DATABASE,
+        seed_user=False,
+        env={STREAM_CHUNK_DELAY_ENV: "1500"},
+    )
     yield running
 
 

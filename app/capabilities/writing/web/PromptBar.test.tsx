@@ -223,6 +223,19 @@ describe("the busy face — KACHEL 7", () => {
     expect(inputOf()).not.toBeNull();
     expect(screen.queryByText(de["writing.workspace.promptBar.busy"])).toBeNull();
   });
+
+  // #1133: the busy panel mounts populated, and a live region mounted with
+  // its text already inside is announced by no reader (#900's defect class).
+  // The panel is visual chrome and the bar mounts no region of its own — the
+  // scene editor's ghost region is the stream start's only voice.
+  it("the mounted busy face carries no live region of its own", () => {
+    render(<PromptBar continuation={continuationOf({ phase: "streaming" })} />);
+    const busy = screen.getByTestId("promptbar-busy");
+    expect(busy.getAttribute("role")).toBeNull();
+    expect(busy.querySelector('[role="status"]')).toBeNull();
+    // No second speaker in the bar: the ghost region announces the start.
+    expect(screen.queryByRole("status")).toBeNull();
+  });
 });
 
 describe("the localized faces", () => {

@@ -121,6 +121,33 @@
         "title": "ArchiveInvalidRead",
         "type": "object"
       },
+      "AssignmentFieldRefusalRead": {
+        "description": "One refused field inside the assignment PUT's field-list 422.",
+        "properties": {
+          "loc": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Loc",
+            "type": "array"
+          },
+          "msg": {
+            "title": "Msg",
+            "type": "string"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "AssignmentFieldRefusalRead",
+        "type": "object"
+      },
       "AssignmentRead": {
         "description": "A stored assignment as every read shows it: the model and the profile.\n\nThe profile fields mirror the row's columns — ``custom`` beside its\nnumber, the vocabulary's default where no choice was stored.",
         "properties": {
@@ -163,6 +190,30 @@
           "output_profile_custom"
         ],
         "title": "AssignmentRead",
+        "type": "object"
+      },
+      "AssignmentRefusalsRead": {
+        "description": "The assignment PUT's 422 body: a refused field list, or the coded\noutput-profile conflict naming its limit.",
+        "properties": {
+          "detail": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/AssignmentFieldRefusalRead"
+                },
+                "type": "array"
+              },
+              {
+                "$ref": "#/components/schemas/OutputProfileRefusalRead"
+              }
+            ],
+            "title": "Detail"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "AssignmentRefusalsRead",
         "type": "object"
       },
       "AssignmentUpdate": {
@@ -772,6 +823,7 @@
           "no-context",
           "not-found",
           "order_mismatch",
+          "output-profile",
           "prompt-refused",
           "provider-auth",
           "provider-error",
@@ -1945,6 +1997,37 @@
           "detail"
         ],
         "title": "OrderMismatchRead",
+        "type": "object"
+      },
+      "OutputProfileRefusalRead": {
+        "description": "The assignment PUT's 422 when the output choice missed a known limit.\n\nThe coded detail the task editor's face reads: the field and the ceiling\nthe service compared, so the face names the refusing number instead of\nderiving a second one from the model row.",
+        "properties": {
+          "code": {
+            "const": "output-profile",
+            "title": "Code",
+            "type": "string"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "field": {
+            "const": "output_profile",
+            "title": "Field",
+            "type": "string"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "code",
+          "detail",
+          "field",
+          "limit"
+        ],
+        "title": "OutputProfileRefusalRead",
         "type": "object"
       },
       "PlanningErrorRead": {
@@ -8132,11 +8215,11 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/AssignmentRefusalsRead"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "A refused field list, or the coded output-profile conflict naming the model's known limit"
           }
         },
         "summary": "Put Assignment",

@@ -39,6 +39,8 @@ from app.capabilities.settings.e2e.conftest import (
     expect_ai_rules,
     goto_ai_rules,
     goto_settings,
+    read_assignments,
+    read_models,
     read_providers,
     set_theme,
 )
@@ -348,6 +350,54 @@ def test_the_assignment_rides_with_its_profile_and_the_resolved_number(
     assert await_tasks(
         "writing.continuation", output_profile="long_texts", resolved_output_tokens=8_192
     )
+    assert_accessible(page)
+
+
+def test_a_small_output_model_refusal_names_the_limit_and_the_way_out(
+    page: Page, installed: Stack
+) -> None:
+    """The #945 gate's refusal is actionable in the editor: a catalogued model
+    whose output limit sits below the balanced 4.096 profile refuses the save,
+    the row names the limit the models read carries, and the shorter profile
+    it points to then stores."""
+    provider_id = create_provider()
+    model_id = create_model(provider_id, name="Kurze Ausgabe", model_id="cohere/command-r-08-2024")
+    model = next(row for row in read_models() if row["id"] == model_id)
+    limit = model["catalog_max_output_tokens"]
+    assert isinstance(limit, int)
+    assert limit < 4_096  # balanced must exceed it, or the leg proves nothing
+    formatted = f"{limit:,}".replace(",", ".")
+    goto_ai_rules(page)
+
+    row = _task_row(page, "writing.continuation")
+    model_select = row.get_by_label(MODEL_LABEL)
+    profile_select = row.get_by_label(PROFILE_LABEL)
+
+    # The catalogued limit is below balanced (4.096): the save is refused and
+    # the face names the number and the choices that fit — not the generic
+    # sentence the issue was filed against.
+    model_select.select_option(label="Kurze Ausgabe")
+    expect(
+        row.get_by_text(
+            re.compile(
+                r"Das Ausgabeziel passt nicht zum bekannten Limit des Modells"
+                rf" \({re.escape(formatted)} Tokens\)"
+            )
+        )
+    ).to_be_visible()
+    expect(row.get_by_text(REFUSED)).to_have_count(0)
+    expect(model_select).to_have_value(model_id)  # a refusal keeps the answer
+    assert read_assignments() == []  # and stores nothing
+    # The axe floor holds with the refusal face open — the state this leg
+    # exists to prove, not only the resting page.
+    assert_accessible(page)
+
+    # The shorter profile the face names lands: the refusal was a limit, not
+    # a dead end.
+    profile_select.select_option(label="Schnell (1.024 Tokens)")
+    await_tasks("writing.continuation", profile_id=model_id, output_profile="quick")
+    expect(row.get_by_text(EFFECTIVE_4096)).to_have_count(0)
+    expect(row.get_by_text("Effektiv: 1.024 Tok.")).to_be_visible()
     assert_accessible(page)
 
 

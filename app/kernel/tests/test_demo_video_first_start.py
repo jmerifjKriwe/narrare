@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import itertools
+import json
 from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
@@ -39,14 +40,28 @@ NAVIGATION_SETTLE_SECONDS = 0.7
 # content is drawn; the Dead Signal card is the content the chapter may open on.
 LIBRARY_CONTENT_SECONDS = 0.8
 CHAPTER_IDS = ("welcome", "structure", "ai_rules", "library")
-# Product controls the capture may never click: the provisioning step's two CTAs
-# are disabled in the product, so clicking one must fail here, not pass silently.
-DISABLED_PROVISIONING_CTAS = frozenset(
-    {
-        "button:Explore the entity & lore graph first",
-        "button:Enter the writing workspace directly (chapter 1)",
-    }
+# The bound face's two entry doors, by the setup catalog's English keys. They are
+# live links since #1028 (the writing workspace and its lore graph), so the capture
+# may never click one: a click leaves the filmed route instead of passing through.
+# The guard reads the catalog rather than a hand-copied selector, so a renamed door
+# fails here instead of leaving a key that matches nothing while the test stays green.
+#
+# This read is test infrastructure, not an import direction: app/kernel/** production
+# code must never reach into a capability. It sits in this test only so a renamed door
+# fails loudly; it is no precedent for kernel code importing capability files.
+SETUP_EN_CATALOG = Path(__file__).parents[2] / "capabilities/setup/web/i18n/en.json"
+PROVISIONING_DOOR_LABELS = (
+    "setup.provisioning.cta.lore",
+    "setup.provisioning.cta.workspace",
 )
+
+
+def _provisioning_door_keys() -> frozenset[str]:
+    catalog = cast("dict[str, str]", json.loads(SETUP_EN_CATALOG.read_text(encoding="utf-8")))
+    return frozenset(f"link:{catalog[key]}" for key in PROVISIONING_DOOR_LABELS)
+
+
+PROVISIONING_ENTRY_DOORS = _provisioning_door_keys()
 ROLES: dict[tuple[str, str | None], str] = {
     ("heading", "Step in. Your unwritten work awaits."): "welcome",
     ("radio", "English"): "english",
@@ -178,8 +193,8 @@ def _capture_first_start(
     )
 
     def react_to_click(key: str) -> None:
-        assert key not in DISABLED_PROVISIONING_CTAS, (
-            f"first_start clicked the disabled provisioning CTA {key!r}"
+        assert key not in PROVISIONING_ENTRY_DOORS, (
+            f"first_start clicked the live provisioning door {key!r}"
         )
         if key in SELECTIONS:
             page.checked.add(key)
@@ -211,6 +226,34 @@ def _capture_first_start(
         hold_ends=hold_ends,
         clip=clip,
     )
+
+
+def test_the_capture_guard_names_the_live_provisioning_doors() -> None:
+    """The guard's two keys are the live links, not the buttons #1028 retired.
+
+    A key built from a stale label matches nothing, and a guard that matches
+    nothing cannot fail — the drift this test exists to catch.
+    """
+    assert {
+        "link:Explore the entity & lore graph first",
+        "link:Enter the writing workspace directly",
+    } == PROVISIONING_ENTRY_DOORS
+
+
+@pytest.mark.parametrize("door_key", sorted(PROVISIONING_ENTRY_DOORS))
+def test_a_package_click_on_a_live_provisioning_door_is_refused(
+    monkeypatch: pytest.MonkeyPatch, door_key: str
+) -> None:
+    """Neither live door may be clicked: the capture passes the bound face through.
+
+    Both are real links since #1028 (the workspace and its lore graph), so a
+    click leaves the filmed route. The guard therefore trips on the link's own
+    key, the one a package query for the door produces.
+    """
+    captured = _capture_first_start(monkeypatch)
+
+    with pytest.raises(AssertionError, match="live provisioning door"):
+        captured.page.get_by_role("link", name=door_key.removeprefix("link:")).click()
 
 
 def test_capture_drives_the_real_setup_order_and_returns_no_suggestions(

@@ -18,7 +18,10 @@ autosave chain (the PUT carries the joined body, the reload reads it back),
 Esc and typing dismiss, the pills and the input round-trip their prompts, the
 over-long instruction is refused client-side before the wire, and KACHEL 8's
 corrected error face names a dead connection with the retry that lands after
-recovery. The leave guard's stream cell (W4 Task 17) is pinned honestly: a
+recovery. The shell's own menus (the topbar user menu, the rail's book
+switcher) own the first Escape while a proposal stands — the shell overlay
+registry reaches the page across the chrome boundary (#1135). The leave
+guard's stream cell (W4 Task 17) is pinned honestly: a
 proposal is not an unsaved edit — the guard reads the autosave alone, so a
 reload, a route leave and a scene switch with a standing ghost ask nothing
 and owe no write. Every face clears the axe WCAG A/AA floor, light and dark.
@@ -29,7 +32,7 @@ import re
 from typing import TYPE_CHECKING
 
 import pytest
-from playwright.sync_api import Dialog, Page, Request, expect
+from playwright.sync_api import Dialog, Locator, Page, Request, expect
 
 from app.capabilities.writing.e2e.conftest import (
     DATABASE,
@@ -39,10 +42,10 @@ from app.capabilities.writing.e2e.conftest import (
     set_theme,
     write_scene,
 )
-from app.kernel.llm.fake import FakeProvider
+from app.kernel.llm.fake import STREAM_CHUNK_DELAY_ENV, FakeProvider
 from app.kernel.testing.a11y import assert_accessible
 from app.kernel.testing.db_rows import rows
-from app.kernel.testing.stack import WEB_URL
+from app.kernel.testing.stack import ATTACH, WEB_URL
 from app.kernel.testing.streams import event_names
 
 if TYPE_CHECKING:
@@ -126,6 +129,45 @@ def _continue(page: Page) -> None:
     """The bare ask — the bar's primary with an empty input."""
     page.get_by_role("button", name="Weiterschreiben").click()
     expect(page.get_by_role("button", name=PILL)).to_be_visible(timeout=10_000)
+
+
+# The streaming face's chip (i18n ``writing.workspace.ghost.writing``): only the
+# live phase draws it, so catching it proves the wire is mid-stream.
+CHIP = "ARIA schreibt …"
+
+
+def _await_streaming_face(page: Page) -> Locator:
+    """The bare ask, caught while it streams; return the ghost preview locator.
+
+    ``_continue`` waits for the pending pill and would measure the resting face
+    instead; this waits no further than the first delta so an axe run lands on
+    the live one. The writing stack's per-chunk pause
+    (``NARRE_FAKE_STREAM_CHUNK_DELAY_MS``) holds the window open long enough for
+    the run to finish inside it, and the caller re-asserts the chip after the
+    run so a shrunken window fails loudly rather than silently measuring the
+    pending face.
+
+    An attached stack cannot serve this face: ``NARRE_E2E_ATTACH`` points the
+    suite at an instance already running with its own environment, so the
+    delay never reaches the fake and the chip would time out unseen. Fail by
+    name instead.
+    """
+    if ATTACH:
+        pytest.fail(
+            "the writing streaming face needs a spawned stack: NARRE_E2E_ATTACH "
+            f"replays an already-running instance that never receives {STREAM_CHUNK_DELAY_ENV}, "
+            "so the stream ends before the chip can be observed"
+        )
+    page.get_by_role("button", name="Weiterschreiben").click()
+    ghost = page.get_by_test_id("ghost-preview")
+    expect(ghost).to_be_visible(timeout=10_000)
+    expect(ghost).to_contain_text(CHIP, timeout=10_000)
+    # The chip mounts before any response text, so it alone leaves axe on an
+    # empty face. Wait for the fake's first delta inside the preview: the run
+    # then measures the populated streaming paragraph, with the first chunk
+    # already placeable.
+    expect(ghost).to_contain_text(FakeProvider.CHUNKS[0], timeout=10_000)
+    return ghost
 
 
 def _watch_scene_puts(page: Page) -> list[str]:
@@ -223,6 +265,46 @@ def test_esc_closes_the_foreground_dialog_before_the_ghost(page: Page, installed
     expect(page.get_by_role("button", name=PILL)).to_have_count(0)
     expect(page.get_by_role("textbox", name=PROSE)).to_have_text(SEED_BODY)
     assert_accessible(page)
+
+
+def test_esc_closes_the_shell_menu_before_the_ghost(page: Page, installed: Stack) -> None:
+    """#1135: the shell's own menus stand outside the page's tree. With a
+    proposal standing, Esc belongs to the topbar user menu (and the rail's
+    book switcher) — each closes first, and the ghost waits for the next
+    press. Before the shell overlay registry, the ghost's capture listener
+    ate that press: the proposal vanished and the menu stayed open."""
+    novel_id, _scene_id = _seed_scene()
+    _open(page, novel_id)
+    _continue(page)
+
+    # The topbar's user menu is one shell overlay.
+    page.locator("header").get_by_role("button", name=re.compile("Benutzerprofil")).click()
+    expect(page.get_by_role("menu", name="Benutzerprofil")).to_be_visible()
+    # No wait on the overlay flag before the press: the handover must be done
+    # by the time the menu is on screen. Waiting here would hand the async
+    # variant exactly the time the defect needed (#1135 review).
+
+    page.keyboard.press("Escape")
+    expect(page.get_by_role("menu")).to_have_count(0)
+    # The flag is a result check after the close, not a handover wait.
+    page.locator('[data-overlay-open="false"]').wait_for()
+    # The menu answered; the proposal still stands.
+    expect(page.get_by_role("button", name=PILL)).to_be_visible()
+
+    # The rail's book switcher is the second.
+    page.get_by_role("button", name=re.compile("Aktives Buch")).click()
+    expect(page.get_by_role("menu", name="Atelier-Werke")).to_be_visible()
+
+    page.keyboard.press("Escape")
+    expect(page.get_by_role("menu")).to_have_count(0)
+    page.locator('[data-overlay-open="false"]').wait_for()
+    expect(page.get_by_role("button", name=PILL)).to_be_visible()
+    assert_accessible(page)
+
+    # The next Esc is the ghost's own.
+    page.keyboard.press("Escape")
+    expect(page.get_by_role("button", name=PILL)).to_have_count(0)
+    expect(page.get_by_role("textbox", name=PROSE)).to_have_text(SEED_BODY)
 
 
 def test_typing_dismisses_the_ghost(page: Page, installed: Stack) -> None:
@@ -465,3 +547,36 @@ def test_the_dark_faces_clear_the_axe_floor(page: Page, installed: Stack) -> Non
         assert_accessible(page)
     finally:
         installed.start_api()
+
+
+def test_the_streaming_face_clears_the_axe_floor(page: Page, installed: Stack) -> None:
+    """#899: the live streaming face — the pulsing chip over the growing preview,
+    the block cursor at the wire's edge — clears the same WCAG A/AA floor the
+    resting faces ride. The stack's per-chunk pause holds the face open while
+    axe runs; the chip is still there afterwards, so the run measured this face
+    and not the pending one, and the stream then lands the pill as usual."""
+    novel_id, _scene_id = _seed_scene()
+    _open(page, novel_id)
+
+    ghost = _await_streaming_face(page)
+    assert_accessible(page)
+    # Still streaming when axe finished — the face it measured is this one.
+    expect(ghost).to_contain_text(CHIP, timeout=2_000)
+
+    expect(page.get_by_role("button", name=PILL)).to_be_visible(timeout=10_000)
+
+
+def test_the_dark_streaming_face_clears_the_axe_floor(page: Page, installed: Stack) -> None:
+    """The streaming chip and its preview ride the tokens' dark halves: the
+    same live face, measured under the dark theme, clears the same floor — and
+    is still live after the run, as in the light leg."""
+    set_theme("dark")
+    novel_id, _scene_id = _seed_scene()
+    _open(page, novel_id)
+    expect(page.locator("html")).to_have_attribute("data-theme", "dark")
+
+    ghost = _await_streaming_face(page)
+    assert_accessible(page)
+    expect(ghost).to_contain_text(CHIP, timeout=2_000)
+
+    expect(page.get_by_role("button", name=PILL)).to_be_visible(timeout=10_000)
