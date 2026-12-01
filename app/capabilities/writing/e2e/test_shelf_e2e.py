@@ -97,8 +97,8 @@ TITLE_MISSING = "Ein Arbeitstitel fehlt noch — er trägt dein Werk bis zur ers
 WORDS_LABEL = "Ziel-Umfang des Manuskripts"
 CREATE = "Anlegen"
 INHERITANCE_NOTE = (
-    "Dramaturgie, KI-Rolle und Kanon-Strenge übernimmt das Buch aus deinen "
-    "Atelier-Einstellungen — änderbar, sobald der Workspace da ist."
+    "Autorentyp, Dramaturgie, KI-Rolle und Kanon-Strenge übernimmt das Buch "
+    "aus deinen Atelier-Einstellungen — änderbar, sobald der Workspace da ist."
 )
 EMPTY_TITLE = "Dein erstes Buch wartet."
 WELCOME_HEADING = "Tritt ein. Dein ungeschriebenes Werk wartet."

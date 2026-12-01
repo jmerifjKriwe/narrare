@@ -97,9 +97,9 @@ On the shelf you can:
 - open a book's options to duplicate it or move it to the archive (and restore
   it from there); archiving is reversible and asks for confirmation first;
 - create a new book with **Create New Book**. The dialog asks for a working
-  title, genre pills and a target length, previews the cover, and inherits the
-  atelier's dramaturgy, AI role and canon settings. A refusal keeps the
-  answers on screen.
+  title, genre pills and a target length, previews the cover, and inherits
+  author typology, dramaturgy, AI role and canon strictness from the atelier
+  settings. A refusal keeps the answers on screen.
 
 The activity banner is atelier-wide, not per book: it shows the daily goal and
 today's net words across all novels, the weekly average, and a thirty-day

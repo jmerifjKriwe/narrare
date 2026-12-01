@@ -177,7 +177,11 @@ and explicit save.
 **Gates**
 
 - `CI=true pnpm --dir web exec vitest run ../app/capabilities/writing/web/BookSettings.test.tsx`
-- `just test-e2e-file app/capabilities/writing/e2e/test_shelf_e2e.py -k inheritance`
+- `just test-e2e-file app/capabilities/writing/e2e/test_shelf_e2e.py -k new_book`
+- `just test-e2e-file app/capabilities/writing/e2e/test_shelf_e2e.py -k empty_shelf`
+  (or the whole file). No test name contains `inheritance`, and
+  `just test-e2e-file` flattens a quoted `-k "a or b"` expression, so the two
+  note-carrying legs run as two invocations.
 - `just check`
 
 ## Task 6 — E2E leg, ledger and close-out

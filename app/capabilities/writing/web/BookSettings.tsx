@@ -4,8 +4,8 @@
  * shell's tokens: the modal over the scrimmed workspace, four sections
  * (book & metadata, status & target, the KI partner family, the series
  * context), the pinned header (the book's own chip) and footer (the
- * inheritance note — now TRUE: this surface edits what setup bound —
- * beside Abbrechen and Speichern).
+ * inheritance note — these answers apply to this book, new books inherit
+ * the atelier standard — beside Abbrechen and Speichern).
  *
  * The fields read the REAL rows: the novel (metadata, status, target, the
  * four wizard answers, the series link) and the user's series list — the
@@ -30,8 +30,9 @@
  * names are draft data; a free-text genre part rides the remainder, never
  * silently dropped); the volume is the integer the column stores (the
  * draft's „I" is a mock face — the shelf speaks the number); the dramatic
- * form select is the wizard's five-form vocabulary (the draft overlooks
- * the fourth wizard field — the established pattern applies); the series
+ * form select is the wizard's five-form vocabulary plus the book's own
+ * stored tag when it names a form outside them (the draft overlooks the
+ * fourth wizard field — the established pattern applies); the series
  * note keeps the standalone sentence and drops the lore-sharing claim no
  * row backs yet; the canon badge names the three drafted stops (1/3/5),
  * the between-stops carry the number alone. The target input opens on
@@ -462,6 +463,10 @@ function SettingsForm({
   const band = targetValue !== "invalid" && targetValue !== null ? wordBand(targetValue) : null;
   const canonName = canon !== null ? CANON_NAMES[canon] : undefined;
   const seriesOptions = series.data ?? [];
+  // The backend keeps dramatic_form a free string; a stored answer outside
+  // the five registry ids still gets its own option, so it is visible and
+  // clearable instead of reading as "no form".
+  const customForm = form !== "" && !FORMS.some((entry) => entry.id === form) ? form : null;
   // The registry's codes, plus the book's own stored tag when the list does
   // not carry it: a language the dialog cannot otherwise show (a manuscript
   // saved as `ja` or `pt-BR`) stays visible, selected and reachable from the
@@ -788,6 +793,11 @@ function SettingsForm({
                       {t(entry.label)}
                     </option>
                   ))}
+                  {customForm !== null && (
+                    <option value={customForm}>
+                      {t("writing.settings.formCustom", { form: customForm })}
+                    </option>
+                  )}
                 </select>
                 <span className="pointer-events-none absolute right-2.5 top-2.5 text-muted">
                   <Icon name="selectChevron" size={14} />
@@ -1039,8 +1049,9 @@ function SettingsForm({
           </section>
         </div>
 
-        {/* The pinned footer — the inheritance note (true now), the error
-            line above the actions, Abbrechen and Speichern. */}
+        {/* The pinned footer — the inheritance note (these answers are this
+            book's overrides), the error line above the actions, Abbrechen
+            and Speichern. */}
         <div className="shrink-0 border-t border-border bg-panel">
           {error && (
             <div className="px-7 pt-3">

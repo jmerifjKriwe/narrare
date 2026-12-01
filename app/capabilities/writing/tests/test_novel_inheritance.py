@@ -1,12 +1,12 @@
 """A new book inherits the atelier's answers (the dialog note's truth).
 
-The new-book dialog promises that dramaturgy, AI role and canon strictness
-come from the atelier. The atelier's answers live on the user row — the
-explicit source the settings surface owns (#905), written by setup and edited
-on `/settings`. ``create_novel`` reads the already-loaded user and copies the
-four wizard columns onto the new row; the source is never written. A column
-without an answer stays without one — no guessed default, and an unanswered
-atelier leaves all four NULL.
+The new-book dialog promises that author typology, dramaturgy, AI role and
+canon strictness come from the atelier. The atelier's answers live on the user
+row — the explicit source the settings surface owns (#905), written by setup
+and edited on `/settings`. ``create_novel`` reads the already-loaded user and
+copies the four wizard columns onto the new row; the source is never written.
+A column without an answer stays without one — no guessed default, and an
+unanswered atelier leaves all four NULL.
 """
 
 from collections.abc import Mapping  # noqa: TC003
