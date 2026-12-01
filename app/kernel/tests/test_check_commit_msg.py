@@ -165,6 +165,89 @@ def test_a_bulleted_real_effect_is_accepted() -> None:
     assert check(message) is None
 
 
+def test_an_indented_continuation_completes_a_user_visible_value() -> None:
+    message = "feat: add the thing\n\nUser-visible:\n  the user can read the new page.\n"
+
+    assert check(message) is None
+
+
+def test_a_wrapped_user_visible_value_is_read_as_one_sentence() -> None:
+    message = "feat: add the thing\n\nUser-visible: the user can read\n  the new page.\n"
+
+    assert check(message) is None
+
+
+def test_a_placeholder_with_a_continuation_is_still_a_placeholder() -> None:
+    message = "feat: add the thing\n\nUser-visible: none\n  the user can read the new page.\n"
+
+    assert check(message) is not None
+
+
+def test_an_indented_user_visible_line_is_continuation_text_not_a_trailer() -> None:
+    message = (
+        "feat: add the thing\n"
+        "\n"
+        "User-visible: none\n"
+        "  User-visible: the user can read the new page.\n"
+    )
+
+    assert check(message) is not None
+
+
+def test_an_unindented_line_does_not_continue_an_empty_user_visible() -> None:
+    message = "feat: add the thing\n\nUser-visible:\nAssisted-by: OpenCode (deepseek-v4.1-flash)\n"
+
+    problem = check(message)
+    assert problem is not None
+    assert "User-visible" in problem
+
+
+def test_a_blank_line_ends_a_placeholder_before_its_continuation() -> None:
+    message = "feat: add the thing\n\nUser-visible: -\n   \n  the user can read the new page.\n"
+
+    problem = check(message)
+    assert problem is not None
+    assert "User-visible" in problem
+
+
+def test_an_unindented_continuation_of_a_real_value_is_refused() -> None:
+    message = (
+        "feat: add the thing\n"
+        "\n"
+        "User-visible: the user can\n"
+        "read the page.\n"
+        "Assisted-by: OpenCode (example)\n"
+    )
+
+    problem = check(message)
+    assert problem is not None
+    assert "User-visible" in problem
+    assert "indent" in problem
+
+
+def test_a_body_paragraph_after_the_trailer_block_is_not_a_wrap() -> None:
+    message = (
+        "feat: add the thing\n"
+        "\n"
+        "User-visible: the user can see it.\n"
+        "\n"
+        "The body explains why the change exists.\n"
+    )
+
+    assert check(message) is None
+
+
+def test_a_following_trailer_key_ends_the_value() -> None:
+    message = (
+        "feat: add the thing\n"
+        "\n"
+        "User-visible: the user can see it.\n"
+        "Assisted-by: OpenCode (example)\n"
+    )
+
+    assert check(message) is None
+
+
 def test_a_crlf_message_keeps_its_user_visible_line() -> None:
     message = "feat: add the thing\r\n\r\nUser-visible: the user can see it.\r\n"
 
