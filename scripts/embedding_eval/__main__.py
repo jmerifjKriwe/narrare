@@ -24,6 +24,7 @@ from app.kernel.embeddings.contract import EmbeddingProvider  # noqa: TC001
 from app.kernel.embeddings.fake import FakeEmbeddingProvider
 from app.kernel.embeddings.openai_compat import OpenAICompatibleEmbeddingProvider
 from scripts.embedding_eval.corpus import KINDS, Corpus, fingerprint, load_corpus
+from scripts.embedding_eval.fastembed_provider import FastEmbedProvider
 from scripts.embedding_eval.metrics import mrr_at, rank_chunks, recall_at
 
 if TYPE_CHECKING:
@@ -395,6 +396,16 @@ def write_report(runs_dir: Path) -> Path:
     return target
 
 
+def build_provider() -> EmbeddingProvider:
+    """The app's HTTP entries, plus the bench's in-process fastembed edge."""
+    if os.environ.get("NARRE_EMBEDDING_PROVIDER", "").strip() == "fastembed":
+        model = os.environ.get("NARRE_EMBEDDING_MODEL", "").strip()
+        if not model:
+            raise RuntimeError("NARRE_EMBEDDING_MODEL is not set")
+        return FastEmbedProvider(model, os.environ.get("FASTEMBED_CACHE_DIR") or None)
+    return get_embedding_provider()
+
+
 def _limit(value: str) -> int:
     """Accept only the range the app's own search accepts (1 to 20)."""
     number = int(value)
@@ -421,7 +432,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "run":
         try:
-            provider = get_embedding_provider()
+            provider = build_provider()
         except RuntimeError as error:
             print(error, file=sys.stderr)
             return 2

@@ -116,6 +116,15 @@ recorded when chunking. Ranking and the cut are over chunks, never over distinct
 scenes: one scene with two good chunks can occupy two of the five slots, exactly
 as the app's own `.limit(5)` does.
 
+### The second corpus
+
+`cases-v2.json` keeps every v1 scene and query and adds four distractor scenes
+per language plus nine more queries per language (three of each kind). A
+distractor is a plausible neighbour that no query expects: same work, adjacent
+situation, so a lazy top-5 is punished. The old file stays, because the
+fingerprint identifies the corpus: v1 runs remain comparable to each other and
+v2 starts its own table.
+
 ### Run record
 
 `schema: 1`, written to `runs/YYYY-MM-DD-HHMM-<model-slug>.json`:
@@ -156,15 +165,21 @@ hidden and not mixed. No charts.
     just embed-eval report
     just embed-eval run --corpus /path/to/cases.json --note "own scenes, local only"
 
-The provider comes from the environment exactly as the app reads it.
-`--chunk-size` and `--limit` exist from the first version because both change the
-fingerprint.
+The provider comes from the environment exactly as the app reads it. One entry
+is the bench's own: `NARRE_EMBEDDING_PROVIDER=fastembed` runs
+`NARRE_EMBEDDING_MODEL` in-process through fastembed, with `FASTEMBED_CACHE_DIR`
+for the model files and the optional `bench` extra as the install. It accepts
+only models fastembed configures itself; anything else stops and names the
+supported list, because a hand-guessed pooling type silently invalidates every
+number. `--chunk-size` and `--limit` exist from the first version because both
+change the fingerprint.
 
 ## What one model costs
 
 Three environment variables, one command, under a minute, one JSON file, one new
 row. For bge-m3 the only prerequisite is a reachable endpoint (Ollama or TEI)
-serving `/v1/embeddings`.
+serving `/v1/embeddings`; for a fastembed model, `uv sync --extra bench` and the
+model name.
 
 ## Calls made
 

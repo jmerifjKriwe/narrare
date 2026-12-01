@@ -23,6 +23,12 @@ dependencies = [
   "uvicorn[standard]>=0.54.0",
 ]
 
+[project.optional-dependencies]
+bench = [
+  # In-process embeddings for the eval bench; the app talks HTTP instead.
+  "fastembed>=0.9.1",
+]
+
 [dependency-groups]
 dev = [
   "hypothesis>=6.170.12",

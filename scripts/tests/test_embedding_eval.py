@@ -21,6 +21,7 @@ from app.kernel.embeddings.openai_compat import (
 from scripts.embedding_eval.__main__ import (
     RunRecord,
     base_url_host,
+    build_provider,
     main,
     render_report,
     run_bench,
@@ -28,6 +29,7 @@ from scripts.embedding_eval.__main__ import (
     write_report,
 )
 from scripts.embedding_eval.corpus import CorpusError, fingerprint, load_corpus
+from scripts.embedding_eval.fastembed_provider import FastEmbedProvider
 from scripts.embedding_eval.metrics import cosine, mrr_at, rank_chunks, recall_at
 
 
@@ -801,3 +803,88 @@ def test_base_url_host_reads_the_providers_effective_endpoint() -> None:
     )
     assert base_url_host(custom) == "gateway.test"
     assert base_url_host(_StubProvider()) == ""
+
+
+SCENES_V2 = Path("scripts/embedding_eval/corpus/cases-v2.json")
+
+
+def test_committed_v2_gold_set_is_balanced() -> None:
+    corpus = load_corpus(SCENES_V2)
+    assert len(corpus.scenes) == 36
+    assert len(corpus.queries) == 54
+    assert Counter(scene.lang for scene in corpus.scenes) == {"de": 12, "en": 12, "fr": 12}
+    assert Counter(query.kind for query in corpus.queries) == {
+        "lexical": 18,
+        "semantic": 18,
+        "crosslingual": 18,
+    }
+    for lang in ("de", "en", "fr"):
+        assert Counter(query.lang for query in corpus.queries) == {
+            "de": 18,
+            "en": 18,
+            "fr": 18,
+        }
+        assert Counter(query.kind for query in corpus.queries if query.lang == lang) == {
+            "lexical": 6,
+            "semantic": 6,
+            "crosslingual": 6,
+        }
+    assert all(600 <= len(scene.text) <= 1200 for scene in corpus.scenes)
+
+
+def test_committed_v2_distractors_are_never_expected() -> None:
+    corpus = load_corpus(SCENES_V2)
+    named = {scene_id for query in corpus.queries for scene_id in query.expected}
+    unnamed = {scene.id for scene in corpus.scenes} - named
+    assert unnamed == {f"{lang}-d{n}" for lang in ("de", "en", "fr") for n in range(1, 5)}
+
+
+def test_committed_v2_keeps_v1_intact() -> None:
+    v1 = load_corpus(SCENES_JSON)
+    v2 = load_corpus(SCENES_V2)
+    assert {(scene.id, scene.text) for scene in v1.scenes} <= {
+        (scene.id, scene.text) for scene in v2.scenes
+    }
+    assert {(query.id, query.text, query.expected) for query in v1.queries} <= {
+        (query.id, query.text, query.expected) for query in v2.queries
+    }
+
+
+class _StubEmbedder:
+    def embed(self, documents: Sequence[str]) -> list[list[float]]:
+        return [[1.0, 2.0] for _ in documents]
+
+
+async def test_fastembed_provider_wraps_an_embedder() -> None:
+    provider = FastEmbedProvider("Xenova/multilingual-e5-small", embedder=_StubEmbedder())
+    assert provider.describe() == "fastembed model=Xenova/multilingual-e5-small"
+    assert provider.configuration_problems() == []
+    assert await provider.embed(["a", "b"]) == [[1.0, 2.0], [1.0, 2.0]]
+
+
+def test_fastembed_provider_reports_a_missing_model() -> None:
+    assert FastEmbedProvider("").configuration_problems() == ["NARRE_EMBEDDING_MODEL is not set"]
+
+
+def test_build_provider_selects_fastembed(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("NARRE_EMBEDDING_PROVIDER", "fastembed")
+    monkeypatch.setenv("NARRE_EMBEDDING_MODEL", "Xenova/multilingual-e5-small")
+    provider = build_provider()
+    assert isinstance(provider, FastEmbedProvider)
+    assert provider.describe() == "fastembed model=Xenova/multilingual-e5-small"
+
+
+def test_build_provider_requires_a_model_for_fastembed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("NARRE_EMBEDDING_PROVIDER", "fastembed")
+    monkeypatch.delenv("NARRE_EMBEDDING_MODEL", raising=False)
+    with pytest.raises(RuntimeError, match="NARRE_EMBEDDING_MODEL"):
+        build_provider()
+
+
+def test_build_provider_keeps_the_app_catalog_for_http_entries(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("NARRE_EMBEDDING_PROVIDER", "fake")
+    assert type(build_provider()).__name__ == "FakeEmbeddingProvider"
