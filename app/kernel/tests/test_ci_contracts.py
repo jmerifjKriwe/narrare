@@ -10,10 +10,14 @@ from a new one.
 
 from __future__ import annotations
 
+import os
 import re
+import shutil
+import subprocess  # nosec B404 - fixed argv invocations of bash, no shell
 from pathlib import Path
 from typing import Any, cast
 
+import pytest
 import yaml  # pyright: ignore[reportMissingTypeStubs]
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -92,7 +96,7 @@ def test_the_sonar_scan_checks_out_enough_history_to_classify_an_old_smell() -> 
 
 
 def test_an_empty_capability_handoff_leaves_the_matrix_skipped() -> None:
-    """`fromJSON('')` dies; the aggregator alone must diagnose the empty handoff."""
+    """`fromJSON('')` dies; the matrix must not be asked to expand it."""
     workflow = _load_yaml(CI)
     e2e_suites = workflow["jobs"]["e2e-suites"]
     condition = str(e2e_suites["if"])
@@ -100,11 +104,6 @@ def test_an_empty_capability_handoff_leaves_the_matrix_skipped() -> None:
     assert "needs.changes.outputs.capabilities != '[]'" in condition
     assert "needs.changes.outputs.capabilities != ''" in condition
     assert "needs.changes.outputs.release_pr != 'true'" in condition
-
-    # The one diagnosis for it stays in `ci-required`, not in a second red.
-    verdict = str(_steps(workflow["jobs"]["ci-required"])[0]["run"])
-    assert '-z "$CAPABILITIES"' in verdict
-    assert "handed over no capabilities" in verdict
 
 
 def test_the_capabilities_output_names_the_step_that_writes_it() -> None:
@@ -168,20 +167,128 @@ def test_the_reusable_e2e_job_name_is_static() -> None:
     assert "${{" not in str(job["name"])
 
 
-def test_the_changes_comment_names_every_way_the_step_can_redden() -> None:
-    """The comment is the contract for a reader of a red `changes` job."""
-    changes = _load_yaml(CI)["jobs"]["changes"]
-    step = next(step for step in _steps(changes) if "affected.py" in str(step.get("run", "")))
-    run = str(step["run"])
+def _run_step(script: str, *, env: dict[str, str], cwd: Path) -> subprocess.CompletedProcess[str]:
+    bash = shutil.which("bash")
+    assert bash is not None, "bash is required to run a workflow step"
+    return subprocess.run(  # noqa: S603  # nosec  # fixed argv, trusted workflow script
+        [bash, "-c", script],
+        cwd=cwd,
+        check=False,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        env=env,
+    )
 
-    assert "bad usage" in run
-    assert "import" in run
-    assert "no nameable suite" in run
-    assert "GITHUB_OUTPUT" in run
-    # The fetch is guarded; only the output write may still fail on its own.
+
+def _changes_step() -> dict[str, Any]:
+    changes = _load_yaml(CI)["jobs"]["changes"]
+    return next(step for step in _steps(changes) if "affected.py" in str(step.get("run", "")))
+
+
+def _run_changes_step(
+    tmp_path: Path, resolver: str
+) -> tuple[subprocess.CompletedProcess[str], str]:
+    """Run the changes step on a push with a stand-in ``affected.py``."""
+    (tmp_path / "scripts").mkdir()
+    (tmp_path / "scripts" / "affected.py").write_text(resolver, encoding="utf-8")
+    output = tmp_path / "github-output"
+    output.write_text("", encoding="utf-8")
+    env = {
+        **os.environ,
+        "EVENT": "push",
+        "RELEASE_PR": "false",
+        "PR_BASE_SHA": "",
+        "GITHUB_OUTPUT": str(output),
+    }
+    completed = _run_step(str(_changes_step()["run"]), env=env, cwd=tmp_path)
+    return completed, output.read_text(encoding="utf-8")
+
+
+def test_the_changes_step_never_runs_an_unguarded_fetch() -> None:
+    run = str(_changes_step()["run"])
+
     assert "if ! git fetch origin main" in run
     assert not re.search(r"^\s*git fetch origin main\s*$", run, re.MULTILINE)
-    # An unreadable range is fail-open, never a red of its own (#469).
-    normalized = " ".join(run.split())
-    assert "a range that is still unreadable answers with every suite" in normalized
-    assert "reddens affected.py by name" not in run
+
+
+@pytest.mark.parametrize(
+    ("resolver", "expected_status"),
+    [
+        ("print('[]')\n", 0),
+        ("import sys\nsys.stderr.write('bad usage\\n')\nraise SystemExit(2)\n", 2),
+        (
+            "import sys\nprint('[]')\nsys.stderr.write('no nameable suite\\n')\n"
+            "raise SystemExit(3)\n",
+            3,
+        ),
+        # An import error is any other Python-level failure; the step must not
+        # swallow it or pretend the resolver answered.
+        ("import not_a_real_module_for_this_test\n", 1),
+    ],
+)
+def test_the_changes_step_passes_every_resolver_failure_through(
+    tmp_path: Path, resolver: str, expected_status: int
+) -> None:
+    completed, output = _run_changes_step(tmp_path, resolver)
+
+    assert completed.returncode == expected_status, completed.stdout + completed.stderr
+    if expected_status == 0:
+        assert output == "capabilities=[]\n"
+    else:
+        assert f"affected.py failed with status {expected_status}" in completed.stdout
+
+
+def _run_ci_required(
+    *,
+    changes: str = "success",
+    release_pr: str = "false",
+    capabilities: str = "[]",
+    suites: str = "skipped",
+    event: str = "pull_request",
+    dependency_review: str = "success",
+) -> subprocess.CompletedProcess[str]:
+    step = _steps(_load_yaml(CI)["jobs"]["ci-required"])[0]
+    env = {
+        **os.environ,
+        "CHANGES": changes,
+        "RELEASE_PR": release_pr,
+        "CAPABILITIES": capabilities,
+        "SUITES": suites,
+        "LINT_TYPES": "success",
+        "TESTS": "success",
+        "FRONTEND": "success",
+        "BUILD": "success",
+        "VIDEO_CHECK": "success",
+        "WORKFLOW_LINT": "success",
+        "EVENT": event,
+        "DEPENDENCY_REVIEW": dependency_review,
+    }
+    return _run_step(str(step["run"]), env=env, cwd=ROOT)
+
+
+def test_an_empty_handoff_is_the_only_diagnosis() -> None:
+    completed = _run_ci_required(capabilities="", suites="skipped")
+
+    assert completed.returncode == 1, completed.stdout
+    assert "handed over no capabilities" in completed.stdout
+    # The skip it forces is not a second failure with its own diagnosis.
+    assert "e2e suites ended" not in completed.stdout
+    assert "e2e-suites=skipped" not in completed.stdout
+
+
+@pytest.mark.parametrize(
+    ("capabilities", "suites", "expected_status"),
+    [
+        ("[]", "skipped", 0),
+        ("[]", "success", 1),
+        ("['chat']", "skipped", 1),
+        ("['chat']", "success", 0),
+    ],
+)
+def test_ci_required_judges_the_matrix_against_the_handoff(
+    capabilities: str, suites: str, expected_status: int
+) -> None:
+    completed = _run_ci_required(capabilities=capabilities, suites=suites)
+
+    assert completed.returncode == expected_status, completed.stdout + completed.stderr

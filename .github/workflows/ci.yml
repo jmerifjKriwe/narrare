@@ -275,7 +275,9 @@ jobs:
   #           empty-handoff check below answers only a succeeded `changes`),
   #   red   — `changes` succeeded but handed over no capabilities at all
   #           (a successful run prints at least `[]`; an empty string is a
-  #           broken handoff, never "legitimately none"),
+  #           broken handoff, never "legitimately none"). The matrix result
+  #           is not judged in that case: it could not be fed, so its skip
+  #           must not read as a second failure beside the real diagnosis,
   #   green — the release PR: it still owes the dependency review here,
   #           every other gate is a skip, and the release gates live in
   #           `release-gates.yml`; the notice names where they come from,
@@ -354,7 +356,12 @@ jobs:
             exit 0
           fi
 
-          if [ "$CAPABILITIES" = '[]' ]; then
+          # An empty handoff was reddened above; do not also judge the matrix
+          # it could not feed, or the intentional skip reads as a second
+          # failure. `[]` is a valid handoff: it must have skipped the matrix.
+          if [ -z "$CAPABILITIES" ]; then
+            :
+          elif [ "$CAPABILITIES" = '[]' ]; then
             if [ "$SUITES" != skipped ]; then
               echo "::error::e2e suites ended $SUITES; nothing was owed, so the matrix must be skipped"
               note "e2e-suites=$SUITES (nothing was owed, so it must be skipped)"
