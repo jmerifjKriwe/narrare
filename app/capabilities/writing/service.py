@@ -183,16 +183,17 @@ class WritingService:
 
         The new-book dialog's inheritance note is the row's truth: the four
         wizard settings — author typology, dramatic form, AI role and canon
-        strictness — are copied from the atelier's first book (the oldest
-        ``created_at``, the one setup created). One read, no lock: a create
-        has no concurrent writer of the source row's settings, and the copy
-        never writes the source. A column without an answer stays without
-        one; no source book at all leaves all four NULL. The atelier's
-        standard author name rides the same promise (W4 Task 19, D22 — the
-        book-settings note „wird automatisch in neue Manuskripte eingesetzt"):
-        the user row's ``author_name`` becomes the new book's author, the
-        unset name stays unset — the email label is the chrome's rendering,
-        never a guessed book author.
+        strictness — are copied from the atelier's answers on the user row,
+        the explicit source the settings surface owns. ``_require_user()``
+        already read it, and a create never writes it: the copy is a read of
+        the source, so editing a book (the oldest or any other) leaves the
+        atelier's answers where they are. A column without an answer stays
+        without one; an unanswered atelier leaves all four NULL. The
+        atelier's standard author name rides the same promise (W4 Task 19,
+        D22 — the book-settings note „wird automatisch in neue Manuskripte
+        eingesetzt"): the user row's ``author_name`` becomes the new book's
+        author, the unset name stays unset — the email label is the chrome's
+        rendering, never a guessed book author.
 
         Raise SetupRequiredError if setup has not created the owning user.
         """
@@ -200,17 +201,16 @@ class WritingService:
         # Fold an empty/whitespace genre to None at the create boundary, the
         # way PATCH does, so "no genre" is one value everywhere.
         genre = (genre or "").strip() or None
-        atelier = await self.novels.oldest()
         novel = await self.novels.create(
             title,
             genre=genre,
             blurb=blurb,
             target_words=target_words,
             author=user.author_name,
-            author_typology=atelier.author_typology if atelier is not None else None,
-            dramatic_form=atelier.dramatic_form if atelier is not None else None,
-            ai_role=atelier.ai_role if atelier is not None else None,
-            canon_strictness=atelier.canon_strictness if atelier is not None else None,
+            author_typology=user.author_typology,
+            dramatic_form=user.dramatic_form,
+            ai_role=user.ai_role,
+            canon_strictness=user.canon_strictness,
         )
         await self.session.commit()
         return novel

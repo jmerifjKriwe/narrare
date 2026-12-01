@@ -5,8 +5,11 @@
 
 Every shelf test opens on a freshly installed, empty instance
 (``e2e/conftest.py`` empties the database, completes setup through the real
-API and retires the setup's own novel), then seeds exactly the population it
-asserts on through the writing API. The rendered figures are the rows' own —
+API and retires the setup's own novel), then seeds the shelf population it
+asserts on through the writing API. The four inherited atelier answers are
+not among that seed: setup wrote them to the user row, the source the
+new-book dialog's note names, and no book carries the source. The rendered
+figures are the rows' own —
 word pairs, chapter counts, genres, statuses, the hero's last-edited lead —
 and the database assertions are the honest check: the screen and the row
 must agree. Search answers titles, genres and figures; the lead answers the
@@ -16,9 +19,10 @@ copies the book; export lands a ZIP and stamps the menu; archive leaves and
 returns through the confirm, whose retry reopens it without dispatching
 (#1015); the hero's own menu archives the hero
 and the next active book leads (#863); the new-book dialog creates the hero
-with a neutral word stand and the atelier's inherited answers — the setup
-book standing as their source — while the empty-shelf door creates with
-honest NULLs when no source remains; an API chapter write moves the banner
+with a neutral word stand and the atelier's inherited answers — the user row
+setup wrote as their source — while the empty-shelf door inherits the same
+atelier row after the setup book itself is gone; an API chapter write moves
+the banner
 through the shelf's own invalidation seam — without a reload; the banner's
 goal line reads the atelier's daily goal (W4 row 25): the unset neutral,
 the open remainder and the reached done-copy, never the hero book's pin;
@@ -706,7 +710,7 @@ def test_the_new_book_dialog_creates_the_hero_end_to_end(
     the drafted modal (title required with the wizard's message, live cover,
     genre pills, the slider's bands) — and Anlegen posts once: the new book
     leads as the hero with a neutral word stand, its row carries the atelier's
-    four answers (the inheritance note's truth) while the source row stands
+    four answers (the inheritance note's truth) while the atelier row stands
     untouched, and a reopen finds the dialog's own answers forgotten."""
     _goto_shelf(page)
     # The setup book is the shelf's whole population: the hero, no grid.
@@ -786,7 +790,7 @@ def test_the_new_book_dialog_creates_the_hero_end_to_end(
 
     # The honest check: the new row carries its three answers AND the
     # atelier's four — the inheritance note's truth, flowed through the real
-    # setup — while the source row stands exactly as setup left it.
+    # setup — while the setup book stands exactly as setup left it.
     assert _rows(
         "SELECT title, genre, target_words, author_typology, dramatic_form, ai_role,"
         " canon_strictness FROM novels ORDER BY created_at"
@@ -821,14 +825,12 @@ def test_the_new_book_dialog_creates_the_hero_end_to_end(
     expect(reopened).to_have_count(0)
 
 
-def test_the_empty_shelf_door_creates_with_no_source_to_inherit(
-    page: Page, installed: Stack
-) -> None:
-    """Spec 7b: the empty shelf's own door — the setup book is gone, so no
-    source row remains: the dialog creates the hero with the three answers
-    and honest NULLs in the atelier's four columns (no answer propagates,
-    nothing is guessed), the panel retires with the create, and focus lands
-    on the surviving top-bar door."""
+def test_the_empty_shelf_door_inherits_from_the_atelier_row(page: Page, installed: Stack) -> None:
+    """Spec 7b: the empty shelf's own door — the setup book is gone from the
+    shelf, but the atelier's answers stand on the user row setup wrote: the
+    dialog creates the hero with the three answers and the atelier's four
+    (the user row is the source, not any book), the panel retires with the
+    create, and focus lands on the surviving top-bar door."""
     _goto_shelf(page)
     expect(page.get_by_role("heading", name=EMPTY_TITLE)).to_be_visible()
     expect(_metric(page, "Aktive Projekte")).to_contain_text("0 Romane")
@@ -852,12 +854,22 @@ def test_the_empty_shelf_door_creates_with_no_source_to_inherit(
     expect(page.get_by_role("button", name=NEW_BOOK)).to_be_focused()
     assert_accessible(page)
 
-    # The honest check: the three answers on the row, and no wizard setting —
-    # the source book was deleted, so there is nothing to inherit.
+    # The honest check: the three answers on the row, and the atelier's four
+    # from the user row — deleting the setup book erased no atelier answer.
     assert _rows(
         "SELECT title, genre, target_words, author_typology, dramatic_form, ai_role,"
         " canon_strictness FROM novels"
-    ) == [("Die Prüferin", None, 65000, None, None, None, None)]
+    ) == [
+        (
+            "Die Prüferin",
+            None,
+            65000,
+            SETUP_ANSWERS["author_typology"],
+            SETUP_ANSWERS["dramatic_form"],
+            SETUP_ANSWERS["ai_role"],
+            SETUP_ANSWERS["canon_strictness"],
+        )
+    ]
     assert _rows("SELECT id FROM chapters") == []
 
 

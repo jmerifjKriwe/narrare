@@ -876,7 +876,7 @@ async def test_the_atelier_step_backfills_each_user_from_its_oldest_novel(url: s
     The gate replays real history over real rows: upgrade to the revision
     before the atelier step, seed two users with two differently aged novels
     each and a third user with none, upgrade to head. The oldest book wins per
-    user, archived books count as ``NovelRepository.oldest()`` counts them,
+    user, archived books count as the pre-#905 create path counted them,
     and the user without a novel keeps the honest NULLs. Two users are the
     point: a backfill that copied only the first user's rows, or mixed them
     up, must fail here.

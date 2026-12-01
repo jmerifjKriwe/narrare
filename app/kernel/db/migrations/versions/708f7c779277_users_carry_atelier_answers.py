@@ -6,8 +6,8 @@ user row, the explicit source a new book inherits from. The shapes mirror the
 novel's own columns and stay nullable: an unanswered atelier does not lie.
 
 Existing installations keep their current inheritance answers: the backfill
-copies each user's oldest novel (by ``created_at``; archived books count, as
-``NovelRepository.oldest()`` counts them) into that user's row in one
+copies each user's oldest novel (by ``created_at``; archived books count,
+exactly the source the pre-#905 create path read) into that user's row in one
 statement. A user without a novel keeps NULLs.
 
 The models carry the same change in the same commit
@@ -35,9 +35,9 @@ def upgrade() -> None:
     op.add_column("users", sa.Column("dramatic_form", sa.String(length=80), nullable=True))
     op.add_column("users", sa.Column("ai_role", sa.String(length=40), nullable=True))
     op.add_column("users", sa.Column("canon_strictness", sa.Integer(), nullable=True))
-    # One row per user, that user's oldest book: the exact source
-    # ``NovelRepository.oldest()`` reads today. Archived books count; a user
-    # with no novel matches nothing and keeps NULLs.
+    # One row per user, that user's oldest book: the exact source the
+    # pre-#905 create path read. Archived books count; a user with no novel
+    # matches nothing and keeps NULLs.
     op.execute("""
         UPDATE users u
         SET author_typology = n.author_typology,

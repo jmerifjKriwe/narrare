@@ -6,10 +6,12 @@ fresh-instance pattern — pytest-randomly shuffles, and no test may inherit
 another's rows) and completes setup through the real API — the blank path
 with known answers, one POST, never a wizard walkthrough. The setup's own
 novel is deleted again straight after: the user row is what makes the
-instance installed, and every test seeds exactly the population it asserts
-on through the writing API. ``installed_with_atelier`` is the same install
-with the setup novel kept standing — the atelier's answers need their source
-row for the dialog's inheritance face. ``uninstalled`` is the same stack's
+instance installed, and every test seeds the shelf's population it asserts on
+through the writing API. The user row keeps the four atelier answers setup
+wrote — the inheritance source lives there, not on any book (#905).
+``installed_with_atelier`` is the same install with the setup novel kept
+standing as the shelf's one book, so the dialog's inheritance face has the
+setup book beside the atelier row. ``uninstalled`` is the same stack's
 second face: emptied and NOT set up — the pre-setup gate's precondition.
 
 ``DATABASE`` is defined here once; the tests import it and the API helpers
@@ -238,8 +240,8 @@ def installed(stack: Stack) -> Stack:
     """Every shelf test starts on a freshly installed, empty shelf.
 
     One reset, one setup POST, one delete of the setup's own novel: the
-    instance is installed (the user row exists) and the population is the
-    test's own to seed.
+    instance is installed (the user row exists, carrying the atelier's four
+    answers setup wrote) and the shelf's population is the test's own to seed.
     """
     reset(DATABASE)
     result = complete_setup()
@@ -250,9 +252,10 @@ def installed(stack: Stack) -> Stack:
 @pytest.fixture
 def installed_with_atelier(stack: Stack) -> Stack:
     """The installed instance with its first book still standing: setup's
-    own novel is NOT deleted, so the atelier's answers have a source row —
-    the inheritance face of the new-book dialog (spec 7). The population is
-    exactly the setup book; the test seeds nothing else."""
+    own novel is NOT deleted, so the shelf carries one book — the inheritance
+    face of the new-book dialog (spec 7) reads its answers from the user row
+    setup wrote in the same transaction. The population is exactly the setup
+    book; the test seeds nothing else."""
     reset(DATABASE)
     complete_setup()
     return stack
