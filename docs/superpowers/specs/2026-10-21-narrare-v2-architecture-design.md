@@ -545,12 +545,13 @@ trigger that would build the missing piece.
 - **CI runs the E2E of the affected capabilities on each PR, in parallel per
   capability behind one `e2e` check; a push to `main` owes nothing; all of them
   nightly (§6):** a `changes` job narrows a PR to the capabilities
-  it touched — everything when kernel, api, the generated views, web, i18n,
-  the justfile, `pyproject.toml`, the locks or the CI workflow moved — so a
-  documentation-only change runs no browser, and the merge tree a push lands
-  is the tree the PR already tested. The nightly runs only when `main` carries a commit the last
-  successful nightly did not test; an unchanged `main` skips every job through
-  one guard, and a direct push to `main` is covered by it.
+  it touched — everything when a shared surface moved (`SHARED` in
+  `scripts/affected.py` names the set); the `settings` smoke for a CI-only
+  change — so a documentation-only change runs no browser, and the
+  merge tree a push lands is the tree the PR already tested. The nightly runs
+  only when `main` carries a commit the last successful nightly did not test;
+  an unchanged `main` skips every job through one guard, and a direct push
+  to `main` is covered by it.
 - **Recipes: 27** — the justfile's count; §6 budgets 24 and §2 records the
   three-recipe deviation.
 - **The web shell is a Vite SPA, not Next.js.** Every page was a client
