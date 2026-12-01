@@ -301,17 +301,52 @@ def _wait_for_free_port(port: int, timeout: float = 30.0) -> None:
     raise RuntimeError(f"port {port} still answers after {timeout}s: a previous stack did not stop")
 
 
+def _signal_group(pgid: int, sig: signal.Signals) -> None:
+    """Send ``sig`` to exactly this process group; gone or foreign is a no-op."""
+    try:
+        os.killpg(pgid, sig)
+    except ProcessLookupError:
+        return
+    except PermissionError:
+        # A group we spawned is ours; permission denied means the id now
+        # names someone else's group. Never signal that.
+        return
+
+
+def _group_exists(pgid: int) -> bool:
+    """Whether any process still belongs to ``pgid``."""
+    try:
+        os.killpg(pgid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
 def _stop(process: subprocess.Popen[bytes]) -> None:
-    """End a whole process group: pnpm runs the dev server as a child."""
-    if process.poll() is None:
-        os.killpg(os.getpgid(process.pid), signal.SIGTERM)
-        try:
-            process.wait(timeout=SHUTDOWN_TIMEOUT)
-        except subprocess.TimeoutExpired:
-            # A server that ignores SIGTERM must not outlive its module and
-            # answer the next stack's health check with a dead database.
-            os.killpg(os.getpgid(process.pid), signal.SIGKILL)
-            process.wait()
+    """End exactly the process group this stack spawned, and only that group.
+
+    ``start_new_session=True`` makes the child its own group leader, so the
+    group id is its pid and every descendant stays in it. Signal the group,
+    not the leader: pnpm hands the dev server to Vite and exits, and a
+    leader-only wait then read "stopped" while the child kept the port (#449).
+    Escalate to SIGKILL when the group outlives the grace, still only for this
+    group; a group that is already gone is a no-op.
+    """
+    pgid = process.pid
+    _signal_group(pgid, signal.SIGTERM)
+    deadline = time.monotonic() + SHUTDOWN_TIMEOUT
+    while _group_exists(pgid) and time.monotonic() < deadline:
+        process.poll()  # reap a dead leader, or the zombie keeps the group
+        time.sleep(0.1)
+    if _group_exists(pgid):
+        _signal_group(pgid, signal.SIGKILL)
+        deadline = time.monotonic() + SHUTDOWN_TIMEOUT
+        while _group_exists(pgid) and time.monotonic() < deadline:
+            process.poll()
+            time.sleep(0.1)
+    process.wait()
     log_file = getattr(process, "_log_file", None)
     if log_file is not None:
         log_file.close()
@@ -366,13 +401,20 @@ def _shared_web_process() -> subprocess.Popen[bytes]:
     if _shared_web is not None and _shared_web.poll() is None:
         return _shared_web
     if _shared_web is not None:
-        # A server that died: ``_stop`` skips the signal (the process is gone)
-        # and closes its log descriptor, which the replacement would leak.
+        # A server that died: ``_stop`` still signals its whole group — a dead
+        # pnpm leader may have left the Vite child behind — and closes the log
+        # descriptor, which the replacement would otherwise leak.
         _stop(_shared_web)
         _shared_web = None
     _wait_for_free_port(WEB_PORT)
     process = _spawn_web()
-    _wait_for(WEB_URL, process=process)
+    try:
+        _wait_for(WEB_URL, process=process)
+    except BaseException:
+        # Spawned but not yet in the shared slot: nobody else knows it exists,
+        # so this site is the only owner that can end it (#449).
+        _stop(process)
+        raise
     _shared_web = process
     return process
 

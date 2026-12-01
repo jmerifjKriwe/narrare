@@ -9,7 +9,7 @@ fixture runs the same ``init_schema`` first so every test starts from head).
 
 import os
 from asyncio import run
-from contextlib import AbstractContextManager, contextmanager
+from contextlib import AbstractContextManager, asynccontextmanager, contextmanager
 from typing import TYPE_CHECKING
 
 import pytest
@@ -25,11 +25,45 @@ from app.api.main import app
 from app.kernel.db.testsupport import test_database, url_for
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator, Callable, Generator
+    from collections.abc import AsyncGenerator, AsyncIterator, Callable, Generator
 
-    from anyio.from_thread import BlockingPortal
+    from fastapi import FastAPI
 
 DATABASE = test_database()
+
+_ORIGINAL_LIFESPAN = app.router.lifespan_context
+
+
+@asynccontextmanager
+async def _drained_lifespan(app_instance: FastAPI) -> AsyncGenerator[None]:
+    """Run the app's lifespan, then drain the shared pool on its own loop.
+
+    Startup's migration and the worker's reset leave connections in the shared
+    engine's pool, owned by the loop the lifespan runs on (the TestClient's
+    portal). The app's own shutdown stops the lane but never disposes that
+    engine. Draining in this wrapper's ``finally`` runs on the portal loop
+    while it is still alive — including when startup fails, the path that used
+    to raise inside ``__enter__`` and tear the portal down before any fixture
+    code could drain (#501).
+    """
+    from app.kernel.db.session import engine
+    from app.kernel.jobs.runtime import stop_worker
+
+    try:
+        async with _ORIGINAL_LIFESPAN(app_instance):
+            yield
+    finally:
+        try:
+            await stop_worker(app_instance)
+        finally:
+            # The drain is not conditional on a clean lane shutdown: a raising
+            # stop_worker must not skip the pool disposal #501 is about.
+            await engine.dispose()
+
+
+# Every TestClient in this suite runs the wrapped lifespan, so both the clean
+# and the refused-startup paths drain on the loop that owns the connections.
+app.router.lifespan_context = _drained_lifespan
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -65,62 +99,33 @@ async def _empty_the_shared_pool() -> None:
     await engine.dispose()
 
 
-def _drain_on_the_portal(portal: BlockingPortal | None) -> None:
-    """Stop the lane and close the portal loop's connections on their own loop.
-
-    The lane's reset left its connection in the shared pool; disposing from
-    another loop after the portal is gone is where the unraisable garbage
-    comes from, attributed by pytest to whichever test runs next. Here the
-    loop is still alive — and the lifespan's own shutdown then no-ops on an
-    already-stopped lane.
-    """
-    from app.kernel.db.session import engine
-    from app.kernel.jobs.runtime import stop_worker
-
-    async def stop_and_drain() -> None:
-        await stop_worker(app)
-        await engine.dispose()
-
-    if portal is None:  # nothing to drain: startup never completed
-        return
-    portal.call(stop_and_drain)
-
-
 @pytest.fixture
 async def client() -> AsyncIterator[TestClient]:
     """The started app on a models-created database: tables, no history row.
 
     The drop runs before startup, so the lifespan's ``prepare_database`` —
     not this suite's session fixture — is what puts the version row back.
+    The wrapped lifespan drains the pool on the portal loop at shutdown.
     """
     await _forget_the_history(url_for(DATABASE))
     await _empty_the_shared_pool()
     with TestClient(app) as started:
-        try:
-            yield started
-        finally:
-            # Starlette types the portal as `BlockingPortal | None`; a completed
-            # __enter__ left one, and that is exactly what the drain helper takes.
-            _drain_on_the_portal(started.portal)
+        yield started
 
 
 @pytest.fixture
 async def client_factory() -> AsyncIterator[Callable[[], AbstractContextManager[TestClient]]]:
     """Start the app on demand: a test can drift the database first, then
     catch whatever startup says about it — ``__enter__`` runs the lifespan
-    and propagates its error. A startup that refuses never enters the body,
-    so there is nothing to drain: ``prepare_database`` left nothing pooled."""
+    and propagates its error. A started app drains on the portal loop through
+    the wrapped lifespan; a refused startup drains there too, because the
+    wrapper's ``finally`` runs before Starlette tears its portal down."""
 
     await _empty_the_shared_pool()
 
     @contextmanager
     def factory() -> Generator[TestClient]:
         with TestClient(app) as started:
-            try:
-                yield started
-            finally:
-                # Starlette types the portal; the drain helper takes exactly
-                # that `BlockingPortal | None`, so no cast is needed here.
-                _drain_on_the_portal(started.portal)
+            yield started
 
     yield factory

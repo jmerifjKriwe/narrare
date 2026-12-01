@@ -139,6 +139,94 @@ def test_startup_refuses_a_drifted_database(
     assert "chapters" in message and "title" in message
 
 
+def test_a_startup_failure_after_a_worker_connection_is_drained(
+    client_factory: Callable[[], AbstractContextManager[TestClient]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A lifespan that fails after checkout must drain on its own loop (#501).
+
+    The worker's first statement checks out a connection on the portal loop
+    and returns it to the shared pool. If startup then fails, TestClient tears
+    the portal down inside ``__enter__``; the pool keeps a connection owned by
+    a closed loop unless the drain runs on that loop while it is still alive.
+    """
+    from asyncio import get_running_loop
+    from typing import Any
+
+    from app.kernel.db.session import Session, engine
+
+    opened: list[Any] = []
+    disposed: list[Any] = []
+
+    async def failing_start(app: Any, handlers: Any) -> None:
+        async with Session() as session:
+            await session.execute(text("SELECT 1"))
+            await session.commit()
+            opened.append(get_running_loop())
+        raise RuntimeError("startup failed after the worker connected")
+
+    engine_type = type(engine)
+    original_dispose = engine_type.dispose
+
+    async def recording_dispose(self: Any, *args: Any, **kwargs: Any) -> None:
+        if self is engine:  # only the shared pool the client's loop owns
+            disposed.append(get_running_loop())
+        await original_dispose(self, *args, **kwargs)
+
+    monkeypatch.setattr(main, "start_worker", failing_start)
+    monkeypatch.setattr(engine_type, "dispose", recording_dispose)
+
+    with (
+        pytest.raises(RuntimeError, match="startup failed after the worker connected"),
+        client_factory(),
+    ):
+        pass
+
+    assert opened, "the simulated worker never opened a connection"
+    assert opened[0] in disposed, (
+        "the startup failure was not drained on the loop that owned the connection"
+    )
+
+
+def test_a_raising_stop_worker_still_disposes_the_pool(
+    client_factory: Callable[[], AbstractContextManager[TestClient]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The drain is unconditional: a raising shutdown must not skip it (#501).
+
+    The real lifespan's own stop_worker (``main.stop_worker``) already ran; the
+    wrapper imports the runtime function fresh, so patching it there proves the
+    disposal sits in a ``finally``, not after a successful stop.
+    """
+    from typing import Any
+
+    from app.kernel.db.session import engine
+    from app.kernel.jobs import runtime
+
+    disposed: list[bool] = []
+    engine_type = type(engine)
+    original_dispose = engine_type.dispose
+
+    async def recording_dispose(self: Any, *args: Any, **kwargs: Any) -> None:
+        if self is engine:
+            disposed.append(True)
+        await original_dispose(self, *args, **kwargs)
+
+    async def raising_stop(app: Any) -> None:
+        raise RuntimeError("the lane refused to stop")
+
+    monkeypatch.setattr(runtime, "stop_worker", raising_stop)
+    monkeypatch.setattr(engine_type, "dispose", recording_dispose)
+
+    with (
+        pytest.raises(RuntimeError, match="the lane refused to stop"),
+        client_factory(),
+    ):
+        pass
+
+    assert disposed, "a raising stop_worker skipped the pool disposal"
+
+
 def test_the_suite_sets_the_backup_skip() -> None:
     # Deleting the conftest's skip makes every suite run dump; retention can evict a developer's.
     assert os.environ.get("NARRE_MIGRATION_BACKUP") == "skip"
