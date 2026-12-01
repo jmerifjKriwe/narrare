@@ -79,8 +79,8 @@ wave's index is #855; a row that earns an issue hangs under it).
 | 9 | Step-2 word-target slider thumb | `appearance-none` — hides the thumb in Chrome (draft bug) | native range with `accent-primary`, the draft's look kept | the corrected draft fixes the thumb | draft correction (Stitch round) |
 | 10 | Step-3 sovereignty ban-filter section | „Bannung generischer KI-Floskeln" checkbox | omitted — no field in `SetupRequest` or the wizard seam; a live toggle would write nowhere | re-open condition: a settings field for the ban filter | settings wave (when the field lands) |
 | 11 | Step-3 audit „92% Bindungsgrad" chip | „92% Bindungsgrad" | omitted — an invented binding metric with no backing at setup; the audit card keeps the neutral wording | none — reason row; re-open condition: a measured binding metric | — |
-| 12 | Step-4 lore CTA | „Zuerst den Entitäten- & Lore-Graphen erkunden" | disabled + coming-soon note | the knowledge wave (entity & lore graph UI) | knowledge wave |
-| 13 | Step-4 workspace CTA | „Direkt in den Schreib-Workspace eintreten (Kapitel 1)" | disabled + coming-soon note | the workspace wave (writing surface) | workspace wave |
+| 12 | Step-4 lore CTA | „Zuerst den Entitäten- & Lore-Graphen erkunden" | resolved with #1028: a live link to the bound novel's lore graph, `/novels/$novelId/knowledge/graph` | landed with #1028 | — |
+| 13 | Step-4 workspace CTA | „Direkt in den Schreib-Workspace eintreten (Kapitel 1)" | resolved with #1028: a live link into the bound novel's writing workspace, `/novels/$novelId`; the label drops the draft's „(Kapitel 1)" | landed with #1028 | — |
 | 14 | Step-4 stopped checklist (states panel 4) | half-checked rows on failure | omitted — the POST is atomic, nothing is half-bound; false check marks would lie. The failure card keeps the panel's title, body, cause line, retry and back | none — reason row | — |
 | 15 | Landing hero book object | hand-drawn book, 256×352 (step 4 draws 176×256) | deleted with the landing (#862); was the shared BookCover at size `hero` (192×264), the system's own identity | the cover-system wave decides the hero sizes (owner decision) | cover-system wave |
 | 16 | Landing word stand & progress track | decorative `w-12` sliver + „Wortstand wird beim ersten Schreiben gezählt • 3 Kapitel vordefiniert" | deleted with the landing (#862); was the empty track (no sliver — nothing to measure) + the honest stand alone; the chapter count already rode the meta line | the workspace wave: the first writing produces a real word stand | workspace wave |
@@ -97,11 +97,12 @@ wave's index is #855; a row that earns an issue hangs under it).
 
 ### Reading the rows
 
-- **Rows 1–3, 12–13, 17–23** are the feature gaps: every disabled control the
-  wave drew on the three screens, each with the drafted note and the wave
-  that owes the action (the landing's controls are history, rows 15–26
-  below). The help button (row 3) is one control in the shared
-  `WizardHeader`, not four.
+- **Rows 1–3** are the live feature gaps: every disabled control the wave drew
+  on the welcome and wizard screens, each with the drafted note and the wave
+  that owes the action. The help button (row 3) is one control in the shared
+  `WizardHeader`, not four. Rows 12–13 are resolved: since #1028 the bound
+  face's two doors are live links to the novel the POST created, so the step
+  that reports the book ready refuses no control it offered.
 - **Rows 4, 6, 9** are draft gaps the port corrected honestly; the drafts
   still carry the drift, so the trigger is a Stitch round, not a code change.
 - **Rows 5, 15** are the cover-system's owner-decision family: the shared
@@ -136,6 +137,11 @@ These ship real and are listed so nobody mistakes them for gaps:
   `SetupResult`'s facts (genre, form label, chapter count, role label);
   „Bereit (100 %)" is the draft's own completion label, not a measured
   metric, and the binding face shows no percentage at all.
+- **The bound face's two entry doors (step 4)** — live since #1028 and scoped
+  to the novel the POST created: the writing workspace at
+  `/novels/$novelId`, the lore graph at `/novels/$novelId/knowledge/graph`.
+  They exist for every bound book, and the back link to the shelf stays
+  beside them.
 - **The landing roster's active mark** — deleted with the landing (#862);
   it was a real title match against the shelf's row, never a hardcoded slug.
 - **The language switchers** — real, and since W4 Task 10 (D17 / #892) one
