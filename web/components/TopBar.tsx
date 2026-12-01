@@ -196,7 +196,7 @@ function UserBlock() {
             contain, and label-in-name (WCAG 2.5.3) reads the tile as
             mislabelled — the switcher's own finding, here too. */}
         {" "}
-        <span className="max-w-[10rem] truncate text-meta font-medium text-foreground">{userName}</span>
+        <span className="hidden max-w-[10rem] truncate text-meta font-medium text-foreground sm:inline">{userName}</span>
         <span className="text-muted">
           <Icon name={open ? "expandLess" : "chevronDown"} size={14} />
         </span>
@@ -349,15 +349,25 @@ export function TopBar() {
   );
 
   return (
-    <header className="flex h-14 shrink-0 items-center justify-between border-b border-border bg-panel px-4">
-      {/* The breadcrumb, on the content axis; the save chip beside it. */}
-      <div className="flex min-w-0 items-center gap-2 pl-[var(--rail-width)] text-meta font-medium">
+    <header className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-border bg-panel px-4">
+      {/* The breadcrumb, on the content axis; the save chip beside it. From
+          sm the rail indents the bar again, so the content axis holds from
+          the tablet up; below sm the bar keeps only the page's own name. The
+          save chip folds below md: on the shelf it has no saving to report,
+          and the editor's own foot carries the workspace's state (#1011 —
+          the rigid cluster pushed the document to ~484 px). */}
+      <div className="flex min-w-0 items-center gap-2 pl-0 text-meta font-medium sm:pl-[var(--rail-width)]">
         {bookFace ? (
           <>
-            <Link to="/" className={`shrink-0 text-muted transition-colors hover:text-foreground ${FOCUS}`}>
+            {/* B09 geometry (the crumb folds below sm so the phone keeps the
+                room) on B14's label (#1027 — one name for `/` on every face). */}
+            <Link
+              to="/"
+              className={`hidden shrink-0 text-muted transition-colors hover:text-foreground sm:inline ${FOCUS}`}
+            >
               {t("shell.topbar.atelier")}
             </Link>
-            <span aria-hidden="true" className="text-outline-variant">
+            <span aria-hidden="true" className="hidden text-outline-variant sm:inline">
               /
             </span>
             <span className={`${SERIF} truncate text-base font-semibold tracking-tight text-foreground`}>
@@ -395,8 +405,9 @@ export function TopBar() {
             pulses while the write is engaged; the honest sub-label is the
             tooltip. */}
         <span
+          data-testid="topbar-save"
           title={t(saveFace.note)}
-          className={`ml-3 flex shrink-0 items-center gap-1.5 rounded border border-border bg-surface-container-low px-2 py-0.5 text-meta font-medium ${saveTone.text}`}
+          className={`ml-3 hidden shrink-0 items-center gap-1.5 rounded border border-border bg-surface-container-low px-2 py-0.5 text-meta font-medium md:flex ${saveTone.text}`}
         >
           <span
             aria-hidden="true"
@@ -412,11 +423,13 @@ export function TopBar() {
             * platform's own shortcut (#1023). The drafted
             * tooltip names the reason; aria-describedby carries it to
             * assistive tech even while it waits for hover. Below the sm
-            * breakpoint the chip folds away (#911): it is the one interim
-            * control in the cluster, and the right cluster is otherwise
-            * rigid (shrink-0) — at phone widths it alone pushed the
-            * document past the viewport. The word chip and the language
-            * switcher, the real controls, stay at every width. */}
+            * breakpoint the chip folds away (#911): it is one interim
+            * control, and the right cluster is otherwise rigid (shrink-0) —
+            * at phone widths it alone pushed the document past the viewport.
+            * Below md the word chip folds too (#1011): the shelf's metrics
+            * and the editor foot carry the same number, so the compact bar
+            * keeps the real controls — the language switcher (code-only
+            * face below sm) and the user menu — instead. */}
         <div className="group relative hidden cursor-not-allowed sm:block">
           <button
             type="button"
@@ -462,8 +475,11 @@ export function TopBar() {
           </div>
         </div>
 
-        {/* The word chip: the real Σ, never the draft's mock figure. */}
-        <div className="flex items-center gap-1.5 rounded border border-border bg-surface-container-low px-2.5 py-1 text-meta font-medium text-foreground">
+        {/* The word chip: the real Σ, never the draft's mock figure. Below
+            md it folds away — the editor's own foot and the shelf's metrics
+            carry the same number, and the narrower bar keeps its controls
+            reachable instead (#1011). */}
+        <div data-testid="topbar-words" className="hidden items-center gap-1.5 rounded border border-border bg-surface-container-low px-2.5 py-1 text-meta font-medium text-foreground md:flex">
           <span className="text-primary">
             <Icon name="write" size={16} />
           </span>

@@ -324,10 +324,13 @@ describe("the topbar — save, search, language", () => {
     const chip = search.closest("div") as HTMLElement;
     expect(chip.classList.contains("hidden")).toBe(true);
     expect(chip.classList.contains("sm:block")).toBe(true);
-    // The real controls never fold: the word chip and the language switcher
-    // stay mounted at every width.
+    // The word chip folds too (#1011): the shelf's metrics and the editor
+    // foot carry the same live number, and the phone keeps the real controls
+    // — the language switcher (code-only face there) and the user menu.
     const words = await screen.findByText(t("shell.topbar.wordsTotal", { count: 4584 }));
-    expect((words.closest("div") as HTMLElement).classList.contains("hidden")).toBe(false);
+    const wordChip = words.closest("div") as HTMLElement;
+    expect(wordChip.classList.contains("hidden")).toBe(true);
+    expect(wordChip.classList.contains("md:flex")).toBe(true);
     const language = await screen.findByRole("button", { name: /Sprache/ });
     expect(language.classList.contains("hidden")).toBe(false);
   });
@@ -397,8 +400,9 @@ describe("the topbar — the settings face (W7)", () => {
   it("keeps the settings crumb while the bar folds for phone widths (#911)", async () => {
     renderTopBar("/settings/prompts");
     expect(await screen.findByText(de["shell.nav.settings"])).toBeTruthy();
-    // The narrow mechanism the suite pins stays the search chip's: the real
-    // crumb and the right cluster's controls never fold.
+    // The narrow mechanism this leg pins is the search chip's. The settings
+    // crumb stays; the language switcher stays mounted (its endonym folds
+    // below sm and the code face remains — see the #1011 leg above).
     const search = await screen.findByRole("button", {
       name: `${de["shell.topbar.search"]} Ctrl+K`,
     });
