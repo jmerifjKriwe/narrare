@@ -9,7 +9,7 @@
     {
       "id": "de-2",
       "lang": "de",
-      "text": "Diese machte neben ihrem wohnlichen zugleich einen eigenthümlichen Eindruck, und zwar, weil alles in ihr um vieles besser und eleganter war, als sich's für einen Krämer und Dorfmaterialisten schickte. Die zwei kleinen Sophas waren mit einem hellblauen Atlasstoff bezogen, und an dem Spiegelpfeiler stand ein schmaler Trumeau, weißlackirt und mit Goldleiste. Ja, das in einem Mahagoni-Rahmen über dem kleinen Klavier hängende Bild (allem Anscheine nach ein Stich nach Claude Lorrain) war ein Sonnenuntergang mit Tempeltrümmern und antiker Staffage, so daß man sich füglich fragen durfte, wie das alles hierherkomme? Passend war eigentlich nur ein Stehpult mit einem Gitter-Aufsatz und einem Kuckloch darüber, mit Hilfe dessen man, über den Flur weg, auf das große Schiebefenster sehen konnte.",
+      "text": "Diese machte neben ihrem wohnlichen zugleich einen eigenthümlichen Eindruck, und zwar, weil alles in ihr um vieles besser und eleganter war, als sich's für einen Krämer und Dorfmaterialisten schickte. Die zwei kleinen Sophas waren mit einem hellblauen Atlasstoff bezogen, und an dem Spiegelpfeiler stand ein schmaler Trumeau, weißlackirt und mit Goldleiste. Ja, das in einem Mahagoni-Rahmen über dem kleinen Klavier hängende Bild (allem Anscheine nach ein Stich nach Claude Lorrain) war ein Sonnenuntergang mit Tempeltrümmern und antiker Staffage, so daß man sich füglich fragen durfte, wie das alles hierherkomme? Passend war eigentlich nur ein Stehpult mit einem Gitter-Aufsatz und einem Kuckloch darüber, mit Hilfe dessen man, über den Flur weg, auf das große Schiebefenster sehen konnte.\n\nHradscheck legte die Birne vor sich hin und blätterte das Kontobuch durch, das aufgeschlagen auf dem Pulte lag. Um ihn her war alles still, und nur aus der halboffenstehenden Hinterstube vernahm er den Schlag einer Schwarzwälder Uhr.",
       "source": "Theodor Fontane, Unterm Birnbaum, https://www.gutenberg.org/ebooks/26686"
     },
     {
@@ -87,7 +87,7 @@
     {
       "id": "en-7",
       "lang": "en",
-      "text": "What a time it seemed! From comparing notes afterwards it was but an hour and a quarter, yet it appeared to me that the night must have almost gone, and the dawn be breaking above us. My limbs were weary and stiff, for I feared to change my position; yet my nerves were worked up to the highest pitch of tension, and my hearing was so acute that I could not only hear the gentle breathing of my companions, but I could distinguish the deeper, heavier in-breath of the bulky Jones from the thin, sighing note of the bank director. From my position I could look over the case in the direction of the floor. Suddenly my eyes caught the glint of a light.",
+      "text": "What a time it seemed! From comparing notes afterwards it was but an hour and a quarter, yet it appeared to me that the night must have almost gone, and the dawn be breaking above us. My limbs were weary and stiff, for I feared to change my position; yet my nerves were worked up to the highest pitch of tension, and my hearing was so acute that I could not only hear the gentle breathing of my companions, but I could distinguish the deeper, heavier in-breath of the bulky Jones from the thin, sighing note of the bank director. From my position I could look over the case in the direction of the floor. Suddenly my eyes caught the glint of a light.\n\nAt first it was but a lurid spark upon the stone pavement. Then it lengthened out until it became a yellow line, and then, without any warning or sound, a gash seemed to open and a hand appeared, a white, almost womanly hand, which felt about in the centre of the little area of light. For a minute or more the hand, with its writhing fingers, protruded out of the floor. Then it was withdrawn as suddenly as it appeared, and all was dark again save the single lurid spark which marked a chink between the stones.",
       "source": "Arthur Conan Doyle, The Adventures of Sherlock Holmes, https://www.gutenberg.org/ebooks/1661"
     },
     {
@@ -111,7 +111,7 @@
     {
       "id": "fr-3",
       "lang": "fr",
-      "text": "Il n'est point de touriste digne de ce nom qui ne connaisse les bords de la Seine, et qui n'ait remarqué, en allant des ruines de Jumièges aux ruines de Saint-Wandrille, l'étrange petit château féodal du Malaquis, si fièrement campé sur sa roche, en pleine rivière. L'arche d'un pont le relie à la route. La base de ses tourelles sombres se confond avec le granit qui le supporte, bloc énorme détaché d'on ne sait quelle montagne et jeté là par quelque formidable convulsion. Tout autour, l'eau calme du grand fleuve joue parmi les roseaux, et des bergeronnettes tremblent sur la crête humide des cailloux.",
+      "text": "Il n'est point de touriste digne de ce nom qui ne connaisse les bords de la Seine, et qui n'ait remarqué, en allant des ruines de Jumièges aux ruines de Saint-Wandrille, l'étrange petit château féodal du Malaquis, si fièrement campé sur sa roche, en pleine rivière. L'arche d'un pont le relie à la route. La base de ses tourelles sombres se confond avec le granit qui le supporte, bloc énorme détaché d'on ne sait quelle montagne et jeté là par quelque formidable convulsion. Tout autour, l'eau calme du grand fleuve joue parmi les roseaux, et des bergeronnettes tremblent sur la crête humide des cailloux.\n\nL'histoire du Malaquis est rude comme son nom, revêche comme sa silhouette. Ce ne fut que combats, sièges, assauts, rapines et massacres. Aux veillées du pays de Caux, on évoque en frissonnant les crimes qui s'y commirent. On raconte de mystérieuses légendes. On parle du fameux souterrain qui conduisait jadis à l'abbaye de Jumièges et au manoir d'Agnès Sorel, la belle amie de Charles VII.",
       "source": "Maurice Leblanc, Arsène Lupin, gentleman-cambrioleur, https://www.gutenberg.org/ebooks/32854"
     },
     {
@@ -332,7 +332,7 @@
       "kind": "crosslingual",
       "text": "Ein Mann will aus dem fahrenden Zug springen, doch der Zug wird langsamer",
       "expected": [
-        "fr-6"
+        "fr-7"
       ]
     },
     {
@@ -357,7 +357,7 @@
       "id": "q-x-en-fr-2",
       "lang": "en",
       "kind": "crosslingual",
-      "text": "The train slows down in the tunnel because repair work is going on",
+      "text": "The police in Rouen wait at the station for a disguised fugitive and search the coaches",
       "expected": [
         "fr-6"
       ]

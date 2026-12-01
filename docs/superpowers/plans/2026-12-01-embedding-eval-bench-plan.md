@@ -478,7 +478,7 @@ git commit -m "chore(tooling): add embedding bench report" --trailer "Assisted-b
 
 - [ ] **Step 1: Write the data**
 
-24 scenes of 600–1,200 characters, 8 per language: German from Hedwig Courths-Mahler, English from Arthur Conan Doyle, French from Maurice Leblanc. Public domain in the EU, quotation scale, `source` naming author, work and URL. Prefer plain narrative and dialogue over literary difficulty. 27 queries: 9 `lexical`, 9 `semantic`, 9 `crosslingual`, distributed so every language owns three lexical and three semantic queries and cross-lingual pairs cover de→en, de→fr and en→fr both ways.
+24 scenes of 600–1,200 characters, 8 per language: German from Theodor Fontane, English from Arthur Conan Doyle, French from Maurice Leblanc. Public domain in the EU, quotation scale, `source` naming author, work and URL. Prefer plain narrative and dialogue over literary difficulty. 27 queries: 9 `lexical`, 9 `semantic`, 9 `crosslingual`, distributed so every language owns three lexical and three semantic queries and cross-lingual pairs cover de→en, de→fr and en→fr both ways.
 
 - [ ] **Step 2: Write the test that pins the shape**
 

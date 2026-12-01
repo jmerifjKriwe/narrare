@@ -10,7 +10,15 @@ import pytest
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-from scripts.embedding_eval.__main__ import RunRecord, render_report, run_bench, slug
+from app.capabilities.knowledge.chunking import chunk_text
+from scripts.embedding_eval.__main__ import (
+    RunRecord,
+    main,
+    render_report,
+    run_bench,
+    slug,
+    write_report,
+)
 from scripts.embedding_eval.corpus import CorpusError, fingerprint, load_corpus
 from scripts.embedding_eval.metrics import cosine, mrr_at, rank_scenes, recall_at
 
@@ -211,7 +219,9 @@ async def test_run_bench_records_a_rank_beyond_the_limit(tmp_path: Path) -> None
     record = json.loads(written.read_text(encoding="utf-8"))
     assert record["per_query"][0]["rank"] == 2
     assert record["per_query"][0]["hit_ids"] == ["s1"]
+    assert record["retrieval"]["limit"] == 1
     assert record["metrics"]["recall_at_1"] == 0.0
+    assert record["metrics"]["recall_at_5"] == 0.0
 
 
 def _report_record(
@@ -316,8 +326,8 @@ def test_render_report_separates_a_foreign_fingerprint() -> None:
             ),
         ]
     )
-    assert text.index("current") < text.index("## Other corpora (not comparable)")
-    assert text.index("## Other corpora (not comparable)") < text.index("foreign")
+    assert text.index("current") < text.index("## Other corpora - bbbb")
+    assert text.index("## Other corpora - bbbb") < text.index("foreign")
 
 
 def test_render_report_formats_three_decimals() -> None:
@@ -371,3 +381,250 @@ def test_committed_gold_set_is_balanced() -> None:
         "crosslingual": 9,
     }
     assert all(600 <= len(scene.text) <= 1200 for scene in corpus.scenes)
+
+
+SCENES_JSON = Path("scripts/embedding_eval/corpus/cases.json")
+
+
+def test_committed_gold_set_names_every_scene() -> None:
+    corpus = load_corpus(SCENES_JSON)
+    named = {scene_id for query in corpus.queries for scene_id in query.expected}
+    assert named == {scene.id for scene in corpus.scenes}
+
+
+def test_committed_gold_set_splits_scenes_in_every_language() -> None:
+    corpus = load_corpus(SCENES_JSON)
+    for lang in ("de", "en", "fr"):
+        splits = [
+            scene
+            for scene in corpus.scenes
+            if scene.lang == lang and len(chunk_text(scene.text, 800)) > 1
+        ]
+        assert splits, f"no {lang} scene exercises the chunker at the default size"
+
+
+class _WidthProvider:
+    def __init__(self, chunk_width: int, query_width: int) -> None:
+        self.chunk_width = chunk_width
+        self.query_width = query_width
+        self.calls = 0
+
+    def describe(self) -> str:
+        return "stub"
+
+    def configuration_problems(self) -> list[str]:
+        return []
+
+    async def embed(self, texts: Sequence[str]) -> list[list[float]]:
+        self.calls += 1
+        width = self.chunk_width if self.calls == 1 else self.query_width
+        return [[1.0] * width for _ in texts]
+
+
+async def test_run_bench_refuses_widths_that_differ_between_batches(tmp_path: Path) -> None:
+    with pytest.raises(RuntimeError, match="width"):
+        await run_bench(
+            corpus_path=_write_cases(tmp_path),
+            chunk_size=800,
+            limit=5,
+            note="unit",
+            runs_dir=tmp_path / "runs",
+            provider=_WidthProvider(2, 3),
+        )
+    assert not (tmp_path / "runs").exists() or not any((tmp_path / "runs").iterdir())
+
+
+async def test_run_bench_refuses_zero_width_vectors(tmp_path: Path) -> None:
+    with pytest.raises(RuntimeError, match="zero-width"):
+        await run_bench(
+            corpus_path=_write_cases(tmp_path),
+            chunk_size=800,
+            limit=5,
+            note="unit",
+            runs_dir=tmp_path / "runs",
+            provider=_WidthProvider(0, 0),
+        )
+    assert not (tmp_path / "runs").exists() or not any((tmp_path / "runs").iterdir())
+
+
+class _NamedProvider(_StubProvider):
+    def __init__(self, name: str) -> None:
+        super().__init__()
+        self.name = name
+
+    def describe(self) -> str:
+        return self.name
+
+
+async def test_run_bench_does_not_borrow_a_model_name_for_the_fake_provider(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("NARRE_EMBEDDING_MODEL", "bge-m3")
+    written = await run_bench(
+        corpus_path=_write_cases(tmp_path),
+        chunk_size=800,
+        limit=5,
+        note="unit",
+        runs_dir=tmp_path / "runs",
+        provider=_NamedProvider("fake"),
+    )
+    record = json.loads(written.read_text(encoding="utf-8"))
+    assert record["embedding"]["model"] == "fake"
+    assert record["variant"].startswith("fake ")
+
+
+async def test_run_bench_keeps_a_configured_model_for_a_real_provider(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("NARRE_EMBEDDING_MODEL", "bge-m3")
+    written = await run_bench(
+        corpus_path=_write_cases(tmp_path),
+        chunk_size=800,
+        limit=5,
+        note="unit",
+        runs_dir=tmp_path / "runs",
+        provider=_NamedProvider("openai-compatible"),
+    )
+    record = json.loads(written.read_text(encoding="utf-8"))
+    assert record["embedding"]["model"] == "bge-m3"
+
+
+async def test_run_bench_keeps_two_runs_from_the_same_minute(tmp_path: Path) -> None:
+    runs_dir = tmp_path / "runs"
+    first = await run_bench(
+        corpus_path=_write_cases(tmp_path),
+        chunk_size=800,
+        limit=5,
+        note="first",
+        runs_dir=runs_dir,
+        provider=_StubProvider(),
+    )
+    second = await run_bench(
+        corpus_path=_write_cases(tmp_path),
+        chunk_size=800,
+        limit=5,
+        note="second",
+        runs_dir=runs_dir,
+        provider=_StubProvider(),
+    )
+    assert first != second
+    notes = {json.loads(path.read_text(encoding="utf-8"))["note"] for path in (first, second)}
+    assert notes == {"first", "second"}
+
+
+def test_main_reports_an_unknown_provider_without_a_traceback(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def boom() -> None:
+        raise RuntimeError("NARRE_EMBEDDING_PROVIDER must name an entry")
+
+    monkeypatch.setattr("scripts.embedding_eval.__main__.get_embedding_provider", boom)
+    assert main(["run"]) == 2
+
+
+def test_write_report_refuses_an_empty_runs_dir(tmp_path: Path) -> None:
+    runs = tmp_path / "runs"
+    runs.mkdir()
+    with pytest.raises(RuntimeError, match="no run records"):
+        write_report(runs)
+    assert not (tmp_path / "RESULTS.md").exists()
+
+
+def test_write_report_skips_a_file_that_is_not_a_run_record(tmp_path: Path) -> None:
+    runs = tmp_path / "runs"
+    runs.mkdir()
+    good = _report_record(
+        created="2026-12-01T10:00:00Z",
+        variant="good",
+        sha="aaaa",
+        recall_at_5=0.1,
+        semantic=0.1,
+        crosslingual=0.1,
+    )
+    (runs / "good.json").write_text(json.dumps(good), encoding="utf-8")
+    (runs / "foreign.json").write_text(json.dumps({"foo": 1}), encoding="utf-8")
+    written = write_report(runs)
+    text = written.read_text(encoding="utf-8")
+    assert "good" in text
+    assert "foo" not in text
+
+
+def test_render_report_names_the_provider() -> None:
+    text = render_report(
+        [
+            _report_record(
+                created="2026-12-01T10:00:00Z",
+                variant="v",
+                sha="aaaa",
+                recall_at_5=0.1,
+                semantic=0.1,
+                crosslingual=0.1,
+            )
+        ]
+    )
+    assert "Provider" in text
+    assert "stub" in text
+
+
+def test_render_report_escapes_a_pipe_in_the_note() -> None:
+    record = _report_record(
+        created="2026-12-01T10:00:00Z",
+        variant="v",
+        sha="aaaa",
+        recall_at_5=0.1,
+        semantic=0.1,
+        crosslingual=0.1,
+    )
+    record["note"] = "a | b"
+    assert r"a \| b" in render_report([record])
+
+
+def test_render_report_is_independent_of_input_order() -> None:
+    first = _report_record(
+        created="2026-12-01T10:00:00Z",
+        variant="a",
+        sha="aaaa",
+        recall_at_5=0.1,
+        semantic=0.1,
+        crosslingual=0.1,
+    )
+    second = _report_record(
+        created="2026-11-01T10:00:00Z",
+        variant="b",
+        sha="bbbb",
+        recall_at_5=0.2,
+        semantic=0.2,
+        crosslingual=0.2,
+    )
+    assert render_report([first, second]) == render_report([second, first])
+
+
+def test_render_report_makes_the_largest_group_primary() -> None:
+    older_one = _report_record(
+        created="2026-11-01T10:00:00Z",
+        variant="older-one",
+        sha="aaaa",
+        recall_at_5=0.1,
+        semantic=0.1,
+        crosslingual=0.1,
+    )
+    older_two = _report_record(
+        created="2026-11-02T10:00:00Z",
+        variant="older-two",
+        sha="aaaa",
+        recall_at_5=0.2,
+        semantic=0.2,
+        crosslingual=0.2,
+    )
+    newest = _report_record(
+        created="2026-12-01T10:00:00Z",
+        variant="newest",
+        sha="bbbb",
+        recall_at_5=0.3,
+        semantic=0.3,
+        crosslingual=0.3,
+    )
+    text = render_report([older_one, older_two, newest])
+    assert text.index("## Corpus aaaa") < text.index("## Other corpora - bbbb")
+    assert text.index("## Other corpora - bbbb") < text.index("newest")
+    assert "\n---\n" in text

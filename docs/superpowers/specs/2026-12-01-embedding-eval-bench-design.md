@@ -1,7 +1,7 @@
 # Embedding eval bench — design
 
 **Date:** 2026-12-01
-**Status:** awaiting approval
+**Status:** approved 2026-12-01
 **Scope:** developer tooling, no user-visible surface
 
 ## Intent

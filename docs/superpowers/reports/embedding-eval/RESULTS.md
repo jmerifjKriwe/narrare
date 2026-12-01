@@ -4,10 +4,10 @@
 
 Numbers are comparable only within one corpus fingerprint; runs under other fingerprints stay listed below, never ranked against these.
 
-## Corpus 50699ede
+## Corpus 9c3a2496
 
-Fingerprint: `50699ede51043b5de68a860eb37280ad5a15154aa8b0401c652ee5eba6735277`
+Fingerprint: `9c3a2496826744c7a7095da6bd0a8dc52dcd76b737a5e4a07ba9f1aebd646baa`
 
-| Date | Variant | Dim | Corpus | R@1 | R@5 | R@5 sem | R@5 xling | MRR@5 | p50 ms | Note |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 2026-12-01 13:20:28 | fake dense@800/5 | 384 | 50699ede | 0.296 | 0.556 | 0.667 | 0.000 | 0.401 | 1 | fake baseline, word hashing, not a model comparison |
+| Date | Provider | Variant | Dim | Corpus | R@1 | R@5 | R@5 sem | R@5 xling | MRR@5 | p50 ms | Note |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 2026-12-01 13:41:43 | fake | fake dense@800/5 | 384 | 9c3a2496 | 0.296 | 0.556 | 0.667 | 0.000 | 0.398 | 2 | fake baseline, word hashing, not a model comparison |
