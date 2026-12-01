@@ -1321,6 +1321,42 @@ describe("the continuation wiring (Task 16) — the page's own doors", () => {
     await waitFor(() => expect(screen.queryByTestId("ghost-preview")).toBeNull());
   }, 15000);
 
+  it("a shell menu over an open drawer owns Esc — the drawer waits (#1135)", async () => {
+    await openWithPendingGhost();
+    fireEvent.click(
+      screen.getByRole("button", { name: de["writing.workspace.mobile.structure"] }),
+    );
+    expect(
+      screen.getByRole("dialog", { name: de["writing.workspace.mobile.structure"] }),
+    ).toBeTruthy();
+
+    fireEvent.click(
+      within(screen.getByRole("banner")).getByRole("button", {
+        name: de["shell.rail.user.named"].replace("{name}", de["shell.rail.user"]),
+      }),
+    );
+    expect(await screen.findByRole("menu", { name: de["shell.rail.user"] })).toBeTruthy();
+
+    // The shell menu is the foreground surface: one Escape closes it, and the
+    // drawer beneath it keeps standing.
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() =>
+      expect(screen.queryByRole("menu", { name: de["shell.rail.user"] })).toBeNull(),
+    );
+    expect(
+      screen.getByRole("dialog", { name: de["writing.workspace.mobile.structure"] }),
+    ).toBeTruthy();
+
+    // The next Escape is the drawer's own; the proposal still waits.
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", { name: de["writing.workspace.mobile.structure"] }),
+      ).toBeNull(),
+    );
+    expect(screen.getByRole("button", { name: PILL })).toBeTruthy();
+  }, 15000);
+
   it("an open shell menu owns Esc — it closes first, the ghost waits (#1135)", async () => {
     await openWithPendingGhost();
     // The topbar's user menu is a SHELL overlay: it stands outside the page's

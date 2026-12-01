@@ -546,11 +546,13 @@ export function WorkspacePage() {
   // The drawer's modal keyboard contract: Tab wraps inside it and Escape
   // answers through the page's own close. `!foregroundOpen` is the yield —
   // a dialog opened from the drawer keeps its own trap and its own Escape.
+  // A shell overlay is foreground too: while one stands, the drawer's trap
+  // yields so only the menu answers the first Escape (#1135).
   useModalKeys(explorerPanelRef, closeMobilePanel, {
-    enabled: mobilePanel === "explorer" && !foregroundOpen,
+    enabled: mobilePanel === "explorer" && !foregroundOpen && !shellOverlayOpen,
   });
   useModalKeys(dockPanelRef, closeMobilePanel, {
-    enabled: mobilePanel === "dock" && !foregroundOpen,
+    enabled: mobilePanel === "dock" && !foregroundOpen && !shellOverlayOpen,
   });
 
   // --- The tree's CRUD (Task 13) — the page owns the writes ---------------
