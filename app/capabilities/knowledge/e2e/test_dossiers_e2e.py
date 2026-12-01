@@ -34,6 +34,12 @@ pytestmark = [pytest.mark.e2e, pytest.mark.timeout(240)]
 
 BASE = WEB_URL
 
+# The shell's first paint waits for the settings row and its catalog, so a
+# cold stack can legitimately take longer than expect()'s five seconds. The
+# boot's named wait stands meanwhile; the navigation waits for the page
+# behind it.
+BOOT_TIMEOUT = 15_000
+
 CAST_PROSE = "Mira trifft Kavic auf Vulkan."
 
 
@@ -49,7 +55,7 @@ def _seed_dossiers() -> tuple[str, dict[str, str]]:
 
 def _goto_dossiers(page: Page, novel_id: str) -> None:
     page.goto(f"{BASE}/novels/{novel_id}/knowledge/dossiers")
-    expect(page.get_by_test_id("dossiers-page")).to_be_visible()
+    expect(page.get_by_test_id("dossiers-page")).to_be_visible(timeout=BOOT_TIMEOUT)
 
 
 def test_the_dossiers_browse_the_real_cast(page: Page, installed: Stack) -> None:
@@ -206,7 +212,7 @@ def test_the_sibling_doors_carry_living_selections(page: Page, installed: Stack)
     page.get_by_test_id("dossier-open-graph").click()
     expect(page).to_have_url(f"{BASE}/novels/{novel_id}/knowledge/graph?entity={ids['Kavic']}")
     page.get_by_test_id("graph-dossiers-door").click()
-    expect(page.get_by_test_id("dossiers-page")).to_be_visible()
+    expect(page.get_by_test_id("dossiers-page")).to_be_visible(timeout=BOOT_TIMEOUT)
 
     # The sources doors carry no selection — documents are the library's.
     page.get_by_test_id("dossiers-sources-door").click()

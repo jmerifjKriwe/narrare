@@ -272,8 +272,9 @@ def test_a_leave_with_a_standing_ghost_asks_nothing(page: Page, installed: Stack
     assert seen == []
 
     # The route leave: the shelf lands, no Abschiedsschutz stands between.
+    # The brand link is the atelier on every face (#1027).
     _continue(page)
-    page.locator("header").get_by_role("link", name="Manuscripts").click()
+    page.locator("header").get_by_role("link", name="Atelier").click()
     expect(page).to_have_url(BASE + "/")
     expect(page.get_by_role("heading", name="Das Bücherregal")).to_be_visible()
     expect(page.get_by_role("alertdialog")).to_have_count(0)

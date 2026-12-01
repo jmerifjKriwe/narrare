@@ -19,7 +19,7 @@ import { useEffect, useId, useRef, useState } from "react";
 
 import { useTranslation } from "@shell/lib/i18n";
 import { queryClient, useSettings } from "@shell/lib/query";
-import { useModalKeys } from "@shell/ui/modalKeys";
+import { useEscapeRefusal, useModalKeys } from "@shell/ui/modalKeys";
 
 import { formatGoalInput, parseWordGoal } from "./bookSettings";
 import { ErrorLine, Spinner } from "./TreeDialogs";
@@ -90,9 +90,10 @@ export function GoalSetterDialog({
     };
   }, [openerId]);
 
-  useModalKeys(panelRef, () => {
-    if (!busy && !dirty) onClose();
-  });
+  // The setter's Escape hold (#1024): a running write or standing answers
+  // speak the reason instead of holding the key silently.
+  const escapeRefusal = useEscapeRefusal(busy, dirty);
+  const escapeNotice = useModalKeys(panelRef, onClose, { refusal: escapeRefusal });
 
   function save() {
     if (!ready) return;
@@ -142,6 +143,7 @@ export function GoalSetterDialog({
         aria-labelledby={headingId}
         className="w-full max-w-sm space-y-3 rounded-lg border border-border bg-panel p-5 shadow-overlay"
       >
+        {escapeNotice}
         <div>
           <h2 id={headingId} className={`${SERIF} text-body font-semibold text-foreground`}>
             {t(kind === "daily" ? "writing.workspace.goal.dailyTitle" : "writing.workspace.goal.chapterTitle")}

@@ -633,7 +633,7 @@ describe("the leave guard (Kachel 10) — flush first, ask only on a failed writ
     await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
     await typeIntoScene(" Ungesichert.");
 
-    // A route leave (the topbar's Manuscripts link path) flushes, fails, blocks.
+    // A route leave (the topbar's Atelier link path) flushes, fails, blocks.
     // The blocker holds the navigate promise until the dialog is answered, so
     // it is fired, not awaited — the resolver raises the guard meanwhile.
     void router.navigate({ to: "/" });

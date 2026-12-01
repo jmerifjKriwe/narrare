@@ -458,6 +458,24 @@ def test_the_writes_never_wipe_a_standing_sibling(page: Page, installed: Stack) 
     expect(page.locator("html")).not_to_have_attribute("data-theme", ".+")
 
 
+def test_the_settings_pages_hold_one_main_landmark(page: Page, installed: Stack) -> None:
+    """#1019: the shell owns the page's one ``<main>``; each settings page
+    renders its content inside it, never a second landmark. The pages' own
+    roots are blocks (the vitest suites pin that); this leg proves the
+    composed document in the browser for the two pages this capability owns.
+    The prompts page is the prompts capability's, so its landmark proof
+    lives in that capability's suite (capability isolation)."""
+    for path, marker in (
+        ("/settings", "settings-page"),
+        ("/settings/ai-regeln", "ai-rules-page"),
+    ):
+        page.goto(BASE + path)
+        expect(page.get_by_test_id(marker)).to_be_visible()
+        expect(page.get_by_role("main")).to_have_count(1)
+        # The page's content stands inside the shell's main, not beside it.
+        expect(page.get_by_test_id(marker).locator("xpath=ancestor::main")).to_have_count(1)
+
+
 def test_the_dark_settings_clear_the_axe_floor(page: Page, installed: Stack) -> None:
     """The surface and the standing user menu on the tokens' dark halves —
     the same WCAG A/AA floor the light face clears, with the dark boot

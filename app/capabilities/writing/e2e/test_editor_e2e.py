@@ -20,6 +20,7 @@ import pytest
 from playwright.sync_api import Dialog, Locator, Page, expect
 
 from app.capabilities.writing.e2e.conftest import (
+    await_stored_body,
     create_chapter,
     create_novel,
     set_theme,
@@ -222,7 +223,7 @@ def test_a_second_tabs_save_refuses_the_stale_body_and_the_overwrite_lands(
     # The one door: the named overwrite lands this page's words.
     page.get_by_role("button", name="Trotzdem speichern").click()
     expect(page.get_by_text("Automatisch gesichert")).to_be_visible(timeout=10_000)
-    assert _stored_body(scene_id) == "Aus diesem Tab."
+    await_stored_body(scene_id, "Aus diesem Tab.")
 
     page.reload()
     expect(page.get_by_role("textbox", name=PROSE)).to_contain_text("Aus diesem Tab.")
@@ -260,8 +261,9 @@ def test_leaving_with_a_failed_save_asks_first(page: Page, installed: Stack) -> 
         expect(page.get_by_role("heading", name="Die zweite", exact=True)).to_be_visible()
         expect(page.get_by_role("textbox", name=PROSE)).to_contain_text("Bleibt hier.")
 
-        # A route leave (the topbar's Manuscripts link) asks the same way.
-        page.locator("header").get_by_role("link", name="Manuscripts").click()
+        # A route leave (the topbar's brand link, named Atelier on every
+        # face — #1027) asks the same way.
+        page.locator("header").get_by_role("link", name="Atelier").click()
         guard = page.get_by_role("alertdialog")
         expect(guard).to_be_visible(timeout=10_000)
         guard.get_by_role("button", name="Bleiben").click()

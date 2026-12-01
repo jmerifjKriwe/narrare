@@ -21,7 +21,9 @@
  */
 import { Suspense, type ReactNode } from "react";
 
+import { useTranslation } from "../lib/i18n";
 import { IconRail } from "./IconRail";
+import { ShellStatus } from "./ShellStatus";
 import { TopBar } from "./TopBar";
 import { UpdateBanner } from "./UpdateBanner";
 
@@ -33,6 +35,7 @@ export function ChromeFrame({
   standalone?: boolean;
   children: ReactNode;
 }) {
+  const t = useTranslation();
   return (
     <div className={standalone ? "contents" : "flex h-dvh flex-col"}>
       {!standalone && <TopBar />}
@@ -52,11 +55,13 @@ export function ChromeFrame({
             content inside it. tabIndex makes the landing hold focus —
             fragment navigation focuses a target only if it can. Capability
             pages load lazily, each as its own bundle chunk; the one
-            boundary lives in the shell so no capability needs one, and the
-            fallback is null on purpose — the gap while a chunk arrives
-            stays quiet. */}
+            boundary lives in the shell so no capability needs one, and its
+            fallback is the shell's pending face — a named wait, never a
+            blank page while a chunk arrives (#1034). */}
         <main id="main" tabIndex={0} className={standalone ? undefined : "flex-1 overflow-y-auto"}>
-          <Suspense fallback={null}>{children}</Suspense>
+          <Suspense fallback={<ShellStatus testId="shell-route-loading" label={t("shell.loadingPage")} />}>
+            {children}
+          </Suspense>
         </main>
       </div>
     </div>

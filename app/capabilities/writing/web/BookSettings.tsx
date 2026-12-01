@@ -49,7 +49,7 @@ import { localeOrder } from "@shell/lib/generated/catalogs";
 import { useTranslation, type MessageKey } from "@shell/lib/i18n";
 import { queryClient } from "@shell/lib/query";
 import { Icon, type IconName } from "@shell/ui/icons";
-import { useModalKeys } from "@shell/ui/modalKeys";
+import { useEscapeRefusal, useModalKeys } from "@shell/ui/modalKeys";
 
 import {
   formatGoalInput,
@@ -372,9 +372,10 @@ function SettingsForm({
     };
   }, [openerId]);
 
-  useModalKeys(panelRef, () => {
-    if (!busy && !dirty) onClose();
-  });
+  // The settings' Escape hold (#1024): a running write or standing answers
+  // speak the reason instead of holding the key silently.
+  const escapeRefusal = useEscapeRefusal(busy, dirty);
+  const escapeNotice = useModalKeys(panelRef, onClose, { refusal: escapeRefusal });
 
   /** The one save: validate, build the diff, ride the novel PATCH, close
    *  on success. A refusal keeps every answer and stands the family's
@@ -522,6 +523,14 @@ function SettingsForm({
             <Icon name="cross" size={13} />
           </button>
         </header>
+
+        {/* The Escape hold sits on the panel's fixed axis, between the
+            header and the scrolling body: a writer deep in the five sections
+            still sees why the key did not close (#1024). `empty:hidden` keeps
+            the bar at zero height until a refusal exists — and at zero height
+            while the region is still empty, so the sentence appearing is the
+            only growth. */}
+        <div className="empty:hidden shrink-0 px-7 pt-3">{escapeNotice}</div>
 
         {/* The scrolling body — the five sections, the draft's divide. */}
         <div className="flex-1 space-y-7 overflow-y-auto p-7 [scrollbar-color:var(--color-outline-variant)_transparent] [scrollbar-width:thin]">

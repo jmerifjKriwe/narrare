@@ -206,7 +206,7 @@ describe("the dock's geometry after the knowledge retirement", () => {
     expect(screen.queryByText("Permafrost Station 7")).toBeNull();
   });
 
-  it("the foot's ⌘J chip and layout tune stay disabled with their marks (#869, #881)", async () => {
+  it("the foot's assistant chip and layout tune stay disabled with their marks (#869, #881)", async () => {
     await renderDock();
     const foot = screen.getByTestId("dock-foot");
     const assistant = within(foot).getByText(de["writing.workspace.dock.assistant"]);
@@ -297,11 +297,28 @@ describe("the remaining interims speak their child issue's own language", () => 
     expect(layout.getAttribute("title")).toBe("Workspace-Layout (Noch nicht verfügbar.)");
   });
 
-  it("the ⌘J chip carries the status mark and keeps its shortcut name (#869)", async () => {
+  it("the assistant chip carries the status mark and the platform's real shortcut (#869, #1023)", async () => {
     await renderDock();
     const foot = screen.getByTestId("dock-foot");
     expect(within(foot).getByText("Noch nicht verfügbar.")).toBeTruthy();
     expect(within(foot).getByText("KI-Assistent")).toBeTruthy();
+    // Off Apple platforms the cap names the Ctrl key it means — the visible
+    // ink and the accessible name agree, and no U+2318 is rendered.
+    const keycap = within(foot).getByRole("img", { name: "Ctrl+J" });
+    expect(keycap.tagName).toBe("KBD");
+    expect(keycap.querySelector("svg")).toBeNull();
+    expect(keycap.textContent).toBe("Ctrl+J");
+    expect(foot.textContent).not.toContain("⌘");
+  });
+
+  it("on macOS the assistant chip keeps the command notation (#1023)", async () => {
+    vi.stubGlobal("navigator", {
+      language: "de-DE",
+      languages: ["de-DE"],
+      userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_5) AppleWebKit/537.36",
+    });
+    await renderDock();
+    const foot = screen.getByTestId("dock-foot");
     // The keycap's accessible name keeps the command modifier; the visible
     // ink is the app's SVG plus the bundled mono J, and no U+2318 text.
     const keycap = within(foot).getByRole("img", { name: "⌘J" });
