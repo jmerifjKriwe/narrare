@@ -278,7 +278,10 @@ direct push is covered by the nightly; the nightly runs every capability.
 `release-please` runs separately. The wall clock is the longest capability suite —
 the suites run side by side, the aggregator waits on them in seconds.
 
-**`justfile` budgets 24 public recipes.** It carries 27: `check-generated`, `test-frontend-changed` and `fuzz` are the three additions §2's governance counters record. The list below is the 24 the architecture targets.
+**`justfile` budgets 24 public recipes.** The live count is `just --list`'s, not a
+number kept here; `check-generated`, `test-frontend-changed` and `fuzz` were the
+first three additions beyond the budget (§2's governance counters, 2026-11-09),
+and later gates added more. The list below is the 24 the architecture targets.
 
 ```text
 dev, dev-api, dev-web, dev-services, dev-services-stop, dev-setup,
@@ -595,8 +598,9 @@ trigger that would build the missing piece.
   only when `main` carries a commit the last successful nightly did not test;
   an unchanged `main` skips every job through one guard, and a direct push
   to `main` is covered by it.
-- **Recipes: 27** — the justfile's count; §6 budgets 24 and §2 records the
-  three-recipe deviation.
+- **The recipe count is `just --list`'s, not a figure kept here.** §6 budgets
+  24 and §2 records the deviation; a snapshot in this section would go stale
+  with the next recipe, so the command is the authority.
 - **The web shell is a Vite SPA, not Next.js.** Every page was a client
   component, so Next contributed a file router and a dev proxy while costing a
   third runtime in the packaging ladder (ADR-101) and a `next start` process in
