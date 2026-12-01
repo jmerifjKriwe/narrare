@@ -15,6 +15,7 @@ unload prompt. Every face clears the axe WCAG A/AA floor, light and dark.
 import re
 from typing import TYPE_CHECKING
 
+import httpx
 import pytest
 from playwright.sync_api import Dialog, Locator, Page, expect
 
@@ -25,7 +26,7 @@ from app.capabilities.writing.e2e.conftest import (
     write_scene,
 )
 from app.kernel.testing.a11y import assert_accessible
-from app.kernel.testing.stack import WEB_URL
+from app.kernel.testing.stack import API_URL, WEB_URL
 
 if TYPE_CHECKING:
     from app.kernel.testing.stack import Stack
@@ -42,6 +43,17 @@ def _seed_scene(title: str = "Die Szene", body: str = "") -> tuple[str, str]:
     chapter = create_chapter(str(novel["id"]), "Erstes Kapitel")
     scene = write_scene(str(chapter["id"]), body, title=title)
     return str(novel["id"]), str(scene["id"])
+
+
+CONFLICT_NOTE = "In einem anderen Tab geändert — deine Fassung steht noch hier."
+
+
+def _stored_body(scene_id: str) -> str:
+    """The scene's row as the server holds it — the race's truth, not the page."""
+    with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+        response = client.get(f"/api/writing/scenes/{scene_id}")
+    response.raise_for_status()
+    return response.json()["body"]
 
 
 def _open(page: Page, novel_id: str) -> None:
@@ -137,6 +149,83 @@ def test_a_refused_save_is_named_and_retries(page: Page, installed: Stack) -> No
 
     page.reload()
     expect(page.get_by_role("textbox", name=PROSE)).to_contain_text("Den niemand speichert.")
+    assert_accessible(page)
+
+
+def test_a_second_tabs_save_refuses_the_stale_body_and_the_overwrite_lands(
+    page: Page, installed: Stack
+) -> None:
+    """Two tabs, one scene (#896): the page loaded the empty body; another
+    writer saves prose first; the page's next autosave carries the stamp it
+    was written from and the server refuses it — the other tab's words stand,
+    the page's draft is named as a conflict and stays in the editor, and the
+    named overwrite is the one door that lands it."""
+    novel_id, scene_id = _seed_scene()
+    _open(page, novel_id)
+    # The other tab saves behind this page's back: the stamp moves.
+    with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+        other = client.put(f"/api/writing/scenes/{scene_id}", json={"body": "Aus dem anderen Tab."})
+    assert other.status_code == 200
+
+    with page.expect_response(
+        lambda response: (
+            f"/api/writing/scenes/{scene_id}" in response.url
+            and response.request.method == "PUT"
+            and response.status == 409
+        )
+    ):
+        _type(page, "Aus diesem Tab.")
+    # The refusal is named beside the text; the generic failure sentence
+    # would hide the cause and does not stand in for it.
+    expect(page.get_by_text(CONFLICT_NOTE)).to_be_visible(timeout=10_000)
+    expect(page.get_by_text("Automatische Sicherung fehlgeschlagen")).to_have_count(0)
+    # The draft is still in the editor, the row still the other tab's words.
+    expect(page.get_by_role("textbox", name=PROSE)).to_contain_text("Aus diesem Tab.")
+    assert _stored_body(scene_id) == "Aus dem anderen Tab."
+    assert_accessible(page)
+
+    # The conflict line holds at a 360 px phone: it wraps instead of
+    # widening the page (the sentence and the door both stay reachable).
+    wide = page.viewport_size
+    page.set_viewport_size({"width": 360, "height": 800})
+    try:
+        # The foot sits at the card's end (the stage scrolls); reach it, then
+        # measure: the line must wrap inside the phone's width.
+        page.get_by_test_id("save-conflict").scroll_into_view_if_needed()
+        probe = page.evaluate(
+            """() => {
+                const node = document.querySelector('[data-testid="save-conflict"]');
+                const rect = node.getBoundingClientRect();
+                return { top: rect.top, bottom: rect.bottom, width: rect.width,
+                         height: rect.height, viewport: window.innerHeight };
+            }"""
+        )
+        assert probe["height"] > 0, probe
+        assert probe["top"] < probe["viewport"] and probe["bottom"] > 0, probe
+        # Scoped to the line itself, not the whole 360 px workspace (the
+        # desktop-first columns already overflow that phone width on their
+        # own): the conflict must wrap inside its box, never widen it.
+        measured = page.evaluate(
+            """() => {
+                const node = document.querySelector('[data-testid="save-conflict"]');
+                return node === null
+                    ? null
+                    : [node.scrollWidth, node.clientWidth];
+            }"""
+        )
+        assert measured is not None, "the conflict line did not render"
+        assert measured[0] <= measured[1] + 1, measured
+    finally:
+        if wide is not None:
+            page.set_viewport_size(wide)
+
+    # The one door: the named overwrite lands this page's words.
+    page.get_by_role("button", name="Trotzdem speichern").click()
+    expect(page.get_by_text("Automatisch gesichert")).to_be_visible(timeout=10_000)
+    assert _stored_body(scene_id) == "Aus diesem Tab."
+
+    page.reload()
+    expect(page.get_by_role("textbox", name=PROSE)).to_contain_text("Aus diesem Tab.")
     assert_accessible(page)
 
 

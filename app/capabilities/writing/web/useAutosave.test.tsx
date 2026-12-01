@@ -26,11 +26,22 @@ const SCENE = "s1";
 const CHAPTER = "c1";
 const NOVEL = "n1";
 
-function ok() {
-  return { error: undefined, response: new Response(null, { status: 200 }) };
+function ok(bodyVersion = "v-next") {
+  return {
+    data: { body_version: bodyVersion },
+    error: undefined,
+    response: new Response(null, { status: 200 }),
+  };
 }
 function refused() {
   return { error: { detail: "no" }, response: new Response(null, { status: 500 }) };
+}
+/** The other tab saved first: the stamp moved, the stored scene rides the 409. */
+function conflict() {
+  return {
+    error: { detail: { code: "scene_conflict", scene: { body_version: "v-other" } } },
+    response: new Response(null, { status: 409 }),
+  };
 }
 
 /** A PUT whose answer the test holds — the in-flight window. */
@@ -42,8 +53,8 @@ function deferred() {
   return { promise, resolve };
 }
 
-function mount() {
-  return renderHook(() => useAutosave(SCENE, CHAPTER, NOVEL));
+function mount(version: string | null = null) {
+  return renderHook(() => useAutosave(SCENE, CHAPTER, NOVEL, version));
 }
 
 /** Advance the fake clock inside act, so the debounce's async write and the
@@ -144,7 +155,11 @@ describe("the flush", () => {
     });
     expect(outcome).toBe("saved");
     expect(api.PUT).toHaveBeenCalledTimes(2);
-    expect(api.PUT.mock.calls[1][1].body).toEqual({ body: "zweiter" });
+    // The newer draft is written from the body the first answer landed.
+    expect(api.PUT.mock.calls[1][1].body).toEqual({
+      body: "zweiter",
+      expected_version: "v-next",
+    });
     expect(result.current.status).toBe("saved");
   });
 });
@@ -213,6 +228,93 @@ describe("discard and stale answers", () => {
     });
     expect(outcome).toBe("stale");
     expect(result.current.status).toBe("idle");
+  });
+});
+
+describe("the stale body (two tabs, one scene)", () => {
+  it("a save carries the prose stamp it was written from", async () => {
+    const { result } = mount("v1");
+    act(() => result.current.schedule("Ein neuer Satz."));
+    await tick(AUTOSAVE_DELAY_MS);
+    expect(api.PUT.mock.calls[0][1].body).toEqual({
+      body: "Ein neuer Satz.",
+      expected_version: "v1",
+    });
+  });
+
+  it("a moved stamp is a named conflict: the draft is kept, the server copy is not adopted", async () => {
+    api.PUT.mockResolvedValueOnce(conflict());
+    const { result } = mount("v1");
+    act(() => result.current.schedule("Meine Fassung."));
+    await tick(AUTOSAVE_DELAY_MS);
+    expect(result.current.status).toBe("failed");
+    expect(result.current.conflict).toBe(true);
+    // The draft stays in memory, still written from the old stamp: a plain
+    // retry must not turn into a silent overwrite of the other tab's words.
+    api.PUT.mockResolvedValueOnce(conflict());
+    await act(async () => {
+      await result.current.flush();
+    });
+    expect(api.PUT.mock.calls[1][1].body).toEqual({
+      body: "Meine Fassung.",
+      expected_version: "v1",
+    });
+    expect(result.current.conflict).toBe(true);
+  });
+
+  it("a background refetch does not hand the stale document a newer stamp", async () => {
+    // The page may refetch after another tab's save while this editor still
+    // holds the old document. Adopting that stamp would let the stale body
+    // win silently — the very race the guard exists for.
+    const { result, rerender } = renderHook(
+      (props: { version: string; epoch: string }) =>
+        useAutosave(SCENE, CHAPTER, NOVEL, props.version, props.epoch),
+      { initialProps: { version: "v1", epoch: "desk" } },
+    );
+    rerender({ version: "v-other", epoch: "desk" });
+    act(() => result.current.schedule("Meine Fassung."));
+    await tick(AUTOSAVE_DELAY_MS);
+    expect(api.PUT.mock.calls[0][1].body).toEqual({
+      body: "Meine Fassung.",
+      expected_version: "v1",
+    });
+  });
+
+  it("a document re-initialized from a fresh read (the zen swap) adopts its stamp", async () => {
+    const { result, rerender } = renderHook(
+      (props: { version: string; epoch: string }) =>
+        useAutosave(SCENE, CHAPTER, NOVEL, props.version, props.epoch),
+      { initialProps: { version: "v1", epoch: "desk" } },
+    );
+    rerender({ version: "v-zen", epoch: "zen" });
+    act(() => result.current.schedule("Aus dem frischen Dokument."));
+    await tick(AUTOSAVE_DELAY_MS);
+    expect(api.PUT.mock.calls[0][1].body).toEqual({
+      body: "Aus dem frischen Dokument.",
+      expected_version: "v-zen",
+    });
+  });
+
+  it("the overwrite is the explicit unconditional write and adopts the landed stamp", async () => {
+    api.PUT.mockResolvedValueOnce(conflict());
+    const { result } = mount("v1");
+    act(() => result.current.schedule("Meine Fassung."));
+    await tick(AUTOSAVE_DELAY_MS);
+    expect(result.current.conflict).toBe(true);
+    api.PUT.mockResolvedValueOnce(ok("v2"));
+    await act(async () => {
+      await result.current.overwrite();
+    });
+    expect(api.PUT.mock.calls[1][1].body).toEqual({ body: "Meine Fassung." });
+    expect(result.current.conflict).toBe(false);
+    expect(result.current.status).toBe("saved");
+    // The next save carries the landed stamp, not the stale one.
+    act(() => result.current.schedule("Weiter."));
+    await tick(AUTOSAVE_DELAY_MS);
+    expect(api.PUT.mock.calls[2][1].body).toEqual({
+      body: "Weiter.",
+      expected_version: "v2",
+    });
   });
 });
 

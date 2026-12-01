@@ -1,6 +1,7 @@
 """Writing logic. Routers delegate here; this module knows the unit of work."""
 
 import contextlib
+import hashlib
 import zlib
 from collections.abc import Sequence  # noqa: TC003
 from datetime import UTC, datetime, timedelta
@@ -84,6 +85,16 @@ class OrderMismatchError(Exception):
         self.current = current
 
 
+class SceneConflictError(Exception):
+    """A body write carried a stale stamp — another writer saved first.
+    ``current`` is the stored scene, the truth the refused writer's surface
+    shows so the conflict can be named instead of the words silently lost."""
+
+    def __init__(self, current: SceneRead) -> None:
+        super().__init__("scene conflict")
+        self.current = current
+
+
 class ArchiveTooLargeError(Exception):
     """The archive is larger than MAX_ARCHIVE_BYTES."""
 
@@ -126,6 +137,14 @@ cannot hand the points loop an unbounded window (CWE-606)."""
 
 _ARCHIVE = "<archive>"
 """The whole archive, when no single file is at fault — the engine's own word."""
+
+
+def body_version(body: str) -> str:
+    """The prose's stamp: the body's SHA-256, the scene read's
+    ``body_version`` and the value a body write carries back as
+    ``expected_version``. Content, not a row timestamp — a title or label
+    edit leaves it alone, so the conflict is exactly the prose race."""
+    return hashlib.sha256(body.encode("utf-8")).hexdigest()
 
 
 class WritingService:
@@ -783,8 +802,13 @@ class WritingService:
         return self._scene_with_words(scene, words)
 
     def _scene_with_words(self, scene: Scene, word_count: int) -> SceneRead:
-        """One scene row as the response shape, its derived word count filled."""
-        return SceneRead.model_validate(scene).model_copy(update={"word_count": word_count})
+        """One scene row as the response shape, its derived word count and
+        prose stamp filled. The stamp is the body's hash, not the row's
+        ``updated_at``: a title or label edit in another tab must not refuse
+        the writer's next prose save, while another tab's prose write must."""
+        return SceneRead.model_validate(scene).model_copy(
+            update={"word_count": word_count, "body_version": body_version(scene.body)}
+        )
 
     @staticmethod
     def _scene_updates(changes: SceneUpdate) -> dict[str, str | None]:
@@ -817,8 +841,17 @@ class WritingService:
         accumulates on today's row in the same transaction. A title- or
         label-only edit is a zero diff and writes no activity row.
 
-        Return the scene with its word count; raise NotFoundError if it is
-        absent or another user's.
+        A carried ``expected_version`` makes a BODY write a compare-and-swap
+        against the body read under that same lock: a stamp that moved — a
+        second tab saved the prose first — raises ``SceneConflictError``
+        carrying the stored scene, and nothing is written. A metadata write
+        ignores the stamp (the stamp is the prose's): it still takes the
+        book's lock and may wait behind a prose write, but it is never
+        refused with a 409. Absent is the explicit overwrite, the conflict
+        face's own door and the metadata PUTs' unchanged contract.
+
+        Return the scene with its word count and prose stamp; raise
+        NotFoundError if it is absent or another user's.
         """
         scene = await self.get_scene(scene_id)
         chapter = await self.get_chapter(scene.chapter_id)
@@ -830,6 +863,18 @@ class WritingService:
         # land on the day's row twice. The second writer waits, then reads
         # the first writer's committed scene (positions.py).
         old_body = await self.scenes.committed_body(scene_id)
+        if old_body is None:
+            # A delete committed while this save waited for the lock: the
+            # row is gone, and the answer is the one every absent scene gets.
+            raise NotFoundError
+        expected = changes.expected_version
+        body_written = changes.body is not None and "body" in changes.model_fields_set
+        if expected is not None and body_written and expected != body_version(old_body):
+            # The stored row is the truth the conflict face shows; refresh
+            # the pre-lock instance, which may predate the other writer.
+            await self.session.refresh(scene)
+            (words,) = await self.scenes.count_words(scene.body)
+            raise SceneConflictError(self._scene_with_words(scene, words))
         updates = self._scene_updates(changes)
         # The activity's diff: both sides count through the shelf's one
         # whitespace rule. A title- or label-only edit — or a body that

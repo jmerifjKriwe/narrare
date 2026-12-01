@@ -54,6 +54,7 @@ const SCENE: Scene = {
   story_time: "27. Oktober 2094, 03:14 UTC",
   position: 2,
   word_count: 1,
+  body_version: "v-s1",
   created_at: "2026-11-01T10:00:00Z",
   updated_at: "2026-11-14T09:30:00Z",
 };

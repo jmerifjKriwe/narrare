@@ -44,6 +44,7 @@ class ErrorCode(StrEnum):
     RELATION_DUPLICATE = "relation-duplicate"
     RELATION_LIMIT = "relation-limit"
     RELATION_TARGET_INVALID = "relation-target-invalid"
+    SCENE_CONFLICT = "scene_conflict"
     SESSION_CLOSED = "session-closed"
     SUGGESTION_MISMATCH = "suggestion-mismatch"
     TARGET_NOT_EMPTY = "target_not_empty"

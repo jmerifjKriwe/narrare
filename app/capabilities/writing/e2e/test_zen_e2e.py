@@ -21,6 +21,7 @@ fidelity pass (the PR4 ghost-ink discipline, gap ledger).
 import re
 from typing import TYPE_CHECKING
 
+import httpx
 import pytest
 from playwright.sync_api import Page, expect
 
@@ -32,7 +33,7 @@ from app.capabilities.writing.e2e.conftest import (
     write_scene,
 )
 from app.kernel.testing.a11y import assert_accessible
-from app.kernel.testing.stack import WEB_URL
+from app.kernel.testing.stack import API_URL, WEB_URL
 
 if TYPE_CHECKING:
     from app.kernel.testing.stack import Stack
@@ -42,6 +43,7 @@ pytestmark = [pytest.mark.e2e, pytest.mark.timeout(240)]
 BASE = WEB_URL
 PROSE = "Szenenprosa"  # the editor textbox's accessible name
 PILL = re.compile("Vorschlag übernehmen")
+CONFLICT_NOTE = "In einem anderen Tab geändert — deine Fassung steht noch hier."
 
 # The dim is the draft's own geometry (zen-focus-2.html:234 — the prose flow's
 # `opacity-30 … hover:opacity-50`, „Gedimmte frühere Absätze"), below the AA
@@ -90,6 +92,14 @@ def _enter_zen(page: Page, novel_id: str) -> None:
     expect(page.get_by_test_id("zen-mode")).to_be_visible()
     # The columns unmount — one live editor at a time (the swap IS the design).
     expect(page.get_by_test_id("explorer-tree")).to_have_count(0)
+
+
+def _stored_body(scene_id: str) -> str:
+    """The scene's row as the server holds it — the race's truth, not the room."""
+    with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+        response = client.get(f"/api/writing/scenes/{scene_id}")
+    response.raise_for_status()
+    return response.json()["body"]
 
 
 def test_f9_enters_zen_and_the_prose_stands_centered(page: Page, installed: Stack) -> None:
@@ -274,6 +284,58 @@ def test_the_timer_and_session_counter_are_session_only(page: Page, installed: S
     expect(page.get_by_test_id("zen-mode")).to_be_visible()
     expect(room.get_by_text("Sitzung: 0 W")).to_be_visible()
     expect(timer.get_by_text(re.compile(r"^2[45]:[0-5]\d$"))).to_be_visible()
+
+
+def test_a_conflict_in_zen_is_named_and_the_overwrite_lands_in_place(
+    page: Page, installed: Stack
+) -> None:
+    """Two tabs, the room open (#896): another writer saves the prose first;
+    the room's next autosave is refused, the conflict stands in the zen bar,
+    and its overwrite lands WITHOUT leaving the room — Esc would put the
+    still-unsaved draft behind the leave guard."""
+    novel = create_novel("Das Zen-Konflikt-Buch")
+    chapter = create_chapter(str(novel["id"]), "Kapitel")
+    scene = write_scene(str(chapter["id"]), "", title="Die Szene")
+    page.goto(f"{BASE}/novels/{novel['id']}")
+    expect(page.get_by_test_id("explorer-tree")).to_be_visible()
+    page.keyboard.press("F9")
+    expect(page.get_by_test_id("zen-mode")).to_be_visible()
+
+    # The other tab saves behind the room's back: the prose stamp moves.
+    with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+        other = client.put(
+            f"/api/writing/scenes/{scene['id']}", json={"body": "Aus dem anderen Tab."}
+        )
+    assert other.status_code == 200
+
+    with page.expect_response(
+        lambda response: (
+            f"/api/writing/scenes/{scene['id']}" in response.url
+            and response.request.method == "PUT"
+            and response.status == 409
+        )
+    ):
+        page.get_by_role("textbox", name=PROSE).click()
+        page.keyboard.type("Aus diesem Tab.")
+
+    room = page.get_by_test_id("zen-mode")
+    conflict = page.get_by_test_id("zen-conflict")
+    expect(conflict).to_be_visible(timeout=10_000)
+    expect(conflict.get_by_text(CONFLICT_NOTE)).to_be_visible()
+    # The draft stands in the room, the row still the other tab's words.
+    expect(room.get_by_role("textbox", name=PROSE)).to_contain_text("Aus diesem Tab.")
+    assert _stored_body(str(scene["id"])) == "Aus dem anderen Tab."
+    assert_accessible(page)
+
+    # The room's own door: the named overwrite lands without leaving zen.
+    conflict.get_by_role("button", name="Trotzdem speichern").click()
+    expect(page.get_by_test_id("zen-conflict")).to_have_count(0, timeout=10_000)
+    assert _stored_body(str(scene["id"])) == "Aus diesem Tab."
+
+    # A clean exit follows (nothing unsaved), and the row survives the reload.
+    page.keyboard.press("Escape")
+    expect(page.get_by_test_id("zen-mode")).to_have_count(0)
+    expect(page.get_by_role("textbox", name=PROSE)).to_contain_text("Aus diesem Tab.")
 
 
 def test_the_dark_zen_face_clears_the_axe_floor(page: Page, installed: Stack) -> None:
