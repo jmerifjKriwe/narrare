@@ -46,6 +46,10 @@ USER_VISIBLE = re.compile(r"^User-visible:(.*)$", re.IGNORECASE)
 # changed paths".
 SCREENSHOTS = re.compile(r"^Screenshots:(.*)$", re.IGNORECASE)
 
+# A trailer token git recognises: alphanumerics and hyphens, then the colon.
+# Used to tell a new trailer from prose that would break the trailer block.
+TRAILER_KEY = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]*:")
+
 # A value asks for no user-visible effect when it starts with one of these
 # words, unless it continues as the sentence "None of the old commands remain".
 PLACEHOLDER_WORD = re.compile(r"^(none|nothing|n/?a|tbd)\b", re.IGNORECASE)
@@ -120,6 +124,37 @@ def has_real_user_visible(lines: list[str]) -> bool:
     return False
 
 
+def user_visible_wrap_problem(lines: list[str]) -> str | None:
+    """The unindented line that would break a non-empty ``User-visible:`` value.
+
+    Git continues a trailer value only across lines that start with whitespace.
+    A prose line directly after a non-empty value is therefore not a
+    continuation: it ends the trailer block, and every trailer after it (such
+    as ``Assisted-by:``) is lost (issue #752). A blank line or a new ``Key:``
+    line is a legitimate end, not a wrap.
+    """
+    for index, line in enumerate(lines):
+        if line[:1].isspace():
+            continue
+        match = USER_VISIBLE.match(line)
+        if match is None or not match.group(1).strip():
+            continue
+        following = lines[index + 1] if index + 1 < len(lines) else ""
+        if not following.strip() or following[:1].isspace():
+            continue
+        if TRAILER_KEY.match(following):
+            continue
+        return (
+            "A `User-visible:` value wraps onto an unindented line:\n"
+            f"  {line.strip()}\n"
+            f"  {following.strip()}\n"
+            "Git continues a trailer value only across indented lines, so the\n"
+            "trailer block breaks and later trailers such as `Assisted-by:` are\n"
+            "lost. Keep the value on one line or indent its continuation lines."
+        )
+    return None
+
+
 def check(message: str) -> str | None:
     """Return the refusal, or ``None`` when the message is accepted."""
     lines = content_lines(message)
@@ -140,16 +175,20 @@ def check(message: str) -> str | None:
             "lost from the changelog."
         )
     kind = match.group(1)
-    if kind in USER_FACING and not has_real_user_visible(lines):
-        return (
-            f"`{kind}` reaches the release notes, so it needs a real "
-            "`User-visible:` line:\n"
-            f"  {subject}\n"
-            "State what a user can now do or read, or move development-only work\n"
-            "to a hidden type (chore, refactor, test, ci, build, style);\n"
-            "development documentation is `chore(docs)`. A placeholder (`none`,\n"
-            "`n/a`, `-`, `nothing`, `tbd`) is not a user-visible effect."
-        )
+    if kind in USER_FACING:
+        wrap_problem = user_visible_wrap_problem(lines)
+        if wrap_problem is not None:
+            return wrap_problem
+        if not has_real_user_visible(lines):
+            return (
+                f"`{kind}` reaches the release notes, so it needs a real "
+                "`User-visible:` line:\n"
+                f"  {subject}\n"
+                "State what a user can now do or read, or move development-only work\n"
+                "to a hidden type (chore, refactor, test, ci, build, style);\n"
+                "development documentation is `chore(docs)`. A placeholder (`none`,\n"
+                "`n/a`, `-`, `nothing`, `tbd`) is not a user-visible effect."
+            )
     # An optional override for screenshot regeneration. Absent is fine; a present
     # value must name one of the two decisions the workflow understands.
     for line in lines:
