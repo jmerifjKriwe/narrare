@@ -3,7 +3,9 @@
 The row is the record. A browser store would keep the choice on one device and
 lose it on the next, so the language lives on the user and the browser only
 speaks when nobody chose. The profile's answers (W4) ride the same row: the
-author name and the atelier's daily goal are the user's, not a device's.
+author name and the atelier's daily goal are the user's, not a device's. The
+atelier's four wizard defaults (#905) are the same user scope: they are the
+explicit source a new book inherits from.
 """
 
 from typing import TYPE_CHECKING
@@ -36,9 +38,10 @@ class SettingsService:
         nullable. The profile fields are partial, the novel update's rule:
         ``model_fields_set`` tells a carried ``null`` (the cleared state)
         from an absent field (no change — the language switchers carry the
-        locale alone). What the body carries lands together or not at all.
-        The theme keeps its own door (``write_theme``), and the write touches
-        only the row of the user this service was built for.
+        locale alone). The atelier's four wizard defaults follow the same
+        rule. What the body carries lands together or not at all. The theme
+        keeps its own door (``write_theme``), and the write touches only the
+        row of the user this service was built for.
         """
         user = await self.session.get(User, self.user_id)
         if user is None:
@@ -56,6 +59,16 @@ class SettingsService:
                 if update.update_check_interval_days is not None
                 else UPDATE_CHECK_INTERVAL_DEFAULT
             )
+        # The atelier's four wizard defaults (#905), the same partial rule: an
+        # absent field keeps the stored answer, a carried null clears it.
+        if "author_typology" in update.model_fields_set:
+            user.author_typology = update.author_typology
+        if "dramatic_form" in update.model_fields_set:
+            user.dramatic_form = update.dramatic_form
+        if "ai_role" in update.model_fields_set:
+            user.ai_role = update.ai_role
+        if "canon_strictness" in update.model_fields_set:
+            user.canon_strictness = update.canon_strictness
         await self.session.commit()
         return user
 
