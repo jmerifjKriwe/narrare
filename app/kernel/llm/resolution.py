@@ -103,9 +103,11 @@ class OutputProfile:
         """The number a call may reserve: ``min(target, ceiling)`` at a ceiling.
 
         The ceiling is the model row's *stored* ``max_output_tokens`` — the
-        one ceiling that exists; what the catalog knows prices the call and
-        is no ceiling (W8 ruling 5). An unknown ceiling invents nothing: the
-        target stands uncapped and every read shows it as is.
+        one ceiling this cap reads; what the catalog knows prices the call
+        and is no ceiling here (W8 ruling 5). The save gate, not this cap,
+        refuses a target above the catalog's own limit when the row stores
+        none. An unknown ceiling invents nothing: the target stands uncapped
+        and every read shows it as is.
         """
         target = self.target
         return min(target, ceiling) if ceiling is not None else target
