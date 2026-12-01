@@ -51,7 +51,10 @@ def test_a_fresh_configuration_refuses_a_silent_embedding_fake(
         monkeypatch.setenv("NARRE_EMBEDDING_PROVIDER", value)
     with pytest.raises(
         RuntimeError,
-        match=r"NARRE_EMBEDDING_PROVIDER.*fake, openai-compatible.*matches words, not meaning",
+        match=(
+            r"NARRE_EMBEDDING_PROVIDER.*\.env.*fake, openai-compatible"
+            r".*matches words, not meaning"
+        ),
     ):
         validate_configuration()
 

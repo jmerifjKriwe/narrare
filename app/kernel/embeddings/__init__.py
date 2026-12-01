@@ -46,7 +46,8 @@ def get_embedding_provider() -> EmbeddingProvider:
     if not name:
         raise RuntimeError(
             "NARRE_EMBEDDING_PROVIDER is not set or blank; name an embedding provider "
-            f"explicitly: {', '.join(sorted(EMBEDDING_PROVIDERS))} "
+            "explicitly in .env (copy .env.example) or the process environment: "
+            f"{', '.join(sorted(EMBEDDING_PROVIDERS))} "
             "(fake matches words, not meaning)"
         )
     if name not in EMBEDDING_PROVIDERS:
