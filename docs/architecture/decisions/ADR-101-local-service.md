@@ -82,6 +82,22 @@ work (installer/launcher) is deferred, not deleted.
 ADR-100 era ruling, `app/kernel/db/init.py`); any capability that needs storage
 uses the scoped repositories, never its own engine.
 
+---
+
+## Amendment — a user-operated server is part of the single-tenant model (2026-12-01)
+
+Decision by the product owner on 2026-12-01: the single-tenant instance may be run
+by the user on their own machine or on a server the user operates. That case is
+served by the packaging ladder (the compose stack today), not a second operating
+model: the instance still serves one user, and the auth boundary stays the fixed
+local user. The instance still has no login; SECURITY.md states what that means on a
+server. An operated multi-user service stays not planned and remains behind the
+review trigger below. "On the user's machine" and "on their disk" in the decision
+above read as "on the user's machine or the server they operate", and the UI is the
+browser against the instance, at localhost or the server's address.
+
+---
+
 ## Review Trigger
 
 - [ ] When the first non-developer user cannot install the compose stack.

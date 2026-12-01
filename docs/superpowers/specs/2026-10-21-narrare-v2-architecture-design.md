@@ -357,12 +357,14 @@ rules. The standing rules are the ≤ 5 that survive in `docs/_shared/CONSTRAINT
 
 ## 9. Tenancy, auth, jobs, database
 
-**Tenancy seam now, auth mechanism later (D9).** There is a 75 % likelihood that
-Narrare will be hosted, so every user-owned row carries `user_id` from day one and all
-data access goes through one scoped repository base. The auth boundary exists as a
-single kernel interface with a fixed local-user implementation behind it. Login,
-password reset, roles, invitations and hosting operations are deferred until the
-operating model is decided.
+**Tenancy seam now, auth mechanism later (D9; hosting resolved 2026-10-22).** Narrare
+is a single-tenant service — one user per instance, run by the user on their own
+machine or a server they operate (ADR-101, amended 2026-12-01) — and even that
+instance's data stays user-owned: every user-owned row carries `user_id` from day one
+and all data access goes through one scoped repository base. The auth boundary exists
+as a single kernel interface with a fixed local-user implementation behind it. Login,
+password reset, roles and invitations stay out until a wave needs them: the auth
+mechanism is decided with Wave 3.9 (Pocket), on this settled model.
 
 The cost asymmetry is the whole argument: **the tenancy seam is cheap now and
 expensive to retrofit across fifteen capabilities later; the auth mechanism is
@@ -428,7 +430,7 @@ been demonstrated on a working kernel:
 | events, metrics | observability for a system with no users |
 | templates, prompt customisation | configuration before the prompts are stable |
 | importing/export | data movement for data that does not exist |
-| advanced auth | deferred with the hosting model (§9) |
+| advanced auth | not needed under the single-tenant model (§9, ADR-101); a multi-user offering would bring it back |
 
 Each returns only after the kernel works, one area at a time, on the criterion: **does
 this feature earn the effort it permanently creates?** That question is asked in the
@@ -486,8 +488,8 @@ not by a document:
 
 | Decision | Trigger that resolves it |
 |---|---|
-| Hosting model: self-hosted single-tenant vs multi-tenant service | early in the build, before the auth UI is designed; the tenancy seam (§9) is already in place either way |
-| Auth mechanism (sessions, OIDC, magic link) | after the hosting model — it follows from single- vs multi-tenant, not the reverse |
+| Hosting model: self-hosted single-tenant vs multi-tenant service | **resolved 2026-10-22**: single-tenant — one user per instance, run by the user, locally or on a server they operate ([ADR-101](../../architecture/decisions/ADR-101-local-service.md), amended 2026-12-01) |
+| Auth mechanism (sessions, OIDC, magic link) | **operating model resolved 2026-10-22** (fixed local user, [ADR-101](../../architecture/decisions/ADR-101-local-service.md)); the mechanism (sessions, OIDC, magic link) is decided with Wave 3.9 (Pocket) |
 | pydantic-ai: keep or replace | prove-it list (D3): name the effort it saves against a thin client over the provider interfaces; outcome recorded in the kernel PR that first needs agent orchestration |
 | mem0: keep or replace | prove-it test during the knowledge-base port; if pgvector plus a small retrieval layer covers the same ground, mem0 goes |
 | pgvector, Alembic, TanStack Query | **resolved 2026-10-25**: pgvector kept; Alembic removed (no migrations until go-live); TanStack Query entered with the frontend foundation |
