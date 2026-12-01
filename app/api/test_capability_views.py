@@ -73,7 +73,7 @@ def test_committed_locale_list_matches_the_catalogs() -> None:
 def test_committed_typescript_nav_matches_the_facts() -> None:
     _, _, loaded_facts = _views()
     assert _committed("web", "lib", "generated", "capabilities.ts") == typescript_nav(
-        ui_facts(loaded_facts, ROOT)
+        loaded_facts, ROOT
     ), "web/lib/generated/capabilities.ts is stale: run `just generate` and commit the result"
 
 
@@ -176,8 +176,10 @@ def _facts_tree(
 
     `fields` is the yaml below the id and title, so a test can leave a field
     out; `catalog_keys` are extra words the locale already resolves, for a
-    web-owning capability whose title must. A `None` title writes no title
-    line at all — the shape a capability without ``web/`` may use.
+    capability whose title the catalog must resolve — including a web-less
+    one, whose title keeps a missing UI filter failing on the row assertion
+    instead of in generation. A `None` title writes no title line at all —
+    the shape a capability without ``web/`` may use.
     """
     catalog = {key: key for key in REQUIRED_DOC_KEYS + catalog_keys}
     (tmp_path / "i18n").mkdir()
@@ -284,10 +286,45 @@ def test_an_absent_path_never_reaches_a_view_as_none(tmp_path: Path) -> None:
     loaded = catalogs(root, known)
     entries = facts(root, known, loaded)
     assert [(entry.id, entry.path, entry.nav) for entry in entries] == [("demo", None, True)]
-    assert 'id: "demo"' not in typescript_nav(entries)
+    assert 'id: "demo"' not in typescript_nav(entries, root)
     index = docs_index(entries, known, loaded, root)
     assert "| demo.heading | — | ✓ | — |" in index
     assert "None" not in index
+
+
+def test_the_nav_view_applies_the_ui_less_rule_itself(tmp_path: Path) -> None:
+    # One convention: the UI views drop the capabilities without web/
+    # themselves, so the rule does not depend on main() remembering to
+    # pre-filter one caller and not the other. A web-less capability that
+    # declares a path and nav still contributes no nav row.
+    root = _facts_tree(
+        tmp_path,
+        title="demo.heading",
+        owns_web=False,
+        fields="path: /gone\nneeds: []\nnav: true",
+        catalog_keys=("demo.heading",),
+    )
+    known = locales(root)
+    loaded = catalogs(root, known)
+    entries = facts(root, known, loaded)
+    assert [entry.id for entry in entries] == ["demo"]
+    assert 'id: "demo"' not in typescript_nav(entries, root)
+
+
+def test_the_knowledge_index_row_advertises_no_route() -> None:
+    # Knowledge's surfaces are per-novel dock routes under
+    # /novels/$novelId/knowledge; /knowledge mounts nothing, so the INDEX
+    # Path column carries a dash instead of a route a reader cannot follow.
+    # The row itself stays in every locale: the fix blanks its path, it does
+    # not drop the capability from the reader-side view.
+    known, loaded, loaded_facts = _views()
+    knowledge = next(entry for entry in loaded_facts if entry.id == "knowledge")
+    assert knowledge.path is None
+    index = docs_index(loaded_facts, known, loaded, ROOT)
+    for locale in known:
+        title = loaded[locale]["knowledge.heading"]
+        assert f"| {title} | — | — |" in index
+    assert "| /knowledge |" not in index
 
 
 def test_two_docks_at_one_path_stop_the_scan_naming_both_capabilities() -> None:

@@ -3,12 +3,13 @@
 A capability is known by its ``capability.yaml`` and owes a browser suite only
 when it also carries ``e2e/``. A known capability without a suite owes the
 ``settings`` smoke suite so shared startup stays covered.
-Shared surfaces (kernel, api, generated client, web shell, i18n and locks) owe
-every suite. CI definitions owe the ``settings`` harness smoke. The narrow
-``web/scripts/`` and ``web/lib/test/`` tooling paths are checked before the
-shared web surface and owe nothing. Docs, other tooling and release bookkeeping
-owe nothing. Unknown changed paths fail open to every suite; an explicitly
-unknown ``--paths`` scope is bad usage and exits 2.
+Shared surfaces owe every suite; ``SHARED`` below is the one list — kernel,
+api, the generated views, the web shell, i18n, both conftests, the justfile,
+``pyproject.toml`` and the locks. CI definitions owe the ``settings`` harness
+smoke. The narrow ``web/scripts/`` and ``web/lib/test/`` tooling paths are
+checked before the shared web surface and owe nothing. Docs, other tooling and
+release bookkeeping owe nothing. Unknown changed paths fail open to every
+suite; an explicitly unknown ``--paths`` scope is bad usage and exits 2.
 
 Every resolution prints its reason to stderr. A checkout with no capability
 E2E suite answers with the empty set and the interim reason. Stdlib only: CI

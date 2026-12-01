@@ -3,6 +3,7 @@
 # docs/user/INDEX.md. Behaviour, schemas and prompts never go here.
 id: knowledge
 title: knowledge.heading # i18n key; must exist in en, de and fr
-path: /knowledge
+# No path: the surfaces are per-novel dock routes under
+# /novels/$novelId/knowledge, so the INDEX prints a dash.
 needs: [embeddings]
 nav: false # the surfaces are per-novel (the workspace dock), not home destinations
