@@ -21,6 +21,7 @@ export const ERROR_CODES = [
   "no-context",
   "not-found",
   "order_mismatch",
+  "output-profile",
   "prompt-refused",
   "provider-auth",
   "provider-error",

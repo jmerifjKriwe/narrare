@@ -204,6 +204,16 @@ def read_tasks() -> list[dict[str, Any]]:
     return tasks
 
 
+def read_models() -> list[dict[str, Any]]:
+    """The model rows as every read shows them — the catalog's output limit
+    rides along, so a test asserts the number the UI actually received."""
+    with _client() as client:
+        response = client.get("/api/settings/models")
+    response.raise_for_status()
+    models: list[dict[str, Any]] = response.json()
+    return models
+
+
 def read_assignments() -> list[dict[str, Any]]:
     """The stored assignment rows: the model and the profile choice."""
     with _client() as client:

@@ -35,6 +35,7 @@ class ErrorCode(StrEnum):
     NO_CONTEXT = "no-context"
     NOT_FOUND = "not-found"
     ORDER_MISMATCH = "order_mismatch"
+    OUTPUT_PROFILE = "output-profile"
     PROMPT_REFUSED = "prompt-refused"
     PROVIDER_AUTH = "provider-auth"
     PROVIDER_ERROR = "provider-error"

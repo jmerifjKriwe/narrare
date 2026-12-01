@@ -88,6 +88,7 @@
   "settings.ai.profile.knownMax": "The model's catalogued output limit: {tokens} tokens.",
   "settings.ai.profile.long": "Long texts (12,288 tokens)",
   "settings.ai.profile.quick": "Quick (1,024 tokens)",
+  "settings.ai.profile.refusedLimit": "The output target does not fit the model's known limit ({tokens} tokens). Pick a shorter profile, a smaller custom value, or a model with a larger output limit.",
   "settings.ai.provider.deleteBody": "“{name}” is deleted; a stored API key goes with it. While models still point at this provider, the atelier refuses the deletion.",
   "settings.ai.provider.deleteTitle": "Delete provider?",
   "settings.ai.provider.edit": "Edit",

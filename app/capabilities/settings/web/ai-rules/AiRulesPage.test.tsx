@@ -1565,6 +1565,46 @@ describe("the aufgaben rows — the cascade's honest faces", () => {
     expect(puts()[0][1].body).toEqual({ profile_id: "m-1", output_profile: 64_000 });
   });
 
+  it("a refused output profile names the model's limit and the ways out", async () => {
+    // The issue's own trigger: a catalogued model whose output limit sits
+    // below the chosen profile (balanced, 4.096) is refused by the #945
+    // gate. The coded 422 carries the limit; the row's face names it and
+    // the choices that fit, instead of the generic sentence.
+    //
+    // The row's own cap (the larger of catalog and stored) is 4.096 here,
+    // the wire's limit 2.048: a face that derives the number from the model
+    // row would render 4.096 and fail — the number must come from the same
+    // source that refused, which is the ruling's premise.
+    models = [
+      model({ catalog_max_output_tokens: 4_096, max_output_tokens: 2_048 }),
+    ];
+    api.PUT.mockImplementation(async (path: string) => {
+      if (path === "/api/settings/assignments/{task_key}") {
+        return {
+          error: {
+            detail: {
+              code: "output-profile",
+              detail: "an output of 4096 tokens above the model's catalog limit of 2048",
+              field: "output_profile",
+              limit: 2_048,
+            },
+          },
+          response: new Response(null, { status: 422 }),
+        };
+      }
+      throw new Error(`unexpected PUT: ${path}`);
+    });
+    renderPage();
+    await screen.findAllByTestId("task-row");
+    const row = taskRow("writing.continuation");
+    fireEvent.change(modelSelect(row), { target: { value: "m-1" } });
+    expect(
+      await screen.findByText(t("settings.ai.profile.refusedLimit", { tokens: "2.048" })),
+    ).toBeTruthy();
+    expect(screen.queryByText(de["settings.refused"])).toBeNull();
+    expect(modelSelect(row).value).toBe("m-1"); // the answers stand
+  });
+
   it("a refused assignment (422, the custom above the ceiling) keeps the answers and names itself", async () => {
     // No editor-side cap here (neither catalog nor stored ceiling) — the
     // number must cross the wire so the server's 422 face is what this
