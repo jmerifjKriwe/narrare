@@ -238,6 +238,11 @@ def test_the_rail_is_a_drawer_on_a_touch_phone(phone: Page, installed: Stack) ->
     rail = phone.locator("#shell-rail")
     door.click()
     expect(rail).to_be_visible()
+    # The covered chrome is inert behind the sheet: the header (this door's
+    # own home), the release strip and the page landmark leave the a11y tree,
+    # so a screen reader cannot browse or activate them while it stands.
+    assert phone.evaluate("document.querySelector('header').hasAttribute('inert')")
+    assert phone.evaluate("document.querySelector('#main').hasAttribute('inert')")
     # The same rail, open: its nav is the page's navigation, and it covers
     # the editor instead of pushing it (a fixed sheet, no width delta).
     expect(rail.get_by_role("link", name="Editor")).to_be_visible()
@@ -251,6 +256,7 @@ def test_the_rail_is_a_drawer_on_a_touch_phone(phone: Page, installed: Stack) ->
     phone.keyboard.press("Escape")
     expect(rail).to_be_hidden()
     expect(door).to_be_focused()
+    assert not phone.evaluate("document.querySelector('header').hasAttribute('inert')")
     assert_page_fits(phone)
 
     # The scrim is the touch surface's second exit.

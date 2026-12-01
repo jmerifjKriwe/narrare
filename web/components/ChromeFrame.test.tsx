@@ -146,10 +146,12 @@ it("the rail drawer answers Escape and returns focus to its door (#1138)", async
   fireEvent.click(door);
   const drawer = await screen.findByRole("dialog", { name: de["shell.nav.label"] });
   expect(door.getAttribute("aria-expanded")).toBe("true");
-  // The covered landmark is inert: a screen reader cannot browse behind the
-  // sheet while it stands.
+  // The covered chrome is inert: the landmark and the header behind the
+  // sheet, so a screen reader cannot browse or activate them.
   const main = screen.getByRole("main");
   expect(main.hasAttribute("inert")).toBe(true);
+  const header = document.querySelector("header");
+  expect(header?.hasAttribute("inert")).toBe(true);
   // The drawer is a shell overlay like the menus: the page under it stands
   // its ghost and its own traps down while it stands (#1135).
   await waitFor(() => expect(screen.getByTestId("overlay-state").textContent).toBe("open"));
@@ -166,6 +168,7 @@ it("the rail drawer answers Escape and returns focus to its door (#1138)", async
   expect(door.getAttribute("aria-expanded")).toBe("false");
   expect(document.activeElement).toBe(door);
   expect(main.hasAttribute("inert")).toBe(false);
+  expect(header?.hasAttribute("inert")).toBe(false);
   await waitFor(() => expect(screen.getByTestId("overlay-state").textContent).toBe("closed"));
 });
 
@@ -210,6 +213,8 @@ it("a window that reaches the desk breakpoint closes the drawer (#1138)", async 
   // trigger behind it.
   fireEvent.click(within(drawer).getByRole("button", { name: de["shell.rail.switcher"] }));
   expect(await screen.findByRole("menu")).toBeTruthy();
+  // The header behind the sheet is inert too, not only the landmark.
+  expect(document.querySelector("header")?.hasAttribute("inert")).toBe(true);
   act(() => {
     query.matches = true;
     for (const callback of listeners) callback();

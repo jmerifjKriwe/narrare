@@ -313,7 +313,7 @@
  * follows the coarse-pointer one on purpose — a phone is both — so the
  * drawer wins over the standing-open rail and the content keeps the whole
  * viewport instead of losing a third of it to a 168 px column (#1138). */
-@media (max-width: 63.999rem) {
+@media (width < 64rem) {
   :root {
     --rail-width: 0px;
   }

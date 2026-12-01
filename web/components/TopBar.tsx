@@ -301,11 +301,16 @@ function UserBlock() {
 
 export function TopBar({
   railDoor,
+  inert = false,
 }: {
   /** The rail drawer's door (#1138), handed in by the frame: below lg the
    *  rail is a drawer, and its door sits at the bar's left edge. The shell
    *  owns the state; the bar only gives it the slot. */
   railDoor?: ReactNode;
+  /** The drawer covers the bar while it stands: the shell makes the whole
+   *  header inert, so a screen reader cannot browse or activate the controls
+   *  behind the sheet. */
+  inert?: boolean;
 } = {}) {
   const t = useTranslation();
   const { novels, active, bookId } = useChromeNovels();
@@ -361,7 +366,10 @@ export function TopBar({
   );
 
   return (
-    <header className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-border bg-panel px-4">
+    <header
+      inert={inert}
+      className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-border bg-panel px-4"
+    >
       {/* The breadcrumb, on the content axis; the save chip beside it. Below
           lg the rail is a drawer (#1138), so `--rail-width` is 0 and the
           door takes the bar's left edge; from lg the rail indents the bar

@@ -63,17 +63,18 @@ export function ChromeFrame({
   // The breakpoint listener reads the drawer's state without re-binding.
   const railOpenRef = useRef(railOpen);
   railOpenRef.current = railOpen;
-  // A desk-breakpoint close owes the main landmark the focus. It cannot be
-  // handed over in the listener: `main` still carries `inert` until the
-  // close commits, and an inert element cannot take focus. The effect below
-  // runs after that commit, when the attribute is gone.
-  const focusMainOnClose = useRef(false);
+  // A close cannot focus its target in the same tick: the door lives in the
+  // header the drawer made inert, and `main` is inert too, until the close
+  // commits. This names where the keyboard goes once that commit has landed;
+  // an explicit close hands it to the door, the desk breakpoint to `main`.
+  const focusAfterClose = useRef<"door" | "main" | null>(null);
 
   /** Every explicit close (Escape, the scrim, the drawer's own button)
    *  returns focus to the door that opened it. */
   const closeRail = useCallback(() => {
+    if (!railOpenRef.current) return;
+    focusAfterClose.current = "door";
     setRailOpen(false);
-    railDoorRef.current?.focus();
   }, []);
 
   // A window that grows past the desk breakpoint shows the standing rail
@@ -91,19 +92,21 @@ export function ChromeFrame({
     const desk = window.matchMedia(DESK_QUERY);
     const close = () => {
       if (!desk.matches || !railOpenRef.current) return;
-      focusMainOnClose.current = true;
+      focusAfterClose.current = "main";
       setRailOpen(false);
     };
     desk.addEventListener("change", close);
     return () => desk.removeEventListener("change", close);
   }, []);
-  // The close has committed: `main` is out of `inert` and can take the
-  // keyboard. An explicit close never sets the flag — it returns focus to the
-  // door, which is still on screen below lg.
+  // The close has committed: the header and `main` are out of `inert`, so the
+  // named target can take the keyboard.
   useEffect(() => {
-    if (railOpen || !focusMainOnClose.current) return;
-    focusMainOnClose.current = false;
-    document.getElementById("main")?.focus();
+    if (railOpen) return;
+    const target = focusAfterClose.current;
+    if (target === null) return;
+    focusAfterClose.current = null;
+    if (target === "door") railDoorRef.current?.focus();
+    else document.getElementById("main")?.focus();
   }, [railOpen]);
 
   // The door rides in the topbar's left group, ahead of the breadcrumb, and
@@ -127,11 +130,15 @@ export function ChromeFrame({
   return (
     <ShellOverlayProvider>
       <div className={standalone ? "contents" : "flex h-dvh flex-col"}>
-        {!standalone && <TopBar railDoor={railDoor} />}
+        {/* While the sheet stands it covers the bar and the release strip as
+            much as the page: both go inert with `main`, so a screen reader
+            cannot browse or activate controls behind it (the WAI modal
+            pattern; the drawer has no `aria-modal` of its own). */}
+        {!standalone && <TopBar railDoor={railDoor} inert={railOpen} />}
         {/* The update strip is a conditional sibling on the chrome's axis —
             never a wrapper around the outlet, so the main landmark keeps its
             constant tree depth. Standalone flows carry no release news. */}
-        {!standalone && <UpdateBanner />}
+        {!standalone && <UpdateBanner inert={railOpen} />}
         <div className={standalone ? "contents" : "flex flex-1 overflow-hidden"}>
           {/* Below lg the wrapper leaves the layout (`contents`) and the rail
               stands fixed as the drawer; from lg it is the rail's offset —
