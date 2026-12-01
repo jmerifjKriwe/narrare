@@ -50,6 +50,7 @@ import { usePageTitle } from "@shell/lib/pageTitle";
 import { useAssistantSessionsQuery, useCloseAssistantSession } from "@shell/lib/query";
 import { CARD_EYEBROW, FOCUS } from "@shell/ui/card";
 import { Icon } from "@shell/ui/icons";
+import { FOCUSABLE } from "@shell/ui/modalKeys";
 import { useToast } from "@shell/ui/toast";
 
 import { EntityDossier } from "./EntityDossier";
@@ -377,8 +378,14 @@ export function LoreGraphPage() {
 
   // --- The edge popover's focus contract ---------------------------------
   // Each edge is a keyboard button; the refs let Escape (and the close door)
-  // hand focus back to the edge that opened the popover.
+  // hand focus back to the edge that opened the popover, and the close
+  // control owns the focus while the dialog stands. The popover is
+  // NON-modal: the page behind it stays interactive, so its keyboard
+  // discipline applies only while focus is inside it — Tab elsewhere belongs
+  // to the surface that owns the focus.
   const edgeRefs = useRef(new Map<string, SVGGElement>());
+  const popoverRef = useRef<HTMLDivElement>(null);
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
   function openEdge(id: string) {
     setEdgeId(id);
   }
@@ -387,15 +394,35 @@ export function LoreGraphPage() {
     setEdgeId(null);
   }
   // Escape closes the popover and returns focus to its opener — the dialog's
-  // own dismissal contract, keyboard-first.
+  // own dismissal contract, keyboard-first. Opening moves focus into the
+  // dialog. Tab stays inside it: with one control it simply stays put; with
+  // several, the loop wraps between the first and last. Focus that stands
+  // outside the non-modal popover is never pulled back in.
   useEffect(() => {
     if (edgeId === null) return;
     const opener = edgeId;
+    closeButtonRef.current?.focus();
     function onKey(event: KeyboardEvent) {
-      if (event.key !== "Escape") return;
-      event.preventDefault();
-      edgeRefs.current.get(opener)?.focus();
-      setEdgeId(null);
+      const dialog = popoverRef.current;
+      if (dialog === null || !dialog.contains(document.activeElement)) return;
+      if (event.key === "Escape") {
+        event.preventDefault();
+        edgeRefs.current.get(opener)?.focus();
+        setEdgeId(null);
+        return;
+      }
+      if (event.key !== "Tab") return;
+      const focusables = Array.from(dialog.querySelectorAll<HTMLElement>(FOCUSABLE));
+      if (focusables.length === 0) return;
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
     }
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
@@ -939,6 +966,7 @@ export function LoreGraphPage() {
             {edge !== null && popoverAnchor !== null && (
               <div
                 data-testid="edge-popover"
+                ref={popoverRef}
                 role="dialog"
                 aria-label={t("knowledge.graph.edgeNote")}
                 className="absolute z-30 w-64 -translate-x-1/2 -translate-y-full rounded-[var(--radius-surface)] border border-border bg-panel p-3 shadow-overlay"
@@ -949,6 +977,7 @@ export function LoreGraphPage() {
                   <span className={CARD_EYEBROW}>{t("knowledge.graph.edgeNote")}</span>
                   <button
                     type="button"
+                    ref={closeButtonRef}
                     onClick={() => closeEdge(true)}
                     aria-label={t("knowledge.graph.closeNote")}
                     className={`flex h-6 w-6 items-center justify-center rounded text-muted transition-colors hover:bg-surface-container hover:text-foreground ${FOCUS}`}

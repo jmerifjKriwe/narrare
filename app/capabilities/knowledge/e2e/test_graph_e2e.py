@@ -236,6 +236,12 @@ def test_the_edge_speaks_to_the_keyboard(page: Page, installed: Stack) -> None:
     expect(popover).to_contain_text("Kavic → Vulkan")
     expect(popover).to_contain_text("Verbunden mit")
     expect(popover).to_contain_text("Keine Notiz hinterlegt.")
+    # Opening hands the focus to the dialog's own control, and Tab cannot
+    # leave the open dialog (#1018).
+    close = popover.get_by_role("button", name="Notiz schließen")
+    expect(close).to_be_focused()
+    page.keyboard.press("Tab")
+    expect(close).to_be_focused()
 
     # Escape closes and hands the focus back to the opener edge.
     page.keyboard.press("Escape")
