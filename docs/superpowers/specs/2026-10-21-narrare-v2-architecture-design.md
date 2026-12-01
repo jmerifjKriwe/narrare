@@ -72,8 +72,8 @@ Corrections and notes:
   invocation moved into `tests` and runs only there. The target is therefore ≤ 7,
   with the two scheduling guards called out as non-gate jobs.
 - **CI jobs: 7 again, not 6.** Since 2026-10-31 the E2E gate is a matrix of
-  per-capability suites (job `e2e-suites`, each entry named `e2e (<capability>)`)
-  plus an aggregator named `e2e` (the required check); the matrix is one job
+  per-capability suites (job `e2e-suites`, each entry running one capability's
+  suite) plus an aggregator named `e2e` (the required check); the matrix is one job
   definition, so the workflow holds seven. The local gate runs the suites a change
   touches; `just verify all` runs every one.
 - **CI jobs: the 2026-11-05 GitHub platform deliberately exceeds the ≤ 7
@@ -255,7 +255,7 @@ the whole tree.
 
 **CI — seven job definitions:** five functional gates (`lint-types`; `tests`, which
 also uploads the coverage on a `main` push; `e2e-suites`, the per-capability
-matrix, each entry named `e2e (<capability>)`; `e2e`, the aggregator behind which
+matrix, each entry running one capability's suite; `e2e`, the aggregator behind which
 the required check keeps its name; `build`) plus `changes` (range narrowing: a PR
 against where it branched, a push to `main` answers none) and `nightly-guard`
 (skip on unchanged `main`). The matrix runs the affected capabilities on a PR; a
