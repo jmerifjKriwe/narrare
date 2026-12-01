@@ -38,6 +38,8 @@ CONTINUE_TO_AI_RULES = "Weiter zu Schritt 3 — KI-Partner & Kausalitätsregeln"
 CONTINUE_TO_PROVISIONING = "Weiter zu Schritt 4 — Bereitstellung & Start"
 TITLE_MISSING = "Ein Arbeitstitel fehlt noch — er trägt dein Werk bis zur ersten Seite."
 BACK_TO_SHELF = "Zurück zur Bibliotheksübersicht"
+LORE_CTA = "Zuerst den Entitäten- & Lore-Graphen erkunden"
+WORKSPACE_CTA = "Direkt in den Schreib-Workspace eintreten"
 
 # The real shelf the writing capability shows at `/` once the instance is
 # set up (Task 6's port of the shelf draft family). The welcome moved to
@@ -151,6 +153,18 @@ def test_the_blank_path_binds_every_answer_into_the_novel_row(page: Page, stack:
     expect(page.get_by_text("Satzspiegel & Typografie kalibriert")).to_be_visible()
     expect(page.get_by_text("Bereit (100 %)")).to_be_visible()
     assert_accessible(page)
+
+    # The bound face's entry doors are the routes their labels name, scoped to
+    # the book this POST created — no dead control and no "coming soon" note
+    # beside a finish that just reported the book ready.
+    (novel_id,) = _rows("SELECT id FROM novels")[0]
+    expect(page.get_by_role("link", name=WORKSPACE_CTA)).to_have_attribute(
+        "href", f"/novels/{novel_id}"
+    )
+    expect(page.get_by_role("link", name=LORE_CTA)).to_have_attribute(
+        "href", f"/novels/{novel_id}/knowledge/graph"
+    )
+    expect(page.get_by_text("Noch nicht verfügbar.")).to_have_count(0)
 
     # The shelf takes the root: the way home leads to the real shelf, and
     # its hero speaks the bound novel's own title and target — the row's
