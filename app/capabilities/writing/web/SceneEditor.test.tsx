@@ -669,17 +669,20 @@ describe("Esc — the ghost owns it first", () => {
 });
 
 describe("the ghost's error face — KACHEL 8, the corrected copy", () => {
-  it("names the failure calmly: the Grund chip, the title, the reassurance, the two doors", async () => {
-    render(<GhostHarness initialPhase="error" />);
-    await screen.findByRole("textbox");
-    const face = screen.getByRole("alert");
-    expect(face.textContent).toContain(de["writing.workspace.ghost.errorChip"]);
-    expect(face.textContent).toContain(de["writing.workspace.ghost.errorTitle"]);
-    expect(face.textContent).toContain(de["writing.workspace.ghost.errorBody"]);
-    // The body stays untouched — the reassurance is true.
-    expect(screen.getByRole("textbox").textContent).toBe(BODY);
-    expect(screen.getByRole("button", { name: de["writing.workspace.ghost.retry"] })).not.toBeNull();
-    expect(screen.getByRole("button", { name: de["writing.workspace.ghost.discard"] })).not.toBeNull();
+  it("names the wire's failure calmly — network and interrupted alike: the Grund chip, the title, the reassurance, the two doors", async () => {
+    for (const code of ["network", "interrupted"]) {
+      const { unmount } = render(<GhostHarness initialPhase="error" errorCode={code} />);
+      await screen.findByRole("textbox");
+      const face = screen.getByRole("alert");
+      expect(face.textContent).toContain(de["writing.workspace.ghost.errorChip"]);
+      expect(face.textContent).toContain(de["writing.workspace.ghost.errorTitle"]);
+      expect(face.textContent).toContain(de["writing.workspace.ghost.errorBody"]);
+      // The body stays untouched — the reassurance is true.
+      expect(screen.getByRole("textbox").textContent).toBe(BODY);
+      expect(screen.getByRole("button", { name: de["writing.workspace.ghost.retry"] })).not.toBeNull();
+      expect(screen.getByRole("button", { name: de["writing.workspace.ghost.discard"] })).not.toBeNull();
+      unmount();
+    }
   });
 
   it("a client-side crash names the app, never the lost connection", async () => {
@@ -703,6 +706,77 @@ describe("the ghost's error face — KACHEL 8, the corrected copy", () => {
     expect(face.textContent).not.toContain(de["writing.workspace.ghost.errorBody"]);
     // The reassurance is true here too: the scene's own words stand.
     expect(screen.getByRole("textbox").textContent).toBe(BODY);
+  });
+
+  it("an empty answer names the silence, never the lost connection", async () => {
+    render(<GhostHarness initialPhase="error" errorCode="empty" />);
+    await screen.findByRole("textbox");
+    const face = screen.getByRole("alert");
+    expect(face.textContent).toContain(de["writing.workspace.ghost.errorEmptyChip"]);
+    expect(face.textContent).toContain(de["writing.workspace.ghost.errorEmptyTitle"]);
+    expect(face.textContent).toContain(de["writing.workspace.ghost.errorEmptyBody"]);
+    expect(face.textContent).not.toContain(de["writing.workspace.ghost.errorChip"]);
+    expect(face.textContent).not.toContain(de["writing.workspace.ghost.errorBody"]);
+  });
+
+  it("a refused ask names the refusal — the provider's and the 422's alike", async () => {
+    for (const code of ["prompt-refused", "http-422"]) {
+      const { unmount } = render(<GhostHarness initialPhase="error" errorCode={code} />);
+      await screen.findByRole("textbox");
+      const face = screen.getByRole("alert");
+      expect(face.textContent).toContain(de["writing.workspace.ghost.errorRefusedChip"]);
+      expect(face.textContent).toContain(de["writing.workspace.ghost.errorRefusedTitle"]);
+      expect(face.textContent).toContain(de["writing.workspace.ghost.errorRefusedBody"]);
+      expect(face.textContent).not.toContain(de["writing.workspace.ghost.errorChip"]);
+      expect(face.textContent).not.toContain(de["writing.workspace.ghost.errorBody"]);
+      unmount();
+    }
+  });
+
+  it("a configuration failure — no key, a refused key, an unknown model — points at the AI rules, never at the wire", async () => {
+    for (const code of ["key-unavailable", "provider-auth", "model-not-found"]) {
+      const { unmount } = render(<GhostHarness initialPhase="error" errorCode={code} />);
+      await screen.findByRole("textbox");
+      const face = screen.getByRole("alert");
+      expect(face.textContent).toContain(de["writing.workspace.ghost.errorKeyChip"]);
+      expect(face.textContent).toContain(de["writing.workspace.ghost.errorKeyTitle"]);
+      expect(face.textContent).toContain(de["writing.workspace.ghost.errorKeyBody"]);
+      expect(face.textContent).not.toContain(de["writing.workspace.ghost.errorChip"]);
+      expect(face.textContent).not.toContain(de["writing.workspace.ghost.errorBody"]);
+      unmount();
+    }
+  });
+
+  it("an unlisted code falls back neutrally, never claiming a lost connection", async () => {
+    // `http-500` is an app-side failure; `unknown` also covers malformed
+    // answers, so neither may imply a broken connection or a broken config.
+    for (const code of ["http-500", "unknown"]) {
+      const { unmount } = render(<GhostHarness initialPhase="error" errorCode={code} />);
+      await screen.findByRole("textbox");
+      const face = screen.getByRole("alert");
+      expect(face.textContent).toContain(de["writing.workspace.ghost.errorFallbackChip"]);
+      expect(face.textContent).toContain(de["writing.workspace.ghost.errorFallbackTitle"]);
+      expect(face.textContent).toContain(de["writing.workspace.ghost.errorFallbackBody"]);
+      expect(face.textContent).not.toContain(de["writing.workspace.ghost.errorChip"]);
+      expect(face.textContent).not.toContain(de["writing.workspace.ghost.errorBody"]);
+      expect(face.textContent).not.toContain(de["writing.workspace.ghost.errorKeyChip"]);
+      // The scene's own words stand untouched here too.
+      expect(screen.getByRole("textbox").textContent).toBe(BODY);
+      unmount();
+    }
+  });
+
+  it("a gateway 502 is the wire's failure too — the dead API keeps its honest face", async () => {
+    // The E2E stops the API behind Vite's proxy; the proxy answers 502, so
+    // the dead-partner case must not fall to the neutral face.
+    render(<GhostHarness initialPhase="error" errorCode="http-502" />);
+    await screen.findByRole("textbox");
+    const face = screen.getByRole("alert");
+    expect(face.textContent).toContain(de["writing.workspace.ghost.errorChip"]);
+    expect(face.textContent).toContain(de["writing.workspace.ghost.errorTitle"]);
+    expect(face.textContent).toContain(de["writing.workspace.ghost.errorBody"]);
+    expect(face.textContent).not.toContain(de["writing.workspace.ghost.errorFallbackChip"]);
+    expect(face.textContent).not.toContain(de["writing.workspace.ghost.errorFallbackBody"]);
   });
 
   it("Erneut versuchen re-runs the ask; Verwerfen clears the face", async () => {
