@@ -13,6 +13,8 @@ from typing import TYPE_CHECKING, Protocol, cast
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Sequence
 
+INSTALL_HINT = "fastembed is not installed; run `uv sync --extra bench`"
+
 
 class _Embedder(Protocol):
     def embed(self, documents: Sequence[str]) -> Iterable[Sequence[float]]: ...
@@ -40,15 +42,23 @@ class FastEmbedProvider:
         if self._embedder is not None:
             return []
         try:
-            importlib.import_module("fastembed")
+            module = importlib.import_module("fastembed")
         except ModuleNotFoundError:
-            return ["fastembed is not installed; run `uv pip install fastembed`"]
+            return [INSTALL_HINT]
+        supported = [
+            entry["model"]
+            for entry in getattr(module, "TextEmbedding").list_supported_models()  # noqa: B009
+        ]
+        if self._model not in supported:
+            return [
+                f"fastembed does not configure {self._model}; "
+                f"supported models: {', '.join(sorted(supported))}"
+            ]
         return []
 
     async def embed(self, texts: Sequence[str]) -> list[list[float]]:
-        embedder = self._embedder or self._load()
-
         def encode() -> list[list[float]]:
+            embedder = self._embedder or self._load()
             return [[float(value) for value in vector] for vector in embedder.embed(list(texts))]
 
         return await asyncio.to_thread(encode)
@@ -56,4 +66,5 @@ class FastEmbedProvider:
     def _load(self) -> _Embedder:
         module = importlib.import_module("fastembed")
         factory = cast("Callable[..., _Embedder]", getattr(module, "TextEmbedding"))  # noqa: B009
-        return factory(model_name=self._model, cache_dir=self._cache_dir)
+        self._embedder = factory(model_name=self._model, cache_dir=self._cache_dir)
+        return self._embedder

@@ -4,7 +4,17 @@
 
 Numbers are comparable only within one corpus fingerprint; runs under other fingerprints stay listed below, never ranked against these.
 
-## Corpus 9c3a2496
+## Corpus c23bf121
+
+Fingerprint: `c23bf12120604f55c02257a05cf96bc668e144a3b69f81673b5d6480196d588c`
+
+| Date | Provider | Variant | Dim | Corpus | R@1 | R@5 | R@5 sem | R@5 xling | MRR@5 | p50 ms | Note |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 2026-12-01 16:11:52 | fastembed | intfloat/multilingual-e5-large dense@800/5 | 1024 | c23bf121 | 0.685 | 0.889 | 0.889 | 0.778 | 0.764 | 5 | v2: e5-large via fastembed, no query/passage prefixes |
+
+---
+
+## Other corpora - 9c3a2496 (not comparable)
 
 Fingerprint: `9c3a2496826744c7a7095da6bd0a8dc52dcd76b737a5e4a07ba9f1aebd646baa`
 
@@ -14,13 +24,3 @@ Fingerprint: `9c3a2496826744c7a7095da6bd0a8dc52dcd76b737a5e4a07ba9f1aebd646baa`
 | 2026-12-01 15:22:09 | openai-compatible | embeddinggemma:300m dense@800/5 | 768 | 9c3a2496 | 0.889 | 1.000 | 1.000 | 1.000 | 0.938 | 6 | embeddinggemma 300m via local Ollama |
 | 2026-12-01 14:22:21 | openai-compatible | bge-m3 dense@800/5 | 1024 | 9c3a2496 | 0.889 | 1.000 | 1.000 | 1.000 | 0.938 | 7 | bge-m3 via local Ollama, first real measurement |
 | 2026-12-01 14:11:05 | fake | fake dense@800/5 | 384 | 9c3a2496 | 0.296 | 0.556 | 0.667 | 0.000 | 0.398 | 1 | fake baseline, word hashing, not a model comparison |
-
----
-
-## Other corpora - 4dbd65cc (not comparable)
-
-Fingerprint: `4dbd65cc2b99b3aa499d58d8bd96740bd5739e189d0ed19e213ae06f18b4f07b`
-
-| Date | Provider | Variant | Dim | Corpus | R@1 | R@5 | R@5 sem | R@5 xling | MRR@5 | p50 ms | Note |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 2026-12-01 15:50:56 | fastembed | intfloat/multilingual-e5-large dense@800/5 | 1024 | 4dbd65cc | 0.722 | 0.926 | 1.000 | 0.778 | 0.803 | 6 | v2: e5-large via fastembed, no query/passage prefixes |

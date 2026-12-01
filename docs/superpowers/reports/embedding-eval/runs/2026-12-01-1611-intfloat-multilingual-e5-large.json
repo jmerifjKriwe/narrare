@@ -1,11 +1,11 @@
 {
   "schema": 1,
-  "created": "2026-12-01T15:50:56Z",
+  "created": "2026-12-01T16:11:52Z",
   "variant": "intfloat/multilingual-e5-large dense@800/5",
   "note": "v2: e5-large via fastembed, no query/passage prefixes",
   "corpus": {
     "file": "scripts/embedding_eval/corpus/cases-v2.json",
-    "sha256": "4dbd65cc2b99b3aa499d58d8bd96740bd5739e189d0ed19e213ae06f18b4f07b",
+    "sha256": "c23bf12120604f55c02257a05cf96bc668e144a3b69f81673b5d6480196d588c",
     "scenes": 36,
     "queries": 54,
     "chunk_size": 800,
@@ -22,9 +22,9 @@
     "limit": 5
   },
   "metrics": {
-    "recall_at_1": 0.7222222222222222,
-    "recall_at_5": 0.9259259259259259,
-    "mrr_at_5": 0.8030864197530865,
+    "recall_at_1": 0.6851851851851852,
+    "recall_at_5": 0.8888888888888888,
+    "mrr_at_5": 0.7635802469135803,
     "by_kind": {
       "lexical": {
         "recall_at_1": 1.0,
@@ -33,9 +33,9 @@
         "queries": 18
       },
       "semantic": {
-        "recall_at_1": 0.8888888888888888,
-        "recall_at_5": 1.0,
-        "mrr_at_5": 0.9351851851851851,
+        "recall_at_1": 0.7777777777777778,
+        "recall_at_5": 0.8888888888888888,
+        "mrr_at_5": 0.8166666666666667,
         "queries": 18
       },
       "crosslingual": {
@@ -47,8 +47,8 @@
     }
   },
   "timings": {
-    "embed_ms": 87491,
-    "query_p50_ms": 5.744282998421113
+    "embed_ms": 70323,
+    "query_p50_ms": 5.475783000292722
   },
   "per_query": [
     {
@@ -414,13 +414,13 @@
     {
       "id": "q-sem-de-4",
       "kind": "semantic",
-      "rank": 1,
+      "rank": 5,
       "hit_ids": [
-        "de-3",
-        "de-d1",
+        "de-2",
+        "de-4",
         "de-1",
-        "de-d2",
-        "de-7"
+        "de-d1",
+        "de-3"
       ]
     },
     {
@@ -430,9 +430,9 @@
       "hit_ids": [
         "de-5",
         "de-4",
-        "de-6",
-        "de-1",
-        "de-d2"
+        "de-d2",
+        "de-d3",
+        "de-6"
       ]
     },
     {
@@ -442,9 +442,9 @@
       "hit_ids": [
         "de-6",
         "de-1",
-        "de-d1",
-        "de-d2",
-        "de-8"
+        "de-4",
+        "de-7",
+        "de-d1"
       ]
     },
     {
@@ -522,13 +522,13 @@
     {
       "id": "q-sem-en-4",
       "kind": "semantic",
-      "rank": 3,
+      "rank": 9,
       "hit_ids": [
+        "fr-d4",
         "en-4",
         "en-5",
-        "en-2",
         "en-8",
-        "fr-5"
+        "en-d3"
       ]
     },
     {
@@ -537,10 +537,10 @@
       "rank": 1,
       "hit_ids": [
         "en-4",
-        "en-5",
+        "en-3",
         "fr-5",
-        "en-1",
-        "de-4"
+        "en-8",
+        "en-5"
       ]
     },
     {
@@ -630,13 +630,13 @@
     {
       "id": "q-sem-fr-4",
       "kind": "semantic",
-      "rank": 1,
+      "rank": 6,
       "hit_ids": [
-        "fr-3",
-        "fr-3",
-        "fr-4",
         "fr-d3",
-        "fr-8"
+        "fr-4",
+        "fr-7",
+        "fr-d2",
+        "fr-5"
       ]
     },
     {
@@ -645,10 +645,10 @@
       "rank": 1,
       "hit_ids": [
         "fr-7",
-        "fr-5",
         "fr-d3",
-        "fr-6",
-        "fr-2"
+        "fr-5",
+        "fr-d4",
+        "fr-6"
       ]
     },
     {
@@ -657,10 +657,10 @@
       "rank": 1,
       "hit_ids": [
         "fr-8",
+        "fr-4",
         "fr-5",
         "fr-d3",
-        "fr-2",
-        "fr-6"
+        "fr-1"
       ]
     },
     {

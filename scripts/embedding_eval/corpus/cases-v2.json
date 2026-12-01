@@ -492,7 +492,7 @@
       "id": "q-sem-de-4",
       "lang": "de",
       "kind": "semantic",
-      "text": "Warum soll der Wirt seinen Lotteriezettel wegräumen?",
+      "text": "Warum soll er das Papier von dem kleinen Gestell entfernen?",
       "expected": [
         "de-3"
       ]
@@ -501,7 +501,7 @@
       "id": "q-sem-de-5",
       "lang": "de",
       "kind": "semantic",
-      "text": "Wohin reist die Wirtin, um Geld zu holen?",
+      "text": "Weshalb unternimmt sie eine Fahrt in die Hauptstadt?",
       "expected": [
         "de-5"
       ]
@@ -510,7 +510,7 @@
       "id": "q-sem-de-6",
       "lang": "de",
       "kind": "semantic",
-      "text": "Wie ist das Wetter, als der Fremde am Gasthof ankommt?",
+      "text": "Unter welchen Umständen trifft der späte Gast ein?",
       "expected": [
         "de-6"
       ]
@@ -573,7 +573,7 @@
       "id": "q-sem-en-4",
       "lang": "en",
       "kind": "semantic",
-      "text": "Why does the visitor hide the upper half of his face?",
+      "text": "Why is the stranger's head partly covered?",
       "expected": [
         "en-2"
       ]
@@ -582,7 +582,7 @@
       "id": "q-sem-en-5",
       "lang": "en",
       "kind": "semantic",
-      "text": "What does the cabman know about the lady's daily routine?",
+      "text": "How does the driver describe her habits?",
       "expected": [
         "en-4"
       ]
@@ -654,7 +654,7 @@
       "id": "q-sem-fr-4",
       "lang": "fr",
       "kind": "semantic",
-      "text": "Où se trouve le château du Malaquis ?",
+      "text": "Quel ouvrage d'art permet d'atteindre le bâtiment ?",
       "expected": [
         "fr-3"
       ]
@@ -663,7 +663,7 @@
       "id": "q-sem-fr-5",
       "lang": "fr",
       "kind": "semantic",
-      "text": "Pourquoi le train ralentit-il dans le tunnel ?",
+      "text": "Pourquoi le convoi avance-t-il moins vite à cet endroit ?",
       "expected": [
         "fr-7"
       ]
@@ -672,7 +672,7 @@
       "id": "q-sem-fr-6",
       "lang": "fr",
       "kind": "semantic",
-      "text": "Quelle devise figure sur la bibliothèque de la salle des gardes ?",
+      "text": "Quelle sentence est gravée au-dessus du grand meuble ancien ?",
       "expected": [
         "fr-8"
       ]

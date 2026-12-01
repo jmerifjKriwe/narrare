@@ -33,7 +33,7 @@ if TYPE_CHECKING:
 SCHEMA = 1
 DEFAULT_CHUNK_SIZE = 800
 DEFAULT_RETRIEVAL_LIMIT = 5
-DEFAULT_CORPUS = Path("scripts/embedding_eval/corpus/cases.json")
+DEFAULT_CORPUS = Path("scripts/embedding_eval/corpus/cases-v2.json")
 DEFAULT_RUNS_DIR = Path("docs/superpowers/reports/embedding-eval/runs")
 
 
@@ -343,7 +343,11 @@ def _row(record: RunRecord) -> str:
     return "| " + " | ".join(cells) + " |"
 
 
-def render_report(records: Sequence[RunRecord]) -> str:
+def _newest(group: list[RunRecord]) -> str:
+    return max(record["created"] for record in group)
+
+
+def render_report(records: Sequence[RunRecord], headline_sha: str | None = None) -> str:
     """One table per corpus fingerprint, newest run first, never mixed.
 
     The largest group is the headline, so a single experimental run cannot demote
@@ -354,9 +358,11 @@ def render_report(records: Sequence[RunRecord]) -> str:
         groups.setdefault(record["corpus"]["sha256"], []).append(record)
     ordered = sorted(
         groups.items(),
-        key=lambda item: (len(item[1]), max(record["created"] for record in item[1]), item[0]),
+        key=lambda item: (len(item[1]), _newest(item[1]), item[0]),
         reverse=True,
     )
+    if headline_sha is not None:
+        ordered.sort(key=lambda item: item[0] != headline_sha)
 
     lines = [REPORT_HEADER, "", "# Embedding retrieval bench", ""]
     lines.append(
@@ -380,7 +386,7 @@ def render_report(records: Sequence[RunRecord]) -> str:
     return "\n".join(lines)
 
 
-def write_report(runs_dir: Path) -> Path:
+def write_report(runs_dir: Path, headline_sha: str | None = None) -> Path:
     """Read every record and rewrite RESULTS.md beside the runs directory."""
     records: list[RunRecord] = []
     for path in sorted(runs_dir.glob("*.json")):
@@ -392,8 +398,17 @@ def write_report(runs_dir: Path) -> Path:
         raise RuntimeError(f"no run records in {runs_dir}; refusing to write an empty report")
     target = runs_dir.parent / "RESULTS.md"
     target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(render_report(records), encoding="utf-8")
+    target.write_text(render_report(records, headline_sha), encoding="utf-8")
     return target
+
+
+def default_fingerprint() -> str | None:
+    """The fingerprint the dashboard leads with; None when the corpus is missing."""
+    try:
+        corpus = load_corpus(DEFAULT_CORPUS)
+    except OSError, ValueError:
+        return None
+    return fingerprint(corpus, DEFAULT_CHUNK_SIZE, DEFAULT_RETRIEVAL_LIMIT)
 
 
 def build_provider() -> EmbeddingProvider:
@@ -455,7 +470,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "report":
         try:
-            print(write_report(args.runs_dir))
+            print(write_report(args.runs_dir, default_fingerprint()))
         except RuntimeError as error:
             print(error, file=sys.stderr)
             return 2
