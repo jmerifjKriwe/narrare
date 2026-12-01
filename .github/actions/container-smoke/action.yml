@@ -37,9 +37,13 @@ runs:
         # and the key is the one the container will actually use.
         key=$(docker run --rm --entrypoint .venv/bin/python "$IMAGE" \
           -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())')
+        # Embeddings have no default: the fake is named here, explicitly, so
+        # the smoke proves the first boot and never inherits word hashing by
+        # accident.
         docker run -d --name smoke-app --network narrare-smoke -p "$PORT:8000" \
           -e NARRE_DB_HOST=smoke-pg -e NARRE_DB_NAME=narrare -e NARRE_DB_USER=narrare \
           -e NARRE_DB_PASSWORD=narrare -e NARRE_SECRET_KEY="$key" \
+          -e NARRE_EMBEDDING_PROVIDER=fake \
           "$IMAGE"
         up=""
         for _ in $(seq 1 90); do

@@ -19,6 +19,7 @@ everything else up — the Python environment, web dependencies, git hooks, the
 Postgres services and the schema:
 
 ```bash
+cp .env.example .env   # names the deterministic provider stand-ins
 just dev-setup
 just dev          # API on :8000, web on :3100
 ```

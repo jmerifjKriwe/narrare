@@ -27,6 +27,11 @@ VARIABLES = frozenset(
         "NARRE_DB_SSLMODE",
         "NARRE_SECRET_KEY",
         "NARRE_ALLOWED_ORIGINS",
+        "NARRE_EMBEDDING_PROVIDER",
+        "NARRE_EMBEDDING_BASE_URL",
+        "NARRE_EMBEDDING_MODEL",
+        "NARRE_EMBEDDING_API_KEY",
+        "NARRE_EMBEDDING_DIMENSIONS",
     }
 )
 
@@ -69,10 +74,21 @@ def test_the_database_port_defaults_to_the_image_default() -> None:
 
 
 def test_secrets_are_masked() -> None:
-    """The secret key and the database password are the two that must not show."""
+    """The keys and the database password are the values that must not show."""
     configs = _configs()
-    for name in ("NARRE_SECRET_KEY", "NARRE_DB_PASSWORD"):
+    for name in ("NARRE_SECRET_KEY", "NARRE_DB_PASSWORD", "NARRE_EMBEDDING_API_KEY"):
         assert configs[name].get("Mask") == "true", f"{name} is visible in the template"
+
+
+def test_the_embedding_provider_has_no_silent_default() -> None:
+    """The fake matches words, not meaning, so the template makes the choice explicit."""
+    provider = _configs()["NARRE_EMBEDDING_PROVIDER"]
+    assert provider.get("Required") == "true"
+    assert provider.get("Default") == ""
+    description = provider.get("Description") or ""
+    assert "fake" in description
+    assert "openai-compatible" in description
+    assert "words, not meaning" in description
 
 
 def test_the_secret_key_is_required_and_explains_itself() -> None:
@@ -107,6 +123,31 @@ def test_the_compose_default_image_is_the_published_one() -> None:
     compose: Any = yaml.safe_load(COMPOSE.read_text(encoding="utf-8"))
     image = compose["services"]["app"]["image"]
     assert image == "${NARRE_IMAGE:-ghcr.io/jmerifjkriwe/narrare:latest}"
+
+
+def test_the_compose_install_requires_the_embedding_provider() -> None:
+    """No default here either: compose refuses to start until the file names one."""
+    compose: Any = yaml.safe_load(COMPOSE.read_text(encoding="utf-8"))
+    provider = compose["services"]["app"]["environment"]["NARRE_EMBEDDING_PROVIDER"]
+    assert "NARRE_EMBEDDING_PROVIDER" in provider
+    assert ":?" in provider
+
+
+def test_the_compose_forwards_every_openai_compatible_embedding_setting() -> None:
+    """A dropped or mistyped forward silently strands a configured model.
+
+    The model and the key default to empty on purpose: a real value in the
+    compose file would be a secret in git, and an empty model is what the
+    boundary's own validation refuses when ``openai-compatible`` is chosen.
+    """
+    compose: Any = yaml.safe_load(COMPOSE.read_text(encoding="utf-8"))
+    environment = compose["services"]["app"]["environment"]
+    assert environment["NARRE_EMBEDDING_BASE_URL"] == (
+        "${NARRE_EMBEDDING_BASE_URL:-https://api.openai.com/v1}"
+    )
+    assert environment["NARRE_EMBEDDING_MODEL"] == "${NARRE_EMBEDDING_MODEL:-}"
+    assert environment["NARRE_EMBEDDING_API_KEY"] == "${NARRE_EMBEDDING_API_KEY:-}"
+    assert environment["NARRE_EMBEDDING_DIMENSIONS"] == "${NARRE_EMBEDDING_DIMENSIONS:-}"
 
 
 def test_the_overview_names_the_prerequisite() -> None:

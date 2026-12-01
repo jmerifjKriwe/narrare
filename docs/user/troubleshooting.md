@@ -41,6 +41,11 @@ log for the named cause:
   `unaccent`; a plain `postgres:17` image does not ship pgvector. The
   [database section](install.md#your-own-database) has the check query and the
   requirement that the database user may create tables and extensions.
+- **`NARRE_EMBEDDING_PROVIDER` is not set.** Embeddings have no default,
+  because the fake matches words, not meaning. Name `fake` for a test or a
+  keyless demo, or `openai-compatible` with `NARRE_EMBEDDING_MODEL` (and, for a
+  remote endpoint, `NARRE_EMBEDDING_API_KEY`). The
+  [Embeddings section](install.md#embeddings) covers the five values.
 - **`NARRE_ALLOWED_ORIGINS` is invalid.** A malformed origin stops startup
   instead of turning every browser write into a 403. An origin is exactly
   `scheme://host[:port]`: no path, query, fragment, trailing slash or user
