@@ -516,6 +516,27 @@ describe("the provider section — masks, the key-once moment, the guards", () =
     expect(api.DELETE).not.toHaveBeenCalled();
   });
 
+  it("a cancelled confirm keeps the last refusal on the card — no retry, no erased cause", async () => {
+    providers = [provider()];
+    api.DELETE.mockImplementation(async () => ({
+      error: { detail: "the provider still has models pointed at it" },
+      response: new Response(null, { status: 409 }),
+    }));
+    renderPage();
+    await screen.findAllByTestId("task-row");
+    fireEvent.click(screen.getAllByRole("button", { name: de["settings.ai.provider.remove"] })[0]);
+    confirmDelete();
+    expect(await screen.findByText(de["settings.ai.errors.guarded"])).toBeTruthy();
+
+    // A second visit to the question, answered with Abbrechen: no retry
+    // happened, so the guard's cause must stay on the card.
+    fireEvent.click(screen.getAllByRole("button", { name: de["settings.ai.provider.remove"] })[0]);
+    const dialog = await screen.findByRole("alertdialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: de["settings.ai.cancel"] }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(screen.getByText(de["settings.ai.errors.guarded"])).toBeTruthy();
+  });
+
   it("cancelling the provider confirm writes nothing and returns the focus to the opener", async () => {
     providers = [provider()];
     renderPage();

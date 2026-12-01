@@ -365,14 +365,7 @@ export function ModelsSection({
                           type="button"
                           id={`model-remove-${model.id}`}
                           title={t("settings.ai.models.removeNote")}
-                          onClick={() => {
-                            setDeleteErrors((current) => {
-                              const next = { ...current };
-                              delete next[model.id];
-                              return next;
-                            });
-                            setDeleteTarget(model);
-                          }}
+                          onClick={() => setDeleteTarget(model)}
                           className={`rounded px-2.5 py-1 text-label text-danger transition-colors hover:bg-danger/10 ${FOCUS}`}
                         >
                           {t("settings.ai.models.remove")}
@@ -511,6 +504,13 @@ export function ModelsSection({
           onConfirm={() => {
             const target = deleteTarget;
             setDeleteTarget(null);
+            // The retry clears the old cause; opening or cancelling the
+            // question never does, because no write happened.
+            setDeleteErrors((current) => {
+              const next = { ...current };
+              delete next[target.id];
+              return next;
+            });
             deleteModel.mutate(
               { id: target.id },
               {

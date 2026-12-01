@@ -439,14 +439,7 @@ export function ProvidersSection({
                         type="button"
                         id={`provider-remove-${provider.id}`}
                         title={t("settings.ai.provider.removeTitle")}
-                        onClick={() => {
-                          setDeleteErrors((current) => {
-                            const next = { ...current };
-                            delete next[provider.id];
-                            return next;
-                          });
-                          setDeleteTarget(provider);
-                        }}
+                        onClick={() => setDeleteTarget(provider)}
                         className={GHOST_BUTTON}
                       >
                         {t("settings.ai.provider.remove")}
@@ -582,6 +575,13 @@ export function ProvidersSection({
           onConfirm={() => {
             const target = deleteTarget;
             setDeleteTarget(null);
+            // The retry clears the old cause; opening or cancelling the
+            // question never does, because no write happened.
+            setDeleteErrors((current) => {
+              const next = { ...current };
+              delete next[target.id];
+              return next;
+            });
             deleteProvider.mutate(
               { id: target.id },
               {
