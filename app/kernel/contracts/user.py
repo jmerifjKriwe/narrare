@@ -30,6 +30,13 @@ class User(Base):
     # The atelier-level daily word goal (W4 D8) — user scope, not per book;
     # the shelf banner reads it. Nullable: no goal set is an honest neutral.
     daily_goal_words: Mapped[int | None] = mapped_column()
+    # The atelier's four wizard defaults (#905) — user scope, the explicit
+    # source a new book inherits from. The shapes mirror the novel's own
+    # columns; all nullable, because an unanswered atelier does not lie.
+    author_typology: Mapped[str | None] = mapped_column(String(40))
+    dramatic_form: Mapped[str | None] = mapped_column(String(80))
+    ai_role: Mapped[str | None] = mapped_column(String(40))
+    canon_strictness: Mapped[int | None] = mapped_column()
     # The update check's state (design 2026-11-24): how often the app asks, when
     # it last did, and what it last heard. The interval is the user's answer;
     # seven days is the product default. The last-known fields keep the answer

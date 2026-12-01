@@ -40,7 +40,8 @@ class SetupService:
     ) -> SetupResult:
         if await self.is_complete():
             raise AlreadySetUpError
-        self.session.add(User(id=LOCAL_USER_ID))
+        user = User(id=LOCAL_USER_ID)
+        self.session.add(user)
         # Flush the user first: the novel's key reaches it, and the insert
         # order is a fact of this transaction, not of the unit of work's sort.
         await self.session.flush()
@@ -74,6 +75,13 @@ class SetupService:
         novel.dramatic_form = dramatic_form
         novel.ai_role = ai_role
         novel.canon_strictness = canon_strictness
+        # The same four answers are the atelier's defaults (#905): the setup
+        # novel keeps its own answer, and the user row is what a new book
+        # inherits later. Both writes commit together.
+        user.author_typology = author_typology
+        user.dramatic_form = dramatic_form
+        user.ai_role = ai_role
+        user.canon_strictness = canon_strictness
         await self.session.commit()
         return SetupResult(
             novel_id=novel.id,
