@@ -17,6 +17,7 @@ import pytest
 from playwright.sync_api import Page, expect
 
 from app.capabilities.knowledge.e2e.conftest import (
+    BOOT_TIMEOUT,
     DATABASE,
     create_novel,
     set_theme,
@@ -35,11 +36,6 @@ pytestmark = [pytest.mark.e2e, pytest.mark.timeout(240)]
 
 BASE = WEB_URL
 
-# The shell's first paint waits for the settings row and its catalog, so a
-# cold stack can legitimately take longer than expect()'s five seconds. The
-# boot's named wait stands meanwhile; the navigation waits for the page
-# behind it.
-BOOT_TIMEOUT = 15_000
 
 # The fake embedding matches words, not meaning: „Der Hafen." shares the
 # query's one token at cosine 0.707, the nebula note shares none at 0.0 —

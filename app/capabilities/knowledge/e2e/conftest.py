@@ -37,6 +37,11 @@ from app.kernel.testing.stack import API_URL, Stack, acquire_stack
 
 DATABASE = testsupport.test_database("narrare_v2_knowledge_e2e")
 
+# The shell's first paint waits for the settings row and its catalog, so a cold
+# stack can legitimately take longer than expect()'s five seconds. The boot's
+# named wait stands meanwhile; a navigation waits for the page behind it.
+BOOT_TIMEOUT = 15_000
+
 # The blank path's known answers — the wizard's step-1 defaults and one of
 # each settings vocabulary, so the installed instance is a real, complete one.
 SETUP_ANSWERS: dict[str, Any] = {
