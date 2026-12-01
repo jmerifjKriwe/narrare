@@ -6,7 +6,7 @@
  * population. The hook owns the wrap and the population; the Escape answer
  * (close, stay, hold while busy or dirty) stays with the caller.
  */
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useRef } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -171,6 +171,30 @@ describe("useModalKeys", () => {
     expect(onEscape).not.toHaveBeenCalled();
     expect(screen.getByRole("status").textContent).toBe("ungespeicherte Änderungen");
     expect(screen.getByRole("status").className).not.toContain("sr-only");
+  });
+
+  it("a repeated Escape updates the region again — the reader hears it twice (#1024)", async () => {
+    const onEscape = vi.fn();
+    render(<HoldingPanel onEscape={onEscape} refusal="halten" />);
+    const live = screen.getByRole("status");
+    let changes = 0;
+    const observer = new MutationObserver((records) => {
+      changes += records.length;
+    });
+    observer.observe(live, { childList: true, characterData: true, subtree: true });
+
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(live.textContent).toBe("halten");
+    fireEvent.keyDown(document, { key: "Escape" });
+    // The repeat empties the region first — a fresh change, not a no-op
+    // assignment of the same string — and fills it on the next task.
+    expect(live.textContent).toBe("");
+    await waitFor(() => expect(live.textContent).toBe("halten"));
+    // The region's own mutation count carries the first fill, the clear and
+    // the refill.
+    await waitFor(() => expect(changes).toBeGreaterThanOrEqual(3));
+    expect(onEscape).not.toHaveBeenCalled();
+    observer.disconnect();
   });
 
   it("a pristine dialog keeps no hold region and answers Escape as before (#1024)", () => {

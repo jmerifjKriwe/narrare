@@ -524,9 +524,16 @@ function SettingsForm({
           </button>
         </header>
 
+        {/* The Escape hold sits on the panel's fixed axis, between the
+            header and the scrolling body: a writer deep in the five sections
+            still sees why the key did not close (#1024). `empty:hidden` keeps
+            the bar at zero height until a refusal exists — and at zero height
+            while the region is still empty, so the sentence appearing is the
+            only growth. */}
+        <div className="empty:hidden shrink-0 px-7 pt-3">{escapeNotice}</div>
+
         {/* The scrolling body — the five sections, the draft's divide. */}
         <div className="flex-1 space-y-7 overflow-y-auto p-7 [scrollbar-color:var(--color-outline-variant)_transparent] [scrollbar-width:thin]">
-          {escapeNotice}
           {/* 1. Buch & Metadaten */}
           <section className="space-y-4">
             <SectionHead icon="menuBook" title={t("writing.settings.book.heading")} eyebrow={t("writing.settings.book.eyebrow")} />

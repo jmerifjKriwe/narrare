@@ -78,7 +78,7 @@
   "shell.menu.settings": "Paramètres",
   "shell.menu.settingsActive": "Actif",
   "shell.menu.signOut": "Se déconnecter",
-  "shell.modal.busyHold": "Échap ne ferme pas tant que l'enregistrement est en cours.",
+  "shell.modal.busyHold": "Échap ne ferme pas tant que l'opération est en cours.",
   "shell.modal.dirtyHold": "Échap ne ferme pas : il y a des modifications non enregistrées. Enregistre ou annule.",
   "shell.nav.editor": "Éditeur",
   "shell.nav.editor.note": "L'éditeur s'ouvre avec ton premier livre",

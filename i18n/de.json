@@ -78,7 +78,7 @@
   "shell.menu.settings": "Einstellungen",
   "shell.menu.settingsActive": "Aktiv",
   "shell.menu.signOut": "Abmelden",
-  "shell.modal.busyHold": "Escape schließt nicht, solange gespeichert wird.",
+  "shell.modal.busyHold": "Escape schließt nicht, solange der Vorgang läuft.",
   "shell.modal.dirtyHold": "Escape schließt nicht: Es gibt ungespeicherte Änderungen. Speichern oder abbrechen.",
   "shell.nav.editor": "Editor",
   "shell.nav.editor.note": "Der Editor öffnet mit dem ersten Buch",

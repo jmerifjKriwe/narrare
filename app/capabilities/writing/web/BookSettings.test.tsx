@@ -599,8 +599,13 @@ describe("the modal discipline", () => {
     fireEvent.change(screen.getByLabelText(de["writing.settings.titleLabel"]), { target: { value: "Anders" } });
     fireEvent.keyDown(document, { key: "Escape" });
     expect(screen.queryByRole("dialog")).not.toBeNull();
-    // The held key names its reason in the dialog itself (#1024).
-    expect(screen.getByTestId("modal-hold").textContent).toBe(de["shell.modal.dirtyHold"]);
+    // The held key names its reason in the dialog itself (#1024), on the
+    // panel's fixed axis: a writer deep in the sections still sees it, so
+    // the notice must not live inside the scrolling body.
+    const hold = screen.getByTestId("modal-hold");
+    expect(hold.textContent).toBe(de["shell.modal.dirtyHold"]);
+    expect(hold.closest(".overflow-y-auto")).toBeNull();
+    expect(hold.parentElement?.className).toContain("empty:hidden");
     const done = screen.getByRole("button", { name: `${de["writing.settings.close"]} (${de["writing.workspace.crud.close"]})` });
     expect(done.hasAttribute("disabled")).toBe(true);
     // Abbrechen still answers — the named discard.

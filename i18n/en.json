@@ -78,7 +78,7 @@
   "shell.menu.settings": "Settings",
   "shell.menu.settingsActive": "Active",
   "shell.menu.signOut": "Sign out",
-  "shell.modal.busyHold": "Escape does not close while the save is running.",
+  "shell.modal.busyHold": "Escape does not close while this is still running.",
   "shell.modal.dirtyHold": "Escape does not close: there are unsaved changes. Save or cancel.",
   "shell.nav.editor": "Editor",
   "shell.nav.editor.note": "The editor opens with your first book",

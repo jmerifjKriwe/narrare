@@ -55,6 +55,7 @@ export function useModalKeys(
   { enabled = true, refusal }: { enabled?: boolean; refusal?: string } = {},
 ): ReactElement | null {
   const [spoken, setSpoken] = useState<string | null>(null);
+  const fillTimer = useRef<number | null>(null);
 
   // The reason is the note's life: a dialog returned to pristine (or a
   // save that settled) takes the refusal away, and the sentence with it; a
@@ -66,16 +67,54 @@ export function useModalKeys(
   const previous = useRef({ refusal, enabled });
   if (previous.current.refusal !== refusal || previous.current.enabled !== enabled) {
     previous.current = { refusal, enabled };
+    if (fillTimer.current !== null) {
+      window.clearTimeout(fillTimer.current);
+      fillTimer.current = null;
+    }
     setSpoken(null);
   }
 
+  // The spoken sentence is read through a ref inside the keydown effect, so
+  // a repeated press can compare against what is on screen without
+  // re-binding the listener on every render.
+  const spokenRef = useRef(spoken);
+  spokenRef.current = spoken;
+
+  useEffect(() => {
+    return () => {
+      if (fillTimer.current !== null) {
+        window.clearTimeout(fillTimer.current);
+        fillTimer.current = null;
+      }
+    };
+  }, []);
+
   useEffect(() => {
     if (!enabled) return;
+
+    /** A repeated press must be a fresh change: assigning the sentence
+     *  already on screen would leave the region untouched and a reader who
+     *  missed the first announcement would hear nothing. The repeat clears
+     *  the region now and refills it on the next task; the first press stays
+     *  synchronous. */
+    function speak(message: string) {
+      if (spokenRef.current !== message) {
+        setSpoken(message);
+        return;
+      }
+      if (fillTimer.current !== null) window.clearTimeout(fillTimer.current);
+      setSpoken(null);
+      fillTimer.current = window.setTimeout(() => {
+        fillTimer.current = null;
+        setSpoken(message);
+      }, 0);
+    }
+
     function onKey(event: KeyboardEvent) {
       if (event.key === "Escape") {
         event.preventDefault();
         if (refusal !== undefined) {
-          setSpoken(refusal);
+          speak(refusal);
           return;
         }
         onEscape();
