@@ -62,10 +62,15 @@ dev-setup:
     just dev-services
     just db-init
 
-# Fast gate: lint and types. The under-ten-seconds one.
+# Fast gate: lint, types and the brand invariants. The under-ten-seconds one.
 check:
     just lint
     just typecheck
+    just check-brand
+
+# Brand assets: regenerate-and-compare, no <text>/<font>, palette, path counts, PNG sizes.
+check-brand:
+    uv run python -m scripts.brand_assets --check
 
 # check, the integration tests, the web unit suite, the production build and
 # the E2E — the E2E leg narrows like test-e2e's, one scope for both.
