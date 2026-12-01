@@ -17,10 +17,10 @@
 
 > Local-first, AI-assisted creative writing. Bring your own model — cloud or local.
 
-Narrare is a writing environment for novels that runs on your machine. A shelf of
-books, a scene-centric editor, your own notes as a knowledge base, planning that keeps
-the plot honest, and a model you choose to continue a scene or build an entity through a
-guided interview.
+Narrare is a writing environment for novels that runs on your machine or a server you
+operate. A shelf of books, a scene-centric editor, your own notes as a knowledge base,
+planning that keeps the plot honest, and a model you choose to continue a scene or
+build an entity through a guided interview.
 
 **Contents:** [What it looks like](#what-it-looks-like) · [Writing & Zen](#writing--zen) · [Knowledge](#knowledge) · [Planning](#planning) · [Settings & prompts](#settings--prompts) · [AI assistant](#ai-assistant) · [Why local](#why-local) · [Getting started](#getting-started) · [Status](#status) · [Documentation](#documentation) · [Development](#development) · [Contributing](#contributing) · [License](#license)
 
@@ -127,13 +127,14 @@ review the proposal and save it. [Watch From conversation to canon](assets/video
 ## Why local
 
 The manuscripts, the chapters, the notes and the embeddings live in your own Postgres
-with `pgvector`, on your disk. There is no account, no hosted service and no telemetry:
-one local user, one database, one machine. The model is yours to pick — any
-OpenAI-compatible endpoint, from OpenAI, OpenRouter, DeepSeek or Groq to Ollama,
-llama.cpp or vLLM on localhost, where the key is nothing at all.
+with `pgvector`, on your machine or the server you operate. There is no account, no
+hosted service and no telemetry: one local user, one database, one machine. The model
+is yours to pick — any OpenAI-compatible endpoint, from OpenAI, OpenRouter, DeepSeek or
+Groq to Ollama, llama.cpp or vLLM on localhost, where the key is nothing at all.
 
 The model is the only feature that sends story content out of the application; point it
-at a local endpoint and the prose never leaves the machine. [Watch From first open to ready](assets/video/first-start.mp4):
+at a local endpoint and the prose never leaves your machine or the server you operate.
+[Watch From first open to ready](assets/video/first-start.mp4):
 the real setup wizard, from the first screen to the shelf, with no account and no key.
 
 ## Getting started
@@ -241,10 +242,10 @@ process. This project follows the
 
 ## Security
 
-Narrare is local-first: one user, one database, on your own machine, with no
-accounts, no hosted service and no telemetry. See [SECURITY.md](SECURITY.md) for the
-supported version and how to report a vulnerability. Please do not open a public
-issue for anything exploitable.
+Narrare is local-first: one user, one database, on your own machine or a server you
+operate, with no accounts, no hosted service and no telemetry. See
+[SECURITY.md](SECURITY.md) for the supported version and how to report a
+vulnerability. Please do not open a public issue for anything exploitable.
 
 ## License
 
