@@ -326,7 +326,7 @@
   "writing.workspace.ghost.errorEmptyBody": "The connection was there, but no text came back. Try again or rephrase the instruction.",
   "writing.workspace.ghost.errorEmptyChip": "No continuation received",
   "writing.workspace.ghost.errorEmptyTitle": "ARIA sent nothing.",
-  "writing.workspace.ghost.errorFallbackBody": "The proposal could not be generated. Your existing text remains untouched.",
+  "writing.workspace.ghost.errorFallbackBody": "The suggestion could not be generated. Your existing text remains fully intact.",
   "writing.workspace.ghost.errorFallbackChip": "Continuation failed",
   "writing.workspace.ghost.errorFallbackTitle": "ARIA could not continue.",
   "writing.workspace.ghost.errorKeyBody": "Add an API key or choose another model in the AI rules.",

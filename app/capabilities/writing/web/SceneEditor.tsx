@@ -383,11 +383,12 @@ function GhostPending({ text, onAccept }: { text: string; onAccept: () => void }
  *  named families (any other `http-*` above all) must never claim a
  *  connection that never broke. A `client-error` — the reader's own callback
  *  threw — names the app; a `budget-refused` names the too-small context
- *  window and its fix (the output profile or a shorter override); only
- *  `network` / `interrupted` and the gateway's `http-502` speak of the wire —
- *  a 502 is the gateway's own word for "cannot reach the upstream", so a dead
- *  or unreachable partner keeps its honest face (the E2E's stopped API answers
- *  it through the dev proxy). */
+ *  window and its fix (the output profile or a shorter override); the key
+ *  family names every configuration failure (no key, refused key, unknown
+ *  model) with its remedy in the AI rules; only `network` / `interrupted` and
+ *  the gateway's `http-502` speak of the wire — a 502 is the gateway's own word
+ *  for "cannot reach the upstream", so a dead or unreachable partner keeps its
+ *  honest face (the E2E's stopped API answers it through the dev proxy). */
 function ghostErrorFace(errorCode: string | null): {
   chip: MessageKey;
   title: MessageKey;
@@ -421,8 +422,14 @@ function ghostErrorFace(errorCode: string | null): {
         title: "writing.workspace.ghost.errorRefusedTitle",
         body: "writing.workspace.ghost.errorRefusedBody",
       };
-    // No model access at all: the fix lives in the AI rules, not a retry.
+    // No model access at all: the fix lives in the AI rules, not a retry. The
+    // provider contract's own configuration failures — the key was refused, the
+    // named model is gone — carry the same remedy, so they share the face.
+    // `unknown` stays neutral: it also covers malformed answers, so it cannot
+    // imply a broken configuration.
     case "key-unavailable":
+    case "provider-auth":
+    case "model-not-found":
       return {
         chip: "writing.workspace.ghost.errorKeyChip",
         title: "writing.workspace.ghost.errorKeyTitle",

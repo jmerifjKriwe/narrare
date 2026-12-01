@@ -326,7 +326,7 @@
   "writing.workspace.ghost.errorEmptyBody": "La connexion était établie, mais aucun texte n'est revenu. Réessaie ou reformule la consigne.",
   "writing.workspace.ghost.errorEmptyChip": "Aucune suite reçue",
   "writing.workspace.ghost.errorEmptyTitle": "ARIA n'a rien envoyé.",
-  "writing.workspace.ghost.errorFallbackBody": "La proposition n'a pas pu être générée. Ton texte existant reste intact.",
+  "writing.workspace.ghost.errorFallbackBody": "La suggestion n'a pas pu être générée. Ton texte existant reste entièrement intact.",
   "writing.workspace.ghost.errorFallbackChip": "Suite échouée",
   "writing.workspace.ghost.errorFallbackTitle": "ARIA n'a pas pu continuer.",
   "writing.workspace.ghost.errorKeyBody": "Ajoute une clé API ou choisis un autre modèle dans les règles IA.",

@@ -159,6 +159,11 @@ def _await_streaming_face(page: Page) -> Locator:
     ghost = page.get_by_test_id("ghost-preview")
     expect(ghost).to_be_visible(timeout=10_000)
     expect(ghost).to_contain_text(CHIP, timeout=10_000)
+    # The chip mounts before any response text, so it alone leaves axe on an
+    # empty face. Wait for the fake's first delta inside the preview: the run
+    # then measures the populated streaming paragraph, with the first chunk
+    # already placeable.
+    expect(ghost).to_contain_text(FakeProvider.CHUNKS[0], timeout=10_000)
     return ghost
 
 
