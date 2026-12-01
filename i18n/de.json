@@ -20,6 +20,7 @@
   "errors.defaultProfile": "Das ist das Standardmodell. Mache ein anderes Modell zum Standard, bevor du dieses löschst.",
   "errors.documentEmpty": "Das Dokument ist leer.",
   "errors.embeddingMismatch": "Das Embedding-Modell hat sich geändert. Der Wissenskorpus muss neu eingebettet werden, bevor das wieder funktioniert.",
+  "errors.jobLaneBusy": "Für dieses Buch ist bereits eine Analyse eingereiht oder läuft. Warte, bis sie abgeschlossen ist, und versuche es dann erneut.",
   "errors.keyUnavailable": "Für den Provider dieser Aufgabe ist kein Schlüssel hinterlegt.",
   "errors.languageUnavailable": "Diese Sprache konnte gerade nicht geladen werden. Prüfe deine Verbindung und wähle sie dann erneut oder lade die Seite neu.",
   "errors.modelNotFound": "Das Modell dieser Aufgabe ist nicht mehr eingerichtet.",

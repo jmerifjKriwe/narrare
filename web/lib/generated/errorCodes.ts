@@ -14,6 +14,7 @@ export const ERROR_CODES = [
   "entity-type-required",
   "entity-type-unknown",
   "extraction-failed",
+  "job-lane-busy",
   "key-unavailable",
   "mode-unknown",
   "model-not-found",
