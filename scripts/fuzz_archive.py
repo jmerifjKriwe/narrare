@@ -23,10 +23,11 @@ Both contracts come from `format.py`'s own docstring:
   path and the index's position out of it — transport, not content.
 """
 
-# pyright: reportAttributeAccessIssue=false, reportUnknownMemberType=false
-# atheris ships no type information. `instrument_imports` is the one member
-# pyright cannot resolve; a stub for a dependency that is not part of the
-# product would cost more than this file's three verified calls.
+# pyright: reportAttributeAccessIssue=false, reportUnknownMemberType=false, reportMissingModuleSource=false
+# atheris ships no type information and lives in the optional `fuzz` group, so
+# the type environment cannot see its source. `instrument_imports` is the one
+# member pyright cannot resolve; a stub for a dependency that is not part of
+# the product would cost more than this file's three verified calls.
 
 from __future__ import annotations
 
