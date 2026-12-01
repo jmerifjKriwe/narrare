@@ -109,7 +109,12 @@ New revision after the current head `25f1cd5a386a`:
 2. Backfill, one row per user, from the user's oldest novel:
    `DISTINCT ON (user_id) ... ORDER BY user_id, created_at ASC` (archived books
    count, as `oldest()` counts them today).
-3. `downgrade` drops the four columns.
+3. `downgrade` raises the house refusal; the pre-migration dump is the way back
+   (ADR-103:197-199; `CONTRIBUTING.md:162-163`).
+
+The backfill stays in the revision rather than a jobs-table job: it is
+schema-coupled, a single statement that makes the new shape readable the moment
+the schema lands, matching the provider step's precedent (`886b229dae90`).
 
 A replay test upgrades to the predecessor, seeds two users with differently aged
 novels, upgrades to head, and asserts each user got its own oldest book's

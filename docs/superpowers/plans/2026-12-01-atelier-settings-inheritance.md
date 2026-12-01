@@ -21,7 +21,8 @@ are backfilled, and setup writes the row.
 
 - `app/kernel/contracts/user.py` — four nullable columns.
 - `app/kernel/db/migrations/versions/<new>_users_carry_atelier_answers.py` —
-  add columns, backfill from the oldest novel per user, downgrade drops them.
+  add columns, backfill from the oldest novel per user, downgrade raises the
+  house refusal (ADR-103:197-199; `CONTRIBUTING.md:162-163`).
 - `app/capabilities/setup/service.py` — write the four answers to `User` as
   well as the novel.
 - `app/capabilities/setup/tests/test_setup.py` — assert both rows carry the
@@ -223,8 +224,8 @@ fix diff. Nothing merges before that review is green.
 
 ## Commit grammar
 
-- Task 1: `feat(writing): give the atelier an explicit inheritance home`
-  with a real `User-visible:` line.
+- Task 1: `refactor(writing): give the atelier an explicit inheritance home`
+  (hidden type; the storage lands before any surface reads it).
 - Task 2: `refactor(writing): inherit the atelier answers from the user row`
   (hidden type; no user-visible change on its own).
 - Task 3: `feat(settings): expose the atelier wizard answers`
