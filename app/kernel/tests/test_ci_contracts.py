@@ -1,0 +1,298 @@
+"""CI contracts the workflow surface promises to its callers.
+
+Most assertions read the workflow definitions statically; the `changes` and
+`ci-required` steps are also executed as bash scripts with stand-in inputs, so
+their failure handling is covered as behavior rather than prose. Each contract
+previously broke silently — a fork PR asking for a token it cannot receive, an
+empty capability handoff expanding a matrix or drawing a second diagnosis, a
+step id naming an output it no longer writes, a skipped matrix showing its
+unexpanded template, and a Sonar checkout too shallow to tell an old smell
+from a new one. The executed cases need `bash`, and the resolver cases also
+`python3`.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import shutil
+import subprocess  # nosec B404 - fixed argv invocations of bash, no shell
+from pathlib import Path
+from typing import Any, cast
+
+import pytest
+import yaml  # pyright: ignore[reportMissingTypeStubs]
+
+ROOT = Path(__file__).resolve().parents[3]
+WORKFLOWS = ROOT / ".github" / "workflows"
+CI = WORKFLOWS / "ci.yml"
+E2E = WORKFLOWS / "_e2e.yml"
+
+STEP_OUTPUT_REFERENCE = re.compile(r"\$\{\{\s*steps\.([A-Za-z0-9_-]+)\.outputs\.")
+MATRIX_NAME_EXPRESSION = re.compile(r"\$\{\{\s*matrix\.")
+
+
+def _load_yaml(path: Path) -> dict[str, Any]:
+    # BaseLoader keeps `on` a string key and every scalar a string, like the
+    # release-pipeline tests: these assertions read text, not types.
+    data: Any = yaml.load(
+        path.read_text(encoding="utf-8"),
+        Loader=yaml.BaseLoader,  # noqa: S506 — scalars, lists and maps only
+    )
+    assert isinstance(data, dict), f"{path.name} is not a mapping"
+    return cast("dict[str, Any]", data)
+
+
+def _steps(job: dict[str, Any]) -> list[dict[str, Any]]:
+    steps: Any = job.get("steps", [])
+    assert isinstance(steps, list), "steps is not a list"
+    return cast("list[dict[str, Any]]", steps)
+
+
+def _step_with_id(job: dict[str, Any], step_id: str) -> dict[str, Any]:
+    for step in _steps(job):
+        if step.get("id") == step_id:
+            return step
+    raise AssertionError(f"no step with id {step_id!r}")
+
+
+def _job_strings(value: Any) -> list[str]:
+    """Every string inside a job definition, nested maps and lists included."""
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, dict):
+        found: list[str] = []
+        for item in cast("dict[str, Any]", value).values():
+            found.extend(_job_strings(item))
+        return found
+    if isinstance(value, list):
+        found = []
+        for item in cast("list[Any]", value):
+            found.extend(_job_strings(item))
+        return found
+    return []
+
+
+def test_a_fork_pull_request_skips_sonar_before_the_empty_token_reaches_the_scan() -> None:
+    """GitHub withholds secrets from fork PRs; the scan must not ask for them.
+
+    `head.repo.fork != true` is deliberately not `== false`: on a push or a
+    manual dispatch the `pull_request` payload is absent, the property is
+    null, and the `!= true` form keeps the scan running there.
+    """
+    sonar = _load_yaml(CI)["jobs"]["sonar"]
+    condition = str(sonar["if"])
+
+    assert "github.event.pull_request.head.repo.fork != true" in condition
+    assert "github.event.pull_request.user.login != 'dependabot[bot]'" in condition
+    assert "needs.changes.outputs.release_pr != 'true'" in condition
+
+
+def test_the_sonar_scan_checks_out_enough_history_to_classify_an_old_smell() -> None:
+    """A shallow checkout makes a touched file's pre-existing smells new code."""
+    sonar = _load_yaml(CI)["jobs"]["sonar"]
+    checkout = next(
+        step for step in _steps(sonar) if str(step.get("uses", "")).startswith("actions/checkout@")
+    )
+
+    assert checkout["with"]["fetch-depth"] == "0"
+
+
+def test_an_empty_capability_handoff_leaves_the_matrix_skipped() -> None:
+    """`fromJSON('')` dies; the matrix must not be asked to expand it."""
+    workflow = _load_yaml(CI)
+    e2e_suites = workflow["jobs"]["e2e-suites"]
+    condition = str(e2e_suites["if"])
+
+    assert "needs.changes.outputs.capabilities != '[]'" in condition
+    assert "needs.changes.outputs.capabilities != ''" in condition
+    assert "needs.changes.outputs.release_pr != 'true'" in condition
+
+
+def test_the_capabilities_output_names_the_step_that_writes_it() -> None:
+    """#468: the step id names what it produces; `suites` was the residue."""
+    changes = _load_yaml(CI)["jobs"]["changes"]
+    reference = str(changes["outputs"]["capabilities"])
+    match = re.fullmatch(r"\$\{\{ steps\.([A-Za-z0-9_-]+)\.outputs\.capabilities \}\}", reference)
+    assert match is not None, reference
+
+    step = _step_with_id(changes, match.group(1))
+    assert "capabilities=" in str(step.get("run", ""))
+    assert match.group(1) == "resolve"
+
+
+def test_every_step_output_reference_resolves_to_a_step_in_the_same_job() -> None:
+    """A renamed or deleted step id must not leave a dangling output read."""
+    for path in sorted(WORKFLOWS.glob("*.yml")):
+        workflow = _load_yaml(path)
+        jobs: Any = workflow.get("jobs", {})
+        assert isinstance(jobs, dict), f"{path.name} has no jobs mapping"
+        for job_id, job in cast("dict[str, Any]", jobs).items():
+            assert isinstance(job, dict), f"{path.name}:{job_id} is not a mapping"
+            known = {
+                str(step["id"]) for step in _steps(cast("dict[str, Any]", job)) if step.get("id")
+            }
+            for text in _job_strings(job):
+                for reference in STEP_OUTPUT_REFERENCE.findall(text):
+                    assert reference in known, (
+                        f"{path.name}:{job_id} reads steps.{reference}.outputs, "
+                        f"but no step carries that id"
+                    )
+
+
+def test_a_skippable_matrix_job_never_puts_its_matrix_in_the_name() -> None:
+    """A skip happens before matrix expansion, so its name stays raw.
+
+    The unexpanded template is then posted as the check name (visible in the
+    run's job list); a static name avoids it. GitHub appends the matrix values
+    to an expanded job on its own. A matrix job with neither `if` nor `needs`
+    always expands, so its name may carry the expression.
+    """
+    for path in sorted(WORKFLOWS.glob("*.yml")):
+        workflow = _load_yaml(path)
+        jobs: Any = workflow.get("jobs", {})
+        assert isinstance(jobs, dict), f"{path.name} has no jobs mapping"
+        for job_id, raw_job in cast("dict[str, Any]", jobs).items():
+            assert isinstance(raw_job, dict), f"{path.name}:{job_id} is not a mapping"
+            job = cast("dict[str, Any]", raw_job)
+            if "if" not in job and "needs" not in job:
+                continue
+            assert not MATRIX_NAME_EXPRESSION.search(str(job.get("name", ""))), (
+                f"{path.name}:{job_id} puts a matrix expression in its name; "
+                "a skipped matrix would show the literal template"
+            )
+
+
+def test_the_reusable_e2e_job_name_is_static() -> None:
+    """The called job keeps a fixed name; the caller's matrix adds the value."""
+    job = _load_yaml(E2E)["jobs"]["e2e"]
+
+    assert "${{" not in str(job["name"])
+
+
+def _run_step(script: str, *, env: dict[str, str], cwd: Path) -> subprocess.CompletedProcess[str]:
+    """Run a workflow script under the runner's default shell (`bash -e`)."""
+    bash = shutil.which("bash")
+    assert bash is not None, "bash is required to run a workflow step"
+    return subprocess.run(  # noqa: S603  # nosec  # fixed argv, trusted workflow script
+        [bash, "-e", "-c", script],
+        cwd=cwd,
+        check=False,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        env=env,
+    )
+
+
+def _changes_step() -> dict[str, Any]:
+    changes = _load_yaml(CI)["jobs"]["changes"]
+    return next(step for step in _steps(changes) if "affected.py" in str(step.get("run", "")))
+
+
+def _run_changes_step(
+    tmp_path: Path, resolver: str
+) -> tuple[subprocess.CompletedProcess[str], str]:
+    """Run the changes step on a push with a stand-in ``affected.py``."""
+    (tmp_path / "scripts").mkdir()
+    (tmp_path / "scripts" / "affected.py").write_text(resolver, encoding="utf-8")
+    output = tmp_path / "github-output"
+    output.write_text("", encoding="utf-8")
+    env = {
+        **os.environ,
+        "EVENT": "push",
+        "RELEASE_PR": "false",
+        "PR_BASE_SHA": "",
+        "GITHUB_OUTPUT": str(output),
+    }
+    completed = _run_step(str(_changes_step()["run"]), env=env, cwd=tmp_path)
+    return completed, output.read_text(encoding="utf-8")
+
+
+def test_the_changes_step_never_runs_an_unguarded_fetch() -> None:
+    run = str(_changes_step()["run"])
+
+    assert "if ! git fetch origin main" in run
+    assert not re.search(r"^\s*git fetch origin main\s*$", run, re.MULTILINE)
+
+
+@pytest.mark.parametrize(
+    ("resolver", "expected_status"),
+    [
+        ("print('[]')\n", 0),
+        ("import sys\nsys.stderr.write('bad usage\\n')\nraise SystemExit(2)\n", 2),
+        (
+            "import sys\nprint('[]')\nsys.stderr.write('no nameable suite\\n')\n"
+            "raise SystemExit(3)\n",
+            3,
+        ),
+        # An import error is any other Python-level failure; the step must not
+        # swallow it or pretend the resolver answered.
+        ("import not_a_real_module_for_this_test\n", 1),
+    ],
+)
+def test_the_changes_step_passes_every_resolver_failure_through(
+    tmp_path: Path, resolver: str, expected_status: int
+) -> None:
+    completed, output = _run_changes_step(tmp_path, resolver)
+
+    assert completed.returncode == expected_status, completed.stdout + completed.stderr
+    if expected_status == 0:
+        assert output == "capabilities=[]\n"
+    else:
+        assert f"affected.py failed with status {expected_status}" in completed.stdout
+
+
+def _run_ci_required(
+    *,
+    changes: str = "success",
+    release_pr: str = "false",
+    capabilities: str = "[]",
+    suites: str = "skipped",
+    event: str = "pull_request",
+    dependency_review: str = "success",
+) -> subprocess.CompletedProcess[str]:
+    step = _steps(_load_yaml(CI)["jobs"]["ci-required"])[0]
+    env = {
+        **os.environ,
+        "CHANGES": changes,
+        "RELEASE_PR": release_pr,
+        "CAPABILITIES": capabilities,
+        "SUITES": suites,
+        "LINT_TYPES": "success",
+        "TESTS": "success",
+        "FRONTEND": "success",
+        "BUILD": "success",
+        "VIDEO_CHECK": "success",
+        "WORKFLOW_LINT": "success",
+        "EVENT": event,
+        "DEPENDENCY_REVIEW": dependency_review,
+    }
+    return _run_step(str(step["run"]), env=env, cwd=ROOT)
+
+
+def test_an_empty_handoff_is_the_only_diagnosis() -> None:
+    completed = _run_ci_required(capabilities="", suites="skipped")
+
+    assert completed.returncode == 1, completed.stdout
+    assert "handed over no capabilities" in completed.stdout
+    # The skip it forces is not a second failure with its own diagnosis.
+    assert "e2e suites ended" not in completed.stdout
+    assert "e2e-suites=skipped" not in completed.stdout
+
+
+@pytest.mark.parametrize(
+    ("capabilities", "suites", "expected_status"),
+    [
+        ("[]", "skipped", 0),
+        ("[]", "success", 1),
+        ("['chat']", "skipped", 1),
+        ("['chat']", "success", 0),
+    ],
+)
+def test_ci_required_judges_the_matrix_against_the_handoff(
+    capabilities: str, suites: str, expected_status: int
+) -> None:
+    completed = _run_ci_required(capabilities=capabilities, suites=suites)
+
+    assert completed.returncode == expected_status, completed.stdout + completed.stderr

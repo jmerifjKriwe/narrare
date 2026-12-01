@@ -60,7 +60,7 @@ human gate is the release-PR approval and the tag push, not a reviewer here.
 
 `_lint.yml`, `_test.yml` and `_e2e.yml` declare no trigger of their own
 (`on: workflow_call` only): each defines one job (`lint-types`, `tests`,
-`e2e (<capability>)`) and runs only when called — `ci.yml` and `nightly.yml`
+`e2e`) and runs only when called — `ci.yml` and `nightly.yml`
 call them with the same job names, so aggregators never had to rename a
 gate. The Postgres service (pinned by digest, `pg17`) and the Playwright
 cache live inside the reusables; the composite in `.github/actions/setup`
