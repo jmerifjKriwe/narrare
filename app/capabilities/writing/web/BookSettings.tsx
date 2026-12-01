@@ -526,11 +526,11 @@ function SettingsForm({
 
         {/* The Escape hold sits on the panel's fixed axis, between the
             header and the scrolling body: a writer deep in the five sections
-            still sees why the key did not close (#1024). `empty:hidden` keeps
-            the bar at zero height until a refusal exists — and at zero height
-            while the region is still empty, so the sentence appearing is the
-            only growth. */}
-        <div className="empty:hidden shrink-0 px-7 pt-3">{escapeNotice}</div>
+            still sees why the key did not close (#1024). The bar pads only
+            horizontally; the sentence carries its own top margin once it is
+            visible, so the empty live region mounted while the form is dirty
+            takes no height and nothing shifts before the press. */}
+        <div className="shrink-0 px-7">{escapeNotice}</div>
 
         {/* The scrolling body — the five sections, the draft's divide. */}
         <div className="flex-1 space-y-7 overflow-y-auto p-7 [scrollbar-color:var(--color-outline-variant)_transparent] [scrollbar-width:thin]">

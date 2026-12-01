@@ -597,6 +597,11 @@ describe("the modal discipline", () => {
     // Reopen dirty — Escape holds, the scrim holds, Fertig is unavailable.
     await openDialog();
     fireEvent.change(screen.getByLabelText(de["writing.settings.titleLabel"]), { target: { value: "Anders" } });
+    // The region is mounted (the announcement needs it) but silent and
+    // spacing-free until the press.
+    const silent = screen.getByTestId("modal-hold");
+    expect(silent.className).toContain("sr-only");
+    expect(silent.parentElement?.className).not.toContain("pt-");
     fireEvent.keyDown(document, { key: "Escape" });
     expect(screen.queryByRole("dialog")).not.toBeNull();
     // The held key names its reason in the dialog itself (#1024), on the
@@ -605,7 +610,11 @@ describe("the modal discipline", () => {
     const hold = screen.getByTestId("modal-hold");
     expect(hold.textContent).toBe(de["shell.modal.dirtyHold"]);
     expect(hold.closest(".overflow-y-auto")).toBeNull();
-    expect(hold.parentElement?.className).toContain("empty:hidden");
+    // The wrapper pads only horizontally and the sentence brings its own top
+    // margin once visible: the dirty-but-silent region took no height.
+    expect(hold.parentElement?.className).not.toContain("pt-");
+    expect(hold.className).not.toContain("sr-only");
+    expect(hold.className).toContain("mt-3");
     const done = screen.getByRole("button", { name: `${de["writing.settings.close"]} (${de["writing.workspace.crud.close"]})` });
     expect(done.hasAttribute("disabled")).toBe(true);
     // Abbrechen still answers — the named discard.
