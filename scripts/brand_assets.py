@@ -481,9 +481,17 @@ def _png_size(data: bytes) -> tuple[int, int]:
     return int.from_bytes(data[16:20], "big"), int.from_bytes(data[20:24], "big")
 
 
+def _display(path: Path) -> str:
+    """A repo-relative path for a message, or the path itself outside the repo."""
+    try:
+        return str(path.relative_to(ROOT))
+    except ValueError:
+        return str(path)
+
+
 def _invariant_failures(path: Path, svg: str) -> list[str]:
     failures: list[str] = []
-    name = str(path.relative_to(ROOT))
+    name = _display(path)
     if _FORBIDDEN.search(svg):
         failures.append(f"{name}: contains <text>/<font>/font-family")
     expected: dict[Path, tuple[set[str], int, int]] = {
@@ -515,27 +523,26 @@ def _check() -> int:
 
     for path, generated in _svg_outputs(glyphs).items():
         if not path.exists():
-            failures.append(f"{path.relative_to(ROOT)}: missing")
+            failures.append(f"{_display(path)}: missing")
             failures.extend(_invariant_failures(path, generated))
             continue
         committed = path.read_text(encoding="utf-8")
         if committed != generated:
-            failures.append(f"{path.relative_to(ROOT)}: differs from the generator; rerun it")
+            failures.append(f"{_display(path)}: differs from the generator; rerun it")
         failures.extend(_invariant_failures(path, committed))
 
     for path, width, height in PNG_SIZES:
         if not path.exists():
-            failures.append(f"{path.relative_to(ROOT)}: missing")
+            failures.append(f"{_display(path)}: missing")
             continue
         try:
             actual = _png_size(path.read_bytes())
         except ValueError as error:
-            failures.append(f"{path.relative_to(ROOT)}: {error}")
+            failures.append(f"{_display(path)}: {error}")
             continue
         if actual != (width, height):
             failures.append(
-                f"{path.relative_to(ROOT)}: expected {width}x{height}, "
-                f"found {actual[0]}x{actual[1]}"
+                f"{_display(path)}: expected {width}x{height}, found {actual[0]}x{actual[1]}"
             )
 
     svg2png = _load_cairosvg()
@@ -544,9 +551,7 @@ def _check() -> int:
             if not path.exists():
                 continue
             if path.read_bytes() != expected_png:
-                failures.append(
-                    f"{path.relative_to(ROOT)}: raster differs from the generator; rerun it"
-                )
+                failures.append(f"{_display(path)}: raster differs from the generator; rerun it")
 
     if failures:
         for failure in failures:
@@ -561,7 +566,7 @@ def _write() -> int:
     for path, svg in _svg_outputs(glyphs).items():
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(svg, encoding="utf-8")
-        print(f"brand: wrote {path.relative_to(ROOT)}")
+        print(f"brand: wrote {_display(path)}")
 
     svg2png = _load_cairosvg()
     if svg2png is None:
@@ -574,7 +579,7 @@ def _write() -> int:
     for path, png in _png_outputs(glyphs, svg2png).items():
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(png)
-        print(f"brand: wrote {path.relative_to(ROOT)}")
+        print(f"brand: wrote {_display(path)}")
     return 0
 
 

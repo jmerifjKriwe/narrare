@@ -88,3 +88,96 @@ def test_the_rasters_match_the_generator_when_cairosvg_is_present() -> None:
     glyphs = brand_assets.load_glyphs()  # pyright: ignore[reportPrivateUsage]
     for path, png in brand_assets._png_outputs(glyphs, svg2png).items():  # pyright: ignore[reportPrivateUsage]
         assert path.read_bytes() == png, f"{path.name} drifted; rerun the generator"
+
+
+def test_check_passes_on_the_committed_assets() -> None:
+    assert brand_assets._check() == 0  # pyright: ignore[reportPrivateUsage]
+
+
+def test_main_runs_the_check(capsys: pytest.CaptureFixture[str]) -> None:
+    assert brand_assets.main(["--check"]) == 0
+    assert "match the generator" in capsys.readouterr().out
+
+
+def test_write_restores_every_asset(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    if brand_assets._load_cairosvg() is None:  # pyright: ignore[reportPrivateUsage]
+        pytest.skip("cairosvg is a developer tool and is not importable here")
+    outputs = {
+        "ICON_PATH": "icon.svg",
+        "WORDMARK_PATH": "wordmark.svg",
+        "LOCKUP_PATH": "lockup.svg",
+        "AVATAR_PATH": "avatar.png",
+        "SOCIAL_OG_PATH": "social-og.png",
+        "FAVICON_SVG_PATH": "favicon.svg",
+        "FAVICON_16_PATH": "favicon-16.png",
+        "FAVICON_32_PATH": "favicon-32.png",
+        "APPLE_TOUCH_PATH": "apple-touch-icon-180.png",
+    }
+    for attribute, name in outputs.items():
+        monkeypatch.setattr(brand_assets, attribute, tmp_path / name)
+    dimensions = {
+        "favicon-16.png": (16, 16),
+        "favicon-32.png": (32, 32),
+        "apple-touch-icon-180.png": (180, 180),
+        "social-og.png": (1280, 640),
+        "avatar.png": (1024, 1024),
+    }
+    monkeypatch.setattr(
+        brand_assets,
+        "PNG_SIZES",
+        tuple((tmp_path / name, width, height) for name, (width, height) in dimensions.items()),
+    )
+
+    assert brand_assets._write() == 0  # pyright: ignore[reportPrivateUsage]
+
+    for name in ("icon.svg", "wordmark.svg", "lockup.svg", "favicon.svg"):
+        assert (tmp_path / name).read_text(encoding="utf-8").startswith("<svg")
+    for name, (width, height) in dimensions.items():
+        assert brand_assets._png_size((tmp_path / name).read_bytes()) == (  # pyright: ignore[reportPrivateUsage]
+            width,
+            height,
+        )
+
+
+def test_the_source_reader_rejects_a_non_object() -> None:
+    with pytest.raises(ValueError):
+        brand_assets._as_mapping([])  # pyright: ignore[reportPrivateUsage]
+
+
+def test_the_source_reader_rejects_a_glyph_without_an_outline(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = tmp_path / "glyphs.json"
+    source.write_text('{"glyphs": {"N": {"name": "N", "advance": 1}}}', encoding="utf-8")
+    monkeypatch.setattr(brand_assets, "GLYPHS_PATH", source)
+    with pytest.raises(ValueError):
+        brand_assets.load_glyphs()
+
+
+def test_the_path_reader_rejects_unknown_and_short_commands() -> None:
+    with pytest.raises(ValueError):
+        list(brand_assets._segments("X1 2"))  # pyright: ignore[reportPrivateUsage]
+    with pytest.raises(ValueError):
+        list(brand_assets._segments("M1"))  # pyright: ignore[reportPrivateUsage]
+
+
+def test_an_implicit_pair_after_moveto_reads_as_a_line() -> None:
+    commands = [command for command, _ in brand_assets._segments("M0 0 1 1")]  # pyright: ignore[reportPrivateUsage]
+    assert commands == ["M", "L"]
+
+
+def test_cubic_curves_are_transformed_and_sampled() -> None:
+    path = "M0 0C1 2 3 4 5 6Z"
+    assert "C" in brand_assets._transform_path(path, 1.0, 0.0, 0.0)  # pyright: ignore[reportPrivateUsage]
+    assert brand_assets._flatten(path, 1.0, 0.0, 0.0)  # pyright: ignore[reportPrivateUsage]
+
+
+def test_numbers_compact_without_negative_zero() -> None:
+    assert brand_assets._num(-0.0004) == "0"  # pyright: ignore[reportPrivateUsage]
+    assert brand_assets._num(0.5) == ".5"  # pyright: ignore[reportPrivateUsage]
+    assert brand_assets._num(-0.5) == "-.5"  # pyright: ignore[reportPrivateUsage]
+
+
+def test_the_png_reader_rejects_a_non_png() -> None:
+    with pytest.raises(ValueError):
+        brand_assets._png_size(b"not a png")  # pyright: ignore[reportPrivateUsage]
