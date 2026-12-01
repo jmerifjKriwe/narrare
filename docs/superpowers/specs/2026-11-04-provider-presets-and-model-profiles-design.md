@@ -349,11 +349,13 @@ Three sections on `/settings/provider`, or a tab each:
   `error_code` on the audit row.
 - Settings: provider and model CRUD persist; a provider delete with models is a
   409; the gate refuses a remote provider without a key and an http endpoint;
-  discovery hits `models_url` first, withholds the key across hosts, and sends
-  the kind's headers (`Bearer` against a stand-in whose list lives on another
-  path; `x-api-key` plus `anthropic-version` for Anthropic); the marks come out
-  right (catalog-only, live-only, and a saved model absent from a fresh list);
-  the presets endpoint returns nine entries with model lists.
+  discovery hits `models_url` first, withholds the key from any other origin
+  (scheme, host and port) and never sends it over plain http to a remote
+  endpoint, and sends the kind's headers (`Bearer` against a stand-in whose
+  list lives on another path; `x-api-key` plus `anthropic-version` for
+  Anthropic); the marks come out right (catalog-only, live-only, and a saved
+  model absent from a fresh list); the presets endpoint returns nine entries
+  with model lists.
 - Web: a preset resets the provider form; the datalist carries the provider's
   models; free text survives; the assignment select shows provider-qualified
   names; the three marks render from the three facts (catalog, live list, last

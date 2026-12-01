@@ -60,6 +60,12 @@ class ReleaseVendor:
             server.server_close()
         if thread is not None:
             thread.join(timeout=5)
+        # A closed vendor is not usable: the URL must not keep looking valid,
+        # and a later ``__enter__`` starts from a clean slate instead of
+        # inheriting a stopped server. Re-entry is allowed; it rebinds both.
+        self._server = None
+        self._thread = None
+        self.base_url = ""
 
 
 class _Handler(BaseHTTPRequestHandler):

@@ -19,9 +19,18 @@ vi.mock("@shell/lib/api/client", () => ({
 import { client } from "@shell/lib/api/client";
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
-import { de, en } from "@shell/lib/test/catalogs";
+import { de, en, fr } from "@shell/lib/test/catalogs";
 
 import { UpdatesSection } from "./UpdatesSection";
+import { UPDATE_INTERVAL_MAX, UPDATE_INTERVAL_MIN } from "./updateInterval";
+
+/** The catalog's ICU messages, rendered with the mirror's own bounds. */
+const META = de["settings.update.meta"]
+  .replace("{min}", String(UPDATE_INTERVAL_MIN))
+  .replace("{max}", String(UPDATE_INTERVAL_MAX));
+const INVALID = de["settings.update.invalid"]
+  .replace("{min}", String(UPDATE_INTERVAL_MIN))
+  .replace("{max}", String(UPDATE_INTERVAL_MAX));
 
 const api = client as unknown as Record<"PATCH", ReturnType<typeof vi.fn>>;
 
@@ -65,9 +74,21 @@ afterEach(() => {
 });
 
 describe("the Updates section", () => {
+  it("keeps the bounds hints as ICU messages, not repeated literals", () => {
+    // The rendered hint must follow the mirror's constants; a catalog that
+    // spells "1 to 365" would survive a bound change and split the form.
+    for (const catalog of [de, en, fr]) {
+      for (const key of ["settings.update.meta", "settings.update.invalid"] as const) {
+        expect(catalog[key]).toContain("{min}");
+        expect(catalog[key]).toContain("{max}");
+      }
+    }
+  });
+
   it("renders the stored interval and a pristine save rests", () => {
     renderSection(7);
     expect(intervalInput().value).toBe("7");
+    expect(screen.getByText(META)).toBeTruthy();
     expect(saveButton().disabled).toBe(true);
     fireEvent.click(saveButton());
     expect(api.PATCH).not.toHaveBeenCalled();
@@ -103,20 +124,20 @@ describe("the Updates section", () => {
   it("an out-of-range interval disables the save and names itself", () => {
     renderSection(7);
 
-    for (const value of ["0", "366", ""]) {
+    for (const value of [String(UPDATE_INTERVAL_MIN - 1), String(UPDATE_INTERVAL_MAX + 1), ""]) {
       fireEvent.change(intervalInput(), { target: { value } });
       expect(saveButton().disabled).toBe(true);
     }
-    expect(screen.getByText(de["settings.update.invalid"])).toBeTruthy();
+    expect(screen.getByText(INVALID)).toBeTruthy();
     fireEvent.click(saveButton());
     expect(api.PATCH).not.toHaveBeenCalled();
 
     // The bounds themselves are valid answers, and the refusal line retires.
-    for (const value of ["1", "365"]) {
+    for (const value of [String(UPDATE_INTERVAL_MIN), String(UPDATE_INTERVAL_MAX)]) {
       fireEvent.change(intervalInput(), { target: { value } });
       expect(saveButton().disabled).toBe(false);
     }
-    expect(screen.queryByText(de["settings.update.invalid"])).toBeNull();
+    expect(screen.queryByText(INVALID)).toBeNull();
   });
 
   it("a refused save keeps the answer and the retry re-runs the ask", async () => {

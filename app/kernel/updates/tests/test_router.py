@@ -88,6 +88,15 @@ async def test_an_over_long_version_is_refused() -> None:
     assert response.status_code == 422
 
 
+async def test_an_empty_version_is_refused() -> None:
+    """An empty dismissal is meaningless: the schema's lower bound refuses it
+    at the gate, so the stored version is never the empty string."""
+    async with _client() as client:
+        response = await client.post("/api/updates/dismiss", json={"version": ""})
+
+    assert response.status_code == 422
+
+
 async def test_the_dismissal_is_stored_for_the_local_user(vendor: ReleaseVendor) -> None:
     async with _client() as client:
         await client.post("/api/updates/dismiss", json={"version": "v999.0.0"})

@@ -2,8 +2,9 @@
  * The Updates section (Task 3): the interval between the app's update checks,
  * in the settings page's own geometry. One field beside the profile form —
  * deliberately not a second dirty form: the save stands only while the answer
- * is valid (one to 365 days) and differs from the stored one, the saved line
- * answers on success, and a refusal keeps the answer beside its retry.
+ * is valid (the kernel constants' bounds) and differs from the stored one, the
+ * saved line answers on success, and a refusal keeps the answer beside its
+ * retry.
  *
  * The write is the settings page's own PATCH through `useUpdateSettings` (the
  * locale always carried, the schema's rule), read from the strict read's cache
@@ -15,21 +16,18 @@ import { useState } from "react";
 import { useTranslation } from "@shell/lib/i18n";
 import { queryClient, useUpdateSettings } from "@shell/lib/query";
 
+import {
+  UPDATE_INTERVAL_DEFAULT,
+  UPDATE_INTERVAL_MAX,
+  UPDATE_INTERVAL_MIN,
+} from "./updateInterval";
+
 /** The shell's focus ring on every control the section offers. */
 const FOCUS =
   "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus";
 
 /** The brand serif, the BookCover pattern: one stack, read from the token. */
 const SERIF = "[font-family:var(--font-serif)]";
-
-/** The interval's bounds, mirrored from the settings schema's own (`ge=1`,
- *  `le=365`): a capability never imports another, and this section is the one
- *  place the web states them. */
-const UPDATE_INTERVAL_MIN = 1;
-const UPDATE_INTERVAL_MAX = 365;
-
-/** The product default the row carries when the column is unset. */
-const UPDATE_INTERVAL_DEFAULT = 7;
 
 /** The row's answers this section reads. */
 type UpdatesRow = {
@@ -118,7 +116,12 @@ export function UpdatesSection({ row }: { row: UpdatesRow }) {
             >
               {t("settings.update.label")}
             </label>
-            <span className="text-[11px] text-muted">{t("settings.update.meta")}</span>
+            <span className="text-[11px] text-muted">
+              {t("settings.update.meta", {
+                min: UPDATE_INTERVAL_MIN,
+                max: UPDATE_INTERVAL_MAX,
+              })}
+            </span>
           </div>
           <div className="relative w-48">
             <input
@@ -149,7 +152,10 @@ export function UpdatesSection({ row }: { row: UpdatesRow }) {
             </p>
           ) : (
             <p id="settings-update-hint" role="alert" className="text-[11px] leading-relaxed text-danger">
-              {t("settings.update.invalid")}
+              {t("settings.update.invalid", {
+                min: UPDATE_INTERVAL_MIN,
+                max: UPDATE_INTERVAL_MAX,
+              })}
             </p>
           )}
         </div>

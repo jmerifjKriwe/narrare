@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession  # noqa: TC002
 
 from app.kernel.auth import SetupRequiredError
 from app.kernel.contracts.models import User
+from app.kernel.updates.constants import UPDATE_CHECK_INTERVAL_DEFAULT
 
 if TYPE_CHECKING:
     from app.capabilities.settings.schemas import SettingsUpdate
@@ -53,7 +54,7 @@ class SettingsService:
             user.update_check_interval_days = (
                 update.update_check_interval_days
                 if update.update_check_interval_days is not None
-                else 7
+                else UPDATE_CHECK_INTERVAL_DEFAULT
             )
         await self.session.commit()
         return user

@@ -106,9 +106,17 @@ def test_the_newer_release_is_announced_read_and_dismissed(
         ) as read:
             page.reload()
         assert read.value.ok, read.value.status
+        # The response that would re-render the banner is the proof, not a
+        # fixed sleep: the server answers that the version is dismissed and no
+        # newer one exists, so the browser has nothing to announce.
+        answer = read.value.json()
+        assert answer["update_available"] is False
+        assert answer["dismissed"] is True
+        # The network is idle once the reload's check has settled, so the
+        # absence below cannot pass before a late re-render arrives.
+        page.wait_for_load_state("networkidle")
         expect_settings(page)
         expect(page.get_by_label(INTERVAL_LABEL)).to_have_value("1")
-        page.wait_for_timeout(300)  # a beat: a rendered banner would stand
         expect(page.get_by_test_id("update-banner")).to_have_count(0)
         expect(page.get_by_test_id("update-toast")).to_have_count(0)
     finally:

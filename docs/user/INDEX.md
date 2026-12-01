@@ -10,7 +10,7 @@ documentation grows around this index, never inside it.
 
 | Capability | Path | Navigation | Needs |
 | --- | --- | --- | --- |
-| Knowledge | /knowledge | — | an embedding model |
+| Knowledge | — | — | an embedding model |
 | Planning | /novels/$novelId/planning/timeline | — | — |
 | Prompts | /settings/prompts | — | — |
 | Atelier settings | /settings | — | — |
@@ -21,7 +21,7 @@ documentation grows around this index, never inside it.
 
 | Funktion | Pfad | Navigation | Benötigt |
 | --- | --- | --- | --- |
-| Wissen | /knowledge | — | ein Embedding-Modell |
+| Wissen | — | — | ein Embedding-Modell |
 | Planung | /novels/$novelId/planning/timeline | — | — |
 | Prompts | /settings/prompts | — | — |
 | Atelier-Einstellungen | /settings | — | — |
@@ -32,7 +32,7 @@ documentation grows around this index, never inside it.
 
 | Fonction | Chemin | Navigation | Nécessite |
 | --- | --- | --- | --- |
-| Savoir | /knowledge | — | un modèle d'embeddings |
+| Savoir | — | — | un modèle d'embeddings |
 | Planification | /novels/$novelId/planning/timeline | — | — |
 | Prompts | /settings/prompts | — | — |
 | Réglages de l'atelier | /settings | — | — |

@@ -27,6 +27,11 @@ from app.kernel.llm.models import (
     PROVIDER_KINDS,
 )
 from app.kernel.llm.resolution import OutputProfile
+from app.kernel.updates.constants import (
+    UPDATE_CHECK_INTERVAL_DEFAULT,
+    UPDATE_CHECK_INTERVAL_MAX,
+    UPDATE_CHECK_INTERVAL_MIN,
+)
 
 
 class SettingsRead(BaseModel):
@@ -65,9 +70,18 @@ class SettingsUpdate(BaseModel):
     # (WORD_GOAL_MAX), a 422 here rather than an overflow at the write.
     daily_goal_words: int | None = Field(default=None, ge=WORD_GOAL_MIN, le=WORD_GOAL_MAX)
     # The update check's interval, partial like the profile fields: absent keeps
-    # the stored answer, a carried ``None`` resets to the product default (7).
-    # One day is the shortest useful interval and a year the longest.
-    update_check_interval_days: int | None = Field(default=None, ge=1, le=365)
+    # the stored answer, a carried ``None`` resets to the kernel's product
+    # default. The bounds are the kernel constants' own.
+    update_check_interval_days: int | None = Field(
+        default=None,
+        ge=UPDATE_CHECK_INTERVAL_MIN,
+        le=UPDATE_CHECK_INTERVAL_MAX,
+        # A carried null resets to this value. The key is deliberately not
+        # OpenAPI's ``default``: the field's default is ``None`` ("absent, no
+        # change"), while this names the value a carried null writes.
+        # ``UpdatesSection.contract.test.ts`` is the consumer.
+        json_schema_extra={"x-narrare-null-reset": UPDATE_CHECK_INTERVAL_DEFAULT},
+    )
 
     @field_validator("locale")
     @classmethod

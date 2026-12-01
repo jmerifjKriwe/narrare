@@ -250,6 +250,46 @@ describe("ReleaseNotesDialog — the markdown and the two answers", () => {
     expect(link.getAttribute("rel")).toBe("noreferrer");
   });
 
+  it("renders a linked image's alt text once, never nested anchors", async () => {
+    renderBanner({
+      ...AVAILABLE,
+      release_notes:
+        "[![Build](https://img.shields.io/badge/build-passing.svg)](https://example.test/ci)",
+    });
+    const dialog = await openNotes();
+
+    // The badge's own link is the one anchor; the image contributes its text.
+    expect(dialog.querySelector("img")).toBeNull();
+    expect(dialog.querySelectorAll("a a")).toHaveLength(0);
+    const link = within(dialog).getByRole("link", { name: "Build" });
+    expect(link.getAttribute("href")).toBe("https://example.test/ci");
+  });
+
+  it("renders an image with no source as text, not an anchor to this page", async () => {
+    renderBanner({
+      ...AVAILABLE,
+      release_notes: "![No source]()",
+    });
+    const dialog = await openNotes();
+
+    expect(dialog.querySelector("img")).toBeNull();
+    expect(dialog.querySelector('a[href=""]')).toBeNull();
+    expect(within(dialog).getByText("No source")).toBeTruthy();
+  });
+
+  it("renders a link with a sanitized href as text, not an anchor to this page", async () => {
+    renderBanner({
+      ...AVAILABLE,
+      release_notes: "[Not a link](javascript:alert(1))",
+    });
+    const dialog = await openNotes();
+
+    // The unsafe protocol becomes an empty href; the anchor must not survive.
+    expect(dialog.querySelector('a[href=""]')).toBeNull();
+    const text = within(dialog).getByText("Not a link");
+    expect(text.closest("a")).toBeNull();
+  });
+
   it("says so when the release has no body", async () => {
     renderBanner({ ...AVAILABLE, release_notes: null });
     const dialog = await openNotes();
