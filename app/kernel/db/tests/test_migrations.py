@@ -277,6 +277,44 @@ async def test_the_provider_fk_restricts_and_the_marks_index_sits(url: str) -> N
     assert marks_indexes == 1
 
 
+async def test_the_series_title_index_is_unique_per_user_and_case_insensitive(url: str) -> None:
+    """#902: the replayed history makes a series name unique per user at the
+    database, on ``lower(title)``.
+
+    The models-vs-replay diff cannot see an expression index, so the catalog
+    is asked directly — the deferrable-positions pin is the precedent. The
+    service's check remains the cheap answer; this index is what closes the
+    check-then-insert window two concurrent creates can slip through.
+    """
+    await drop_every_table(url)
+    await asyncio.to_thread(command.upgrade, alembic_config(url), "head")
+    engine = create_async_engine(url)
+    try:
+        async with engine.connect() as connection:
+            definition: str | None = await connection.scalar(
+                text(
+                    "SELECT indexdef FROM pg_indexes WHERE schemaname = 'public' "
+                    "AND indexname = 'uq_series_user_id_lower_title'"
+                )
+            )
+            single_column: int | None = await connection.scalar(
+                text(
+                    "SELECT count(*) FROM pg_indexes WHERE schemaname = 'public' "
+                    "AND indexname = 'ix_series_user_id'"
+                )
+            )
+    finally:
+        await engine.dispose()
+    assert definition is not None
+    assert "UNIQUE INDEX" in definition
+    assert "user_id" in definition
+    assert "lower(" in definition and "title" in definition
+    # The unique index opens with user_id, so the inherited single-column
+    # index is pure write overhead (#749's shape) — neither schema path
+    # declares it.
+    assert single_column == 0
+
+
 async def test_the_redundant_single_column_index_is_gone(url: str) -> None:
     """The replayed history leaves no ``ix_llm_calls_user_id`` behind (#749).
 
@@ -832,6 +870,13 @@ The second upgrade to head replays the scene step for real: the wrap runs
 against chapters that already hold prose, the shape an upgraded deployment has.
 """
 
+SERIES_TITLE_PREDECESSOR = "0864fc68e8b5"
+"""The revision the series-title index sits on: the downgrade refusal's stop.
+
+The scene step's precedent, one shape smaller: the test refuses the downward
+run across the new revision alone, so the id names exactly its parent.
+"""
+
 
 async def _seed_chapters_with_prose(
     database_url: str,
@@ -1016,6 +1061,39 @@ async def test_the_scene_step_refuses_a_destructive_downgrade(url: str) -> None:
     finally:
         await engine.dispose()
     assert scene_count == len(seeds)
+
+
+async def test_the_series_title_revision_refuses_a_downgrade(url: str) -> None:
+    """The new revision carries the house refusal, never a silent pass.
+
+    ADR-103: the way back is the pre-migration dump, not a downward script.
+    The refused run leaves the database at head and the index in place — a
+    downgrade that quietly dropped the constraint would reopen #902.
+    """
+    await drop_every_table(url)
+    await asyncio.to_thread(command.upgrade, alembic_config(url), "head")
+    head = head_revision()
+
+    with pytest.raises(RuntimeError) as refused:
+        await asyncio.to_thread(command.downgrade, alembic_config(url), SERIES_TITLE_PREDECESSOR)
+    assert "downgrade is not supported" in str(refused.value)
+    assert "pre-migration dump" in str(refused.value)
+    assert await _version_row(url) == head
+
+    # The refusal changed nothing: the constraint that closes #902 still
+    # stands, so the docstring's "the index in place" is what the test shows.
+    engine = create_async_engine(url)
+    try:
+        async with engine.connect() as connection:
+            kept: int | None = await connection.scalar(
+                text(
+                    "SELECT count(*) FROM pg_indexes WHERE schemaname = 'public' "
+                    "AND indexname = 'uq_series_user_id_lower_title'"
+                )
+            )
+    finally:
+        await engine.dispose()
+    assert kept == 1
 
 
 def test_the_merge_revision_refuses_a_downgrade() -> None:

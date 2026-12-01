@@ -118,6 +118,21 @@ async def test_a_duplicate_series_name_is_refused_per_user() -> None:
         assert [row["title"] for row in listed.json()] == ["Tiefsee-Chroniken"]
 
 
+async def test_a_duplicate_series_name_is_refused_regardless_of_case() -> None:
+    """#902: the database owns the uniqueness, so a create the service's
+    exact-title check cannot see still lands on the constraint — and the
+    service maps it to the same 409. Never a 500, never a second row the
+    settings select would show as an indistinguishable pair."""
+    async with _client() as client:
+        first = await client.post("/api/writing/series", json={"title": "Tiefsee-Chroniken"})
+        assert first.status_code == 201
+        again = await client.post("/api/writing/series", json={"title": "tiefsee-chroniken"})
+        assert again.status_code == 409
+        assert again.json()["detail"] == "series title already exists"
+        listed = await client.get("/api/writing/series")
+        assert [row["title"] for row in listed.json()] == ["Tiefsee-Chroniken"]
+
+
 async def test_another_user_may_carry_the_same_series_name() -> None:
     """The uniqueness is per user — two ateliers, two independent shelves."""
     await seed_user(OTHER_USER)
