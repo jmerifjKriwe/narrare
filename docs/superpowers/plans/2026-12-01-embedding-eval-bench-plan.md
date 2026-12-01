@@ -51,14 +51,14 @@ git commit -m "chore(docs): record the embedding eval bench design and plan" --t
 
 **Interfaces:**
 - Consumes: nothing.
-- Produces: `cosine(a: Sequence[float], b: Sequence[float]) -> float`, `rank_scenes(query: Sequence[float], chunks: Sequence[tuple[str, Sequence[float]]]) -> list[str]`, `recall_at(ranks: Sequence[int | None], k: int) -> float`, `mrr_at(ranks: Sequence[int | None], k: int) -> float`.
+- Produces: `cosine(a: Sequence[float], b: Sequence[float]) -> float`, `rank_chunks(query: Sequence[float], chunks: Sequence[tuple[str, Sequence[float]]]) -> list[str]`, `recall_at(ranks: Sequence[int | None], k: int) -> float`, `mrr_at(ranks: Sequence[int | None], k: int) -> float`.
 
 - [ ] **Step 1: Write the failing tests**
 
 ```python
 import pytest
 
-from scripts.embedding_eval.metrics import cosine, mrr_at, rank_scenes, recall_at
+from scripts.embedding_eval.metrics import cosine, mrr_at, rank_chunks, recall_at
 
 
 def test_cosine_is_one_for_identical_vectors() -> None:
@@ -73,14 +73,19 @@ def test_cosine_is_zero_for_a_zero_vector() -> None:
     assert cosine([0.0, 0.0], [1.0, 1.0]) == 0.0
 
 
-def test_rank_scenes_keeps_one_slot_per_scene() -> None:
+def test_rank_chunks_keeps_every_chunk_in_its_own_slot() -> None:
     chunks = [("s1", [1.0, 0.0]), ("s1", [1.0, 0.0]), ("s2", [0.9, 0.1])]
-    assert rank_scenes([1.0, 0.0], chunks) == ["s1", "s2"]
+    assert rank_chunks([1.0, 0.0], chunks) == ["s1", "s1", "s2"]
 
 
-def test_rank_scenes_orders_by_best_chunk_per_scene() -> None:
+def test_rank_chunks_orders_by_chunk_score() -> None:
     chunks = [("s1", [0.0, 1.0]), ("s2", [1.0, 0.0])]
-    assert rank_scenes([1.0, 0.0], chunks) == ["s2", "s1"]
+    assert rank_chunks([1.0, 0.0], chunks) == ["s2", "s1"]
+
+
+def test_rank_chunks_breaks_a_tie_by_scene_id() -> None:
+    chunks = [("s2", [1.0, 0.0]), ("s1", [1.0, 0.0])]
+    assert rank_chunks([1.0, 0.0], chunks) == ["s1", "s2"]
 
 
 def test_recall_at_counts_ranks_within_k() -> None:
@@ -103,7 +108,7 @@ Expected: collection error, `ModuleNotFoundError: No module named 'scripts.embed
 
 - [ ] **Step 3: Implement `scripts/embedding_eval/metrics.py`**
 
-Rules the tests do not determine: `cosine` returns `0.0` when either norm is zero (no `nan`); `rank_scenes` groups chunks by scene id, keeps the highest similarity per scene, and sorts by `(-similarity, scene_id)` so equal scores are deterministic; `recall_at` and `mrr_at` return `0.0` for an empty sequence.
+Rules the tests do not determine: `cosine` returns `0.0` when either norm is zero (no `nan`); `rank_chunks` scores every chunk, keeps one entry per chunk, and sorts by `(-similarity, scene_id)` so equal scores are deterministic — the app cuts chunks, not distinct scenes, so it must not fold a scene's chunks together; `recall_at` and `mrr_at` return `0.0` for an empty sequence.
 
 - [ ] **Step 4: Run to verify it passes**
 
@@ -227,7 +232,7 @@ git commit -m "chore(tooling): add embedding bench corpus loader" --trailer "Ass
 - Test: `scripts/tests/test_embedding_eval.py` (append)
 
 **Interfaces:**
-- Consumes: `metrics.cosine/rank_scenes/recall_at/mrr_at`, `corpus.load_corpus/fingerprint`, `app.capabilities.knowledge.chunking.chunk_text`, `app.kernel.embeddings.contract.EmbeddingProvider`.
+- Consumes: `metrics.cosine/rank_chunks/recall_at/mrr_at`, `corpus.load_corpus/fingerprint`, `app.capabilities.knowledge.chunking.chunk_text`, `app.kernel.embeddings.contract.EmbeddingProvider`.
 - Produces: `RunRecord` and its nested `TypedDict`s, `slug(model: str) -> str`, `build_chunks(corpus: Corpus, chunk_size: int) -> list[tuple[str, str]]`, `async run_bench(*, corpus_path: Path, chunk_size: int, limit: int, note: str, runs_dir: Path, provider: EmbeddingProvider) -> Path`, `main(argv: list[str] | None = None) -> int`.
 
 Record keys, exactly: `schema` (1), `created` (ISO-8601 UTC, `%Y-%m-%dT%H:%M:%SZ`), `variant`, `note`, `corpus {file, sha256, scenes, queries, chunk_size, limit}`, `embedding {provider, model, dimensions, base_url_host}`, `retrieval {strategy: "dense", limit}`, `metrics {recall_at_1, recall_at_5, mrr_at_5, by_kind}`, `timings {embed_ms, query_p50_ms}`, `per_query [{id, kind, rank, hit_ids}]`. Each `by_kind` entry is `{recall_at_1, recall_at_5, mrr_at_5, queries}`.
@@ -324,7 +329,7 @@ async def test_run_bench_records_a_rank_beyond_the_limit(tmp_path: Path) -> None
     assert record["metrics"]["recall_at_1"] == 0.0
 ```
 
-The stub gives both scenes the same similarity, so `rank_scenes` breaks the tie by scene id: `s2` lands on rank 2, outside `limit=1`. Add `import json`, `from collections.abc import Sequence`, `from pathlib import Path`, `from scripts.embedding_eval.__main__ import run_bench, slug`, and the async marker the rest of the repository uses (look at an existing async test under `app/` before choosing `pytest.mark.asyncio` or `anyio`).
+The stub gives both chunks the same similarity, so `rank_chunks` breaks the tie by scene id: `s2` lands on rank 2, outside `limit=1`. Add `import json`, `from collections.abc import Sequence`, `from pathlib import Path`, `from scripts.embedding_eval.__main__ import run_bench, slug`, and the async marker the rest of the repository uses (look at an existing async test under `app/` before choosing `pytest.mark.asyncio` or `anyio`).
 
 - [ ] **Step 3: Run to verify it fails**
 
