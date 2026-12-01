@@ -4,7 +4,17 @@
 
 Numbers are comparable only within one corpus fingerprint; runs under other fingerprints stay listed below, never ranked against these.
 
-## Corpus 9c3a2496
+## Corpus c23bf121
+
+Fingerprint: `c23bf12120604f55c02257a05cf96bc668e144a3b69f81673b5d6480196d588c`
+
+| Date | Provider | Variant | Dim | Corpus | R@1 | R@5 | R@5 sem | R@5 xling | MRR@5 | p50 ms | Note |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 2026-12-01 16:18:37 | fastembed | intfloat/multilingual-e5-large dense@800/5 | 1024 | c23bf121 | 0.667 | 0.907 | 0.944 | 0.778 | 0.773 | 6 | v2: e5-large via fastembed with its query/passage templates |
+
+---
+
+## Other corpora - 9c3a2496 (not comparable)
 
 Fingerprint: `9c3a2496826744c7a7095da6bd0a8dc52dcd76b737a5e4a07ba9f1aebd646baa`
 
