@@ -20,7 +20,8 @@
  * `aria-haspopup`/`aria-expanded`/`aria-controls`), Escape closes and
  * returns focus to the trigger, the close button likewise, a click
  * outside closes without stealing focus, and opening moves focus to the
- * close button — the states-reference discipline. Escape is staged, the
+ * close button — the states-reference discipline. The box wears the shelf's
+ * focus ring for keyboard focus (`has-[:focus-visible]`, #1022). Escape is staged, the
  * innermost context first: with text in the search box it clears the query
  * and stops (the panel stays, the focus stays); the next Escape, the box
  * empty, closes the panel. The facet rows are real
@@ -105,7 +106,7 @@ export type ShelfSearchProps = {
   includeArchived: boolean;
   genreFacets: readonly GenreFacet[];
   statusFacets: readonly StatusFacet[];
-  /** The grid's current answer, announced politely to the reader. */
+  /** The shelf's visible cards, announced politely to the reader. */
   resultCount: number;
   onToggleGenre: (label: string) => void;
   onToggleStatus: (value: string) => void;
@@ -181,7 +182,7 @@ export function ShelfSearch({
       <div className="flex w-full items-center gap-2 sm:w-auto">
         {/* The search box — the draft's geometry, live. Escape clears the
             query, the keyboard path back to the whole shelf. */}
-        <div className="flex h-9 w-full items-center gap-2 rounded-lg border border-border bg-surface px-3 shadow-sm sm:w-72">
+        <div className="flex h-9 w-full items-center gap-2 rounded-lg border border-border bg-surface px-3 shadow-sm has-[:focus-visible]:border-focus has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-focus sm:w-72">
           <span className="text-muted">
             <Icon name="search" size={18} />
           </span>
@@ -359,8 +360,8 @@ export function ShelfSearch({
           <Icon name="viewList" size={18} />
         </button>
       </div>
-      {/* The grid's answer, announced politely — the reader hears the
-          narrowing without watching the grid. */}
+      {/* The shelf's visible cards, announced politely — the reader hears
+          the narrowing without watching the grid. */}
       <p role="status" className="sr-only">
         {t("writing.shelf.search.results", { count: resultCount })}
       </p>

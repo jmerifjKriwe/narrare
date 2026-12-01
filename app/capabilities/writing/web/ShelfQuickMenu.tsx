@@ -25,10 +25,11 @@
  * action runs the menu stays open, the acting row spins („… " + „Bitte
  * warten"), the rest wait dimmed. A refusal closes the menu and leaves the
  * draft's gentle error line under it — the muted danger as an accent rule
- * and symbol only, the loss-free message, and „Erneut versuchen" which
- * re-runs the very action. Export keeps the menu open on success so the
- * meta line refetches to the fresh date; the ZIP artifact lands through
- * the browser's download seam.
+ * and symbol only, the loss-free message, and „Erneut versuchen", which
+ * re-runs the action; an archive retry reopens its confirm first, clears the
+ * notice and dispatches nothing until that confirm acts (#1015). Export
+ * keeps the menu open so the meta refetches; the ZIP lands through the
+ * browser's download seam.
  *
  * Semantics: a non-modal dialog (`role="dialog"`, labelled, the trigger
  * `aria-haspopup`/`aria-expanded`/`aria-controls`); opening moves focus to
@@ -465,9 +466,13 @@ export function ShelfQuickMenu({
 
       {/* The gentle error line under the closed menu — the muted danger as
           an accent rule and symbol only, the loss-free message, the retry
-          that re-runs the very action (archive returns to its confirm).
-          Opening the menu clears it for good (the trigger's onClick), so it
-          is dismissed by retry or by engaging the menu — never stale on a
+          that returns to the action's own entry point. Archive's retry
+          reopens the drafted confirm WITHOUT dispatching the PATCH and
+          clears the notice for good (#1015): the confirmation protects every
+          path, the retry included; only the confirm's own action archives,
+          and a later cancel + close never resurrects the discarded line.
+          Opening the menu clears the notice too (the trigger's onClick), so
+          it is dismissed by retry or by engaging the menu — never stale on a
           later close. */}
       {error !== null && view === "closed" && (
         <div
@@ -484,7 +489,16 @@ export function ShelfQuickMenu({
               <button
                 type="button"
                 onClick={() => {
-                  setView(error === "archive" ? "confirm" : "menu");
+                  // #1015: an archive retry returns to the confirm and stops
+                  // — the PATCH waits for the explicit confirm action, so the
+                  // confirmation protects the retry path too. The other
+                  // actions have no confirm; their retry re-runs directly.
+                  if (error === "archive") {
+                    setError(null);
+                    setView("confirm");
+                    return;
+                  }
+                  setView("menu");
                   run(error);
                 }}
                 className={`mt-1 inline-flex items-center gap-1 text-meta font-medium text-primary underline underline-offset-2 transition-colors hover:text-foreground ${FOCUS}`}
