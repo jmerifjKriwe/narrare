@@ -33,6 +33,7 @@ if TYPE_CHECKING:
 SCHEMA = 1
 DEFAULT_CHUNK_SIZE = 800
 DEFAULT_RETRIEVAL_LIMIT = 5
+DEFAULT_BATCH_SIZE = 16
 DEFAULT_CORPUS = Path("scripts/embedding_eval/corpus/cases-v2.json")
 DEFAULT_RUNS_DIR = Path("docs/superpowers/reports/embedding-eval/runs")
 
@@ -124,6 +125,16 @@ def build_chunks(corpus: Corpus, chunk_size: int) -> list[tuple[str, str]]:
     return pairs
 
 
+async def embed_in_batches(
+    provider: EmbeddingProvider, texts: list[str], role: str, batch_size: int
+) -> list[list[float]]:
+    """Embed in slices so one slow model cannot exceed a provider timeout."""
+    vectors: list[list[float]] = []
+    for start in range(0, len(texts), batch_size):
+        vectors.extend(await embed_texts(provider, texts[start : start + batch_size], role))
+    return vectors
+
+
 async def embed_texts(
     provider: EmbeddingProvider, texts: list[str], role: str
 ) -> list[list[float]]:
@@ -186,14 +197,19 @@ async def run_bench(
     note: str,
     runs_dir: Path,
     provider: EmbeddingProvider,
+    batch_size: int = DEFAULT_BATCH_SIZE,
 ) -> Path:
     """Measure one provider and write its record; nothing is written on failure."""
     corpus = load_corpus(corpus_path)
     chunks = build_chunks(corpus, chunk_size)
 
     started = time.perf_counter()
-    chunk_vectors = await embed_texts(provider, [text for _scene_id, text in chunks], "passage")
-    query_vectors = await embed_texts(provider, [query.text for query in corpus.queries], "query")
+    chunk_vectors = await embed_in_batches(
+        provider, [text for _scene_id, text in chunks], "passage", batch_size
+    )
+    query_vectors = await embed_in_batches(
+        provider, [query.text for query in corpus.queries], "query", batch_size
+    )
     embed_ms = int((time.perf_counter() - started) * 1000)
 
     _require_shape(chunk_vectors, len(chunks), "chunks")
@@ -430,6 +446,13 @@ def build_provider() -> EmbeddingProvider:
     return get_embedding_provider()
 
 
+def _batch_size(value: str) -> int:
+    number = int(value)
+    if not 1 <= number <= 128:
+        raise argparse.ArgumentTypeError("batch size must be between 1 and 128")
+    return number
+
+
 def _limit(value: str) -> int:
     """Accept only the range the app's own search accepts (1 to 20)."""
     number = int(value)
@@ -446,6 +469,7 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--corpus", type=Path, default=DEFAULT_CORPUS)
     run.add_argument("--chunk-size", type=int, default=DEFAULT_CHUNK_SIZE)
     run.add_argument("--limit", type=_limit, default=DEFAULT_RETRIEVAL_LIMIT)
+    run.add_argument("--batch-size", type=_batch_size, default=DEFAULT_BATCH_SIZE)
     run.add_argument("--runs-dir", type=Path, default=DEFAULT_RUNS_DIR)
     run.add_argument("--note", default="")
 
@@ -469,6 +493,7 @@ def main(argv: list[str] | None = None) -> int:
                 corpus_path=args.corpus,
                 chunk_size=args.chunk_size,
                 limit=args.limit,
+                batch_size=args.batch_size,
                 note=args.note,
                 runs_dir=args.runs_dir,
                 provider=provider,

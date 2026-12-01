@@ -179,7 +179,9 @@ number. For the models whose cards require a template (e5, nomic, the English
 bge and mxbai entries, arctic), the fastembed path adds the documented
 query/passage prefix itself; the HTTP path stays raw, because the app's
 provider contract carries no role. `--chunk-size` and `--limit` exist from the
-first version because both change the fingerprint.
+first version because both change the fingerprint. `--batch-size` exists so a
+slow model stays under a provider's per-request timeout; it changes no vector
+and no fingerprint, only the wall time.
 
 ## What one model costs
 
