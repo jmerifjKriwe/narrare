@@ -92,9 +92,13 @@ domain in the EU:
 
 | lang | author | work | why |
 | --- | --- | --- | --- |
-| de | Hedwig Courths-Mahler | popular romance | plain sentences, no literary difficulty |
+| de | Theodor Fontane | Unterm Birnbaum | plainly told crime story, no literary difficulty |
 | en | Arthur Conan Doyle | Sherlock Holmes stories | dialogue, clear plot |
 | fr | Maurice Leblanc | Arsène Lupin stories | plainly told detective prose |
+
+Hedwig Courths-Mahler was the first choice for German, but her novels are not
+available as plain text on Project Gutenberg; Fontane's *Unterm Birnbaum* is the
+closest public-domain substitute: a crime novella in plain narrative and dialogue.
 
 Each scene carries `id`, `lang`, `text` and `source` (author, work, URL).
 Excerpts stay at quotation scale.
