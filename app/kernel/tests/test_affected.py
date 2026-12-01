@@ -675,6 +675,41 @@ def test_an_unreadable_base_names_the_base_ref(repo: Path) -> None:
     assert completed.stderr.strip() == "base no-such-ref is unreadable: all suites"
 
 
+def _main_stderr(capsys: pytest.CaptureFixture[str]) -> str:
+    return capsys.readouterr().err
+
+
+def test_main_names_a_missing_default_base(
+    repo_without_remote: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """In-process pass over the helper: the subprocess tests show the text,
+    this keeps the branch in the coverage report."""
+    assert affected.main(["--json"]) == 0
+    assert "no base could be resolved: all suites" in _main_stderr(capsys)
+
+
+def test_main_names_an_unreadable_ref(repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert affected.main(["--base", "no-such-ref", "--json"]) == 0
+    assert "base no-such-ref is unreadable: all suites" in _main_stderr(capsys)
+
+
+def test_main_names_a_missing_repository(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.chdir(_plain_tree_with_one_suite(tmp_path / "plain"))
+    assert affected.main(["--base", "origin/main", "--json"]) == 0
+    assert "not a git repository: all suites" in _main_stderr(capsys)
+
+
+def test_main_names_a_missing_git(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.chdir(_plain_tree_with_one_suite(tmp_path / "plain"))
+    monkeypatch.setenv("PATH", "")
+    assert affected.main(["--base", "origin/main", "--json"]) == 0
+    assert "git is not installed: all suites" in _main_stderr(capsys)
+
+
 def test_the_ci_invocation_uses_python3_and_a_relative_script_path(repo: Path) -> None:
     """CI runs ``python3 scripts/affected.py`` from the repository root before
     ``uv sync``. Every other CLI test uses ``sys.executable`` on an absolute
