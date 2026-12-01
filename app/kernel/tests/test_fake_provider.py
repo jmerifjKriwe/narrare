@@ -13,9 +13,12 @@ import json
 import pytest
 
 from app.kernel.context import CHARS_PER_TOKEN
+from app.kernel.interchange import parse_archive
+from app.kernel.interchange.demos import demo_tree
 from app.kernel.llm.contract import (
     DONE,
     ROSTER_PREFIX,
+    SOURCE_PREFIX,
     CompletionEvent,
     CompletionRequest,
     Delta,
@@ -278,6 +281,128 @@ async def test_a_name_with_one_reading_is_no_finding() -> None:
     )
 
     assert json.loads(await _answer(prompt)) == {"items": []}
+
+
+async def test_scene_markers_are_no_claims_so_only_the_named_claim_contradicts() -> None:
+    """Verify scene and level markers are no claims: only Mira's numbers conflict."""
+    # dead-signal's shape: "## Scene 1" headings and "Level 4" phrases carry
+    # numbers a reader takes as labels, not as claims about a subject. Only a
+    # number a state verb binds to its subject is a claim, so the scene and
+    # level markers must not become findings of their own.
+    prompt = (
+        "PURPOSE: check-consistency\n\n"
+        "Find the contradictions.\n\n"
+        "Chapter: Ankunft\n"
+        "Text:\n"
+        "SOURCE: ## Scene 1: The Signal\n"
+        "Mira ist 34 Jahre alt und wartet auf Sub-basement Level 4.\n\n"
+        "Chapter: Später\n"
+        "Text:\n"
+        "SOURCE: ## Scene 2: The Voice\n"
+        "Mira ist 37 und steigt hinab zu Level 3.\n"
+    )
+
+    assert json.loads(await _answer(prompt)) == {
+        "items": [
+            {
+                "summary": "Mira: 34 vs. 37",
+                "detail": '"Mira ist 34" vs. "Mira ist 37"',
+            }
+        ]
+    }
+
+
+async def test_a_claim_verb_binds_past_and_present_readings() -> None:
+    """Verify a claim worded in the past tense still contradicts the present one."""
+    # The binding is the state verb, not one tense: "Mira war 34" is the same
+    # claim about Mira as "Mira ist 37", so the two readings contradict.
+    prompt = (
+        "PURPOSE: check-consistency\n\n"
+        "Find the contradictions.\n\n"
+        "Chapter: Ankunft\n"
+        "Text:\n"
+        "SOURCE: Mira war 34 Jahre alt.\n\n"
+        "Chapter: Später\n"
+        "Text:\n"
+        "SOURCE: Mira ist 37 und will fort.\n"
+    )
+
+    assert json.loads(await _answer(prompt)) == {
+        "items": [
+            {
+                "summary": "Mira: 34 vs. 37",
+                "detail": '"Mira war 34" vs. "Mira ist 37"',
+            }
+        ]
+    }
+
+
+async def test_a_plural_subject_is_one_claim_not_its_last_name() -> None:
+    """Verify a compound plural subject contradicts as a whole, not by its last name."""
+    prompt = (
+        "PURPOSE: check-consistency\n\n"
+        "Find the contradictions.\n\n"
+        "Chapter: Ankunft\n"
+        "Text:\n"
+        "SOURCE: Mira und Tom sind 34 Jahre alt.\n\n"
+        "Chapter: Später\n"
+        "Text:\n"
+        "SOURCE: Mira und Tom sind 37 und wollen fort.\n"
+    )
+
+    assert json.loads(await _answer(prompt)) == {
+        "items": [
+            {
+                "summary": "Mira und Tom: 34 vs. 37",
+                "detail": '"Mira und Tom sind 34" vs. "Mira und Tom sind 37"',
+            }
+        ]
+    }
+
+
+async def test_pronouns_are_no_claim_subjects() -> None:
+    """Verify a pronoun given two numbers states no claim about a named subject."""
+    # The demo's own sentence shape: "We were 12 light-years from Earth." A
+    # pronoun says nothing a continuity check can carry, so even two different
+    # readings are no finding — in English and in German.
+    prompt = (
+        "PURPOSE: check-consistency\n\n"
+        "Find the contradictions.\n\n"
+        "Chapter: Ankunft\n"
+        "Text:\n"
+        "SOURCE: We were 12 light-years from Earth.\n\n"
+        "Chapter: Später\n"
+        "Text:\n"
+        "SOURCE: We were 14 light-years from home.\n\n"
+        "Chapter: Danach\n"
+        "Text:\n"
+        "SOURCE: Wir waren 34 Jahre alt.\n\n"
+        "Chapter: Ende\n"
+        "Text:\n"
+        "SOURCE: Wir waren 37 Jahre alt.\n"
+    )
+
+    assert json.loads(await _answer(prompt)) == {"items": []}
+
+
+async def test_dead_signal_scene_and_level_markers_are_no_findings() -> None:
+    """Verify the bundled dead-signal prose yields no finding on the current corpus."""
+    # The issue's own trigger: the demo's "## Scene N" headings and "Level N"
+    # phrases used to come back as contradictions of their own. The proof runs
+    # the real chapter bodies through the consistency prompt shape and pins the
+    # empty answer the current corpus honestly earns; it is not vacuous because
+    # the corpus still carries both labels.
+    archive = parse_archive(demo_tree("dead-signal"))
+    prompt = "PURPOSE: check-consistency\n\n" + "\n\n".join(
+        f"Chapter: {chapter.title}\nText:\n{SOURCE_PREFIX}{chapter.body}"
+        for chapter in archive.chapters
+    )
+    text = "\n".join(chapter.body for chapter in archive.chapters)
+    assert "Scene 1" in text and "Level 4" in text
+
+    findings = json.loads(await _answer(prompt))["items"]
+
+    assert findings == []
 
 
 @pytest.mark.parametrize(

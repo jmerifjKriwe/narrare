@@ -57,10 +57,25 @@ RELATION_TYPE = "related_to"
 
 CAPITALIZED = re.compile(r"\b[ÄÖÜA-Z][äöüßa-z]+\b")
 
-# A name paired with a number: the capitalized word, an optional lowercase
-# connector word ("Mira ist 34"), then the number. The match is the reading
-# as written, which a finding can quote.
-WORD_NUMBER = re.compile(r"\b([ÄÖÜA-Z][äöüßa-z]+)(?:\s+[a-zäöüß]+)?\s+(\d+)\b")
+# A claim: a capitalized subject, a state verb that binds the number to it
+# ("Mira ist 34", "Mira war 34", "Mira und Tom sind 34"), then the number. A
+# compound subject stays one subject, so a plural finding names the whole
+# subject rather than its last name. The match is the reading as written,
+# which a finding can quote. A bare label — a scene heading's "Scene 1", a
+# place's "Level 4" — carries no such verb, so it states no claim about a
+# subject and never becomes a finding on its own.
+CLAIM_VERBS = "ist|war|wird|hat|hatte|sind|waren|haben|hatten|is|was|has|had|are|were"
+SUBJECT = r"[ÄÖÜA-Z][äöüßa-z]+(?:\s+(?:und|and)\s+[ÄÖÜA-Z][äöüßa-z]+)?"
+WORD_NUMBER = re.compile(rf"\b({SUBJECT})\s+(?:{CLAIM_VERBS})\s+(\d+)\b")
+
+# A pronoun says nothing about a named subject: "We were 12" and "Wir waren 34"
+# state no continuity fact a check can carry, so even two readings are no
+# finding. The list is the English and German pronoun vocabulary the demo and
+# the fixtures use; a bare "I" is short of the subject pattern's two letters,
+# and is listed so the vocabulary stays whole.
+PRONOUN_SUBJECTS = frozenset(
+    ("we", "they", "it", "he", "she", "i", "you", "sie", "er", "es", "wir", "ich", "du")
+)
 
 
 def _purpose(prompt: str) -> str | None:
@@ -137,19 +152,23 @@ def _entities_answer(passage: str) -> str:
 
 
 def _findings_answer(text: str) -> str:
-    """Deterministic consistency check: a name given two numbers contradicts itself.
+    """Deterministic consistency check: a subject given two numbers contradicts itself.
 
-    A real, small continuity check, not a fixture: the text's (name, number)
-    pairs — a capitalized word with an optional connector and a number — are
-    grouped by name, and a name carrying two distinct numbers is a
-    contradiction: one finding that names the numbers and quotes both
-    readings. A test steers the fake with the chapter texts alone.
+    A real, small continuity check, not a fixture: the text's claims — a
+    capitalized subject, a state verb, and a number — are grouped by subject,
+    and a subject carrying two distinct numbers is a contradiction: one finding
+    that names the numbers and quotes both readings. A label without a verb
+    (``Scene 1``, ``Level 4``) makes no claim and is never a finding, and a
+    pronoun (``We were 12``) names no subject to contradict. A test steers the
+    fake with the chapter texts alone.
     """
     # name -> number -> the first reading that carried the pair; dict order
     # keeps first appearance, so the answer is deterministic.
     readings: dict[str, dict[str, str]] = {}
     for match in WORD_NUMBER.finditer(text):
         name = match.group(1)
+        if name.casefold() in PRONOUN_SUBJECTS:
+            continue
         number = match.group(2)
         readings.setdefault(name, {}).setdefault(number, match.group(0))
     findings: list[dict[str, str]] = []
