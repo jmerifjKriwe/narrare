@@ -78,7 +78,7 @@ import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import StarterKit from "@tiptap/starter-kit";
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 
-import { useTranslation } from "@shell/lib/i18n";
+import { type MessageKey, useTranslation } from "@shell/lib/i18n";
 import { Icon } from "@shell/ui/icons";
 
 import { activeSentence, type Continuation, type ZenFocusMode } from "./workspace";
@@ -378,6 +378,84 @@ function GhostPending({ text, onAccept }: { text: string; onAccept: () => void }
   );
 }
 
+/** The face an error code wears: the Grund chip, the calm title, the body.
+ *  One resolver for every family, one neutral fallback — a code outside the
+ *  named families (any other `http-*` above all) must never claim a
+ *  connection that never broke. A `client-error` — the reader's own callback
+ *  threw — names the app; a `budget-refused` names the too-small context
+ *  window and its fix (the output profile or a shorter override); the key
+ *  family names every configuration failure (no key, refused key, unknown
+ *  model) with its remedy in the AI rules; only `network` / `interrupted` and
+ *  the gateway's `http-502` speak of the wire — a 502 is the gateway's own word
+ *  for "cannot reach the upstream", so a dead or unreachable partner keeps its
+ *  honest face (the E2E's stopped API answers it through the dev proxy). */
+function ghostErrorFace(errorCode: string | null): {
+  chip: MessageKey;
+  title: MessageKey;
+  body: MessageKey;
+} {
+  switch (errorCode) {
+    case "client-error":
+      return {
+        chip: "writing.workspace.ghost.errorClientChip",
+        title: "writing.workspace.ghost.errorClientTitle",
+        body: "writing.workspace.ghost.errorClientBody",
+      };
+    case "budget-refused":
+      return {
+        chip: "writing.workspace.ghost.errorBudgetChip",
+        title: "writing.workspace.ghost.errorTitle",
+        body: "writing.workspace.ghost.errorBudgetBody",
+      };
+    // The call answered and brought no text: the connection stood.
+    case "empty":
+      return {
+        chip: "writing.workspace.ghost.errorEmptyChip",
+        title: "writing.workspace.ghost.errorEmptyTitle",
+        body: "writing.workspace.ghost.errorEmptyBody",
+      };
+    // The provider or the request itself refused the instruction.
+    case "prompt-refused":
+    case "http-422":
+      return {
+        chip: "writing.workspace.ghost.errorRefusedChip",
+        title: "writing.workspace.ghost.errorRefusedTitle",
+        body: "writing.workspace.ghost.errorRefusedBody",
+      };
+    // No model access at all: the fix lives in the AI rules, not a retry. The
+    // provider contract's own configuration failures — the key was refused, the
+    // named model is gone — carry the same remedy, so they share the face.
+    // `unknown` stays neutral: it also covers malformed answers, so it cannot
+    // imply a broken configuration.
+    case "key-unavailable":
+    case "provider-auth":
+    case "model-not-found":
+      return {
+        chip: "writing.workspace.ghost.errorKeyChip",
+        title: "writing.workspace.ghost.errorKeyTitle",
+        body: "writing.workspace.ghost.errorKeyBody",
+      };
+    // The reachability family: the wire is the failure. `http-502` is the
+    // gateway saying it could not reach the upstream — a dead partner, not an
+    // unknown code; a stopped API in the dev proxy lands here, never on the
+    // neutral fallback.
+    case "network":
+    case "interrupted":
+    case "http-502":
+      return {
+        chip: "writing.workspace.ghost.errorChip",
+        title: "writing.workspace.ghost.errorTitle",
+        body: "writing.workspace.ghost.errorBody",
+      };
+    default:
+      return {
+        chip: "writing.workspace.ghost.errorFallbackChip",
+        title: "writing.workspace.ghost.errorFallbackTitle",
+        body: "writing.workspace.ghost.errorFallbackBody",
+      };
+  }
+}
+
 /** KACHEL 8 — the corrected error face (the round-2 authority, verbatim
  *  tri-catalog): the Grund chip, the calm title, the reassurance that the
  *  scene's own words stand untouched, and the two doors — Erneut versuchen
@@ -385,10 +463,9 @@ function GhostPending({ text, onAccept }: { text: string; onAccept: () => void }
  *  The body's muted ink rides the panel, not the draft's red wash: the
  *  wash fails the AA floor for small text in the dark half (the amber
  *  pill's discipline again — the identity rides the ink and the border).
- *  A `client-error` — the reader's own callback threw — keeps the face but
- *  swaps in the app-fault copy: the connection was never the failure. A
- *  `budget-refused` names the too-small context window and its fix — the
- *  output profile or a shorter override — never a lost connection. */
+ *  The copy comes from `ghostErrorFace`, keyed by the error code: each
+ *  family tells its own truth, and only the reachability family blames
+ *  the connection. */
 function GhostError({
   errorCode,
   onRetry,
@@ -399,23 +476,7 @@ function GhostError({
   onDismiss: () => void;
 }) {
   const t = useTranslation();
-  // A throw from the reader's own callbacks is this client's bug, not a lost
-  // connection — the face names the app, never the wire.
-  const clientBug = errorCode === "client-error";
-  // A refused budget is no lost connection: the window cannot hold the ask,
-  // and the writer's fix is a shorter instruction (or the prompt override) or
-  // a smaller output profile.
-  const budget = errorCode === "budget-refused";
-  const chip = budget
-    ? "writing.workspace.ghost.errorBudgetChip"
-    : clientBug
-      ? "writing.workspace.ghost.errorClientChip"
-      : "writing.workspace.ghost.errorChip";
-  const body = budget
-    ? "writing.workspace.ghost.errorBudgetBody"
-    : clientBug
-      ? "writing.workspace.ghost.errorClientBody"
-      : "writing.workspace.ghost.errorBody";
+  const { chip, title, body } = ghostErrorFace(errorCode);
   return (
     <div
       role="alert"
@@ -428,7 +489,7 @@ function GhostError({
       </span>
       <div className="flex items-center gap-1.5 text-xs font-semibold text-danger">
         <Icon name="warning" size={15} />
-        <span>{t(clientBug ? "writing.workspace.ghost.errorClientTitle" : "writing.workspace.ghost.errorTitle")}</span>
+        <span>{t(title)}</span>
       </div>
       <p className="text-[11px] leading-relaxed text-muted">
         {t(body)}
