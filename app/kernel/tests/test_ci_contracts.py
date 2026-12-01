@@ -1,11 +1,14 @@
 """CI contracts the workflow surface promises to its callers.
 
-These are static assertions on the workflow definitions, not a simulator: each
-one pins a contract that previously broke silently — a fork PR asking for a
-token it cannot receive, an empty capability handoff expanding a matrix, a
+Most assertions read the workflow definitions statically; the `changes` and
+`ci-required` steps are also executed as bash scripts with stand-in inputs, so
+their failure handling is covered as behavior rather than prose. Each contract
+previously broke silently — a fork PR asking for a token it cannot receive, an
+empty capability handoff expanding a matrix or drawing a second diagnosis, a
 step id naming an output it no longer writes, a skipped matrix showing its
 unexpanded template, and a Sonar checkout too shallow to tell an old smell
-from a new one.
+from a new one. The executed cases need `bash`, and the resolver cases also
+`python3`.
 """
 
 from __future__ import annotations
@@ -168,10 +171,11 @@ def test_the_reusable_e2e_job_name_is_static() -> None:
 
 
 def _run_step(script: str, *, env: dict[str, str], cwd: Path) -> subprocess.CompletedProcess[str]:
+    """Run a workflow script under the runner's default shell (`bash -e`)."""
     bash = shutil.which("bash")
     assert bash is not None, "bash is required to run a workflow step"
     return subprocess.run(  # noqa: S603  # nosec  # fixed argv, trusted workflow script
-        [bash, "-c", script],
+        [bash, "-e", "-c", script],
         cwd=cwd,
         check=False,
         capture_output=True,
