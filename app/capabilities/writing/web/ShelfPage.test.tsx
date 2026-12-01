@@ -2305,7 +2305,9 @@ describe("the shelf — the new-book dialog is the drafted modal", () => {
     expect(document.getElementById(labelledBy as string)?.textContent).toBe(de["writing.shelf.dialog.title"]);
     expect(within(dialog).getByRole("heading", { level: 2, name: de["writing.shelf.dialog.title"] })).toBeTruthy();
     // The scrim is the token's own 40% pair, and the page behind it holds still.
-    expect((dialog.parentElement as HTMLElement).className).toContain("bg-scrim");
+    const scrim = dialog.parentElement as HTMLElement;
+    expect(scrim.className).toContain("bg-scrim");
+    expect(scrim.getAttribute("role")).toBe("presentation");
     expect(document.body.style.overflow).toBe("hidden");
 
     // Exactly three fields: the title, the five pills, the word slider.

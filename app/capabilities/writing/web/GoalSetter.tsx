@@ -128,6 +128,7 @@ export function GoalSetterDialog({
   const label = t(kind === "daily" ? "writing.workspace.goal.dailyLabel" : "writing.workspace.goal.chapterLabel");
   return (
     <div
+      role="presentation"
       className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4 backdrop-blur-[1px]"
       onMouseDown={(event) => {
         // The dirty rule: a press outside is not an answer while a typed
