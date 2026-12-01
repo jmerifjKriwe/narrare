@@ -98,8 +98,8 @@ WRITING_TITLE = "The Glass Harbor"
 WRITING_SIGNAL = (
     "The console woke before the station did. A thin tone moved through the deck, "
     "steady as a pulse, and Maya counted it until the count became a question.\n\n"
-    "Research Facility 7 had been sealed for six years. The file in front of her "
-    "still said Research Facility 7, and the tone said otherwise.\n\n"
+    "Facility was 7. The file in front of her "
+    "still said Facility was 7, and the tone said otherwise.\n\n"
     'She opened the channel. "ARIA, tell me where that signal comes from."\n\n'
     'The answer arrived without a pause. "The signal comes from the place we buried."'
 )
@@ -317,28 +317,37 @@ def _seed(api: httpx.Client) -> tuple[str, list[dict[str, object]]]:
     return novel_id, list(chapters.json())
 
 
-def _plant_contradiction(api: httpx.Client, chapter: dict[str, object]) -> None:
-    """Renumber one facility mention, so the check has a real contradiction.
+def _plant_contradiction(
+    api: httpx.Client,
+    chapter: dict[str, object],
+    *,
+    needle: str = "Research Facility 7",
+    replacement: str = "Research Facility 9",
+) -> None:
+    """Renumber one mention, so the check has a real contradiction.
 
-    The seed names Research Facility 7 twice in the same chapter; one mention
-    becomes 9. A name carrying two numbers in one checked passage is what the
-    consistency contract reports, and the same-chapter edit keeps both
-    readings in the group the map-reduce sends to the provider. The prose
+    The seed names the needle twice in the same chapter; one mention becomes
+    the replacement. A subject carrying two numbers in one checked passage is
+    what the consistency contract reports, and the same-chapter edit keeps
+    both readings in the group the map-reduce sends to the provider. The prose
     lives on scenes now (W4 §5) — the chapter is the grouping shell, so the
     edit finds the scene carrying the mention (the list is in position order)
-    and renumbers it there, the same one-mention edit a writer makes.
+    and renumbers it there, the same one-mention edit a writer makes. The
+    default needle is the demo's label form, which no consistency check runs
+    on; the writing project passes a claim form (``Facility was 7``) so the
+    kernel fake's verb-bound detection reports it.
     """
     listed = api.get(f"/api/writing/chapters/{chapter['id']}/scenes")
     listed.raise_for_status()
     for scene in listed.json():
         original = str(scene["body"])
-        if original.count("Research Facility 7") < 2:
+        if original.count(needle) < 2:
             continue
-        body = original.replace("Research Facility 7", "Research Facility 9", 1)
+        body = original.replace(needle, replacement, 1)
         updated = api.put(f"/api/writing/scenes/{scene['id']}", json={"body": body})
         updated.raise_for_status()
         return
-    raise SystemExit("the seed no longer names Research Facility 7 twice in one chapter")
+    raise SystemExit(f"the seed no longer names {needle!r} twice in one chapter")
 
 
 def _run_check(api: httpx.Client, novel_id: str) -> None:
@@ -845,7 +854,9 @@ def _capture(
     # planted facility pair the real consistency check reports.
     _set_theme(page, "light")
     writing_novel, arrival_chapter, signal_chapter = _seed_writing(api)
-    _plant_contradiction(api, {"id": signal_chapter})
+    _plant_contradiction(
+        api, {"id": signal_chapter}, needle="Facility was 7", replacement="Facility was 9"
+    )
     _run_check(api, writing_novel)
 
     # 20/21. The rebuilt workspace in the default light and the reader's
