@@ -41,6 +41,7 @@ import {
   useRef,
   useState,
   type KeyboardEvent,
+  type ReactNode,
 } from "react";
 
 import { useTranslation } from "../lib/i18n";
@@ -298,7 +299,14 @@ function UserBlock() {
   );
 }
 
-export function TopBar() {
+export function TopBar({
+  railDoor,
+}: {
+  /** The rail drawer's door (#1138), handed in by the frame: below lg the
+   *  rail is a drawer, and its door sits at the bar's left edge. The shell
+   *  owns the state; the bar only gives it the slot. */
+  railDoor?: ReactNode;
+} = {}) {
   const t = useTranslation();
   const { novels, active, bookId } = useChromeNovels();
   const pathname = useRouterState({ select: (state) => state.location.pathname });
@@ -354,13 +362,15 @@ export function TopBar() {
 
   return (
     <header className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-border bg-panel px-4">
-      {/* The breadcrumb, on the content axis; the save chip beside it. From
-          sm the rail indents the bar again, so the content axis holds from
-          the tablet up; below sm the bar keeps only the page's own name. The
-          save chip folds below md: on the shelf it has no saving to report,
-          and the editor's own foot carries the workspace's state (#1011 —
-          the rigid cluster pushed the document to ~484 px). */}
+      {/* The breadcrumb, on the content axis; the save chip beside it. Below
+          lg the rail is a drawer (#1138), so `--rail-width` is 0 and the
+          door takes the bar's left edge; from lg the rail indents the bar
+          again, so the content axis holds from the desk up. The save chip
+          folds below md: on the shelf it has no saving to report, and the
+          editor's own foot carries the workspace's state (#1011 — the rigid
+          cluster pushed the document to ~484 px). */}
       <div className="flex min-w-0 items-center gap-2 pl-0 text-meta font-medium sm:pl-[var(--rail-width)]">
+        {railDoor}
         {bookFace ? (
           <>
             {/* B09 geometry (the crumb folds below sm so the phone keeps the
