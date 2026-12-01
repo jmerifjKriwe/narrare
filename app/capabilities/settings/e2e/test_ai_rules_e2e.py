@@ -31,6 +31,7 @@ from playwright.sync_api import Page, expect
 from app.capabilities.settings.e2e.conftest import (
     await_assignments,
     await_tasks,
+    create_default_model,
     create_fake_provider,
     create_model,
     create_novel,
@@ -203,6 +204,61 @@ def test_the_model_test_face_answers_through_the_fake(page: Page, installed: Sta
     assert_accessible(page)
 
 
+def test_the_delete_asks_first_and_cancel_writes_nothing(page: Page, installed: Stack) -> None:
+    """The provider remove opens the calm confirm before any write: the
+    dialog names the provider, the safe answer holds the focus, Escape closes
+    it with the provider still listed."""
+    # A fake provider holds no models, so a stray DELETE would land — this
+    # leg's "no write" is a real absence, not the 409 guard's refusal.
+    provider_id = create_fake_provider()
+    goto_ai_rules(page)
+
+    card = page.locator('[data-testid="provider-card"]', has_text="Lokal-E2E")
+    opener = card.get_by_role("button", name="Entfernen")
+    opener.focus()
+    opener.click()
+
+    dialog = page.get_by_role("alertdialog")
+    expect(dialog).to_be_visible()
+    expect(dialog).to_contain_text("Lokal-E2E")
+    expect(dialog.get_by_role("button", name="Abbrechen")).to_be_focused()
+    assert_accessible(page)
+
+    # Escape is the same calm answer: no write, the focus returns to the
+    # button that asked.
+    page.keyboard.press("Escape")
+    expect(page.get_by_role("alertdialog")).to_have_count(0)
+    expect(opener).to_be_focused()
+    assert provider_id in {str(row["id"]) for row in read_providers()}
+
+
+def test_the_model_delete_asks_first_and_names_its_consequence(
+    page: Page, installed: Stack
+) -> None:
+    """The model remove asks too: the dialog names the model and the cascade
+    consequence, and only its confirm sends the write."""
+    provider_id = create_provider()
+    create_default_model(provider_id, name="Cloud-Schreiber")
+    create_model(provider_id, name="Zweit-Modell", model_id="second-model")
+    goto_ai_rules(page)
+
+    card = page.locator('[data-testid="model-card"]', has_text="Zweit-Modell")
+    card.get_by_role("button", name="Entfernen").click()
+
+    dialog = page.get_by_role("alertdialog")
+    expect(dialog).to_be_visible()
+    expect(dialog).to_contain_text("Zweit-Modell")
+    expect(dialog).to_contain_text("Kaskade")
+    assert_accessible(page)
+
+    dialog.get_by_role("button", name="Löschen").click()
+    expect(page.get_by_role("alertdialog")).to_have_count(0)
+    # The card is gone; focus lands on the section heading (its tabindex is
+    # what makes it focusable), never back on body.
+    expect(page.locator("#ai-rules-models-heading")).to_be_focused()
+    expect(page.locator('[data-testid="model-card"]', has_text="Zweit-Modell")).to_have_count(0)
+
+
 def test_a_refused_provider_delete_names_the_models_and_the_remedy(
     page: Page, installed: Stack
 ) -> None:
@@ -214,6 +270,8 @@ def test_a_refused_provider_delete_names_the_models_and_the_remedy(
 
     card = page.locator('[data-testid="provider-card"]', has_text="Cloud")
     card.get_by_role("button", name="Entfernen").click()
+    dialog = page.get_by_role("alertdialog")
+    dialog.get_by_role("button", name="Löschen").click()
     alert = card.get_by_role("alert")
     expect(alert).to_contain_text("test-model")
     expect(alert).to_contain_text("Richte sie auf einen anderen Provider aus")
@@ -324,6 +382,18 @@ def test_the_dark_ai_rules_clear_the_axe_floor(page: Page, installed: Stack) -> 
 
     provider_id = create_fake_provider()
     create_model(provider_id, name="Lokal-Schreiber", model_id="llama3:8b")
+    create_model(provider_id, name="Zweit-Modell", model_id="llama3:8b-instruct")
     page.reload()
     expect_ai_rules(page)
+    assert_accessible(page)
+
+    # The confirmation surface on the dark tokens too: the sibling contrast
+    # defect was a token issue and would hide in a light-only run.
+    card = page.locator('[data-testid="model-card"]', has_text="Zweit-Modell")
+    card.get_by_role("button", name="Entfernen").click()
+    dialog = page.get_by_role("alertdialog")
+    expect(dialog).to_be_visible()
+    assert_accessible(page)
+    page.keyboard.press("Escape")
+    expect(page.get_by_role("alertdialog")).to_have_count(0)
     assert_accessible(page)
