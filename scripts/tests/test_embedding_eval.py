@@ -6,8 +6,10 @@ from typing import TYPE_CHECKING
 import pytest
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
     from pathlib import Path
 
+from scripts.embedding_eval.__main__ import run_bench, slug
 from scripts.embedding_eval.corpus import CorpusError, fingerprint, load_corpus
 from scripts.embedding_eval.metrics import cosine, mrr_at, rank_scenes, recall_at
 
@@ -124,3 +126,88 @@ def test_fingerprint_survives_german_and_french_text(tmp_path: Path) -> None:
     corpus = load_corpus(path)
     assert "Hafen" in corpus.scenes[0].text
     assert fingerprint(corpus, 800, 5) == fingerprint(load_corpus(path), 800, 5)
+
+
+class _StubProvider:
+    def __init__(self, width: int = 3, drop: int = 0) -> None:
+        self.width = width
+        self.drop = drop
+
+    def describe(self) -> str:
+        return "stub"
+
+    def configuration_problems(self) -> list[str]:
+        return []
+
+    async def embed(self, texts: Sequence[str]) -> list[list[float]]:
+        base = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]
+        return [base[i % 3][: self.width] for i in range(len(texts) - self.drop)]
+
+
+def test_slug_makes_a_model_id_filename_safe() -> None:
+    assert slug("openai/text-embedding-3-small") == "openai-text-embedding-3-small"
+    assert slug("BAAI/bge-m3") == "baai-bge-m3"
+
+
+async def test_run_bench_writes_one_record(tmp_path: Path) -> None:
+    corpus_path = _write_cases(tmp_path)
+    written = await run_bench(
+        corpus_path=corpus_path,
+        chunk_size=800,
+        limit=5,
+        note="unit",
+        runs_dir=tmp_path / "runs",
+        provider=_StubProvider(),
+    )
+    record = json.loads(written.read_text(encoding="utf-8"))
+    assert record["schema"] == 1
+    assert record["corpus"]["chunk_size"] == 800
+    assert record["corpus"]["sha256"] == fingerprint(load_corpus(corpus_path), 800, 5)
+    assert record["retrieval"] == {"strategy": "dense", "limit": 5}
+    assert record["per_query"][0]["id"] == "q1"
+    assert record["metrics"]["recall_at_5"] == 1.0
+    assert set(record["metrics"]["by_kind"]) == {"semantic"}
+
+
+async def test_run_bench_refuses_a_short_provider_response(tmp_path: Path) -> None:
+    with pytest.raises(RuntimeError):
+        await run_bench(
+            corpus_path=_write_cases(tmp_path),
+            chunk_size=800,
+            limit=5,
+            note="unit",
+            runs_dir=tmp_path / "runs",
+            provider=_StubProvider(drop=1),
+        )
+    assert not (tmp_path / "runs").exists() or not any((tmp_path / "runs").iterdir())
+
+
+async def test_run_bench_records_a_rank_beyond_the_limit(tmp_path: Path) -> None:
+    path = tmp_path / "cases.json"
+    path.write_text(
+        json.dumps(
+            {
+                "scenes": [
+                    {"id": "s1", "lang": "de", "text": "a", "source": "t"},
+                    {"id": "s2", "lang": "de", "text": "b", "source": "t"},
+                ],
+                "queries": [
+                    {"id": "q1", "lang": "de", "kind": "lexical", "text": "x", "expected": ["s2"]}
+                ],
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+    written = await run_bench(
+        corpus_path=path,
+        chunk_size=800,
+        limit=1,
+        note="unit",
+        runs_dir=tmp_path / "runs",
+        provider=_StubProvider(),
+    )
+    record = json.loads(written.read_text(encoding="utf-8"))
+    assert record["per_query"][0]["rank"] == 2
+    assert record["per_query"][0]["hit_ids"] == ["s1"]
+    assert record["metrics"]["recall_at_1"] == 0.0
