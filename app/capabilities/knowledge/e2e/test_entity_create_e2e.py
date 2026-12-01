@@ -35,6 +35,12 @@ pytestmark = [pytest.mark.e2e, pytest.mark.timeout(240)]
 
 BASE = WEB_URL
 
+# The shell's first paint waits for the settings row and its catalog, so a
+# cold stack can legitimately take longer than expect()'s five seconds. The
+# boot's named wait stands meanwhile; the navigation waits for the page
+# behind it.
+BOOT_TIMEOUT = 15_000
+
 # The fake derives the capitalized names, in order: Mira (character), Kavic
 # (location), Forschungsstation (faction). The correction names the location
 # the brief asks for.
@@ -69,12 +75,12 @@ def _seed_canon_with_station() -> str:
 
 def _goto_graph(page: Page, novel_id: str) -> None:
     page.goto(f"{BASE}/novels/{novel_id}/knowledge/graph")
-    expect(page.get_by_test_id("graph-page")).to_be_visible()
+    expect(page.get_by_test_id("graph-page")).to_be_visible(timeout=BOOT_TIMEOUT)
 
 
 def _goto_dossiers(page: Page, novel_id: str) -> None:
     page.goto(f"{BASE}/novels/{novel_id}/knowledge/dossiers")
-    expect(page.get_by_test_id("dossiers-page")).to_be_visible()
+    expect(page.get_by_test_id("dossiers-page")).to_be_visible(timeout=BOOT_TIMEOUT)
 
 
 def _open_create(page: Page, door: str) -> Locator:
