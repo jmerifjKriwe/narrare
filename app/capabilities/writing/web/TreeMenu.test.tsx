@@ -110,3 +110,17 @@ describe("the open menu", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 });
+
+describe("the page's overlay report (#1012)", () => {
+  it("reports closed on unmount — a tree swap cannot strand the page's flag", () => {
+    const onOpenChange = vi.fn();
+    const { unmount } = renderMenu({ onOpenChange });
+    // Mount reports the resting state, opening reports true.
+    expect(onOpenChange).toHaveBeenLastCalledWith(false);
+    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.tree.chapterOptions"] }));
+    expect(onOpenChange).toHaveBeenLastCalledWith(true);
+    // The portal unmounts with the row: the page must hear closed.
+    unmount();
+    expect(onOpenChange).toHaveBeenLastCalledWith(false);
+  });
+});
