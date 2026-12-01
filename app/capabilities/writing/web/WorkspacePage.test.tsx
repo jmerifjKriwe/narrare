@@ -36,6 +36,27 @@ vi.mock("@shell/lib/api/client", () => ({
   client: { GET: vi.fn(), POST: vi.fn(), PATCH: vi.fn(), PUT: vi.fn(), DELETE: vi.fn() },
 }));
 
+/** The overlay-contract probe (#1012): the page hands the editor its
+ *  `overlayOpen` state, and the ghost's capture listener reads exactly that
+ *  flag. Capture the latest props so one page-level leg can pin that the
+ *  leave guard is part of it; the wrapper renders the real editor, so every
+ *  other leg keeps its behavior. */
+const editorProps = vi.hoisted(() => ({
+  current: null as { overlayOpen?: boolean } | null,
+}));
+
+vi.mock("./SceneEditor", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./SceneEditor")>();
+  const RealSceneEditor = actual.SceneEditor;
+  return {
+    ...actual,
+    SceneEditor: (props: Parameters<typeof RealSceneEditor>[0]) => {
+      editorProps.current = props;
+      return <RealSceneEditor {...props} />;
+    },
+  };
+});
+
 import { client, type Activity, type Chapter, type Novel, type Scene, type Storyboard } from "@shell/lib/api/client";
 import { capabilityRoutes } from "@shell/lib/generated/routes";
 import { applyLocale } from "@shell/lib/locale";
@@ -1127,6 +1148,58 @@ describe("the continuation wiring (Task 16) — the page's own doors", () => {
     expect(screen.queryByTestId("ghost-preview")).toBeNull();
   });
 
+  it("an open dialog owns Esc — it closes first, the ghost waits (#1012)", async () => {
+    await openWithPendingGhost();
+    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.identity.settings"] }));
+    const title = await screen.findByLabelText(de["writing.settings.titleLabel"]);
+    title.focus();
+    fireEvent.keyDown(title, { key: "Escape" });
+    await waitFor(() =>
+      expect(screen.queryByRole("heading", { name: de["writing.settings.title"] })).toBeNull(),
+    );
+    // The foreground dialog answered; the proposal still stands.
+    expect(screen.getByRole("button", { name: PILL })).toBeTruthy();
+    // The next Esc is the ghost's own.
+    fireEvent.keyDown(screen.getByRole("textbox", { name: PROSE }), { key: "Escape" });
+    await waitFor(() => expect(screen.queryByTestId("ghost-preview")).toBeNull());
+  }, 15000);
+
+  it("an open row menu owns Esc — it closes first, the ghost waits (#1012)", async () => {
+    await openWithPendingGhost();
+    fireEvent.click(
+      screen.getAllByRole("button", { name: de["writing.workspace.tree.chapterOptions"] })[0],
+    );
+    expect(await screen.findByRole("dialog")).toBeTruthy();
+    fireEvent.keyDown(document.activeElement ?? document, { key: "Escape" });
+    // The portaled menu answered first; the proposal still stands.
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.getByRole("button", { name: PILL })).toBeTruthy();
+    // The next Esc is the ghost's own.
+    fireEvent.keyDown(screen.getByRole("textbox", { name: PROSE }), { key: "Escape" });
+    await waitFor(() => expect(screen.queryByTestId("ghost-preview")).toBeNull());
+  }, 15000);
+
+  it("the leave guard is part of the editor's overlay state (#1012)", async () => {
+    api.PUT.mockResolvedValue({ data: undefined, response: new Response(null, { status: 500 }) });
+    await renderWorkspace();
+    await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
+    await typeIntoScene(" Ungesichert.");
+    expect(editorProps.current?.overlayOpen).toBe(false);
+
+    fireEvent.click(screen.getByRole("button", { name: /Szene 1 · Sub-Basement/ }));
+    expect(await screen.findByRole("alertdialog")).toBeTruthy();
+    // The page names the guard to the editor's keyboard contract; the
+    // ghost's capture listener reads exactly this flag.
+    await waitFor(() => expect(editorProps.current?.overlayOpen).toBe(true));
+
+    const stay = screen.getByRole("button", { name: de["writing.workspace.guard.stay"] });
+    await waitFor(() => expect(document.activeElement).toBe(stay));
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    // The guard closed (stay); the page hands the keyboard back.
+    await waitFor(() => expect(editorProps.current?.overlayOpen).toBe(false));
+  }, 15000);
+
   it("a quick pill's label rides the prompt body — the round-trip", async () => {
     const fetchMock = stubStream([
       'data: {"delta": "Der Nebel hob sich."}\n\n',
@@ -1170,7 +1243,13 @@ describe("the continuation wiring (Task 16) — the page's own doors", () => {
     // The streaming face stands — the ARIA chip over the growing preview,
     // not the pending pill (the wire never reaches done).
     expect(await screen.findByTestId("ghost-preview")).toBeTruthy();
-    expect(screen.getByText(de["writing.workspace.ghost.writing"])).toBeTruthy();
+    // The visible chip speaks the writing voice; the hidden live region
+    // carries the same words at the stream's start (#900) — scope to the chip.
+    expect(
+      within(screen.getByTestId("ghost-preview")).getByText(
+        de["writing.workspace.ghost.writing"],
+      ),
+    ).toBeTruthy();
     expect(screen.queryByRole("button", { name: PILL })).toBeNull();
 
     // The leave: no draft, so the flush gate passes clean — no guard, no write.

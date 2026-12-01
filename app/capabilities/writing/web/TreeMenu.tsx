@@ -15,7 +15,9 @@
  * viewport, flipped above the trigger near the bottom edge, re-measured on
  * resize and scroll. Opening moves focus to the first row; Escape returns
  * to the trigger; an outside press closes without stealing focus. There is
- * no busy state here — the menu never runs a write itself.
+ * no busy state here — the menu never runs a write itself. The open state
+ * is reported to the page (#1012): the menu is one more portaled dialog
+ * that owns the keyboard, so the continuation ghost yields its Esc to it.
  *
  * The trigger keeps the draft's calm: invisible at rest on an inactive
  * row, revealed on hover or keyboard focus (`group-focus-within`), always
@@ -41,6 +43,7 @@ export function TreeMenu({
   editLabel,
   onEdit,
   onDelete,
+  onOpenChange,
 }: {
   /** The eyebrow and the trigger's accessible name (chapter/scene options). */
   label: string;
@@ -51,6 +54,10 @@ export function TreeMenu({
   onEdit: (openerId: string) => void;
   /** Hands off to the page's delete confirm, the same carry. */
   onDelete: (openerId: string) => void;
+  /** Reports the menu's open state to the page (#1012): the menu is a
+   *  portaled dialog that owns the keyboard, so the ghost must yield to
+   *  it. The page keeps the open set in its overlay state. */
+  onOpenChange?: (open: boolean) => void;
 }) {
   const t = useTranslation();
   const [open, setOpen] = useState(false);
@@ -60,6 +67,18 @@ export function TreeMenu({
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const panelRef = useRef<HTMLDivElement | null>(null);
   const firstRowRef = useRef<HTMLButtonElement | null>(null);
+  const onOpenChangeRef = useRef(onOpenChange);
+  onOpenChangeRef.current = onOpenChange;
+
+  // The page's overlay registry reads the live open state. The unmount
+  // reports closed, so a tree swap with an open portal cannot leave the
+  // page thinking a menu still owns the keyboard.
+  useEffect(() => {
+    onOpenChangeRef.current?.(open);
+  }, [open]);
+  useEffect(() => {
+    return () => onOpenChangeRef.current?.(false);
+  }, []);
 
   // Dock the panel under the trigger, clamped into the viewport and flipped
   // above near the bottom edge. Measured before paint; re-measured on
