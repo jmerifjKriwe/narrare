@@ -1,6 +1,8 @@
 """Tests for the embedding eval bench."""
 
 import json
+import re
+import types
 from collections import Counter
 from datetime import UTC, datetime
 from pathlib import Path
@@ -19,8 +21,11 @@ from app.kernel.embeddings.openai_compat import (
     OpenAIEmbeddingSettings,
 )
 from scripts.embedding_eval.__main__ import (
+    DEFAULT_CORPUS,
     RunRecord,
     base_url_host,
+    build_provider,
+    default_fingerprint,
     main,
     render_report,
     run_bench,
@@ -28,6 +33,7 @@ from scripts.embedding_eval.__main__ import (
     write_report,
 )
 from scripts.embedding_eval.corpus import CorpusError, fingerprint, load_corpus
+from scripts.embedding_eval.fastembed_provider import INSTALL_HINT, FastEmbedProvider
 from scripts.embedding_eval.metrics import cosine, mrr_at, rank_chunks, recall_at
 
 
@@ -801,3 +807,280 @@ def test_base_url_host_reads_the_providers_effective_endpoint() -> None:
     )
     assert base_url_host(custom) == "gateway.test"
     assert base_url_host(_StubProvider()) == ""
+
+
+SCENES_V2 = Path("scripts/embedding_eval/corpus/cases-v2.json")
+
+
+def test_committed_v2_gold_set_is_balanced() -> None:
+    corpus = load_corpus(SCENES_V2)
+    assert len(corpus.scenes) == 36
+    assert len(corpus.queries) == 54
+    assert Counter(scene.lang for scene in corpus.scenes) == {"de": 12, "en": 12, "fr": 12}
+    assert Counter(query.kind for query in corpus.queries) == {
+        "lexical": 18,
+        "semantic": 18,
+        "crosslingual": 18,
+    }
+    assert Counter(query.lang for query in corpus.queries) == {"de": 18, "en": 18, "fr": 18}
+    for lang in ("de", "en", "fr"):
+        assert Counter(query.kind for query in corpus.queries if query.lang == lang) == {
+            "lexical": 6,
+            "semantic": 6,
+            "crosslingual": 6,
+        }
+    assert all(600 <= len(scene.text) <= 1200 for scene in corpus.scenes)
+
+
+def test_committed_v2_distractors_are_never_expected() -> None:
+    corpus = load_corpus(SCENES_V2)
+    named = {scene_id for query in corpus.queries for scene_id in query.expected}
+    unnamed = {scene.id for scene in corpus.scenes} - named
+    assert unnamed == {f"{lang}-d{n}" for lang in ("de", "en", "fr") for n in range(1, 5)}
+
+
+def test_committed_v2_keeps_v1_intact() -> None:
+    v1 = load_corpus(SCENES_JSON)
+    v2 = load_corpus(SCENES_V2)
+    assert {(s.id, s.lang, s.text, s.source) for s in v1.scenes} <= {
+        (s.id, s.lang, s.text, s.source) for s in v2.scenes
+    }
+    assert {(q.id, q.lang, q.kind, q.text, q.expected) for q in v1.queries} <= {
+        (q.id, q.lang, q.kind, q.text, q.expected) for q in v2.queries
+    }
+
+
+class _StubEmbedder:
+    def embed(self, documents: Sequence[str]) -> list[list[float]]:
+        return [[1.0, 2.0] for _ in documents]
+
+
+async def test_fastembed_provider_wraps_an_embedder() -> None:
+    provider = FastEmbedProvider("Xenova/multilingual-e5-small", embedder=_StubEmbedder())
+    assert provider.describe() == "fastembed model=Xenova/multilingual-e5-small"
+    assert provider.configuration_problems() == []
+    assert await provider.embed(["a", "b"]) == [[1.0, 2.0], [1.0, 2.0]]
+
+
+def test_fastembed_provider_reports_a_missing_model() -> None:
+    assert FastEmbedProvider("").configuration_problems() == ["NARRE_EMBEDDING_MODEL is not set"]
+
+
+def test_build_provider_selects_fastembed(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("NARRE_EMBEDDING_PROVIDER", "fastembed")
+    monkeypatch.setenv("NARRE_EMBEDDING_MODEL", "Xenova/multilingual-e5-small")
+    provider = build_provider()
+    assert isinstance(provider, FastEmbedProvider)
+    assert provider.describe() == "fastembed model=Xenova/multilingual-e5-small"
+
+
+def test_build_provider_requires_a_model_for_fastembed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("NARRE_EMBEDDING_PROVIDER", "fastembed")
+    monkeypatch.delenv("NARRE_EMBEDDING_MODEL", raising=False)
+    with pytest.raises(RuntimeError, match="NARRE_EMBEDDING_MODEL"):
+        build_provider()
+
+
+def test_build_provider_keeps_the_app_catalog_for_http_entries(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("NARRE_EMBEDDING_PROVIDER", "fake")
+    assert type(build_provider()).__name__ == "FakeEmbeddingProvider"
+
+
+_STOPWORDS_TEXT = """
+der die das den dem des ein eine einen einem einer eines und oder aber als auch
+noch nur schon sehr mehr wie was wer wo warum wann welcher welche welches wem wen
+ist sind war waren wird werden wurde wurden hat haben hatte hatten kann können
+soll sollen muss müssen will wollen darf dürfen nicht kein keine mit von zu zum
+zur auf aus bei nach vor über unter durch für gegen ohne um im in am an er sie
+es wir ihr ich du man sich sein seine seinen ihrem ihren ihre dass wenn weil ob
+doch hier dort dann da so
+the a an and or but if then than that this these those of to in on at by for with
+from as is are was were be been being it its he she they we you i his her their
+our your my me him them us do does did have has had not no such very can could
+will would shall should may might must into over under about above after before
+between during through up down out off again further once here there when where
+why how what which who whom whose all any both each few more most other some own
+same too only just
+le la les un une des du de d l et ou mais si alors que qui quoi dont où quand
+pourquoi comment quel quelle quels quelles est sont était étaient être été a ont
+avait avaient avoir il elle ils elles on nous vous je tu se sa son ses leur leurs
+ce cet cette ces cela pour par avec sans sous sur dans entre chez vers contre
+pendant depuis avant après plus moins très bien tout tous toute toutes ne pas non
+oui au aux en y
+"""
+_STOPWORDS = frozenset(_STOPWORDS_TEXT.split())
+
+
+def _content_tokens(text: str) -> set[str]:
+    return {
+        token
+        for token in re.findall(r"[^\W\d_]+", text.casefold())
+        if len(token) >= 4 and token not in _STOPWORDS
+    }
+
+
+def test_v2_new_queries_hold_their_kind() -> None:
+    v1_ids = {query.id for query in load_corpus(SCENES_JSON).queries}
+    corpus = load_corpus(SCENES_V2)
+    scenes = {scene.id: scene for scene in corpus.scenes}
+    for query in corpus.queries:
+        if query.id in v1_ids:
+            continue
+        scene = scenes[query.expected[0]]
+        if query.kind == "lexical":
+            assert _content_tokens(query.text) & _content_tokens(scene.text), query.id
+        elif query.kind == "semantic":
+            assert not _content_tokens(query.text) & _content_tokens(scene.text), query.id
+        else:
+            assert query.lang != scene.lang, query.id
+
+
+class _CountingFactory:
+    def __init__(self) -> None:
+        self.constructions = 0
+
+    def __call__(self, **kwargs: object) -> _StubEmbedder:
+        self.constructions += 1
+        return _StubEmbedder()
+
+    @staticmethod
+    def list_supported_models() -> list[dict[str, str]]:
+        return [{"model": "intfloat/multilingual-e5-large"}]
+
+
+async def test_fastembed_provider_loads_the_model_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    factory = _CountingFactory()
+    module = types.SimpleNamespace(TextEmbedding=factory)
+    monkeypatch.setattr(
+        "scripts.embedding_eval.fastembed_provider.importlib",
+        types.SimpleNamespace(import_module=lambda name: module),
+    )
+    provider = FastEmbedProvider("intfloat/multilingual-e5-large")
+    await provider.embed(["a"])
+    await provider.embed(["b"])
+    assert factory.constructions == 1
+
+
+def test_fastembed_provider_reports_a_missing_package(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def missing(name: str) -> None:
+        raise ModuleNotFoundError(name)
+
+    monkeypatch.setattr(
+        "scripts.embedding_eval.fastembed_provider.importlib",
+        types.SimpleNamespace(import_module=missing),
+    )
+    provider = FastEmbedProvider("intfloat/multilingual-e5-large")
+    problems = provider.configuration_problems()
+    assert problems == [INSTALL_HINT]
+    assert "uv sync --extra bench" in problems[0]
+
+
+def test_fastembed_provider_names_the_supported_models(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    module = types.SimpleNamespace(TextEmbedding=_CountingFactory)
+    monkeypatch.setattr(
+        "scripts.embedding_eval.fastembed_provider.importlib",
+        types.SimpleNamespace(import_module=lambda name: module),
+    )
+    problems = FastEmbedProvider("BAAI/bge-m3").configuration_problems()
+    assert len(problems) == 1
+    assert "BAAI/bge-m3" in problems[0]
+    assert "intfloat/multilingual-e5-large" in problems[0]
+
+
+def test_render_report_leads_with_the_headline_fingerprint() -> None:
+    small = _report_record(
+        created="2026-12-01T10:00:00Z",
+        variant="headline",
+        sha="cccc",
+        recall_at_5=0.1,
+        semantic=0.1,
+        crosslingual=0.1,
+    )
+    bigger_one = _report_record(
+        created="2026-11-01T10:00:00Z",
+        variant="older-one",
+        sha="aaaa",
+        recall_at_5=0.2,
+        semantic=0.2,
+        crosslingual=0.2,
+    )
+    bigger_two = _report_record(
+        created="2026-11-02T10:00:00Z",
+        variant="older-two",
+        sha="aaaa",
+        recall_at_5=0.2,
+        semantic=0.2,
+        crosslingual=0.2,
+    )
+    text = render_report([small, bigger_one, bigger_two], headline_sha="cccc")
+    assert text.index("## Corpus cccc") < text.index("## Other corpora - aaaa")
+    assert text.index("headline") < text.index("older-two")
+
+
+class _RecordingEmbedder:
+    def __init__(self) -> None:
+        self.seen: list[list[str]] = []
+
+    def embed(self, documents: Sequence[str]) -> list[list[float]]:
+        self.seen.append(list(documents))
+        return [[1.0, 2.0] for _ in documents]
+
+
+async def test_fastembed_applies_the_model_templates() -> None:
+    recorder = _RecordingEmbedder()
+    provider = FastEmbedProvider("intfloat/multilingual-e5-large", embedder=recorder)
+    await provider.embed(["a"], role="passage")
+    await provider.embed(["b"], role="query")
+    assert recorder.seen == [["passage: a"], ["query: b"]]
+
+
+async def test_fastembed_leaves_unlisted_models_raw() -> None:
+    recorder = _RecordingEmbedder()
+    provider = FastEmbedProvider(
+        "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2",
+        embedder=recorder,
+    )
+    await provider.embed(["a"], role="query")
+    assert recorder.seen == [["a"]]
+
+
+async def test_run_bench_gives_the_fastembed_provider_its_roles(tmp_path: Path) -> None:
+    recorder = _RecordingEmbedder()
+    provider = FastEmbedProvider("intfloat/multilingual-e5-large", embedder=recorder)
+    await run_bench(
+        corpus_path=_write_cases(tmp_path),
+        chunk_size=800,
+        limit=5,
+        note="unit",
+        runs_dir=tmp_path / "runs",
+        provider=provider,
+    )
+    assert all(text.startswith("passage: ") for text in recorder.seen[0])
+    assert all(text.startswith("query: ") for text in recorder.seen[1])
+
+
+def test_fastembed_accepts_a_model_name_in_another_case(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    module = types.SimpleNamespace(TextEmbedding=_CountingFactory)
+    monkeypatch.setattr(
+        "scripts.embedding_eval.fastembed_provider.importlib",
+        types.SimpleNamespace(import_module=lambda name: module),
+    )
+    provider = FastEmbedProvider("Intfloat/Multilingual-E5-Large")
+    assert provider.configuration_problems() == []
+
+
+def test_default_fingerprint_is_the_default_corpus() -> None:
+    corpus = load_corpus(DEFAULT_CORPUS)
+    assert default_fingerprint() == fingerprint(corpus, 800, 5)

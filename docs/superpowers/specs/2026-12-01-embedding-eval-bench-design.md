@@ -20,7 +20,7 @@ not a project.
 - Keep runs comparable across months: corpus, chunk size, limit and provider are
   recorded and fingerprinted per run.
 - Make a later experiment a new run, not a new module tree.
-- One command and under a minute per model.
+- One command per model; the model's own cost, usually seconds to two minutes on CPU.
 
 ## Non-goals
 
@@ -78,8 +78,10 @@ feature is worth building.
     scripts/embedding_eval/__init__.py
     scripts/embedding_eval/__main__.py      # argparse: run | report
     scripts/embedding_eval/corpus.py        # cases.json shape, loader, fingerprint
-    scripts/embedding_eval/metrics.py       # cosine, scene ranking, recall@k, mrr@k
-    scripts/embedding_eval/corpus/cases.json
+    scripts/embedding_eval/metrics.py       # cosine, chunk ranking, recall@k, mrr@k
+    scripts/embedding_eval/fastembed_provider.py  # optional in-process edge
+    scripts/embedding_eval/corpus/cases.json      # v1, kept for its runs
+    scripts/embedding_eval/corpus/cases-v2.json   # default: v1 plus distractors
     scripts/tests/test_embedding_eval.py    # metric math, run record round trip
     docs/superpowers/reports/embedding-eval/RESULTS.md     # generated
     docs/superpowers/reports/embedding-eval/runs/*.json    # one per run
@@ -116,6 +118,16 @@ recorded when chunking. Ranking and the cut are over chunks, never over distinct
 scenes: one scene with two good chunks can occupy two of the five slots, exactly
 as the app's own `.limit(5)` does.
 
+### The second corpus
+
+`cases-v2.json` keeps every v1 scene and query and adds four distractor scenes
+per language plus nine more queries per language (three of each kind). A
+distractor is a plausible neighbour that no query expects: same work, adjacent
+situation, so a lazy top-5 is punished. The old file stays, because the
+fingerprint identifies the corpus: v1 runs remain comparable to each other and
+v2 starts its own table. `just embed-eval run` measures v2 unless `--corpus`
+names another file.
+
 ### Run record
 
 `schema: 1`, written to `runs/YYYY-MM-DD-HHMM-<model-slug>.json`:
@@ -146,9 +158,10 @@ is none. Reported overall and per kind.
 
 `RESULTS.md` opens with a generated header (do not edit) and lists one row per
 run, newest first: date, variant, dimensions, corpus fingerprint (first 8),
-R@1, R@5, R@5 semantic, R@5 cross-lingual, MRR@5, p50 ms, note. Runs with a
-foreign fingerprint stay visible below a separator, grouped, so history is not
-hidden and not mixed. No charts.
+R@1, R@5, R@5 semantic, R@5 cross-lingual, MRR@5, p50 ms, note. The default
+corpus's fingerprint is the headline; every other fingerprint follows below a
+separator under its own heading, so history is not hidden and not mixed. When
+the default corpus is missing, the largest group leads instead. No charts.
 
 ### CLI
 
@@ -156,15 +169,23 @@ hidden and not mixed. No charts.
     just embed-eval report
     just embed-eval run --corpus /path/to/cases.json --note "own scenes, local only"
 
-The provider comes from the environment exactly as the app reads it.
-`--chunk-size` and `--limit` exist from the first version because both change the
-fingerprint.
+The provider comes from the environment exactly as the app reads it. One entry
+is the bench's own: `NARRE_EMBEDDING_PROVIDER=fastembed` runs
+`NARRE_EMBEDDING_MODEL` in-process through fastembed, with `FASTEMBED_CACHE_DIR`
+for the model files and the optional `bench` extra as the install. It accepts
+only models fastembed configures itself; anything else stops and names the
+supported list, because a hand-guessed pooling type silently invalidates every
+number. For the models whose cards require a template (e5, nomic, the English
+bge and mxbai entries, arctic), the fastembed path adds the documented
+query/passage prefix itself; the HTTP path stays raw, because the app's
+provider contract carries no role. `--chunk-size` and `--limit` exist from the
+first version because both change the fingerprint.
 
 ## What one model costs
 
-Three environment variables, one command, under a minute, one JSON file, one new
-row. For bge-m3 the only prerequisite is a reachable endpoint (Ollama or TEI)
-serving `/v1/embeddings`.
+Three environment variables, one command, one JSON file, one new row. For bge-m3 the only prerequisite is a reachable endpoint (Ollama or TEI)
+serving `/v1/embeddings`; for a fastembed model, `uv sync --extra bench` and the
+model name.
 
 ## Calls made
 

@@ -24,6 +24,7 @@ from app.kernel.embeddings.contract import EmbeddingProvider  # noqa: TC001
 from app.kernel.embeddings.fake import FakeEmbeddingProvider
 from app.kernel.embeddings.openai_compat import OpenAICompatibleEmbeddingProvider
 from scripts.embedding_eval.corpus import KINDS, Corpus, fingerprint, load_corpus
+from scripts.embedding_eval.fastembed_provider import FastEmbedProvider
 from scripts.embedding_eval.metrics import mrr_at, rank_chunks, recall_at
 
 if TYPE_CHECKING:
@@ -32,7 +33,7 @@ if TYPE_CHECKING:
 SCHEMA = 1
 DEFAULT_CHUNK_SIZE = 800
 DEFAULT_RETRIEVAL_LIMIT = 5
-DEFAULT_CORPUS = Path("scripts/embedding_eval/corpus/cases.json")
+DEFAULT_CORPUS = Path("scripts/embedding_eval/corpus/cases-v2.json")
 DEFAULT_RUNS_DIR = Path("docs/superpowers/reports/embedding-eval/runs")
 
 
@@ -123,6 +124,15 @@ def build_chunks(corpus: Corpus, chunk_size: int) -> list[tuple[str, str]]:
     return pairs
 
 
+async def embed_texts(
+    provider: EmbeddingProvider, texts: list[str], role: str
+) -> list[list[float]]:
+    """Pass the role when the provider understands it; HTTP entries ignore it."""
+    if isinstance(provider, FastEmbedProvider):
+        return await provider.embed(texts, role=role)
+    return await provider.embed(texts)
+
+
 def _require_shape(vectors: list[list[float]], expected: int, what: str) -> None:
     if len(vectors) != expected:
         raise RuntimeError(f"provider returned {len(vectors)} vectors for {expected} {what}")
@@ -182,8 +192,8 @@ async def run_bench(
     chunks = build_chunks(corpus, chunk_size)
 
     started = time.perf_counter()
-    chunk_vectors = await provider.embed([text for _scene_id, text in chunks])
-    query_vectors = await provider.embed([query.text for query in corpus.queries])
+    chunk_vectors = await embed_texts(provider, [text for _scene_id, text in chunks], "passage")
+    query_vectors = await embed_texts(provider, [query.text for query in corpus.queries], "query")
     embed_ms = int((time.perf_counter() - started) * 1000)
 
     _require_shape(chunk_vectors, len(chunks), "chunks")
@@ -342,20 +352,26 @@ def _row(record: RunRecord) -> str:
     return "| " + " | ".join(cells) + " |"
 
 
-def render_report(records: Sequence[RunRecord]) -> str:
+def _newest(group: list[RunRecord]) -> str:
+    return max(record["created"] for record in group)
+
+
+def render_report(records: Sequence[RunRecord], headline_sha: str | None = None) -> str:
     """One table per corpus fingerprint, newest run first, never mixed.
 
-    The largest group is the headline, so a single experimental run cannot demote
-    the stable baseline; every other fingerprint gets its own named section.
+    The headline fingerprint leads when given and present; otherwise the largest
+    group does. Every other fingerprint gets its own named section.
     """
     groups: dict[str, list[RunRecord]] = {}
     for record in records:
         groups.setdefault(record["corpus"]["sha256"], []).append(record)
     ordered = sorted(
         groups.items(),
-        key=lambda item: (len(item[1]), max(record["created"] for record in item[1]), item[0]),
+        key=lambda item: (len(item[1]), _newest(item[1]), item[0]),
         reverse=True,
     )
+    if headline_sha is not None:
+        ordered.sort(key=lambda item: item[0] != headline_sha)
 
     lines = [REPORT_HEADER, "", "# Embedding retrieval bench", ""]
     lines.append(
@@ -379,7 +395,7 @@ def render_report(records: Sequence[RunRecord]) -> str:
     return "\n".join(lines)
 
 
-def write_report(runs_dir: Path) -> Path:
+def write_report(runs_dir: Path, headline_sha: str | None = None) -> Path:
     """Read every record and rewrite RESULTS.md beside the runs directory."""
     records: list[RunRecord] = []
     for path in sorted(runs_dir.glob("*.json")):
@@ -391,8 +407,27 @@ def write_report(runs_dir: Path) -> Path:
         raise RuntimeError(f"no run records in {runs_dir}; refusing to write an empty report")
     target = runs_dir.parent / "RESULTS.md"
     target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(render_report(records), encoding="utf-8")
+    target.write_text(render_report(records, headline_sha), encoding="utf-8")
     return target
+
+
+def default_fingerprint() -> str | None:
+    """The fingerprint the dashboard leads with; None when the corpus is missing."""
+    try:
+        corpus = load_corpus(DEFAULT_CORPUS)
+    except OSError, ValueError:
+        return None
+    return fingerprint(corpus, DEFAULT_CHUNK_SIZE, DEFAULT_RETRIEVAL_LIMIT)
+
+
+def build_provider() -> EmbeddingProvider:
+    """The app's HTTP entries, plus the bench's in-process fastembed edge."""
+    if os.environ.get("NARRE_EMBEDDING_PROVIDER", "").strip() == "fastembed":
+        model = os.environ.get("NARRE_EMBEDDING_MODEL", "").strip()
+        if not model:
+            raise RuntimeError("NARRE_EMBEDDING_MODEL is not set")
+        return FastEmbedProvider(model, os.environ.get("FASTEMBED_CACHE_DIR") or None)
+    return get_embedding_provider()
 
 
 def _limit(value: str) -> int:
@@ -421,7 +456,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "run":
         try:
-            provider = get_embedding_provider()
+            provider = build_provider()
         except RuntimeError as error:
             print(error, file=sys.stderr)
             return 2
@@ -444,7 +479,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "report":
         try:
-            print(write_report(args.runs_dir))
+            print(write_report(args.runs_dir, default_fingerprint()))
         except RuntimeError as error:
             print(error, file=sys.stderr)
             return 2
