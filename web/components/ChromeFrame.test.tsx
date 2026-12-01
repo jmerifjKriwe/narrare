@@ -222,8 +222,12 @@ it("a window that reaches the desk breakpoint closes the drawer (#1138)", async 
   expect(screen.queryByRole("dialog", { name: de["shell.nav.label"] })).toBeNull();
   expect(screen.queryByRole("menu")).toBeNull();
   // The door is hidden at the desk breakpoint; the keyboard goes to the main
-  // landmark (the page's own tabIndex target) instead of falling to <body>.
+  // landmark (the page's own programmatic focus target) instead of falling to
+  // <body>.
   expect(document.activeElement).toBe(screen.getByRole("main"));
+  // And that target stays out of the tab order: -1 is focusable, 0 is not
+  // what a landmark should be (Sonar typescript:S6845).
+  expect(screen.getByRole("main").getAttribute("tabindex")).toBe("-1");
 });
 
 it("every menu trigger in the chrome registers as a shell overlay (#1135 guard)", async () => {

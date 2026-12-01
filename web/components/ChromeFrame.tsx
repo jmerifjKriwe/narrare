@@ -162,19 +162,23 @@ export function ChromeFrame({
             </>
           )}
           {/* The shell owns the page's one main landmark; routes render
-              content inside it. tabIndex makes the landing hold focus —
-              fragment navigation focuses a target only if it can. Capability
-              pages load lazily, each as its own bundle chunk; the one
-              boundary lives in the shell so no capability needs one, and its
-              fallback is the shell's pending face — a named wait, never a
-              blank page while a chunk arrives (#1034). */}
+              content inside it. `tabIndex={-1}` keeps it focusable as a
+              programmatic target — fragment navigation focuses a target only
+              if it can, and the drawer's desk-breakpoint close hands the
+              keyboard here — without making the landmark a tab stop (the
+              affordance is for skip-link targets, not a control; Sonar
+              typescript:S6845). Capability pages load lazily, each as its
+              own bundle chunk; the one boundary lives in the shell so no
+              capability needs one, and its fallback is the shell's pending
+              face — a named wait, never a blank page while a chunk arrives
+              (#1034). */}
           {/* Below lg the sheet is modal over the page: the covered landmark
               is inert while it stands, so a screen reader's browse cursor
               cannot read behind it (the workspace drawer's rule for the
               editor, #1011). At the desk `railOpen` is always false. */}
           <main
             id="main"
-            tabIndex={0}
+            tabIndex={-1}
             inert={railOpen}
             className={standalone ? undefined : "flex-1 overflow-y-auto"}
           >
