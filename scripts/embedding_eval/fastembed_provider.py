@@ -14,6 +14,19 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Sequence
 
 INSTALL_HINT = "fastembed is not installed; run `uv sync --extra bench`"
+BGE_INSTRUCTION = "Represent this sentence for searching relevant passages: "
+
+# fastembed does not apply the templates its registry only describes in prose.
+# Each entry is (model prefix, query prefix, passage prefix), from the model cards.
+TEMPLATES = (
+    ("intfloat/multilingual-e5-", "query: ", "passage: "),
+    ("nomic-ai/nomic-embed-text-", "search_query: ", "search_document: "),
+    ("BAAI/bge-small-en", BGE_INSTRUCTION, ""),
+    ("BAAI/bge-base-en", BGE_INSTRUCTION, ""),
+    ("BAAI/bge-large-en", BGE_INSTRUCTION, ""),
+    ("mixedbread-ai/mxbai-", BGE_INSTRUCTION, ""),
+    ("snowflake/snowflake-arctic-embed", BGE_INSTRUCTION, ""),
+)
 
 
 class _Embedder(Protocol):
@@ -49,19 +62,28 @@ class FastEmbedProvider:
             entry["model"]
             for entry in getattr(module, "TextEmbedding").list_supported_models()  # noqa: B009
         ]
-        if self._model not in supported:
+        known = {name.casefold() for name in supported}
+        if self._model.casefold() not in known:
             return [
                 f"fastembed does not configure {self._model}; "
                 f"supported models: {', '.join(sorted(supported))}"
             ]
         return []
 
-    async def embed(self, texts: Sequence[str]) -> list[list[float]]:
+    async def embed(self, texts: Sequence[str], role: str = "passage") -> list[list[float]]:
+        prepared = [self._with_template(text, role) for text in texts]
+
         def encode() -> list[list[float]]:
             embedder = self._embedder or self._load()
-            return [[float(value) for value in vector] for vector in embedder.embed(list(texts))]
+            return [[float(value) for value in vector] for vector in embedder.embed(prepared)]
 
         return await asyncio.to_thread(encode)
+
+    def _with_template(self, text: str, role: str) -> str:
+        for prefix, query_prefix, passage_prefix in TEMPLATES:
+            if self._model.startswith(prefix):
+                return (query_prefix if role == "query" else passage_prefix) + text
+        return text
 
     def _load(self) -> _Embedder:
         module = importlib.import_module("fastembed")

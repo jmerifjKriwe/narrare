@@ -124,6 +124,15 @@ def build_chunks(corpus: Corpus, chunk_size: int) -> list[tuple[str, str]]:
     return pairs
 
 
+async def embed_texts(
+    provider: EmbeddingProvider, texts: list[str], role: str
+) -> list[list[float]]:
+    """Pass the role when the provider understands it; HTTP entries ignore it."""
+    if isinstance(provider, FastEmbedProvider):
+        return await provider.embed(texts, role=role)
+    return await provider.embed(texts)
+
+
 def _require_shape(vectors: list[list[float]], expected: int, what: str) -> None:
     if len(vectors) != expected:
         raise RuntimeError(f"provider returned {len(vectors)} vectors for {expected} {what}")
@@ -183,8 +192,8 @@ async def run_bench(
     chunks = build_chunks(corpus, chunk_size)
 
     started = time.perf_counter()
-    chunk_vectors = await provider.embed([text for _scene_id, text in chunks])
-    query_vectors = await provider.embed([query.text for query in corpus.queries])
+    chunk_vectors = await embed_texts(provider, [text for _scene_id, text in chunks], "passage")
+    query_vectors = await embed_texts(provider, [query.text for query in corpus.queries], "query")
     embed_ms = int((time.perf_counter() - started) * 1000)
 
     _require_shape(chunk_vectors, len(chunks), "chunks")
@@ -350,8 +359,8 @@ def _newest(group: list[RunRecord]) -> str:
 def render_report(records: Sequence[RunRecord], headline_sha: str | None = None) -> str:
     """One table per corpus fingerprint, newest run first, never mixed.
 
-    The largest group is the headline, so a single experimental run cannot demote
-    the stable baseline; every other fingerprint gets its own named section.
+    The headline fingerprint leads when given and present; otherwise the largest
+    group does. Every other fingerprint gets its own named section.
     """
     groups: dict[str, list[RunRecord]] = {}
     for record in records:

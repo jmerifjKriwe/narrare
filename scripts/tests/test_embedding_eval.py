@@ -21,9 +21,11 @@ from app.kernel.embeddings.openai_compat import (
     OpenAIEmbeddingSettings,
 )
 from scripts.embedding_eval.__main__ import (
+    DEFAULT_CORPUS,
     RunRecord,
     base_url_host,
     build_provider,
+    default_fingerprint,
     main,
     render_report,
     run_bench,
@@ -976,7 +978,9 @@ def test_fastembed_provider_reports_a_missing_package(
         types.SimpleNamespace(import_module=missing),
     )
     provider = FastEmbedProvider("intfloat/multilingual-e5-large")
-    assert provider.configuration_problems() == [INSTALL_HINT]
+    problems = provider.configuration_problems()
+    assert problems == [INSTALL_HINT]
+    assert "uv sync --extra bench" in problems[0]
 
 
 def test_fastembed_provider_names_the_supported_models(
@@ -1021,3 +1025,62 @@ def test_render_report_leads_with_the_headline_fingerprint() -> None:
     text = render_report([small, bigger_one, bigger_two], headline_sha="cccc")
     assert text.index("## Corpus cccc") < text.index("## Other corpora - aaaa")
     assert text.index("headline") < text.index("older-two")
+
+
+class _RecordingEmbedder:
+    def __init__(self) -> None:
+        self.seen: list[list[str]] = []
+
+    def embed(self, documents: Sequence[str]) -> list[list[float]]:
+        self.seen.append(list(documents))
+        return [[1.0, 2.0] for _ in documents]
+
+
+async def test_fastembed_applies_the_model_templates() -> None:
+    recorder = _RecordingEmbedder()
+    provider = FastEmbedProvider("intfloat/multilingual-e5-large", embedder=recorder)
+    await provider.embed(["a"], role="passage")
+    await provider.embed(["b"], role="query")
+    assert recorder.seen == [["passage: a"], ["query: b"]]
+
+
+async def test_fastembed_leaves_unlisted_models_raw() -> None:
+    recorder = _RecordingEmbedder()
+    provider = FastEmbedProvider(
+        "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2",
+        embedder=recorder,
+    )
+    await provider.embed(["a"], role="query")
+    assert recorder.seen == [["a"]]
+
+
+async def test_run_bench_gives_the_fastembed_provider_its_roles(tmp_path: Path) -> None:
+    recorder = _RecordingEmbedder()
+    provider = FastEmbedProvider("intfloat/multilingual-e5-large", embedder=recorder)
+    await run_bench(
+        corpus_path=_write_cases(tmp_path),
+        chunk_size=800,
+        limit=5,
+        note="unit",
+        runs_dir=tmp_path / "runs",
+        provider=provider,
+    )
+    assert all(text.startswith("passage: ") for text in recorder.seen[0])
+    assert all(text.startswith("query: ") for text in recorder.seen[1])
+
+
+def test_fastembed_accepts_a_model_name_in_another_case(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    module = types.SimpleNamespace(TextEmbedding=_CountingFactory)
+    monkeypatch.setattr(
+        "scripts.embedding_eval.fastembed_provider.importlib",
+        types.SimpleNamespace(import_module=lambda name: module),
+    )
+    provider = FastEmbedProvider("Intfloat/Multilingual-E5-Large")
+    assert provider.configuration_problems() == []
+
+
+def test_default_fingerprint_is_the_default_corpus() -> None:
+    corpus = load_corpus(DEFAULT_CORPUS)
+    assert default_fingerprint() == fingerprint(corpus, 800, 5)

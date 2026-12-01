@@ -175,8 +175,11 @@ is the bench's own: `NARRE_EMBEDDING_PROVIDER=fastembed` runs
 for the model files and the optional `bench` extra as the install. It accepts
 only models fastembed configures itself; anything else stops and names the
 supported list, because a hand-guessed pooling type silently invalidates every
-number. `--chunk-size` and `--limit` exist from the first version because both
-change the fingerprint.
+number. For the models whose cards require a template (e5, nomic, the English
+bge and mxbai entries, arctic), the fastembed path adds the documented
+query/passage prefix itself; the HTTP path stays raw, because the app's
+provider contract carries no role. `--chunk-size` and `--limit` exist from the
+first version because both change the fingerprint.
 
 ## What one model costs
 
