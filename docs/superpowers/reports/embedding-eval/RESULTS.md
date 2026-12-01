@@ -10,5 +10,7 @@ Fingerprint: `9c3a2496826744c7a7095da6bd0a8dc52dcd76b737a5e4a07ba9f1aebd646baa`
 
 | Date | Provider | Variant | Dim | Corpus | R@1 | R@5 | R@5 sem | R@5 xling | MRR@5 | p50 ms | Note |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 2026-12-01 15:22:41 | openai-compatible | granite-embedding:278m dense@800/5 | 768 | 9c3a2496 | 0.889 | 1.000 | 1.000 | 1.000 | 0.935 | 4 | granite-embedding 278m via local Ollama |
+| 2026-12-01 15:22:09 | openai-compatible | embeddinggemma:300m dense@800/5 | 768 | 9c3a2496 | 0.889 | 1.000 | 1.000 | 1.000 | 0.938 | 6 | embeddinggemma 300m via local Ollama |
 | 2026-12-01 14:22:21 | openai-compatible | bge-m3 dense@800/5 | 1024 | 9c3a2496 | 0.889 | 1.000 | 1.000 | 1.000 | 0.938 | 7 | bge-m3 via local Ollama, first real measurement |
 | 2026-12-01 14:11:05 | fake | fake dense@800/5 | 384 | 9c3a2496 | 0.296 | 0.556 | 0.667 | 0.000 | 0.398 | 1 | fake baseline, word hashing, not a model comparison |
