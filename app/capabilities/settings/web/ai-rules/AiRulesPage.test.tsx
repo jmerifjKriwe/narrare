@@ -222,6 +222,14 @@ function taskRow(taskKey: string): HTMLElement {
   return row;
 }
 
+/** The confirm step every destructive card now asks: the remove click opens
+ *  the alertdialog, and the write rides only its confirm answer. */
+function confirmDelete() {
+  fireEvent.click(
+    within(screen.getByRole("alertdialog")).getByRole("button", { name: de["settings.ai.deleteConfirm"] }),
+  );
+}
+
 beforeEach(() => {
   // Reset, not clear: a refusal case's scripted implementation must never
   // leak into the next one.
@@ -472,6 +480,130 @@ describe("the provider section — masks, the key-once moment, the guards", () =
     expect((screen.getByLabelText(de["settings.ai.create.name"]) as HTMLInputElement).value).toBe("Neu");
   });
 
+  it("the provider remove asks first — the dialog names it and no DELETE rides the click", async () => {
+    providers = [provider()];
+    api.DELETE.mockImplementation(async () => ({ response: ok(204) }));
+    renderPage();
+    await screen.findAllByTestId("task-row");
+    const opener = screen.getAllByRole("button", { name: de["settings.ai.provider.remove"] })[0];
+    opener.focus();
+    fireEvent.click(opener);
+
+    const dialog = await screen.findByRole("alertdialog");
+    expect(within(dialog).getByText(t("settings.ai.provider.deleteBody", { name: "Cloud" }))).toBeTruthy();
+    // The safe answer owns the focus, and the click wrote nothing.
+    expect(document.activeElement).toBe(within(dialog).getByRole("button", { name: de["settings.ai.cancel"] }));
+    expect(api.DELETE).not.toHaveBeenCalled();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: de["settings.ai.deleteConfirm"] }));
+    await waitFor(() => expect(api.DELETE).toHaveBeenCalledTimes(1));
+    expect(api.DELETE.mock.calls[0]?.[0]).toBe("/api/settings/providers/{provider_id}");
+    // The card is gone after the write: focus lands on the section heading
+    // (a tabindex the browser can focus), never back on body.
+    const heading = screen.getByRole("heading", { name: de["settings.ai.section.providers"] });
+    await waitFor(() => expect(document.activeElement).toBe(heading));
+  });
+
+  it("a press outside the question is not an answer — the scrim does not close it", async () => {
+    providers = [provider()];
+    renderPage();
+    await screen.findAllByTestId("task-row");
+    fireEvent.click(screen.getAllByRole("button", { name: de["settings.ai.provider.remove"] })[0]);
+    const dialog = await screen.findByRole("alertdialog");
+
+    fireEvent.click(dialog.parentElement as HTMLElement);
+    expect(screen.getByRole("alertdialog")).toBe(dialog);
+    expect(api.DELETE).not.toHaveBeenCalled();
+  });
+
+  it("a cancelled confirm keeps the last refusal on the card — no retry, no erased cause", async () => {
+    providers = [provider()];
+    api.DELETE.mockImplementation(async () => ({
+      error: { detail: "the provider still has models pointed at it" },
+      response: new Response(null, { status: 409 }),
+    }));
+    renderPage();
+    await screen.findAllByTestId("task-row");
+    fireEvent.click(screen.getAllByRole("button", { name: de["settings.ai.provider.remove"] })[0]);
+    confirmDelete();
+    expect(await screen.findByText(de["settings.ai.errors.guarded"])).toBeTruthy();
+
+    // A second visit to the question, answered with Abbrechen: no retry
+    // happened, so the guard's cause must stay on the card.
+    fireEvent.click(screen.getAllByRole("button", { name: de["settings.ai.provider.remove"] })[0]);
+    const dialog = await screen.findByRole("alertdialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: de["settings.ai.cancel"] }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(screen.getByText(de["settings.ai.errors.guarded"])).toBeTruthy();
+  });
+
+  it("a refused delete keeps exactly one cause across a retry", async () => {
+    providers = [provider()];
+    api.DELETE.mockImplementation(async () => ({
+      error: { detail: "the provider still has models pointed at it" },
+      response: new Response(null, { status: 409 }),
+    }));
+    renderPage();
+    await screen.findAllByTestId("task-row");
+    fireEvent.click(screen.getAllByRole("button", { name: de["settings.ai.provider.remove"] })[0]);
+    confirmDelete();
+    expect(await screen.findByText(de["settings.ai.errors.guarded"])).toBeTruthy();
+
+    // The retry fails again: the cause is replaced, never duplicated.
+    fireEvent.click(screen.getAllByRole("button", { name: de["settings.ai.provider.remove"] })[0]);
+    confirmDelete();
+    await waitFor(() => expect(api.DELETE).toHaveBeenCalledTimes(2));
+    expect(screen.getAllByText(de["settings.ai.errors.guarded"]).length).toBe(1);
+  });
+
+  it("a landed retry clears the refusal's cause", async () => {
+    providers = [provider()];
+    let attempt = 0;
+    api.DELETE.mockImplementation(async () => {
+      attempt += 1;
+      if (attempt === 1) {
+        return { error: { detail: "the provider still has models pointed at it" }, response: new Response(null, { status: 409 }) };
+      }
+      return { response: ok(204) };
+    });
+    renderPage();
+    await screen.findAllByTestId("task-row");
+    fireEvent.click(screen.getAllByRole("button", { name: de["settings.ai.provider.remove"] })[0]);
+    confirmDelete();
+    expect(await screen.findByText(de["settings.ai.errors.guarded"])).toBeTruthy();
+
+    fireEvent.click(screen.getAllByRole("button", { name: de["settings.ai.provider.remove"] })[0]);
+    confirmDelete();
+    await waitFor(() => expect(api.DELETE).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.queryByText(de["settings.ai.errors.guarded"])).toBeNull());
+  });
+
+  it("cancelling the provider confirm writes nothing and returns the focus to the opener", async () => {
+    providers = [provider()];
+    renderPage();
+    await screen.findAllByTestId("task-row");
+    const opener = screen.getAllByRole("button", { name: de["settings.ai.provider.remove"] })[0];
+    opener.focus();
+    fireEvent.click(opener);
+    const dialog = await screen.findByRole("alertdialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: de["settings.ai.cancel"] }));
+
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(api.DELETE).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(opener);
+  });
+
+  it("the provider confirm closes on Escape without a write", async () => {
+    providers = [provider()];
+    renderPage();
+    await screen.findAllByTestId("task-row");
+    fireEvent.click(screen.getAllByRole("button", { name: de["settings.ai.provider.remove"] })[0]);
+    await screen.findByRole("alertdialog");
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(api.DELETE).not.toHaveBeenCalled();
+  });
+
   it("the delete guard's 409 wears its family; the backend's English sentence stays out", async () => {
     providers = [provider()];
     api.DELETE.mockImplementation(async (path: string) => {
@@ -486,6 +618,7 @@ describe("the provider section — masks, the key-once moment, the guards", () =
     renderPage();
     await screen.findAllByTestId("task-row");
     fireEvent.click(screen.getAllByRole("button", { name: de["settings.ai.provider.remove"] })[0]);
+    confirmDelete();
     expect(await screen.findByText(de["settings.ai.errors.guarded"])).toBeTruthy();
     expect(screen.queryByText("the provider still has models pointed at it: Cloud-Schreiber")).toBeNull();
     // The provider stands — the guard kept it.
@@ -521,6 +654,7 @@ describe("the provider section — masks, the key-once moment, the guards", () =
     renderPage();
     await screen.findAllByTestId("task-row");
     fireEvent.click(screen.getAllByRole("button", { name: de["settings.ai.provider.remove"] })[0]);
+    confirmDelete();
     expect(
       await screen.findByText(
         t("settings.ai.errors.guardedNamed", {
@@ -560,6 +694,7 @@ describe("the provider section — masks, the key-once moment, the guards", () =
     renderPage();
     await screen.findAllByTestId("task-row");
     fireEvent.click(screen.getAllByRole("button", { name: de["settings.ai.provider.remove"] })[0]);
+    confirmDelete();
     expect(
       await screen.findByText(
         t("settings.ai.errors.guardedNamed", { models: "Cloud-Schreiber (gpt-5.4)" }),
@@ -579,6 +714,7 @@ describe("the provider section — masks, the key-once moment, the guards", () =
     renderPage();
     await screen.findAllByTestId("task-row");
     fireEvent.click(screen.getAllByRole("button", { name: de["settings.ai.provider.remove"] })[0]);
+    confirmDelete();
     expect(await screen.findByText(de["settings.ai.errors.keystore"])).toBeTruthy();
     expect(screen.queryByText("the key store refused")).toBeNull();
   });
@@ -886,6 +1022,61 @@ describe("the aufgaben rows — the cascade's honest faces", () => {
     expect(row.getAttribute("title")).toBeNull();
   });
 
+  it("the model remove asks first — the dialog names the model and its consequence", async () => {
+    models = [model(), model({ id: "m-2", name: "Zweit", is_default: false })];
+    api.DELETE.mockImplementation(async (path: string) => {
+      if (path === "/api/settings/models/{model_id}") return { response: ok(204) };
+      throw new Error(`unexpected DELETE: ${path}`);
+    });
+    renderPage();
+    await screen.findAllByTestId("task-row");
+    fireEvent.click(screen.getByRole("button", { name: de["settings.ai.models.remove"] }));
+
+    const dialog = await screen.findByRole("alertdialog");
+    expect(within(dialog).getByText(t("settings.ai.models.deleteBody", { name: "Zweit" }))).toBeTruthy();
+    expect(api.DELETE).not.toHaveBeenCalled();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: de["settings.ai.deleteConfirm"] }));
+    await waitFor(() => expect(api.DELETE).toHaveBeenCalledTimes(1));
+    expect(api.DELETE.mock.calls[0]?.[0]).toBe("/api/settings/models/{model_id}");
+    // The deleted card is gone: focus lands on the section heading (a
+    // tabindex the browser can focus), never back on body.
+    const heading = screen.getByRole("heading", { name: de["settings.ai.section.models"] });
+    await waitFor(() => expect(document.activeElement).toBe(heading));
+  });
+
+  it("a cancelled model confirm keeps the last refusal, and a landed retry clears it", async () => {
+    models = [model(), model({ id: "m-2", name: "Zweit", is_default: false })];
+    let attempt = 0;
+    api.DELETE.mockImplementation(async (path: string) => {
+      if (path !== "/api/settings/models/{model_id}") throw new Error(`unexpected DELETE: ${path}`);
+      attempt += 1;
+      if (attempt === 1) {
+        return { error: { detail: "the write died" }, response: new Response(null, { status: 500 }) };
+      }
+      return { response: ok(204) };
+    });
+    renderPage();
+    await screen.findAllByTestId("task-row");
+    fireEvent.click(screen.getByRole("button", { name: de["settings.ai.models.remove"] }));
+    confirmDelete();
+    expect(await screen.findByText(de["settings.ai.errors.generic"])).toBeTruthy();
+
+    // Opening the question again and cancelling writes nothing, so the
+    // stored refusal's cause must stay.
+    fireEvent.click(screen.getByRole("button", { name: de["settings.ai.models.remove"] }));
+    const dialog = await screen.findByRole("alertdialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: de["settings.ai.cancel"] }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(screen.getByText(de["settings.ai.errors.generic"])).toBeTruthy();
+
+    // The retry lands: the old cause goes with it.
+    fireEvent.click(screen.getByRole("button", { name: de["settings.ai.models.remove"] }));
+    confirmDelete();
+    await waitFor(() => expect(api.DELETE).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.queryByText(de["settings.ai.errors.generic"])).toBeNull());
+  });
+
   it("a deleted model's ghost cannot stand in the row — the selects fall to the stored answer", async () => {
     // writing.continuation is bound to the non-default m-2.
     assignments = [{ task_key: "writing.continuation", profile_id: "m-2", output_profile: "long_texts", output_profile_custom: null }];
@@ -916,6 +1107,7 @@ describe("the aufgaben rows — the cascade's honest faces", () => {
       ...freshTasks().slice(1),
     ];
     fireEvent.click(screen.getByRole("button", { name: de["settings.ai.models.remove"] }));
+    confirmDelete();
     await waitFor(() => expect(profileSelect(row).disabled).toBe(true));
     expect(modelSelect(row).value).toBe("");
     expect(profileSelect(row).value).toBe("balanced");
@@ -957,6 +1149,7 @@ describe("the aufgaben rows — the cascade's honest faces", () => {
       ...freshTasks().slice(1),
     ];
     fireEvent.click(screen.getByRole("button", { name: de["settings.ai.models.remove"] }));
+    confirmDelete();
     // The delete's re-ask landed (the select's vocabulary dropped to one
     // model); the refusal is on display, so reconciliation waits — the
     // writer's refused answers stand until their next action re-runs
