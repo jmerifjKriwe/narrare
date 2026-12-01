@@ -83,7 +83,7 @@ export function InspectorDock({ novel }: { novel: Novel }) {
   return (
     <aside
       aria-label={t("writing.workspace.dock.label")}
-      className="flex h-full w-[320px] shrink-0 flex-col border-l border-border bg-surface-container-low/60 text-meta"
+      className="flex h-full w-[320px] shrink-0 flex-col border-l border-border bg-surface-container-low/60 text-meta max-lg:w-full max-lg:bg-surface-container-low"
     >
       {/* The dock header — the checker's name and its real count (W5
           Task 2 — #866 retired). The badge reads the pending findings;

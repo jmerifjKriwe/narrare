@@ -435,6 +435,124 @@ describe("the populated workspace", () => {
   });
 });
 
+describe("the phone drawers (#1011)", () => {
+  const STRUCTURE = de["writing.workspace.mobile.structure"];
+  const INSPECTION = de["writing.workspace.mobile.inspector"];
+  const CLOSE = de["writing.workspace.mobile.close"];
+
+  it("one drawer at a time, Escape closes and returns focus", async () => {
+    await renderWorkspace();
+    await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
+    const structure = screen.getByRole("button", { name: STRUCTURE });
+    fireEvent.click(structure);
+    const explorer = screen.getByRole("dialog", { name: STRUCTURE });
+    // The covered editor is inert while the drawer owns the keyboard; the
+    // drawer is a dialog for its trap, not a second aria-modal surface.
+    expect(
+      document
+        .querySelector('section[aria-label="' + de["writing.workspace.editor.label"] + '"]')
+        ?.getAttribute("inert"),
+    ).not.toBeNull();
+    expect(explorer.getAttribute("aria-modal")).toBeNull();
+    // The visible close takes the focus, so Shift+Tab wraps inside the
+    // drawer instead of walking back to the mobile bar's next door.
+    const close = within(explorer).getByRole("button", { name: CLOSE });
+    expect(document.activeElement).toBe(close);
+    fireEvent.keyDown(close, { key: "Tab", shiftKey: true });
+    expect(explorer.contains(document.activeElement)).toBe(true);
+    expect(document.activeElement).not.toBe(close);
+    expect(document.activeElement).not.toBe(structure);
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("dialog", { name: STRUCTURE })).toBeNull();
+    expect(document.activeElement).toBe(structure);
+
+    const inspector = screen.getByRole("button", { name: INSPECTION });
+    fireEvent.click(inspector);
+    expect(screen.getByRole("dialog", { name: INSPECTION })).toBeTruthy();
+    // The structure wrapper is no longer a dialog: one drawer at a time.
+    expect(screen.queryByRole("dialog", { name: STRUCTURE })).toBeNull();
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("dialog", { name: INSPECTION })).toBeNull();
+    expect(document.activeElement).toBe(inspector);
+  });
+
+  it("the scrim and the drawer's own close both return focus to the door", async () => {
+    await renderWorkspace();
+    await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
+    const structure = screen.getByRole("button", { name: STRUCTURE });
+
+    fireEvent.click(structure);
+    fireEvent.click(screen.getByTestId("mobile-panel-scrim"));
+    expect(screen.queryByRole("dialog", { name: STRUCTURE })).toBeNull();
+    expect(document.activeElement).toBe(structure);
+
+    fireEvent.click(structure);
+    fireEvent.click(
+      within(screen.getByRole("dialog", { name: STRUCTURE })).getByRole("button", {
+        name: CLOSE,
+      }),
+    );
+    expect(screen.queryByRole("dialog", { name: STRUCTURE })).toBeNull();
+    expect(document.activeElement).toBe(structure);
+  });
+
+  it("a dialog opened from the drawer owns Tab and Escape — the drawer yields", async () => {
+    await renderWorkspace();
+    await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
+    fireEvent.click(screen.getByRole("button", { name: STRUCTURE }));
+    fireEvent.click(
+      screen.getByRole("button", { name: de["writing.workspace.identity.settings"] }),
+    );
+    const title = await screen.findByLabelText(de["writing.settings.titleLabel"]);
+    const settings = screen.getByRole("dialog", { name: de["writing.settings.title"] });
+    title.focus();
+    // The drawer's trap must stand down. This assertion bites: with the old
+    // double trap, Tab first pulls focus to the drawer's close, the settings
+    // trap then pulls it to ITS first control (the dialog close); only the
+    // drawer standing down leaves the focused field where it was.
+    fireEvent.keyDown(title, { key: "Tab" });
+    expect(document.activeElement).toBe(title);
+    expect(settings.contains(document.activeElement)).toBe(true);
+    // Escape closes only the dialog; the structure drawer still stands.
+    fireEvent.keyDown(document.activeElement ?? document, { key: "Escape" });
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("heading", { name: de["writing.settings.title"] }),
+      ).toBeNull(),
+    );
+    expect(screen.getByRole("dialog", { name: STRUCTURE })).toBeTruthy();
+  }, 15000);
+
+  it("a window that reaches the desk breakpoint closes the drawer", async () => {
+    const listeners: Array<() => void> = [];
+    const query = {
+      matches: false,
+      media: "(min-width: 64rem)",
+      addEventListener: (_: string, callback: () => void) => listeners.push(callback),
+      removeEventListener: () => {},
+    };
+    vi.stubGlobal("matchMedia", vi.fn(() => query));
+    await renderWorkspace();
+    await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
+    fireEvent.click(screen.getByRole("button", { name: STRUCTURE }));
+    expect(screen.getByRole("dialog", { name: STRUCTURE })).toBeTruthy();
+    act(() => {
+      query.matches = true;
+      for (const callback of listeners) callback();
+    });
+    expect(screen.queryByRole("dialog", { name: STRUCTURE })).toBeNull();
+  });
+
+  it("selecting a scene closes the structure drawer", async () => {
+    await renderWorkspace();
+    await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
+    fireEvent.click(screen.getByRole("button", { name: STRUCTURE }));
+    fireEvent.click(screen.getByRole("button", { name: /Szene 1 · Sub-Basement/ }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Sub-Basement" })).toBeTruthy();
+    expect(screen.queryByRole("dialog", { name: STRUCTURE })).toBeNull();
+  });
+});
+
 describe("the empty faces", () => {
   it("the empty book invites the first chapter — the door live (Task 13)", async () => {
     chaptersAnswer = async () => ({ data: [], response: ok() });
@@ -1173,6 +1291,30 @@ describe("the continuation wiring (Task 16) — the page's own doors", () => {
     fireEvent.keyDown(document.activeElement ?? document, { key: "Escape" });
     // The portaled menu answered first; the proposal still stands.
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.getByRole("button", { name: PILL })).toBeTruthy();
+    // The next Esc is the ghost's own.
+    fireEvent.keyDown(screen.getByRole("textbox", { name: PROSE }), { key: "Escape" });
+    await waitFor(() => expect(screen.queryByTestId("ghost-preview")).toBeNull());
+  }, 15000);
+
+  it("an open drawer owns Esc — the ghost waits, the drawer closes (#1012/#1011)", async () => {
+    await openWithPendingGhost();
+    fireEvent.click(
+      screen.getByRole("button", { name: de["writing.workspace.mobile.structure"] }),
+    );
+    expect(
+      screen.getByRole("dialog", { name: de["writing.workspace.mobile.structure"] }),
+    ).toBeTruthy();
+    // The editor's overlay contract sees the drawer: the ghost's capture
+    // listener and F9 stand down while it stands.
+    await waitFor(() => expect(editorProps.current?.overlayOpen).toBe(true));
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", { name: de["writing.workspace.mobile.structure"] }),
+      ).toBeNull(),
+    );
+    // The drawer answered; the proposal still stands.
     expect(screen.getByRole("button", { name: PILL })).toBeTruthy();
     // The next Esc is the ghost's own.
     fireEvent.keyDown(screen.getByRole("textbox", { name: PROSE }), { key: "Escape" });
