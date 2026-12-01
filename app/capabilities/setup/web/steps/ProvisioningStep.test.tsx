@@ -12,7 +12,7 @@
  */
 import { QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
-import { cleanup, configure, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 
 // Full-suite load: see WorkspacePage.test.tsx.
 configure({ asyncUtilTimeout: 5000 });
@@ -38,6 +38,8 @@ import { rootRoute } from "@shell/routes/__root";
 
 import { storePreSetupLocale } from "@shell/lib/preSetupLocale";
 import { de, en, fr } from "@shell/lib/test/catalogs";
+
+import { PROVISIONING_TIMEOUT_MS } from "./ProvisioningStep";
 
 /** The client's methods as plain mocks; the real client's generics stay out. */
 const api = client as unknown as Record<
@@ -125,13 +127,16 @@ function renderProvisioning(entry: string, strict = false) {
       <RouterProvider router={router} />
     </QueryClientProvider>
   );
-  render(strict ? <StrictMode>{tree}</StrictMode> : tree);
-  return router;
+  const view = render(strict ? <StrictMode>{tree}</StrictMode> : tree);
+  return { router, unmount: view.unmount };
 }
 
 /** The step's controls, named by the German catalog the mirror adopts. */
 const workspaceButton = () => screen.getByRole("button", { name: de["setup.provisioning.cta.workspace"] });
 const loreButton = () => screen.getByRole("button", { name: de["setup.provisioning.cta.lore"] });
+/** The bound face's entry doors: links into the book the POST created. */
+const workspaceLink = () => screen.getByRole("link", { name: de["setup.provisioning.cta.workspace"] });
+const loreLink = () => screen.getByRole("link", { name: de["setup.provisioning.cta.lore"] });
 const retryButton = () => screen.getByRole("button", { name: de["setup.provisioning.retry"] });
 const backLink = () => screen.getByRole("link", { name: de["setup.provisioning.backToBasis"] });
 
@@ -182,6 +187,8 @@ describe("the provisioning step — the one POST", () => {
         ai_role: "coautor",
         canon_strictness: 5,
       },
+      // The POST rides the step's deadline: the abort signal is on the wire.
+      signal: expect.any(AbortSignal),
     });
     // The address keeps the raw title — the trim happens at the POST boundary.
     await screen.findByText(de["setup.provisioning.bound.item1"]);
@@ -209,6 +216,7 @@ describe("the provisioning step — the one POST", () => {
         ai_role: "lektor",
         canon_strictness: 3,
       },
+      signal: expect.any(AbortSignal),
     });
   });
 
@@ -267,7 +275,7 @@ describe("the provisioning step — the one POST", () => {
   });
 
   it("an empty deep link falls back to the basis without posting", async () => {
-    const router = renderProvisioning("/setup/provisioning");
+    const { router } = renderProvisioning("/setup/provisioning");
 
     await screen.findByRole("heading", { level: 1, name: de["setup.basis.heroTitle"] });
     expect(router.state.location.pathname).toBe("/setup/basis");
@@ -282,7 +290,7 @@ describe("the provisioning step — the one POST", () => {
         response: new Response(null, { status: 409 }),
       };
     });
-    const router = renderProvisioning(DEMO_ENTRY);
+    const { router } = renderProvisioning(DEMO_ENTRY);
 
     // The gate re-reads the invalidated status and answers with the shelf —
     // writing's `/` surface after the W3 handover, never a re-post. The
@@ -511,7 +519,7 @@ describe("the provisioning step — the failure card (states-reference panel 4)"
     api.POST.mockImplementationOnce(async () => {
       throw new Error("offline");
     });
-    const router = renderProvisioning(DEMO_ENTRY);
+    const { router } = renderProvisioning(DEMO_ENTRY);
 
     await screen.findByRole("alert");
     fireEvent.click(backLink());
@@ -558,14 +566,168 @@ describe("the provisioning step — the locale seam and the bound actions", () =
     expect(localStorage.getItem("narrare.locale.preSetup")).toBe("fr");
   });
 
-  it("the bound actions: workspace and lore honestly disabled, the way home real", async () => {
+  it("the bound actions lead into the created book — the workspace and the lore graph", async () => {
     renderProvisioning(DEMO_ENTRY);
     await screen.findByText(de["setup.provisioning.bound.item1"]);
 
-    expect(workspaceButton().hasAttribute("disabled")).toBe(true);
-    expect(loreButton().hasAttribute("disabled")).toBe(true);
-    expect(screen.getAllByText(de["setup.welcome.comingSoon"]).length).toBeGreaterThanOrEqual(1);
+    // Both entry doors are real now: each names the route it always meant,
+    // scoped to the novel this POST created — no dead control, no promise of
+    // "coming soon" on a face that just reported the book ready.
+    expect(workspaceLink().getAttribute("href")).toBe(`/novels/${RESULT.novel_id}`);
+    expect(loreLink().getAttribute("href")).toBe(`/novels/${RESULT.novel_id}/knowledge/graph`);
+    expect(screen.queryByText(de["setup.welcome.comingSoon"])).toBeNull();
     const home = screen.getByRole("link", { name: de["setup.provisioning.cta.back"] });
     expect(home.getAttribute("href")).toBe("/");
+  });
+
+  it("the doors open the book while the status refetch stalls — the POST's answer is published, never awaited", async () => {
+    // Hold the status refetch the successful POST triggers. If the success
+    // path awaited it, a stalled GET would leave the user on a locked spinner
+    // after the book exists; the 201 itself seeds the cache the doors read.
+    let askedStatus = 0;
+    let release: (() => void) | null = null;
+    const answer = api.GET.getMockImplementation() as (path: string) => Promise<unknown>;
+    api.GET.mockImplementation(async (path: string) => {
+      if (path === "/api/setup/status") {
+        askedStatus += 1;
+        if (askedStatus === 2) {
+          await new Promise<void>((resolve) => {
+            release = resolve;
+          });
+        }
+      }
+      return answer(path);
+    });
+
+    const { router } = renderProvisioning(DEMO_ENTRY);
+    await waitFor(() => expect(askedStatus).toBe(2));
+    // The refetch is still open, yet the bound face and its doors stand: the
+    // status cache already answers complete.
+    expect(await screen.findByText(de["setup.provisioning.bound.item1"])).toBeTruthy();
+    expect(workspaceLink().getAttribute("href")).toBe(`/novels/${RESULT.novel_id}`);
+
+    // And the door really opens the book: the route's gate reads the published
+    // answer, not a stale "not set up" that would bounce to the welcome.
+    fireEvent.click(workspaceLink());
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe(`/novels/${RESULT.novel_id}`),
+    );
+
+    release!();
+  });
+});
+
+describe("the provisioning step — the timeout", () => {
+  /** The fake clock's step, with the microtasks it unblocks inside act: the
+   *  timeout's abort and the face it sets land in the render we assert on. */
+  async function tick(ms: number): Promise<void> {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(ms);
+    });
+  }
+
+  /** A POST that never answers but honours the abort signal — the wire the
+   *  timeout exists for. */
+  function hangingPost(): void {
+    api.POST.mockImplementation(
+      (_path: string, init?: { body?: unknown; signal?: AbortSignal }) =>
+        new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () =>
+            reject(new DOMException("The operation was aborted.", "AbortError")),
+          );
+        }),
+    );
+  }
+
+  /** The step's own bodies, as the POST received them. */
+  const postedBodies = () => api.POST.mock.calls.map((call) => call[1]?.body);
+
+  it("abandons a POST that never answers and re-posts the same body on retry", async () => {
+    vi.useFakeTimers();
+    try {
+      hangingPost();
+      renderProvisioning(BLANK_ENTRY);
+      await tick(0);
+      expect(api.POST).toHaveBeenCalledTimes(1);
+      // Still binding: the face has not given up before its deadline.
+      expect(screen.queryByRole("alert")).toBeNull();
+
+      await tick(PROVISIONING_TIMEOUT_MS);
+
+      // The deadline names the cause and hands the user the retry.
+      const alert = screen.getByRole("alert");
+      expect(alert.textContent).toContain(de["setup.provisioning.cause.timeout"]);
+      expect(alert.textContent).toContain(de["setup.provisioning.failedTitle"]);
+
+      // The retry carries the wizard's own body — nothing is re-asked, and the
+      // parameters survive the abandoned attempt.
+      api.POST.mockImplementation(async () => {
+        instanceComplete = true;
+        return { data: RESULT, response: new Response(null, { status: 201 }) };
+      });
+      fireEvent.click(retryButton());
+      await tick(0);
+      expect(api.POST).toHaveBeenCalledTimes(2);
+      expect(postedBodies()[1]).toEqual(postedBodies()[0]);
+      expect(screen.getByText(de["setup.provisioning.bound.item1"])).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a retry that finds the instance complete routes to the shelf, never a second novel", async () => {
+    vi.useFakeTimers();
+    try {
+      hangingPost();
+      const { router } = renderProvisioning(DEMO_ENTRY);
+      await tick(0);
+      await tick(PROVISIONING_TIMEOUT_MS);
+      expect(screen.getByRole("alert")).toBeTruthy();
+
+      // The first POST committed before its answer was lost: the instance is
+      // complete, so the retry meets the 409 guard instead of binding again.
+      instanceComplete = true;
+      api.POST.mockImplementation(async () => ({
+        error: { detail: "setup already complete" },
+        response: new Response(null, { status: 409 }),
+      }));
+      fireEvent.click(retryButton());
+      await tick(0);
+      await tick(0);
+
+      expect(api.POST).toHaveBeenCalledTimes(2);
+      expect(router.state.location.pathname).toBe("/");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a real unmount abandons the open POST — the signal aborts and its settlement is dropped", async () => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    let signal: AbortSignal | null = null;
+    api.POST.mockImplementation((_path: string, init?: { signal?: AbortSignal }) => {
+      signal = init?.signal ?? null;
+      return new Promise((_resolve, reject) => {
+        signal?.addEventListener("abort", () =>
+          reject(new DOMException("The operation was aborted.", "AbortError")),
+        );
+      });
+    });
+    const { unmount } = renderProvisioning(DEMO_ENTRY);
+    await waitFor(() => expect(api.POST).toHaveBeenCalledTimes(1));
+    expect(signal!.aborted).toBe(false);
+
+    unmount();
+    // Deferred one task so StrictMode's simulated unmount can cancel it; a
+    // real unmount leaves it standing, so the request does not run out its
+    // deadline on a face nobody sees.
+    await waitFor(() => expect(signal!.aborted).toBe(true));
+    // The aborted attempt settles after the tree is gone: the step drops it
+    // rather than touching an unmounted component, so nothing is reported.
+    await act(async () => {});
+    expect(
+      errors.mock.calls.filter(([message]) => /unmounted|setState/.test(String(message))),
+    ).toHaveLength(0);
+    errors.mockRestore();
   });
 });
