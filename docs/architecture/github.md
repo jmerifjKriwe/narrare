@@ -151,7 +151,7 @@ The classes:
 | --- | --- | --- |
 | `HARNESS` | `.github/workflows/`, `.github/actions/` | the smoke suite `settings` alone — proof the harness still works. Settings was fastest in the pre-rebuild PR #594 measurement; the tree now carries seven suites and those old timings are history. Fails open to every suite when no suite-owning capability carries the smoke |
 | `TOOLING` | `web/scripts/`, `web/lib/test/` | nothing; checked before `SHARED` so build/test helpers do not masquerade as the web shell |
-| `SHARED` | `app/kernel/`, `app/api/`, `app/generated/`, `web/`, `i18n/`, `app/conftest.py`, `app/capabilities/conftest.py`, `justfile`, `pyproject.toml`, `uv.lock`, `pnpm-lock.yaml` | every suite |
+| `SHARED` | the `SHARED` tuple in `scripts/affected.py` — this table keeps no copy | every suite |
 | `RELEASE` | `pyproject.toml`, `uv.lock`, `CHANGELOG.md`, `.release-please-manifest.json`, `package.json`, `web/package.json`, `app/kernel/version.py`, `web/lib/api/openapi.json` | nothing, but only when a change touches *only* release files (checked first, before the shared overlaps) |
 | `INERT` | `.bestpractices.json`, `docs/`, `README*`, `CHANGELOG.md`, `LICENSE`, `AGENTS.md`, `CONTRIBUTING.md`, `TESTING.md`, `scripts/`, `docker-compose*.yml`, `.pre-commit-config.yaml`, `.release-please-manifest.json`, `.github/` | nothing |
 | *(a path under `app/capabilities/<name>/`)* | | that capability's suite only when `<name>` has both `capability.yaml` and `e2e/`; a known capability without `e2e/` owes the `settings` smoke suite; an unknown capability directory owes every suite |
