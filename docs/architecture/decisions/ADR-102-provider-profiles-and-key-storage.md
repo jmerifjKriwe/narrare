@@ -167,8 +167,8 @@ the provider row, and the tiers did not change.
 
 ## Review Trigger
 
-- [ ] When the hosted multi-user model is decided (ADR-101's open question) — key
-      storage per user then needs a second look.
+- [ ] When the hosted multi-user model is decided (ADR-101's review trigger: a hosted
+      or multi-user offering) — key storage per user then needs a second look.
 - [x] When a provider with an API shape other than OpenAI chat is wanted — the
       adapter-plus-`PROVIDER_KINDS` path got its first real exercise: the native
       Anthropic Messages adapter landed in the provider-presets wave

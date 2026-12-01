@@ -149,7 +149,8 @@ gap ledger, one index of follow-ups.
    this is the area furthest from "a tool for writing".
 8. **Series and stats** — the series canvas and the numbers.
 9. **Pocket** — last, and deliberately: it is the only wave that needs a new
-   foundation (auth, sync, offline) and that foundation decides the hosting model.
+   foundation (auth, sync, offline), and it decides auth and sync on the settled
+   operating model — one user per instance, run by the user (ADR-101).
 
 ## Phase 4 — Release hardening
 
@@ -169,18 +170,26 @@ inside the waves that own them; this phase is the remainder.
   Building the shape once is what keeps each wave a folder plus a test.
 - **Drafts before code.** Where Stitch is the designer, a wave without a harmonized
   draft is not ready — the round is a task in the wave, not a follow-up after it.
-- **Pocket last.** It is the only area that forces the hosting and auth decision
-  (spec §13), and that decision is expensive to reverse.
+- **Pocket last.** It is the only area that forces the auth and sync foundation under
+  the settled operating model (spec §9; the auth mechanism is decided with Wave 3.9),
+  and the sync model is expensive to reverse.
 
 ## Not planned
 
-These are decisions, not omissions. Each returns only on its condition, recorded in
-the inventory's "Decided not now" table.
+These are decisions, not omissions. Each returns only on its condition, recorded here
+or in the inventory's "Decided not now" table.
 
 MCP and A2A adapters (an external agent driving Narrare), the LLM wiki layer, editor
 graphs, sensitivity review, the literary and plot suites, learning from accept/reject,
 workflow scripting, shortcut remapping, external folder sync — and audio dictation,
 which has a draft but was never registered as a feature.
+
+Hosting is decided, not open: Narrare is a single-tenant service — one user per
+instance, run by the user, locally or on a server they operate
+([ADR-101](docs/architecture/decisions/ADR-101-local-service.md), amended 2026-12-01).
+An operated multi-user service is not planned; it takes a new ADR and reopens only
+when such an offering is seriously considered, ADR-101's review trigger. Wave 3.9
+decides auth and sync for that instance, not the hosting model.
 
 ## Design debt
 
@@ -208,8 +217,7 @@ ones a planned wave cannot start without; the rest can wait without blocking any
 | Decision | Why it matters | Decides |
 |---|---|---|
 | Does Narrare ship publishing surfaces? | Production is the area furthest from writing; the criterion is whether it earns its permanent cost | Wave 3.7 |
-| Is there a mobile app? | It forces auth and sync, and with them the hosting model | Wave 3.9 |
-| Hosting: self-hosted single user or a service? | The tenancy seam exists, the answer does not; it decides auth | Before Wave 3.9, ideally before 1.0 |
+| Is there a mobile app? | It forces auth and sync under the settled operating model | Wave 3.9 |
 | How deep is a series? | Shared canon across volumes is schema-heavy; a volume grouping is cheap | Contract 2.6 |
 | Is a 1.0 allowed before feature completeness? | It changes what the next two phases optimise for | After Phase 2 |
 

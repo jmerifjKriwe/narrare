@@ -81,10 +81,14 @@ class SeriesRepository(ScopedRepository[Series]):
         return result.all()
 
     async def find_by_title(self, title: str) -> Series | None:
-        """The user's series carrying this exact (trimmed) name — the
-        create's per-user uniqueness check. The select resolves a book's
-        link by title, so one atelier holds one series per name."""
-        return await self.session.scalar(self.query().where(Series.title == title))
+        """The user's series carrying this trimmed name, case-insensitively
+        — the create's per-user uniqueness check, reading the same
+        ``lower(title)`` rule the table's unique index enforces. The select
+        resolves a book's link by title, so one atelier holds one series per
+        name however it is capitalized."""
+        return await self.session.scalar(
+            self.query().where(func.lower(Series.title) == func.lower(title))
+        )
 
 
 class NovelRepository(ScopedRepository[Novel]):

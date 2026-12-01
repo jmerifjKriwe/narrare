@@ -255,7 +255,10 @@ async def list_series(service: ServiceDep) -> list[SeriesRead]:
     responses={
         409: {
             "model": WritingErrorRead,
-            "description": "Setup required, or the user already owns a series with this name",
+            "description": (
+                "Setup required, or the user already owns a series with this"
+                " name (case-insensitively)"
+            ),
         },
         422: {
             "model": FieldRefusalsRead,
@@ -266,9 +269,9 @@ async def list_series(service: ServiceDep) -> list[SeriesRead]:
 async def create_series(payload: SeriesCreate, service: ServiceDep) -> SeriesRead:
     """Create a series owned by the current user; the title is trimmed like
     a book's. Respond with HTTP 409 if setup is required or the user already
-    owns a series with this name (one atelier, one series per name), or
-    HTTP 422 naming the field for a whitespace-only title (the schema
-    refuses an empty or over-long one)."""
+    owns a series with this name, case-insensitively (one atelier, one
+    series per name), or HTTP 422 naming the field for a whitespace-only
+    title (the schema refuses an empty or over-long one)."""
     try:
         series = await service.create_series(payload.title)
     except SetupRequiredError:

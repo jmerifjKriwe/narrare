@@ -214,6 +214,27 @@ describe("the grid browses the novel's real cast", () => {
     expect(api.GET.mock.calls.some(([p]) => p === "/api/knowledge/novels/{novel_id}/relations")).toBe(true);
   });
 
+  it("every card carries its own accessible name — entity and type, never the excerpt", async () => {
+    await renderDossiers();
+    const cards = await screen.findAllByTestId("dossier-card");
+    const expected = [
+      { name: "Dr. Maya Chen", type: de["knowledge.type.character"], excerpt: "Leitende Bio-Physikerin." },
+      { name: "ARIA", type: de["knowledge.type.character"], excerpt: "Autonome Schiffs-KI." },
+      { name: "Station 7", type: de["knowledge.type.location"], excerpt: "Nevada Deep-Array." },
+      { name: "Relikt", type: de["knowledge.type.object"], excerpt: "" },
+    ];
+    cards.forEach((card, index) => {
+      const name = within(card).getByRole("button").getAttribute("aria-label");
+      expect(name, `card ${index}`).toBeTruthy();
+      expect(name).toContain(expected[index].name);
+      expect(name).toContain(expected[index].type);
+      // The longer body excerpt stays out of the name; the card still shows it.
+      if (expected[index].excerpt !== "") {
+        expect(name).not.toContain(expected[index].excerpt);
+      }
+    });
+  });
+
   it("the cards show only real fields — no invented status, no invented excerpt", async () => {
     await renderDossiers();
     const cards = await screen.findAllByTestId("dossier-card");
@@ -287,7 +308,7 @@ describe("the grid browses the novel's real cast", () => {
     await renderDossiers();
     const cards = await screen.findAllByTestId("dossier-card");
     expect(within(cards[0]).getByText("1 verknüpfte Relation")).toBeTruthy();
-    fireEvent.click(cards[0]);
+    fireEvent.click(within(cards[0]).getByRole("button"));
     const dossier = await screen.findByTestId("entity-dossier");
     expect(within(dossier).getByText(`${de["knowledge.dossier.relations"]} (1)`)).toBeTruthy();
   });
@@ -323,13 +344,13 @@ describe("a card opens the shared dossier — one component, two homes", () => {
   it("shows the real fields, wears the pressed face and rides the URL", async () => {
     const router = await renderDossiers();
     const cards = await screen.findAllByTestId("dossier-card");
-    fireEvent.click(cards[0]);
+    fireEvent.click(within(cards[0]).getByRole("button"));
     const dossier = await screen.findByTestId("entity-dossier");
     expect(within(dossier).getByText("Dr. Maya Chen")).toBeTruthy();
     expect(within(dossier).getByText("Leitende Bio-Physikerin.")).toBeTruthy();
     expect(within(dossier).getByText("ARIA")).toBeTruthy();
     expect(within(dossier).getByText("Station 7")).toBeTruthy();
-    expect(cards[0].getAttribute("aria-pressed")).toBe("true");
+    expect(within(cards[0]).getByRole("button").getAttribute("aria-pressed")).toBe("true");
     expect(router.state.location.search).toEqual({ entity: "e1" });
   });
 
@@ -343,7 +364,7 @@ describe("a card opens the shared dossier — one component, two homes", () => {
   it("a relation card selects the other end", async () => {
     await renderDossiers();
     const cards = await screen.findAllByTestId("dossier-card");
-    fireEvent.click(cards[0]);
+    fireEvent.click(within(cards[0]).getByRole("button"));
     const dossier = await screen.findByTestId("entity-dossier");
     fireEvent.click(within(dossier).getByText("ARIA"));
     await waitFor(() => expect(within(screen.getByTestId("entity-dossier")).getByText("Autonome Schiffs-KI.")).toBeTruthy());
@@ -352,7 +373,7 @@ describe("a card opens the shared dossier — one component, two homes", () => {
   it("the close door folds the dossier and clears the selection", async () => {
     const router = await renderDossiers();
     const cards = await screen.findAllByTestId("dossier-card");
-    fireEvent.click(cards[0]);
+    fireEvent.click(within(cards[0]).getByRole("button"));
     const dossier = await screen.findByTestId("entity-dossier");
     fireEvent.click(within(dossier).getByRole("button", { name: de["knowledge.dossier.close"] }));
     await waitFor(() => expect(screen.queryByTestId("entity-dossier")).toBeNull());
@@ -372,7 +393,7 @@ describe("a card opens the shared dossier — one component, two homes", () => {
     api.DELETE.mockResolvedValue({ data: undefined, response: new Response(null, { status: 204 }) });
     await renderDossiers();
     const cards = await screen.findAllByTestId("dossier-card");
-    fireEvent.click(cards[0]);
+    fireEvent.click(within(cards[0]).getByRole("button"));
     await screen.findByTestId("entity-dossier");
     fireEvent.click(document.getElementById("dossier-delete") as HTMLElement);
     const confirm = await screen.findByRole("alertdialog");
@@ -421,7 +442,7 @@ describe("the new-dossier door and the honest gaps", () => {
   it("the draft's profile areas stand disabled inside the dossier, with their gap note", async () => {
     await renderDossiers();
     const cards = await screen.findAllByTestId("dossier-card");
-    fireEvent.click(cards[0]);
+    fireEvent.click(within(cards[0]).getByRole("button"));
     const dossier = await screen.findByTestId("entity-dossier");
     // Want/Need/Lie geometry and the dialogue patterns: no model fields exist.
     const psych = within(dossier).getByTestId("dossier-psych-gap");
@@ -436,7 +457,7 @@ describe("the new-dossier door and the honest gaps", () => {
   it("the shared dossier keeps its own honesty on the second home — status row, excerpts, export", async () => {
     await renderDossiers();
     const cards = await screen.findAllByTestId("dossier-card");
-    fireEvent.click(cards[0]);
+    fireEvent.click(within(cards[0]).getByRole("button"));
     const dossier = await screen.findByTestId("entity-dossier");
     expect(within(dossier).getByText(de["knowledge.dossier.status"])).toBeTruthy();
     // Three gap areas now share the same status note, so scope the excerpts
@@ -451,7 +472,7 @@ describe("the new-dossier door and the honest gaps", () => {
   it("the AI-sparring area stands disabled with its note — never a fake simulation", async () => {
     await renderDossiers();
     const cards = await screen.findAllByTestId("dossier-card");
-    fireEvent.click(cards[0]);
+    fireEvent.click(within(cards[0]).getByRole("button"));
     const area = await screen.findByTestId("dossier-ai-gap");
     expect(area.getAttribute("aria-disabled")).toBe("true");
     expect(within(area).getByText(de["knowledge.dossiers.aiSparring"])).toBeTruthy();
@@ -463,7 +484,7 @@ describe("the overview rail names the real model", () => {
   it("shows the selection's real name, type and relation count — nothing invented", async () => {
     await renderDossiers();
     const cards = await screen.findAllByTestId("dossier-card");
-    fireEvent.click(cards[0]);
+    fireEvent.click(within(cards[0]).getByRole("button"));
     const overview = await screen.findByTestId("dossier-overview");
     expect(within(overview).getByText(de["knowledge.dossiers.overview"])).toBeTruthy();
     expect(within(overview).getByText("Dr. Maya Chen")).toBeTruthy();
@@ -476,7 +497,7 @@ describe("the overview rail names the real model", () => {
   it("the graph area is a live door — the graph went live this wave, so it opens with the selection", async () => {
     const router = await renderDossiers();
     const cards = await screen.findAllByTestId("dossier-card");
-    fireEvent.click(cards[0]);
+    fireEvent.click(within(cards[0]).getByRole("button"));
     const door = await screen.findByTestId("dossier-open-graph");
     fireEvent.click(door);
     await waitFor(() => expect(router.state.location.pathname).toBe(`/novels/${NOVEL_ID}/knowledge/graph`));
@@ -488,7 +509,7 @@ describe("the subbar's sibling door connects the two surfaces", () => {
   it("the graph door carries the selection across", async () => {
     const router = await renderDossiers();
     const cards = await screen.findAllByTestId("dossier-card");
-    fireEvent.click(cards[0]);
+    fireEvent.click(within(cards[0]).getByRole("button"));
     // The selection's navigate commits before the door reads it — the
     // dossier's presence is the settled state (the graph test's discipline).
     await screen.findByTestId("entity-dossier");
@@ -519,7 +540,7 @@ describe("the subbar's sibling door connects the two surfaces", () => {
   it("the sources door opens the archive unscoped — documents are the library's, not an entity's (Task 6)", async () => {
     const router = await renderDossiers();
     const cards = await screen.findAllByTestId("dossier-card");
-    fireEvent.click(cards[0]);
+    fireEvent.click(within(cards[0]).getByRole("button"));
     await screen.findByTestId("entity-dossier");
     fireEvent.click(screen.getByTestId("dossiers-sources-door"));
     await waitFor(() => expect(router.state.location.pathname).toBe(`/novels/${NOVEL_ID}/knowledge/sources`));

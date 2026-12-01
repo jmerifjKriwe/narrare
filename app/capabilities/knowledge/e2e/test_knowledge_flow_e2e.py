@@ -111,9 +111,9 @@ def test_the_knowledge_flow_runs_end_to_end(page: Page, installed: Stack) -> Non
     page.get_by_role("button", name="Kapitel extrahieren").click()
     cards = page.get_by_test_id("knowledge-suggestion")
     expect(cards).to_have_count(2, timeout=SETTLE_TIMEOUT)
-    # The card's anchor is its h4 — a proposal's relation lines name the
+    # The card's anchor is its h3 — a proposal's relation lines name the
     # OTHER entity, so a text filter alone matches both cards.
-    mira_card = cards.filter(has=page.get_by_role("heading", name="Mira", exact=True))
+    mira_card = cards.filter(has=page.get_by_role("heading", name="Mira", exact=True, level=3))
     expect(mira_card).to_contain_text("Vorschlag")
     expect(mira_card).to_contain_text("Figur")
     expect(mira_card).to_contain_text("Mira appears in the chapter.")
@@ -126,9 +126,9 @@ def test_the_knowledge_flow_runs_end_to_end(page: Page, installed: Stack) -> Non
     expect(page.get_by_text("Eine Beziehung konnte nicht gesetzt werden: Kavic")).to_be_visible()
     # The consumed proposal leaves the queue; its sibling stays live.
     expect(cards).to_have_count(1)
-    expect(cards.get_by_role("heading", name="Kavic")).to_be_visible()
+    expect(cards.get_by_role("heading", name="Kavic", level=3)).to_be_visible()
 
-    kavic_card = cards.filter(has=page.get_by_role("heading", name="Kavic", exact=True))
+    kavic_card = cards.filter(has=page.get_by_role("heading", name="Kavic", exact=True, level=3))
     kavic_card.get_by_role("button", name="Übernehmen").click()
     expect(chips.filter(has_text="Kavic")).to_be_visible(timeout=SETTLE_TIMEOUT)
     # The clean accept clears the standing note — it belonged to the one
@@ -215,9 +215,9 @@ def test_a_discarded_suggestion_creates_nothing(page: Page, installed: Stack) ->
     cards = page.get_by_test_id("knowledge-suggestion")
     expect(cards).to_have_count(2, timeout=SETTLE_TIMEOUT)
 
-    # The card's anchor is its h4 — a proposal's relation lines name the
+    # The card's anchor is its h3 — a proposal's relation lines name the
     # other entity, so a text filter alone matches both cards.
-    mira = cards.filter(has=page.get_by_role("heading", name="Mira", exact=True))
+    mira = cards.filter(has=page.get_by_role("heading", name="Mira", exact=True, level=3))
     mira.get_by_role("button", name="Verwerfen").click()
     expect(cards).to_have_count(1, timeout=SETTLE_TIMEOUT)
     expect(page.get_by_test_id("knowledge-entities-empty")).to_be_visible()

@@ -1,7 +1,7 @@
 """Auth boundary.
 
-One interface, one fixed local implementation. When the hosting model is decided,
-only this module changes: routers and repositories already receive a user id.
+One interface, one fixed local implementation. When a real auth mechanism arrives
+(Wave 3.9), only this module changes: routers and repositories already receive a user id.
 """
 
 from uuid import UUID

@@ -11,6 +11,7 @@ from uuid import UUID  # noqa: TC003
 from zipfile import BadZipFile
 
 from sqlalchemy import delete, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession  # noqa: TC002
 
 from app.capabilities.writing.metadata import (
@@ -52,6 +53,7 @@ from app.kernel.contracts.models import (
     User,
 )
 from app.kernel.contracts.positions import lock_novel
+from app.kernel.db.sqlstate import UNIQUE_VIOLATION
 from app.kernel.interchange import (
     ArchiveError,
     ArchiveTree,
@@ -109,8 +111,9 @@ class ArchiveInvalidError(Exception):
 
 
 class DuplicateSeriesError(Exception):
-    """The user already owns a series with this name — one atelier, one
-    series per name (the settings select resolves links by title)."""
+    """The user already owns a series with this name, case-insensitively —
+    one atelier, one series per name (the settings select resolves links by
+    title)."""
 
 
 class FieldRefusedError(ValueError):
@@ -304,10 +307,12 @@ class WritingService:
         book's, a whitespace-only one refused by field (the schema carries
         the width), a name the user already carries refused as a duplicate
         (409) — the select resolves a book's link by title, so one atelier
-        holds one series per name. The check is the service's own: two
-        concurrent creates of one name remain a race window no constraint
-        closes (disclosed); the book-settings link rides the novel PATCH's
-        own series check.
+        holds one series per name, case-insensitively. The check is the
+        cheap answer and reads the same ``lower(title)`` rule the table's
+        unique index enforces; the index is the last word, so only a create
+        that raced another past the check reaches the insert's backstop —
+        the same named refusal instead of a bare ``IntegrityError`` (#902).
+        The book-settings link rides the novel PATCH's own series check.
 
         Raise SetupRequiredError if setup has not created the owning user.
         """
@@ -317,7 +322,17 @@ class WritingService:
             raise FieldRefusedError(("title",), "a series needs a name")
         if await self.series.find_by_title(name) is not None:
             raise DuplicateSeriesError
-        series = await self.series.create(name)
+        try:
+            series = await self.series.create(name)
+        except IntegrityError as error:
+            # The failed flush aborts the transaction; the caller answers
+            # 409, so roll back first and leave the session usable. Only the
+            # unique violation is the duplicate verdict — a vanished user's
+            # foreign key is not, and surfaces as itself.
+            await self.session.rollback()
+            if getattr(error.orig, "sqlstate", None) != UNIQUE_VIOLATION:
+                raise
+            raise DuplicateSeriesError from None
         await self.session.commit()
         return series
 

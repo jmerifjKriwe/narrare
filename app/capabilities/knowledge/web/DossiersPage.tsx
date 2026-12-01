@@ -293,19 +293,26 @@ export function DossiersPage() {
                   const excerpt = entity.content.trim();
                   const count = relationCounts.get(entity.id) ?? 0;
                   return (
-                    <button
+                    <div
                       key={entity.id}
-                      type="button"
                       data-testid="dossier-card"
-                      aria-pressed={isSelected}
-                      onClick={() => select(entity.id)}
-                      className={`relative overflow-hidden rounded-[var(--radius-surface)] p-3 text-left transition-all ${FOCUS} ${
+                      className={`relative overflow-hidden rounded-[var(--radius-surface)] p-3 text-left transition-all has-[:focus-visible]:outline-hidden has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-focus ${
                         isSelected ? "bg-card shadow-overlay" : "bg-card/70 shadow-card hover:bg-card"
                       }`}
                     >
+                      {/* The card's one control: an overlay button names the
+                          card by entity and type (#1021) while the visual
+                          body stays outside its accessible name. */}
+                      <button
+                        type="button"
+                        aria-label={`${entity.name}, ${entityTypeLabel(t, entity.type)}`}
+                        aria-pressed={isSelected}
+                        onClick={() => select(entity.id)}
+                        className="absolute inset-0 z-10 rounded-[var(--radius-surface)]"
+                      />
                       {/* The draft's selected accent bar — the brand ink. */}
                       {isSelected && <span aria-hidden="true" className="absolute bottom-0 left-0 top-0 w-1 bg-primary" />}
-                      <span className={`flex items-center gap-2 ${isSelected ? "pl-1" : ""}`}>
+                      <span aria-hidden="true" className={`flex items-center gap-2 ${isSelected ? "pl-1" : ""}`}>
                         <span
                           className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-[var(--radius-control)] ${theme.tint}`}
                           style={{ color: theme.var }}
@@ -326,7 +333,7 @@ export function DossiersPage() {
                       <span className={`mt-2 block border-t border-rule pt-2 text-meta text-muted ${isSelected ? "pl-1" : ""}`}>
                         {t("knowledge.dossiers.relationCount", { count })}
                       </span>
-                    </button>
+                    </div>
                   );
                 })}
               </div>

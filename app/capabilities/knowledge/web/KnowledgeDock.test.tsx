@@ -1537,6 +1537,23 @@ describe("the suggestion review is real mutations", () => {
   });
 });
 
+describe("the dock's heading outline stays beneath the inspector", () => {
+  it("the finding and suggestion titles are level three — no skip from the dock's h2", async () => {
+    suggestions = [suggestionRow()];
+    await renderDock();
+    const findings = await screen.findAllByTestId("knowledge-finding");
+    const suggestion = await screen.findByTestId("knowledge-suggestion");
+    for (const card of [...findings, suggestion]) {
+      expect(within(card).getByRole("heading").tagName).toBe("H3");
+    }
+    // The whole knowledge subtree under the inspector's h2 carries no skip.
+    const dock = screen.getByTestId("knowledge-dock");
+    for (const heading of within(dock).getAllByRole("heading")) {
+      expect(heading.tagName).toBe("H3");
+    }
+  });
+});
+
 describe("the face speaks du-tone in every catalog — no German fallback", () => {
   it("the English face speaks the English catalog's own copy", async () => {
     applyLocale("en");

@@ -658,6 +658,59 @@ describe("the edges speak to the keyboard (review fix — the a11y finding)", ()
     expect(document.activeElement).toBe(edge);
   });
 
+  it("opening the note moves focus into the dialog and contains Tab", async () => {
+    await renderGraph();
+    const edges = await screen.findAllByTestId("graph-edge");
+    const edge = edges[0];
+    edge.focus();
+    fireEvent.keyDown(edge, { key: "Enter" });
+    const popover = await screen.findByTestId("edge-popover");
+    const close = within(popover).getByRole("button", {
+      name: de["knowledge.graph.closeNote"],
+    });
+    // The dialog's own control owns the focus when it opens — not the edge.
+    expect(document.activeElement).toBe(close);
+    // Tab wraps between the dialog's controls; with one control it stays put.
+    fireEvent.keyDown(close, { key: "Tab" });
+    expect(document.activeElement).toBe(close);
+    // The popover is non-modal: a Tab outside it is never pulled back in.
+    edge.focus();
+    fireEvent.keyDown(edge, { key: "Tab" });
+    expect(document.activeElement).toBe(edge);
+    // Escape from inside closes and hands the focus back to the opener.
+    close.focus();
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByTestId("edge-popover")).toBeNull());
+    expect(document.activeElement).toBe(edge);
+  });
+
+  it("Tab in the interview composer is not stolen by an open edge popover", async () => {
+    api.GET.mockImplementation((path: string) => {
+      if (path === "/api/chat/sessions/{session_id}") {
+        return Promise.resolve({
+          data: sessionWithProposal("s1", "Nebelhaus"),
+          response: ok(),
+        });
+      }
+      return baseGet(path);
+    });
+    await renderGraph(`/novels/${NOVEL_ID}/knowledge/graph?interview=s1`);
+    const edges = await screen.findAllByTestId("graph-edge");
+    fireEvent.click(edges[0]);
+    await screen.findByTestId("edge-popover");
+    const composer = within(await screen.findByTestId("entity-interview-composer")).getByRole("textbox");
+    composer.focus();
+    expect(document.activeElement).toBe(composer);
+    // The popover is non-modal: Tab belongs to the composer the user is in.
+    fireEvent.keyDown(composer, { key: "Tab" });
+    expect(document.activeElement).toBe(composer);
+    // Escape from outside is the composer's too: the popover stays open and
+    // never takes the focus back.
+    fireEvent.keyDown(composer, { key: "Escape" });
+    expect(document.activeElement).toBe(composer);
+    expect(screen.getByTestId("edge-popover")).toBeTruthy();
+  });
+
   it("Space opens the popover too", async () => {
     await renderGraph();
     const edges = await screen.findAllByTestId("graph-edge");

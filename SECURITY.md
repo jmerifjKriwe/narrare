@@ -1,7 +1,7 @@
 # Security Policy
 
-Narrare is a local-first application: one user, one database, on your own machine.
-It has no accounts, no hosted service and no telemetry.
+Narrare is a local-first application: one user, one database, on your own machine or a
+server you operate. It has no accounts, no hosted service and no telemetry.
 
 ## Supported versions
 
@@ -23,8 +23,20 @@ advisory unless you prefer otherwise.
 
 ## Threat model
 
-Narrare is single-tenant and local: one user, one database, one machine. The threats
-it is built to resist are those that survive that boundary — not a hostile internet.
+Narrare is single-tenant and self-operated: one user, one database, one instance, on
+your own machine or a server you operate.
+
+Narrare has no login; the fixed local user is not authentication. The image binds
+`0.0.0.0` and the compose file publishes the port on every host interface, while the
+origin guard refuses only cross-origin browser writes. The boundary is therefore the
+API port: publish it on localhost, or restrict it with the host firewall, unless you
+mean to share the instance. On a server you operate, everyone who can reach that port
+has your access: keep it on a trusted network (localhost, your home network, a VPN) or
+put a TLS-terminating, authenticating reverse proxy in front of it, and do not expose
+it to the internet as it is.
+
+The threats Narrare is built to resist are those inside that boundary; exposure to a
+hostile internet is what it does not defend against by itself.
 
 - **Prompt injection through imported or extracted text.** Documents, chapters and
   extracted entities feed LLM prompts. Mitigations: prompts are templated and
@@ -47,8 +59,9 @@ it is built to resist are those that survive that boundary — not a hostile int
 - **Path traversal / file handling.** Asset and upload paths are resolved against a
   fixed root and validated; the SPA catch-all (`app/api/main.py`) keeps unknown
   `/api` paths as JSON and missing bundles as 404.
-- **Denial of service on the local machine.** Out of scope — a local tool trusts
-  its own user. Rate limiting is not implemented.
+- **Denial of service.** Out of scope — a self-operated tool trusts its own user. No
+  DoS-grade rate limiting is implemented; the live-test probe has a per-process 30 s
+  window per user.
 
 ## Scope
 
@@ -57,12 +70,14 @@ handling, and the behaviour of its dependencies as Narrare uses them.
 
 Out of scope:
 
-- **An instance you exposed.** The local build has no authentication: every request
-  is the single local user, so anything that can reach the API port acts as you.
-  Keep it on localhost, or put your own auth in front of it.
+- **An instance you exposed.** Narrare has no login: every request is the single
+  local user, so anything that can reach the API port acts as you. Keep it on a
+  trusted network (localhost, your home network, a VPN) or put a TLS-terminating,
+  authenticating reverse proxy in front of it; do not expose it to the internet as it
+  is.
 - **Your model provider.** Prompts and text go to the endpoint you configured. What
   that provider does with them is between you and them.
-- **Your machine, your Postgres, your keys in `.env`.**
+- **Your machine or server, your Postgres, your keys in `.env`.**
 
 ## No bounty
 

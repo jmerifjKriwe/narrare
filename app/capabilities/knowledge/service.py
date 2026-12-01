@@ -50,6 +50,7 @@ from app.kernel.contracts.models import (
     Novel,
     User,
 )
+from app.kernel.db.sqlstate import FOREIGN_KEY_VIOLATION, UNIQUE_VIOLATION
 from app.kernel.embeddings import EmbeddingProvider  # noqa: TC001
 from app.kernel.jobs import Job, active_job, enqueue, lock_enqueue_lane
 from app.kernel.jobs.models import RUNNING
@@ -242,14 +243,6 @@ def _union_labels(
             seen.add(folded)
             union.append(label)
     return union
-
-
-# The SQLSTATEs the create backstops read off the driver's original error to
-# tell the races apart: a concurrent create of the same edge is the unique
-# violation's duplicate verdict, a row deleted or merged away mid-race fails
-# the foreign key and is the absence's.
-UNIQUE_VIOLATION = "23505"
-FOREIGN_KEY_VIOLATION = "23503"
 
 
 def _validate_relation_type(relation_type: str | None) -> str:

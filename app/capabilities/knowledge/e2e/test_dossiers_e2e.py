@@ -66,6 +66,26 @@ def test_the_dossiers_browse_the_real_cast(page: Page, installed: Stack) -> None
     expect(cards.filter(has_text="Kavic")).to_contain_text("2 verknüpfte Relationen")
     expect(cards.filter(has_text="Mira")).to_contain_text("1 verknüpfte Relation")
     expect(cards.filter(has_text="Vulkan")).to_contain_text("1 verknüpfte Relation")
+    # Every card names itself with its entity and type; the excerpt stays
+    # out of the accessible name (#1021).
+    for name, kind in [("Mira", "Figur"), ("Kavic", "Ort"), ("Vulkan", "Fraktion")]:
+        expect(page.get_by_role("button", name=f"{name}, {kind}", exact=True)).to_be_visible()
+
+    # The card's keyboard focus ring is laid out on the container, not lost
+    # on the transparent overlay button (#1021). Keyboard focus makes
+    # :focus-visible match, so the ring is computed.
+    kavic_card = cards.filter(has_text="Kavic")
+    ring_before = kavic_card.evaluate("el => getComputedStyle(el).boxShadow")
+    page.get_by_test_id("dossier-search").focus()
+    for _ in range(20):
+        page.keyboard.press("Tab")
+        if page.evaluate("document.activeElement?.getAttribute('aria-label') === 'Kavic, Ort'"):
+            break
+    else:
+        pytest.fail("the Kavic card button never took keyboard focus")
+    ring_after = kavic_card.evaluate("el => getComputedStyle(el).boxShadow")
+    assert ring_after != ring_before, (ring_before, ring_after)
+
     # The draft's invented „Aktiv" status is not rendered.
     expect(cards.filter(has_text="Kavic")).not_to_contain_text("Aktiv")
 
@@ -123,8 +143,8 @@ def test_a_card_opens_the_shared_dossier(page: Page, installed: Stack) -> None:
     _goto_dossiers(page, novel_id)
 
     card = page.get_by_test_id("dossier-card").filter(has_text="Kavic")
-    card.click()
-    expect(card).to_have_attribute("aria-pressed", "true")
+    card.get_by_role("button", name="Kavic, Ort").click()
+    expect(card.get_by_role("button")).to_have_attribute("aria-pressed", "true")
     dossier = page.get_by_test_id("entity-dossier")
     expect(dossier).to_be_visible()
     expect(dossier.get_by_role("heading", name="Kavic")).to_be_visible()
@@ -171,7 +191,7 @@ def test_the_sibling_doors_carry_living_selections(page: Page, installed: Stack)
     _goto_dossiers(page, novel_id)
 
     # dossiers → graph with the selection; the graph's dossier opens on it.
-    page.get_by_test_id("dossier-card").filter(has_text="Kavic").click()
+    page.get_by_test_id("dossier-card").filter(has_text="Kavic").get_by_role("button").click()
     page.get_by_test_id("dossiers-graph-door").click()
     expect(page).to_have_url(f"{BASE}/novels/{novel_id}/knowledge/graph?entity={ids['Kavic']}")
     dossier = page.get_by_test_id("entity-dossier")
@@ -233,6 +253,6 @@ def test_the_dark_dossiers_face_clears_the_axe_floor(page: Page, installed: Stac
     novel_id, _ = _seed_dossiers()
     _goto_dossiers(page, novel_id)
     expect(page.locator("html")).to_have_attribute("data-theme", "dark")
-    page.get_by_test_id("dossier-card").filter(has_text="Mira").click()
+    page.get_by_test_id("dossier-card").filter(has_text="Mira").get_by_role("button").click()
     expect(page.get_by_test_id("entity-dossier")).to_be_visible()
     assert_accessible(page)
