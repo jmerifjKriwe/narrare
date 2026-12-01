@@ -49,7 +49,7 @@ def _capability_set(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
-def _no_ambient_git_env(monkeypatch: pytest.MonkeyPatch) -> None:
+def _no_ambient_git_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Hide git's location variables from the test process itself.
 
     Git exports GIT_DIR (and, in some versions, GIT_INDEX_FILE) while it
@@ -59,10 +59,17 @@ def _no_ambient_git_env(monkeypatch: pytest.MonkeyPatch) -> None:
     a leaked GIT_DIR, git resolves every call — the fixtures', and the
     resolver's in-process ones — to the repository whose hook is running
     instead of the miniature one in tmp_path.
+
+    The ceiling keeps discovery inside tmp_path as well: a TMPDIR that sits
+    under any checkout would otherwise let `_toplevel()` climb out of the
+    fixture and resolve the outer repository's capabilities. Git does not
+    apply a ceiling to the working directory itself, so the guard is the
+    parent: ascending into it is what discovery refuses.
     """
     for key in list(os.environ):
         if key.startswith("GIT_"):
             monkeypatch.delenv(key)
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path.parent))
 
 
 def _git(repo: Path, *args: str) -> None:
@@ -177,13 +184,20 @@ def run(args: list[str], *, stderr: bool = False, cwd: Path | None = None) -> st
     return output
 
 
-def run_status(args: list[str]) -> subprocess.CompletedProcess[str]:
+def run_status(
+    args: list[str],
+    *,
+    cwd: Path | None = None,
+    env: dict[str, str] | None = None,
+) -> subprocess.CompletedProcess[str]:
     """Run the script without check=True: the exit status is the subject."""
     return subprocess.run(  # noqa: S603
         [sys.executable, str(Path(affected.__file__)), *args],
         check=False,
         capture_output=True,
         text=True,
+        cwd=cwd,
+        env=env,
     )
 
 
@@ -526,6 +540,44 @@ def test_no_remote_means_no_base(repo_without_remote: Path):
     assert default_base() is None
 
 
+def test_default_base_follows_the_remote_head_when_no_fallback_name_exists(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The remote-HEAD loop is the only path to this answer.
+
+    The remote's default branch is ``trunk``, so neither hardcoded fallback
+    name (``narrare/main``, ``origin/main``) exists: deleting the loop turns
+    this test red instead of leaving the hardcoded fallback list to answer.
+    """
+    made = _make_repo(tmp_path, remote=False, ahead=False)
+    _git(made, "update-ref", "refs/remotes/origin/trunk", "HEAD")
+    _git(made, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk")
+    _git(made, "remote", "add", "origin", str(tmp_path / "upstream"))
+    monkeypatch.chdir(made)
+    assert default_base() == "origin/trunk"
+
+
+def test_an_ambient_repository_above_tmp_path_does_not_redirect_discovery(
+    tmp_path: Path,
+) -> None:
+    """A TMPDIR inside a repository must not answer for the fixture tree.
+
+    Git walks up from the tests' cwd; the autouse ceiling stops that walk at
+    tmp_path, so only the miniature capabilities created there answer. The
+    probe repository sits at tmp_path's parent — the shape a TMPDIR under a
+    checkout has — and is removed again so no other test inherits it.
+    """
+    outer = tmp_path.parent
+    if (outer / ".git").exists():
+        pytest.skip("the pytest base directory is already a repository")
+    _git(outer, "init", "-b", "main")
+    try:
+        assert known_capabilities() == {*FIXTURE_CAPABILITIES, "notes"}
+        assert suite_capabilities() == set(FIXTURE_CAPABILITIES)
+    finally:
+        shutil.rmtree(outer / ".git", ignore_errors=True)
+
+
 def test_json_mode_prints_an_array_for_the_matrix(repo: Path):
     out = run(["--base", "narrare/main", "--json"])
     assert json.loads(out) == ["writing"]
@@ -567,3 +619,119 @@ def test_paths_affected_with_nothing_touched_prints_nothing(repo_clean: Path):
 
 def test_a_fallback_says_why_on_stderr(repo: Path):
     assert "all suites" in run(["--base", "no-such-ref", "--json"], stderr=True)
+
+
+def _plain_tree_with_one_suite(root: Path) -> Path:
+    """A capability tree without a repository: discovery still finds a suite."""
+    capability = root / "app" / "capabilities" / "writing"
+    (capability / "e2e").mkdir(parents=True)
+    (capability / "capability.yaml").write_text("", encoding="utf-8")
+    return root
+
+
+def test_outside_a_repository_names_the_repository_not_the_base(tmp_path: Path) -> None:
+    """A resolvable ref is no use outside a repository: the reason must name
+    that cause, not blame the base ref as unreadable."""
+    plain = _plain_tree_with_one_suite(tmp_path / "plain")
+    completed = run_status(["--base", "origin/main", "--json"], cwd=plain)
+    assert completed.returncode == 0
+    assert "not a git repository" in completed.stderr
+    assert "unreadable" not in completed.stderr
+
+
+def test_outside_a_repository_without_a_base_names_the_repository(tmp_path: Path) -> None:
+    """The default-base route outside a repository must not answer with the
+    inside-a-repository cause either."""
+    plain = _plain_tree_with_one_suite(tmp_path / "plain")
+    completed = run_status(["--json"], cwd=plain)
+    assert completed.returncode == 0
+    assert "not a git repository" in completed.stderr
+    assert "no base could be resolved" not in completed.stderr
+
+
+def test_a_missing_git_names_git_not_the_base(tmp_path: Path) -> None:
+    """Without git on PATH the base cannot be read for a different reason."""
+    plain = _plain_tree_with_one_suite(tmp_path / "plain")
+    env = {**os.environ, "PATH": ""}
+    completed = run_status(["--base", "origin/main", "--json"], cwd=plain, env=env)
+    assert completed.returncode == 0
+    assert "git is not installed" in completed.stderr
+    assert "unreadable" not in completed.stderr
+
+
+def test_a_repository_without_a_default_base_says_so(repo_without_remote: Path) -> None:
+    """The repository is readable, but no default base exists: this is the
+    ``no base`` branch, not the unreadable one and not the outside-a-repository
+    one."""
+    completed = run_status(["--json"])
+    assert completed.returncode == 0
+    assert completed.stderr.strip() == "no base could be resolved: all suites"
+
+
+def test_an_unreadable_base_names_the_base_ref(repo: Path) -> None:
+    """The repository and the base name are readable; only the ref is broken."""
+    completed = run_status(["--base", "no-such-ref", "--json"])
+    assert completed.returncode == 0
+    assert completed.stderr.strip() == "base no-such-ref is unreadable: all suites"
+
+
+def test_the_ci_invocation_uses_python3_and_a_relative_script_path(repo: Path) -> None:
+    """CI runs ``python3 scripts/affected.py`` from the repository root before
+    ``uv sync``. Every other CLI test uses ``sys.executable`` on an absolute
+    path, so this is the only one that pins the literal CI form; ``-S`` drops
+    the venv's site-packages so the pre-``uv sync`` stdlib-only property is
+    covered too."""
+    python3 = shutil.which("python3")
+    if python3 is None:
+        pytest.skip("python3 is not on PATH")
+    scripts = repo / "scripts"
+    scripts.mkdir(exist_ok=True)
+    shutil.copy2(Path(affected.__file__), scripts / "affected.py")
+    completed = subprocess.run(  # noqa: S603 - fixed argv, no shell
+        [python3, "-S", "scripts/affected.py", "--base", "narrare/main", "--json"],
+        cwd=repo,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    assert json.loads(completed.stdout) == ["writing"]
+
+
+def test_the_scrubbed_environment_resolves_the_fixture_tree() -> None:
+    """Inner half of the hook-env pin below: under the scrub, the miniature
+    tree in tmp_path is the only capability source. `notes` is known but
+    suite-less, so it belongs to the identity set, not the suite set."""
+    assert known_capabilities() == {*FIXTURE_CAPABILITIES, "notes"}
+
+
+def test_a_hook_exported_git_dir_cannot_redirect_the_fixture(tmp_path: Path) -> None:
+    """Git exports GIT_DIR (and a work-tree location) into hook processes,
+    and the pre-push gate runs this suite. Without the autouse scrub the
+    decoy wins and the inner assertion sees the decoy's empty capabilities;
+    with it, the fixture tree answers."""
+    decoy = tmp_path / "decoy"
+    decoy.mkdir()
+    _git(decoy, "init", "-b", "main")
+    env = {
+        **os.environ,
+        "GIT_DIR": str(decoy / ".git"),
+        "GIT_WORK_TREE": str(decoy),
+    }
+    completed = subprocess.run(  # noqa: S603 - fixed argv, no shell
+        [
+            sys.executable,
+            "-m",
+            "pytest",
+            f"{Path(__file__).resolve()}::test_the_scrubbed_environment_resolves_the_fixture_tree",
+            "-q",
+            "-p",
+            "no:cacheprovider",
+            "--no-header",
+        ],
+        cwd=REPO_ROOT,
+        env=env,
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert completed.returncode == 0, completed.stdout + completed.stderr

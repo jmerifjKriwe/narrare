@@ -28,6 +28,16 @@ def test_test_modules_are_not_coverage_source() -> None:
     assert "**/test_*.py" in omit
 
 
+def test_pyright_typechecks_the_tooling_scripts() -> None:
+    """`just typecheck` is the standing gate, so its pyright include must
+    reach the tooling scripts — an explicit per-task `pyright <file>` is not
+    a gate."""
+    config = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    include = config["tool"]["pyright"]["include"]
+    assert "app" in include
+    assert "scripts" in include
+
+
 def test_beside_source_test_files_are_not_sonar_main_code() -> None:
     exclusions = _sonar_exclusions()
     assert "app/**/test_*.py" in exclusions
