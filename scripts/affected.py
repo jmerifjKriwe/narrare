@@ -277,6 +277,22 @@ def changed(base: str | None, *, worktree: bool) -> list[str] | None:
     return sorted(set(files))
 
 
+def _base_failure_reason(base: str | None) -> str:
+    """Name why the change set cannot be read, not just the base ref.
+
+    `changed()` returns None for a missing base, a directory git cannot see
+    and a git that is not installed; blaming the base ref for all three
+    sends the reader to the wrong cause.
+    """
+    if shutil.which("git") is None:
+        return "git is not installed"
+    if _toplevel() is None:
+        return "not a git repository"
+    if base is None:
+        return "no base could be resolved"
+    return f"base {base} is unreadable"
+
+
 def _suite_dir(name: str) -> str:
     return f"{CAPABILITIES.as_posix()}/{name}/e2e/"
 
@@ -334,9 +350,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     elif json_mode or scope == "affected":
         base: str | None = args.base or default_base()
         paths = changed(base, worktree=bool(args.worktree))
-        why = "no base could be resolved" if base is None else f"base {base} is unreadable"
         resolution = (
-            Resolution(None, f"{why}: all suites")
+            Resolution(None, f"{_base_failure_reason(base)}: all suites")
             if paths is None
             else resolve(paths, known=known, suites=suites, release=bool(args.release_pr))
         )
