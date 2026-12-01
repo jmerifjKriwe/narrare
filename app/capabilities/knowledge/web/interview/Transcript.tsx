@@ -10,6 +10,7 @@
  * field, was the body — promises no text.
  */
 import type { AssistantTurnRead } from "@shell/lib/api/client";
+import { formatDate } from "@shell/lib/format";
 import { useTranslation } from "@shell/lib/i18n";
 import { FOCUS } from "@shell/ui/card";
 import { Icon } from "@shell/ui/icons";
@@ -20,7 +21,7 @@ import { pendingSuggestion } from "./interviewState";
 function timeOf(createdAt: string): string {
   const date = new Date(createdAt);
   if (Number.isNaN(date.getTime())) return "";
-  return date.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+  return formatDate(date, { hour: "2-digit", minute: "2-digit" });
 }
 
 function FailureFace({
