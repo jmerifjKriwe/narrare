@@ -537,6 +537,47 @@ describe("the provider section — masks, the key-once moment, the guards", () =
     expect(screen.getByText(de["settings.ai.errors.guarded"])).toBeTruthy();
   });
 
+  it("a refused delete keeps exactly one cause across a retry", async () => {
+    providers = [provider()];
+    api.DELETE.mockImplementation(async () => ({
+      error: { detail: "the provider still has models pointed at it" },
+      response: new Response(null, { status: 409 }),
+    }));
+    renderPage();
+    await screen.findAllByTestId("task-row");
+    fireEvent.click(screen.getAllByRole("button", { name: de["settings.ai.provider.remove"] })[0]);
+    confirmDelete();
+    expect(await screen.findByText(de["settings.ai.errors.guarded"])).toBeTruthy();
+
+    // The retry fails again: the cause is replaced, never duplicated.
+    fireEvent.click(screen.getAllByRole("button", { name: de["settings.ai.provider.remove"] })[0]);
+    confirmDelete();
+    await waitFor(() => expect(api.DELETE).toHaveBeenCalledTimes(2));
+    expect(screen.getAllByText(de["settings.ai.errors.guarded"]).length).toBe(1);
+  });
+
+  it("a landed retry clears the refusal's cause", async () => {
+    providers = [provider()];
+    let attempt = 0;
+    api.DELETE.mockImplementation(async () => {
+      attempt += 1;
+      if (attempt === 1) {
+        return { error: { detail: "the provider still has models pointed at it" }, response: new Response(null, { status: 409 }) };
+      }
+      return { response: ok(204) };
+    });
+    renderPage();
+    await screen.findAllByTestId("task-row");
+    fireEvent.click(screen.getAllByRole("button", { name: de["settings.ai.provider.remove"] })[0]);
+    confirmDelete();
+    expect(await screen.findByText(de["settings.ai.errors.guarded"])).toBeTruthy();
+
+    fireEvent.click(screen.getAllByRole("button", { name: de["settings.ai.provider.remove"] })[0]);
+    confirmDelete();
+    await waitFor(() => expect(api.DELETE).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.queryByText(de["settings.ai.errors.guarded"])).toBeNull());
+  });
+
   it("cancelling the provider confirm writes nothing and returns the focus to the opener", async () => {
     providers = [provider()];
     renderPage();
@@ -1002,6 +1043,38 @@ describe("the aufgaben rows — the cascade's honest faces", () => {
     // tabindex the browser can focus), never back on body.
     const heading = screen.getByRole("heading", { name: de["settings.ai.section.models"] });
     await waitFor(() => expect(document.activeElement).toBe(heading));
+  });
+
+  it("a cancelled model confirm keeps the last refusal, and a landed retry clears it", async () => {
+    models = [model(), model({ id: "m-2", name: "Zweit", is_default: false })];
+    let attempt = 0;
+    api.DELETE.mockImplementation(async (path: string) => {
+      if (path !== "/api/settings/models/{model_id}") throw new Error(`unexpected DELETE: ${path}`);
+      attempt += 1;
+      if (attempt === 1) {
+        return { error: { detail: "the write died" }, response: new Response(null, { status: 500 }) };
+      }
+      return { response: ok(204) };
+    });
+    renderPage();
+    await screen.findAllByTestId("task-row");
+    fireEvent.click(screen.getByRole("button", { name: de["settings.ai.models.remove"] }));
+    confirmDelete();
+    expect(await screen.findByText(de["settings.ai.errors.generic"])).toBeTruthy();
+
+    // Opening the question again and cancelling writes nothing, so the
+    // stored refusal's cause must stay.
+    fireEvent.click(screen.getByRole("button", { name: de["settings.ai.models.remove"] }));
+    const dialog = await screen.findByRole("alertdialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: de["settings.ai.cancel"] }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(screen.getByText(de["settings.ai.errors.generic"])).toBeTruthy();
+
+    // The retry lands: the old cause goes with it.
+    fireEvent.click(screen.getByRole("button", { name: de["settings.ai.models.remove"] }));
+    confirmDelete();
+    await waitFor(() => expect(api.DELETE).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.queryByText(de["settings.ai.errors.generic"])).toBeNull());
   });
 
   it("a deleted model's ghost cannot stand in the row — the selects fall to the stored answer", async () => {

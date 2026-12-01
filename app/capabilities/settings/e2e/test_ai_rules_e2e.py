@@ -276,6 +276,12 @@ def test_a_refused_provider_delete_names_the_models_and_the_remedy(
     expect(alert).to_contain_text("test-model")
     expect(alert).to_contain_text("Richte sie auf einen anderen Provider aus")
     expect(card).to_be_visible()
+
+    # A second visit answered with Abbrechen writes nothing, so the guard's
+    # explanation must stay on the card rather than vanish behind the close.
+    card.get_by_role("button", name="Entfernen").click()
+    page.get_by_role("alertdialog").get_by_role("button", name="Abbrechen").click()
+    expect(alert).to_contain_text("test-model")
     assert_accessible(page)
 
 
