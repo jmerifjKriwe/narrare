@@ -21,11 +21,14 @@ from uuid import UUID, uuid4
 
 import pytest
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import text
+from sqlalchemy import delete, text
 
 from app.api.main import app
-from app.capabilities.writing.service import WritingService
+from app.capabilities.writing.repository import SceneRepository
+from app.capabilities.writing.schemas import SceneUpdate
+from app.capabilities.writing.service import NotFoundError, WritingService
 from app.kernel.auth import LOCAL_USER_ID
+from app.kernel.contracts.models import Scene
 from app.kernel.db.session import Session
 from app.kernel.db.testsupport import seed_user
 
@@ -266,6 +269,147 @@ async def test_a_scene_body_update_persists_and_recounts() -> None:
     assert saved.status_code == 200
     assert saved.json()["body"] == "eins zwei drei"
     assert saved.json()["word_count"] == 3
+
+
+async def test_a_stale_scene_body_write_is_refused_with_the_stored_scene() -> None:
+    """Two writers read one body; the second's save must not win silently.
+
+    The read carries the prose's own stamp (``body_version``), and a body
+    write that carries the stamp it was written from is a compare-and-swap:
+    the first writer's words stand, the stale write is refused as a 409
+    naming the stored scene, and nothing of the refusal is written (no
+    body, no activity).
+    """
+    async with _client() as client:
+        chapter_id = await _create_chapter(client, await _create_novel(client))
+        scene = await _create_scene(client, chapter_id, body="Der erste Satz.")
+        version = scene["body_version"]
+        first = await client.put(
+            f"/api/writing/scenes/{scene['id']}",
+            json={"body": "Der erste Satz. Der zweite.", "expected_version": version},
+        )
+        before_refusal = await _today_words(client)
+        stale = await client.put(
+            f"/api/writing/scenes/{scene['id']}",
+            json={"body": "Der erste Satz. Der dritte.", "expected_version": version},
+        )
+        after_refusal = await _today_words(client)
+        reloaded = await client.get(f"/api/writing/scenes/{scene['id']}")
+    assert first.status_code == 200
+    assert first.json()["body_version"] != version
+    assert stale.status_code == 409
+    detail = stale.json()["detail"]
+    assert detail["code"] == "scene_conflict"
+    assert detail["scene"]["body"] == "Der erste Satz. Der zweite."
+    assert detail["scene"]["body_version"] == first.json()["body_version"]
+    # The first writer's words stand — the stale write changed nothing, and
+    # the refused body feeds no activity row (the day's net did not move).
+    assert reloaded.json()["body"] == "Der erste Satz. Der zweite."
+    assert after_refusal == before_refusal
+
+
+async def test_a_title_edit_does_not_move_the_body_version() -> None:
+    """The stamp is the prose's, not the row's: a title or label edit in
+    another tab leaves the body version alone, so the writer's next prose
+    save still lands instead of being refused for an unrelated edit."""
+    async with _client() as client:
+        chapter_id = await _create_chapter(client, await _create_novel(client))
+        scene = await _create_scene(client, chapter_id, body="Prosa.")
+        renamed = await client.put(f"/api/writing/scenes/{scene['id']}", json={"title": "Neu"})
+        saved = await client.put(
+            f"/api/writing/scenes/{scene['id']}",
+            json={"body": "Prosa. Mehr.", "expected_version": scene["body_version"]},
+        )
+    assert renamed.status_code == 200
+    assert renamed.json()["body_version"] == scene["body_version"]
+    assert saved.status_code == 200
+    assert saved.json()["body"] == "Prosa. Mehr."
+
+
+async def test_a_metadata_write_ignores_the_prose_stamp() -> None:
+    """The stamp guards the prose, and only a body write (#896 ruling): a
+    metadata PUT may carry it and still lands, even after another tab's
+    prose moved — a rename is not a prose race, so the writer may rename
+    without first overwriting the other tab's words."""
+    async with _client() as client:
+        chapter_id = await _create_chapter(client, await _create_novel(client))
+        scene = await _create_scene(client, chapter_id, body="Prosa.", setting="Ort")
+        stale = scene["body_version"]
+        # Another tab saves the prose first: the stamp this write carries is
+        # now stale.
+        moved = await client.put(
+            f"/api/writing/scenes/{scene['id']}", json={"body": "Prosa. Mehr."}
+        )
+        renamed = await client.put(
+            f"/api/writing/scenes/{scene['id']}",
+            json={"title": "Neu", "expected_version": stale},
+        )
+        reloaded = await client.get(f"/api/writing/scenes/{scene['id']}")
+    assert moved.status_code == 200
+    assert renamed.status_code == 200
+    assert renamed.json()["title"] == "Neu"
+    assert renamed.json()["body"] == "Prosa. Mehr."
+    assert reloaded.json()["body"] == "Prosa. Mehr."
+    assert reloaded.json()["setting"] == "Ort"
+
+
+async def test_a_scene_deleted_while_the_save_waits_for_the_lock_is_404(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The pre-lock read can outlive the row: a delete commits while the save
+    waits for the book's lock. The committed read finds nothing and the save
+    answers the absent scene's 404 — never a silent zero-row write.
+
+    The gate stands at the committed read, after the lock: the delete below
+    really runs while the save is mid-write, so a missing row check is what
+    turns this test red."""
+    async with _client() as client:
+        chapter_id = await _create_chapter(client, await _create_novel(client))
+        scene = await _create_scene(client, chapter_id, body="eins zwei")
+
+    reached = asyncio.Event()
+    release = asyncio.Event()
+    original = SceneRepository.committed_body
+
+    async def committed_body_gated(repository: SceneRepository, scene_id: UUID) -> str | None:
+        reached.set()
+        await release.wait()
+        return await original(repository, scene_id)
+
+    monkeypatch.setattr(SceneRepository, "committed_body", committed_body_gated)
+
+    async with Session() as session:
+        save = asyncio.create_task(
+            WritingService(session, LOCAL_USER_ID).update_scene(
+                UUID(scene["id"]), SceneUpdate(body="eins zwei drei")
+            )
+        )
+        await asyncio.wait_for(reached.wait(), timeout=5)
+        # The row goes while the save waits under the book's lock.
+        async with Session() as other:
+            await other.execute(delete(Scene).where(Scene.id == UUID(scene["id"])))
+            await other.commit()
+        release.set()
+        with pytest.raises(NotFoundError):
+            await save
+
+    async with _client() as client:
+        read = await client.get(f"/api/writing/scenes/{scene['id']}")
+    assert read.status_code == 404
+
+
+async def test_an_absent_expected_version_is_the_named_overwrite() -> None:
+    """Absent stays the explicit last-writer-wins — the writer naming the
+    overwrite after the conflict face — so the metadata PUTs are unchanged."""
+    async with _client() as client:
+        chapter_id = await _create_chapter(client, await _create_novel(client))
+        scene = await _create_scene(client, chapter_id, body="Alt.")
+        first = await client.put(f"/api/writing/scenes/{scene['id']}", json={"body": "Erst."})
+        second = await client.put(f"/api/writing/scenes/{scene['id']}", json={"body": "Dann."})
+        reloaded = await client.get(f"/api/writing/scenes/{scene['id']}")
+    assert first.status_code == 200
+    assert second.status_code == 200
+    assert reloaded.json()["body"] == "Dann."
 
 
 async def test_an_over_long_setting_is_refused() -> None:

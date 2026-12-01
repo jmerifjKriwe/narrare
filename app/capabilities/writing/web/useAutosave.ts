@@ -25,6 +25,18 @@
  * router blocker, the unload prompt) sit next to the paths that change the
  * selection. The editor only feeds `schedule`; the page flushes before it
  * lets a leave through.
+ *
+ * Two tabs, one scene (the W4 finding #896): the PUT carries the prose stamp
+ * the editor's document was initialized from (`SceneRead.body_version`), and
+ * the server refuses a stamp that moved — another tab saved first — as a
+ * 409. The hook names that `conflict`, keeps the draft in memory (never
+ * adopting the other tab's copy, which would let the stale body win on the
+ * next keystroke), and offers ONE door: `overwrite`, the explicit
+ * unconditional write. A landed save adopts the response's stamp, so the
+ * guard follows the prose rather than a title edit. The stamp is captured
+ * when the editor re-initializes (`documentEpoch`: a scene change or the
+ * zen swap's fresh read), never on an ordinary refetch — that is the same
+ * race one tab later.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 
@@ -47,10 +59,15 @@ export interface Autosave {
   status: SaveStatus;
   /** The one question every leave guard asks (unsavedStatus). */
   unsaved: boolean;
+  /** The last write was refused because another tab moved the prose. The
+   *  body stays in memory; only `overwrite` can land it. */
+  conflict: boolean;
   /** Hand the latest body to the debounce; the wire waits out the window. */
   schedule: (body: string) => void;
   /** Settle the latest draft now — the leave paths await this. */
   flush: () => Promise<FlushOutcome>;
+  /** The conflict face's one door: write the held body unconditionally. */
+  overwrite: () => Promise<FlushOutcome>;
   /** Drop the unsaved draft: the user chose to leave it behind. */
   discard: () => void;
 }
@@ -59,12 +76,31 @@ export function useAutosave(
   sceneId: string | null,
   chapterId: string | null,
   novelId: string | null,
+  bodyVersion: string | null = null,
+  documentEpoch: string = "",
 ): Autosave {
   const [status, setStatus] = useState<SaveStatus>("idle");
+  const [conflict, setConflict] = useState(false);
   const timer = useRef<number | null>(null);
   // The body awaiting the wire. Replaced, never patched in place — a newer
   // body mid-flight is a new attempt, and the reference tells them apart.
   const pending = useRef<string | null>(null);
+  // The prose stamp the document was initialized from, captured when the
+  // editor re-initializes — a scene change or the zen swap's fresh read —
+  // and advanced only by this hook's landed saves. It is deliberately NOT
+  // re-read on an ordinary prop change: a background refetch after another
+  // tab's save must not hand the stale document the newer stamp.
+  const documentKey = `${sceneId ?? "none"}:${documentEpoch}`;
+  const stamp = useRef<{ key: string; version: string | null }>({
+    key: documentKey,
+    version: bodyVersion,
+  });
+  if (stamp.current.key !== documentKey) {
+    stamp.current = { key: documentKey, version: bodyVersion };
+  }
+  // The conflict face's one shot: the next write ignores the stamp — the
+  // explicit overwrite — then the guard resumes from the landed answer.
+  const overwriteNext = useRef(false);
   const id = useRef(sceneId);
   id.current = sceneId;
   const chapter = useRef(chapterId);
@@ -81,18 +117,36 @@ export function useAutosave(
   const attempt = useCallback(async (): Promise<FlushOutcome> => {
     const body = pending.current;
     const target = id.current;
-    if (body === null || target === null) return "clean";
+    if (body === null || target === null) {
+      // A clean flush consumes the pending overwrite too: nothing was
+      // written, so the next real save must stay guarded.
+      overwriteNext.current = false;
+      return "clean";
+    }
+    const expected = overwriteNext.current ? null : stamp.current.version;
+    overwriteNext.current = false;
     // The body stays in `pending` until the answer: dropping it here is what
     // made a refused write unrecoverable. A body edited while this request is
     // in flight replaces it there and must survive the answer.
     const attemptGeneration = generation.current;
     setStatus("saving");
     try {
-      const { error, response } = await client.PUT("/api/writing/scenes/{scene_id}", {
+      const { data, error, response } = await client.PUT("/api/writing/scenes/{scene_id}", {
         params: { path: { scene_id: target } },
-        body: { body },
+        body:
+          expected === null
+            ? { body }
+            : { body, expected_version: expected },
       });
       if (attemptGeneration !== generation.current) return "stale";
+      if (response.status === 409) {
+        // Another tab moved the prose. The stamp stays the one this
+        // document was written from: adopting the server's moved stamp
+        // would let this stale body overwrite on the next keystroke.
+        setConflict(true);
+        setStatus("failed");
+        return "failed";
+      }
       // `error` is the parsed error body; a non-2xx with an empty body (a
       // proxy's 502, a bare 413) leaves it undefined while still not saving
       // anything. The status is the authority, not the body.
@@ -100,6 +154,10 @@ export function useAutosave(
         setStatus("failed");
         return "failed";
       }
+      // The landed answer's stamp is the truth the guard follows next —
+      // content, so a title edit beside it never refuses a prose save.
+      setConflict(false);
+      if (data?.body_version) stamp.current.version = data.body_version;
       if (pending.current === body) {
         pending.current = null;
         setStatus("saved");
@@ -153,14 +211,23 @@ export function useAutosave(
     [flush],
   );
 
+  /** The conflict face's one door: land the held body unconditionally,
+   *  then let the answer's stamp guard the next save again. */
+  const overwrite = useCallback((): Promise<FlushOutcome> => {
+    overwriteNext.current = true;
+    return flush();
+  }, [flush]);
+
   /** Drop the unsaved draft: the user chose to leave it behind. */
   const discard = useCallback(() => {
     pending.current = null;
+    overwriteNext.current = false;
     generation.current += 1;
     if (timer.current !== null) {
       clearTimeout(timer.current);
       timer.current = null;
     }
+    setConflict(false);
     setStatus("idle");
   }, []);
 
@@ -191,5 +258,5 @@ export function useAutosave(
     };
   }, [flush]);
 
-  return { status, unsaved: unsavedStatus(status), schedule, flush, discard };
+  return { status, unsaved: unsavedStatus(status), conflict, schedule, flush, overwrite, discard };
 }

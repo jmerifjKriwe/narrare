@@ -116,6 +116,7 @@ function sceneRow(overrides: Partial<Scene> & { id: string; chapter_id: string }
     story_time: null,
     position: 1,
     word_count: 1,
+    body_version: "v-default",
     created_at: "2026-11-01T10:00:00Z",
     updated_at: "2026-11-10T10:00:00Z",
     ...overrides,

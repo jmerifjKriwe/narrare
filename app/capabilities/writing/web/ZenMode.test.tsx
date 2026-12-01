@@ -23,6 +23,7 @@ vi.mock("@shell/lib/api/client", () => ({
 
 import type { Chapter, Novel, Scene } from "@shell/lib/api/client";
 import { applyLocale } from "@shell/lib/locale";
+import type { SaveStatus } from "@shell/lib/saveStatus";
 import { de, merged } from "@shell/lib/test/catalogs";
 
 import { ZenMode } from "./ZenMode";
@@ -99,6 +100,7 @@ const SCENE: Scene = {
   story_time: "27. Oktober 2094, 03:14 UTC",
   position: 1,
   word_count: 15,
+  body_version: "v-s21",
   created_at: "2026-11-01T10:00:00Z",
   updated_at: "2026-11-12T07:00:00Z",
 };
@@ -124,10 +126,14 @@ function renderZen(
     onBodyChange?: (body: string) => void;
     onExit?: () => void;
     zenBusy?: boolean;
+    status?: SaveStatus;
+    conflict?: boolean;
+    onOverwrite?: () => void;
   } = {},
 ) {
   const onBodyChange = props.onBodyChange ?? vi.fn();
   const onExit = props.onExit ?? vi.fn();
+  const onOverwrite = props.onOverwrite ?? vi.fn();
   const continuation = props.continuation ?? continuationOf();
   const utils = render(
     <ZenMode
@@ -138,9 +144,12 @@ function renderZen(
       onBodyChange={onBodyChange}
       onExit={onExit}
       zenBusy={props.zenBusy ?? false}
+      status={props.status ?? "idle"}
+      conflict={props.conflict ?? false}
+      onOverwrite={onOverwrite}
     />,
   );
-  return { ...utils, onBodyChange, onExit, continuation };
+  return { ...utils, onBodyChange, onExit, onOverwrite, continuation };
 }
 
 beforeEach(() => {
@@ -217,6 +226,24 @@ describe("the zen anatomy — the round's zen-focus-2 authority", () => {
     // the unmount (the refetched body predates them).
     const box = await screen.findByRole("textbox", { name: de["writing.workspace.editor.proseLabel"] });
     await waitFor(() => expect(box.getAttribute("contenteditable")).toBe("false"));
+  });
+
+  it("a prose conflict is named in the room and the overwrite lands without leaving zen", () => {
+    // #896 fix round: a 409 while the room is open must be visible and
+    // resolvable in place — Esc would leave the draft behind.
+    const { onOverwrite } = renderZen({ status: "failed", conflict: true });
+    const room = screen.getByRole("dialog", { name: de["writing.workspace.zen.label"] });
+    expect(within(room).getByText(de["writing.workspace.foot.conflict"])).toBeTruthy();
+    fireEvent.click(
+      within(room).getByRole("button", { name: de["writing.workspace.foot.overwrite"] }),
+    );
+    expect(onOverwrite).toHaveBeenCalledTimes(1);
+  });
+
+  it("a clean room names no conflict", () => {
+    renderZen();
+    const room = screen.getByRole("dialog", { name: de["writing.workspace.zen.label"] });
+    expect(within(room).queryByText(de["writing.workspace.foot.conflict"])).toBeNull();
   });
 });
 

@@ -114,6 +114,7 @@ export const CODE_KEY: Record<ErrorCode, MessageKey> = {
   "relation-duplicate": "errors.refused",
   "relation-limit": "errors.refused",
   "relation-target-invalid": "errors.refused",
+  "scene_conflict": "errors.changedMeanwhile",
   "session-closed": "errors.closed",
   "suggestion-mismatch": "errors.changedMeanwhile",
   target_not_empty: "errors.refused",

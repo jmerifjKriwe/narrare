@@ -19,6 +19,7 @@ here the way the streak and the average are — and the honest unset: no
 goal stored is ``None``, never a book target standing in.
 """
 
+import asyncio
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 from uuid import UUID
@@ -29,9 +30,17 @@ from sqlalchemy import func, select, update
 
 from app.api.main import app
 from app.capabilities.writing.models import DailyWords
-from app.capabilities.writing.repository import DailyWordsRepository, NovelRepository
+from app.capabilities.writing.repository import (
+    DailyWordsRepository,
+    NovelRepository,
+    SceneRepository,
+)
 from app.capabilities.writing.schemas import SceneCreate, SceneUpdate
-from app.capabilities.writing.service import FieldRefusedError, WritingService
+from app.capabilities.writing.service import (
+    FieldRefusedError,
+    SceneConflictError,
+    WritingService,
+)
 from app.kernel.auth import LOCAL_USER_ID
 from app.kernel.contracts.models import User
 from app.kernel.db.session import Session
@@ -436,6 +445,75 @@ async def test_a_double_fired_save_counts_the_diff_once() -> None:
     async with _client() as client:
         body = await _activity(client)
         assert body["today_words"] == 5
+
+
+async def test_a_stale_stamp_waits_for_the_lock_and_is_refused(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The prose race, interleaved: the second writer holds the read it wrote
+    from while the first commits under the book's lock. When the second's
+    save finally gets the lock, the committed body has moved — the stale
+    stamp is refused, and the day keeps only the first writer's words.
+
+    The gate stands at the first writer's touch (the lock is already taken):
+    the second save is provably blocked on that lock before the first
+    commits, so this is the interleaving itself, never two saves run one
+    after the other.
+    """
+    async with _client() as client:
+        novel_id = await _create_novel(client, "Der Nebel")
+        chapter_id = await _add_chapter(client, novel_id, "eins zwei drei")
+        scene_read = (
+            await client.get(f"/api/writing/scenes/{await _scene_id(client, chapter_id)}")
+        ).json()
+    scene_id, stamp = UUID(scene_read["id"]), scene_read["body_version"]
+
+    reached = asyncio.Event()
+    release = asyncio.Event()
+    original_touch = SceneRepository.touch_novel
+
+    async def touch_novel_gated(repository: SceneRepository, novel_id: UUID) -> None:
+        await original_touch(repository, novel_id)
+        # The first writer holds the book's lock here — the second's save
+        # waits behind it, its own pre-lock read already taken.
+        reached.set()
+        await release.wait()
+
+    monkeypatch.setattr(SceneRepository, "touch_novel", touch_novel_gated)
+
+    async with Session() as first:
+        winner = asyncio.create_task(
+            WritingService(first, LOCAL_USER_ID).update_scene(
+                scene_id, SceneUpdate(body="eins zwei drei vier fünf")
+            )
+        )
+        await asyncio.wait_for(reached.wait(), timeout=5)
+
+        try:
+            async with Session() as second:
+                stale = asyncio.create_task(
+                    WritingService(second, LOCAL_USER_ID).update_scene(
+                        scene_id,
+                        SceneUpdate(body="eins zwei drei sechs", expected_version=stamp),
+                    )
+                )
+                # The refused save is blocked on the book's lock, not run
+                # after it: the interleaving the guard has to survive.
+                _, pending = await asyncio.wait({stale}, timeout=0.5)
+                assert stale in pending
+                release.set()
+                await asyncio.wait_for(winner, timeout=10)
+                with pytest.raises(SceneConflictError):
+                    await stale
+        finally:
+            release.set()
+
+    async with _client() as client:
+        kept = (await client.get(f"/api/writing/scenes/{scene_id}")).json()
+        body = await _activity(client)
+    assert kept["body"] == "eins zwei drei vier fünf"
+    # The refused save wrote nothing — not the body, not the day's words.
+    assert body["today_words"] == 5
 
 
 async def test_a_delete_counts_the_words_the_book_actually_holds() -> None:

@@ -30,6 +30,7 @@ export const ERROR_CODES = [
   "relation-duplicate",
   "relation-limit",
   "relation-target-invalid",
+  "scene_conflict",
   "session-closed",
   "suggestion-mismatch",
   "target_not_empty",

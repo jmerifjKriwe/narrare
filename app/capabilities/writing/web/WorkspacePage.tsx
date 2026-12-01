@@ -255,10 +255,16 @@ export function WorkspacePage() {
   // selection. The active scene's id/chapter feed the write; null on the
   // empty faces asks nothing. The status mirrors into the one shell store
   // the chrome reads (the hook owns that seam).
+  // The prose stamp rides the same read as the body: the hook captures it
+  // when the document changes scene (#896) and advances it on each land.
   const autosave = useAutosave(
     activeEntry?.scene.id ?? null,
     activeEntry?.chapter.id ?? null,
     novelId,
+    activeEntry?.scene.body_version ?? null,
+    // The editor re-initializes on a scene change and on the zen swap's
+    // fresh read; only then may a newer stamp be adopted (#896).
+    zen ? "zen" : "desk",
   );
   // The continuation lives beside the autosave (Task 16): one ghost for the
   // active scene, retired on a switch. The ghost is never an unsaved edit —
@@ -647,6 +653,9 @@ export function WorkspacePage() {
           onBodyChange={handleBodyChange}
           onExit={requestZenExit}
           zenBusy={zenTransition}
+          status={autosave.status}
+          conflict={autosave.conflict}
+          onOverwrite={() => void autosave.overwrite()}
         />
       ) : (
         <div className="flex h-full overflow-hidden">
@@ -700,7 +709,9 @@ export function WorkspacePage() {
             entry={activeEntry}
             emptyChapter={chapterList.length > 0 && activeEntry === null}
             status={autosave.status}
+            conflict={autosave.conflict}
             onRetry={() => void autosave.flush()}
+            onOverwrite={() => void autosave.overwrite()}
             onBodyChange={handleBodyChange}
             onCreateScene={() => {
               if (activeChapter !== null) handleCreateScene(activeChapter.id);

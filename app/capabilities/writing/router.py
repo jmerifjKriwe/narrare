@@ -25,6 +25,7 @@ from app.capabilities.writing.schemas import (
     NovelRead,
     NovelUpdate,
     OrderMismatchRead,
+    SceneConflictRead,
     SceneContinue,
     SceneCreate,
     SceneOrderMismatchRead,
@@ -45,6 +46,7 @@ from app.capabilities.writing.service import (
     FieldRefusedError,
     NotFoundError,
     OrderMismatchError,
+    SceneConflictError,
     TargetNotEmptyError,
     WritingService,
 )
@@ -638,18 +640,35 @@ async def get_scene(scene_id: UUID, service: ServiceDep) -> SceneRead:
 @router.put(
     "/scenes/{scene_id}",
     response_model=SceneRead,
-    responses={404: {"model": WritingErrorRead, "description": "Scene not found"}},
+    responses={
+        404: {"model": WritingErrorRead, "description": "Scene not found"},
+        409: {
+            "model": SceneConflictRead,
+            "description": (
+                "A carried expected_version on a body write moved — another "
+                "writer saved the prose first; detail.scene carries the copy"
+            ),
+        },
+    },
 )
 async def update_scene(scene_id: UUID, payload: SceneUpdate, service: ServiceDep) -> SceneRead:
     """Update an owned scene: only the fields the body carries change.
 
     Respond with HTTP 404 when it is not found, or HTTP 422 for an over-long
-    title or label.
+    title or label. A carried ``expected_version`` on a body write that moved
+    answers with HTTP 409 and the stored scene (``detail.scene``): the stale
+    body write is refused, never silently landed. A metadata write ignores
+    the stamp. Absent is the explicit overwrite.
     """
     try:
         scene = await service.update_scene(scene_id, payload)
     except NotFoundError:
         raise HTTPException(status_code=404, detail="scene not found") from None
+    except SceneConflictError as error:
+        raise HTTPException(
+            status_code=409,
+            detail=coded(ErrorCode.SCENE_CONFLICT, scene=error.current.model_dump(mode="json")),
+        ) from None
     return scene
 
 
