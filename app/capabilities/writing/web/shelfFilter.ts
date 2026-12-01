@@ -143,12 +143,18 @@ function matchesFacets(novel: Novel, genres: readonly string[], statuses: readon
   return true;
 }
 
+/** Does the book answer the composed search and facets? One rule shared by
+ *  the hero and the grid, so the visible cards and the announced result
+ *  count cannot disagree (#1013): OR within each facet group, AND across
+ *  the groups and the search. */
+export function matchesFilters(novel: Novel, state: ShelfFilterState): boolean {
+  return matchesSearch(novel, state.query) && matchesFacets(novel, state.genres, state.statuses);
+}
+
 /** The grid under the composed filters: search × genres × statuses, the
  *  population's own order kept (the shelf's newest-first rule upstream). */
 export function filterGrid(novels: readonly Novel[], state: ShelfFilterState): Novel[] {
-  return novels.filter(
-    (novel) => matchesSearch(novel, state.query) && matchesFacets(novel, state.genres, state.statuses),
-  );
+  return novels.filter((novel) => matchesFilters(novel, state));
 }
 
 /** Is the shelf narrowed at all? The empty-results panel answers only a

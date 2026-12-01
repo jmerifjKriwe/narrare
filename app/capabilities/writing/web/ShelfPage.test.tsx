@@ -508,7 +508,7 @@ describe("the shelf — the hero and the grid speak the rows' own facts", () => 
 });
 
 describe("the shelf — every door honest about what is not built yet", () => {
-  it("the hero's workspace door is live; the lore door stays disabled with the drafted note", async () => {
+  it("the hero's workspace and lore doors are both live links", async () => {
     renderShelf();
     await screen.findByRole("heading", { level: 2, name: "Dead Signal" });
 
@@ -517,11 +517,12 @@ describe("the shelf — every door honest about what is not built yet", () => {
     const write = screen.getByRole("link", { name: de["writing.shelf.hero.write"] });
     expect(write.getAttribute("href")).toBe(`/novels/${HERO.id}`);
 
-    const lore = screen.getByRole("button", { name: de["writing.shelf.hero.lore"] });
-    expect(lore.hasAttribute("disabled")).toBe(true);
-    const noteId = lore.getAttribute("aria-describedby");
-    expect(noteId).not.toBeNull();
-    expect(document.getElementById(noteId as string)?.textContent).toBe(de["writing.shelf.comingSoon"]);
+    // #919: the knowledge wave shipped the lore graph; the door opens the
+    // active book's graph and the coming-soon note is gone.
+    const lore = screen.getByRole("link", { name: de["writing.shelf.hero.lore"] });
+    expect(lore.getAttribute("href")).toBe(`/novels/${HERO.id}/knowledge/graph`);
+    expect(lore.hasAttribute("aria-describedby")).toBe(false);
+    expect(within(heroSection()).queryByText(de["writing.shelf.comingSoon"])).toBeNull();
   });
 
   it("the top bar's new-book door opens the dialog; import stays disabled with the note", async () => {
@@ -734,9 +735,10 @@ describe("the shelf — loading, error and empty answer per the drafts", () => {
     resolveNovels({ data: SHELF_ROWS, response: ok() });
     expect(await screen.findByRole("heading", { level: 2, name: "Dead Signal" })).toBeTruthy();
     // The skeleton's status is gone. The one status that stands with the
-    // shelf now is the search's polite result announcer (Task 7).
+    // shelf now is the search's polite result announcer (Task 7) — the hero
+    // and the three grid cards together (#1013).
     expect(screen.queryByText(de["writing.shelf.loading"])).toBeNull();
-    expect(screen.getByRole("status").textContent).toBe(t("writing.shelf.search.results", { count: 3 }));
+    expect(screen.getByRole("status").textContent).toBe(t("writing.shelf.search.results", { count: 4 }));
 
     resolveActivity({ data: activityRow(), response: ok() });
     expect(await screen.findByText(t("writing.shelf.metrics.streak", { count: 3 }))).toBeTruthy();
@@ -888,20 +890,50 @@ function openPopover(): HTMLElement {
 }
 
 describe("the shelf — search matches titles, genres and figures", () => {
-  it("a title word narrows the grid live; the hero stays the fixed hero", async () => {
+  it("a title word narrows the grid live; a non-matching hero hides", async () => {
     renderShelf();
     await screen.findByRole("heading", { level: 2, name: "Dead Signal" });
 
     fireEvent.change(searchInput(), { target: { value: "salt" } });
     expect(gridTitles()).toEqual(["The Salt Road"]);
-    // The hero is not filtered — the latest-edited active novel keeps leading.
-    expect(screen.getByRole("heading", { level: 2, name: "Dead Signal" })).toBeTruthy();
+    // #1013: the hero answers the same search — Dead Signal does not match
+    // "salt", so it leaves the page with the grid.
+    expect(screen.queryByRole("heading", { level: 2, name: "Dead Signal" })).toBeNull();
 
     // Case-insensitive, and the whole query is the needle.
     fireEvent.change(searchInput(), { target: { value: "WINTER" } });
     expect(gridTitles()).toEqual(["Winterhaus"]);
     fireEvent.change(searchInput(), { target: { value: "" } });
     expect(gridTitles()).toEqual(["Winterhaus", "The Salt Road", "Der Nebel von Arkona"]);
+    expect(screen.getByRole("heading", { level: 2, name: "Dead Signal" })).toBeTruthy();
+  });
+
+  it("a matching hero stays and counts with the grid — the visible cards agree", async () => {
+    renderShelf();
+    await screen.findByRole("heading", { level: 2, name: "Dead Signal" });
+
+    // "signal" matches the hero alone: it stands, the grid is empty and the
+    // announced count is one — no zero-result report beside a visible card.
+    fireEvent.change(searchInput(), { target: { value: "signal" } });
+    expect(gridTitles()).toEqual([]);
+    expect(screen.getByRole("heading", { level: 2, name: "Dead Signal" })).toBeTruthy();
+    expect(screen.getByRole("status").textContent).toBe(
+      t("writing.shelf.search.results", { count: 1 }),
+    );
+
+    // The facets apply to the hero too: draft keeps it, final hides it while
+    // the grid's one final book still stands — the count spans both.
+    fireEvent.change(searchInput(), { target: { value: "" } });
+    const dialog = openPopover();
+    fireEvent.click(within(dialog).getByRole("checkbox", { name: de["writing.shelf.status.draft"] }));
+    expect(screen.getByRole("heading", { level: 2, name: "Dead Signal" })).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole("checkbox", { name: de["writing.shelf.status.draft"] }));
+    fireEvent.click(within(dialog).getByRole("checkbox", { name: de["writing.shelf.status.final"] }));
+    expect(screen.queryByRole("heading", { level: 2, name: "Dead Signal" })).toBeNull();
+    expect(gridTitles()).toEqual(["Der Nebel von Arkona"]);
+    expect(screen.getByRole("status").textContent).toBe(
+      t("writing.shelf.search.results", { count: 1 }),
+    );
   });
 
   it("a genre word matches the books that carry it", async () => {
@@ -947,6 +979,18 @@ describe("the shelf — search matches titles, genres and figures", () => {
     expect(gridTitles()).toEqual(["Winterhaus", "The Salt Road", "Der Nebel von Arkona"]);
   });
 
+  it("the search box carries the shelf's visible focus ring (#1022)", async () => {
+    renderShelf();
+    await screen.findByRole("heading", { level: 2, name: "Dead Signal" });
+
+    // The ring stands on the box for keyboard focus only (`:focus-visible`).
+    const box = searchInput().parentElement as HTMLElement;
+    expect(box.className).toContain("has-[:focus-visible]:ring-2");
+    expect(box.className).toContain("has-[:focus-visible]:ring-focus");
+    searchInput().focus();
+    expect(document.activeElement).toBe(searchInput());
+  });
+
   it("no match renders the honest empty-search panel with a working clear", async () => {
     renderShelf();
     await screen.findByRole("heading", { level: 2, name: "Dead Signal" });
@@ -955,8 +999,9 @@ describe("the shelf — search matches titles, genres and figures", () => {
     expect(screen.getByText(de["writing.shelf.search.empty.title"])).toBeTruthy();
     expect(screen.getByText(de["writing.shelf.search.empty.body"])).toBeTruthy();
     expect(screen.queryAllByRole("article")).toHaveLength(0);
-    // The hero keeps standing — the search narrows the grid, not the shelf's lead.
-    expect(screen.getByRole("heading", { level: 2, name: "Dead Signal" })).toBeTruthy();
+    // #1013: the hero does not match either — the panel speaks for the whole
+    // shelf, and no card stands beside the zero result.
+    expect(screen.queryByRole("heading", { level: 2, name: "Dead Signal" })).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: de["writing.shelf.search.empty.clear"] }));
     expect((searchInput() as HTMLInputElement).value).toBe("");
@@ -969,7 +1014,8 @@ describe("the shelf — search matches titles, genres and figures", () => {
     await screen.findByRole("heading", { level: 2, name: "Dead Signal" });
 
     const live = screen.getByRole("status");
-    expect(live.textContent).toBe(t("writing.shelf.search.results", { count: 3 }));
+    // The count spans the hero and the grid — four books are visible (#1013).
+    expect(live.textContent).toBe(t("writing.shelf.search.results", { count: 4 }));
     fireEvent.change(searchInput(), { target: { value: "salt" } });
     expect(live.textContent).toBe(t("writing.shelf.search.results", { count: 1 }));
   });
@@ -1049,9 +1095,11 @@ describe("the shelf — the filter popover facets the real values", () => {
 
     const dialog = openPopover();
     fireEvent.click(within(dialog).getByRole("checkbox", { name: de["writing.shelf.status.draft"] }));
-    // The grid's draft books: none (the hero is draft but never in the grid).
+    // The hero is the shelf's one draft book: it stays as the lead, the grid
+    // is empty, and no empty-search panel stands beside the visible card.
     expect(gridTitles()).toEqual([]);
-    expect(screen.getByText(de["writing.shelf.search.empty.title"])).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 2, name: "Dead Signal" })).toBeTruthy();
+    expect(screen.queryByText(de["writing.shelf.search.empty.title"])).toBeNull();
 
     fireEvent.click(within(dialog).getByRole("checkbox", { name: de["writing.shelf.status.draft"] }));
     fireEvent.change(searchInput(), { target: { value: "nebel" } });
@@ -1620,7 +1668,39 @@ describe("the shelf — archive confirms in the draft's own words, then moves th
     });
   });
 
-  it("a refused archive names the loss-free error with a retry", async () => {
+  it("a refused archive names the loss-free error; retry returns to the confirm without patching", async () => {
+    let attempts = 0;
+    archiveAnswer = async (_id, body) => {
+      attempts += 1;
+      if (attempts === 1) return { data: undefined, response: new Response(null, { status: 500 }) };
+      novelsAnswer = async () => ({ data: [HERO, THIRD, FOURTH], response: ok() });
+      return { data: { ...SECOND, archived_at: body.archived_at }, response: ok() };
+    };
+    renderShelf();
+    await screen.findByRole("heading", { level: 2, name: "Dead Signal" });
+
+    const dialog = openMenu("Winterhaus");
+    fireEvent.click(within(dialog).getByRole("button", { name: de["writing.shelf.menu.archive"] }));
+    fireEvent.click(screen.getByRole("button", { name: de["writing.shelf.menu.archive"] }));
+    const alert = await within(cardOf("Winterhaus")).findByRole("alert");
+    expect(alert.textContent).toContain(de["writing.shelf.menu.error.archive"]);
+    expect(attempts).toBe(1);
+
+    // #1015: the retry only returns to the confirm — it never dispatches the
+    // archive PATCH on its own. Only the explicit confirm action may archive.
+    fireEvent.click(within(alert).getByRole("button", { name: de["writing.shelf.error.retry"] }));
+    const confirm = screen.getByRole("dialog");
+    expect(confirm.getAttribute("aria-label")).toBe(de["writing.shelf.menu.confirm.title"]);
+    expect(attempts).toBe(1);
+    expect(api.PATCH).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("heading", { level: 3, name: "Winterhaus" })).toBeTruthy();
+
+    fireEvent.click(within(confirm).getByRole("button", { name: de["writing.shelf.menu.archive"] }));
+    await waitFor(() => expect(screen.queryByRole("heading", { level: 3, name: "Winterhaus" })).toBeNull());
+    expect(attempts).toBe(2);
+  });
+
+  it("a refused archive's retry dismisses the notice; cancel and close never resurrect it", async () => {
     archiveAnswer = async () => ({ data: undefined, response: new Response(null, { status: 500 }) });
     renderShelf();
     await screen.findByRole("heading", { level: 2, name: "Dead Signal" });
@@ -1630,7 +1710,19 @@ describe("the shelf — archive confirms in the draft's own words, then moves th
     fireEvent.click(screen.getByRole("button", { name: de["writing.shelf.menu.archive"] }));
     const alert = await within(cardOf("Winterhaus")).findByRole("alert");
     expect(alert.textContent).toContain(de["writing.shelf.menu.error.archive"]);
-    expect(within(alert).getByRole("button", { name: de["writing.shelf.error.retry"] })).toBeTruthy();
+
+    // The retry clears the notice as it reopens the confirm — no resurrection.
+    fireEvent.click(within(alert).getByRole("button", { name: de["writing.shelf.error.retry"] }));
+    const confirm = screen.getByRole("dialog");
+    expect(confirm.getAttribute("aria-label")).toBe(de["writing.shelf.menu.confirm.title"]);
+    expect(within(cardOf("Winterhaus")).queryByRole("alert")).toBeNull();
+
+    fireEvent.click(within(confirm).getByRole("button", { name: de["writing.shelf.menu.confirm.cancel"] }));
+    expect(screen.getByRole("dialog").getAttribute("aria-label")).toBe(de["writing.shelf.menu.title"]);
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(within(cardOf("Winterhaus")).queryByRole("alert")).toBeNull();
+    expect(screen.getByRole("heading", { level: 3, name: "Winterhaus" })).toBeTruthy();
   });
 
   it("Escape is staged — the confirm first, then the menu", async () => {
@@ -2054,7 +2146,7 @@ describe("the shelf — the hero book acts through the same quick menu", () => {
     expect(screen.queryAllByRole("article")).toHaveLength(0);
   });
 
-  it("a refused archive leaves the hero's error line; the retry re-runs and the next book leads", async () => {
+  it("a refused archive leaves the hero's error line; the retry returns to the confirm", async () => {
     let attempts = 0;
     archiveAnswer = async (_id, body) => {
       attempts += 1;
@@ -2075,7 +2167,13 @@ describe("the shelf — the hero book acts through the same quick menu", () => {
     expect(alert.textContent).toContain(de["writing.shelf.menu.error.archive"]);
     expect(screen.queryByRole("dialog")).toBeNull();
 
+    // #1015: the retry reopens the confirm without a PATCH; the explicit
+    // confirm action is what archives.
     fireEvent.click(within(alert).getByRole("button", { name: de["writing.shelf.error.retry"] }));
+    const confirm = screen.getByRole("dialog");
+    expect(confirm.getAttribute("aria-label")).toBe(de["writing.shelf.menu.confirm.title"]);
+    expect(attempts).toBe(1);
+    fireEvent.click(within(confirm).getByRole("button", { name: de["writing.shelf.menu.archive"] }));
     expect(await screen.findByRole("heading", { level: 2, name: "Winterhaus" })).toBeTruthy();
     expect(attempts).toBe(2);
   });

@@ -21,10 +21,10 @@
  * backs — the last-edited stamp in the metrics row is the row's own truth;
  * the blockquote is the row's blurb when it has one, never the demo's
  * invented prose; the workspace door is live (W4 Task 11, row 3 — it
- * resumes the last-edited scene, the label names chapter + scene), the
- * lore door stays disabled with the drafted note until the knowledge
- * wave opens it. A missing target keeps the landing's honest neutral: the
- * count alone, an empty track, no percentage.
+ * resumes the last-edited scene, the label names chapter + scene), and the
+ * lore door opens the active book's graph (the knowledge wave's live
+ * `/novels/$novelId/knowledge/graph`, #919). A missing target keeps the
+ * landing's honest neutral: the count alone, an empty track, no percentage.
  */
 
 import { Link } from "@tanstack/react-router";
@@ -45,7 +45,7 @@ import { lastEditedEntry, orderedSceneEntries, scenesByChapterFrom, useChapterSc
 /** The brand serif, the BookCover pattern: one stack, read from the token. */
 const SERIF = "[font-family:var(--font-serif)]";
 
-export function ShelfHero({ novel, noteId }: { novel: Novel; noteId: string }) {
+export function ShelfHero({ novel }: { novel: Novel }) {
   const t = useTranslation();
   const result = progress(novel.word_count, novel.target_words);
   // The hero door's resume target (W4 Task 11, gap row 3): the book's
@@ -169,11 +169,11 @@ export function ShelfHero({ novel, noteId }: { novel: Novel; noteId: string }) {
                 <p className="text-meta text-muted">{t("writing.shelf.noTarget")}</p>
               )}
             </div>
-            {/* The two doors — the workspace door is LIVE (W4 Task 11,
-                row 3): it opens the book at its last-edited scene, the
-                label naming chapter + scene honestly. The lore door stays
-                disabled; its future-facing note is shared with the adjacent
-                live workspace CTA. */}
+            {/* The two doors — both live. The workspace door (W4 Task 11,
+                row 3) opens the book at its last-edited scene, the label
+                naming chapter + scene honestly. The lore door opens the
+                active book's knowledge graph (#919); the drafted note and
+                its aria-describedby retired with the knowledge wave. */}
             <div className="flex flex-wrap items-center gap-3 pt-2">
               <Link
                 to="/novels/$novelId"
@@ -183,21 +183,17 @@ export function ShelfHero({ novel, noteId }: { novel: Novel; noteId: string }) {
                 <Icon name="editNote" size={18} />
                 <span>{writeLabel}</span>
               </Link>
-              <button
-                type="button"
-                disabled
-                aria-describedby={noteId}
-                className="inline-flex h-10 cursor-not-allowed items-center gap-1.5 rounded-lg border border-border bg-surface px-4 text-label text-foreground opacity-50 shadow-sm"
+              <Link
+                to="/novels/$novelId/knowledge/graph"
+                params={{ novelId: novel.id }}
+                className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-border bg-surface px-4 text-label text-foreground shadow-sm transition-colors hover:bg-surface-container focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus"
               >
                 <span className="text-area-knowledge">
                   <Icon name="hub" size={18} />
                 </span>
                 <span>{t("writing.shelf.hero.lore")}</span>
-              </button>
+              </Link>
             </div>
-            <p id={noteId} className="text-meta text-muted">
-              {t("writing.shelf.comingSoon")}
-            </p>
           </div>
         </div>
       </div>

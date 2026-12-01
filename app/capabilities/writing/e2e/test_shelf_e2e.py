@@ -9,10 +9,12 @@ API and retires the setup's own novel), then seeds exactly the population it
 asserts on through the writing API. The rendered figures are the rows' own —
 word pairs, chapter counts, genres, statuses, the hero's last-edited lead —
 and the database assertions are the honest check: the screen and the row
-must agree. Search answers titles, genre components and figures by equality;
-the facets compose OR within a group and AND across; duplicate copies the
-whole book; export lands a real ZIP and stamps the menu; archive leaves and
-returns through the drafted confirm; the hero's own menu archives the hero
+must agree. Search answers titles, genres and figures; the lead answers the
+same filter as the grid, so a non-matching hero hides and the count spans
+both (#1013); the facets compose OR within a group and AND across; duplicate
+copies the book; export lands a ZIP and stamps the menu; archive leaves and
+returns through the confirm, whose retry reopens it without dispatching
+(#1015); the hero's own menu archives the hero
 and the next active book leads (#863); the new-book dialog creates the hero
 with a neutral word stand and the atelier's inherited answers — the setup
 book standing as their source — while the empty-shelf door creates with
@@ -35,7 +37,7 @@ import zipfile
 from typing import TYPE_CHECKING
 
 import pytest
-from playwright.sync_api import Page, expect
+from playwright.sync_api import Page, Route, expect
 
 from app.capabilities.writing.e2e.conftest import (
     DATABASE,
@@ -168,7 +170,7 @@ def test_the_shelf_renders_the_rows_own_facts(page: Page, installed: Stack) -> N
     target keeps the honest neutral. The rows below are the honest check."""
     create_novel(GAERTNERIN, genre="Historischer Roman", target_words=50000)
     create_novel(WINTERHAUS)
-    _seed_klang_with_chapter(1200)
+    klang = _seed_klang_with_chapter(1200)
     # The atelier's daily goal (W4 row 25) — the banner reads the user's
     # answer, not the hero book's target: 2.000 stored, 1.200 written.
     set_daily_goal(2000)
@@ -188,6 +190,12 @@ def test_the_shelf_renders_the_rows_own_facts(page: Page, installed: Stack) -> N
     expect(hero.get_by_text("Kapitel", exact=True)).to_be_visible()
     expect(hero.get_by_text("1 %", exact=True)).to_be_visible()
     expect(hero).to_contain_text("Zuletzt bearbeitet:")
+    # #919: the lore door is live — it opens the active book's knowledge
+    # graph, and the coming-soon note retired with the knowledge wave.
+    expect(hero.get_by_role("link", name="Lore-Graph")).to_have_attribute(
+        "href", f"/novels/{klang['id']}/knowledge/graph"
+    )
+    expect(hero.get_by_text("Weitere Optionen werden später verfügbar.")).to_have_count(0)
 
     # The grid: the rest, newest first — Winterhaus (no genre, no target)
     # before Gärtnerin; the neutral is the count alone and a dash.
@@ -232,8 +240,9 @@ def test_the_shelf_renders_the_rows_own_facts(page: Page, installed: Stack) -> N
 def test_search_answers_titles_genres_and_figures(page: Page, installed: Stack) -> None:
     """Spec 2: the whole trimmed query, case-insensitive — a substring of the
     title or a genre component, a figure by EQUALITY against word or chapter
-    count (never a substring of the count), and still text beside. The hero
-    is the shelf's fixed lead and never hides."""
+    count (never a substring of the count), and still text beside. The lead
+    answers the same filter as the grid (#1013), so a non-matching hero hides
+    and the announced count spans both surfaces."""
     _seed_klang_with_chapter(1200)
     create_novel(GAERTNERIN, genre="Historischer Roman", target_words=50000)
     create_novel("Station 7", genre="Science Fiction & Speculative")
@@ -243,13 +252,14 @@ def test_search_answers_titles_genres_and_figures(page: Page, installed: Stack) 
     search = page.get_by_role("textbox", name=SEARCH_LABEL)
     results = page.get_by_role("status")
     expect(page.get_by_role("article")).to_have_count(3)
+    expect(results).to_have_text("4 Bücher gefunden")
 
-    # Title substring, case-insensitive.
+    # Title substring, case-insensitive; the non-matching hero leaves too.
     search.fill("KLANG")
     expect(_card(page, KLANG)).to_be_visible()
     expect(page.get_by_role("article")).to_have_count(1)
     expect(results).to_have_text("1 Buch gefunden")
-    expect(page.get_by_role("heading", name=WINTERHAUS, exact=True)).to_be_visible()
+    expect(page.get_by_role("heading", name=WINTERHAUS, exact=True)).to_have_count(0)
 
     # A genre component answers too.
     search.fill("noir")
@@ -273,16 +283,51 @@ def test_search_answers_titles_genres_and_figures(page: Page, installed: Stack) 
     expect(_card(page, "Station 7")).to_be_visible()
 
     # Equality, never substring: „12" is no part of 1200 — the honest empty
-    # search panel answers, the hero still stands.
+    # search panel answers, and no card stands beside the zero result.
     search.fill("12")
     expect(page.get_by_role("article")).to_have_count(0)
     expect(page.get_by_role("heading", name=SEARCH_EMPTY_TITLE)).to_be_visible()
+    expect(page.get_by_role("heading", name=WINTERHAUS, exact=True)).to_have_count(0)
+    expect(results).to_have_text("0 Bücher gefunden")
+
+    # A query only the hero answers keeps the hero and reports one book.
+    search.fill("winter")
+    expect(page.get_by_role("article")).to_have_count(0)
     expect(page.get_by_role("heading", name=WINTERHAUS, exact=True)).to_be_visible()
+    expect(results).to_have_text("1 Buch gefunden")
 
     # The panel's door returns the whole shelf.
+    search.fill("12")
     page.get_by_role("button", name=SEARCH_EMPTY_CLEAR).click()
     expect(search).to_have_value("")
     expect(page.get_by_role("article")).to_have_count(3)
+    expect(page.get_by_role("heading", name=WINTERHAUS, exact=True)).to_be_visible()
+    expect(results).to_have_text("4 Bücher gefunden")
+    assert_accessible(page)
+
+
+def _tab_until_focused(page: Page, label: str, limit: int = 120) -> None:
+    """Walk the real tab order until the control with `aria-label` has focus."""
+    for _ in range(limit):
+        page.keyboard.press("Tab")
+        if page.evaluate("document.activeElement?.getAttribute('aria-label')") == label:
+            return
+    raise AssertionError(f"{label!r} never received keyboard focus after {limit} Tab presses")
+
+
+def test_the_search_box_shows_a_visible_keyboard_focus_ring(page: Page, installed: Stack) -> None:
+    """Spec 2b (#1022): the shelf search paints a visible keyboard focus ring
+    on its frame — reached through the real Tab order — and axe stays green."""
+    create_novel(KLANG)
+    _goto_shelf(page)
+    search = page.get_by_role("textbox", name=SEARCH_LABEL)
+    box = search.locator("..")
+    before = box.evaluate("el => getComputedStyle(el).boxShadow")
+    _tab_until_focused(page, SEARCH_LABEL)
+    assert search.evaluate("el => el.matches(':focus-visible')")
+    after = box.evaluate("el => getComputedStyle(el).boxShadow")
+    assert after not in ("", "none"), "the keyboard-focused search box paints no ring"
+    assert after != before, "keyboard focus leaves the search box visually unchanged"
     assert_accessible(page)
 
 
@@ -544,6 +589,66 @@ def test_archive_confirm_leaves_and_wiederherstellen_returns(page: Page, install
     expect(page.get_by_role("heading", name=KLANG, exact=True)).to_be_visible()
     expect(_card(page, WINTERHAUS)).to_be_visible()
     expect(_metric(page, "Aktive Projekte")).to_contain_text("2 Romane")
+
+
+def test_archive_retry_returns_to_confirm_without_patching(page: Page, installed: Stack) -> None:
+    """Spec 6c (#1015): a refused archive's retry only reopens the drafted
+    confirm; no PATCH fires until that confirm's own action."""
+    klang = create_novel(KLANG, genre=KLANG_GENRE, target_words=80000)
+    klang_id = str(klang["id"])
+    create_novel(WINTERHAUS)  # the hero; Klang stands in the grid
+
+    _goto_shelf(page)
+    expect(page.get_by_role("article")).to_have_count(1)
+
+    patches: list[str] = []
+
+    def fail_first_patch(route: Route) -> None:
+        if route.request.method == "PATCH":
+            patches.append(route.request.url)
+            if len(patches) == 1:
+                route.fulfill(status=500, body="{}", content_type="application/json")
+                return
+        route.continue_()
+
+    page.route("**/api/writing/novels/*", fail_first_patch)
+    try:
+        menu = _open_card_menu(page, KLANG)
+        menu.get_by_role("button", name="Archivieren").click()
+        confirm = page.get_by_role("dialog", name=CONFIRM_TITLE)
+        expect(confirm).to_be_visible()
+        confirm.get_by_role("button", name="Archivieren", exact=True).click()
+
+        alert = _card(page, KLANG).get_by_role("alert")
+        expect(alert).to_be_visible()
+        assert len(patches) == 1
+        expect(_card(page, KLANG)).to_be_visible()
+
+        # The retry reopens the confirm; it dispatches nothing by itself.
+        alert.get_by_role("button", name="Erneut versuchen").click()
+        expect(page.get_by_role("dialog", name=CONFIRM_TITLE)).to_be_visible()
+        assert len(patches) == 1
+        expect(_card(page, KLANG)).to_be_visible()
+    finally:
+        page.unroute("**/api/writing/novels/*", fail_first_patch)
+
+    # Only the explicit confirm archives; the card then leaves the shelf.
+    with page.expect_response(
+        lambda response: (
+            response.url.endswith(f"/api/writing/novels/{klang_id}")
+            and response.request.method == "PATCH"
+        )
+    ) as second_patch:
+        page.get_by_role("dialog", name=CONFIRM_TITLE).get_by_role(
+            "button", name="Archivieren", exact=True
+        ).click()
+    assert second_patch.value.ok
+    expect(page.get_by_role("article")).to_have_count(0)
+    expect(page.get_by_role("heading", name=WINTERHAUS, exact=True)).to_be_visible()
+    assert _rows("SELECT archived_at IS NOT NULL FROM novels WHERE title = :t", {"t": KLANG}) == [
+        (True,)
+    ]
+    assert_accessible(page)
 
 
 def test_the_hero_menu_archives_and_the_next_book_leads(page: Page, installed: Stack) -> None:
