@@ -67,9 +67,35 @@ class ProfileRefusedError(ValueError):
         self.fields = fields
 
 
+class OutputProfileRefusedError(ProfileRefusedError):
+    """An assignment's output choice missed the model's known ceiling.
+
+    ``limit`` is that ceiling — the fact the 422 carries beside the field, so
+    the task editor can name the number and the choices that fit instead of
+    repeating the generic refusal sentence.
+    """
+
+    def __init__(self, message: str, *, limit: int) -> None:
+        super().__init__(("output_profile",), message)
+        self.limit = limit
+
+
+@dataclass(frozen=True)
+class OutputLimitConflict:
+    """One output choice the model's known limit cannot carry.
+
+    ``message`` names both numbers for the log; ``limit`` is the ceiling the
+    choice exceeded, the one fact the surface needs to make the refusal
+    actionable.
+    """
+
+    message: str
+    limit: int
+
+
 def _output_limit_conflict(
     choice: OutputProfile, *, stored: int | None, catalog: int | None
-) -> str | None:
+) -> OutputLimitConflict | None:
     """The choice's conflict with the model's known output limit, or None.
 
     ``stored`` is the model row's own ceiling and wins when it is set: a
@@ -82,16 +108,23 @@ def _output_limit_conflict(
     target = choice.target
     if stored is not None:
         if choice.name == CUSTOM_OUTPUT_PROFILE and target > stored:
-            return (
-                f"a custom output of {target} tokens above the model's stored ceiling of {stored}"
+            return OutputLimitConflict(
+                f"a custom output of {target} tokens above the model's stored ceiling of {stored}",
+                limit=stored,
             )
         return None
     if catalog is None:
         return None
     if catalog <= 1:
-        return f"an output the model's catalog limit of {catalog} tokens cannot carry"
+        return OutputLimitConflict(
+            f"an output the model's catalog limit of {catalog} tokens cannot carry",
+            limit=catalog,
+        )
     if target > catalog:
-        return f"an output of {target} tokens above the model's catalog limit of {catalog}"
+        return OutputLimitConflict(
+            f"an output of {target} tokens above the model's catalog limit of {catalog}",
+            limit=catalog,
+        )
     return None
 
 
@@ -318,7 +351,7 @@ class ModelService:
                     raise ProfileRefusedError(
                         ("max_output_tokens",),
                         f"cannot save this model: task {assignment.task_key!r} keeps"
-                        f" {conflict}; raise the model's max_output_tokens to a"
+                        f" {conflict.message}; raise the model's max_output_tokens to a"
                         " verified value, shorten the task's output profile, or"
                         " assign the task elsewhere",
                     )
@@ -583,7 +616,7 @@ class ModelService:
                     "set the model's max_output_tokens to a verified higher ceiling,"
                     " or pick a number at or under it or a shorter named profile"
                 )
-            raise ProfileRefusedError(("output_profile",), f"{conflict}; {remedy}")
+            raise OutputProfileRefusedError(f"{conflict.message}; {remedy}", limit=conflict.limit)
         assignment = await assignments.set(task_key, profile.id, choice.name, choice.custom)
         await self.session.commit()
         return assignment

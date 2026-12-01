@@ -571,6 +571,12 @@ export function SceneEditor({
   ready.current = onReady;
   const ghost = useRef(continuation ?? null);
   ghost.current = continuation ?? null;
+  // The overlay flag is read at event time, not from the listener's closure:
+  // a foreground menu can open between two commits, and the capture listener
+  // must yield in that same turn, before a passive re-subscription exists
+  // (#1135). The effect below subscribes once; this ref carries the live flag.
+  const overlayOpenRef = useRef(overlayOpen);
+  overlayOpenRef.current = overlayOpen;
   const phase = continuation?.phase ?? "idle";
 
   const editor = useEditor({
@@ -672,10 +678,12 @@ export function SceneEditor({
   // contract down entirely (#1012): its own Esc and focus trap answer
   // first, and the ghost keeps the proposal for the next press. Tab
   // accepts only from the prose, the writer's seat; everywhere else it
-  // keeps its native meaning.
+  // keeps its native meaning. The listener subscribes once and reads the
+  // overlay flag from its ref: a shell menu opening in the same commit must
+  // be honored by this listener before any passive re-subscription (#1135).
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
-      if (overlayOpen) return;
+      if (overlayOpenRef.current) return;
       const proposal = ghost.current;
       if (proposal == null || proposal.phase === "idle") return;
       if (event.key === "Escape") {
@@ -695,7 +703,7 @@ export function SceneEditor({
     }
     document.addEventListener("keydown", onKey, true);
     return () => document.removeEventListener("keydown", onKey, true);
-  }, [overlayOpen]);
+  }, []);
 
   // The streaming start moves the caret to the prose tail — the ghost
   // appears where the writer now sits, and Tab's seat is ready. The focus

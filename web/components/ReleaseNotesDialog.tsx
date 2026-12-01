@@ -23,6 +23,7 @@ import { createContext, useContext, useEffect, useId, useRef, type RefObject } f
 import ReactMarkdown, { type Components } from "react-markdown";
 
 import { useTranslation } from "../lib/i18n";
+import { useShellOverlay } from "../lib/shellOverlays";
 import type { UpdateRead } from "../lib/updates";
 import { FOCUS } from "../ui/card";
 import { Icon } from "../ui/icons";
@@ -133,6 +134,10 @@ export function ReleaseNotesDialog({
   const panelRef = useRef<HTMLDivElement | null>(null);
   const closeRef = useRef<HTMLButtonElement | null>(null);
   const opener = useRef<HTMLElement | null>(null);
+  // The dialog is mounted only while it stands, so it registers for its whole
+  // life: the shell registry tells the page under the chrome to keep its
+  // capture-phase Escape listener down (#1135).
+  useShellOverlay(true);
   useModalKeys(panelRef, onClose);
 
   useEffect(() => {

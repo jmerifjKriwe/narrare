@@ -88,6 +88,7 @@
   "settings.ai.profile.knownMax": "Katalog-Limit des Modells: {tokens} Tokens.",
   "settings.ai.profile.long": "Lange Texte (12.288 Tokens)",
   "settings.ai.profile.quick": "Schnell (1.024 Tokens)",
+  "settings.ai.profile.refusedLimit": "Das Ausgabeziel passt nicht zum bekannten Limit des Modells ({tokens} Tokens). Wähle ein kürzeres Profil, einen kleineren eigenen Wert oder ein Modell mit größerem Ausgabelimit.",
   "settings.ai.provider.deleteBody": "„{name}“ wird gelöscht; ein gespeicherter API-Schlüssel verschwindet mit ihm. Solange Modelle auf diesen Provider zeigen, verweigert das Atelier das Löschen.",
   "settings.ai.provider.deleteTitle": "Provider löschen?",
   "settings.ai.provider.edit": "Bearbeiten",

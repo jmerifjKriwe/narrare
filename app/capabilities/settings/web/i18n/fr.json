@@ -88,6 +88,7 @@
   "settings.ai.profile.knownMax": "Plafond de sortie catalogué du modèle : {tokens} tokens.",
   "settings.ai.profile.long": "Textes longs (12 288 tokens)",
   "settings.ai.profile.quick": "Rapide (1 024 tokens)",
+  "settings.ai.profile.refusedLimit": "La cible de sortie ne tient pas dans la limite connue du modèle ({tokens} tokens). Choisis un profil plus court, une valeur personnalisée plus petite, ou un modèle avec une limite de sortie plus grande.",
   "settings.ai.provider.deleteBody": "« {name} » est supprimé ; une clé API enregistrée disparaît avec lui. Tant que des modèles pointent vers ce fournisseur, l'atelier refuse la suppression.",
   "settings.ai.provider.deleteTitle": "Supprimer le fournisseur ?",
   "settings.ai.provider.edit": "Modifier",
