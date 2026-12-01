@@ -296,7 +296,9 @@ class AssignmentUpdate(BaseModel):
     two-state semantics, so a save that omits the field states ``balanced``
     by that fact. A custom number above the assigned model's stored
     ``max_output_tokens`` is refused by the service's gate (422 naming the
-    field); with no stored ceiling nothing bounds it.
+    field). With no stored ceiling the catalog's own output limit is the
+    ceiling: a custom number or a named constant above it is refused the same
+    way, naming that limit; with neither known nothing bounds the choice.
     """
 
     profile_id: UUID | None

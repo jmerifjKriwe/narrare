@@ -96,10 +96,11 @@ class ModelState:
     with — so the page never derives a second truth about what the catalog
     carries. ``catalog_max_output_tokens`` is that lookup's own output
     ceiling for the model string, read-only: the assignment gate bounds a
-    custom choice by the model's stored ``max_output_tokens`` alone (the
-    catalog prices the call and is no ceiling, W8 ruling 5), so the
-    Aufgaben editor needs this answer beside it to name — and refuse
-    above — the one limit the provider is known to enforce. ``last_error_code``
+    custom choice by the model's stored ``max_output_tokens`` when one exists
+    and by this catalog number when none does (the catalog prices the call
+    and never caps a resolved profile, W8 ruling 5), so the Aufgaben editor
+    needs this answer to name — and refuse above — the one limit the provider
+    is known to enforce. ``last_error_code``
     and ``last_error_at`` are the model's newest audit row's, present only
     when that call failed: a later success clears the mark, because the
     mark speaks about the *last* call, not the worst.
@@ -477,9 +478,15 @@ class ModelService:
         ``balanced``, no two-state semantics. A custom choice is bounded to a
         known ceiling at save: a number above the assigned model's stored
         ``max_output_tokens`` is refused with the field (never silently
-        clamped, the allocator's own rule), and with no stored ceiling
-        nothing bounds it — the number stands, uncapped, the same rule
-        resolution reads by.
+        clamped, the allocator's own rule). With no stored ceiling the
+        catalog's own output limit is the known ceiling, so a target above it
+        — a custom number or a named constant — is refused the same way,
+        naming the limit: the provider enforces it, and a raw writer outside
+        the editor must not store a call it would reject. A stored ceiling
+        bounds the custom choice; the editor's larger-of cap names a stored
+        ceiling above the catalog, while this gate reads the catalog only when
+        the row stores none. With neither known nothing bounds the choice, and
+        resolution caps a named profile at the stored ceiling as before.
         """
         if not task_key:
             raise ProfileRefusedError(("task_key",), "a task key cannot be empty")
@@ -500,6 +507,24 @@ class ModelService:
                 f" stored ceiling of {ceiling}; pick a number at or under it,"
                 " a named profile, or raise the model's max_output_tokens",
             )
+        if ceiling is None:
+            provider = await self._providers().get(profile.provider_id)
+            info = self._catalog_info(profile, provider) if provider is not None else None
+            known_limit = info.max_output_tokens if info is not None else None
+            if known_limit is not None:
+                if known_limit <= 1:
+                    raise ProfileRefusedError(
+                        ("output_profile",),
+                        f"the model's catalog output limit of {known_limit} tokens"
+                        " cannot serve a task; assign a different model",
+                    )
+                if choice.target > known_limit:
+                    raise ProfileRefusedError(
+                        ("output_profile",),
+                        f"an output of {choice.target} tokens is above the model's"
+                        f" catalog limit of {known_limit}; pick a number at or under"
+                        " it or a shorter named profile",
+                    )
         assignment = await assignments.set(task_key, profile.id, choice.name, choice.custom)
         await self.session.commit()
         return assignment
