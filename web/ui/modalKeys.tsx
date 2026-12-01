@@ -150,7 +150,7 @@ export function useModalKeys(
       className={
         spoken === null
           ? "sr-only"
-          : "rounded border border-rule bg-surface-container-low px-2.5 py-1.5 text-meta text-muted"
+          : "mt-3 rounded border border-rule bg-surface-container-low px-2.5 py-1.5 text-meta text-muted"
       }
     >
       {spoken}
