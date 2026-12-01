@@ -593,6 +593,10 @@ const SETTINGS_ROW = {
   daily_goal_words: 500,
   update_check_interval_days: 7,
   email: "h.calder@station7.de",
+  author_typology: null,
+  dramatic_form: null,
+  ai_role: null,
+  canon_strictness: null,
 };
 
 describe("useSettingsQuery — the tolerant read keeps a settled row through an outage", () => {
@@ -602,6 +606,10 @@ describe("useSettingsQuery — the tolerant read keeps a settled row through an 
     author_name: "H. Calder",
     daily_goal_words: 500,
     email: "h.calder@station7.de",
+    author_typology: null,
+    dramatic_form: null,
+    ai_role: null,
+    canon_strictness: null,
   };
   const NULLS = {
     locale: null,
@@ -609,6 +617,10 @@ describe("useSettingsQuery — the tolerant read keeps a settled row through an 
     author_name: null,
     daily_goal_words: null,
     email: null,
+    author_typology: null,
+    dramatic_form: null,
+    ai_role: null,
+    canon_strictness: null,
   };
 
   it("keeps the settled row when a refetch throws", async () => {

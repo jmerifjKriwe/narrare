@@ -83,11 +83,16 @@ export type SettingsPayload = {
   daily_goal_words?: number | null;
   update_check_interval_days?: number | null;
   email?: string | null;
+  author_typology?: string | null;
+  dramatic_form?: string | null;
+  ai_role?: string | null;
+  canon_strictness?: number | null;
 };
 
 /**
- * The stored settings row, as `{ locale, theme, author_name,
- * daily_goal_words, email }` — the same contract the boot effect in the
+ * The stored settings row, as `{ locale, theme, author_name, daily_goal_words,
+ * email, author_typology, dramatic_form, ai_role, canon_strictness }` — the
+ * same contract the boot effect in the
  * shell used to own: an answer carries the row's choices, an unreachable
  * service resolves to `null`s, and the browser's language and the system's
  * colour scheme decide from there. The outage is an answer, not an error
@@ -95,7 +100,9 @@ export type SettingsPayload = {
  * fields (W4 Tasks 10/19) ride the same read: the chrome's user block
  * names `author_name`, falling back to the row's `email` label, and the
  * book-settings atelier section edits the name and the daily goal — the
- * settings capability owns the user row.
+ * settings capability owns the user row. The atelier's four wizard
+ * defaults (#905) ride the same row: they are user scope, the explicit
+ * source a new book inherits from, and `null` is the honest unset.
  */
 export type SettingsRow = {
   locale: string | null;
@@ -103,6 +110,10 @@ export type SettingsRow = {
   author_name: string | null;
   daily_goal_words: number | null;
   email: string | null;
+  author_typology: string | null;
+  dramatic_form: string | null;
+  ai_role: string | null;
+  canon_strictness: number | null;
 };
 
 /** The settings surface's row: the chrome's fields plus the update check. */
@@ -112,7 +123,17 @@ export type SettingsReadRow = SettingsRow & {
 
 /** The outage's answer: the nulls the boot gate opens on. */
 function emptySettingsRow(): SettingsRow {
-  return { locale: null, theme: null, author_name: null, daily_goal_words: null, email: null };
+  return {
+    locale: null,
+    theme: null,
+    author_name: null,
+    daily_goal_words: null,
+    email: null,
+    author_typology: null,
+    dramatic_form: null,
+    ai_role: null,
+    canon_strictness: null,
+  };
 }
 
 /** The tolerant read's success shape, from any settings payload. */
@@ -123,6 +144,10 @@ export function settingsRow(data: SettingsPayload | undefined): SettingsRow {
     author_name: data?.author_name ?? null,
     daily_goal_words: data?.daily_goal_words ?? null,
     email: data?.email ?? null,
+    author_typology: data?.author_typology ?? null,
+    dramatic_form: data?.dramatic_form ?? null,
+    ai_role: data?.ai_role ?? null,
+    canon_strictness: data?.canon_strictness ?? null,
   };
 }
 
@@ -183,16 +208,22 @@ export function useSettings(): UseQueryResult<SettingsReadRow> {
   });
 }
 
-/** The fields a profile save may carry: only these reach the PATCH body,
- *  beside the locale every settings write carries (the schema's own rule).
- *  `null` is the cleared state for the name and the goal — back to the email
- *  label and no goal; the update check's interval rides its wire name and a
+/** The fields a settings save may carry: the profile's two, the update
+ *  check's interval and the atelier's four wizard defaults. Only these reach
+ *  the PATCH body, beside the locale every settings write carries (the
+ *  schema's own rule). `null` is the cleared state for the name and the goal
+ *  — back to the email label and no goal; `null` on an atelier answer is its
+ *  honest unset. The update check's interval rides its wire name and a
  *  carried `null` resets it to the product default. An absent field keeps the
  *  stored answer. */
 export type SettingsChanges = {
   authorName?: string | null;
   dailyGoalWords?: number | null;
   update_check_interval_days?: number | null;
+  authorTypology?: string | null;
+  dramaticForm?: string | null;
+  aiRole?: string | null;
+  canonStrictness?: number | null;
 };
 
 /**
@@ -200,7 +231,7 @@ export type SettingsChanges = {
  * settings ride this same endpoint through their own hook — the settings
  * surface's home is here, beside the row's reads): the locale is ALWAYS
  * carried, present and nullable, so the caller hands the stored one through
- * unchanged; the profile fields ride only when carried. The write
+ * unchanged; the profile and atelier fields ride only when carried. The write
  * invalidates the whole `["settings"]` prefix — the chrome's row and the
  * surface's strict read move together — and the activity aggregate, whose
  * daily goal the row carries. A refusal carries its status and the 422's
@@ -212,18 +243,35 @@ export function useUpdateSettings(): UseMutationResult<
   { locale: string | null } & SettingsChanges
 > {
   return useMutation({
-    mutationFn: async ({ locale, authorName, dailyGoalWords, update_check_interval_days }) => {
+    mutationFn: async ({
+      locale,
+      authorName,
+      dailyGoalWords,
+      update_check_interval_days,
+      authorTypology,
+      dramaticForm,
+      aiRole,
+      canonStrictness,
+    }) => {
       const body: {
         locale: string | null;
         author_name?: string | null;
         daily_goal_words?: number | null;
         update_check_interval_days?: number | null;
+        author_typology?: string | null;
+        dramatic_form?: string | null;
+        ai_role?: string | null;
+        canon_strictness?: number | null;
       } = { locale };
       if (authorName !== undefined) body.author_name = authorName;
       if (dailyGoalWords !== undefined) body.daily_goal_words = dailyGoalWords;
       if (update_check_interval_days !== undefined) {
         body.update_check_interval_days = update_check_interval_days;
       }
+      if (authorTypology !== undefined) body.author_typology = authorTypology;
+      if (dramaticForm !== undefined) body.dramatic_form = dramaticForm;
+      if (aiRole !== undefined) body.ai_role = aiRole;
+      if (canonStrictness !== undefined) body.canon_strictness = canonStrictness;
       const { error, response } = await client.PATCH("/api/settings", { body });
       if (!response.ok) {
         throw refused("settings update refused", response, error);
