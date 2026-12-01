@@ -1589,6 +1589,47 @@ describe("the door is shut for the interview the handover saved", () => {
   });
 });
 
+describe("the transcript stamps its turns in the app's language", () => {
+  it("asks Intl for the chosen catalogue, never for the browser's", async () => {
+    // A browser in English must not decide a French app's clock. The host's
+    // default locale would hide that in a unit test, so the stamp is read at
+    // Intl's door: the formatter it builds must name the app's language.
+    const real = Intl.DateTimeFormat;
+    const asked: Array<{ locale: string; options?: Intl.DateTimeFormatOptions }> = [];
+    const spy = vi.spyOn(Intl, "DateTimeFormat").mockImplementation(function (
+      this: unknown,
+      locale?: Intl.LocalesArgument,
+      options?: Intl.DateTimeFormatOptions,
+    ) {
+      asked.push({ locale: String(locale), options });
+      return new real(locale, options);
+    } as unknown as typeof Intl.DateTimeFormat);
+    try {
+      vi.stubGlobal("navigator", { language: "en-US", languages: ["en-US"] });
+      applyLocale("fr");
+      detail = sessionDetail({
+        turns: [
+          turn({
+            seq: 1,
+            role: "user",
+            text: "Bonjour.",
+            created_at: "2026-11-24T14:02:00Z",
+          }),
+        ],
+      });
+      renderPanel();
+      await readySession();
+
+      const stamp = asked.find(
+        (call) => call.options?.hour === "2-digit" && call.options?.minute === "2-digit",
+      );
+      expect(stamp?.locale).toBe("fr");
+    } finally {
+      spy.mockRestore();
+    }
+  });
+});
+
 describe("the scrollable regions stay on the keyboard", () => {
   it("the proposal's bounded body is a focusable scroll region", async () => {
     detail = sessionDetail({ proposal: proposal({ name: "Resonanz-Transponder LC-89" }) });
