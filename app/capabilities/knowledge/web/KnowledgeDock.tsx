@@ -209,12 +209,12 @@ function FindingCard({
           severity field exists — the tone is the finding kind's own. */}
       <div data-severity-rail aria-hidden="true" className="absolute bottom-0 left-0 top-0 w-1 bg-warning" />
       <div className="mb-1.5 flex items-start justify-between gap-2 pl-2">
-        <h4 className="flex items-start gap-1 text-meta font-semibold text-primary">
+        <h3 className="flex items-start gap-1 text-meta font-semibold text-primary">
           <span className="mt-0.5 shrink-0 text-warning">
             <Icon name="warning" size={13} />
           </span>
           {finding.summary}
-        </h4>
+        </h3>
         <span className="shrink-0 rounded bg-warning/10 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-warning">
           {t("knowledge.dock.conflict")}
         </span>
@@ -289,7 +289,7 @@ function SuggestionCard({
           {entityTypeLabel(t, suggestion.type)}
         </span>
       </div>
-      <h4 className="text-meta font-semibold text-foreground">{suggestion.name}</h4>
+      <h3 className="text-meta font-semibold text-foreground">{suggestion.name}</h3>
       {suggestion.description !== null && (
         <p className="mt-1 text-meta leading-relaxed text-muted">{suggestion.description}</p>
       )}
