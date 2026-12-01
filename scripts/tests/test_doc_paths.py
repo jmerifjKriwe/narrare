@@ -1,0 +1,182 @@
+"""Documents that describe the repo today point at paths that exist."""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+
+SPEC = Path("docs/superpowers/specs/2026-10-21-narrare-v2-architecture-design.md")
+EXPLICIT = (
+    "README.md",
+    "CONTRIBUTING.md",
+    "TESTING.md",
+    "AGENTS.md",
+    SPEC.as_posix(),
+    "docs/superpowers/follow-ups.md",
+)
+GLOBS = ("docs/_shared/*.md", "docs/architecture/**/*.md", "docs/user/*.md")
+FOUND = {path.relative_to(ROOT) for pattern in GLOBS for path in ROOT.glob(pattern)}
+DOCUMENTS = tuple(sorted({Path(name) for name in EXPLICIT} | FOUND))
+
+# Spec §3 is a target structure. The spec records that these are not built.
+PLANNED = {
+    "app/kernel/events": "spec §3 target structure; the spec says kernel/events is not built",
+}
+
+FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
+INLINE_CODE = re.compile(r"(`+)(.+?)\1", re.DOTALL)
+HTML_COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
+REFERENCE = re.compile(r"^ {0,3}\[(?!\^)[^\]]+\]:\s*(\S+)")
+TREE_ENTRY = re.compile(
+    r"^(?P<indent> *)(?P<name>[A-Za-z0-9._@-]+(?:/[A-Za-z0-9._@-]+)*)/"
+    r"(?:(?: {2,})(?P<desc>\S.*))?\s*$"
+)
+SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:")
+
+
+def _read(doc: Path) -> str:
+    path = ROOT / doc
+    assert path.is_file(), f"{doc.as_posix()} is missing from the covered set"
+    return path.read_text(encoding="utf-8")
+
+
+def _scan(text: str) -> tuple[list[tuple[int, str]], list[list[tuple[int, str]]]]:
+    prose: list[tuple[int, str]] = []
+    blocks: list[list[tuple[int, str]]] = []
+    marker: str | None = None
+    block: list[tuple[int, str]] = []
+    for number, line in enumerate(text.splitlines(), 1):
+        match = FENCE.match(line)
+        if match:
+            char = match.group(1)[0]
+            if marker is None:
+                marker, block = char, []
+            elif char == marker:
+                blocks.append(block)
+                marker = None
+            continue
+        (prose if marker is None else block).append((number, line))
+    return prose, blocks
+
+
+def _blank(match: re.Match[str]) -> str:
+    return re.sub(r"[^\n]", " ", match.group(0))
+
+
+def _target(raw: str) -> str:
+    match = re.match(r"<([^>]*)>|(\S+)", raw.strip())
+    return (match.group(1) or match.group(2)).split("#", 1)[0] if match else ""
+
+
+def _link_targets(line: str) -> list[str]:
+    targets: list[str] = []
+    start = 0
+    while True:
+        open_at = line.find("](", start)
+        if open_at == -1:
+            return targets
+        depth, index = 1, open_at + 2
+        while index < len(line):
+            char = line[index]
+            if char == "(":
+                depth += 1
+            elif char == ")":
+                depth -= 1
+                if depth == 0:
+                    targets.append(line[open_at + 2 : index])
+                    break
+            index += 1
+        start = index + 1 if depth == 0 else open_at + 2
+
+
+def _link_problems(doc: Path, text: str) -> list[str]:
+    prose, _ = _scan(text)
+    joined = "\n".join(line for _, line in prose)
+    masked = INLINE_CODE.sub(_blank, HTML_COMMENT.sub(_blank, joined)).split("\n") if prose else []
+    problems: list[str] = []
+    reported: set[str] = set()
+    for (number, _), line in zip(prose, masked, strict=True):
+        raw_targets = _link_targets(line)
+        reference = REFERENCE.match(line)
+        if reference:
+            raw_targets.append(reference.group(1))
+        for raw in raw_targets:
+            target = _target(raw)
+            if not target or target.startswith("/") or SCHEME.match(target):
+                continue
+            if not (ROOT / doc.parent / target).exists() and target not in reported:
+                reported.add(target)
+                problems.append(f"{doc.as_posix()}:{number}: {target}")
+    return problems
+
+
+def _tree_directories(text: str) -> list[tuple[int, str]]:
+    _, blocks = _scan(text)
+    directories: list[tuple[int, str]] = []
+    for block in blocks:
+        entries: list[tuple[int, int, str]] = []
+        described = False
+        for number, line in block:
+            match = TREE_ENTRY.match(line)
+            if match:
+                entries.append((number, len(match.group("indent")), match.group("name")))
+                described = described or bool(match.group("desc"))
+        if len(entries) < 3 or not described:
+            continue
+        stack: list[tuple[int, Path]] = []
+        for number, indent, name in entries:
+            while stack and stack[-1][0] >= indent:
+                stack.pop()
+            path = (stack[-1][1] if stack else ROOT) / name
+            stack.append((indent, path))
+            directories.append((number, path.relative_to(ROOT).as_posix()))
+    return directories
+
+
+def _tree_problems(doc: Path, text: str) -> list[str]:
+    return [
+        f"{doc.as_posix()}:{number}: {relative}/"
+        for number, relative in _tree_directories(text)
+        if relative not in PLANNED and not (ROOT / relative).is_dir()
+    ]
+
+
+@pytest.mark.parametrize("doc", DOCUMENTS, ids=lambda doc: doc.as_posix())
+def test_covered_document_exists(doc: Path) -> None:
+    assert (ROOT / doc).is_file(), f"{doc.as_posix()} is missing"
+
+
+@pytest.mark.parametrize("doc", DOCUMENTS, ids=lambda doc: doc.as_posix())
+def test_relative_targets_resolve(doc: Path) -> None:
+    problems = _link_problems(doc, _read(doc))
+    assert not problems, "Broken relative targets:\n" + "\n".join(problems)
+
+
+@pytest.mark.parametrize("doc", DOCUMENTS, ids=lambda doc: doc.as_posix())
+def test_documented_directory_trees_exist(doc: Path) -> None:
+    problems = _tree_problems(doc, _read(doc))
+    assert not problems, "Tree entries without a directory:\n" + "\n".join(problems)
+
+
+def test_regressions() -> None:
+    clean = (
+        "[a](/settings) [b](//host/path) [c](tel:123) [d](HTTPS://example.test) "
+        "[e](ftp:x) [f](#anchor)\n<!-- [g](missing.md) -->\n[ref]: /settings\n"
+    )
+    assert _link_problems(Path("synthetic.md"), clean) == []
+    assert _link_targets("see [a](docs/a_(b).md)") == ["docs/a_(b).md"]
+    assert _link_problems(Path("synthetic.md"), "[^1]: See the guide.\n") == []
+    references = "[a](missing.md)\n[b]: missing.md\n[ref]: other-missing.md\n"
+    assert _link_problems(Path("synthetic.md"), references) == [
+        "synthetic.md:1: missing.md",
+        "synthetic.md:3: other-missing.md",
+    ]
+
+
+def test_regression_missing_tree_directory_is_reported() -> None:
+    text = "```\napp/\n  kernel/\n    db/     built\n    missing/   not built\n```\n"
+    assert _tree_problems(Path("synthetic.md"), text) == ["synthetic.md:5: app/kernel/missing/"]
