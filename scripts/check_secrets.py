@@ -25,7 +25,7 @@ cause of the pre-commit slowness / VM overload):
 
 The wrapper deliberately does not hide findings or create a baseline; if
 historical findings appear (full mode), they must be reviewed and explicitly
-baselined by a follow-up governance decision.
+baselined by a governance decision.
 
 Exit codes:
     0    No secrets found

@@ -53,7 +53,7 @@ from a fresh clone to a running stack and points at the rule pages.
 
 `superpowers/` holds the dated plans, specs and reports of finished work
 packages — read one only when a comment points at it. Its
-[follow-ups page](superpowers/follow-ups.md) indexes the open findings.
+[follow-ups page](superpowers/follow-ups.md) indexes the open bugs, enhancements and epics.
 
 [`design/stitch/`](design/stitch/README.md) holds the exported Stitch design
 drafts of the shell — 78 screens by area, the design system behind them, and

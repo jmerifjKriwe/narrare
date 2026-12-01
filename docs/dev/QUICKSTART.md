@@ -5,7 +5,7 @@ rule files linked below are authoritative; this page only points at them.
 
 ## Orientation
 
-- [AGENTS.md](../../AGENTS.md) — the dispatch rules, the lanes, follow-ups and
+- [AGENTS.md](../../AGENTS.md) — the dispatch rules, the lanes, issue taxonomy and
   Git.
 - [docs/_shared/CONSTRAINTS.md](../_shared/CONSTRAINTS.md) — the five standing
   rules and the shape of a capability.
@@ -45,7 +45,7 @@ surface.
   and [Before You PR](../../CONTRIBUTING.md#before-you-pr)
 - **Merge drivers** — see
   [Git merge drivers](../../CONTRIBUTING.md#git-merge-drivers)
-- **Follow-ups** — [AGENTS.md: Follow-ups](../../AGENTS.md#follow-ups) and
+- **Issues and epics** — [AGENTS.md: Issues](../../AGENTS.md#issues) and
   [docs/superpowers/follow-ups.md](../superpowers/follow-ups.md)
 - **Lanes** — [AGENTS.md: Frontend & UI](../../AGENTS.md#frontend--ui)
 - **Git and commits** — [AGENTS.md: Git](../../AGENTS.md#git)

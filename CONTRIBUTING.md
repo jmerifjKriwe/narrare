@@ -82,11 +82,11 @@ The commit-message hook refuses a missing line and a placeholder value (`none`,
 `n/a`, `-`, `nothing`, `tbd`); whether a sentence is honest stays review's call.
 
 Work no user can observe — including internal production code, tooling, CI,
-tests, dependencies, plans, specs, follow-ups and process — uses a hidden type:
+tests, dependencies, plans, specs, issue tracking and process — uses a hidden type:
 `chore`, `refactor`, `test`, `ci`, `build` or `style`. A development document is
 `chore(docs): …`; only documentation a user reads is `docs: …`. The same rule
 applies to scopes that name development work (`ci`, `tooling`, `tests`, `e2e`,
-`gates`, `repo`, `deps`, `hooks`, `plan`, `process`, `follow-ups`): they belong
+`gates`, `repo`, `deps`, `hooks`, `plan`, `process`, `epics`): they belong
 under a hidden type even when the change is a feature or a fix to that tooling.
 
 The scope convention lives in [`AGENTS.md`](AGENTS.md) and is checked in review.
