@@ -3,15 +3,19 @@
 """The Allgemein surface on the real stack (W7 Task 5): the settings
 capability's first page, proven over browser, API and Postgres.
 
-The profile round-trip walks the one dirty form's own contract — a pristine
+The profile round-trip walks the profile form's own contract — a pristine
 save makes no ask (the wire listener proves the silence, not just the row's
 equality), the save carries only the dirtied fields, a carried null clears
 and an absent field keeps — and asks the server back after every leg,
 so the fields the browser holds and the users row Postgres keeps are proven
-to be one truth. The immediate controls ride the existing seams: a language
-card re-renders the chrome at once through the one language contract (the
-rail's own gear label flips with the page's), the theme cards and the rail's
-toggle share the one theme write, and the boot re-adopts what the row keeps —
+to be one truth. The Atelier-Standard leg (#905) walks the page's second
+dirty form the same way: the four answers a new book inherits are edited
+through the real controls, one explicit save lands them on the user row, and
+a reload reads them back. The immediate controls ride the existing seams: a
+language card re-renders the chrome at once through the one language contract
+(the rail's own gear label flips with the page's), the theme cards and the
+rail's toggle share the one theme write, and the boot re-adopts what the row
+keeps —
 and no write ever wipes a standing sibling: a language choice keeps the dark
 theme, a profile save keeps both, a theme write keeps the profile (the
 isolation leg). The user-block menu's doors and the gear in the
@@ -35,6 +39,7 @@ from playwright.sync_api import Page, Request, expect
 
 from app.capabilities.settings.e2e.conftest import (
     DATABASE,
+    SETUP_ANSWERS,
     await_settings,
     create_default_model,
     create_provider,
@@ -78,6 +83,13 @@ OFFLINE_BODY = "Lokaler Fake-Treiber aktiv. Eingaben verbleiben auf diesem Rechn
 MENU_TRIGGER = re.compile(r"^Benutzerprofil:")
 RAIL_THEME_SYSTEM = "Erscheinungsbild: System. Wechseln zu Hell."
 
+# The Atelier-Standard section's own words (#905), de-DE context.
+ATELIER_HEADING = "Atelier-Standard"
+ATELIER_SAVE = "Atelier-Standard speichern"
+ATELIER_NOTE = "Bücher-Einstellungen können diese Antworten pro Buch überschreiben."
+FORM_LABEL = "Dramatische Form"
+CANON_LABEL = "Kanon-Strenge"
+
 
 def _author(page: Page):
     return page.get_by_label(NAME_LABEL)
@@ -94,6 +106,22 @@ def _user_row() -> list[tuple[object, ...]]:
         "SELECT locale, theme, author_name, daily_goal_words FROM users WHERE id = :id",
         {"id": str(LOCAL_USER_ID)},
     )
+
+
+def _atelier_row() -> list[tuple[object, ...]]:
+    """The users row's four atelier answers as Postgres keeps them — the
+    inheritance source itself, not the form's rendering of it."""
+    return rows(
+        DATABASE,
+        "SELECT author_typology, dramatic_form, ai_role, canon_strictness"
+        " FROM users WHERE id = :id",
+        {"id": str(LOCAL_USER_ID)},
+    )
+
+
+def _atelier(page: Page):
+    """The Atelier-Standard section, the page's second dirty form."""
+    return page.locator("section").filter(has=page.get_by_role("heading", name=ATELIER_HEADING))
 
 
 def test_the_profile_round_trip_lands_on_the_row(page: Page, installed: Stack) -> None:
@@ -401,8 +429,9 @@ def test_the_refusals_keep_every_answer(page: Page, installed: Stack) -> None:
     assert row["daily_goal_words"] is None
     expect(_author(page)).to_have_value("Erika Quell")  # a refusal never eats the work
 
-    # Verwerfen retires the answers and the badge.
-    page.get_by_role("button", name=DISCARD).click()
+    # Verwerfen retires the answers and the badge. The atelier form's own
+    # discard carries the section name, so the profile's is exact.
+    page.get_by_role("button", name=DISCARD, exact=True).click()
     expect(_author(page)).to_have_value("")
     expect(page.get_by_text(DIRTY)).to_have_count(0)
 
@@ -494,4 +523,68 @@ def test_the_dark_settings_clear_the_axe_floor(page: Page, installed: Stack) -> 
     expect(trigger).to_have_accessible_name("Benutzerprofil: EQ Erika Quell")
     trigger.click()
     expect(page.get_by_role("menu", name="Benutzerprofil")).to_be_visible()
+    assert_accessible(page)
+
+
+def test_the_atelier_standard_saves_and_survives_a_reload(page: Page, installed: Stack) -> None:
+    """#905's settings leg: the second dirty form owns the four answers a new
+    book inherits. The fresh face is setup's own row — the user row setup
+    wrote in the same transaction as its book — and the four controls edit it
+    through the real diff-only save: a card click, the form's select, a role
+    card and two arrow steps on the canon track dirty the form, one explicit
+    save carries them to the wire, and a fresh boot reads the row back into
+    every control. The Postgres row is the honest check, not the form."""
+    goto_settings(page)
+    section = _atelier(page)
+    save = section.get_by_role("button", name=ATELIER_SAVE)
+
+    # The fresh face: setup wrote both rows, so the atelier opens on the same
+    # four answers the setup book carries — clean, with the override note.
+    expect(section.get_by_role("heading", name=ATELIER_HEADING)).to_be_visible()
+    expect(section.get_by_role("radio", name="Plantser")).to_be_checked()
+    expect(section.get_by_label(FORM_LABEL)).to_have_value(SETUP_ANSWERS["dramatic_form"])
+    expect(section.get_by_role("radio", name="Lektor")).to_be_checked()
+    expect(section.get_by_role("slider", name=CANON_LABEL)).to_have_value(
+        str(SETUP_ANSWERS["canon_strictness"])
+    )
+    expect(section.get_by_text(ATELIER_NOTE)).to_be_visible()
+    expect(save).to_be_disabled()
+    expect(page.get_by_text(DIRTY)).to_have_count(0)
+
+    # The four answers, dirtied through the real controls. The canon track
+    # starts at its stored 3, so the arrows move natively: 4, then 5.
+    section.get_by_text("Plotter", exact=True).click()
+    section.get_by_label(FORM_LABEL).select_option("heros-journey")
+    section.get_by_text("Sparring", exact=True).click()
+    canon = section.get_by_role("slider", name=CANON_LABEL)
+    canon.press("ArrowRight")
+    canon.press("ArrowRight")
+    expect(canon).to_have_value("5")
+    expect(page.get_by_text(DIRTY)).to_be_visible()
+    expect(save).to_be_enabled()
+
+    # One explicit save: the badge retires, the button rests, and the wire's
+    # own row carries the four answers — a diff-only PATCH that changed them.
+    save.click()
+    expect(page.get_by_text(DIRTY)).to_have_count(0)
+    expect(save).to_be_disabled()
+    await_settings(
+        author_typology="plotter",
+        dramatic_form="heros-journey",
+        ai_role="sparring",
+        canon_strictness=5,
+    )
+    assert _atelier_row() == [("plotter", "heros-journey", "sparring", 5)]
+
+    # Persistence: a fresh boot reads the row back into every control, and
+    # the named canon badge speaks the stored level.
+    page.reload()
+    expect_settings(page)
+    section = _atelier(page)
+    expect(section.get_by_role("radio", name="Plotter")).to_be_checked()
+    expect(section.get_by_label(FORM_LABEL)).to_have_value("heros-journey")
+    expect(section.get_by_role("radio", name="Sparring")).to_be_checked()
+    expect(section.get_by_role("slider", name=CANON_LABEL)).to_have_value("5")
+    expect(section.get_by_text("Stufe 5 von 5 · Strikt")).to_be_visible()
+    expect(section.get_by_role("button", name=ATELIER_SAVE)).to_be_disabled()
     assert_accessible(page)

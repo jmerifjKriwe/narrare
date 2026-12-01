@@ -197,31 +197,63 @@ def set_theme(theme: str) -> None:
     response.raise_for_status()
 
 
-def set_daily_goal(words: int | None) -> None:
-    """The atelier's daily goal — the settings PATCH the banner's aggregate
-    reads (W4 row 25). The stored locale rides along untouched: absent and
-    null are different answers, so the read's own value is carried back."""
+def _patch_settings(**fields: Any) -> None:
+    """The settings PATCH with the stored locale carried along untouched.
+
+    Absent and null are different answers, so the read's own locale rides
+    back on every partial write; the carry contract lives here once, so a
+    change to it cannot drift a setter (#933's class)."""
     with _client() as client:
         current = client.get("/api/settings")
         current.raise_for_status()
         response = client.patch(
             "/api/settings",
-            json={"locale": current.json()["locale"], "daily_goal_words": words},
+            json={"locale": current.json()["locale"], **fields},
         )
     response.raise_for_status()
+
+
+def set_daily_goal(words: int | None) -> None:
+    """The atelier's daily goal — the settings PATCH the banner's aggregate
+    reads (W4 row 25)."""
+    _patch_settings(daily_goal_words=words)
 
 
 def set_author_name(name: str | None) -> None:
     """The profile's author name (W4 D9/D22) — the chrome user block's
-    label. The stored locale rides along untouched, the daily-goal rule."""
+    label."""
+    _patch_settings(author_name=name)
+
+
+def set_atelier(
+    *,
+    author_typology: str | None,
+    dramatic_form: str | None,
+    ai_role: str | None,
+    canon_strictness: int | None,
+) -> None:
+    """The atelier standard's four answers (#905) — the settings PATCH the
+    `/settings` section writes, and the explicit source a new book inherits
+    from. A carried ``None`` clears an answer."""
+    _patch_settings(
+        author_typology=author_typology,
+        dramatic_form=dramatic_form,
+        ai_role=ai_role,
+        canon_strictness=canon_strictness,
+    )
+
+
+def read_atelier() -> dict[str, Any]:
+    """The atelier standard as the settings read carries it — the source a
+    new book inherits from, asked directly (the four answers alone)."""
     with _client() as client:
-        current = client.get("/api/settings")
-        current.raise_for_status()
-        response = client.patch(
-            "/api/settings",
-            json={"locale": current.json()["locale"], "author_name": name},
-        )
+        response = client.get("/api/settings")
     response.raise_for_status()
+    row: dict[str, Any] = response.json()
+    return {
+        field: row[field]
+        for field in ("author_typology", "dramatic_form", "ai_role", "canon_strictness")
+    }
 
 
 def word_body(count: int) -> str:
