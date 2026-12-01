@@ -50,6 +50,7 @@ import { client } from "./api/client";
 import { registerCatalogReset } from "./catalog";
 import { endonyms, localeOrder } from "./generated/catalogs";
 import { useTranslation } from "./i18n";
+import { useShellOverlay } from "./shellOverlays";
 import {
   activateLocale,
   activeLocale,
@@ -505,6 +506,9 @@ export function LanguageChip() {
   const t = useTranslation();
   const { locale, choose } = useLanguageChoice();
   const [open, setOpen] = useState(false);
+  // The chip is a shell menu too: while it stands it owns Escape, and the
+  // writing page's ghost must stand its capture-phase listener down (#1135).
+  useShellOverlay(open);
   const menuId = useId();
   const wrapperRef = useRef<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);

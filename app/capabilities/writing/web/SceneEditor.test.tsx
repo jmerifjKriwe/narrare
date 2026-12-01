@@ -632,6 +632,40 @@ describe("Esc — the ghost owns it first", () => {
     expect(onDismiss).toHaveBeenCalled();
     expect(screen.queryByTestId("ghost-preview")).toBeNull();
   });
+
+  it("yields in the same commit the overlay opens — the listener reads the live flag (#1135)", async () => {
+    const onDismiss = vi.fn();
+    const add = vi.spyOn(document, "addEventListener");
+    const remove = vi.spyOn(document, "removeEventListener");
+    const { rerender } = render(<GhostHarness onDismiss={onDismiss} overlayOpen={false} />);
+    await screen.findByRole("textbox");
+    const captureAdds = () =>
+      add.mock.calls.filter(([type, , capture]) => type === "keydown" && capture === true).length;
+    const captureRemoves = () =>
+      remove.mock.calls.filter(([type, , capture]) => type === "keydown" && capture === true).length;
+    const addsBefore = captureAdds();
+    // The pin is self-supporting: a render that never subscribed would pass
+    // the "no new add" check for the wrong reason (#1135 review).
+    expect(addsBefore).toBeGreaterThan(0);
+
+    // The foreground flag flips. The ghost must not depend on a passive
+    // re-subscription to see it: the listener subscribed while the overlay
+    // was closed is the one that has to answer. Pre-fix the flag was a
+    // dependency, so this rerender removed and re-added the listener — the
+    // window in which a fast Escape reached the stale closure (#1135).
+    rerender(<GhostHarness onDismiss={onDismiss} overlayOpen />);
+    expect(captureAdds()).toBe(addsBefore);
+    expect(captureRemoves()).toBe(0);
+
+    // That same listener now reads the live flag: the proposal waits while
+    // the foreground surface answers its own Escape.
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(onDismiss).not.toHaveBeenCalled();
+    expect(screen.getByTestId("ghost-preview")).not.toBeNull();
+
+    add.mockRestore();
+    remove.mockRestore();
+  });
 });
 
 describe("the ghost's error face — KACHEL 8, the corrected copy", () => {
