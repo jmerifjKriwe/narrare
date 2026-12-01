@@ -8,13 +8,17 @@ caller's own transaction, so a rolled-back request leaves no job behind (D14).
 """
 
 from datetime import UTC, datetime
+from typing import TYPE_CHECKING
 from uuid import UUID, uuid4
 
-from sqlalchemy import JSON, DateTime, Integer, String, Text
+from sqlalchemy import JSON, DateTime, Integer, String, Text, select, text
 from sqlalchemy.ext.asyncio import AsyncSession  # noqa: TC002
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.kernel.db.base import UserOwned
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
 
 # The lane's whole state machine, spelled once: a row moves queued → running at
 # claim, then to done or failed; a failure may return it to queued once.
@@ -62,3 +66,53 @@ async def enqueue(
     session.add(job)
     await session.flush()  # the id exists before the caller commits
     return job
+
+
+async def lock_enqueue_lane(session: AsyncSession, lane: str) -> None:
+    """Serialize one enqueue lane for the rest of the caller's transaction.
+
+    The lock is transaction-scoped: it is released by the commit that makes
+    the enqueued job durable, or by a rollback that takes it away. Two
+    requests naming the same lane therefore execute their active-job look and
+    their insert one after the other, and the second one's statement — under
+    READ COMMITTED, a fresh snapshot — sees the first one's committed row.
+    A different lane is never delayed, so the lock is per subject, not a
+    global enqueue mutex.
+
+    ``lane`` is the caller's identity for the subject it guards; the same
+    string on both sides is the whole contract.
+    """
+    await session.execute(
+        text("SELECT pg_advisory_xact_lock(hashtextextended(:lane, 0))"), {"lane": lane}
+    )
+
+
+async def active_job(
+    session: AsyncSession,
+    user_id: UUID,
+    kind: str,
+    subjects: Mapping[str, str],
+) -> Job | None:
+    """The user's queued or running job of this kind that names these subjects.
+
+    ``subjects`` are the payload keys that identify the work's subject — the
+    novel, for the knowledge lanes — and each must match exactly. A settled
+    row is history, not a claim on the lane: only ``queued`` and ``running``
+    answer here. Oldest first, id breaking a created_at tie, so an adoption
+    is deterministic even when more than one row predates the guard.
+
+    This is the look, not the guard: callers serialize through
+    :func:`lock_enqueue_lane`, which is what keeps a concurrent pair from
+    both finding nothing.
+    """
+    return await session.scalar(
+        select(Job)
+        .where(
+            Job.user_id == user_id,
+            Job.kind == kind,
+            Job.status.in_((QUEUED, RUNNING)),
+            *(Job.payload[key].as_string() == value for key, value in subjects.items()),
+        )
+        .order_by(Job.created_at, Job.id)
+        .limit(1)
+    )

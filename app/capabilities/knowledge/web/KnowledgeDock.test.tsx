@@ -73,6 +73,21 @@ function ok(): Response {
   return new Response(null, { status: 200 });
 }
 
+/** The job ids the dock asked through `GET /api/jobs/{job_id}` — the
+ *  poll's own record, so a test can pin which job an alert watches. */
+function polledJobIds(): string[] {
+  return api.GET.mock.calls
+    .filter(([path]) => path === "/api/jobs/{job_id}")
+    .map(([, init]) =>
+      String((init as { params?: { path?: { job_id?: string } } } | undefined)?.params?.path?.job_id),
+    );
+}
+
+/** How many times one GET path was read — the refetch's count. */
+function reads(path: string): number {
+  return api.GET.mock.calls.filter(([called]) => called === path).length;
+}
+
 function findingRow(overrides: Partial<Finding> = {}): Finding {
   return {
     id: "f1",
@@ -597,6 +612,108 @@ describe("the consistency trigger rides the job lane honestly", () => {
     expect(screen.queryByText(de["knowledge.dock.checkBusy"])).toBeNull();
   });
 
+  it("a lane-busy check explains the queued or running job", async () => {
+    jobStatus = "running";
+    api.POST.mockImplementation(async (path: string) => {
+      if (path === "/api/knowledge/consistency/{novel_id}") {
+        return {
+          data: undefined,
+          error: { detail: { code: "job-lane-busy", job_id: "j9" } },
+          response: new Response(null, { status: 409 }),
+        };
+      }
+      throw new Error(`unexpected POST: ${path}`);
+    });
+    await renderDock();
+    const trigger = await screen.findByRole("button", { name: de["knowledge.dock.check"] });
+    fireEvent.click(trigger);
+    const alert = await screen.findByRole("alert");
+    expect(within(alert).getByText(de["errors.jobLaneBusy"])).toBeTruthy();
+    expect(within(alert).queryByText(de["knowledge.dock.checkFailed"])).toBeNull();
+  });
+
+  it("a lane-busy check clears its alert when the blocking job settles", async () => {
+    jobStatus = "running";
+    api.POST.mockImplementation(async (path: string) => {
+      if (path === "/api/knowledge/consistency/{novel_id}") {
+        return {
+          data: undefined,
+          error: { detail: { code: "job-lane-busy", job_id: "j9" } },
+          response: new Response(null, { status: 409 }),
+        };
+      }
+      throw new Error(`unexpected POST: ${path}`);
+    });
+    await renderDock();
+    const trigger = await screen.findByRole("button", { name: de["knowledge.dock.check"] });
+    fireEvent.click(trigger);
+    const alert = await screen.findByRole("alert");
+    expect(within(alert).getByText(de["errors.jobLaneBusy"])).toBeTruthy();
+    // The alert watches the job the 409 named, not a lane of this dock's own.
+    expect(polledJobIds()).toContain("j9");
+
+    // The blocking job is watched by its refused id; its settle reloads the
+    // queue its result landed in BEFORE the alert leaves — the refused
+    // request itself was never accepted. Hold that refetch and prove the
+    // order: while it is parked, the alert still stands.
+    const findingsPath = "/api/knowledge/novels/{novel_id}/findings";
+    const findingsBefore = reads(findingsPath);
+    let releaseFindings: (() => void) | null = null;
+    let holdFindings = true;
+    api.GET.mockImplementation(async (path: string) => {
+      if (path === findingsPath && holdFindings) {
+        await new Promise<void>((resolve) => {
+          releaseFindings = resolve;
+        });
+      }
+      return baseGet(path);
+    });
+    jobStatus = "done";
+    await waitFor(() => expect(reads(findingsPath)).toBe(findingsBefore + 1), { timeout: 5000 });
+    expect(screen.queryByRole("alert")).not.toBeNull();
+    holdFindings = false;
+    releaseFindings!();
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull(), { timeout: 5000 });
+    expect((trigger as HTMLButtonElement).disabled).toBe(false);
+    // One reload, not one per render of the mutation object.
+    expect(reads(findingsPath)).toBe(findingsBefore + 1);
+  });
+
+  it("a lane-busy check clears when the blocking job's row is gone", async () => {
+    jobStatus = "running";
+    api.POST.mockImplementation(async (path: string) => {
+      if (path === "/api/knowledge/consistency/{novel_id}") {
+        return {
+          data: undefined,
+          error: { detail: { code: "job-lane-busy", job_id: "j9" } },
+          response: new Response(null, { status: 409 }),
+        };
+      }
+      throw new Error(`unexpected POST: ${path}`);
+    });
+    api.GET.mockImplementation(async (path: string, init?: unknown) => {
+      const jobId = (init as { params?: { path?: { job_id?: string } } } | undefined)?.params?.path
+        ?.job_id;
+      if (path === "/api/jobs/{job_id}" && jobId === "j9") {
+        return { data: undefined, response: new Response(null, { status: 404 }) };
+      }
+      return baseGet(path);
+    });
+    await renderDock();
+    const findingsPath = "/api/knowledge/novels/{novel_id}/findings";
+    const findingsBefore = reads(findingsPath);
+    const trigger = await screen.findByRole("button", { name: de["knowledge.dock.check"] });
+    fireEvent.click(trigger);
+    const alert = await screen.findByRole("alert");
+    expect(within(alert).getByText(de["errors.jobLaneBusy"])).toBeTruthy();
+    // The job row itself is gone: no resume can ever answer, so the alert
+    // leaves and the trigger is live again — and nothing is reloaded,
+    // because that job filed no result this dock could show.
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull(), { timeout: 5000 });
+    expect((trigger as HTMLButtonElement).disabled).toBe(false);
+    expect(reads(findingsPath)).toBe(findingsBefore);
+  });
+
   it("a failed job names itself after the settle — the queue still refetches", async () => {
     jobStatus = "failed";
     await renderDock();
@@ -912,6 +1029,105 @@ describe("the extraction trigger rides the job lane honestly", () => {
     expect(within(alert).getByText(de["knowledge.dock.extractFailed"])).toBeTruthy();
     expect((trigger as HTMLButtonElement).disabled).toBe(false);
     expect(screen.queryByText(de["knowledge.dock.extractBusy"])).toBeNull();
+  });
+
+  it("a lane-busy extraction explains the queued or running job", async () => {
+    jobStatus = "running";
+    api.POST.mockImplementation(async (path: string) => {
+      if (path === "/api/knowledge/extraction/{novel_id}") {
+        return {
+          data: undefined,
+          error: { detail: { code: "job-lane-busy", job_id: "j9" } },
+          response: new Response(null, { status: 409 }),
+        };
+      }
+      throw new Error(`unexpected POST: ${path}`);
+    });
+    await renderDock();
+    const trigger = await screen.findByRole("button", { name: de["knowledge.dock.extract"] });
+    fireEvent.click(trigger);
+    const alert = await screen.findByRole("alert");
+    expect(within(alert).getByText(de["errors.jobLaneBusy"])).toBeTruthy();
+    expect(within(alert).queryByText(de["knowledge.dock.extractFailed"])).toBeNull();
+  });
+
+  it("a lane-busy extraction clears its alert when the blocking job settles", async () => {
+    jobKind = "extraction";
+    jobStatus = "running";
+    api.POST.mockImplementation(async (path: string) => {
+      if (path === "/api/knowledge/extraction/{novel_id}") {
+        return {
+          data: undefined,
+          error: { detail: { code: "job-lane-busy", job_id: "j9" } },
+          response: new Response(null, { status: 409 }),
+        };
+      }
+      throw new Error(`unexpected POST: ${path}`);
+    });
+    await renderDock();
+    const trigger = await screen.findByRole("button", { name: de["knowledge.dock.extract"] });
+    fireEvent.click(trigger);
+    const alert = await screen.findByRole("alert");
+    expect(within(alert).getByText(de["errors.jobLaneBusy"])).toBeTruthy();
+
+    // The alert watches the job the 409 named, not a lane of this dock's own.
+    expect(polledJobIds()).toContain("j9");
+
+    const suggestionsPath = "/api/knowledge/novels/{novel_id}/suggestions";
+    const suggestionsBefore = reads(suggestionsPath);
+    let releaseSuggestions: (() => void) | null = null;
+    let holdSuggestions = true;
+    api.GET.mockImplementation(async (path: string) => {
+      if (path === suggestionsPath && holdSuggestions) {
+        await new Promise<void>((resolve) => {
+          releaseSuggestions = resolve;
+        });
+      }
+      return baseGet(path);
+    });
+    jobStatus = "done";
+    await waitFor(() => expect(reads(suggestionsPath)).toBe(suggestionsBefore + 1), {
+      timeout: 5000,
+    });
+    expect(screen.queryByRole("alert")).not.toBeNull();
+    holdSuggestions = false;
+    releaseSuggestions!();
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull(), { timeout: 5000 });
+    expect((trigger as HTMLButtonElement).disabled).toBe(false);
+    expect(reads(suggestionsPath)).toBe(suggestionsBefore + 1);
+  });
+
+  it("a lane-busy extraction clears when the blocking job's row is gone", async () => {
+    jobKind = "extraction";
+    jobStatus = "running";
+    api.POST.mockImplementation(async (path: string) => {
+      if (path === "/api/knowledge/extraction/{novel_id}") {
+        return {
+          data: undefined,
+          error: { detail: { code: "job-lane-busy", job_id: "j9" } },
+          response: new Response(null, { status: 409 }),
+        };
+      }
+      throw new Error(`unexpected POST: ${path}`);
+    });
+    api.GET.mockImplementation(async (path: string, init?: unknown) => {
+      const jobId = (init as { params?: { path?: { job_id?: string } } } | undefined)?.params?.path
+        ?.job_id;
+      if (path === "/api/jobs/{job_id}" && jobId === "j9") {
+        return { data: undefined, response: new Response(null, { status: 404 }) };
+      }
+      return baseGet(path);
+    });
+    await renderDock();
+    const suggestionsPath = "/api/knowledge/novels/{novel_id}/suggestions";
+    const suggestionsBefore = reads(suggestionsPath);
+    const trigger = await screen.findByRole("button", { name: de["knowledge.dock.extract"] });
+    fireEvent.click(trigger);
+    const alert = await screen.findByRole("alert");
+    expect(within(alert).getByText(de["errors.jobLaneBusy"])).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull(), { timeout: 5000 });
+    expect((trigger as HTMLButtonElement).disabled).toBe(false);
+    expect(reads(suggestionsPath)).toBe(suggestionsBefore);
   });
 
   it("a failed job names itself after the settle — the queue still refetches", async () => {
