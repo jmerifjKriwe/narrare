@@ -286,6 +286,7 @@ function ScenePaper({
   onOverwrite,
   onBodyChange,
   continuation,
+  overlayOpen,
   zenBusy,
 }: {
   novel: Novel;
@@ -296,6 +297,7 @@ function ScenePaper({
   onOverwrite: () => void;
   onBodyChange: (body: string) => void;
   continuation: Continuation;
+  overlayOpen: boolean;
   zenBusy: boolean;
 }) {
   const t = useTranslation();
@@ -352,6 +354,7 @@ function ScenePaper({
             body={entry.scene.body}
             label={t("writing.workspace.editor.proseLabel")}
             continuation={continuation}
+            overlayOpen={overlayOpen}
             language={novel.language ?? null}
             editable={!zenBusy}
             onChange={(body) => {
@@ -400,6 +403,7 @@ export function EditorColumn({
   onEnterZen,
   onEditTarget,
   continuation,
+  overlayOpen = false,
   zenBusy,
 }: {
   novel: Novel;
@@ -428,6 +432,9 @@ export function EditorColumn({
   /** The continuation's state (the page's hook) — the ghost layer and the
    *  prompt bar ride it; the empty faces carry neither. */
   continuation: Continuation;
+  /** A foreground dialog/drawer owns the keyboard (the page's overlay
+   *  state): the ghost stands down on Esc so the overlay answers first. */
+  overlayOpen?: boolean;
   /** The zen swap window stands (the page's flush → invalidate → refetch
    *  → swap): the Fokus door wears the family's busy face and the prose is
    *  locked — keystrokes in the window would die with the unmount. */
@@ -465,6 +472,7 @@ export function EditorColumn({
             onOverwrite={overwrite}
             onBodyChange={onBodyChange}
             continuation={continuation}
+            overlayOpen={overlayOpen}
             zenBusy={zenBusy}
           />
         ) : emptyChapter ? (

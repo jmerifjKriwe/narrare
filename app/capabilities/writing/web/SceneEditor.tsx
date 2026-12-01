@@ -34,12 +34,15 @@
  * [Tab] keycap pill) and KACHEL 8's corrected error face (the Grund chip,
  * the calm title, the reassurance, Erneut versuchen / Verwerfen). The
  * keyboard contract is the ghost's own: Tab accepts from the prose, Esc
- * dismisses in the CAPTURE phase — before the leave guard's bubble-phase
- * Esc, so a standing ghost is dropped first and the guard keeps its ask.
- * The proposal's arrival is spoken once, AT the streaming→pending
- * transition, through a visually-hidden live region: a live region
- * announces changes, never its initial content, so the region stands
- * empty until the draft lands — the preview itself wears no role.
+ * dismisses in the CAPTURE phase while the prose has the floor. A
+ * foreground dialog, drawer or guard stands that contract down (#1012):
+ * its own keyboard owns the press, and the ghost waits for the next one.
+ * The ghost's voice is a visually-hidden live region that stands empty at
+ * mount and changes at each transition: the stream's start speaks the
+ * writing voice (#900), the arrival speaks at streaming→pending. A live
+ * region announces changes, never its initial content, so the region
+ * stands empty until a transition — neither the preview nor the streaming
+ * chip wears a role.
  * Acceptance inserts the proposal as new paragraph(s) at the tail and emits
  * the joined body through onChange: the autosave chain owns the write (and
  * its invalidation family), exactly as a typed edit does. The pending
@@ -304,9 +307,12 @@ export function bodyToHtml(body: string): string {
 }
 
 /** KACHEL 7 — the streaming face: the pulsing ARIA chip over the growing
- *  preview, the block cursor at the wire's edge. The chip is the live
- *  announcement (once, when the stream starts); the preview itself is not
- *  a live region — a delta-by-delta readout would spam the reader. */
+ *  preview, the block cursor at the wire's edge. The chip is visual chrome,
+ *  not a live region: it mounts populated, and a live region speaks changes
+ *  only, so a mounted role="status" would stay silent (#900). The editor's
+ *  hidden region carries the stream's start instead. The preview itself is
+ *  not a live region either — a delta-by-delta readout would spam the
+ *  reader. */
 function GhostStreaming({ text }: { text: string }) {
   const t = useTranslation();
   return (
@@ -314,10 +320,7 @@ function GhostStreaming({ text }: { text: string }) {
       data-testid="ghost-preview"
       className="mt-6 rounded-lg border border-area-writing/30 bg-area-writing/5 p-3.5"
     >
-      <div
-        role="status"
-        className="mb-1.5 flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-area-writing"
-      >
+      <div className="mb-1.5 flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-area-writing">
         <span aria-hidden="true" className="h-1.5 w-1.5 animate-pulse rounded-full bg-area-writing" />
         {t("writing.workspace.ghost.writing")}
       </div>
@@ -457,6 +460,7 @@ export function SceneEditor({
   label,
   onReady,
   continuation,
+  overlayOpen = false,
   focus,
   autoFocus,
   editable = true,
@@ -475,6 +479,11 @@ export function SceneEditor({
    *  its faces and owns the keyboard contract; absent, the prose stands
    *  alone (the read-only faces, the tests of the editor itself). */
   continuation?: Continuation;
+  /** A foreground modal, drawer or other overlay owns the keyboard (the
+   *  page's overlay state, the leave guard included): the ghost's
+   *  capture-phase Esc stands down so the overlay answers first; the next
+   *  press is the ghost's own (#1012). */
+  overlayOpen?: boolean;
   /** The zen focus preset (W4 Task 18) — the dimming the plugin draws.
    *  Absent or „normal": the prose stands at full strength, the workspace's
    *  own face. The mode rides a meta transaction, never an editor rebuild. */
@@ -596,12 +605,16 @@ export function SceneEditor({
   const acceptRef = useRef(accept);
   acceptRef.current = accept;
 
-  // The ghost's keyboard contract, in the CAPTURE phase: Esc dismisses
-  // before the leave guard's bubble-phase handler ever sees it (the guard
-  // keeps its ask — the next Esc is its own). Tab accepts only from the
-  // prose, the writer's seat; everywhere else it keeps its native meaning.
+  // The ghost's keyboard contract, in the CAPTURE phase: while the prose
+  // has the floor, Esc dismisses and the leave guard's bubble-phase handler
+  // never sees that press. A foreground modal, drawer or guard stands the
+  // contract down entirely (#1012): its own Esc and focus trap answer
+  // first, and the ghost keeps the proposal for the next press. Tab
+  // accepts only from the prose, the writer's seat; everywhere else it
+  // keeps its native meaning.
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
+      if (overlayOpen) return;
       const proposal = ghost.current;
       if (proposal == null || proposal.phase === "idle") return;
       if (event.key === "Escape") {
@@ -621,7 +634,7 @@ export function SceneEditor({
     }
     document.addEventListener("keydown", onKey, true);
     return () => document.removeEventListener("keydown", onKey, true);
-  }, []);
+  }, [overlayOpen]);
 
   // The streaming start moves the caret to the prose tail — the ghost
   // appears where the writer now sits, and Tab's seat is ready. The focus
@@ -640,19 +653,23 @@ export function SceneEditor({
     }
   }, [continuation?.phase, editor]);
 
-  // The arrival announcement: the hidden live region stands empty from
-  // mount, and its text flips AT the streaming→pending transition — a
-  // live region speaks changes, never initial content, so a region mounted
-  // populated (the preview span's old role) would stay silent. Leaving
-  // pending clears the words: the next proposal's identical text is a
-  // change again, not a silence. No other phase transition speaks.
+  // The ghost's voice: the hidden live region stands empty from mount, and
+  // its text flips AT each transition — a live region speaks changes, never
+  // initial content, so a region mounted populated would stay silent. A
+  // stream start from rest (idle, or a retry after an error) speaks the
+  // writing voice (#900); the streaming→pending handoff speaks the arrival.
+  // Leaving the ghost clears the words: the next proposal's identical text
+  // is a change again, not a silence. No other phase transition speaks.
   const t = useTranslation();
   const [arrival, setArrival] = useState("");
   const prevPhase = useRef(phase);
   useEffect(() => {
-    if (prevPhase.current === "streaming" && phase === "pending") {
+    const wasStreaming = prevPhase.current === "streaming";
+    if (!wasStreaming && phase === "streaming") {
+      setArrival(t("writing.workspace.ghost.writing"));
+    } else if (wasStreaming && phase === "pending") {
       setArrival(t("writing.workspace.ghost.ready"));
-    } else if (phase !== "pending") {
+    } else if (phase !== "streaming" && phase !== "pending") {
       setArrival("");
     }
     prevPhase.current = phase;
@@ -669,9 +686,10 @@ export function SceneEditor({
         // inside, gone when it leaves (the MarkdownEditor's F18 pattern).
         className={`workspace-prose-live ${SERIF} rounded text-[1.18rem] leading-[1.85] text-foreground/95 focus-within:ring-2 focus-within:ring-focus md:text-[1.22rem]`}
       />
-      {/* The arrival's voice — visually hidden, mounted empty, filled only
-          at the streaming→pending transition (the effect above). It stands
-          whenever the ghost layer does, so the words are always a CHANGE. */}
+      {/* The ghost's voice — visually hidden, mounted empty, filled at each
+          phase transition (the effect above: the stream's start and the
+          arrival). It stands whenever the ghost layer does, so the words
+          are always a CHANGE. */}
       {continuation != null && (
         <p role="status" data-testid="ghost-announcement" className="sr-only">
           {arrival}

@@ -92,6 +92,7 @@ export function ZenMode({
   entry,
   todayWords,
   continuation,
+  overlayOpen = false,
   onBodyChange,
   onExit,
   zenBusy,
@@ -107,6 +108,9 @@ export function ZenMode({
   todayWords: number | null;
   /** The page's one continuation — the ghost's faces and the bar's ask. */
   continuation: Continuation;
+  /** A foreground dialog/drawer owns the keyboard (the page's overlay
+   *  state): the ghost stands down on Esc so the overlay answers first. */
+  overlayOpen?: boolean;
   /** Every prose edit, handed to the page's autosave (the one write path). */
   onBodyChange: (body: string) => void;
   /** The exit chip's leave — the page flushes first (the leave guard's rule). */
@@ -351,6 +355,7 @@ export function ZenMode({
               body={entry.scene.body}
               label={t("writing.workspace.editor.proseLabel")}
               continuation={continuation}
+              overlayOpen={overlayOpen}
               language={novel.language ?? null}
               focus={focus}
               autoFocus
