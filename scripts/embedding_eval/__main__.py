@@ -21,6 +21,7 @@ from urllib.parse import urlsplit
 from app.capabilities.knowledge.chunking import chunk_text
 from app.kernel.embeddings import get_embedding_provider
 from app.kernel.embeddings.contract import EmbeddingProvider  # noqa: TC001
+from app.kernel.embeddings.fake import FakeEmbeddingProvider
 from scripts.embedding_eval.corpus import KINDS, Corpus, fingerprint, load_corpus
 from scripts.embedding_eval.metrics import mrr_at, rank_scenes, recall_at
 
@@ -117,6 +118,8 @@ def _require_shape(vectors: list[list[float]], expected: int, what: str) -> None
         raise RuntimeError(f"provider returned mixed widths for {what}: {sorted(widths)}")
     if widths == {0}:
         raise RuntimeError(f"provider returned zero-width vectors for {what}")
+    if not any(value for vector in vectors for value in vector):
+        raise RuntimeError(f"provider returned only zero vectors for {what}")
 
 
 def _require_one_width(chunks: list[list[float]], queries: list[list[float]]) -> int:
@@ -192,7 +195,8 @@ async def run_bench(
     provider_name = provider.describe()
     configured = os.environ.get("NARRE_EMBEDDING_MODEL", "").strip()
     # The fake entry matches words, not a model; borrowing a real model id would mislabel it.
-    model = configured if configured and provider_name != "fake" else provider_name
+    is_fake = isinstance(provider, FakeEmbeddingProvider)
+    model = configured if configured and not is_fake else provider_name
     created = datetime.now(UTC)
     record: RunRecord = {
         "schema": SCHEMA,
@@ -221,12 +225,12 @@ async def run_bench(
     }
 
     runs_dir.mkdir(parents=True, exist_ok=True)
-    path = _free_path(runs_dir, f"{created:%Y-%m-%d-%H%M}-{slug(model)}", created)
+    path = free_path(runs_dir, f"{created:%Y-%m-%d-%H%M}-{slug(model)}", created)
     path.write_text(json.dumps(record, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     return path
 
 
-def _free_path(runs_dir: Path, stem: str, created: datetime) -> Path:
+def free_path(runs_dir: Path, stem: str, created: datetime) -> Path:
     """Never overwrite an earlier run; the minute in the name can be shared."""
     path = runs_dir / f"{stem}.json"
     attempt = 0
@@ -255,7 +259,46 @@ REPORT_COLUMNS = [
     "p50 ms",
     "Note",
 ]
-RECORD_KEYS = ("schema", "created", "variant", "corpus", "embedding", "metrics", "timings")
+
+
+def _as_record(payload: object) -> RunRecord:
+    """Accept only the shape the report reads; anything else is skipped, not guessed."""
+    if not isinstance(payload, dict):
+        raise ValueError("not a run record")
+    record = cast("dict[str, object]", payload)
+    if record.get("schema") != SCHEMA:
+        raise ValueError(f"unsupported schema {record.get('schema')!r}")
+    for key in ("created", "note", "variant"):
+        if not isinstance(record.get(key), str):
+            raise ValueError(f"run record has no usable {key}")
+    for key in ("corpus", "embedding", "metrics", "timings"):
+        if not isinstance(record.get(key), dict):
+            raise ValueError(f"run record has no usable {key}")
+    if not isinstance(record.get("per_query"), list):
+        raise ValueError("run record has no per_query")
+    corpus = cast("dict[str, object]", record["corpus"])
+    embedding = cast("dict[str, object]", record["embedding"])
+    metrics = cast("dict[str, object]", record["metrics"])
+    timings = cast("dict[str, object]", record["timings"])
+    if not isinstance(corpus.get("sha256"), str):
+        raise ValueError("run record has no corpus fingerprint")
+    dimensions = embedding.get("dimensions")
+    if not isinstance(embedding.get("provider"), str) or not isinstance(dimensions, int):
+        raise ValueError("run record has no usable embedding")
+    for key in ("recall_at_1", "recall_at_5", "mrr_at_5"):
+        if not isinstance(metrics.get(key), (int, float)):
+            raise ValueError(f"run record has no usable {key}")
+    by_kind = metrics.get("by_kind")
+    if not isinstance(by_kind, dict):
+        raise ValueError("run record has no usable by_kind")
+    for kind, entry in cast("dict[str, object]", by_kind).items():
+        if not isinstance(entry, dict):
+            raise ValueError(f"run record has a broken {kind!r} entry")
+        if not isinstance(cast("dict[str, object]", entry).get("recall_at_5"), (int, float)):
+            raise ValueError(f"run record has a broken {kind!r} entry")
+    if not isinstance(timings.get("query_p50_ms"), (int, float)):
+        raise ValueError("run record has no usable query_p50_ms")
+    return cast("RunRecord", record)
 
 
 def _cell(value: str) -> str:
@@ -308,7 +351,7 @@ def render_report(records: Sequence[RunRecord]) -> str:
         "fingerprints stay listed below, never ranked against these."
     )
     for position, (sha, group) in enumerate(ordered):
-        if position == 1:
+        if position >= 1:
             lines.extend(["", "---"])
         heading = (
             f"## Corpus {sha[:8]}"
@@ -329,10 +372,7 @@ def write_report(runs_dir: Path) -> Path:
     records: list[RunRecord] = []
     for path in sorted(runs_dir.glob("*.json")):
         try:
-            payload: object = json.loads(path.read_text(encoding="utf-8"))
-            if not isinstance(payload, dict) or any(key not in payload for key in RECORD_KEYS):
-                raise ValueError("not a run record")
-            records.append(cast("RunRecord", payload))
+            records.append(_as_record(json.loads(path.read_text(encoding="utf-8"))))
         except (OSError, ValueError) as error:
             print(f"skipping {path}: {error}", file=sys.stderr)
     if not records:
@@ -343,6 +383,14 @@ def write_report(runs_dir: Path) -> Path:
     return target
 
 
+def _limit(value: str) -> int:
+    """Accept only the range the app's own search accepts (1 to 20)."""
+    number = int(value)
+    if not 1 <= number <= 20:
+        raise argparse.ArgumentTypeError("limit must be between 1 and 20")
+    return number
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="embedding_eval")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -350,7 +398,7 @@ def main(argv: list[str] | None = None) -> int:
     run = commands.add_parser("run", help="measure one provider and write its record")
     run.add_argument("--corpus", type=Path, default=DEFAULT_CORPUS)
     run.add_argument("--chunk-size", type=int, default=DEFAULT_CHUNK_SIZE)
-    run.add_argument("--limit", type=int, default=DEFAULT_RETRIEVAL_LIMIT)
+    run.add_argument("--limit", type=_limit, default=DEFAULT_RETRIEVAL_LIMIT)
     run.add_argument("--runs-dir", type=Path, default=DEFAULT_RUNS_DIR)
     run.add_argument("--note", default="")
 

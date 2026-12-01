@@ -2,6 +2,7 @@
 
 import json
 from collections import Counter
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
@@ -11,6 +12,7 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
 from app.capabilities.knowledge.chunking import chunk_text
+from app.kernel.embeddings.fake import FakeEmbeddingProvider
 from scripts.embedding_eval.__main__ import (
     RunRecord,
     main,
@@ -466,7 +468,7 @@ async def test_run_bench_does_not_borrow_a_model_name_for_the_fake_provider(
         limit=5,
         note="unit",
         runs_dir=tmp_path / "runs",
-        provider=_NamedProvider("fake"),
+        provider=FakeEmbeddingProvider(),
     )
     record = json.loads(written.read_text(encoding="utf-8"))
     assert record["embedding"]["model"] == "fake"
@@ -628,3 +630,87 @@ def test_render_report_makes_the_largest_group_primary() -> None:
     assert text.index("## Corpus aaaa") < text.index("## Other corpora - bbbb")
     assert text.index("## Other corpora - bbbb") < text.index("newest")
     assert "\n---\n" in text
+
+
+def test_run_limit_rejects_zero_and_values_above_the_app_range() -> None:
+    for limit in ("0", "21"):
+        with pytest.raises(SystemExit):
+            main(["run", "--limit", limit])
+
+
+def test_write_report_skips_a_record_with_broken_nested_fields(tmp_path: Path) -> None:
+    runs = tmp_path / "runs"
+    runs.mkdir()
+    good = _report_record(
+        created="2026-12-01T10:00:00Z",
+        variant="good",
+        sha="aaaa",
+        recall_at_5=0.1,
+        semantic=0.1,
+        crosslingual=0.1,
+    )
+    broken = dict(good)
+    broken["metrics"] = {}
+    (runs / "good.json").write_text(json.dumps(good), encoding="utf-8")
+    (runs / "broken.json").write_text(json.dumps(broken), encoding="utf-8")
+    text = write_report(runs).read_text(encoding="utf-8")
+    assert "good" in text
+
+
+def test_write_report_skips_a_record_from_a_newer_schema(tmp_path: Path) -> None:
+    runs = tmp_path / "runs"
+    runs.mkdir()
+    good = _report_record(
+        created="2026-12-01T10:00:00Z",
+        variant="good",
+        sha="aaaa",
+        recall_at_5=0.1,
+        semantic=0.1,
+        crosslingual=0.1,
+    )
+    future = dict(good)
+    future["schema"] = 2
+    (runs / "good.json").write_text(json.dumps(good), encoding="utf-8")
+    (runs / "future.json").write_text(json.dumps(future), encoding="utf-8")
+    text = write_report(runs).read_text(encoding="utf-8")
+    assert "good" in text
+
+
+class _ZeroProvider:
+    def describe(self) -> str:
+        return "stub"
+
+    def configuration_problems(self) -> list[str]:
+        return []
+
+    async def embed(self, texts: Sequence[str]) -> list[list[float]]:
+        return [[0.0, 0.0, 0.0] for _ in texts]
+
+
+async def test_run_bench_refuses_only_zero_vectors(tmp_path: Path) -> None:
+    with pytest.raises(RuntimeError, match="zero"):
+        await run_bench(
+            corpus_path=_write_cases(tmp_path),
+            chunk_size=800,
+            limit=5,
+            note="unit",
+            runs_dir=tmp_path / "runs",
+            provider=_ZeroProvider(),
+        )
+    assert not (tmp_path / "runs").exists() or not any((tmp_path / "runs").iterdir())
+
+
+def test_free_path_never_reuses_a_taken_name(tmp_path: Path) -> None:
+    from scripts.embedding_eval.__main__ import free_path
+
+    runs = tmp_path / "runs"
+    runs.mkdir()
+    created = datetime(2026, 12, 1, 13, 41, 43, tzinfo=UTC)
+    first = free_path(runs, "2026-12-01-1341-fake", created)
+    first.write_text("{}", encoding="utf-8")
+    second = free_path(runs, "2026-12-01-1341-fake", created)
+    second.write_text("{}", encoding="utf-8")
+    third = free_path(runs, "2026-12-01-1341-fake", created)
+    assert first.name == "2026-12-01-1341-fake.json"
+    assert second.name == "2026-12-01-1341-fake-134143.json"
+    assert third.name == "2026-12-01-1341-fake-134143-2.json"
