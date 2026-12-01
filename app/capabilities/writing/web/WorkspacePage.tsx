@@ -21,7 +21,10 @@
  * `useContinuation`); Tab accepts into the autosave chain — the one write
  * path — and typing dismisses. Esc dismisses the ghost while the prose has
  * the floor; a foreground guard, dialog or row menu owns the first Esc
- * instead (#1012), and the ghost waits for the next one. A scene switch
+ * instead (#1012), and the ghost waits for the next one. The shell's own
+ * menus and dialogs (topbar user menu, rail switcher, release notes) stand
+ * outside this tree, so they join the same flag through the shell overlay
+ * registry (#1135). A scene switch
  * retires the ghost: it belongs to the tail it was asked for. Every ask
  * FLUSHES the autosave first (the leave guard's flush-first rule): the
  * server continues the saved body, and a failed save keeps the ask home —
@@ -76,6 +79,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { Chapter, Scene } from "@shell/lib/api/client";
 import { useTranslation } from "@shell/lib/i18n";
 import { usePageTitle } from "@shell/lib/pageTitle";
+import { useShellOverlaysOpen } from "@shell/lib/shellOverlays";
 import { Icon } from "@shell/ui/icons";
 import { useModalKeys } from "@shell/ui/modalKeys";
 import {
@@ -530,7 +534,13 @@ export function WorkspacePage() {
     goalDialog !== null ||
     guard !== null ||
     openRowMenus.size > 0;
-  const overlayOpen = foregroundOpen || mobilePanel !== null;
+  // The shell's own overlays (the topbar user menu, the rail's book switcher,
+  // the release-notes dialog) stand outside this page's tree, so they join
+  // through the shell registry (#1135) — the same `overlayOpen` gate, no
+  // per-menu special case. Without it the ghost's capture listener consumes
+  // the press before the shell's bubble listener can close its menu.
+  const shellOverlayOpen = useShellOverlaysOpen();
+  const overlayOpen = foregroundOpen || mobilePanel !== null || shellOverlayOpen;
   const overlayRef = useRef(overlayOpen);
   overlayRef.current = overlayOpen;
   // The drawer's modal keyboard contract: Tab wraps inside it and Escape
@@ -759,7 +769,10 @@ export function WorkspacePage() {
            containing block) instead of squeezing it to nothing (#1011). At
            lg the same components are the static columns the desktop has
            always drawn. */
-        <div className="flex h-full flex-col">
+        /* The desk carries the page's overlay flag as an attribute: the E2E
+           waits for the handover before pressing Escape, never for a timeout
+           (#1135 review). The flag flips in the same commit as the menu. */
+        <div className="flex h-full flex-col" data-overlay-open={overlayOpen ? "true" : "false"}>
           <div className="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-border bg-panel px-3 lg:hidden">
             <button
               type="button"

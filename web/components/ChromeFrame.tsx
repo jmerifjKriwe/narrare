@@ -22,6 +22,7 @@
 import { Suspense, type ReactNode } from "react";
 
 import { useTranslation } from "../lib/i18n";
+import { ShellOverlayProvider } from "../lib/shellOverlays";
 import { IconRail } from "./IconRail";
 import { ShellStatus } from "./ShellStatus";
 import { TopBar } from "./TopBar";
@@ -37,33 +38,35 @@ export function ChromeFrame({
 }) {
   const t = useTranslation();
   return (
-    <div className={standalone ? "contents" : "flex h-dvh flex-col"}>
-      {!standalone && <TopBar />}
-      {/* The update strip is a conditional sibling on the chrome's axis —
-          never a wrapper around the outlet, so the main landmark keeps its
-          constant tree depth. Standalone flows carry no release news. */}
-      {!standalone && <UpdateBanner />}
-      <div className={standalone ? "contents" : "flex flex-1 overflow-hidden"}>
-        {/* The rail's offset: the collapsed width on a fine pointer, the
-            open rail's own where there is no hover (the token's media). */}
-        {!standalone && (
-          <div className="relative w-[var(--rail-width)] shrink-0">
-            <IconRail />
-          </div>
-        )}
-        {/* The shell owns the page's one main landmark; routes render
-            content inside it. tabIndex makes the landing hold focus —
-            fragment navigation focuses a target only if it can. Capability
-            pages load lazily, each as its own bundle chunk; the one
-            boundary lives in the shell so no capability needs one, and its
-            fallback is the shell's pending face — a named wait, never a
-            blank page while a chunk arrives (#1034). */}
-        <main id="main" tabIndex={0} className={standalone ? undefined : "flex-1 overflow-y-auto"}>
-          <Suspense fallback={<ShellStatus testId="shell-route-loading" label={t("shell.loadingPage")} />}>
-            {children}
-          </Suspense>
-        </main>
+    <ShellOverlayProvider>
+      <div className={standalone ? "contents" : "flex h-dvh flex-col"}>
+        {!standalone && <TopBar />}
+        {/* The update strip is a conditional sibling on the chrome's axis —
+            never a wrapper around the outlet, so the main landmark keeps its
+            constant tree depth. Standalone flows carry no release news. */}
+        {!standalone && <UpdateBanner />}
+        <div className={standalone ? "contents" : "flex flex-1 overflow-hidden"}>
+          {/* The rail's offset: the collapsed width on a fine pointer, the
+              open rail's own where there is no hover (the token's media). */}
+          {!standalone && (
+            <div className="relative w-[var(--rail-width)] shrink-0">
+              <IconRail />
+            </div>
+          )}
+          {/* The shell owns the page's one main landmark; routes render
+              content inside it. tabIndex makes the landing hold focus —
+              fragment navigation focuses a target only if it can. Capability
+              pages load lazily, each as its own bundle chunk; the one
+              boundary lives in the shell so no capability needs one, and its
+              fallback is the shell's pending face — a named wait, never a
+              blank page while a chunk arrives (#1034). */}
+          <main id="main" tabIndex={0} className={standalone ? undefined : "flex-1 overflow-y-auto"}>
+            <Suspense fallback={<ShellStatus testId="shell-route-loading" label={t("shell.loadingPage")} />}>
+              {children}
+            </Suspense>
+          </main>
+        </div>
       </div>
-    </div>
+    </ShellOverlayProvider>
   );
 }

@@ -18,7 +18,10 @@ autosave chain (the PUT carries the joined body, the reload reads it back),
 Esc and typing dismiss, the pills and the input round-trip their prompts, the
 over-long instruction is refused client-side before the wire, and KACHEL 8's
 corrected error face names a dead connection with the retry that lands after
-recovery. The leave guard's stream cell (W4 Task 17) is pinned honestly: a
+recovery. The shell's own menus (the topbar user menu, the rail's book
+switcher) own the first Escape while a proposal stands — the shell overlay
+registry reaches the page across the chrome boundary (#1135). The leave
+guard's stream cell (W4 Task 17) is pinned honestly: a
 proposal is not an unsaved edit — the guard reads the autosave alone, so a
 reload, a route leave and a scene switch with a standing ghost ask nothing
 and owe no write. Every face clears the axe WCAG A/AA floor, light and dark.
@@ -223,6 +226,46 @@ def test_esc_closes_the_foreground_dialog_before_the_ghost(page: Page, installed
     expect(page.get_by_role("button", name=PILL)).to_have_count(0)
     expect(page.get_by_role("textbox", name=PROSE)).to_have_text(SEED_BODY)
     assert_accessible(page)
+
+
+def test_esc_closes_the_shell_menu_before_the_ghost(page: Page, installed: Stack) -> None:
+    """#1135: the shell's own menus stand outside the page's tree. With a
+    proposal standing, Esc belongs to the topbar user menu (and the rail's
+    book switcher) — each closes first, and the ghost waits for the next
+    press. Before the shell overlay registry, the ghost's capture listener
+    ate that press: the proposal vanished and the menu stayed open."""
+    novel_id, _scene_id = _seed_scene()
+    _open(page, novel_id)
+    _continue(page)
+
+    # The topbar's user menu is one shell overlay.
+    page.locator("header").get_by_role("button", name=re.compile("Benutzerprofil")).click()
+    expect(page.get_by_role("menu", name="Benutzerprofil")).to_be_visible()
+    # No wait on the overlay flag before the press: the handover must be done
+    # by the time the menu is on screen. Waiting here would hand the async
+    # variant exactly the time the defect needed (#1135 review).
+
+    page.keyboard.press("Escape")
+    expect(page.get_by_role("menu")).to_have_count(0)
+    # The flag is a result check after the close, not a handover wait.
+    page.locator('[data-overlay-open="false"]').wait_for()
+    # The menu answered; the proposal still stands.
+    expect(page.get_by_role("button", name=PILL)).to_be_visible()
+
+    # The rail's book switcher is the second.
+    page.get_by_role("button", name=re.compile("Aktives Buch")).click()
+    expect(page.get_by_role("menu", name="Atelier-Werke")).to_be_visible()
+
+    page.keyboard.press("Escape")
+    expect(page.get_by_role("menu")).to_have_count(0)
+    page.locator('[data-overlay-open="false"]').wait_for()
+    expect(page.get_by_role("button", name=PILL)).to_be_visible()
+    assert_accessible(page)
+
+    # The next Esc is the ghost's own.
+    page.keyboard.press("Escape")
+    expect(page.get_by_role("button", name=PILL)).to_have_count(0)
+    expect(page.get_by_role("textbox", name=PROSE)).to_have_text(SEED_BODY)
 
 
 def test_typing_dismisses_the_ghost(page: Page, installed: Stack) -> None:
