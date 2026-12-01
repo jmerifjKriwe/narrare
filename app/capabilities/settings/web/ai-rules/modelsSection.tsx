@@ -46,6 +46,7 @@ import {
   type WireError,
 } from "../aiRulesQuery";
 import { FamilyFace, familyKey } from "./providersSection";
+import { DeleteConfirmDialog } from "./DeleteConfirmDialog";
 
 /** The discovery's own family map: a 409 here is the fake's no-endpoint
  *  face, never the delete guard's — the same code means a different refusal
@@ -116,6 +117,9 @@ export function ModelsSection({
   const [runningId, setRunningId] = useState<string | null>(null);
   const [results, setResults] = useState<Record<string, { ok: boolean; text: string }>>({});
   const [deleteErrors, setDeleteErrors] = useState<Record<string, WireError>>({});
+  // The model whose remove button asked: the confirmation stands until its
+  // own answer, and no delete rides the button's first click.
+  const [deleteTarget, setDeleteTarget] = useState<Model | null>(null);
   const [defaultError, setDefaultError] = useState<WireError | null>(null);
 
   // The honest bound count: the stored assignments pointing at each model,
@@ -210,7 +214,7 @@ export function ModelsSection({
     <section id="sektion-modelle" aria-labelledby="ai-rules-models-heading" className="space-y-4">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="space-y-0.5">
-          <h2 id="ai-rules-models-heading" className="text-title font-semibold text-foreground">
+          <h2 id="ai-rules-models-heading" tabIndex={-1} className="text-title font-semibold text-foreground">
             {t("settings.ai.section.models")}
           </h2>
           <p className="text-meta text-muted">{t("settings.ai.models.sub")}</p>
@@ -274,7 +278,7 @@ export function ModelsSection({
                           setDefaultError(null);
                           setDefault.mutate({ id: model.id }, { onError: (cause) => setDefaultError(cause) });
                         }}
-                        className={`rounded bg-soft px-2 py-0.5 text-label text-muted transition-colors hover:bg-surface-container-high hover:text-foreground ${FOCUS}`}
+                        className={`rounded bg-soft px-2 py-0.5 text-label text-foreground transition-colors hover:bg-surface-container-high ${FOCUS}`}
                       >
                         {t("settings.ai.models.makeDefault")}
                       </button>
@@ -359,21 +363,9 @@ export function ModelsSection({
                       {!isDefault && (
                         <button
                           type="button"
+                          id={`model-remove-${model.id}`}
                           title={t("settings.ai.models.removeNote")}
-                          onClick={() => {
-                            setDeleteErrors((current) => {
-                              const next = { ...current };
-                              delete next[model.id];
-                              return next;
-                            });
-                            deleteModel.mutate(
-                              { id: model.id },
-                              {
-                                onError: (cause) =>
-                                  setDeleteErrors((current) => ({ ...current, [model.id]: cause })),
-                              },
-                            );
-                          }}
+                          onClick={() => setDeleteTarget(model)}
                           className={`rounded px-2.5 py-1 text-label text-danger transition-colors hover:bg-danger/10 ${FOCUS}`}
                         >
                           {t("settings.ai.models.remove")}
@@ -502,6 +494,35 @@ export function ModelsSection({
             </button>
           </div>
         </form>
+      )}
+      {deleteTarget !== null && (
+        <DeleteConfirmDialog
+          kind="model"
+          name={deleteTarget.name}
+          openerId={`model-remove-${deleteTarget.id}`}
+          onClose={() => setDeleteTarget(null)}
+          onConfirm={() => {
+            const target = deleteTarget;
+            setDeleteTarget(null);
+            // The retry clears the old cause; opening or cancelling the
+            // question never does, because no write happened.
+            setDeleteErrors((current) => {
+              const next = { ...current };
+              delete next[target.id];
+              return next;
+            });
+            deleteModel.mutate(
+              { id: target.id },
+              {
+                // The card is gone after the write: the section heading is
+                // the next honest place for the keyboard reader's focus.
+                onSuccess: () => document.getElementById("ai-rules-models-heading")?.focus(),
+                onError: (cause) =>
+                  setDeleteErrors((current) => ({ ...current, [target.id]: cause })),
+              },
+            );
+          }}
+        />
       )}
     </section>
   );

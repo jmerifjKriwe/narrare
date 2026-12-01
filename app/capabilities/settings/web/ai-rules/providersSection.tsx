@@ -30,6 +30,7 @@ import type { MessageKey } from "@shell/lib/i18n";
 import { Icon } from "@shell/ui/icons";
 
 import { useCreateProvider, useDeleteProvider, useUpdateProvider, type WireError } from "../aiRulesQuery";
+import { DeleteConfirmDialog } from "./DeleteConfirmDialog";
 
 const FOCUS =
   "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus";
@@ -176,6 +177,9 @@ export function ProvidersSection({
   const [editApiKey, setEditApiKey] = useState("");
   const [editError, setEditError] = useState<WireError | null>(null);
   const [deleteErrors, setDeleteErrors] = useState<Record<string, WireError>>({});
+  // The provider whose remove button asked: the confirmation stands until
+  // its own answer, and no delete rides the button's first click.
+  const [deleteTarget, setDeleteTarget] = useState<Provider | null>(null);
 
   const selected: Selection =
     presetId === ""
@@ -245,7 +249,7 @@ export function ProvidersSection({
   return (
     <section id="sektion-provider" aria-labelledby="ai-rules-providers-heading" className="space-y-4">
       <div className="flex items-center gap-3">
-        <h2 id="ai-rules-providers-heading" className="text-title font-semibold text-foreground">
+        <h2 id="ai-rules-providers-heading" tabIndex={-1} className="text-title font-semibold text-foreground">
           {t("settings.ai.section.providers")}
         </h2>
         <span className="rounded bg-surface-container-high px-2 py-0.5 text-meta font-semibold text-primary">
@@ -433,18 +437,9 @@ export function ProvidersSection({
                       </button>
                       <button
                         type="button"
+                        id={`provider-remove-${provider.id}`}
                         title={t("settings.ai.provider.removeTitle")}
-                        onClick={() => {
-                          setDeleteErrors((current) => {
-                            const next = { ...current };
-                            delete next[provider.id];
-                            return next;
-                          });
-                          deleteProvider.mutate(
-                            { id: provider.id },
-                            { onError: (cause) => setDeleteErrors((current) => ({ ...current, [provider.id]: cause })) },
-                          );
-                        }}
+                        onClick={() => setDeleteTarget(provider)}
                         className={GHOST_BUTTON}
                       >
                         {t("settings.ai.provider.remove")}
@@ -571,6 +566,34 @@ export function ProvidersSection({
           </form>
         )}
       </div>
+      {deleteTarget !== null && (
+        <DeleteConfirmDialog
+          kind="provider"
+          name={deleteTarget.name}
+          openerId={`provider-remove-${deleteTarget.id}`}
+          onClose={() => setDeleteTarget(null)}
+          onConfirm={() => {
+            const target = deleteTarget;
+            setDeleteTarget(null);
+            // The retry clears the old cause; opening or cancelling the
+            // question never does, because no write happened.
+            setDeleteErrors((current) => {
+              const next = { ...current };
+              delete next[target.id];
+              return next;
+            });
+            deleteProvider.mutate(
+              { id: target.id },
+              {
+                // The card is gone after the write: the section heading is
+                // the next honest place for the keyboard reader's focus.
+                onSuccess: () => document.getElementById("ai-rules-providers-heading")?.focus(),
+                onError: (cause) => setDeleteErrors((current) => ({ ...current, [target.id]: cause })),
+              },
+            );
+          }}
+        />
+      )}
     </section>
   );
 }
