@@ -26,6 +26,7 @@
   "settings.ai.diag.noAction": "No action required · Active",
   "settings.ai.diag.retest": "Test again",
   "settings.ai.diag.sub": "Real-time feedback from the interfaces and the automatic safeguards.",
+  "settings.ai.errors.cleartext": "This endpoint is outside your network, and http is cleartext. Use https:// — or an address on this machine or in your local network.",
   "settings.ai.errors.defaultModel": "Delete declined — this is the default model. Make another model the default first, then delete this one.",
   "settings.ai.errors.generic": "This could not be saved. Your data stays unchanged.",
   "settings.ai.errors.guarded": "Delete declined — models still point at this provider.",
