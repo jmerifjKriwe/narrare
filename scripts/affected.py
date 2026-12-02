@@ -59,16 +59,13 @@ SMOKE: str = "settings"
 # carries seven suites; those old per-suite timings are history, not a table.
 HARNESS: tuple[str, ...] = (".github/workflows/", ".github/actions/")
 
-# A change here cannot break a suite, so it owes none of them.
+# A change here cannot break a suite, so it owes none of them. The prose
+# entries (README, CHANGELOG, LICENSE, AGENTS, CONTRIBUTING, TESTING) belong
+# to the docs-first check; docs/ stays because it still covers docs/demos/
+# and other docs paths outside DOCS.
 INERT: tuple[str, ...] = (
     ".bestpractices.json",
     "docs/",
-    "README*",
-    "CHANGELOG.md",
-    "LICENSE",
-    "AGENTS.md",
-    "CONTRIBUTING.md",
-    "TESTING.md",
     "scripts/",
     "assets/",
     "docker-compose*.yml",
@@ -380,12 +377,17 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.docs_only:
         # Fail closed: a change set git cannot read is not a docs-only
-        # change, and neither is an explicit all/none scope.
+        # change, and neither is an explicit all/none scope. `--release-pr`
+        # is deliberately irrelevant here: a release PR is not a docs-only
+        # change, and its heavy gates skip through the `release_pr` branch
+        # in `ci-required`.
         if args.all or args.none:
             print("false")
             return 0
         base = args.base or default_base()
         paths = changed(base, worktree=bool(args.worktree))
+        if paths is None:
+            print(f"{_base_failure_reason(base)}: not docs-only", file=sys.stderr)
         print("true" if paths is not None and docs_only(paths) else "false")
         return 0
     known = known_capabilities()

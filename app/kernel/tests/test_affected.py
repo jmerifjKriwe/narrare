@@ -526,6 +526,10 @@ def test_demo_and_fuzz_markdown_are_not_docs():
         is None
     )
     assert resolve(["fuzz/corpus/plain.md"]).capabilities is None
+    # The demo JSON is not docs (docs_only answers false), but INERT's docs/
+    # prefix still covers it, so the resolver owes nothing rather than
+    # failing open.
+    assert resolve(["docs/demos/keep-the-plot-honest.json"]).capabilities == []
 
 
 def test_docs_only_requires_every_path():
@@ -548,6 +552,14 @@ def test_docs_only_cli_false(repo: Path):
 
 def test_docs_only_cli_fails_closed_on_unreadable_base(repo_without_remote: Path):
     assert run(["--base", "no-such-ref", "--docs-only"]).strip() == "false"
+
+
+def test_docs_only_cli_fails_closed_without_a_base(repo_without_remote: Path):
+    assert run(["--docs-only"]).strip() == "false"
+
+
+def test_docs_only_cli_false_for_an_empty_change(repo_clean: Path):
+    assert run(["--base", "narrare/main", "--docs-only"]).strip() == "false"
 
 
 def test_an_unknown_path_owes_every_suite():
