@@ -191,16 +191,16 @@ def _changes_step() -> dict[str, Any]:
 
 
 def _run_changes_step(
-    tmp_path: Path, resolver: str
+    tmp_path: Path, resolver: str, event: str = "push"
 ) -> tuple[subprocess.CompletedProcess[str], str]:
-    """Run the changes step on a push with a stand-in ``affected.py``."""
+    """Run the changes step on the given event with a stand-in ``affected.py``."""
     (tmp_path / "scripts").mkdir()
     (tmp_path / "scripts" / "affected.py").write_text(resolver, encoding="utf-8")
     output = tmp_path / "github-output"
     output.write_text("", encoding="utf-8")
     env = {
         **os.environ,
-        "EVENT": "push",
+        "EVENT": event,
         "RELEASE_PR": "false",
         "PR_BASE_SHA": "",
         "GITHUB_OUTPUT": str(output),
@@ -238,9 +238,24 @@ def test_the_changes_step_passes_every_resolver_failure_through(
 
     assert completed.returncode == expected_status, completed.stdout + completed.stderr
     if expected_status == 0:
-        assert output == "capabilities=[]\n"
+        assert output == "capabilities=[]\ndocs_only=false\n"
     else:
         assert f"affected.py failed with status {expected_status}" in completed.stdout
+
+
+def test_the_changes_step_marks_a_docs_only_pull_request(tmp_path: Path):
+    resolver = "import sys\nprint('true' if '--docs-only' in sys.argv else '[]')\n"
+    completed, output = _run_changes_step(tmp_path, resolver, event="pull_request")
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    assert "capabilities=[]" in output
+    assert "docs_only=true" in output
+
+
+def test_the_changes_step_marks_a_code_pull_request(tmp_path: Path):
+    resolver = "import sys\nprint('false' if '--docs-only' in sys.argv else '[]')\n"
+    completed, output = _run_changes_step(tmp_path, resolver, event="pull_request")
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    assert "docs_only=false" in output
 
 
 def _run_ci_required(

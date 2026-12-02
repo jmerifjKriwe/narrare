@@ -75,6 +75,7 @@ jobs:
     outputs:
       capabilities: ${{ steps.resolve.outputs.capabilities }}
       release_pr: ${{ steps.release.outputs.release_pr }}
+      docs_only: ${{ steps.resolve.outputs.docs_only }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -168,6 +169,22 @@ jobs:
           fi
           echo "capabilities=$capabilities"
           echo "capabilities=$capabilities" >> "$GITHUB_OUTPUT"
+          # Whether a pull request touches documentation only. Only a pull
+          # request has a range to judge; a push owes nothing and a dispatch
+          # is a sweep, so both report false. The resolver fails closed, and
+          # anything that is not an explicit `true` — an error, an empty
+          # answer — stays false, so a broken read never skips a gate.
+          docs_only=false
+          if [ "$EVENT" = pull_request ]; then
+            # $mode splits deliberately, as it does above.
+            # shellcheck disable=SC2086
+            docs_only=$(python3 scripts/affected.py $mode --docs-only 2>/dev/null || true)
+            if [ "$docs_only" != true ]; then
+              docs_only=false
+            fi
+          fi
+          echo "docs_only=$docs_only"
+          echo "docs_only=$docs_only" >> "$GITHUB_OUTPUT"
 
   # The Python suite — one definition for every workflow: `_test.yml`.
   # Same job name, so `ci-required` still names `tests`; the check it
