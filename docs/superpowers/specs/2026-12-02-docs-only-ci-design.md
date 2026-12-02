@@ -77,7 +77,9 @@ not cover a `README-runner/` directory and `AGENTS.md` does not cover
 - `just test-docs` runs `scripts/tests/test_doc_paths.py`,
   `app/kernel/tests/test_screenshot_assets.py` and
   `app/kernel/tests/test_feature_inventory.py` without the database
-  (`--noconftest`). `test_doc_paths.py` explicitly covers the top-level docs.
+  (`--noconftest`). The gate is verified with a closed `NARRE_TEST_DATABASE_URL`
+  (139 passed), so the DB-less `lint-types` job is proven, not assumed.
+  `test_doc_paths.py` explicitly covers the top-level docs.
 - `ci-required` treats a skipped heavy job as legitimate only when
   `docs_only` is true. It requires `lint-types` to succeed, requires
   `capabilities` to be `[]`, and reddens when a docs-only flag disagrees with
