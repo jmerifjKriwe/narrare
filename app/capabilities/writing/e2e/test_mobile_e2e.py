@@ -1,9 +1,12 @@
-"""The writing surface at phone viewport sizes (#1011): browser, API, Postgres.
+"""The writing surface at phone viewport sizes (#1011, #1138): browser, API, Postgres.
 
-This leg drives a **fine-pointer desktop window** set to 360 and 390 px — the
-same shape the issue's audit measured. It is not a touch device: the coarse
-pointer's 168 px rail is the separate shell case #1138 (and the reason the
-prose floor below is not asserted sharply yet).
+Two kinds of small window, one law: below 1024 px (Tailwind's `lg`) the
+shell's rail is a drawer, not a column, so the editor keeps the viewport
+(DESIGN.md's viewport law). The fine-pointer legs drive a desktop window set
+to 360 and 390 px; `test_the_rail_is_a_drawer_on_a_touch_phone` drives a real
+phone context (`has_touch` + `is_mobile`) because `set_viewport_size` cannot
+flip the pointer media — the coarse pointer's 168 px standing rail was exactly
+the defect #1138 measured.
 
 The workspace's three desktop columns used to stand side by side at every
 width: at 390 px the 280 px explorer and the 320 px inspector left the
@@ -15,10 +18,11 @@ Every phone face clears the same axe WCAG A/AA floor the desktop faces ride.
 """
 
 import re
+from collections.abc import Iterator  # noqa: TC003
 from typing import TYPE_CHECKING, Any, cast
 
 import pytest
-from playwright.sync_api import Page, expect
+from playwright.sync_api import Browser, FloatRect, Page, expect
 
 from app.capabilities.writing.e2e.conftest import (
     create_chapter,
@@ -27,7 +31,7 @@ from app.capabilities.writing.e2e.conftest import (
 )
 from app.kernel.testing.a11y import assert_accessible
 from app.kernel.testing.stack import WEB_URL
-from app.kernel.testing.viewport import assert_page_fits
+from app.kernel.testing.viewport import assert_overlay, assert_page_fits
 
 if TYPE_CHECKING:
     from app.kernel.testing.stack import Stack
@@ -49,6 +53,59 @@ def _seed() -> str:
     write_scene(str(chapter["id"]), "Ein Wort hier.", title="Erste Szene")
     write_scene(str(chapter["id"]), "Noch ein Wort.", title="Zweite Szene")
     return str(novel["id"])
+
+
+@pytest.fixture
+def phone(browser: Browser) -> Iterator[Page]:
+    """A real phone context: coarse pointer, touch, a 390 px viewport.
+
+    ``page.set_viewport_size`` only changes the size — the pointer media of
+    the window stays fine, so a narrow desktop window never enters the coarse
+    branch #1138 rode. The suite pins its browser language (``de-DE``) in
+    ``app/capabilities/conftest.py``; a hand-made context must repeat it or
+    the machine's locale decides whether the assertions can pass.
+    """
+    context = browser.new_context(
+        viewport={"width": 390, "height": 844},
+        has_touch=True,
+        is_mobile=True,
+        device_scale_factor=3,
+        locale="de-DE",
+    )
+    page = context.new_page()
+    yield page
+    context.close()
+
+
+def _assert_breadcrumb_follows_door(breadcrumb: FloatRect, door: FloatRect) -> None:
+    """The crumb sits one gap after the door, never an indent behind it.
+
+    Below lg the rail leaves the layout; an indent returning (`sm:pl` reading
+    a non-zero `--rail-width` again) would push the crumb right by the rail's
+    width and fail here — a bare `>= door end` would have accepted it.
+    """
+    end = door["x"] + door["width"]
+    assert end <= breadcrumb["x"] <= end + 9, (breadcrumb, door)
+
+
+def _rail_box(page: Page) -> dict[str, Any]:
+    """The rail's own box and visibility in the viewport — the drawer's proof
+    that it left the layout rather than sitting beside the editor."""
+    measured: object = page.evaluate(
+        """() => {
+          const rail = document.getElementById("shell-rail");
+          if (rail === null) return null;
+          const rect = rail.getBoundingClientRect();
+          return {
+            x: rect.x,
+            width: rect.width,
+            visibility: getComputedStyle(rail).visibility,
+          };
+        }"""
+    )
+    if not isinstance(measured, dict):
+        pytest.fail(f"the rail measurement came back malformed: {measured!r}")
+    return cast("dict[str, Any]", measured)
 
 
 def _geometry(page: Page) -> dict[str, Any]:
@@ -97,10 +154,9 @@ def test_the_workspace_opens_a_scene_and_types_on_a_phone(
     prose = geometry["prose"]
     assert isinstance(editor, dict) and isinstance(prose, dict), geometry
     assert editor["width"] >= width - 70, geometry
-    # The prose box is 268 px at 390 and ~240 px at 360: the shell's reserved
-    # 64 px rail is why the harness's 320 px prose floor cannot be asserted
-    # here. The sharp `assert_page_fits(prose_selector=…)` belongs to the
-    # shell nav-drawer follow-up (#1138), which frees the rail's width.
+    # Below lg the rail is a drawer now (#1138), so the editor owns the
+    # viewport here; the touch leg beside this one asserts the prose floor
+    # sharply in the coarse-pointer context the defect rode.
     assert prose["width"] > 200, geometry
 
     # The structure is one visible door away; the drawer covers the editor
@@ -142,37 +198,209 @@ def test_the_workspace_opens_a_scene_and_types_on_a_phone(
     assert_page_fits(page)
 
 
-def test_the_small_tablet_holds_the_axis_and_folds_the_chips(page: Page, installed: Stack) -> None:
-    """700 px is inside sm but below md: the rail's content axis must already
-    hold (`sm:pl`, not `md:pl`), and the word and save chips must still be
-    folded — the pair that buys the axis its room (#1011)."""
+def test_the_rail_is_a_drawer_on_a_touch_phone(phone: Page, installed: Stack) -> None:
+    """#1138: `pointer: coarse` used to stand the rail open as a 168 px
+    column, so a 390 px phone kept ~222 px of editor and ~164 px of prose.
+    DESIGN.md asks for a drawer under 1024 px: the rail leaves the layout,
+    the topbar's door opens it over the page, and the editor keeps the width.
+    The drawer answers Escape, owns the foreground, and never squeezes the
+    editor — the page's own structure drawer keeps working beside it."""
+    novel_id = _seed()
+    phone.goto(f"{BASE}/novels/{novel_id}")
+    expect(phone.get_by_role("textbox", name=PROSE)).to_be_visible()
+
+    # The context really is the phone the defect rode: coarse pointer, touch,
+    # the 390 px layout viewport (the `is_mobile` flag needs the meta tag).
+    assert phone.evaluate("matchMedia('(pointer: coarse)').matches")
+    assert phone.evaluate("matchMedia('(max-width: 64rem)').matches")
+    assert phone.evaluate("navigator.maxTouchPoints > 0")
+    assert phone.viewport_size == {"width": 390, "height": 844}
+
+    # The editor keeps the phone. RED before the fix: the standing 168 px
+    # rail left ~222 px of editor at this viewport — the assertion the
+    # fine-pointer legs have always made, now on the context the defect rode.
+    geometry = _geometry(phone)
+    editor = geometry["editor"]
+    assert isinstance(editor, dict), geometry
+    assert editor["width"] >= 390 - 70, geometry
+    # The prose also clears its 320 px content floor — the sharp check the
+    # fine-pointer leg could not make while the 64 px rail took its share.
+    assert_page_fits(phone, prose_selector=".ProseMirror")
+
+    # Closed: the rail sits off-canvas outside the layout, not beside the
+    # editor; the navigation is not in the reading order until its door opens.
+    closed_box = _rail_box(phone)
+    assert closed_box["visibility"] == "hidden", closed_box
+    assert closed_box["x"] + closed_box["width"] <= 0, closed_box
+    assert_accessible(phone)
+
+    door = phone.get_by_role("button", name="Navigation", exact=True)
+    rail = phone.locator("#shell-rail")
+    door.click()
+    expect(rail).to_be_visible()
+    # The covered chrome is inert behind the sheet: the header (this door's
+    # own home), the release strip and the page landmark leave the a11y tree,
+    # so a screen reader cannot browse or activate them while it stands.
+    assert phone.evaluate("document.querySelector('header').hasAttribute('inert')")
+    assert phone.evaluate("document.querySelector('#main').hasAttribute('inert')")
+    # The same rail, open: its nav is the page's navigation, and it covers
+    # the editor instead of pushing it (a fixed sheet, no width delta).
+    expect(rail.get_by_role("link", name="Editor")).to_be_visible()
+    assert_page_fits(phone)
+    assert_accessible(phone)
+    assert_overlay(
+        phone, editor_selector='section[aria-label="Editor"]', panel_selector="#shell-rail"
+    )
+
+    # Escape closes the sheet and hands focus back to its door.
+    phone.keyboard.press("Escape")
+    expect(rail).to_be_hidden()
+    expect(door).to_be_focused()
+    assert not phone.evaluate("document.querySelector('header').hasAttribute('inert')")
+    assert_page_fits(phone)
+
+    # The scrim is the touch surface's second exit.
+    door.click()
+    expect(rail).to_be_visible()
+    phone.get_by_test_id("rail-scrim").click()
+    expect(rail).to_be_hidden()
+    expect(door).to_be_focused()
+
+    # Two drawers, one keyboard: with the workspace's structure drawer open
+    # the shell drawer opens above it, Escape folds the shell's first, and
+    # the page's drawer still stands for its own close.
+    phone.get_by_role("button", name="Struktur").click()
+    expect(phone.locator(EXPLORER)).to_be_visible()
+    door.click()
+    expect(rail).to_be_visible()
+    phone.keyboard.press("Escape")
+    expect(rail).to_be_hidden()
+    expect(phone.locator(EXPLORER)).to_be_visible()
+    phone.get_by_role("button", name="Schließen").click()
+    expect(phone.locator(EXPLORER)).to_be_hidden()
+    assert_page_fits(phone)
+
+
+def test_the_switcher_menu_escapes_the_drawer(phone: Page, installed: Stack) -> None:
+    """The switcher's menu, opened from inside the sheet, must render outside
+    the aside (#1138 review): the drawer's `translate` makes the aside the
+    containing block of a fixed descendant and its `overflow-hidden` clipped
+    the 240 px menu to a ~26 px sliver, so no row was hit-testable. The menu
+    is portaled to <body>; this leg proves it and holds the whole area."""
+    novel = create_novel("Der schmale Raum")
+    chapter = create_chapter(str(novel["id"]), "Erstes Kapitel")
+    write_scene(str(chapter["id"]), "Ein Wort hier.", title="Erste Szene")
+    phone.goto(f"{BASE}/novels/{novel['id']}")
+    expect(phone.get_by_role("textbox", name=PROSE)).to_be_visible()
+
+    door = phone.get_by_role("button", name="Navigation", exact=True)
+    door.click()
+    rail = phone.locator("#shell-rail")
+    expect(rail).to_be_visible()
+
+    rail.get_by_role("button", name=re.compile("Aktives Buch")).click()
+    menu = phone.get_by_role("menu", name="Atelier-Werke")
+    expect(menu).to_be_visible()
+    box = menu.bounding_box()
+    assert box is not None, "the switcher menu did not render"
+    # The whole menu is inside the phone's viewport — not a clipped sliver.
+    assert box["x"] >= 0 and box["x"] + box["width"] <= 390, box
+
+    row = menu.get_by_role("menuitem", name=re.compile("Der schmale Raum"))
+    row_box = row.bounding_box()
+    assert row_box is not None, "the book row did not render"
+    # The row is really on top at its own centre: a menuitem answers the
+    # hit-test. Before the portal this point hit the scrim (the table's
+    # elementFromPoint(250, 157) repro).
+    hit = phone.evaluate(
+        """([x, y]) => {
+          const element = document.elementFromPoint(x, y);
+          return element !== null && element.closest('[role="menuitem"]') !== null;
+        }""",
+        [row_box["x"] + row_box["width"] / 2, row_box["y"] + row_box["height"] / 2],
+    )
+    assert hit is True, (box, row_box)
+
+    # Choosing the active book closes the menu and folds the sheet.
+    row.click()
+    expect(menu).to_have_count(0)
+    expect(rail).to_be_hidden()
+    expect(door).to_be_focused()
+
+
+def test_the_small_tablet_drawers_the_rail_and_folds_the_chips(
+    page: Page, installed: Stack
+) -> None:
+    """700 px is inside sm but below md: the word and save chips are folded
+    (#1011), and below lg the rail is a drawer (#1138) — its door stands at
+    the topbar's left edge instead of a fixed 64 px indent, and the rail
+    itself sits off-canvas until the door opens it."""
     novel_id = _seed()
     page.set_viewport_size({"width": 700, "height": 1000})
     page.goto(f"{BASE}/novels/{novel_id}")
     expect(page.get_by_role("textbox", name=PROSE)).to_be_visible()
     assert_page_fits(page)
+    door = page.get_by_role("button", name="Navigation", exact=True)
+    expect(door).to_be_visible()
     breadcrumb = page.locator('header a[href="/"]').first.bounding_box()
+    door_box = door.bounding_box()
     assert breadcrumb is not None, "the topbar breadcrumb did not render"
-    assert breadcrumb["x"] >= 64, breadcrumb
+    assert door_box is not None, "the rail's door did not render"
+    _assert_breadcrumb_follows_door(breadcrumb, door_box)
+    expect(page.locator("#shell-rail")).to_be_hidden()
     header = page.locator("header")
     expect(header.get_by_test_id("topbar-words")).to_be_hidden()
     expect(header.get_by_test_id("topbar-save")).to_be_hidden()
 
 
-def test_the_tablet_keeps_the_content_axis_and_fits(page: Page, installed: Stack) -> None:
-    """768 px is the md side of the same band: the axis holds and the word and
-    save chips are back (the desktop-near counter-check to the 700 px leg)."""
+def test_the_tablet_drawers_the_rail_and_returns_the_chips(page: Page, installed: Stack) -> None:
+    """768 px is the md side of the same band: the word and save chips are
+    back (the desktop-near counter-check to the 700 px leg), and the rail is
+    still a drawer — it only returns to the layout at lg, 1024 px."""
     novel_id = _seed()
     page.set_viewport_size({"width": 768, "height": 1024})
     page.goto(f"{BASE}/novels/{novel_id}")
     expect(page.get_by_role("textbox", name=PROSE)).to_be_visible()
     assert_page_fits(page)
+    door = page.get_by_role("button", name="Navigation", exact=True)
+    expect(door).to_be_visible()
     breadcrumb = page.locator('header a[href="/"]').first.bounding_box()
+    door_box = door.bounding_box()
     assert breadcrumb is not None, "the topbar breadcrumb did not render"
-    assert breadcrumb["x"] >= 64, breadcrumb
+    assert door_box is not None, "the rail's door did not render"
+    _assert_breadcrumb_follows_door(breadcrumb, door_box)
+    expect(page.locator("#shell-rail")).to_be_hidden()
     header = page.locator("header")
     expect(header.get_by_test_id("topbar-words")).to_be_visible()
     expect(header.get_by_test_id("topbar-save")).to_be_visible()
+
+
+def test_the_desk_returns_the_rail_column_at_1024(page: Page, installed: Stack) -> None:
+    """1024 px is `lg`, the line itself: the drawer's door is gone and the
+    rail stands as the 64 px column again — the counter-check that the
+    drawer is a viewport law and not the new permanent shell."""
+    novel_id = _seed()
+    page.set_viewport_size({"width": 1024, "height": 800})
+    page.goto(f"{BASE}/novels/{novel_id}")
+    expect(page.get_by_role("textbox", name=PROSE)).to_be_visible()
+    assert_page_fits(page)
+    # The door is a below-lg control only (located by its ARIA wiring, not by
+    # role: a hidden control is outside the role tree, so a role query would
+    # pass vacuously). The count first keeps "not vacuous" literal: Playwright
+    # passes `to_be_hidden` for a locator that matches nothing.
+    door = page.locator('header button[aria-controls="shell-rail"]')
+    expect(door).to_have_count(1)
+    expect(door).to_be_hidden()
+    rail = page.locator("#shell-rail")
+    expect(rail).to_be_visible()
+    expect(rail.get_by_role("navigation", name="Navigation")).to_be_visible()
+    rail_box = rail.bounding_box()
+    assert rail_box is not None, "the standing rail did not render"
+    assert rail_box["width"] >= 60, rail_box  # the 64 px fine-pointer column
+    # The content axis is back: the topbar is indented by the rail's width.
+    breadcrumb = page.locator('header a[href="/"]').first.bounding_box()
+    assert breadcrumb is not None, "the topbar breadcrumb did not render"
+    assert breadcrumb["x"] >= 64, breadcrumb
 
 
 def test_the_empty_sheet_keeps_the_structure_door(page: Page, installed: Stack) -> None:

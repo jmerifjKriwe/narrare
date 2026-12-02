@@ -91,6 +91,7 @@
   "shell.nav.shelf": "Bookshelf",
   "shell.notFound": "This page does not exist.",
   "shell.notFoundBody": "That address belongs to no screen in this app — the atelier is one click away.",
+  "shell.rail.close": "Close navigation",
   "shell.rail.failed": "Save failed",
   "shell.rail.failed.note": "Your changes stay in the editor until the save succeeds.",
   "shell.rail.menu.count": "{count, plural, one {# novel} other {# novels}}",

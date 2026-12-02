@@ -35,7 +35,7 @@ export function resetAnnouncedUpdates(): void {
   announced.clear();
 }
 
-export function UpdateBanner() {
+export function UpdateBanner({ inert = false }: { inert?: boolean } = {}) {
   const t = useTranslation();
   const queryClient = useQueryClient();
   const update = useUpdateCheck();
@@ -84,6 +84,7 @@ export function UpdateBanner() {
       {visible ? (
         <div
           data-testid="update-banner"
+          inert={inert}
           className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-surface-container-low px-4 py-2"
         >
           <p className="text-meta font-medium text-foreground">
@@ -114,6 +115,7 @@ export function UpdateBanner() {
           role="status"
           aria-live="polite"
           data-testid="update-toast"
+          inert={inert}
           className="fixed bottom-4 right-4 z-40 max-w-sm rounded-lg border border-border bg-surface-container-lowest px-4 py-3 text-body text-foreground shadow-overlay"
         >
           {t("shell.update.toast", { version: toast })}
