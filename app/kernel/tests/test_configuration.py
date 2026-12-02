@@ -81,6 +81,17 @@ def test_a_half_configured_real_embedding_provider_fails_fast(
         validate_configuration()
 
 
+def test_a_malformed_embedding_batch_size_fails_fast(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A batch size that cannot work refuses startup, not the first upload."""
+    monkeypatch.setenv("NARRE_EMBEDDING_PROVIDER", "openai-compatible")
+    monkeypatch.setenv("NARRE_EMBEDDING_BASE_URL", "https://api.openai.com/v1")
+    monkeypatch.setenv("NARRE_EMBEDDING_MODEL", "text-embedding-3-small")
+    monkeypatch.setenv("NARRE_EMBEDDING_API_KEY", "test-key")
+    monkeypatch.setenv("NARRE_EMBEDDING_BATCH_SIZE", "0")
+    with pytest.raises(RuntimeError, match="NARRE_EMBEDDING_BATCH_SIZE"):
+        validate_configuration()
+
+
 def test_an_unknown_provider_fails_fast(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("NARRE_LLM_PROVIDER", "nonsense")
     with pytest.raises(RuntimeError, match="unknown LLM provider"):

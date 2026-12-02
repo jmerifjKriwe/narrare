@@ -28,7 +28,9 @@ class EmbeddingMismatchError(Exception):
         self.found = found
         super().__init__(
             f"the knowledge base was embedded at width {stored},"
-            f" the configured model answers at {found}; re-upload its documents"
+            f" the configured model answers at {found};"
+            " re-embed the corpus with POST /api/knowledge/reembed —"
+            " re-uploading a document does not re-embed the stored corpus"
         )
 
 

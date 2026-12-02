@@ -9,6 +9,12 @@ The width is the model's to answer: nothing is sent unless a truncation hint is
 configured (``NARRE_EMBEDDING_DIMENSIONS`` — OpenAI's v3 models can deliver less
 than their native width, which saves storage). The corpus guard, not this
 strategy, keeps one knowledge base to one model.
+
+Texts are sent in batches of ``NARRE_EMBEDDING_BATCH_SIZE`` (default 16): an
+ingest hands over every chunk of a document at once, and a whole chapter of a
+slow local model can outlast the read timeout of a single request; lower the
+batch size for such a model. One batch is one request; the vectors come back in
+the order of the texts either way.
 """
 
 from collections.abc import Sequence  # noqa: TC003
@@ -25,6 +31,20 @@ DEFAULT_BASE_URL = "https://api.openai.com/v1"
 TIMEOUT = httpx.Timeout(connect=10.0, read=60.0, write=10.0, pool=10.0)
 """Batch embedding is request/response, not a stream: a minute is generous."""
 
+DEFAULT_BATCH_SIZE = 16
+"""Texts per request: a starting point; lower it for a slow model."""
+
+
+def _positive_whole_number(name: str, value: str) -> int:
+    """``value`` as a whole number of at least one, or startup refuses by name."""
+    try:
+        number = int(value)
+    except ValueError:
+        raise RuntimeError(f"{name} is not a whole number: {value!r}") from None
+    if number < 1:
+        raise RuntimeError(f"{name} must be at least 1, not {number}")
+    return number
+
 
 @dataclass(frozen=True)
 class OpenAIEmbeddingSettings:
@@ -34,15 +54,22 @@ class OpenAIEmbeddingSettings:
     model: str
     api_key: str
     dimensions: int | None = None
+    batch_size: int = DEFAULT_BATCH_SIZE
 
     @classmethod
     def from_environment(cls) -> OpenAIEmbeddingSettings:
         hint = environ.get("NARRE_EMBEDDING_DIMENSIONS", "").strip()
+        batch = environ.get("NARRE_EMBEDDING_BATCH_SIZE", "").strip()
         return cls(
             base_url=environ.get("NARRE_EMBEDDING_BASE_URL", DEFAULT_BASE_URL).rstrip("/"),
             model=environ.get("NARRE_EMBEDDING_MODEL", ""),
             api_key=environ.get("NARRE_EMBEDDING_API_KEY", ""),
             dimensions=int(hint) if hint else None,
+            batch_size=(
+                _positive_whole_number("NARRE_EMBEDDING_BATCH_SIZE", batch)
+                if batch
+                else DEFAULT_BATCH_SIZE
+            ),
         )
 
     def problems(self) -> list[str]:
@@ -73,27 +100,40 @@ class OpenAICompatibleEmbeddingProvider:
         )
         if self.settings.dimensions is not None:
             described += f" dimensions={self.settings.dimensions}"
+        if self.settings.batch_size != DEFAULT_BATCH_SIZE:
+            described += f" batch_size={self.settings.batch_size}"
         return described
 
     def configuration_problems(self) -> list[str]:
         return self.settings.problems()
 
     async def embed(self, texts: Sequence[str]) -> list[list[float]]:
+        """One request per batch, vectors in the order of the texts."""
         if not texts:
             return []
         headers = (
             {"Authorization": f"Bearer {self.settings.api_key}"} if self.settings.api_key else {}
         )
-        body: dict[str, Any] = {"model": self.settings.model, "input": list(texts)}
-        if self.settings.dimensions is not None:
-            body["dimensions"] = self.settings.dimensions
+        size = self.settings.batch_size
+        vectors: list[list[float]] = []
         async with httpx.AsyncClient(timeout=TIMEOUT) as client:
-            response = await client.post(
-                f"{self.settings.base_url}/embeddings", json=body, headers=headers
-            )
-            response.raise_for_status()
-        payload: Any = response.json()
-        return self._vectors(payload, len(texts))
+            for start in range(0, len(texts), size):
+                batch = list(texts[start : start + size])
+                body: dict[str, Any] = {"model": self.settings.model, "input": batch}
+                if self.settings.dimensions is not None:
+                    body["dimensions"] = self.settings.dimensions
+                response = await client.post(
+                    f"{self.settings.base_url}/embeddings", json=body, headers=headers
+                )
+                response.raise_for_status()
+                vectors.extend(self._vectors(response.json(), len(batch)))
+        # ``_vectors`` keeps one width inside a batch; this keeps it across
+        # batches, so a vendor that changes width mid-list is still refused
+        # instead of corrupting the corpus with two widths in one column.
+        widths = {len(vector) for vector in vectors}
+        if len(widths) != 1:
+            raise RuntimeError(f"the embedding vendor answered {len(widths)} different widths")
+        return vectors
 
     def _vectors(self, payload: Any, expected: int) -> list[list[float]]:
         """The vectors in the order of the texts, one width for all of them.
