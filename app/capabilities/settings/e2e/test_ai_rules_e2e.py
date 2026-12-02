@@ -89,7 +89,7 @@ def _task_row(page: Page, task_key: str):
 def test_the_hub_chrome_carries_the_area_routes_on_both_pages(page: Page, installed: Stack) -> None:
     """The shared nav: Allgemein + KI-Regeln + Prompts (the third door went
     live with its surface in the same commit), the active face exact on the
-    route each page stands on, the Allgemein content untouched below it."""
+    route each page stands on, the Allgemein content standing below it."""
     goto_settings(page)
     nav = page.get_by_role("navigation", name=HUB_LABEL)
     links = nav.get_by_role("link")
@@ -97,8 +97,9 @@ def test_the_hub_chrome_carries_the_area_routes_on_both_pages(page: Page, instal
     expect(nav.get_by_role("link", name=GENERAL)).to_have_attribute("aria-current", "page")
     expect(nav.get_by_role("link", name=AI_RULES)).not_to_have_attribute("aria-current", "page")
     expect(nav.get_by_role("link", name="Prompts")).not_to_have_attribute("aria-current", "page")
-    # The Allgemein content stands below the chrome, byte-stable: the strict
-    # read answered, the form opened (the W7 legs' own ready face).
+    # The Allgemein content stands below the chrome (the chrome sits above it,
+    # never inside the content): the strict read answered, the form opened
+    # (the W7 legs' own ready face).
     expect(page.get_by_test_id("settings-page")).to_be_visible()
     expect(page.locator("#settings-author-name")).to_be_visible()
 

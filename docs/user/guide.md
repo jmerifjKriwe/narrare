@@ -70,7 +70,8 @@ The wizard's steps:
    archivist and fact-checker, atmospheric co-author, Socratic editor, or
    experimental sparring partner) and a canon strictness from 1 (free) to 5
    (zero tolerance). These are project defaults; the same answers are editable
-   later in the book settings.
+   later in the atelier defaults on **Settings** and per book in the book
+   settings.
 4. **Provisioning and start.** This is the only step that writes. It creates the
    user, the novel and, for a template, its chapters. If the write is refused,
    the answers stay in place and **Try again** repeats it. When it succeeds, the
@@ -97,9 +98,9 @@ On the shelf you can:
 - open a book's options to duplicate it or move it to the archive (and restore
   it from there); archiving is reversible and asks for confirmation first;
 - create a new book with **Create New Book**. The dialog asks for a working
-  title, genre pills and a target length, previews the cover, and inherits the
-  atelier's dramaturgy, AI role and canon settings. A refusal keeps the
-  answers on screen.
+  title, genre pills and a target length, previews the cover, and inherits
+  author typology, dramaturgy, AI role and canon strictness from the atelier
+  settings. A refusal keeps the answers on screen.
 
 The activity banner is atelier-wide, not per book: it shows the daily goal and
 today's net words across all novels, the weekly average, and a thirty-day
@@ -312,9 +313,12 @@ the causality strip. All three read the same scenes:
 **Settings** holds the atelier-wide choices: interface language (English,
 Deutsch, français, or follow the browser), appearance (light, dark, or system),
 the author name and email used in manuscript heads and meta notes, the optional
-daily word goal, and the interval for the release check. Changes to language and
-appearance apply at once; a refused write restores the previous value. The same
-page links to **AI rules** and **Prompts**.
+daily word goal, and the interval for the release check. Its **Atelier-Standard**
+section holds the four answers a new book inherits — author typology, dramatic
+form, AI role and canon strictness. Changing them applies to books created
+afterwards, never retroactively; per-book overrides stay in the book settings.
+Changes to language and appearance apply at once; a refused write restores the
+previous value. The same page links to **AI rules** and **Prompts**.
 
 ### Prompts
 

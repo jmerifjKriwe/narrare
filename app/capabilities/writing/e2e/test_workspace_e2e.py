@@ -290,8 +290,8 @@ def test_the_book_settings_edit_the_real_family(page: Page, installed: Stack) ->
     """Task 19: the identity door opens the dialog on the real rows; the
     save carries the diff (target, status), the series create lands inline
     and the link + volume ride the save — the shelf's hero line speaks it.
-    The dialog's inheritance note is true: this surface edits what setup
-    bound."""
+    The dialog's inheritance note tells the truth both ways: these answers
+    are this book's overrides, new books inherit the atelier standard."""
     novel = _seed_klang()
     patch_novel(str(novel["id"]), status="draft")
     _goto_workspace(page, str(novel["id"]))
