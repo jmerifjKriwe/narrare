@@ -890,6 +890,7 @@ export function SceneEditor({
           <button
             type="button"
             aria-label={t("writing.workspace.editor.bulletList")}
+            aria-keyshortcuts="Control+Shift+8"
             aria-pressed={format.bulletList}
             disabled={!editable}
             onClick={() => {
@@ -902,6 +903,7 @@ export function SceneEditor({
           <button
             type="button"
             aria-label={t("writing.workspace.editor.orderedList")}
+            aria-keyshortcuts="Control+Shift+7"
             aria-pressed={format.orderedList}
             disabled={!editable}
             onClick={() => {

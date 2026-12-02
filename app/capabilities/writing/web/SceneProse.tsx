@@ -33,42 +33,44 @@ function InlineNodes({ nodes }: { nodes: Inline[] }): ReactNode {
   });
 }
 
+function ParagraphNode({
+  block,
+  trailing,
+}: {
+  block: Extract<Block, { type: "paragraph" }>;
+  trailing?: ReactNode;
+}) {
+  return (
+    <p>
+      <InlineNodes nodes={block.children} />
+      {trailing}
+    </p>
+  );
+}
+
+function ListBlock({ block }: { block: Extract<Block, { type: "list" }> }) {
+  const Tag = block.ordered ? "ol" : "ul";
+  return (
+    <Tag className="scene-prose-list" {...(block.ordered ? { start: block.start } : {})}>
+      {block.items.map((item, index) => (
+        <li key={index}>
+          {item.map((child, childIndex) => (
+            <BlockNode key={childIndex} block={child} />
+          ))}
+        </li>
+      ))}
+    </Tag>
+  );
+}
+
 function BlockNode({ block }: { block: Block }) {
   switch (block.type) {
     case "paragraph":
-      return (
-        <p>
-          <InlineNodes nodes={block.children} />
-        </p>
-      );
+      return <ParagraphNode block={block} />;
     case "thematicBreak":
       return <hr aria-hidden="true" className="my-4 border-rule" />;
     case "list":
-      return (
-        <>
-          {block.ordered ? (
-            <ol start={block.start} className="scene-prose-list">
-              {block.items.map((item, index) => (
-                <li key={index}>
-                  {item.map((child, childIndex) => (
-                    <BlockNode key={childIndex} block={child} />
-                  ))}
-                </li>
-              ))}
-            </ol>
-          ) : (
-            <ul className="scene-prose-list">
-              {block.items.map((item, index) => (
-                <li key={index}>
-                  {item.map((child, childIndex) => (
-                    <BlockNode key={childIndex} block={child} />
-                  ))}
-                </li>
-              ))}
-            </ul>
-          )}
-        </>
-      );
+      return <ListBlock block={block} />;
     default:
       return null;
   }
@@ -85,17 +87,17 @@ export function SceneProse({
   const lastIsParagraph = document.children[last]?.type === "paragraph";
   return (
     <>
-      {document.children.map((block, index) => {
-        if (block.type === "paragraph") {
-          return (
-            <p key={index}>
-              <InlineNodes nodes={block.children} />
-              {index === last ? trailing : null}
-            </p>
-          );
-        }
-        return <BlockNode key={index} block={block} />;
-      })}
+      {document.children.map((block, index) =>
+        block.type === "paragraph" ? (
+          <ParagraphNode
+            key={index}
+            block={block}
+            trailing={index === last ? trailing : undefined}
+          />
+        ) : (
+          <BlockNode key={index} block={block} />
+        ),
+      )}
       {!lastIsParagraph ? trailing : null}
     </>
   );

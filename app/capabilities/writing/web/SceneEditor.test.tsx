@@ -149,10 +149,20 @@ describe("the canonical scene bridge — what the editor initializes from", () =
       "1. eins\n2. zwei",
       "3. eins\n4. zwei",
       "- eins\n\n    - zwei\n- drei",
+      "- **fett** und *weich*",
+      "-\n    - eins",
     ];
     for (const body of bodies) {
       expect(sceneTextFromDoc(sceneDocFromText(body))).toBe(body);
     }
+  });
+
+  it("pads an item whose first block is a list and round-trips the marker-alone form", () => {
+    const doc = sceneDocFromText("- - eins");
+    const item = doc.content?.[0]?.content?.[0];
+    expect(item?.content?.[0]).toMatchObject({ type: "paragraph" });
+    expect(item?.content?.[1]?.type).toBe("bulletList");
+    expect(sceneTextFromDoc(doc)).toBe("-\n    - eins");
   });
 });
 
@@ -228,6 +238,29 @@ describe("the editing surface", () => {
       "<p>Zeile eins<br>Zeile zwei</p>",
     );
     expect(onChange).toHaveBeenLastCalledWith("Zeile eins\nZeile zwei");
+  });
+
+  it("edits a stored list without flattening it back into paragraphs", async () => {
+    const onChange = vi.fn();
+    let instance: Editor | null = null;
+    render(
+      <SceneEditor
+        body={"- eins\n- zwei"}
+        onChange={onChange}
+        label="Prosa"
+        onReady={(editor) => {
+          instance = editor;
+        }}
+      />,
+    );
+    const box = await screen.findByRole("textbox");
+    await waitFor(() => expect(box.querySelectorAll("li")).toHaveLength(2));
+    const editor = await editorOf(() => instance);
+    act(() => {
+      editor.chain().focus("end").insertContent(" Drei").run();
+    });
+    await waitFor(() => expect(onChange).toHaveBeenLastCalledWith("- eins\n- zwei Drei"));
+    expect(box.querySelectorAll("li")).toHaveLength(2);
   });
 
   it("initializes once — a body prop change does not reset the live document", async () => {
@@ -485,6 +518,7 @@ describe("the formatting affordance — scene-prose/2's marks, lists and divider
       name: de["writing.workspace.editor.bulletList"],
     });
     expect(button.getAttribute("aria-pressed")).toBe("false");
+    expect(button.getAttribute("aria-keyshortcuts")).toBe("Control+Shift+8");
     fireEvent.click(button);
     await waitFor(() => expect(onChange).toHaveBeenCalledWith("- Ein Satz."));
     expect(button.getAttribute("aria-pressed")).toBe("true");
@@ -512,6 +546,7 @@ describe("the formatting affordance — scene-prose/2's marks, lists and divider
       name: de["writing.workspace.editor.orderedList"],
     });
     expect(button.getAttribute("aria-pressed")).toBe("false");
+    expect(button.getAttribute("aria-keyshortcuts")).toBe("Control+Shift+7");
     fireEvent.click(button);
     await waitFor(() => expect(onChange).toHaveBeenCalledWith("1. Ein Satz."));
     expect(button.getAttribute("aria-pressed")).toBe("true");
@@ -843,6 +878,34 @@ describe("the ghost's pending face — the light draft's preview + keycap pill",
     expect(list).not.toBeNull();
     expect(list?.contains(pill)).toBe(false);
     expect(pill.parentElement?.contains(list)).toBe(true);
+  });
+
+  it("accepts after a trailing list as a top-level paragraph, not inside the last item", async () => {
+    const onChange = vi.fn();
+    let instance: Editor | null = null;
+    render(
+      <GhostHarness
+        body={"- eins\n- zwei"}
+        onChange={onChange}
+        onReady={(editor) => {
+          instance = editor;
+        }}
+      />,
+    );
+    const box = await screen.findByRole("textbox");
+    const editor = await editorOf(() => instance);
+    act(() => {
+      editor.commands.focus("end");
+    });
+    fireEvent.keyDown(box, { key: "Enter", ctrlKey: true });
+    await waitFor(() =>
+      expect(onChange).toHaveBeenLastCalledWith(`- eins\n- zwei\n\n${GHOST_TEXT}`),
+    );
+    const doc = editor.state.doc;
+    expect(doc.childCount).toBe(2);
+    expect(doc.child(0).type.name).toBe("bulletList");
+    expect(doc.child(1).type.name).toBe("paragraph");
+    expect(doc.child(0).textContent).not.toContain(GHOST_TEXT);
   });
 });
 
