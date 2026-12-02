@@ -67,6 +67,12 @@ describe("inspectClipboard", () => {
     expect(textFromHtml("<ul><li>eins</li><li>zwei</li></ul>")).toBe("eins zwei");
   });
 
+  it("decodes an entity exactly once, never twice", () => {
+    expect(textFromHtml("<p>&amp;lt;</p>")).toBe("&lt;");
+    expect(textFromHtml("<p>&amp;amp;</p>")).toBe("&amp;");
+    expect(textFromHtml("<p>a &amp; b</p>")).toBe("a & b");
+  });
+
   it("degrades HTML-only content instead of dropping it", () => {
     const result = inspectClipboard({
       text: "",

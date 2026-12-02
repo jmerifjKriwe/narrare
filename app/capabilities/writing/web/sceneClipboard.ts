@@ -62,6 +62,23 @@ function textOf(node: ChildNode): string {
   return BLOCK_ELEMENTS.has(element.tagName) ? ` ${inner} ` : inner;
 }
 
+const ENTITIES: Readonly<Record<string, string>> = {
+  "&nbsp;": " ",
+  "&amp;": "&",
+  "&lt;": "<",
+  "&gt;": ">",
+  "&quot;": '"',
+  "&#39;": "'",
+};
+
+/** Decode the known entities in ONE pass. Sequential replacements would turn
+ *  `&amp;lt;` into `<` instead of the literal `&lt;` it spells. */
+function decodeEntities(value: string): string {
+  return value.replace(/&(?:nbsp|amp|lt|gt|quot|#39);/gi, (entity) => {
+    return ENTITIES[entity.toLowerCase()] ?? entity;
+  });
+}
+
 /** Strip a tag fragment without a backtracking regex: every `<...>` pair
  *  disappears, its text stays. */
 function stripInlineTags(fragment: string): string {
@@ -92,13 +109,7 @@ export function textFromHtml(html: string): string {
   }
   // Node (unit tests) without a DOM: block tags separate, inline tags vanish,
   // the common entities come back — the same text the DOM walk reads.
-  return stripInlineTags(html.replace(BLOCK_TAG, " "))
-    .replace(/&nbsp;/gi, " ")
-    .replace(/&amp;/gi, "&")
-    .replace(/&lt;/gi, "<")
-    .replace(/&gt;/gi, ">")
-    .replace(/&quot;/gi, '"')
-    .replace(/&#39;/gi, "'")
+  return decodeEntities(stripInlineTags(html.replace(BLOCK_TAG, " ")))
     .replace(/\s+/g, " ")
     .trim();
 }

@@ -17,6 +17,10 @@ describe("textFromHtml in the browser", () => {
     );
   });
 
+  it("does not double-unescape entities", () => {
+    expect(textFromHtml("<p>&amp;lt;</p>")).toBe("&lt;");
+  });
+
   it("keeps inline text joined", () => {
     expect(textFromHtml("<p>a<strong>b</strong>c</p>")).toBe("abc");
   });
