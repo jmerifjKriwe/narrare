@@ -4,8 +4,8 @@
  * shell's tokens: the modal over the scrimmed workspace, four sections
  * (book & metadata, status & target, the KI partner family, the series
  * context), the pinned header (the book's own chip) and footer (the
- * inheritance note — now TRUE: this surface edits what setup bound —
- * beside Abbrechen and Speichern).
+ * inheritance note — these answers apply to this book, new books inherit
+ * the atelier standard — beside Abbrechen and Speichern).
  *
  * The fields read the REAL rows: the novel (metadata, status, target, the
  * four wizard answers, the series link) and the user's series list — the
@@ -30,8 +30,9 @@
  * names are draft data; a free-text genre part rides the remainder, never
  * silently dropped); the volume is the integer the column stores (the
  * draft's „I" is a mock face — the shelf speaks the number); the dramatic
- * form select is the wizard's five-form vocabulary (the draft overlooks
- * the fourth wizard field — the established pattern applies); the series
+ * form select is the wizard's five-form vocabulary plus the book's own
+ * stored tag when it names a form outside them (the draft overlooks the
+ * fourth wizard field — the established pattern applies); the series
  * note keeps the standalone sentence and drops the lore-sharing claim no
  * row backs yet; the canon badge names the three drafted stops (1/3/5),
  * the between-stops carry the number alone. The target input opens on
@@ -48,6 +49,7 @@ import type { Novel, NovelChanges, Series } from "@shell/lib/api/client";
 import { localeOrder } from "@shell/lib/generated/catalogs";
 import { useTranslation, type MessageKey } from "@shell/lib/i18n";
 import { queryClient } from "@shell/lib/query";
+import { DramaticFormSelect } from "@shell/ui/dramaticFormSelect";
 import { Icon, type IconName } from "@shell/ui/icons";
 import { useEscapeRefusal, useModalKeys } from "@shell/ui/modalKeys";
 
@@ -775,24 +777,16 @@ function SettingsForm({
               <label htmlFor={`${headingId}-form`} className="mb-1.5 block text-label font-medium text-foreground">
                 {t("writing.settings.formLabel")}
               </label>
-              <div className="relative md:w-1/2">
-                <select
-                  id={`${headingId}-form`}
-                  value={form}
-                  onChange={(event) => setForm(event.target.value)}
-                  className={`${INPUT} appearance-none pr-8`}
-                >
-                  <option value="">{t("writing.settings.formNone")}</option>
-                  {FORMS.map((entry) => (
-                    <option key={entry.id} value={entry.id}>
-                      {t(entry.label)}
-                    </option>
-                  ))}
-                </select>
-                <span className="pointer-events-none absolute right-2.5 top-2.5 text-muted">
-                  <Icon name="selectChevron" size={14} />
-                </span>
-              </div>
+              <DramaticFormSelect
+                id={`${headingId}-form`}
+                value={form}
+                options={FORMS.map((entry) => ({ id: entry.id, label: t(entry.label) }))}
+                noneLabel={t("writing.settings.formNone")}
+                customLabel={(custom) => t("writing.settings.formCustom", { form: custom })}
+                onChange={(value) => setForm(value ?? "")}
+                inputClassName={INPUT}
+                wrapperClassName="md:w-1/2"
+              />
             </div>
             <div>
               <span id={`${headingId}-role`} className="mb-1.5 block text-label font-medium text-foreground">
@@ -1039,8 +1033,9 @@ function SettingsForm({
           </section>
         </div>
 
-        {/* The pinned footer — the inheritance note (true now), the error
-            line above the actions, Abbrechen and Speichern. */}
+        {/* The pinned footer — the inheritance note (these answers are this
+            book's overrides), the error line above the actions, Abbrechen
+            and Speichern. */}
         <div className="shrink-0 border-t border-border bg-panel">
           {error && (
             <div className="px-7 pt-3">

@@ -5,8 +5,11 @@
 
 Every shelf test opens on a freshly installed, empty instance
 (``e2e/conftest.py`` empties the database, completes setup through the real
-API and retires the setup's own novel), then seeds exactly the population it
-asserts on through the writing API. The rendered figures are the rows' own —
+API and retires the setup's own novel), then seeds the shelf population it
+asserts on through the writing API. The four inherited atelier answers are
+not among that seed: setup wrote them to the user row, the source the
+new-book dialog's note names, and no book carries the source. The rendered
+figures are the rows' own —
 word pairs, chapter counts, genres, statuses, the hero's last-edited lead —
 and the database assertions are the honest check: the screen and the row
 must agree. Search answers titles, genres and figures; the lead answers the
@@ -16,9 +19,14 @@ copies the book; export lands a ZIP and stamps the menu; archive leaves and
 returns through the confirm, whose retry reopens it without dispatching
 (#1015); the hero's own menu archives the hero
 and the next active book leads (#863); the new-book dialog creates the hero
-with a neutral word stand and the atelier's inherited answers — the setup
-book standing as their source — while the empty-shelf door creates with
-honest NULLs when no source remains; an API chapter write moves the banner
+with a neutral word stand and the atelier's inherited answers — the user row
+setup wrote as their source — while the empty-shelf door inherits the same
+atelier row after the setup book itself is gone; the two scopes are then
+proven against per-book edits (#905): no book's own answers — oldest or
+not — change what the next new book inherits, and an atelier cleared
+through the settings PATCH inherits four NULLs while a standing book's
+answers stay that book's; an API chapter write moves
+the banner
 through the shelf's own invalidation seam — without a reload; the banner's
 goal line reads the atelier's daily goal (W4 row 25): the unset neutral,
 the open remainder and the reached done-copy, never the hero book's pin;
@@ -34,7 +42,7 @@ the dark face clears the same axe WCAG A/AA floor the setup suite rides
 import json
 import re
 import zipfile
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, TypedDict
 
 import pytest
 from playwright.sync_api import Page, Route, expect
@@ -47,6 +55,8 @@ from app.capabilities.writing.e2e.conftest import (
     get_activity,
     get_novel,
     patch_novel,
+    read_atelier,
+    set_atelier,
     set_author_name,
     set_daily_goal,
     set_theme,
@@ -93,8 +103,8 @@ TITLE_MISSING = "Ein Arbeitstitel fehlt noch — er trägt dein Werk bis zur ers
 WORDS_LABEL = "Ziel-Umfang des Manuskripts"
 CREATE = "Anlegen"
 INHERITANCE_NOTE = (
-    "Dramaturgie, KI-Rolle und Kanon-Strenge übernimmt das Buch aus deinen "
-    "Atelier-Einstellungen — änderbar, sobald der Workspace da ist."
+    "Autorentyp, Dramaturgie, KI-Rolle und Kanon-Strenge übernimmt das Buch "
+    "aus deinen Atelier-Einstellungen — änderbar in den Buch-Einstellungen."
 )
 EMPTY_TITLE = "Dein erstes Buch wartet."
 WELCOME_HEADING = "Tritt ein. Dein ungeschriebenes Werk wartet."
@@ -106,6 +116,49 @@ KLANG_BLURB = "Eine Spur im ewigen Eis, die nicht schmilzt."
 GAERTNERIN = "Die Gärtnerin von Lyon"
 WINTERHAUS = "Winterhaus"
 COPY_TITLE = '„Der Klang des Eises (Kopie)"'
+
+
+# #905's two scopes: the atelier standard, written through the settings PATCH
+# and inherited by every new book, and one book's own overrides, written
+# through the writing PATCH and applying to that book alone. The four answers
+# in each scope are the kernel vocabulary's ids, read back off the rows.
+class AtelierAnswers(TypedDict):
+    """The four answers as the settings PATCH carries them."""
+
+    author_typology: str
+    dramatic_form: str
+    ai_role: str
+    canon_strictness: int
+
+
+ATELIER_STANDARD: AtelierAnswers = {
+    "author_typology": "plotter",
+    "dramatic_form": "heros-journey",
+    "ai_role": "sparring",
+    "canon_strictness": 5,
+}
+BOOK_OVERRIDES: AtelierAnswers = {
+    "author_typology": "pantser",
+    "dramatic_form": "five-act",
+    "ai_role": "archivar",
+    "canon_strictness": 1,
+}
+
+# The two scopes as the stored rows carry them (the SQL select's column
+# order), derived from the dicts so a changed answer cannot leave the tuple
+# behind.
+ATELIER_STANDARD_ANSWERS = (
+    ATELIER_STANDARD["author_typology"],
+    ATELIER_STANDARD["dramatic_form"],
+    ATELIER_STANDARD["ai_role"],
+    ATELIER_STANDARD["canon_strictness"],
+)
+BOOK_OVERRIDE_ANSWERS = (
+    BOOK_OVERRIDES["author_typology"],
+    BOOK_OVERRIDES["dramatic_form"],
+    BOOK_OVERRIDES["ai_role"],
+    BOOK_OVERRIDES["canon_strictness"],
+)
 
 
 def _rows(statement: str, params: dict[str, object] | None = None) -> list[tuple[object, ...]]:
@@ -162,6 +215,39 @@ def _seed_klang_with_chapter(words: int) -> dict[str, object]:
     chapter = create_chapter(str(novel["id"]), "Der erste Schnee")
     write_scene(str(chapter["id"]), word_body(words))
     return novel
+
+
+def _create_book_through_the_dialog(page: Page, title: str) -> None:
+    """The top bar's door: the required title, one Anlegen, and the shelf's
+    own refetch carrying the book — the newest row leads as the hero."""
+    # The empty shelf draws its own door beside the masthead's; the first is
+    # the page's top door (the app-wide one), which survives every create.
+    page.get_by_role("button", name=NEW_BOOK).first.click()
+    dialog = page.get_by_role("dialog", name=DIALOG_TITLE)
+    expect(dialog).to_be_visible()
+    dialog.get_by_label(TITLE_LABEL).fill(title)
+    dialog.get_by_role("button", name=CREATE, exact=True).click()
+    expect(dialog).to_have_count(0)
+    expect(page.get_by_role("heading", name=title, exact=True)).to_be_visible()
+
+
+def _book_answers(title: str) -> tuple[object, ...]:
+    """A book's own four wizard answers, read off its row — the honest check
+    the UI cannot carry, because the novel read carries none of them."""
+    stored = _rows(
+        "SELECT author_typology, dramatic_form, ai_role, canon_strictness"
+        " FROM novels WHERE title = :t",
+        {"t": title},
+    )
+    assert len(stored) == 1, f"no single book titled {title!r}: {stored}"
+    return stored[0]
+
+
+def _book_id(title: str) -> str:
+    """The row's id for a seeded book, by its asserted-unique title."""
+    stored = _rows("SELECT id FROM novels WHERE title = :t", {"t": title})
+    assert len(stored) == 1, f"no single book titled {title!r}: {stored}"
+    return str(stored[0][0])
 
 
 def test_the_shelf_renders_the_rows_own_facts(page: Page, installed: Stack) -> None:
@@ -706,7 +792,7 @@ def test_the_new_book_dialog_creates_the_hero_end_to_end(
     the drafted modal (title required with the wizard's message, live cover,
     genre pills, the slider's bands) — and Anlegen posts once: the new book
     leads as the hero with a neutral word stand, its row carries the atelier's
-    four answers (the inheritance note's truth) while the source row stands
+    four answers (the inheritance note's truth) while the atelier row stands
     untouched, and a reopen finds the dialog's own answers forgotten."""
     _goto_shelf(page)
     # The setup book is the shelf's whole population: the hero, no grid.
@@ -786,7 +872,7 @@ def test_the_new_book_dialog_creates_the_hero_end_to_end(
 
     # The honest check: the new row carries its three answers AND the
     # atelier's four — the inheritance note's truth, flowed through the real
-    # setup — while the source row stands exactly as setup left it.
+    # setup — while the setup book stands exactly as setup left it.
     assert _rows(
         "SELECT title, genre, target_words, author_typology, dramatic_form, ai_role,"
         " canon_strictness FROM novels ORDER BY created_at"
@@ -821,14 +907,12 @@ def test_the_new_book_dialog_creates_the_hero_end_to_end(
     expect(reopened).to_have_count(0)
 
 
-def test_the_empty_shelf_door_creates_with_no_source_to_inherit(
-    page: Page, installed: Stack
-) -> None:
-    """Spec 7b: the empty shelf's own door — the setup book is gone, so no
-    source row remains: the dialog creates the hero with the three answers
-    and honest NULLs in the atelier's four columns (no answer propagates,
-    nothing is guessed), the panel retires with the create, and focus lands
-    on the surviving top-bar door."""
+def test_the_empty_shelf_door_inherits_from_the_atelier_row(page: Page, installed: Stack) -> None:
+    """Spec 7b: the empty shelf's own door — the setup book is gone from the
+    shelf, but the atelier's answers stand on the user row setup wrote: the
+    dialog creates the hero with the three answers and the atelier's four
+    (the user row is the source, not any book), the panel retires with the
+    create, and focus lands on the surviving top-bar door."""
     _goto_shelf(page)
     expect(page.get_by_role("heading", name=EMPTY_TITLE)).to_be_visible()
     expect(_metric(page, "Aktive Projekte")).to_contain_text("0 Romane")
@@ -852,13 +936,109 @@ def test_the_empty_shelf_door_creates_with_no_source_to_inherit(
     expect(page.get_by_role("button", name=NEW_BOOK)).to_be_focused()
     assert_accessible(page)
 
-    # The honest check: the three answers on the row, and no wizard setting —
-    # the source book was deleted, so there is nothing to inherit.
+    # The honest check: the three answers on the row, and the atelier's four
+    # from the user row — deleting the setup book erased no atelier answer.
     assert _rows(
         "SELECT title, genre, target_words, author_typology, dramatic_form, ai_role,"
         " canon_strictness FROM novels"
-    ) == [("Die Prüferin", None, 65000, None, None, None, None)]
+    ) == [
+        (
+            "Die Prüferin",
+            None,
+            65000,
+            SETUP_ANSWERS["author_typology"],
+            SETUP_ANSWERS["dramatic_form"],
+            SETUP_ANSWERS["ai_role"],
+            SETUP_ANSWERS["canon_strictness"],
+        )
+    ]
     assert _rows("SELECT id FROM chapters") == []
+
+
+def test_a_new_book_inherits_the_atelier_not_an_edited_book(page: Page, installed: Stack) -> None:
+    """#905's two scopes in the browser: the atelier standard is the source a
+    new book inherits, and a book's own answers are that book's alone. The
+    atelier is written through the settings PATCH (the `/settings` section's
+    own wire); book one is created through the real dialog and carries the
+    four atelier answers; both standing books are then overwritten through
+    the writing PATCH — the oldest and the non-oldest — and book three still
+    inherits the atelier's four, not any book's. The rows are the honest
+    check at every step."""
+    set_atelier(**ATELIER_STANDARD)
+    assert read_atelier() == ATELIER_STANDARD
+
+    _goto_shelf(page)
+    _create_book_through_the_dialog(page, "Das Erste")
+    assert _book_answers("Das Erste") == ATELIER_STANDARD_ANSWERS
+
+    # Book two: the non-oldest book. Both books' four answers are then
+    # overwritten through the writing PATCH — the OLDEST and the non-oldest
+    # — so no book is left as a candidate source.
+    _create_book_through_the_dialog(page, "Das Zweite")
+    patch_novel(_book_id("Das Erste"), **BOOK_OVERRIDES)
+    patch_novel(_book_id("Das Zweite"), **BOOK_OVERRIDES)
+    assert _book_answers("Das Erste") == BOOK_OVERRIDE_ANSWERS
+    assert _book_answers("Das Zweite") == BOOK_OVERRIDE_ANSWERS
+    assert read_atelier() == ATELIER_STANDARD
+
+    # The third book still inherits the atelier's four: no book's answers
+    # are a source, oldest or not (the steady-state against the retired
+    # `oldest()` read, #905).
+    _create_book_through_the_dialog(page, "Das Dritte")
+    assert _book_answers("Das Dritte") == ATELIER_STANDARD_ANSWERS
+
+    # The rows: every book's four answers exactly as each scope wrote them,
+    # and the user row still carrying the atelier standard untouched.
+    assert _rows(
+        "SELECT author_typology, dramatic_form, ai_role, canon_strictness"
+        " FROM novels ORDER BY created_at, title"
+    ) == [BOOK_OVERRIDE_ANSWERS, BOOK_OVERRIDE_ANSWERS, ATELIER_STANDARD_ANSWERS]
+    assert _rows("SELECT author_typology, dramatic_form, ai_role, canon_strictness FROM users") == [
+        ATELIER_STANDARD_ANSWERS
+    ]
+    assert_accessible(page)
+
+
+def test_the_atelier_without_answers_inherits_nothing(
+    page: Page, installed_with_atelier: Stack
+) -> None:
+    """The true "atelier has no answers" case Task 2 deferred here (plan Task
+    2's ruling), with setup's own book still standing: the atelier is cleared
+    through the settings PATCH — the carried nulls the `/settings` section
+    sends — while the setup book keeps its own four answers. A new book
+    inherits four NULLs: no book's answers stand in as a fallback, and no
+    guessed default does either."""
+    set_atelier(
+        author_typology=None,
+        dramatic_form=None,
+        ai_role=None,
+        canon_strictness=None,
+    )
+    assert read_atelier() == {
+        "author_typology": None,
+        "dramatic_form": None,
+        "ai_role": None,
+        "canon_strictness": None,
+    }
+
+    _goto_shelf(page)
+    # The setup book still carries setup's answers; the cleared atelier does
+    # not rewrite it (the change is not retroactive).
+    setup_answers = (
+        SETUP_ANSWERS["author_typology"],
+        SETUP_ANSWERS["dramatic_form"],
+        SETUP_ANSWERS["ai_role"],
+        SETUP_ANSWERS["canon_strictness"],
+    )
+    assert _book_answers(SETUP_ANSWERS["novel_title"]) == setup_answers
+
+    _create_book_through_the_dialog(page, "Die Prüferin")
+    assert _book_answers("Die Prüferin") == (None, None, None, None)
+    assert _book_answers(SETUP_ANSWERS["novel_title"]) == setup_answers
+    assert _rows("SELECT author_typology, dramatic_form, ai_role, canon_strictness FROM users") == [
+        (None, None, None, None)
+    ]
+    assert_accessible(page)
 
 
 def test_an_api_chapter_write_moves_the_banner_through_the_seam(

@@ -1,9 +1,10 @@
 /**
  * The Autoren-Profil section (W7 Task 3) — the settings-allgemein draft's
- * one dirty form, on the shell's tokens. Two fields: the author name (the
- * user block's label; the email answers as the fallback when none is
- * stored, so the hint names the real address) and the daily goal (the
- * atelier's discipline; empty is the honest unset).
+ * profile dirty form, one of the page's two independent forms (#905), on
+ * the shell's tokens. Two fields: the author name (the user block's label;
+ * the email answers as the fallback when none is stored, so the hint names
+ * the real address) and the daily goal (the atelier's discipline; empty is
+ * the honest unset).
  *
  * The contract is the novel-update rule: ONE dirty form, and the save
  * carries only the fields the writer changed — an absent field keeps, a
@@ -19,6 +20,11 @@
  * The two addresses the user-block menu doors land on live here: the
  * section is `#profil-sektion`, the goal field `#tagesziel-feld` — a hash
  * navigation focuses the field it names (the page's own effect).
+ *
+ * The offline card moved out of this section with #905 so the Atelier-Standard
+ * form can stand between the profile and the note, in the Stitch draft's
+ * order. It keeps the `useDriver`-gated truth and the draft's copy; the page
+ * mounts it after the two forms.
  *
  * Draft deviations, deliberate: the goal input is text with a numeric
  * keyboard (the house parse contract — grouped de figures like „1.000"
@@ -97,13 +103,6 @@ export function ProfileForm({ row }: { row: ProfileRow }) {
   const dirty = name.trim() !== storedName || goalAnswer !== row.daily_goal_words;
   const busy = updateSettings.isPending;
 
-  /** The offline card's backend truth: the driver read's one word. The card
-   *  stands only while the instance answers `fake`; a configured instance
-   *  hides it, and a pending or failed read hides it too — no claim
-   *  without an answer. */
-  const driver = useDriver();
-  const localDriver = driver.isSuccess && driver.data.kind === "fake";
-
   /** The one save: validate, diff against the row, ride the mutation with
    *  only the dirtied fields. The locale always rides (the schema's rule),
    *  read from the row's cache at click time (#933): a language choice
@@ -169,6 +168,7 @@ export function ProfileForm({ row }: { row: ProfileRow }) {
       </div>
 
       <form
+        aria-label={t("settings.profile.heading")}
         onSubmit={(event) => {
           event.preventDefault();
           save();
@@ -281,22 +281,27 @@ export function ProfileForm({ row }: { row: ProfileRow }) {
           </div>
         </div>
       </form>
-
-      {/* The offline note: the draft's Offline-Kompensation card, shown
-          only while the backend's own driver read answers the local fake
-          driver — a configured instance hides it, and a read without an
-          answer claims nothing. */}
-      {localDriver && (
-        <div className="mt-4 flex items-start gap-3 rounded-lg border border-border bg-panel p-4 text-meta">
-          <span className="mt-0.5 shrink-0 text-primary">
-            <Icon name="info" size={16} />
-          </span>
-          <div>
-            <h3 className="font-medium text-foreground">{t("settings.offline.title")}</h3>
-            <p className="mt-0.5 leading-relaxed text-muted">{t("settings.offline.body")}</p>
-          </div>
-        </div>
-      )}
     </section>
+  );
+}
+
+/** The offline note: the draft's Offline-Kompensation card, shown only while
+ *  the backend's own driver read answers the local fake driver — a configured
+ *  instance hides it, and a read without an answer claims nothing. The page
+ *  mounts it after the two dirty forms, where the Stitch draft places it. */
+export function OfflineNote() {
+  const t = useTranslation();
+  const driver = useDriver();
+  if (!(driver.isSuccess && driver.data.kind === "fake")) return null;
+  return (
+    <div className="flex items-start gap-3 rounded-lg border border-border bg-panel p-4 text-meta">
+      <span className="mt-0.5 shrink-0 text-primary">
+        <Icon name="info" size={16} />
+      </span>
+      <div>
+        <h3 className="font-medium text-foreground">{t("settings.offline.title")}</h3>
+        <p className="mt-0.5 leading-relaxed text-muted">{t("settings.offline.body")}</p>
+      </div>
+    </div>
   );
 }

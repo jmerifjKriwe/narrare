@@ -148,6 +148,10 @@ def _settings(user: User | None) -> SettingsRead:
             daily_goal_words=None,
             update_check_interval_days=None,
             email=None,
+            author_typology=None,
+            dramatic_form=None,
+            ai_role=None,
+            canon_strictness=None,
         )
     return SettingsRead(
         locale=user.locale,
@@ -156,6 +160,10 @@ def _settings(user: User | None) -> SettingsRead:
         daily_goal_words=user.daily_goal_words,
         update_check_interval_days=user.update_check_interval_days,
         email=user.email,
+        author_typology=user.author_typology,
+        dramatic_form=user.dramatic_form,
+        ai_role=user.ai_role,
+        canon_strictness=user.canon_strictness,
     )
 
 
@@ -235,8 +243,9 @@ async def get_settings(service: ServiceDep) -> SettingsRead:
 async def update_settings(payload: SettingsUpdate, service: ServiceDep) -> SettingsRead:
     """The preference row's write in one transaction: the locale is always
     carried (present-and-nullable — a ``null`` hands it back to the browser,
-    an absent one is the schema's refusal); the author name and the daily
-    goal are partial — a carried ``null`` clears, an absent field keeps."""
+    an absent one is the schema's refusal); the author name, the daily goal
+    and the atelier's four wizard defaults are partial — a carried ``null``
+    clears, an absent field keeps."""
     try:
         user = await service.write(payload)
     except SetupRequiredError:

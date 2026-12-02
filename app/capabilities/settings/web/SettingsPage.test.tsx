@@ -60,6 +60,10 @@ let settingsRow: {
   author_name: string | null;
   daily_goal_words: number | null;
   email: string | null;
+  author_typology: string | null;
+  dramatic_form: string | null;
+  ai_role: string | null;
+  canon_strictness: number | null;
 };
 
 /** The mock instance's driver kind — the backend's one-word truth for the
@@ -74,6 +78,10 @@ function row(overrides: Partial<typeof settingsRow> = {}): typeof settingsRow {
     author_name: "H. Calder",
     daily_goal_words: 500,
     email: "h.calder@station7.de",
+    author_typology: null,
+    dramatic_form: null,
+    ai_role: null,
+    canon_strictness: null,
     ...overrides,
   };
 }
@@ -424,7 +432,7 @@ describe("the immediate controls — the existing seams, no second mechanism", (
   });
 });
 
-describe("the profile form — one dirty form", () => {
+describe("the profile form — its own dirty form", () => {
   async function open() {
     renderSettings();
     await screen.findByLabelText(de["settings.author.label"]);
@@ -771,6 +779,87 @@ describe("the profile form — one dirty form", () => {
     fireEvent.click(saveButton());
     expect(await screen.findByText(de["settings.error"])).toBeTruthy();
     expect(authorInput().value).toBe("Neuer Name");
+  });
+});
+
+describe("the two dirty forms — independent drafts", () => {
+  async function open() {
+    renderSettings();
+    await screen.findByLabelText(de["settings.author.label"]);
+  }
+
+  it("mounts Atelier-Standard between the profile and the offline card", async () => {
+    await open();
+    const profile = screen.getByRole("heading", { name: de["settings.profile.heading"] });
+    const atelier = screen.getByRole("heading", { name: de["settings.atelier.heading"] });
+    // Both dirty forms are named landmarks, not anonymous forms.
+    expect(screen.getByRole("form", { name: de["settings.profile.heading"] })).toBeTruthy();
+    expect(screen.getByRole("form", { name: de["settings.atelier.heading"] })).toBeTruthy();
+    // The offline card answers the driver read asynchronously.
+    const offline = await screen.findByRole("heading", { name: de["settings.offline.title"] });
+    expect(profile.compareDocumentPosition(atelier) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(atelier.compareDocumentPosition(offline) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("renders the stored atelier answers on the page", async () => {
+    settingsRow = row({
+      author_typology: "plantser",
+      dramatic_form: "five-act",
+      ai_role: "sparring",
+      canon_strictness: 5,
+    });
+    renderSettings();
+    await screen.findByLabelText(de["settings.author.label"]);
+    expect(
+      (screen.getByRole("radio", {
+        name: de["settings.atelier.typology.plantser.label"],
+      }) as HTMLInputElement).checked,
+    ).toBe(true);
+    expect(
+      (screen.getByLabelText(de["settings.atelier.form.label"]) as HTMLSelectElement).value,
+    ).toBe("five-act");
+    expect(
+      (screen.getByRole("radio", {
+        name: de["settings.atelier.role.sparring.label"],
+      }) as HTMLInputElement).checked,
+    ).toBe(true);
+    expect(
+      (screen.getByLabelText(de["settings.atelier.canon.label"]) as HTMLInputElement).value,
+    ).toBe("5");
+  });
+
+  it("saving Atelier-Standard never discards the profile draft", async () => {
+    await open();
+    fireEvent.change(authorInput(), { target: { value: "Ungespeichert" } });
+    fireEvent.click(
+      screen.getByRole("radio", { name: de["settings.atelier.typology.plotter.label"] }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: de["settings.atelier.save"] }));
+
+    await waitFor(() => expect(settingsPatches().length).toBe(1));
+    expect(settingsPatches()[0][1].body).toEqual({ locale: "de", author_typology: "plotter" });
+    // The other form's draft stands, badge and all.
+    expect(authorInput().value).toBe("Ungespeichert");
+    expect(screen.getByText(de["settings.profile.dirty"])).toBeTruthy();
+  });
+
+  it("saving the profile never discards the atelier draft", async () => {
+    await open();
+    fireEvent.click(
+      screen.getByRole("radio", { name: de["settings.atelier.role.coautor.label"] }),
+    );
+    fireEvent.change(authorInput(), { target: { value: "Neuer Name" } });
+    fireEvent.click(saveButton());
+
+    await waitFor(() => expect(settingsPatches().length).toBe(1));
+    expect(settingsPatches()[0][1].body).toEqual({ locale: "de", author_name: "Neuer Name" });
+    // The atelier answer stands and its own badge still claims the change.
+    expect(
+      (screen.getByRole("radio", {
+        name: de["settings.atelier.role.coautor.label"],
+      }) as HTMLInputElement).checked,
+    ).toBe(true);
+    expect(screen.getByText(de["settings.atelier.dirty"])).toBeTruthy();
   });
 });
 
