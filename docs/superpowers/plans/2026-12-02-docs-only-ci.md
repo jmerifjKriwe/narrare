@@ -263,7 +263,7 @@ git commit --trailer "Assisted-by: OpenCode (deepseek-v4.1-flash)" \
 **Interfaces:**
 - `just test-docs` führt die drei Doku-Testdateien ohne DB aus; `--noconftest`
   hält das DB-ladende `app/kernel/tests/conftest.py` heraus
-- `EXPLICIT` deckt die Top-Level-Docs ab
+- `EXPLICIT` deckt die Top-Level-Docs ab; `GLOBS` deckt `docs/features/*.md` ab
 
 - [ ] **Step 1: `just test-docs` Rezept ergänzen**
 
@@ -275,7 +275,7 @@ test-docs:
     uv run pytest --noconftest scripts/tests/test_doc_paths.py app/kernel/tests/test_screenshot_assets.py app/kernel/tests/test_feature_inventory.py -q
 ```
 
-- [ ] **Step 2: `EXPLICIT` erweitern**
+- [ ] **Step 2: `EXPLICIT` und `GLOBS` erweitern**
 
 In `scripts/tests/test_doc_paths.py`:
 
@@ -292,6 +292,17 @@ EXPLICIT = (
     "CHANGELOG.md",
     SPEC.as_posix(),
     "docs/superpowers/follow-ups.md",
+)
+```
+
+`GLOBS` ergänzen:
+
+```python
+GLOBS = (
+    "docs/_shared/*.md",
+    "docs/architecture/**/*.md",
+    "docs/features/*.md",
+    "docs/user/*.md",
 )
 ```
 
