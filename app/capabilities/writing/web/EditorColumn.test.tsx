@@ -549,7 +549,7 @@ describe("the prompt bar and the ghost (Task 16)", () => {
       continuation: continuationOf({ phase: "streaming", text: "Der Nebel hob sich " }),
     });
     await screen.findByRole("textbox", { name: de["writing.workspace.editor.proseLabel"] });
-    expect(screen.getByTestId("ghost-preview").textContent).toContain("Der Nebel hob sich ");
+    expect(screen.getByTestId("ghost-preview").textContent).toContain("Der Nebel hob sich");
     expect(screen.getByText(de["writing.workspace.ghost.writing"])).toBeTruthy();
     // KACHEL 7's busy bar stands in for the input row.
     expect(screen.getByText(de["writing.workspace.promptBar.busy"])).toBeTruthy();

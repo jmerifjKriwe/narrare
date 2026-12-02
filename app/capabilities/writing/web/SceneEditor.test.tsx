@@ -18,7 +18,7 @@
  * the arrival — because a region mounted populated never speaks; the
  * preview and the streaming chip wear no role.
  */
-import { act, cleanup, configure, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 
 // Full-suite load: heavy editor surface; see WorkspacePage.test.tsx.
 configure({ asyncUtilTimeout: 5000 });
@@ -31,7 +31,8 @@ import { client } from "@shell/lib/api/client";
 import { applyLocale } from "@shell/lib/locale";
 import { de } from "@shell/lib/test/catalogs";
 
-import { SceneEditor, bodyToHtml } from "./SceneEditor";
+import { SceneEditor } from "./SceneEditor";
+import { sceneDocFromText, sceneTextFromDoc } from "./sceneDoc";
 import { LeaveGuardDialog } from "./WorkspaceStates";
 import { useAutosave, AUTOSAVE_DELAY_MS } from "./useAutosave";
 import type { Continuation, ContinuationPhase } from "./workspace";
@@ -68,21 +69,39 @@ async function editorOf(get: () => Editor | null): Promise<Editor> {
   return get() as Editor;
 }
 
-describe("bodyToHtml — the plain prose the editor initializes from", () => {
-  it("blank lines separate paragraphs, single newlines are hard breaks", () => {
-    expect(bodyToHtml("Erster Absatz.\n\nZweiter Absatz.")).toBe(
-      "<p>Erster Absatz.</p><p>Zweiter Absatz.</p>",
-    );
-    expect(bodyToHtml("Zeile eins\nZeile zwei")).toBe("<p>Zeile eins<br>Zeile zwei</p>");
+describe("the canonical scene bridge — what the editor initializes from", () => {
+  it("parses paragraphs, hard breaks, marks and thematic breaks", () => {
+    const doc = sceneDocFromText("Erster Absatz.\n\n**Fett** und *kursiv*.\n\n---");
+    const content = doc.content ?? [];
+    expect(content[0]).toMatchObject({ type: "paragraph" });
+    expect(content[1]).toMatchObject({ type: "paragraph" });
+    expect(content[2]).toEqual({ type: "horizontalRule" });
   });
 
-  it("an empty body is one empty paragraph — no invented prose", () => {
-    expect(bodyToHtml("")).toBe("<p></p>");
-    expect(bodyToHtml("   \n\n  ")).toBe("<p></p>");
+  it("serializes an unchanged document to identical bytes", () => {
+    const body = "Erster Absatz.\n\n**Fett** und *kursiv*.\n\n---";
+    expect(sceneTextFromDoc(sceneDocFromText(body))).toBe(body);
   });
 
-  it("escapes the markup characters prose may carry", () => {
-    expect(bodyToHtml("<x> & y")).toBe("<p>&lt;x&gt; &amp; y</p>");
+  it("merges split text runs so the bytes do not depend on the document", () => {
+    const doc = {
+      type: "doc",
+      content: [
+        {
+          type: "paragraph",
+          content: [
+            { type: "text", text: "bo", marks: [{ type: "bold" }] },
+            { type: "text", text: "ld", marks: [{ type: "bold" }] },
+          ],
+        },
+      ],
+    };
+    expect(sceneTextFromDoc(doc)).toBe("**bold**");
+  });
+
+  it("escapes literal markers so prose cannot become syntax", () => {
+    expect(sceneTextFromDoc(sceneDocFromText("\\- not a list"))).toBe("\\- not a list");
+    expect(sceneTextFromDoc(sceneDocFromText("\\*literal\\*"))).toBe("\\*literal\\*");
   });
 });
 
@@ -341,6 +360,69 @@ function GhostHarness({
   );
 }
 
+describe("the formatting affordance — scene-prose/1's marks and divider", () => {
+  it("is a named toolbar with the profile's three commands", async () => {
+    render(<SceneEditor body="Ein Satz." onChange={() => {}} label="Prosa" />);
+    await screen.findByRole("textbox");
+    const toolbar = screen.getByRole("toolbar", {
+      name: de["writing.workspace.editor.formatting"],
+    });
+    for (const key of ["bold", "italic", "divider"] as const) {
+      expect(within(toolbar).getByRole("button", { name: de[`writing.workspace.editor.${key}`] })).toBeTruthy();
+    }
+  });
+
+  it("toggles bold over a selection and emits canonical text", async () => {
+    const onChange = vi.fn();
+    let instance: Editor | null = null;
+    render(
+      <SceneEditor
+        body="Ein Satz."
+        onChange={onChange}
+        label="Prosa"
+        onReady={(editor) => {
+          instance = editor;
+        }}
+      />,
+    );
+    await screen.findByRole("textbox");
+    const editor = await editorOf(() => instance);
+    act(() => {
+      editor.commands.setTextSelection({ from: 1, to: 4 });
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: de["writing.workspace.editor.bold"] }),
+    );
+    await waitFor(() => expect(onChange).toHaveBeenCalledWith("**Ein** Satz."));
+  });
+
+  it("enables exactly the scene profile's nodes and marks", async () => {
+    let instance: Editor | null = null;
+    render(
+      <SceneEditor
+        body=""
+        onChange={() => {}}
+        label="Prosa"
+        onReady={(editor) => {
+          instance = editor;
+        }}
+      />,
+    );
+    await screen.findByRole("textbox");
+    const editor = await editorOf(() => instance);
+    expect(editor.schema.marks.bold).toBeDefined();
+    expect(editor.schema.marks.italic).toBeDefined();
+    expect(editor.schema.nodes.horizontalRule).toBeDefined();
+    // The profile's exclusions stay out of the schema, so paste cannot add them.
+    expect(editor.schema.nodes.heading).toBeUndefined();
+    expect(editor.schema.nodes.bulletList).toBeUndefined();
+    expect(editor.schema.nodes.blockquote).toBeUndefined();
+    expect(editor.schema.nodes.codeBlock).toBeUndefined();
+    expect(editor.schema.marks.code).toBeUndefined();
+    expect(editor.schema.marks.link).toBeUndefined();
+  });
+});
+
 describe("the ghost's streaming face — KACHEL 7", () => {
   it("the ARIA chip pulses over the accumulating preview, outside the document", async () => {
     render(<GhostHarness initialPhase="streaming" text="Der Nebel hob sich " />);
@@ -351,7 +433,7 @@ describe("the ghost's streaming face — KACHEL 7", () => {
     // region is the voice, and it stands empty on this mounted face.
     expect(ghost.querySelector('[role="status"]')).toBeNull();
     expect(screen.getByTestId("ghost-announcement").textContent).toBe("");
-    expect(ghost.textContent).toContain("Der Nebel hob sich ");
+    expect(ghost.textContent).toContain("Der Nebel hob sich");
     // The preview is italic and wears the writing area's ink (the /70 draft
     // tone fails the AA floor on both themes — the ink rides full strength,
     // the wash carries the softness; the amber pill's own discipline).
@@ -377,7 +459,7 @@ describe("the ghost's pending face — the light draft's preview + keycap pill",
     expect(ghost.textContent).toContain(GHOST_TEXT);
     const pill = screen.getByRole("button", { name: /Vorschlag übernehmen/ });
     expect(pill.textContent).toContain("Tab");
-    expect(pill.getAttribute("aria-keyshortcuts")).toBe("Tab");
+    expect(pill.getAttribute("aria-keyshortcuts")).toBe("Tab Control+Enter");
     expect(screen.getByRole("textbox").textContent).toBe(BODY);
   });
 
