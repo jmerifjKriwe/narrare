@@ -348,6 +348,167 @@ async def test_the_redundant_single_column_index_is_gone(url: str) -> None:
     assert marks_indexes == 1
 
 
+async def test_catalog_blind_spots_are_reported_by_the_models_diff(url: str) -> None:
+    """Catalog-level drifts compare_metadata cannot see are named by the diff.
+
+    The equality gate's diff is blind to primary-key structure, FK referential
+    actions, unique-constraint deferrability, check constraints, and nullable
+    changes when compare_nullable is off; the gate must report them so a
+    missing migration cannot slip through.
+    """
+    await drop_every_table(url)
+    await asyncio.to_thread(command.upgrade, alembic_config(url), "head")
+    assert await _models_diff(url) == []
+
+    engine = create_async_engine(url)
+    try:
+        async with engine.begin() as connection:
+            # PK structure: change composite PK columns on daily_words.
+            await connection.execute(
+                text('ALTER TABLE "daily_words" DROP CONSTRAINT "pk_daily_words"')
+            )
+            await connection.execute(text('ALTER TABLE "daily_words" ADD PRIMARY KEY ("novel_id")'))
+            # FK action: flip llm_calls.user_id ondelete from CASCADE to RESTRICT.
+            await connection.execute(
+                text('ALTER TABLE "llm_calls" DROP CONSTRAINT "fk_llm_calls_user_id_users"')
+            )
+            await connection.execute(
+                text(
+                    'ALTER TABLE "llm_calls" ADD CONSTRAINT "fk_llm_calls_user_id_users" '
+                    'FOREIGN KEY ("user_id") REFERENCES "users" ("id") ON DELETE RESTRICT'
+                )
+            )
+            # Unique deferrability: make chapters position constraint NOT DEFERRABLE.
+            await connection.execute(
+                text('ALTER TABLE "chapters" DROP CONSTRAINT "uq_chapters_novel_id_position"')
+            )
+            await connection.execute(
+                text(
+                    'ALTER TABLE "chapters" ADD CONSTRAINT "uq_chapters_novel_id_position" '
+                    'UNIQUE ("novel_id", "position")'
+                )
+            )
+            # Nullable: make novels.title nullable.
+            await connection.execute(
+                text('ALTER TABLE "novels" ALTER COLUMN "title" DROP NOT NULL')
+            )
+            # Check constraint: add a DB-only check constraint not declared by models.
+            await connection.execute(
+                text(
+                    'ALTER TABLE "users" ADD CONSTRAINT "ck_users_email_not_empty" '
+                    "CHECK (email <> '')"
+                )
+            )
+    finally:
+        await engine.dispose()
+
+    diff = await _models_diff(url)
+    rendered = " ".join(str(part) for op in diff for part in op if part is not None)
+    assert "daily_words" in rendered
+    assert "pk_daily_words" in rendered or "primary_key" in rendered
+    assert "fk_llm_calls_user_id_users" in rendered
+    assert "uq_chapters_novel_id_position" in rendered
+    assert "novels" in rendered
+    assert "title" in rendered
+    assert "ck_users_email_not_empty" in rendered
+
+
+async def test_blind_spot_drift_is_refused_by_name(url: str) -> None:
+    """A catalog-level drift is refused at startup by name, not stamped equal."""
+    await reset_schema(url)
+    engine = create_async_engine(url)
+    try:
+        async with engine.begin() as connection:
+            await connection.execute(
+                text('ALTER TABLE "llm_calls" DROP CONSTRAINT "fk_llm_calls_user_id_users"')
+            )
+            await connection.execute(
+                text(
+                    'ALTER TABLE "llm_calls" ADD CONSTRAINT "fk_llm_calls_user_id_users" '
+                    'FOREIGN KEY ("user_id") REFERENCES "users" ("id") ON DELETE RESTRICT'
+                )
+            )
+    finally:
+        await engine.dispose()
+
+    with pytest.raises(MigrationRefused) as refused:
+        await prepare_database(url)
+
+    message = str(refused.value)
+    assert "fk_llm_calls_user_id_users" in message
+    assert "llm_calls" in message
+
+
+async def test_catalog_check_constraints_compare_by_name_not_definition(url: str) -> None:
+    """A model-declared CHECK with Postgres-normalized definition is not a drift.
+
+    Postgres rewrites CHECK expressions (casts, IN->ANY, whitespace), so a
+    string comparison against the model-compiled SQL false-positives on valid
+    constraints. The helper compares by name+presence; definition drift under
+    the same name is an accepted blind spot, recorded here by design.
+    """
+    from sqlalchemy import CheckConstraint, MetaData
+
+    from app.kernel.db.base import Base
+    from app.kernel.db.migrate import catalog_diffs
+
+    await drop_every_table(url)
+    await asyncio.to_thread(command.upgrade, alembic_config(url), "head")
+    engine = create_async_engine(url)
+    try:
+        async with engine.begin() as connection:
+            await connection.execute(
+                text(
+                    'ALTER TABLE "users" ADD CONSTRAINT "ck_users_email_shape" '
+                    "CHECK (email <> '' AND char_length(email) > 3)"
+                )
+            )
+        md = MetaData()
+        for t in Base.metadata.sorted_tables:
+            t.to_metadata(md)
+        users = md.tables["users"]
+        users.append_constraint(
+            CheckConstraint("email <> '' AND char_length(email) > 3", name="ck_users_email_shape")
+        )
+        async with engine.connect() as connection:
+            diff = await connection.run_sync(lambda sc: catalog_diffs(md, sc))
+    finally:
+        await engine.dispose()
+    assert diff == []
+
+
+async def test_catalog_check_constraints_cover_column_level_checks(url: str) -> None:
+    """Column-level model CHECK constraints are not reported as unexpected."""
+    from sqlalchemy import CheckConstraint, MetaData
+
+    from app.kernel.db.base import Base
+    from app.kernel.db.migrate import catalog_diffs
+
+    await drop_every_table(url)
+    await asyncio.to_thread(command.upgrade, alembic_config(url), "head")
+    engine = create_async_engine(url)
+    try:
+        async with engine.begin() as connection:
+            await connection.execute(
+                text(
+                    'ALTER TABLE "users" ADD CONSTRAINT "ck_users_email_not_empty_col" '
+                    "CHECK (email <> '')"
+                )
+            )
+        md = MetaData()
+        for t in Base.metadata.sorted_tables:
+            t.to_metadata(md)
+        users = md.tables["users"]
+        users.c.email.constraints.add(
+            CheckConstraint("email <> ''", name="ck_users_email_not_empty_col")
+        )
+        async with engine.connect() as connection:
+            diff = await connection.run_sync(lambda sc: catalog_diffs(md, sc))
+    finally:
+        await engine.dispose()
+    assert diff == []
+
+
 # The snapshot the gate below loads: the release schema, checked in. Produced
 # once by replaying the history to head on a scratch database — gate D3.2
 # proves migrated == models, so the dump is the models' schema by
