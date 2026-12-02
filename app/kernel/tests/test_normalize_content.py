@@ -49,19 +49,32 @@ async def _body(scene_id: UUID) -> str:
     return scene.body
 
 
-async def test_canonical_list_scenes_survive_a_dry_run_and_a_write(a_user: None) -> None:
-    """Flat and nested canonical lists are already current: neither the dry
-    run nor ``--write`` rewrites the row."""
+async def test_a_dry_run_reports_list_rows_and_writes_nothing(a_user: None) -> None:
+    """The dry run reports non-canonical list rows and writes nothing; the
+    canonical flat and nested lists stay byte-identical through both runs."""
     flat = await _seed_scene("- eins\n- zwei")
     nested = await _seed_scene("- eins\n\n    - zwei")
+    loose = await _seed_scene("- eins\n\n- zwei")
+    headed = await _seed_scene("## Titel\n\n- eins\n    - zwei")
 
-    assert await normalize(None, write=False) == []
+    changes = await normalize(None, write=False)
+
+    by_id = {change.row_id: change for change in changes}
+    assert set(by_id) == {loose, headed}
+    assert by_id[loose].after == "- eins\n- zwei"
+    assert by_id[headed].after == "Titel\n\n- eins\n\n    - zwei"
+
     assert await _body(flat) == "- eins\n- zwei"
     assert await _body(nested) == "- eins\n\n    - zwei"
+    assert await _body(loose) == "- eins\n\n- zwei"
+    assert await _body(headed) == "## Titel\n\n- eins\n    - zwei"
 
-    assert await normalize(None, write=True) == []
+    written = await normalize(None, write=True)
+    assert {change.row_id for change in written} == {loose, headed}
     assert await _body(flat) == "- eins\n- zwei"
     assert await _body(nested) == "- eins\n\n    - zwei"
+    assert await _body(loose) == "- eins\n- zwei"
+    assert await _body(headed) == "Titel\n\n- eins\n\n    - zwei"
 
 
 async def test_a_non_canonical_list_scene_normalizes_without_flattening(a_user: None) -> None:
