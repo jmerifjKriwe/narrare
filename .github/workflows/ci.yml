@@ -56,6 +56,7 @@ jobs:
       python-version: "3.14"
       pnpm-version: "11.5.2"
       just-version: "1.58.0"
+      docs_only: ${{ needs.changes.outputs.docs_only == 'true' }}
 
   # Which E2E suites a change owes, resolved by scripts/affected.py — one
   # resolver, not a second copy of the mapping here (spec §6 "affected
@@ -75,6 +76,7 @@ jobs:
     outputs:
       capabilities: ${{ steps.resolve.outputs.capabilities }}
       release_pr: ${{ steps.release.outputs.release_pr }}
+      docs_only: ${{ steps.resolve.outputs.docs_only }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -168,6 +170,26 @@ jobs:
           fi
           echo "capabilities=$capabilities"
           echo "capabilities=$capabilities" >> "$GITHUB_OUTPUT"
+          # Whether a pull request touches documentation only. Only a pull
+          # request has a range to judge, and a release PR is not docs-only
+          # even when it touches only prose: probing it would skip
+          # `dependency-review` on the very PR that changes dependencies.
+          # A push owes nothing and a dispatch is a sweep, so both report
+          # false. The resolver fails closed, and anything that is not an
+          # explicit `true` — an error, an empty answer — stays false, so a
+          # broken read never skips a gate.
+          docs_only=false
+          if [ "$EVENT" = pull_request ] && [ "$RELEASE_PR" != true ]; then
+            # $mode splits deliberately, as it does above.
+            # shellcheck disable=SC2086
+            if ! docs_only=$(python3 scripts/affected.py $mode --docs-only 2>/dev/null); then
+              docs_only=false
+            elif [ "$docs_only" != true ]; then
+              docs_only=false
+            fi
+          fi
+          echo "docs_only=$docs_only"
+          echo "docs_only=$docs_only" >> "$GITHUB_OUTPUT"
 
   # The Python suite — one definition for every workflow: `_test.yml`.
   # Same job name, so `ci-required` still names `tests`; the check it
@@ -182,7 +204,9 @@ jobs:
   # rejects the `./` reference.
   tests:
     needs: changes
-    if: needs.changes.outputs.release_pr != 'true'
+    if: >-
+      needs.changes.outputs.release_pr != 'true'
+      && needs.changes.outputs.docs_only != 'true'
     uses: ./.github/workflows/_test.yml # zizmor: ignore[self-repository]
     permissions:
       contents: read
@@ -210,6 +234,7 @@ jobs:
     needs: [lint-types, changes]
     if: >-
       needs.changes.outputs.release_pr != 'true'
+      && needs.changes.outputs.docs_only != 'true'
       && needs.changes.outputs.capabilities != '[]'
       && needs.changes.outputs.capabilities != ''
     strategy:
@@ -240,7 +265,10 @@ jobs:
   # not valid SPDX fails as unresolved rather than denied — so a red here
   # can mean unreadable, and the log, not the severity alone, says which.
   dependency-review:
-    if: github.event_name == 'pull_request'
+    needs: changes
+    if: >-
+      github.event_name == 'pull_request'
+      && needs.changes.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -296,6 +324,12 @@ jobs:
   #           `success`; on any other event, anything but `skipped` or
   #           `success`. Its skip on a push or dispatch is the second
   #           owed skip, beside e2e-suites' skip when nothing was owed.
+  #   green — a docs-only pull request: `lint-types` ran only its docs gate
+  #           and succeeded, every heavy job (`tests`, `frontend`, `build`,
+  #           `video-check`, `workflow-lint`, `dependency-review`,
+  #           `e2e-suites`) is skipped, and the handoff named no capability.
+  #           Any of those that ran, a skipped `lint-types`, or a non-empty
+  #           capability list reddens this job.
   # `always()`: the hole this closes is a skipped job — a failed `needs`
   # dependency used to leave everything downstream skipped, and a skipped
   # required check passes. No permissions: this job only reads results.
@@ -313,6 +347,7 @@ jobs:
         env:
           CHANGES: ${{ needs.changes.result }}
           RELEASE_PR: ${{ needs.changes.outputs.release_pr }}
+          DOCS_ONLY: ${{ needs.changes.outputs.docs_only }}
           CAPABILITIES: ${{ needs.changes.outputs.capabilities }}
           SUITES: ${{ needs.e2e-suites.result }}
           LINT_TYPES: ${{ needs.lint-types.result }}
@@ -335,6 +370,9 @@ jobs:
           elif [ -z "$CAPABILITIES" ]; then
             echo "::error::changes succeeded but handed over no capabilities; broken, not none"
             note "changes.capabilities=(empty)"
+          elif [ -z "$DOCS_ONLY" ]; then
+            echo "::error::changes succeeded but handed over no docs_only; broken, not false"
+            note "changes.docs_only=(empty)"
           fi
           # The release PR's gates live in release-gates.yml, whose
           # `release-gates-required` is the other required context. Here it
@@ -353,6 +391,35 @@ jobs:
               echo "::error::ci-required red; not at success: $red"
               exit 1
             fi
+            exit 0
+          fi
+
+          # A docs-only pull request skips the heavy jobs by design: the lint
+          # job still runs, but only its docs gate, so the static checks are
+          # green while `tests`, `frontend`, `build`, `video-check`,
+          # `workflow-lint`, `dependency-review` and the e2e matrix are
+          # skipped. Each of those skips is owed; anything that ran instead,
+          # a skipped lint job, or a capability the handoff should not have
+          # named is a broken handoff and reddens this job.
+          if [ "$DOCS_ONLY" = true ]; then
+            if [ "$LINT_TYPES" != success ]; then
+              echo "::error::lint-types ended $LINT_TYPES; docs-only owes the static checks"
+              note "lint-types=$LINT_TYPES"
+            fi
+            for gate in "tests=$TESTS" "frontend=$FRONTEND" "build=$BUILD" \
+                "video-check=$VIDEO_CHECK" "workflow-lint=$WORKFLOW_LINT" \
+                "dependency-review=$DEPENDENCY_REVIEW" "e2e-suites=$SUITES"; do
+              result=${gate#*=}
+              [ "$result" = skipped ] || note "$gate (docs-only owes a skip)"
+            done
+            if [ "$CAPABILITIES" != '[]' ]; then
+              note "capabilities=$CAPABILITIES (docs-only must owe no suite)"
+            fi
+            if [ -n "$red" ]; then
+              echo "::error::ci-required red; not at success: $red"
+              exit 1
+            fi
+            echo "::notice::docs-only change; heavy gates skipped, static checks green"
             exit 0
           fi
 
@@ -406,7 +473,9 @@ jobs:
   # `frontend` as a broken graph, not as a decision.
   frontend:
     needs: changes
-    if: needs.changes.outputs.release_pr != 'true'
+    if: >-
+      needs.changes.outputs.release_pr != 'true'
+      && needs.changes.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -484,7 +553,9 @@ jobs:
 
   build:
     needs: changes
-    if: needs.changes.outputs.release_pr != 'true'
+    if: >-
+      needs.changes.outputs.release_pr != 'true'
+      && needs.changes.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -507,7 +578,9 @@ jobs:
   # documented on `workflow-lint`.
   video-check:
     needs: changes
-    if: needs.changes.outputs.release_pr != 'true'
+    if: >-
+      needs.changes.outputs.release_pr != 'true'
+      && needs.changes.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -541,7 +614,9 @@ jobs:
   # so a red probe here reddens the required check and blocks the merge.
   workflow-lint:
     needs: changes
-    if: needs.changes.outputs.release_pr != 'true'
+    if: >-
+      needs.changes.outputs.release_pr != 'true'
+      && needs.changes.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
