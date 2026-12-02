@@ -41,17 +41,58 @@ const TAG_CONSTRUCTS: ReadonlyArray<readonly [RegExp, string]> = [
   [/<a\b/i, "link"],
 ];
 
+/** Elements whose text is a block of its own; a separator belongs between
+ *  them, or `<h1>Titel</h1><p>Text.</p>` reads as `TitelText.`. */
+const BLOCK_ELEMENTS = new Set([
+  "ADDRESS", "ARTICLE", "ASIDE", "BLOCKQUOTE", "BR", "DD", "DIV", "DL", "DT",
+  "FIELDSET", "FIGCAPTION", "FIGURE", "FOOTER", "FORM", "H1", "H2", "H3", "H4",
+  "H5", "H6", "HEADER", "HR", "LI", "MAIN", "NAV", "OL", "P", "PRE", "SECTION",
+  "TABLE", "TBODY", "TD", "TFOOT", "TH", "THEAD", "TR", "UL",
+]);
+
+const BLOCK_TAG =
+  /<\/?(?:address|article|aside|blockquote|br|dd|div|dl|dt|fieldset|figcaption|figure|footer|form|h[1-6]|header|hr|li|main|nav|ol|p|pre|section|table|tbody|td|tfoot|th|thead|tr|ul)\b[^>]*>/gi;
+
+function textOf(node: ChildNode): string {
+  if (node.nodeType === 3) return node.textContent ?? "";
+  if (node.nodeType !== 1) return "";
+  const element = node as Element;
+  if (element.tagName === "BR") return " ";
+  const inner = Array.from(element.childNodes).map(textOf).join("");
+  return BLOCK_ELEMENTS.has(element.tagName) ? ` ${inner} ` : inner;
+}
+
+/** Strip a tag fragment without a backtracking regex: every `<...>` pair
+ *  disappears, its text stays. */
+function stripInlineTags(fragment: string): string {
+  let out = "";
+  let inTag = false;
+  for (const character of fragment) {
+    if (character === "<") {
+      inTag = true;
+    } else if (character === ">" && inTag) {
+      inTag = false;
+    } else if (!inTag) {
+      out += character;
+    }
+  }
+  return out;
+}
+
 /** The readable text of a clipboard HTML fragment, for the HTML-only path. */
 export function textFromHtml(html: string): string {
   if (html === "") return "";
   if (typeof DOMParser !== "undefined") {
     const parsed = new DOMParser().parseFromString(html, "text/html");
-    return (parsed.body.textContent ?? "").replace(/\s+/g, " ").trim();
+    return Array.from(parsed.body.childNodes)
+      .map(textOf)
+      .join("")
+      .replace(/\s+/g, " ")
+      .trim();
   }
-  // Node (unit tests) without a DOM: tags out, the common entities back in.
-  return html
-    .replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, " ")
-    .replace(/<[^>]+>/g, " ")
+  // Node (unit tests) without a DOM: block tags separate, inline tags vanish,
+  // the common entities come back — the same text the DOM walk reads.
+  return stripInlineTags(html.replace(BLOCK_TAG, " "))
     .replace(/&nbsp;/gi, " ")
     .replace(/&amp;/gi, "&")
     .replace(/&lt;/gi, "<")

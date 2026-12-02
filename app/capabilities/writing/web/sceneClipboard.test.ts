@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { inspectClipboard } from "./sceneClipboard";
+import { inspectClipboard, textFromHtml } from "./sceneClipboard";
 
 describe("inspectClipboard", () => {
   it("parses plain Markdown so a pasted mark becomes a real mark", () => {
@@ -60,6 +60,11 @@ describe("inspectClipboard", () => {
     expect(result.constructs).toEqual(["image"]);
     expect(result.blocked).toBe(true);
     expect(result.handled).toBe(true);
+  });
+
+  it("separates block boundaries without a DOM", () => {
+    expect(textFromHtml("<h1>Titel</h1><p>Text.</p>")).toBe("Titel Text.");
+    expect(textFromHtml("<ul><li>eins</li><li>zwei</li></ul>")).toBe("eins zwei");
   });
 
   it("degrades HTML-only content instead of dropping it", () => {
