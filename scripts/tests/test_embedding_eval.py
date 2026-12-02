@@ -26,6 +26,7 @@ from scripts.embedding_eval.__main__ import (
     base_url_host,
     build_provider,
     default_fingerprint,
+    embed_in_batches,
     main,
     render_report,
     run_bench,
@@ -192,6 +193,7 @@ async def test_run_bench_writes_one_record(tmp_path: Path) -> None:
     assert record["corpus"]["chunk_size"] == 800
     assert record["corpus"]["sha256"] == fingerprint(load_corpus(corpus_path), 800, 5)
     assert record["retrieval"] == {"strategy": "dense", "limit": 5}
+    assert record["embedding"]["batch_size"] == 16
     assert record["per_query"][0]["id"] == "q1"
     assert record["metrics"]["recall_at_5"] == 1.0
     assert set(record["metrics"]["by_kind"]) == {"semantic"}
@@ -1084,3 +1086,72 @@ def test_fastembed_accepts_a_model_name_in_another_case(
 def test_default_fingerprint_is_the_default_corpus() -> None:
     corpus = load_corpus(DEFAULT_CORPUS)
     assert default_fingerprint() == fingerprint(corpus, 800, 5)
+
+
+async def test_embed_in_batches_splits_and_keeps_order() -> None:
+    class _BatchedEmbedder:
+        def __init__(self) -> None:
+            self.calls: list[list[str]] = []
+
+        def embed(self, documents: Sequence[str]) -> list[list[float]]:
+            self.calls.append(list(documents))
+            return [[float(index)] for index, _ in enumerate(documents)]
+
+    provider = FastEmbedProvider("intfloat/multilingual-e5-large", embedder=_BatchedEmbedder())
+    vectors = await embed_in_batches(provider, ["a", "b", "c", "d", "e"], "passage", 2)
+    assert len(vectors) == 5
+    assert [len(call) for call in provider._embedder.calls] == [2, 2, 1]  # type: ignore[union-attr]
+
+
+async def test_run_bench_embeds_in_batches(tmp_path: Path) -> None:
+    class _CountingProvider:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        def describe(self) -> str:
+            return "counting"
+
+        def configuration_problems(self) -> list[str]:
+            return []
+
+        async def embed(self, texts: Sequence[str]) -> list[list[float]]:
+            self.calls += 1
+            return [[1.0, 0.0] for _ in texts]
+
+    path = tmp_path / "cases.json"
+    path.write_text(
+        json.dumps(
+            {
+                "scenes": [
+                    {"id": f"s{n}", "lang": "de", "text": "a", "source": "t"} for n in (1, 2, 3)
+                ],
+                "queries": [
+                    {"id": "q1", "lang": "de", "kind": "lexical", "text": "x", "expected": ["s1"]}
+                ],
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+    provider = _CountingProvider()
+    await run_bench(
+        corpus_path=path,
+        chunk_size=800,
+        limit=5,
+        note="unit",
+        runs_dir=tmp_path / "runs",
+        provider=provider,
+        batch_size=2,
+    )
+    # Three chunks in batches of two mean two calls, plus one query call.
+    assert provider.calls == 3
+
+
+def test_run_rejects_an_out_of_range_batch_size() -> None:
+    with pytest.raises(SystemExit):
+        main(["run", "--batch-size", "0"])
+
+
+def test_run_accepts_a_batch_size(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("NARRE_EMBEDDING_PROVIDER", "no-such-entry")
+    assert main(["run", "--batch-size", "8"]) == 2

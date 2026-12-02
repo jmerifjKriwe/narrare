@@ -45,6 +45,7 @@ vi.mock("../lib/api/client", async (importOriginal) => {
 import { client } from "../lib/api/client";
 import { ApiError } from "../lib/api/errors";
 import { applyLocale } from "../lib/locale";
+import { ShellOverlayProvider, useShellOverlaysOpen } from "../lib/shellOverlays";
 import { UPDATE_KEY, type UpdateRead } from "../lib/updates";
 import { resetAnnouncedUpdates, UpdateBanner } from "./UpdateBanner";
 
@@ -96,11 +97,28 @@ function renderBanner(answer?: UpdateRead, client?: QueryClient) {
     createElement(
       QueryClientProvider,
       { client: queryClient },
-      createElement("main", { id: "main", tabIndex: 0 }),
-      children,
+      createElement(
+        ShellOverlayProvider,
+        null,
+        // The shell's real landmark: programmatic focus target, not a tab
+        // stop (ChromeFrame's main).
+        createElement("main", { id: "main", tabIndex: -1 }),
+        createElement(OverlayState),
+        children,
+      ),
     );
   const view = render(createElement(UpdateBanner), { wrapper });
   return { queryClient, ...view };
+}
+
+/** The shell's overlay flag, read beside the strip — the seam the writing page
+ *  consumes (#1135). */
+function OverlayState() {
+  return createElement(
+    "output",
+    { "data-testid": "overlay-state" },
+    useShellOverlaysOpen() ? "open" : "closed",
+  );
 }
 
 async function openNotes(): Promise<HTMLElement> {
@@ -348,6 +366,19 @@ describe("ReleaseNotesDialog — the markdown and the two answers", () => {
 
     expect(screen.queryByRole("dialog")).toBeNull();
     await waitFor(() => expect(document.activeElement).toBe(opener));
+  });
+
+  it("registers the open dialog as a shell overlay (#1135)", async () => {
+    renderBanner(AVAILABLE);
+    expect(screen.getByTestId("overlay-state").textContent).toBe("closed");
+
+    await openNotes();
+    // The shell flag stands while the dialog does, so the writing page's ghost
+    // stands its capture-phase Escape down for this press.
+    expect(screen.getByTestId("overlay-state").textContent).toBe("open");
+
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() => expect(screen.getByTestId("overlay-state").textContent).toBe("closed"));
   });
 
   it("a press on the scrim closes the modal", async () => {

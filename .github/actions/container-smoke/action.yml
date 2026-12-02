@@ -28,7 +28,7 @@ runs:
         docker network create narrare-smoke
         docker run -d --name smoke-pg --network narrare-smoke \
           -e POSTGRES_USER=narrare -e POSTGRES_PASSWORD=narrare -e POSTGRES_DB=narrare \
-          pgvector/pgvector@sha256:7d0a41464797aeb9862dfdc0bbf1526b82cfd324cdd8036df19e3545f4a9ccb8
+          pgvector/pgvector@sha256:b513c48566e4777cd3370451400000c78eda6a08131d68f4c31d4a76f27bd8fd
         for _ in $(seq 1 60); do
           docker exec smoke-pg pg_isready -U narrare -d narrare && break
           sleep 1

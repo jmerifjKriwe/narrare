@@ -6,10 +6,12 @@ fresh-instance pattern — pytest-randomly shuffles, and no test may inherit
 another's rows) and completes setup through the real API — the blank path
 with known answers, one POST, never a wizard walkthrough. The setup's own
 novel is deleted again straight after: the user row is what makes the
-instance installed, and every test seeds exactly the population it asserts
-on through the writing API. ``installed_with_atelier`` is the same install
-with the setup novel kept standing — the atelier's answers need their source
-row for the dialog's inheritance face. ``uninstalled`` is the same stack's
+instance installed, and every test seeds the shelf's population it asserts on
+through the writing API. The user row keeps the four atelier answers setup
+wrote — the inheritance source lives there, not on any book (#905).
+``installed_with_atelier`` is the same install with the setup novel kept
+standing as the shelf's one book, so the dialog's inheritance face has the
+setup book beside the atelier row. ``uninstalled`` is the same stack's
 second face: emptied and NOT set up — the pre-setup gate's precondition.
 
 ``DATABASE`` is defined here once; the tests import it and the API helpers
@@ -25,6 +27,7 @@ import httpx
 import pytest
 
 from app.kernel.db import testsupport
+from app.kernel.llm.fake import STREAM_CHUNK_DELAY_ENV
 from app.kernel.testing.db_rows import reset
 from app.kernel.testing.stack import API_URL, Stack, acquire_stack
 
@@ -194,31 +197,63 @@ def set_theme(theme: str) -> None:
     response.raise_for_status()
 
 
-def set_daily_goal(words: int | None) -> None:
-    """The atelier's daily goal — the settings PATCH the banner's aggregate
-    reads (W4 row 25). The stored locale rides along untouched: absent and
-    null are different answers, so the read's own value is carried back."""
+def _patch_settings(**fields: Any) -> None:
+    """The settings PATCH with the stored locale carried along untouched.
+
+    Absent and null are different answers, so the read's own locale rides
+    back on every partial write; the carry contract lives here once, so a
+    change to it cannot drift a setter (#933's class)."""
     with _client() as client:
         current = client.get("/api/settings")
         current.raise_for_status()
         response = client.patch(
             "/api/settings",
-            json={"locale": current.json()["locale"], "daily_goal_words": words},
+            json={"locale": current.json()["locale"], **fields},
         )
     response.raise_for_status()
+
+
+def set_daily_goal(words: int | None) -> None:
+    """The atelier's daily goal — the settings PATCH the banner's aggregate
+    reads (W4 row 25)."""
+    _patch_settings(daily_goal_words=words)
 
 
 def set_author_name(name: str | None) -> None:
     """The profile's author name (W4 D9/D22) — the chrome user block's
-    label. The stored locale rides along untouched, the daily-goal rule."""
+    label."""
+    _patch_settings(author_name=name)
+
+
+def set_atelier(
+    *,
+    author_typology: str | None,
+    dramatic_form: str | None,
+    ai_role: str | None,
+    canon_strictness: int | None,
+) -> None:
+    """The atelier standard's four answers (#905) — the settings PATCH the
+    `/settings` section writes, and the explicit source a new book inherits
+    from. A carried ``None`` clears an answer."""
+    _patch_settings(
+        author_typology=author_typology,
+        dramatic_form=dramatic_form,
+        ai_role=ai_role,
+        canon_strictness=canon_strictness,
+    )
+
+
+def read_atelier() -> dict[str, Any]:
+    """The atelier standard as the settings read carries it — the source a
+    new book inherits from, asked directly (the four answers alone)."""
     with _client() as client:
-        current = client.get("/api/settings")
-        current.raise_for_status()
-        response = client.patch(
-            "/api/settings",
-            json={"locale": current.json()["locale"], "author_name": name},
-        )
+        response = client.get("/api/settings")
     response.raise_for_status()
+    row: dict[str, Any] = response.json()
+    return {
+        field: row[field]
+        for field in ("author_typology", "dramatic_form", "ai_role", "canon_strictness")
+    }
 
 
 def word_body(count: int) -> str:
@@ -229,7 +264,15 @@ def word_body(count: int) -> str:
 
 @pytest.fixture(scope="module")
 def stack() -> Iterator[Stack]:
-    running = acquire_stack("writing", database=DATABASE, seed_user=False)
+    """The writing stack holds every prose stream open for a beat between
+    delta chunks: #899 runs axe against the live streaming face, and the fake
+    otherwise crosses localhost before the assertion can see it."""
+    running = acquire_stack(
+        "writing",
+        database=DATABASE,
+        seed_user=False,
+        env={STREAM_CHUNK_DELAY_ENV: "1500"},
+    )
     yield running
 
 
@@ -238,8 +281,8 @@ def installed(stack: Stack) -> Stack:
     """Every shelf test starts on a freshly installed, empty shelf.
 
     One reset, one setup POST, one delete of the setup's own novel: the
-    instance is installed (the user row exists) and the population is the
-    test's own to seed.
+    instance is installed (the user row exists, carrying the atelier's four
+    answers setup wrote) and the shelf's population is the test's own to seed.
     """
     reset(DATABASE)
     result = complete_setup()
@@ -250,9 +293,10 @@ def installed(stack: Stack) -> Stack:
 @pytest.fixture
 def installed_with_atelier(stack: Stack) -> Stack:
     """The installed instance with its first book still standing: setup's
-    own novel is NOT deleted, so the atelier's answers have a source row —
-    the inheritance face of the new-book dialog (spec 7). The population is
-    exactly the setup book; the test seeds nothing else."""
+    own novel is NOT deleted, so the shelf carries one book — the inheritance
+    face of the new-book dialog (spec 7) reads its answers from the user row
+    setup wrote in the same transaction. The population is exactly the setup
+    book; the test seeds nothing else."""
     reset(DATABASE)
     complete_setup()
     return stack

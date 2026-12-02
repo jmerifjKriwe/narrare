@@ -1321,6 +1321,67 @@ describe("the continuation wiring (Task 16) — the page's own doors", () => {
     await waitFor(() => expect(screen.queryByTestId("ghost-preview")).toBeNull());
   }, 15000);
 
+  it("a shell menu over an open drawer owns Esc — the drawer waits (#1135)", async () => {
+    await openWithPendingGhost();
+    fireEvent.click(
+      screen.getByRole("button", { name: de["writing.workspace.mobile.structure"] }),
+    );
+    expect(
+      screen.getByRole("dialog", { name: de["writing.workspace.mobile.structure"] }),
+    ).toBeTruthy();
+
+    fireEvent.click(
+      within(screen.getByRole("banner")).getByRole("button", {
+        name: de["shell.rail.user.named"].replace("{name}", de["shell.rail.user"]),
+      }),
+    );
+    expect(await screen.findByRole("menu", { name: de["shell.rail.user"] })).toBeTruthy();
+
+    // The shell menu is the foreground surface: one Escape closes it, and the
+    // drawer beneath it keeps standing.
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() =>
+      expect(screen.queryByRole("menu", { name: de["shell.rail.user"] })).toBeNull(),
+    );
+    expect(
+      screen.getByRole("dialog", { name: de["writing.workspace.mobile.structure"] }),
+    ).toBeTruthy();
+
+    // The next Escape is the drawer's own; the proposal still waits.
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", { name: de["writing.workspace.mobile.structure"] }),
+      ).toBeNull(),
+    );
+    expect(screen.getByRole("button", { name: PILL })).toBeTruthy();
+  }, 15000);
+
+  it("an open shell menu owns Esc — it closes first, the ghost waits (#1135)", async () => {
+    await openWithPendingGhost();
+    // The topbar's user menu is a SHELL overlay: it stands outside the page's
+    // own overlay set, so only the shell registry can tell the ghost it is
+    // there. Before the registry, the ghost's capture listener ate the first
+    // Escape and the menu stayed open with the proposal already gone.
+    const trigger = within(screen.getByRole("banner")).getByRole("button", {
+      name: de["shell.rail.user.named"].replace("{name}", de["shell.rail.user"]),
+    });
+    fireEvent.click(trigger);
+    expect(await screen.findByRole("menu", { name: de["shell.rail.user"] })).toBeTruthy();
+    // The editor's overlay contract sees the shell overlay: the ghost stands
+    // down for this press.
+    await waitFor(() => expect(editorProps.current?.overlayOpen).toBe(true));
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() =>
+      expect(screen.queryByRole("menu", { name: de["shell.rail.user"] })).toBeNull(),
+    );
+    // The menu answered; the proposal still stands.
+    expect(screen.getByRole("button", { name: PILL })).toBeTruthy();
+    // The next Esc is the ghost's own.
+    fireEvent.keyDown(screen.getByRole("textbox", { name: PROSE }), { key: "Escape" });
+    await waitFor(() => expect(screen.queryByTestId("ghost-preview")).toBeNull());
+  }, 15000);
+
   it("the leave guard is part of the editor's overlay state (#1012)", async () => {
     api.PUT.mockResolvedValue({ data: undefined, response: new Response(null, { status: 500 }) });
     await renderWorkspace();
@@ -1553,6 +1614,25 @@ describe("zen mode (Task 18) — F9 clears the desk, Esc returns (D19)", () => {
     expect(
       screen.getByRole("heading", { level: 1, name: "Das Signal im Permafrost" }),
     ).toBeTruthy();
+  });
+
+  it("F9 is blocked while a shell menu is open — the menu keeps the foreground (#1135)", async () => {
+    await renderWorkspace();
+    await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
+    const trigger = within(screen.getByRole("banner")).getByRole("button", {
+      name: de["shell.rail.user.named"].replace("{name}", de["shell.rail.user"]),
+    });
+    fireEvent.click(trigger);
+    expect(await screen.findByRole("menu", { name: de["shell.rail.user"] })).toBeTruthy();
+    await waitFor(() => expect(editorProps.current?.overlayOpen).toBe(true));
+
+    await pressZenKey("F9");
+
+    // The shell menu owns the foreground: the room does not open under it,
+    // and the menu itself stands untouched.
+    expect(screen.queryByRole("button", { name: EXIT })).toBeNull();
+    expect(screen.getByTestId("workspace-ribbon")).toBeTruthy();
+    expect(screen.getByRole("menu", { name: de["shell.rail.user"] })).toBeTruthy();
   });
 
   it("Esc exits zen — D19's second door, the desk's focus returned", async () => {

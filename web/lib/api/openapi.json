@@ -3904,6 +3904,17 @@
       },
       "SettingsRead": {
         "properties": {
+          "ai_role": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ai Role"
+          },
           "author_name": {
             "anyOf": [
               {
@@ -3915,6 +3926,28 @@
             ],
             "title": "Author Name"
           },
+          "author_typology": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Author Typology"
+          },
+          "canon_strictness": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Canon Strictness"
+          },
           "daily_goal_words": {
             "anyOf": [
               {
@@ -3925,6 +3958,17 @@
               }
             ],
             "title": "Daily Goal Words"
+          },
+          "dramatic_form": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dramatic Form"
           },
           "email": {
             "anyOf": [
@@ -3977,7 +4021,11 @@
           "author_name",
           "daily_goal_words",
           "update_check_interval_days",
-          "email"
+          "email",
+          "author_typology",
+          "dramatic_form",
+          "ai_role",
+          "canon_strictness"
         ],
         "title": "SettingsRead",
         "type": "object"
@@ -4024,6 +4072,17 @@
       },
       "SettingsUpdate": {
         "properties": {
+          "ai_role": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ai Role"
+          },
           "author_name": {
             "anyOf": [
               {
@@ -4034,6 +4093,30 @@
               }
             ],
             "title": "Author Name"
+          },
+          "author_typology": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Author Typology"
+          },
+          "canon_strictness": {
+            "anyOf": [
+              {
+                "maximum": 5,
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Canon Strictness"
           },
           "daily_goal_words": {
             "anyOf": [
@@ -4047,6 +4130,18 @@
               }
             ],
             "title": "Daily Goal Words"
+          },
+          "dramatic_form": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dramatic Form"
           },
           "locale": {
             "anyOf": [
@@ -8013,7 +8108,7 @@
         ]
       },
       "patch": {
-        "description": "The preference row's write in one transaction: the locale is always\ncarried (present-and-nullable — a ``null`` hands it back to the browser,\nan absent one is the schema's refusal); the author name and the daily\ngoal are partial — a carried ``null`` clears, an absent field keeps.",
+        "description": "The preference row's write in one transaction: the locale is always\ncarried (present-and-nullable — a ``null`` hands it back to the browser,\nan absent one is the schema's refusal); the author name, the daily goal\nand the atelier's four wizard defaults are partial — a carried ``null``\nclears, an absent field keeps.",
         "operationId": "update_settings_api_settings_patch",
         "requestBody": {
           "content": {

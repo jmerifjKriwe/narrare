@@ -28,12 +28,12 @@ jobs:
       - name: Run mutation testing (advisory)
         run: |
           set -euo pipefail
-          uv run --with mutmut mutmut run --paths-to-mutate app/kernel --tests-dir app/kernel/tests || true
-          uv run --with mutmut mutmut results
+          uv run --with 'mutmut>=3,<4' mutmut run || true
+          uv run --with 'mutmut>=3,<4' mutmut results
       - name: Upload mutation report
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mutation-report
-          path: .mutmut-cache
+          path: mutants
           if-no-files-found: ignore

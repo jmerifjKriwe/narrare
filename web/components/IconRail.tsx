@@ -3,7 +3,10 @@
  * wins; the dark face rides the token ladder) ported onto the shell's
  * tokens: 64px collapsed, gliding to 168px on hover/focus-within (the
  * coarse pointer stands open, `--rail-width`), an elevated overlay that
- * never pushes the content column (DESIGN.md's rail engine).
+ * never pushes the content column (DESIGN.md's rail engine). Below lg the
+ * same rail is the shell's drawer (#1138), off-canvas until the topbar's
+ * door opens it; the drawer prop and the `max-lg:` variants carry that face,
+ * and at the desk they never apply.
  *
  * Top to bottom: the brand monogram (the way home), the book switcher —
  * the active novel's cover chip and name, an `unfold_more` menu of the
@@ -60,6 +63,7 @@ import {
   useState,
   type KeyboardEvent,
 } from "react";
+import { createPortal } from "react-dom";
 
 import type { Novel } from "../lib/api/client";
 import { PALETTE } from "../lib/cover/BookCover";
@@ -67,8 +71,10 @@ import { coverModel } from "../lib/cover/cover";
 import { useTranslation, type MessageKey } from "../lib/i18n";
 import { useSettingsQuery, useTheme } from "../lib/query";
 import { SAVE_FACES, SAVE_TONE_CLASS, useSaveStatus } from "../lib/saveStatus";
+import { useShellOverlay } from "../lib/shellOverlays";
 import type { Theme } from "../lib/theme";
 import { Icon, type IconName } from "../ui/icons";
+import { useModalKeys } from "../ui/modalKeys";
 import { initialsFrom, useChromeNovels } from "./chrome";
 
 /** The brand serif, the BookCover pattern: one stack, read from the token. */
@@ -86,7 +92,7 @@ const FOCUS =
  *  live DOM, mid-transition included); the width glide carries the
  *  drafted motion. */
 const LABEL =
-  "w-0 overflow-hidden whitespace-nowrap opacity-0 transition-[width] duration-200 group-hover/rail:w-auto group-hover/rail:opacity-100 group-focus-within/rail:w-auto group-focus-within/rail:opacity-100 pointer-coarse:w-auto pointer-coarse:opacity-100";
+  "w-0 overflow-hidden whitespace-nowrap opacity-0 transition-[width] duration-200 group-hover/rail:w-auto group-hover/rail:opacity-100 group-focus-within/rail:w-auto group-focus-within/rail:opacity-100 pointer-coarse:w-auto pointer-coarse:opacity-100 max-lg:w-auto max-lg:opacity-100";
 
 /** The nav's five entries in the draft's order. The shelf has its route;
  *  the editor, Wissen and Planung doors resolve the active book's surface
@@ -143,7 +149,18 @@ const THEME_CYCLE: Record<"system" | Theme, { next: Theme | null; name: MessageK
   dark: { next: null, name: "shell.theme.dark" },
 };
 
-export function IconRail() {
+export function IconRail({
+  drawerOpen = false,
+  onDrawerClose,
+}: {
+  /** Below lg the rail is the shell's drawer (#1138): the frame owns this
+   *  flag, the topbar's door sets it, and this component renders the
+   *  sliding face. At lg and up it is always false — the rail stands. */
+  drawerOpen?: boolean;
+  /** The drawer's one close path (Escape, its own button): the frame hides
+   *  it and returns focus to the door. */
+  onDrawerClose?: () => void;
+} = {}) {
   const t = useTranslation();
   const navigate = useNavigate();
   const { novels, active, bookId } = useChromeNovels();
@@ -192,7 +209,55 @@ export function IconRail() {
       ),
   });
 
+  // The drawer's one close path, stable for the trap: the frame hides the
+  // sheet and hands focus back to the topbar's door.
+  const closeDrawer = useCallback(() => onDrawerClose?.(), [onDrawerClose]);
+  // A door that does not change the route (the current book's Editor, say)
+  // must still fold the drawer: the pathname rule below only sees real
+  // navigation. At lg the drawer is never open, so the doors carry nothing.
+  const onNavigate = drawerOpen ? closeDrawer : undefined;
+  const panelRef = useRef<HTMLElement | null>(null);
+  const drawerCloseRef = useRef<HTMLButtonElement | null>(null);
+  // The open drawer is a shell overlay like the menus: the page under it
+  // stands its ghost and its own traps down (#1135). The drawer's trap
+  // yields to the book switcher's menu while that stands — innermost first,
+  // the registry and the page's drawers the same way.
+  useShellOverlay(drawerOpen);
   const [menuOpen, setMenuOpen] = useState(false);
+  // The switcher owns Escape while it stands — the shell registry tells the
+  // page under the chrome, whose ghost would otherwise eat the first press
+  // (#1135).
+  useShellOverlay(menuOpen);
+  // The drawer's modal keyboard: Tab wraps inside the sheet, Escape closes
+  // it. The switcher's menu owns the foreground while it stands (its own
+  // Escape closes only the menu), so the trap stands down then.
+  useModalKeys(panelRef, closeDrawer, { enabled: drawerOpen && !menuOpen });
+  // Opening lands focus on the drawer's visible close — the first control,
+  // so Shift+Tab wraps inside the sheet instead of walking back to the page.
+  useEffect(() => {
+    if (drawerOpen) drawerCloseRef.current?.focus();
+  }, [drawerOpen]);
+  // A drawer that closes by itself — the desk breakpoint hides the door —
+  // must not leave the switcher's menu floating over the page with its focus
+  // stranded: the menu is portaled to <body>, so it would survive the sheet
+  // and hand the keyboard to a control that no longer exists in the rail.
+  // A close on purpose (Escape, the scrim) folds the menu first through its
+  // own rules, so only the drawer-owned transition needs this.
+  const lastDrawerOpen = useRef(drawerOpen);
+  useEffect(() => {
+    if (lastDrawerOpen.current === drawerOpen) return;
+    lastDrawerOpen.current = drawerOpen;
+    if (!drawerOpen && menuOpen) setMenuOpen(false);
+  }, [drawerOpen, menuOpen]);
+  // A navigation retires the drawer: the place it led to is behind it now.
+  // A door that changes nothing (the current book's Editor) closes itself on
+  // click instead — the pathname never moves, so only that path can see it.
+  const lastPathname = useRef(pathname);
+  useEffect(() => {
+    if (lastPathname.current === pathname) return;
+    lastPathname.current = pathname;
+    if (drawerOpen) onDrawerClose?.();
+  }, [pathname, drawerOpen, onDrawerClose]);
   const [menuPos, setMenuPos] = useState<{ left: number; top: number } | null>(null);
   const menuId = useId();
   const wrapperRef = useRef<HTMLDivElement | null>(null);
@@ -223,9 +288,13 @@ export function IconRail() {
     if (returnFocus) triggerRef.current?.focus();
   }, []);
 
-  // The menu escapes the rail's overflow clip with fixed positioning,
-  // docked 4px off the chip (tile 2) and clamped into the viewport — the
-  // quick menu's clamp discipline, measured before paint and on resize.
+  // The menu escapes the rail's overflow clip by rendering into <body>
+  // (the TreeMenu precedent): the drawer's `translate` makes the aside a
+  // containing block for fixed descendants and its `overflow-hidden` clips
+  // them, so fixed positioning alone would leave a 26 px sliver in the
+  // drawer. The position is still docked 4px off the chip (tile 2) and
+  // clamped into the viewport — the quick menu's clamp discipline, measured
+  // before paint and on resize.
   useLayoutEffect(() => {
     if (!menuOpen) {
       setMenuPos(null);
@@ -256,9 +325,13 @@ export function IconRail() {
       closeMenu(true);
     }
     function onDown(event: MouseEvent) {
-      if (wrapperRef.current && !wrapperRef.current.contains(event.target as Node)) {
-        setMenuOpen(false);
-      }
+      const target = event.target as Node;
+      // The menu is portaled to <body> (#1138 review): a press inside it is
+      // still "inside the switcher", or the row would unmount under its own
+      // click. Only a press outside both the trigger and the menu closes.
+      if (wrapperRef.current?.contains(target)) return;
+      if (menuRef.current?.contains(target)) return;
+      setMenuOpen(false);
     }
     document.addEventListener("keydown", onKey);
     document.addEventListener("mousedown", onDown);
@@ -337,16 +410,41 @@ export function IconRail() {
       : t("shell.rail.user");
 
   return (
-    <aside className="group/rail absolute inset-y-0 left-0 z-30 flex w-full select-none flex-col justify-between overflow-hidden border-r border-border bg-panel px-2 py-3 transition-[width] duration-200 hover:w-[168px] focus-within:w-[168px] pointer-coarse:w-[168px]">
+    <aside
+      ref={panelRef}
+      id="shell-rail"
+      role={drawerOpen ? "dialog" : undefined}
+      aria-label={drawerOpen ? t("shell.nav.label") : undefined}
+      className={`group/rail absolute inset-y-0 left-0 z-30 flex w-full select-none flex-col justify-between overflow-hidden border-r border-border bg-panel px-2 py-3 transition-[width,translate,visibility] duration-200 hover:w-[168px] focus-within:w-[168px] pointer-coarse:w-[168px] max-lg:fixed max-lg:z-50 max-lg:w-[168px] max-lg:max-w-[85%] max-lg:shadow-overlay ${
+        drawerOpen ? "max-lg:translate-x-0 max-lg:visible" : "max-lg:-translate-x-full max-lg:invisible"
+      }`}
+    >
       <div className="flex w-full flex-col items-center gap-4">
+        {/* The drawer's head (#1138): below lg the sheet needs a visible
+            close — Escape does not exist on a touch surface — and a name for
+            the region it covers. From lg it is the standing rail, no head. */}
+        <div className="flex w-full items-center justify-between border-b border-border pb-2 lg:hidden">
+          <span className="px-1 text-meta font-semibold text-foreground">{t("shell.nav.label")}</span>
+          <button
+            type="button"
+            ref={drawerCloseRef}
+            data-drawer-close
+            onClick={closeDrawer}
+            aria-label={t("shell.rail.close")}
+            className={`flex h-8 w-8 items-center justify-center rounded text-muted transition-colors hover:bg-surface-container-low hover:text-foreground ${FOCUS}`}
+          >
+            <Icon name="railHide" size={18} />
+          </button>
+        </div>
         {/* The brand head: the monogram is the way home; the expanded rail
             names the atelier beside it (tile 1). */}
-        <div className="flex w-full items-center justify-center gap-2.5 group-hover/rail:justify-start pointer-coarse:justify-start">
+        <div className="flex w-full items-center justify-center gap-2.5 group-hover/rail:justify-start pointer-coarse:justify-start max-lg:justify-start">
           <Link
             to="/"
+            onClick={onNavigate}
             aria-label={t("app.title")}
             title={`${t("app.title")} / ${t("shell.brand.tagline")}`}
-            className={`${SERIF} flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary text-base font-bold text-primary-foreground shadow-sm transition-all hover:opacity-95 group-hover/rail:h-8 group-hover/rail:w-8 pointer-coarse:h-8 pointer-coarse:w-8 ${FOCUS}`}
+            className={`${SERIF} flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary text-base font-bold text-primary-foreground shadow-sm transition-all hover:opacity-95 group-hover/rail:h-8 group-hover/rail:w-8 pointer-coarse:h-8 pointer-coarse:w-8 max-lg:h-8 max-lg:w-8 ${FOCUS}`}
           >
             N
           </Link>
@@ -372,14 +470,14 @@ export function IconRail() {
             }
             onClick={() => setMenuOpen((previous) => !previous)}
             onKeyDown={triggerKey}
-            className={`flex w-full flex-col items-center justify-center gap-0.5 rounded border border-border bg-surface-container-low p-1 transition-colors hover:border-primary group-hover/rail:flex-row group-hover/rail:justify-between group-hover/rail:gap-1.5 group-hover/rail:p-1.5 pointer-coarse:flex-row pointer-coarse:justify-between pointer-coarse:gap-1.5 pointer-coarse:p-1.5 ${FOCUS}`}
+            className={`flex w-full flex-col items-center justify-center gap-0.5 rounded border border-border bg-surface-container-low p-1 transition-colors hover:border-primary group-hover/rail:flex-row group-hover/rail:justify-between group-hover/rail:gap-1.5 group-hover/rail:p-1.5 pointer-coarse:flex-row pointer-coarse:justify-between pointer-coarse:gap-1.5 pointer-coarse:p-1.5 max-lg:flex-row max-lg:justify-between max-lg:gap-1.5 max-lg:p-1.5 ${FOCUS}`}
           >
             {active !== null ? (
-              <CoverChip novel={active} className="h-6 w-7 group-hover/rail:w-5 pointer-coarse:w-5" />
+              <CoverChip novel={active} className="h-6 w-7 group-hover/rail:w-5 pointer-coarse:w-5 max-lg:w-5" />
             ) : (
               <span
                 aria-hidden="true"
-                className="flex h-6 w-7 shrink-0 items-center justify-center text-muted group-hover/rail:w-5 pointer-coarse:w-5"
+                className="flex h-6 w-7 shrink-0 items-center justify-center text-muted group-hover/rail:w-5 pointer-coarse:w-5 max-lg:w-5"
               >
                 <Icon name="books" size={14} />
               </span>
@@ -394,15 +492,16 @@ export function IconRail() {
               <Icon name="unfoldMore" size={14} />
             </span>
           </button>
-          {menuOpen && (
-            <div
-              ref={menuRef}
-              id={menuId}
-              role="menu"
-              aria-label={t("shell.rail.menu.title")}
-              style={{ position: "fixed", left: menuPos?.left ?? 0, top: menuPos?.top ?? 0 }}
-              className="z-50 w-60 space-y-1.5 rounded-lg border border-border bg-surface-container-lowest p-2.5 shadow-overlay"
-            >
+          {menuOpen &&
+            createPortal(
+              <div
+                ref={menuRef}
+                id={menuId}
+                role="menu"
+                aria-label={t("shell.rail.menu.title")}
+                style={{ position: "fixed", left: menuPos?.left ?? 0, top: menuPos?.top ?? 0 }}
+                className="z-50 w-60 space-y-1.5 rounded-lg border border-border bg-surface-container-lowest p-2.5 shadow-overlay"
+              >
               <div className="flex items-center justify-between px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-muted">
                 <span>{t("shell.rail.menu.title")}</span>
                 {novels.isPending ? (
@@ -433,6 +532,7 @@ export function IconRail() {
                     onClick={() => {
                       closeMenu(true);
                       void navigate({ to: "/novels/$novelId", params: { novelId: novel.id } });
+                      onDrawerClose?.();
                     }}
                     className={`flex w-full items-center gap-2.5 rounded-md border p-2 text-left transition-colors ${
                       novel.id === active?.id
@@ -476,14 +576,16 @@ export function IconRail() {
                 onClick={() => {
                   closeMenu(true);
                   void navigate({ to: "/" });
+                  onDrawerClose?.();
                 }}
                 className={`flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-meta font-semibold text-primary transition-colors hover:bg-primary/10 ${FOCUS}`}
               >
                 <Icon name="plus" size={16} />
                 <span>{t("shell.rail.newBook")}</span>
               </button>
-            </div>
-          )}
+              </div>,
+              document.body,
+            )}
         </div>
 
         <div aria-hidden="true" className="h-px w-8 bg-border" />
@@ -495,7 +597,7 @@ export function IconRail() {
         <nav aria-label={t("shell.nav.label")} className="flex w-full flex-col items-center gap-1.5">
           {NAV.map((entry) => {
             const face = (isCurrent: boolean) =>
-              `flex w-full items-center justify-center gap-0 rounded-lg border px-2 py-1.5 transition-colors group-hover/rail:justify-start group-hover/rail:gap-2.5 pointer-coarse:justify-start pointer-coarse:gap-2.5 ${
+              `flex w-full items-center justify-center gap-0 rounded-lg border px-2 py-1.5 transition-colors group-hover/rail:justify-start group-hover/rail:gap-2.5 pointer-coarse:justify-start pointer-coarse:gap-2.5 max-lg:justify-start max-lg:gap-2.5 ${
                 isCurrent
                   ? "border-primary/20 bg-primary/10 font-semibold text-primary"
                   : "border-transparent text-muted hover:bg-surface-container-low hover:text-foreground"
@@ -516,6 +618,7 @@ export function IconRail() {
                   key={entry.label}
                   to="/novels/$novelId"
                   params={{ novelId: active.id }}
+                  onClick={onNavigate}
                   aria-label={t(entry.label)}
                   title={t(entry.label)}
                   aria-current={bookId !== null ? "page" : undefined}
@@ -530,7 +633,7 @@ export function IconRail() {
                   disabled
                   aria-label={t(entry.label)}
                   title={entry.note !== undefined ? t(entry.note) : undefined}
-                  className="flex w-full cursor-not-allowed items-center justify-center gap-0 rounded-lg border border-transparent px-2 py-1.5 text-muted opacity-50 group-hover/rail:justify-start group-hover/rail:gap-2.5 pointer-coarse:justify-start pointer-coarse:gap-2.5"
+                  className="flex w-full cursor-not-allowed items-center justify-center gap-0 rounded-lg border border-transparent px-2 py-1.5 text-muted opacity-50 group-hover/rail:justify-start group-hover/rail:gap-2.5 pointer-coarse:justify-start pointer-coarse:gap-2.5 max-lg:justify-start max-lg:gap-2.5"
                 >
                   {children}
                 </button>
@@ -546,6 +649,7 @@ export function IconRail() {
                   key={entry.label}
                   to="/novels/$novelId/knowledge/graph"
                   params={{ novelId: active.id }}
+                  onClick={onNavigate}
                   aria-label={t(entry.label)}
                   title={t(entry.label)}
                   aria-current={knowledgeActive ? "page" : undefined}
@@ -560,7 +664,7 @@ export function IconRail() {
                   disabled
                   aria-label={t(entry.label)}
                   title={entry.note !== undefined ? t(entry.note) : undefined}
-                  className="flex w-full cursor-not-allowed items-center justify-center gap-0 rounded-lg border border-transparent px-2 py-1.5 text-muted opacity-50 group-hover/rail:justify-start group-hover/rail:gap-2.5 pointer-coarse:justify-start pointer-coarse:gap-2.5"
+                  className="flex w-full cursor-not-allowed items-center justify-center gap-0 rounded-lg border border-transparent px-2 py-1.5 text-muted opacity-50 group-hover/rail:justify-start group-hover/rail:gap-2.5 pointer-coarse:justify-start pointer-coarse:gap-2.5 max-lg:justify-start max-lg:gap-2.5"
                 >
                   {children}
                 </button>
@@ -577,6 +681,7 @@ export function IconRail() {
                   key={entry.label}
                   to="/novels/$novelId/planning/timeline"
                   params={{ novelId: active.id }}
+                  onClick={onNavigate}
                   aria-label={t(entry.label)}
                   title={t(entry.label)}
                   aria-current={planningActive ? "page" : undefined}
@@ -591,7 +696,7 @@ export function IconRail() {
                   disabled
                   aria-label={t(entry.label)}
                   title={entry.note !== undefined ? t(entry.note) : undefined}
-                  className="flex w-full cursor-not-allowed items-center justify-center gap-0 rounded-lg border border-transparent px-2 py-1.5 text-muted opacity-50 group-hover/rail:justify-start group-hover/rail:gap-2.5 pointer-coarse:justify-start pointer-coarse:gap-2.5"
+                  className="flex w-full cursor-not-allowed items-center justify-center gap-0 rounded-lg border border-transparent px-2 py-1.5 text-muted opacity-50 group-hover/rail:justify-start group-hover/rail:gap-2.5 pointer-coarse:justify-start pointer-coarse:gap-2.5 max-lg:justify-start max-lg:gap-2.5"
                 >
                   {children}
                 </button>
@@ -605,6 +710,7 @@ export function IconRail() {
               <Link
                 key={entry.label}
                 to={entry.to}
+                onClick={onNavigate}
                 aria-label={t(entry.label)}
                 title={t(entry.label)}
                 aria-current={isCurrent ? "page" : undefined}
@@ -619,7 +725,7 @@ export function IconRail() {
                 disabled
                 aria-label={t(entry.label)}
                 title={entry.note !== undefined ? t(entry.note) : undefined}
-                className="flex w-full cursor-not-allowed items-center justify-center gap-0 rounded-lg border border-transparent px-2 py-1.5 text-muted opacity-50 group-hover/rail:justify-start group-hover/rail:gap-2.5 pointer-coarse:justify-start pointer-coarse:gap-2.5"
+                className="flex w-full cursor-not-allowed items-center justify-center gap-0 rounded-lg border border-transparent px-2 py-1.5 text-muted opacity-50 group-hover/rail:justify-start group-hover/rail:gap-2.5 pointer-coarse:justify-start pointer-coarse:gap-2.5 max-lg:justify-start max-lg:gap-2.5"
               >
                 {children}
               </button>
@@ -635,7 +741,7 @@ export function IconRail() {
             One state with the topbar chip and the editor foot; the honest
             sub-label is the tooltip. */}
         <div
-          className="flex w-full items-center justify-center gap-2 group-hover/rail:justify-start pointer-coarse:justify-start"
+          className="flex w-full items-center justify-center gap-2 group-hover/rail:justify-start pointer-coarse:justify-start max-lg:justify-start"
           title={t(saveFace.note)}
         >
           <span
@@ -663,10 +769,10 @@ export function IconRail() {
             drafted user menu (W7 Task 3) lives on the topbar, where the
             settings-allgemein draft draws the tile. */}
         <div
-          className="flex w-full items-center justify-center gap-2 rounded border border-transparent p-0 transition-colors group-hover/rail:justify-start group-hover/rail:border-border/40 group-hover/rail:bg-surface-container-low/60 group-hover/rail:p-1.5 pointer-coarse:justify-start pointer-coarse:border-border/40 pointer-coarse:bg-surface-container-low/60 pointer-coarse:p-1.5"
+          className="flex w-full items-center justify-center gap-2 rounded border border-transparent p-0 transition-colors group-hover/rail:justify-start group-hover/rail:border-border/40 group-hover/rail:bg-surface-container-low/60 group-hover/rail:p-1.5 pointer-coarse:justify-start pointer-coarse:border-border/40 pointer-coarse:bg-surface-container-low/60 pointer-coarse:p-1.5 max-lg:justify-start max-lg:border-border/40 max-lg:bg-surface-container-low/60 max-lg:p-1.5"
           title={userTitle}
         >
-          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-border bg-surface-container-low text-meta font-semibold text-foreground transition-all group-hover/rail:h-6 group-hover/rail:w-6 group-hover/rail:bg-surface-container-lowest group-hover/rail:text-[10px] group-hover/rail:font-bold pointer-coarse:h-6 pointer-coarse:w-6 pointer-coarse:bg-surface-container-lowest pointer-coarse:text-[10px] pointer-coarse:font-bold">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-border bg-surface-container-low text-meta font-semibold text-foreground transition-all group-hover/rail:h-6 group-hover/rail:w-6 group-hover/rail:bg-surface-container-lowest group-hover/rail:text-[10px] group-hover/rail:font-bold pointer-coarse:h-6 pointer-coarse:w-6 pointer-coarse:bg-surface-container-lowest pointer-coarse:text-[10px] pointer-coarse:font-bold max-lg:h-6 max-lg:w-6 max-lg:bg-surface-container-lowest max-lg:text-[10px] max-lg:font-bold">
             {initials ?? <Icon name="person" size={16} />}
           </span>
           <span className={`${LABEL} text-meta font-medium text-foreground`}>{userName}</span>

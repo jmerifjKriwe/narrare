@@ -12,6 +12,7 @@ import json
 
 import pytest
 
+from app.kernel.configuration import validate_configuration
 from app.kernel.context import CHARS_PER_TOKEN
 from app.kernel.interchange import parse_archive
 from app.kernel.interchange.demos import demo_tree
@@ -26,9 +27,11 @@ from app.kernel.llm.contract import (
     single_line,
 )
 from app.kernel.llm.fake import (
+    STREAM_CHUNK_DELAY_ENV,
     FakeProvider,
     _last_user_text,  # pyright: ignore[reportPrivateUsage]  the body read is the unit under test
     _section_lines,  # pyright: ignore[reportPrivateUsage]  the entry read is the unit under test
+    _stream_chunk_delay,  # pyright: ignore[reportPrivateUsage]  the env read is the unit under test
 )
 from app.kernel.prompts import get_registry, render_source
 
@@ -1125,3 +1128,65 @@ async def test_demo_interview_answers_take_one_thinking_beat(
     spy.calls.clear()
     await _answer(_demo_interview_prompt("Entity name: Resonance Transponder LC-89"))
     assert [call for call in spy.calls if call == 0.4] == []
+
+
+async def test_the_stream_chunk_delay_spaces_every_prose_delta(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """#899: the writing E2E's knob — one pause per prose delta, none elsewhere.
+
+    The browser E2E sets ``NARRE_FAKE_STREAM_CHUNK_DELAY_MS`` so the streaming
+    face stands while axe runs. The default stays the bare yield that flushes
+    each event, and the structured answers are one piece, so the pause never
+    reaches them.
+    """
+    from app.kernel.llm import fake as fake_module
+
+    spy = _SleepSpy()
+    monkeypatch.setattr(fake_module.asyncio, "sleep", spy)
+    monkeypatch.delenv(STREAM_CHUNK_DELAY_ENV, raising=False)
+
+    await _answer("Erzähl weiter.")
+    assert spy.calls == [0.0] * len(FakeProvider.CHUNKS)
+
+    monkeypatch.setenv(STREAM_CHUNK_DELAY_ENV, "1500")
+    spy.calls.clear()
+    await _answer("Erzähl weiter.")
+    assert spy.calls == [1.5] * len(FakeProvider.CHUNKS)
+
+    # The JSON answer arrives as a single piece: the knob never reaches it.
+    spy.calls.clear()
+    await _answer(_interview_prompt())
+    assert 1.5 not in spy.calls
+
+
+def test_the_stream_chunk_delay_clamps_and_refuses(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A negative pause is 0, not a rewound clock; a typo or a non-finite
+    value fails loudly, because ``inf`` would wait forever and ``nan`` is
+    undefined."""
+    monkeypatch.delenv(STREAM_CHUNK_DELAY_ENV, raising=False)
+    assert _stream_chunk_delay() == 0.0
+
+    monkeypatch.setenv(STREAM_CHUNK_DELAY_ENV, "-250")
+    assert _stream_chunk_delay() == 0.0
+
+    for bad in ("paused", "inf", "-inf", "nan"):
+        monkeypatch.setenv(STREAM_CHUNK_DELAY_ENV, bad)
+        with pytest.raises(ValueError, match=STREAM_CHUNK_DELAY_ENV):
+            _stream_chunk_delay()
+
+
+def test_a_bad_stream_chunk_delay_refuses_startup(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The E2E's knob fails the startup gate too, naming the variable.
+
+    ``configuration_problems`` is the door ``validate_configuration`` reads, so
+    a typo refuses startup instead of surfacing after the SSE response opened.
+    """
+    monkeypatch.setenv(STREAM_CHUNK_DELAY_ENV, "paused")
+    monkeypatch.delenv("NARRE_LLM_PROVIDER", raising=False)
+    problems = FakeProvider().configuration_problems()
+    assert len(problems) == 1
+    assert STREAM_CHUNK_DELAY_ENV in problems[0]
+
+    with pytest.raises(RuntimeError, match=STREAM_CHUNK_DELAY_ENV):
+        validate_configuration()

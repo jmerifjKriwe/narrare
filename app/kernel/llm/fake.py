@@ -9,6 +9,8 @@ import asyncio
 import json
 import re
 from collections.abc import AsyncIterator  # noqa: TC003
+from math import isfinite
+from os import environ
 from typing import cast
 
 from app.kernel.context import CHARS_PER_TOKEN
@@ -110,6 +112,44 @@ def _pieces(text: str) -> tuple[str, ...]:
         " ".join(words[index : index + 4]) + (" " if index + 4 < len(words) else "")
         for index in range(0, len(words), 4)
     )
+
+
+STREAM_CHUNK_DELAY_ENV = "NARRE_FAKE_STREAM_CHUNK_DELAY_MS"
+"""The pause between prose deltas, in milliseconds; 0 keeps a bare yield.
+
+The knob exists for the browser E2E: a real model streams slowly enough that
+the streaming face stands while axe runs, while this fake crosses localhost in
+microseconds and the face would be gone before the assertion starts. The
+writing stack sets it; every other consumer keeps 0.
+"""
+
+
+def _stream_delay_problem(raw: str) -> str:
+    """The one refusal sentence: the variable, its shape, and what it read."""
+    return f"{STREAM_CHUNK_DELAY_ENV} must be a finite number of milliseconds, got {raw!r}"
+
+
+def _stream_chunk_delay() -> float:
+    """The configured pause between prose deltas, in seconds.
+
+    Unset or empty is the default 0 — the bare yield that flushes each event.
+    A negative value is clamped to 0 rather than rewinding a clock, and an
+    unparsable or non-finite value (``inf`` waits forever, ``nan`` is
+    undefined) raises: this is test infrastructure, so a typo refuses startup
+    through ``configuration_problems`` and, if the environment moves under a
+    running process, fails at the first prose delta — never a silent
+    full-speed stream.
+    """
+    raw = environ.get(STREAM_CHUNK_DELAY_ENV, "").strip()
+    if not raw:
+        return 0.0
+    try:
+        milliseconds = float(raw)
+    except ValueError:
+        raise ValueError(_stream_delay_problem(raw)) from None
+    if not isfinite(milliseconds):
+        raise ValueError(_stream_delay_problem(raw))
+    return max(milliseconds, 0.0) / 1000
 
 
 def _entities_answer(passage: str) -> str:
@@ -545,7 +585,16 @@ class FakeProvider:
         return "fake"
 
     def configuration_problems(self) -> list[str]:
-        """Report that the fake provider is ready without configuration."""
+        """Report a bad streaming-pause setting; empty when the fake is ready.
+
+        The pause is test infrastructure (the writing E2E holds the streaming
+        face open with it), so a typo refuses startup by naming the variable
+        instead of surfacing after the SSE response has already started.
+        """
+        try:
+            _stream_chunk_delay()
+        except ValueError as error:
+            return [str(error)]
         return []
 
     async def stream(self, request: CompletionRequest) -> AsyncIterator[CompletionEvent]:
@@ -553,11 +602,13 @@ class FakeProvider:
 
         Other prompts yield the first source line in pieces, or CHUNKS when
         that line is absent or empty. JSON answers arrive as a single piece.
-        Only user-message contents, joined with newlines, form the prompt;
-        other roles and completion options are ignored. Every shape ends with
-        Usage, then DONE. Counts are deterministic: prompt and answer character
-        lengths divided by the kernel's CHARS_PER_TOKEN, truncated to whole
-        tokens — the same constant the allocator budgets with.
+        Prose pieces are spaced by ``NARRE_FAKE_STREAM_CHUNK_DELAY_MS`` (see
+        ``_stream_chunk_delay``): the browser E2E holds the streaming face open
+        with it. Only user-message contents, joined with newlines, form the
+        prompt; other roles and completion options are ignored. Every shape ends
+        with Usage, then DONE. Counts are deterministic: prompt and answer
+        character lengths divided by the kernel's CHARS_PER_TOKEN, truncated to
+        whole tokens — the same constant the allocator budgets with.
         """
         prompt = "\n".join(
             message.content for message in request.messages if message.role == "user"
@@ -592,10 +643,17 @@ class FakeProvider:
             if demo_continuation is not None
             else (_pieces(source) if source else self.CHUNKS)
         )
+        # The prose path alone holds the E2E's streaming window: the JSON
+        # answers arrive as one piece (above), where a pause would delay the
+        # structured door without making anything observable.
+        chunk_delay = _stream_chunk_delay()
         for chunk in chunks:
             # Yield to the loop between pieces: the server flushes each event
-            # instead of collapsing the whole completion into one write.
-            await asyncio.sleep(0)
+            # instead of collapsing the whole completion into one write — and
+            # hold the configured pause, so a browser can observe the face the
+            # fake would otherwise cross before an axe run finishes. A zero
+            # value stays the bare yield (``asyncio.sleep(0)``).
+            await asyncio.sleep(chunk_delay)
             yield Delta(text=chunk)
         answer_text = "".join(chunks)
         yield Usage(

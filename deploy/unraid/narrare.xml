@@ -74,6 +74,19 @@
           Description="Optional for openai-compatible: ask a truncation-capable vendor for fewer than the model's native dimensions."
           Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
 
+  <Config Name="NARRE_LLM_PROVIDER" Target="NARRE_LLM_PROVIDER" Default="fake" Mode=""
+          Description="Optional: fake (the offline driver, no model) or openai-compatible (a real chat model reached through the three values below). An empty field means fake, like leaving it unset. The environment tier accepts an http:// endpoint on the LAN; a provider profile in the app requires https for a non-loopback host."
+          Type="Variable" Display="advanced" Required="false" Mask="false">fake</Config>
+  <Config Name="NARRE_LLM_BASE_URL" Target="NARRE_LLM_BASE_URL" Default="https://api.openai.com/v1" Mode=""
+          Description="Only for openai-compatible: the endpoint that serves the OpenAI-shaped chat completions API."
+          Type="Variable" Display="advanced" Required="false" Mask="false">https://api.openai.com/v1</Config>
+  <Config Name="NARRE_LLM_MODEL" Target="NARRE_LLM_MODEL" Default="" Mode=""
+          Description="Only for openai-compatible: the chat model name the endpoint expects."
+          Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
+  <Config Name="NARRE_LLM_API_KEY" Target="NARRE_LLM_API_KEY" Default="" Mode=""
+          Description="Only for openai-compatible with an endpoint on another machine; any non-loopback host needs one, even when the server ignores its value. A server on this machine needs none."
+          Type="Variable" Display="advanced" Required="false" Mask="true"></Config>
+
   <Config Name="NARRE_ALLOWED_ORIGINS" Target="NARRE_ALLOWED_ORIGINS" Default="" Mode=""
           Description="Required: the exact WebUI origin you browse to reach Narrare, for example http://192.168.1.50:8000 (comma-separated for several; scheme://host[:port], IPv6 hosts keep their brackets such as http://[::1]:8000, no path or trailing slash). Unraid's WebUI is normally a LAN address, which the loopback defaults do not cover, so a blank or wrong value refuses setup and every browser write. Enter it on a new install; on upgrade set it to the address you actually open."
           Type="Variable" Display="always" Required="true" Mask="false"></Config>

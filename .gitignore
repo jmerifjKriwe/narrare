@@ -101,6 +101,8 @@ logs/
 skills-lock.json
 clawpatch-report.md
 .agent-of-empires/
+.mutmut-cache/
+mutants/
 
 # OpenCode local config (user/agent-specific, not project config)
 .opencode/

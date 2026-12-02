@@ -91,6 +91,7 @@
   "shell.nav.shelf": "Bibliothèque",
   "shell.notFound": "Cette page n'existe pas.",
   "shell.notFoundBody": "Cette adresse ne correspond à aucun écran de l'application — l'atelier est à un clic.",
+  "shell.rail.close": "Fermer la navigation",
   "shell.rail.failed": "Échec de l'enregistrement",
   "shell.rail.failed.note": "Tes modifications restent dans l'éditeur jusqu'à ce que l'enregistrement réussisse.",
   "shell.rail.menu.count": "{count, plural, one {# roman} other {# romans}}",

@@ -152,6 +152,40 @@ container takes them as `-e` flags. One knowledge base stays with one model: a
 switch is refused until the documents are re-uploaded, which re-embeds the
 whole corpus.
 
+## Chat models from the environment
+
+A model configured under **Settings → AI rules** is the normal path. Without
+one, Narrare falls back to the environment tier, which reads
+`NARRE_LLM_PROVIDER` and, when it names `openai-compatible`, the endpoint
+below it. `fake` is the default, so an install that sets none of these still
+answers offline.
+
+```dotenv
+NARRE_LLM_PROVIDER=openai-compatible
+NARRE_LLM_BASE_URL=http://192.168.1.20:11434/v1
+NARRE_LLM_MODEL=llama3.1
+# Any non-loopback host needs a key at this tier, even when the server ignores
+# its value; only localhost, 127.0.0.1, ::1 and host.docker.internal may omit it.
+NARRE_LLM_API_KEY=local-model
+```
+
+The compose installation forwards all four values from `.env`; the single
+container takes them as `-e` flags. `NARRE_LLM_BASE_URL` defaults to
+`https://api.openai.com/v1` — right for a cloud vendor, wrong for a LAN server.
+`NARRE_LLM_MODEL` is required once `openai-compatible` is named, and a LAN
+install must also set its own base URL: a model and key without one send every
+request to OpenAI.
+
+The tier differs from a provider profile in one way that matters for a
+self-hosted model on the LAN: the environment tier accepts an `http://`
+endpoint on another machine — it asks for a key there, but not for TLS. Over
+`http://` that key is only a placeholder: it crosses the LAN in cleartext, so
+use a throwaway value the server accepts, never a real secret. A provider
+profile created in the app refuses a non-loopback `http://` endpoint, because
+the key would cross the network in cleartext; that path needs `https://`. An
+http-only LAN model is therefore reachable through this tier and not through a
+profile.
+
 ## Unraid
 
 The template lives in the repository at `deploy/unraid/narrare.xml`. Add it
@@ -159,8 +193,8 @@ through **Docker → Add Container**, or paste its address into the template
 field. It asks for the six database variables above, plus `NARRE_SECRET_KEY`, a
 host path for `/backups` (for example
 `/mnt/user/appdata/narrare/backups`), the required `NARRE_ALLOWED_ORIGINS`, and
-the required `NARRE_EMBEDDING_PROVIDER` (the optional
-`openai-compatible` fields sit under **advanced**).
+the required `NARRE_EMBEDDING_PROVIDER` (the optional `openai-compatible`
+fields for embeddings and the environment chat tier sit under **advanced**).
 
 Unraid's WebUI is normally a LAN address, which the loopback defaults do not
 cover. On a new install, enter the exact origin you browse, for example

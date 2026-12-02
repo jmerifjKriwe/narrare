@@ -39,6 +39,7 @@ import { t } from "@shell/lib/i18n";
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
 import { setSaveStatus } from "@shell/lib/saveStatus";
+import { ShellOverlayProvider, useShellOverlaysOpen } from "@shell/lib/shellOverlays";
 import { applyTheme } from "@shell/lib/theme";
 import { de } from "@shell/lib/test/catalogs";
 import { IconRail } from "./IconRail";
@@ -286,10 +287,21 @@ function renderRail(path = "/rail-test") {
   });
   render(
     <QueryClientProvider client={queryClient}>
-      <RouterProvider router={router} />
+      <ShellOverlayProvider>
+        <RouterProvider router={router} />
+        <OverlayState />
+      </ShellOverlayProvider>
     </QueryClientProvider>,
   );
   return router;
+}
+
+/** The shell's overlay flag, read beside the rail — the seam the writing page
+ *  consumes (#1135). */
+function OverlayState() {
+  return (
+    <output data-testid="overlay-state">{useShellOverlaysOpen() ? "open" : "closed"}</output>
+  );
 }
 
 beforeEach(() => {
@@ -391,6 +403,21 @@ describe("the rail — brand and book switcher", () => {
     await screen.findByRole("menu");
     fireEvent.mouseDown(document.body);
     expect(screen.queryByRole("menu")).toBeNull();
+  });
+
+  it("registers the open switcher as a shell overlay (#1135)", async () => {
+    renderRail();
+    const trigger = await screen.findByRole("button", { name: /Aktives Buch/ });
+    expect(screen.getByTestId("overlay-state").textContent).toBe("closed");
+
+    fireEvent.click(trigger);
+    await screen.findByRole("menu");
+    // The shell flag stands while the menu does, so the writing page's ghost
+    // stands its capture-phase Escape down for this press.
+    expect(screen.getByTestId("overlay-state").textContent).toBe("open");
+
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() => expect(screen.getByTestId("overlay-state").textContent).toBe("closed"));
   });
 
   it("an unreachable list degrades honestly — no invented book", async () => {

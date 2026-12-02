@@ -50,7 +50,7 @@ export function useEscapeRefusal(busy: boolean, dirty: boolean): string | undefi
  *  lifting clears the notice; a caller without a refusal rule ignores the
  *  return value. */
 export function useModalKeys(
-  panelRef: RefObject<HTMLDivElement | null>,
+  panelRef: RefObject<HTMLElement | null>,
   onEscape: () => void,
   { enabled = true, refusal }: { enabled?: boolean; refusal?: string } = {},
 ): ReactElement | null {

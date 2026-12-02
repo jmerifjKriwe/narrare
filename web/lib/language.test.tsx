@@ -35,6 +35,7 @@ import { LanguageChip, LanguageSwitcher, useLanguageChoice } from "./language";
 import { activeLocale, adoptServerLocale, applyLocale, chosenLocale, hydrateLocale, targetLocale, type Locale } from "./locale";
 import { readPreSetupLocale, storePreSetupLocale } from "./preSetupLocale";
 import { queryClient, useSettings, useSettingsQuery } from "./query";
+import { ShellOverlayProvider, useShellOverlaysOpen } from "./shellOverlays";
 import { de, merged, preloadCatalogs } from "./test/catalogs";
 import { ToastProvider } from "../ui/toast";
 
@@ -50,6 +51,14 @@ const generatedLoaders = { ...catalogLoaders };
 
 function ok(): Response {
   return new Response(null, { status: 200 });
+}
+
+/** The shell's overlay flag, read beside the chip — the seam the writing page
+ *  consumes (#1135). */
+function OverlayState() {
+  return (
+    <output data-testid="overlay-state">{useShellOverlaysOpen() ? "open" : "closed"}</output>
+  );
 }
 
 /** The mock instance's state: setup creates the user row, and only then can
@@ -364,6 +373,27 @@ describe("the chrome chip — variante A, the real switcher (D17)", () => {
     ]);
     // Opening moves focus to the active row — the draft's checked lead.
     expect(document.activeElement).toBe(items[0]);
+  });
+
+  it("registers the open language menu as a shell overlay (#1135)", async () => {
+    setUp = true;
+    applyLocale("de");
+    render(
+      <ShellOverlayProvider>
+        <LanguageChip />
+        <OverlayState />
+      </ShellOverlayProvider>,
+    );
+    expect(screen.getByTestId("overlay-state").textContent).toBe("closed");
+
+    fireEvent.click(screen.getByRole("button", { name: /Sprache/ }));
+    await screen.findByRole("menu", { name: de["shell.language"] });
+    // The chip is the fourth shell menu the explicit list missed: without the
+    // hook the writing page's ghost eats Escape before this menu can close.
+    expect(screen.getByTestId("overlay-state").textContent).toBe("open");
+
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() => expect(screen.getByTestId("overlay-state").textContent).toBe("closed"));
   });
 
   it("ArrowDown opens the menu; the arrows walk it with wrap, Home/End jump", async () => {

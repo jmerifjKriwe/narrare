@@ -6,7 +6,9 @@ browser only decides when nobody chose. The profile's answers (W4) ride the
 same row: the author name and the atelier's daily goal are the user's, a
 carried ``null`` clears them back to the email label and no goal, and an
 absent field keeps the stored answer — the language switchers carry the
-locale alone, and their body stays the contract it always was.
+locale alone, and their body stays the contract it always was. The atelier's
+four wizard defaults (#905) ride the same row under the same rule: absent
+keeps, a carried ``null`` clears.
 """
 
 from uuid import UUID
@@ -20,7 +22,12 @@ from app.capabilities.settings import schemas as settings_schemas
 from app.capabilities.settings.schemas import SettingsUpdate
 from app.capabilities.settings.service import SettingsService
 from app.kernel.auth import LOCAL_USER_ID
-from app.kernel.contracts.models import User
+from app.kernel.contracts.models import (
+    AI_ROLES,
+    AUTHOR_TYPOLOGIES,
+    DRAMATIC_FORM_MAX_LENGTH,
+    User,
+)
 from app.kernel.db.session import Session
 from app.kernel.db.testsupport import seed_user
 
@@ -29,9 +36,10 @@ pytestmark = pytest.mark.timeout(30)
 OTHER_USER = UUID("00000000-0000-0000-0000-000000000002")
 
 # The unset row every read of an installed instance answers: no choice, no
-# label, no goal, no email — the browser, the email and the neutral decide from
-# there. The update interval is never unset once installed: seven is the
-# product default. An uninstalled instance answers ``None`` for it too (FRESH).
+# label, no goal, no email, no atelier answer — the browser, the email, the
+# neutral and the new-book dialog decide from there. The update interval is
+# never unset once installed: seven is the product default. An uninstalled
+# instance answers ``None`` for it too (FRESH).
 UNSET = {
     "locale": None,
     "theme": None,
@@ -39,8 +47,21 @@ UNSET = {
     "daily_goal_words": None,
     "update_check_interval_days": 7,
     "email": None,
+    "author_typology": None,
+    "dramatic_form": None,
+    "ai_role": None,
+    "canon_strictness": None,
 }
 FRESH = UNSET | {"update_check_interval_days": None}
+
+# One of each atelier answer (the wizard's own values), written and cleared
+# together by the tests below.
+ATELIER = {
+    "author_typology": "plantser",
+    "dramatic_form": "three-act",
+    "ai_role": "lektor",
+    "canon_strictness": 3,
+}
 
 
 def _client() -> AsyncClient:
@@ -341,6 +362,160 @@ async def test_an_absent_update_check_interval_keeps_the_stored_answer() -> None
         assert switched.json()["update_check_interval_days"] == 3
 
 
+async def test_the_read_carries_an_unanswered_atelier_as_null() -> None:
+    """An unanswered atelier does not lie: the four fields read ``None``, the
+    honest unset the new-book dialog falls back to its own neutral from."""
+    async with _client() as client:
+        read = await client.get("/api/settings")
+        assert read.status_code == 200
+        assert {field: read.json()[field] for field in ATELIER} == dict.fromkeys(ATELIER)
+
+
+async def test_the_atelier_answers_round_trip_through_the_user_row() -> None:
+    async with _client() as client:
+        written = await client.patch("/api/settings", json={"locale": None} | ATELIER)
+        assert written.status_code == 200
+        assert written.json() == UNSET | ATELIER
+        assert (await client.get("/api/settings")).json() == UNSET | ATELIER
+
+    async with Session() as session:
+        user = await session.get(User, LOCAL_USER_ID)
+        assert user is not None
+        assert (
+            user.author_typology,
+            user.dramatic_form,
+            user.ai_role,
+            user.canon_strictness,
+        ) == ("plantser", "three-act", "lektor", 3)
+
+
+@pytest.mark.parametrize("field", list(ATELIER))
+async def test_a_carried_null_clears_one_atelier_answer(field: str) -> None:
+    """Null ≠ absent on the atelier fields: the carried null is the honest
+    unset, the other three answers stay."""
+    async with _client() as client:
+        await client.patch("/api/settings", json={"locale": None} | ATELIER)
+        cleared = await client.patch("/api/settings", json={"locale": None, field: None})
+        assert cleared.status_code == 200
+        assert cleared.json() == UNSET | ATELIER | {field: None}
+        assert (await client.get("/api/settings")).json() == UNSET | ATELIER | {field: None}
+
+    async with Session() as session:
+        user = await session.get(User, LOCAL_USER_ID)
+        assert user is not None
+        assert getattr(user, field) is None
+
+
+@pytest.mark.parametrize("field", list(ATELIER))
+async def test_an_absent_atelier_field_keeps_the_stored_answer(field: str) -> None:
+    """The language switchers' locale-only body keeps every atelier answer."""
+    async with _client() as client:
+        await client.patch("/api/settings", json={"locale": None} | ATELIER)
+        switched = await client.patch("/api/settings", json={"locale": "de"})
+        assert switched.status_code == 200
+        assert switched.json() == UNSET | ATELIER | {"locale": "de"}
+
+    async with Session() as session:
+        user = await session.get(User, LOCAL_USER_ID)
+        assert user is not None
+        assert getattr(user, field) == ATELIER[field]
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("author_typology", "bogus"),
+        ("author_typology", "Plotter"),
+        ("dramatic_form", "x" * (DRAMATIC_FORM_MAX_LENGTH + 1)),
+        ("ai_role", "bogus"),
+        ("canon_strictness", 0),
+        ("canon_strictness", 6),
+    ],
+)
+async def test_an_atelier_answer_outside_the_kernel_vocabulary_is_refused(
+    field: str, value: object
+) -> None:
+    """A typo is a 422 naming the field, never a stored non-answer; the
+    stored answers are unchanged."""
+    async with _client() as client:
+        await client.patch("/api/settings", json={"locale": None} | ATELIER)
+        refused = await client.patch("/api/settings", json={"locale": None, field: value})
+        assert refused.status_code == 422
+        assert any(entry["loc"] == ["body", field] for entry in refused.json()["detail"])
+        assert (await client.get("/api/settings")).json() == UNSET | ATELIER
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [("author_typology", value) for value in AUTHOR_TYPOLOGIES]
+    + [("ai_role", value) for value in AI_ROLES],
+)
+async def test_every_value_the_kernel_names_is_accepted(field: str, value: str) -> None:
+    async with _client() as client:
+        written = await client.patch("/api/settings", json={"locale": None, field: value})
+        assert written.status_code == 200
+        assert written.json()[field] == value
+
+
+async def test_the_dramatic_form_and_canon_bounds_are_inclusive() -> None:
+    async with _client() as client:
+        written = await client.patch(
+            "/api/settings",
+            json={
+                "locale": None,
+                "dramatic_form": "x" * DRAMATIC_FORM_MAX_LENGTH,
+                "canon_strictness": 1,
+            },
+        )
+        assert written.status_code == 200
+        assert written.json()["dramatic_form"] == "x" * DRAMATIC_FORM_MAX_LENGTH
+        assert written.json()["canon_strictness"] == 1
+
+        written = await client.patch("/api/settings", json={"locale": None, "canon_strictness": 5})
+        assert written.status_code == 200
+        assert written.json()["canon_strictness"] == 5
+
+
+@pytest.mark.parametrize("blank", ["", "   "])
+async def test_a_blank_dramatic_form_clears_to_the_honest_unset(blank: str) -> None:
+    """The column keeps dramatic_form a free string, so a blank body must not
+    store a phantom form: empty and whitespace-only fold to the carried null."""
+    async with _client() as client:
+        await client.patch("/api/settings", json={"locale": None} | ATELIER)
+        cleared = await client.patch("/api/settings", json={"locale": None, "dramatic_form": blank})
+        assert cleared.status_code == 200
+        assert cleared.json()["dramatic_form"] is None
+        assert (await client.get("/api/settings")).json()["dramatic_form"] is None
+
+    async with Session() as session:
+        user = await session.get(User, LOCAL_USER_ID)
+        assert user is not None
+        assert user.dramatic_form is None
+
+
+async def test_an_atelier_only_save_keeps_the_profile_answers() -> None:
+    """The two scopes share one row but not one write: a body carrying only
+    the atelier's four answers leaves the author name and the goal standing."""
+    profile = {"author_name": "J. Autorin", "daily_goal_words": 500}
+    async with _client() as client:
+        await client.patch("/api/settings", json={"locale": None} | profile)
+        written = await client.patch("/api/settings", json={"locale": None} | ATELIER)
+        assert written.status_code == 200
+        assert written.json() == UNSET | profile | ATELIER
+        assert (await client.get("/api/settings")).json() == UNSET | profile | ATELIER
+
+    async with Session() as session:
+        user = await session.get(User, LOCAL_USER_ID)
+        assert user is not None
+        assert (user.author_name, user.daily_goal_words) == ("J. Autorin", 500)
+        assert (
+            user.author_typology,
+            user.dramatic_form,
+            user.ai_role,
+            user.canon_strictness,
+        ) == ("plantser", "three-act", "lektor", 3)
+
+
 @pytest.mark.parametrize("field", ["author_name", "daily_goal_words"])
 async def test_an_absent_profile_field_keeps_the_stored_answer(field: str) -> None:
     """Absent ≠ null on the profile fields: a body that does not carry one
@@ -408,13 +583,23 @@ async def test_the_settings_write_touches_only_its_own_user_row() -> None:
     async with Session() as session:
         theirs = SettingsService(session, OTHER_USER)
         await theirs.write(
-            SettingsUpdate(locale="fr", author_name="Eux Autre", daily_goal_words=300)
+            SettingsUpdate(
+                locale="fr",
+                author_name="Eux Autre",
+                daily_goal_words=300,
+                author_typology="plotter",
+            )
         )
 
     async with _client() as client:
         written = await client.patch(
             "/api/settings",
-            json={"locale": "de", "author_name": "J. Autorin", "daily_goal_words": 500},
+            json={
+                "locale": "de",
+                "author_name": "J. Autorin",
+                "daily_goal_words": 500,
+                "author_typology": "plantser",
+            },
         )
         assert written.status_code == 200
         # The local read answers the local row alone.
@@ -422,6 +607,7 @@ async def test_the_settings_write_touches_only_its_own_user_row() -> None:
             "locale": "de",
             "author_name": "J. Autorin",
             "daily_goal_words": 500,
+            "author_typology": "plantser",
         }
 
     async with Session() as session:
@@ -432,6 +618,7 @@ async def test_the_settings_write_touches_only_its_own_user_row() -> None:
             "Eux Autre",
             300,
         )
+        assert other.author_typology == "plotter"
         local = await session.get(User, LOCAL_USER_ID)
         assert local is not None
         assert (local.locale, local.author_name, local.daily_goal_words) == (
@@ -439,6 +626,7 @@ async def test_the_settings_write_touches_only_its_own_user_row() -> None:
             "J. Autorin",
             500,
         )
+        assert local.author_typology == "plantser"
         # The read is scoped the same way: the other user's row, not the local one.
         read = await SettingsService(session, OTHER_USER).read()
         assert read is not None
