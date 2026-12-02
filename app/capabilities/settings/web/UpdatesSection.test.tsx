@@ -305,6 +305,9 @@ describe("the Updates section", () => {
 
     // A local language patch updates the cached row and its timestamp, but the
     // interval value is still the old server answer until the refetch lands.
+    const fetchState = vi.spyOn(queryClient, "getQueryState").mockReturnValue({
+      fetchStatus: "fetching",
+    } as ReturnType<typeof queryClient.getQueryState>);
     view.rerender(
       <QueryClientProvider client={queryClient}>
         <UpdatesSection
@@ -318,6 +321,9 @@ describe("the Updates section", () => {
     expect(screen.getByText(de["settings.update.saved"])).toBeTruthy();
     expect(saveButton().disabled).toBe(true);
 
+    fetchState.mockReturnValue({
+      fetchStatus: "idle",
+    } as ReturnType<typeof queryClient.getQueryState>);
     view.rerender(
       <QueryClientProvider client={queryClient}>
         <UpdatesSection
@@ -330,5 +336,39 @@ describe("the Updates section", () => {
     expect(intervalInput().value).toBe("7");
     expect(screen.getByText(de["settings.update.saved"])).toBeTruthy();
     expect(saveButton().disabled).toBe(true);
+    fetchState.mockRestore();
+  });
+
+  it("reconciles when a server refetch reverts the interval with a locale change", async () => {
+    const view = render(
+      <QueryClientProvider client={queryClient}>
+        <UpdatesSection
+          row={{ locale: "de", update_check_interval_days: 3 }}
+          rowVersion={1}
+        />
+      </QueryClientProvider>,
+    );
+
+    fireEvent.change(intervalInput(), { target: { value: "7" } });
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(api.PATCH).toHaveBeenCalledTimes(1));
+    expect(await screen.findByText(de["settings.update.saved"])).toBeTruthy();
+
+    const fetchState = vi.spyOn(queryClient, "getQueryState").mockReturnValue({
+      fetchStatus: "idle",
+    } as ReturnType<typeof queryClient.getQueryState>);
+    view.rerender(
+      <QueryClientProvider client={queryClient}>
+        <UpdatesSection
+          row={{ locale: "en", update_check_interval_days: 3 }}
+          rowVersion={2}
+        />
+      </QueryClientProvider>,
+    );
+
+    expect(intervalInput().value).toBe("3");
+    expect(saveButton().disabled).toBe(true);
+    expect(screen.queryByText(de["settings.update.saved"])).toBeNull();
+    fetchState.mockRestore();
   });
 });

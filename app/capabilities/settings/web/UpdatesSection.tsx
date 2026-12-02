@@ -78,11 +78,13 @@ export function UpdatesSection({
   const [error, setError] = useState<Error | null>(null);
 
   const rowVersionChanged = rowVersion !== prevRowVersion;
+  const settingsFetchStatus = queryClient.getQueryState(["settings", "read"])?.fetchStatus;
   const localeOnlyPatch =
     rowVersionChanged && stored === prevStored && row.locale !== prevLocale;
+  const localCachePatch = localeOnlyPatch && settingsFetchStatus === "fetching";
   const staleLastSavedLock =
     rowVersionChanged &&
-    !localeOnlyPatch &&
+    !localCachePatch &&
     lastSaved !== null &&
     lastSaved !== stored;
   if (stored !== prevStored || staleLastSavedLock) {
