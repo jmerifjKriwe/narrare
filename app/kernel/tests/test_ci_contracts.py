@@ -350,8 +350,19 @@ def test_docs_only_rejects_a_broken_handoff(overrides: dict[str, str], message: 
     assert message in completed.stdout
 
 
-def test_a_non_docs_pr_cannot_skip_a_heavy_job() -> None:
-    completed = _run_ci_required(docs_only="false", tests="skipped")
+@pytest.mark.parametrize(
+    "gate",
+    [
+        "tests",
+        "frontend",
+        "build",
+        "video_check",
+        "workflow_lint",
+        "dependency_review",
+    ],
+)
+def test_a_non_docs_pr_cannot_skip_a_heavy_job(gate: str) -> None:
+    completed = _run_ci_required(docs_only="false", **{gate: "skipped"})
     assert completed.returncode == 1
 
 
@@ -363,14 +374,25 @@ def test_the_heavy_jobs_skip_only_for_docs_only() -> None:
     assert "needs.changes.outputs.docs_only != 'true'" in str(
         workflow["jobs"]["dependency-review"]["if"]
     )
+    # The output is only available if the job actually waits on `changes`.
+    needs = workflow["jobs"]["dependency-review"]["needs"]
+    assert "changes" in ([needs] if isinstance(needs, str) else needs)
 
 
 def test_the_lint_job_runs_the_docs_gate_only_for_docs_only() -> None:
     lint = _load_yaml(WORKFLOWS / "_lint.yml")["jobs"]["lint-types"]
     by_run = {str(step.get("run")): step for step in _steps(lint) if step.get("run")}
-    assert "inputs.docs_only" in str(by_run["just lint"]["if"])
-    assert "inputs.docs_only" in str(by_run["just typecheck"]["if"])
-    assert "inputs.docs_only" in str(by_run["just test-docs"]["if"])
+    for run in ("just lint", "just typecheck"):
+        assert "!inputs.docs_only" in str(by_run[run]["if"])
+    docs_gate = str(by_run["just test-docs"]["if"])
+    assert "inputs.docs_only" in docs_gate
+    assert "!inputs.docs_only" not in docs_gate
+
+
+def test_the_lint_input_defaults_off_so_existing_callers_stay_whole() -> None:
+    """Nightly calls `_lint.yml` without the input: it must lint and typecheck."""
+    inputs = _load_yaml(WORKFLOWS / "_lint.yml")["on"]["workflow_call"]["inputs"]
+    assert inputs["docs_only"]["default"] == "false"
 
 
 def test_an_empty_handoff_is_the_only_diagnosis() -> None:
