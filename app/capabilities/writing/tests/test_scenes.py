@@ -15,7 +15,9 @@ localized placeholder's state, stored as "" — a rendering, not a value.
 """
 
 import asyncio
+import json
 from datetime import datetime
+from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -28,6 +30,7 @@ from app.capabilities.writing.repository import SceneRepository
 from app.capabilities.writing.schemas import SceneUpdate
 from app.capabilities.writing.service import NotFoundError, WritingService
 from app.kernel.auth import LOCAL_USER_ID
+from app.kernel.content import project_text
 from app.kernel.contracts.models import Scene
 from app.kernel.db.session import Session
 from app.kernel.db.testsupport import seed_user
@@ -761,6 +764,52 @@ async def test_scene_word_count_follows_the_shelves_whitespace_rule() -> None:
         empty = await _create_scene(client, chapter_id, body=chr(0x3000) + " \t")
     assert scene["word_count"] == 4
     assert empty["word_count"] == 0
+
+
+async def test_scene_word_count_ignores_the_profile_syntax() -> None:
+    """Emphasis and a thematic break are not words; the SQL projection strips
+    them exactly as the editor's countWords does."""
+    async with _client() as client:
+        chapter_id = await _create_chapter(client, await _create_novel(client))
+        scene = await _create_scene(client, chapter_id, body="**eins** *zwei*\n\ndrei\n\n---")
+    assert scene["word_count"] == 3
+
+
+async def test_scene_word_count_matches_the_shared_content_projection() -> None:
+    corpus_path = (
+        Path(__file__).resolve().parents[4]
+        / "app"
+        / "kernel"
+        / "content"
+        / "corpus"
+        / "corpus.json"
+    )
+    entries = [
+        entry
+        for entry in json.loads(corpus_path.read_text(encoding="utf-8"))["entries"]
+        if entry["profile"] == "scene-prose/1"
+    ]
+    async with _client() as client:
+        chapter_id = await _create_chapter(client, await _create_novel(client))
+        for entry in entries:
+            scene = await _create_scene(client, chapter_id, body=entry["canonical"])
+            expected = len(project_text(entry["canonical"], "scene-prose/1").split())
+            assert scene["word_count"] == expected, entry["name"]
+
+
+async def test_a_scene_write_stores_canonical_profile_text() -> None:
+    """The service is the one normalization boundary: an older client or a
+    direct API call stores canonical text, never raw markers."""
+    async with _client() as client:
+        chapter_id = await _create_chapter(client, await _create_novel(client))
+        created = await _create_scene(client, chapter_id, body="## Heading\n\n**fett**")
+        assert created["body"] == "Heading\n\n**fett**"
+        updated = await client.put(
+            f"/api/writing/scenes/{created['id']}",
+            json={"body": "- item\n\n*soft*"},
+        )
+        assert updated.status_code == 200
+        assert updated.json()["body"] == "item\n\n*soft*"
 
 
 async def test_chapter_read_carries_scene_count_and_word_count() -> None:
