@@ -22,7 +22,7 @@ from app.kernel.llm.contract import (
     ProviderAuthError,
     Usage,
 )
-from app.kernel.llm.openai_chat import OpenAIChatProvider
+from app.kernel.llm.openai_chat import DEFAULT_BASE_URL, OpenAIChatProvider
 from app.kernel.llm.repositories import ProfileRepository, ProviderRepository
 from app.kernel.llm.resolution import resolve_provider
 from app.kernel.testing.vendor import CHAT_DELTAS, CHAT_USAGE, chat_vendor
@@ -302,6 +302,21 @@ def test_the_environment_factory_reads_the_narre_variables(
     assert provider.base_url == "https://openrouter.ai/api/v1"  # trailing slash dropped
     assert provider.model == "deepseek/deepseek-chat"
     assert provider.api_key == "sk-env"
+
+
+def test_an_empty_base_url_falls_back_to_the_public_endpoint(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A cleared compose or Unraid field arrives empty; it must not reach the SDK.
+
+    An empty string would otherwise become the request's base URL and fail far
+    from the configuration, so it reads as unset and keeps the public default.
+    """
+    monkeypatch.setenv("NARRE_LLM_BASE_URL", "")
+
+    provider = OpenAIChatProvider.from_environment()
+
+    assert provider.base_url == DEFAULT_BASE_URL
 
 
 def test_a_remote_provider_without_a_key_reports_what_it_needs() -> None:

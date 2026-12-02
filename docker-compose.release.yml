@@ -34,6 +34,15 @@ services:
       NARRE_EMBEDDING_MODEL: ${NARRE_EMBEDDING_MODEL:-}
       NARRE_EMBEDDING_API_KEY: ${NARRE_EMBEDDING_API_KEY:-}
       NARRE_EMBEDDING_DIMENSIONS: ${NARRE_EMBEDDING_DIMENSIONS:-}
+      # The chat model can also come from the environment instead of a provider
+      # profile in the app. `fake` is the default, so an install that sets none
+      # of these still answers offline. The environment tier does not demand
+      # TLS: an http:// model on the LAN works here, while a provider profile
+      # in the app refuses a non-loopback http:// endpoint.
+      NARRE_LLM_PROVIDER: ${NARRE_LLM_PROVIDER:-fake}
+      NARRE_LLM_BASE_URL: ${NARRE_LLM_BASE_URL:-https://api.openai.com/v1}
+      NARRE_LLM_MODEL: ${NARRE_LLM_MODEL:-}
+      NARRE_LLM_API_KEY: ${NARRE_LLM_API_KEY:-}
       NARRE_BACKUP_DIR: /backups
       # The browser origin(s) this install serves. Unset means the published
       # NARRE_PORT on both loopback spellings. An explicit value replaces that
