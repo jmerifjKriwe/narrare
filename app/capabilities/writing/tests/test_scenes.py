@@ -31,6 +31,7 @@ from app.capabilities.writing.schemas import SceneUpdate
 from app.capabilities.writing.service import NotFoundError, WritingService
 from app.kernel.auth import LOCAL_USER_ID
 from app.kernel.content import project_text
+from app.kernel.content.profiles import SCENE_PROFILE_ID
 from app.kernel.contracts.models import Scene
 from app.kernel.db.session import Session
 from app.kernel.db.testsupport import seed_user
@@ -775,6 +776,15 @@ async def test_scene_word_count_ignores_the_profile_syntax() -> None:
     assert scene["word_count"] == 3
 
 
+async def test_scene_word_count_ignores_list_markers() -> None:
+    """A list marker is structure, not a word: the SQL strip mirrors the
+    parser's plain projection for bullets and ordered lists."""
+    async with _client() as client:
+        chapter_id = await _create_chapter(client, await _create_novel(client))
+        scene = await _create_scene(client, chapter_id, body="- eins\n- zwei\n\n1. drei")
+    assert scene["word_count"] == 3
+
+
 async def test_scene_word_count_matches_the_shared_content_projection() -> None:
     corpus_path = (
         Path(__file__).resolve().parents[4]
@@ -787,19 +797,20 @@ async def test_scene_word_count_matches_the_shared_content_projection() -> None:
     entries = [
         entry
         for entry in json.loads(corpus_path.read_text(encoding="utf-8"))["entries"]
-        if entry["profile"] == "scene-prose/1"
+        if entry["profile"].startswith("scene-prose/")
     ]
     async with _client() as client:
         chapter_id = await _create_chapter(client, await _create_novel(client))
         for entry in entries:
             scene = await _create_scene(client, chapter_id, body=entry["canonical"])
-            expected = len(project_text(entry["canonical"], "scene-prose/1").split())
+            expected = len(project_text(entry["canonical"], SCENE_PROFILE_ID).split())
             assert scene["word_count"] == expected, entry["name"]
 
 
 async def test_a_scene_write_stores_canonical_profile_text() -> None:
     """The service is the one normalization boundary: an older client or a
-    direct API call stores canonical text, never raw markers."""
+    direct API call stores canonical text, never raw markers. Headings still
+    degrade to paragraphs; lists are the profile's own now."""
     async with _client() as client:
         chapter_id = await _create_chapter(client, await _create_novel(client))
         created = await _create_scene(client, chapter_id, body="## Heading\n\n**fett**")
@@ -809,7 +820,13 @@ async def test_a_scene_write_stores_canonical_profile_text() -> None:
             json={"body": "- item\n\n*soft*"},
         )
         assert updated.status_code == 200
-        assert updated.json()["body"] == "item\n\n*soft*"
+        assert updated.json()["body"] == "- item\n\n*soft*"
+        ordered = await client.put(
+            f"/api/writing/scenes/{created['id']}",
+            json={"body": "1. eins\n2. zwei"},
+        )
+        assert ordered.status_code == 200
+        assert ordered.json()["body"] == "1. eins\n2. zwei"
 
 
 async def test_chapter_read_carries_scene_count_and_word_count() -> None:

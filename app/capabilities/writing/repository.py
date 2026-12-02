@@ -32,20 +32,29 @@ def apply_changes(row: Any, changes: dict[str, Any]) -> None:
 _WS = "[" + r"\s" + chr(0x00A0) + chr(0x2007) + chr(0x202F) + "]"
 _TRIM_PATTERN = f"^{_WS}+|{_WS}+$"
 _SPLIT_PATTERN = _WS + "+"
-# Canonical scene text carries two block-level syntax forms that are not
-# words: the emphasis asterisk (inline) and a thematic-break line. The
-# client's countWords reads the parser's projection; this strip is the one
-# allowed duplicate and the corpus parity test pins it.
+# Canonical scene text carries three block-level syntax forms that are not
+# words: the emphasis asterisk (inline), a thematic-break line, and a list
+# marker. The client's countWords reads the parser's projection; this strip is
+# the one allowed duplicate and the corpus parity test pins it. A marker is a
+# line-leading bullet (``-``/``+``) or ordered (``1.``/``1)``) marker, indented
+# for nesting, followed by whitespace or the line's end; the parser never
+# leaves an unescaped marker at the start of prose, so a match is always list
+# structure.
 _RULE_LINE = r"^[ \t]*---+[ \t]*$"
+_LIST_MARKER = r"^[ \t]*(?:[-+]|[0-9]+[.)])(?:[ \t]+|$)"
 _ASTERISK = "\\" + chr(42)
 
 
 def _scene_projection(body: Any) -> Any:
     """Canonical scene text with its non-word syntax removed: a thematic-break
-    line disappears whole, an emphasis asterisk disappears in place. Backslash
-    escapes left behind never change a whitespace token's count."""
+    line disappears whole, a list marker disappears with its line's leading
+    indentation, an emphasis asterisk disappears in place. The frontend's
+    ``projectText`` is the authority; this strip is its corpus-pinned SQL
+    twin. Backslash escapes left behind never change a whitespace token's
+    count."""
     without_rules = func.regexp_replace(body, _RULE_LINE, "", "gn")
-    return func.regexp_replace(without_rules, _ASTERISK, "", "g")
+    without_markers = func.regexp_replace(without_rules, _LIST_MARKER, "", "gn")
+    return func.regexp_replace(without_markers, _ASTERISK, "", "g")
 
 
 def _word_count_expression(body: Any) -> Any:

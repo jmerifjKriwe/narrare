@@ -42,6 +42,7 @@ from app.capabilities.writing.schemas import (
 )
 from app.kernel.auth import SetupRequiredError
 from app.kernel.content import canonicalize
+from app.kernel.content.profiles import SCENE_PROFILE_ID
 from app.kernel.context import allocate
 from app.kernel.contracts.models import (
     WORD_GOAL_MAX,
@@ -782,9 +783,9 @@ class WritingService:
         await self._require_user()
         chapter = await self.get_chapter(chapter_id)
         # One normalization boundary for the stored body: the client's
-        # serializer and this write agree on `scene-prose/1`, so a second
+        # serializer and this write agree on `scene-prose/2`, so a second
         # consumer cannot bypass the profile.
-        body = canonicalize(payload.body, "scene-prose/1").text
+        body = canonicalize(payload.body, SCENE_PROFILE_ID).text
         scene = await self.scenes.create(
             chapter.id,
             chapter.novel_id,
@@ -842,7 +843,7 @@ class WritingService:
         if "body" in carried and changes.body is not None:
             # The scene service re-validates the profile on write: a client
             # that bypasses the editor still stores canonical text.
-            updates["body"] = canonicalize(changes.body, "scene-prose/1").text
+            updates["body"] = canonicalize(changes.body, SCENE_PROFILE_ID).text
         if "setting" in carried:
             updates["setting"] = (changes.setting or "").strip() or None
         if "story_time" in carried:
