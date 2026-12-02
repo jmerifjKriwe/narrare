@@ -1063,3 +1063,36 @@ async def test_id_bearing_entity_file_runs_before_id_less(a_user: None) -> None:
 
 
 # (uses the existing _entities helper above)
+
+
+async def test_the_dead_signal_demo_imports_canonical(a_user: None) -> None:
+    """The bundled demo through the real import path in an isolated database:
+    the scene sequence splits, every stored body is canonical, and the entity
+    duplicate H1s are reported and gone. This is the demo path's evidence; a
+    dev database re-seed is operational, not code."""
+    report = await _import(demo_tree("dead-signal"), None)
+    assert report.conflicts == []
+
+    chapters = await _chapters(report.novel_id)
+    katharsis = next(chapter for chapter in chapters if chapter.title == "Katharsis")
+    scenes = sorted(
+        (scene for scene in await _scenes(report.novel_id) if scene.chapter_id == katharsis.id),
+        key=lambda scene: scene.position,
+    )
+    assert [scene.title for scene in scenes] == [
+        "Scene 1: Showdown Nevada-Array",
+        "Scene 2: Verdampfung des Hauptlabors",
+    ]
+    for scene in scenes:
+        assert scene.body == canonicalize(scene.body, "scene-prose/1").text
+        assert not any(line.startswith("## ") for line in scene.body.splitlines())
+
+    entities = await _entities(report.novel_id)
+    assert len(entities) == 18
+    for entity in entities:
+        assert entity.content == canonicalize(entity.content, "entity-dossier/1", entity.name).text
+        assert not entity.content.startswith(f"# {entity.name}\n")
+    assert any(
+        normalization.construct == "heading" and normalization.action == "dropped"
+        for normalization in report.normalizations
+    )
