@@ -163,9 +163,9 @@ async def test_the_wizard_patch_leaves_the_other_metadata_alone() -> None:
 
 
 async def test_the_setup_bound_answers_are_editable() -> None:
-    """The dialog's inheritance note becomes true: what the wizard bound onto
-    the row, the book-settings PATCH can change — the answers are the book's
-    own, not a setup-only fact."""
+    """The footer note's per-book claim holds: what the wizard bound onto the
+    row, the book-settings PATCH can change — these answers are the book's own
+    overrides, not a setup-only fact."""
     async with _client() as client:
         novel_id = await _create_novel(client, "Der Nebel")
         async with Session() as session:

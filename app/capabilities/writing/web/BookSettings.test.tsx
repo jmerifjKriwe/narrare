@@ -10,10 +10,10 @@
  * The fields read the REAL rows (novel + series — the settings row left
  * with the atelier section), the save round-trips through the novel PATCH
  * alone, the series create lands inline and selects itself, and the
- * inheritance note the new-book dialog carries is true: this surface edits
- * what setup bound. The profile's home is /settings: the retired atelier
- * section's door routes there at the profile section's address, held while
- * edits stand like every close path.
+ * inheritance notes tell the two scopes apart: this surface edits this book's
+ * overrides, new books inherit the atelier standard. The profile's home is
+ * /settings: the retired atelier section's door routes there at the profile
+ * section's address, held while edits stand like every close path.
  */
 import { cleanup, configure, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 
@@ -431,6 +431,22 @@ describe("the save round-trip", () => {
       canon_strictness: 5,
       dramatic_form: "five-act",
     });
+  });
+
+  it("shows an out-of-vocabulary stored form so it is visible and clearable", async () => {
+    await openDialog(novelRow({ dramatic_form: "opera-cycle" }));
+    const select = screen.getByLabelText(de["writing.settings.formLabel"]);
+    expect(valueOf(select)).toBe("opera-cycle");
+    expect(
+      screen.getByRole("option", {
+        name: de["writing.settings.formCustom"].replace("{form}", "opera-cycle"),
+      }),
+    ).toBeTruthy();
+
+    fireEvent.change(select, { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.crud.save"] }));
+    await waitFor(() => expect(api.PATCH).toHaveBeenCalledTimes(1));
+    expect(api.PATCH.mock.calls[0][1].body).toEqual({ dramatic_form: null });
   });
 });
 

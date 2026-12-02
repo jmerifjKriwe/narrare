@@ -917,8 +917,9 @@ export interface paths {
          * Update Settings
          * @description The preference row's write in one transaction: the locale is always
          *     carried (present-and-nullable — a ``null`` hands it back to the browser,
-         *     an absent one is the schema's refusal); the author name and the daily
-         *     goal are partial — a carried ``null`` clears, an absent field keeps.
+         *     an absent one is the schema's refusal); the author name, the daily goal
+         *     and the atelier's four wizard defaults are partial — a carried ``null``
+         *     clears, an absent field keeps.
          */
         patch: operations["update_settings_api_settings_patch"];
         trace?: never;
@@ -3478,10 +3479,18 @@ export interface components {
         };
         /** SettingsRead */
         SettingsRead: {
+            /** Ai Role */
+            ai_role: string | null;
             /** Author Name */
             author_name: string | null;
+            /** Author Typology */
+            author_typology: string | null;
+            /** Canon Strictness */
+            canon_strictness: number | null;
             /** Daily Goal Words */
             daily_goal_words: number | null;
+            /** Dramatic Form */
+            dramatic_form: string | null;
             /** Email */
             email: string | null;
             /** Locale */
@@ -3503,10 +3512,18 @@ export interface components {
         };
         /** SettingsUpdate */
         SettingsUpdate: {
+            /** Ai Role */
+            ai_role?: string | null;
             /** Author Name */
             author_name?: string | null;
+            /** Author Typology */
+            author_typology?: string | null;
+            /** Canon Strictness */
+            canon_strictness?: number | null;
             /** Daily Goal Words */
             daily_goal_words?: number | null;
+            /** Dramatic Form */
+            dramatic_form?: string | null;
             /** Locale */
             locale: string | null;
             /** Update Check Interval Days */

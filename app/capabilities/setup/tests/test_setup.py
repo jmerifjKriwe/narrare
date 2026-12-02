@@ -86,6 +86,50 @@ async def test_setup_stores_the_wizard_settings() -> None:
         assert stored.dramatic_form == "three-act"
         assert stored.ai_role == "lektor"
         assert stored.canon_strictness == 4
+        # The atelier's defaults are the same answers (#905): the user row is
+        # what a new book inherits, the setup book keeps its own.
+        user = await session.get(User, LOCAL_USER_ID)
+        assert user is not None
+        assert user.author_typology == "plantser"
+        assert user.dramatic_form == "three-act"
+        assert user.ai_role == "lektor"
+        assert user.canon_strictness == 4
+
+
+async def test_setup_demo_path_stores_the_wizard_settings_on_both_rows() -> None:
+    payload = {
+        "novel_title": "Der verworfene Titel",
+        "demo": "im-stillen-wald",
+        "genre": "Ignored",
+        "target_words": 70000,
+        "author_typology": "plotter",
+        "dramatic_form": "heros-journey",
+        "ai_role": "archivar",
+        "canon_strictness": 5,
+    }
+    async with _client() as client:
+        completed = await client.post("/api/setup", json=payload)
+        assert completed.status_code == 201
+        novel_id = completed.json()["novel_id"]
+
+    async with Session() as session:
+        stored = await session.get(Novel, novel_id)
+        assert stored is not None
+        # The archive's own identity wins; the wizard's settings bind onto it.
+        assert stored.title == "Im Stillen Wald"
+        assert stored.genre == "Literary"
+        assert stored.target_words == 70000
+        assert stored.author_typology == "plotter"
+        assert stored.dramatic_form == "heros-journey"
+        assert stored.ai_role == "archivar"
+        assert stored.canon_strictness == 5
+        # The user row carries the same answers, demo path included.
+        user = await session.get(User, LOCAL_USER_ID)
+        assert user is not None
+        assert user.author_typology == "plotter"
+        assert user.dramatic_form == "heros-journey"
+        assert user.ai_role == "archivar"
+        assert user.canon_strictness == 5
 
 
 async def test_setup_settings_are_optional() -> None:
@@ -103,6 +147,13 @@ async def test_setup_settings_are_optional() -> None:
         assert stored.dramatic_form is None
         assert stored.ai_role is None
         assert stored.canon_strictness is None
+        # An unanswered atelier stays unanswered: no guessed defaults.
+        user = await session.get(User, LOCAL_USER_ID)
+        assert user is not None
+        assert user.author_typology is None
+        assert user.dramatic_form is None
+        assert user.ai_role is None
+        assert user.canon_strictness is None
 
 
 @pytest.mark.parametrize(

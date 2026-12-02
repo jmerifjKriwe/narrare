@@ -1,15 +1,15 @@
 """A new book inherits the atelier's answers (the dialog note's truth).
 
-The new-book dialog promises that dramaturgy, AI role and canon strictness
-come from the atelier's settings. The honest source is the instance's first
-book — the one setup created in the same transaction as the user, the oldest
-``created_at`` of the user's novels. ``create_novel`` reads it once and copies
-the four wizard columns onto the new row; the source is never written. A
-column without an answer stays without one — no guessed default, and a book
-created where no source exists carries NULLs, the honest no-answer.
+The new-book dialog promises that author typology, dramaturgy, AI role and
+canon strictness come from the atelier. The atelier's answers live on the user
+row — the explicit source the settings surface owns (#905), written by setup
+and edited on `/settings`. ``create_novel`` reads the already-loaded user and
+copies the four wizard columns onto the new row; the source is never written.
+A column without an answer stays without one — no guessed default, and an
+unanswered atelier leaves all four NULL.
 """
 
-from datetime import UTC, datetime, timedelta
+from collections.abc import Mapping  # noqa: TC003
 from uuid import UUID
 
 import pytest
@@ -17,7 +17,7 @@ from httpx import ASGITransport, AsyncClient
 
 from app.api.main import app
 from app.kernel.auth import LOCAL_USER_ID
-from app.kernel.contracts.models import Novel
+from app.kernel.contracts.models import Novel, User
 from app.kernel.db.session import Session
 from app.kernel.db.testsupport import seed_user
 
@@ -33,6 +33,13 @@ ATELIER_ANSWERS = {
     "canon_strictness": 3,
 }
 
+INHERITED = (
+    ATELIER_ANSWERS["author_typology"],
+    ATELIER_ANSWERS["dramatic_form"],
+    ATELIER_ANSWERS["ai_role"],
+    ATELIER_ANSWERS["canon_strictness"],
+)
+
 
 def _client() -> AsyncClient:
     return AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
@@ -44,15 +51,40 @@ async def _create_novel(client: AsyncClient, title: str) -> str:
     return response.json()["id"]
 
 
-async def _write_answers(novel_id: str, **answers: object) -> None:
-    """The wizard's answers, written the way the wizard writes them: on the
-    row itself (the setup capability owns that door)."""
+async def _write_atelier_answers(
+    answers: Mapping[str, object], *, user_id: UUID = LOCAL_USER_ID
+) -> None:
+    """The atelier's answers, written where they live — the user row the
+    settings surface owns."""
+    async with Session() as session:
+        user = await session.get(User, user_id)
+        assert user is not None
+        for field, value in answers.items():
+            setattr(user, field, value)
+        await session.commit()
+
+
+async def _write_book_answers(novel_id: str, **answers: object) -> None:
+    """The four columns on a book's own row — the per-book override."""
     async with Session() as session:
         novel = await session.get(Novel, UUID(novel_id))
         assert novel is not None
         for field, value in answers.items():
             setattr(novel, field, value)
         await session.commit()
+
+
+async def _atelier_answers(user_id: UUID = LOCAL_USER_ID) -> tuple[object, ...]:
+    """The four wizard columns on the user row."""
+    async with Session() as session:
+        user = await session.get(User, user_id)
+        assert user is not None
+        return (
+            user.author_typology,
+            user.dramatic_form,
+            user.ai_role,
+            user.canon_strictness,
+        )
 
 
 async def _stored_answers(novel_id: str) -> tuple[object, ...]:
@@ -70,148 +102,103 @@ async def _stored_answers(novel_id: str) -> tuple[object, ...]:
 
 
 async def test_a_new_book_inherits_the_ateliers_answers() -> None:
-    async with _client() as client:
-        first_id = await _create_novel(client, "Das Atelier-Buch")
-        await _write_answers(first_id, **ATELIER_ANSWERS)
+    await _write_atelier_answers(ATELIER_ANSWERS)
 
+    async with _client() as client:
         new_id = await _create_novel(client, "Die Prüferin")
 
-    assert await _stored_answers(new_id) == (
-        ATELIER_ANSWERS["author_typology"],
-        ATELIER_ANSWERS["dramatic_form"],
-        ATELIER_ANSWERS["ai_role"],
-        ATELIER_ANSWERS["canon_strictness"],
-    )
+    assert await _stored_answers(new_id) == INHERITED
 
 
 async def test_no_answer_stays_no_answer() -> None:
-    """The first book carries NULLs (setup's blank path without answers):
-    the new book inherits the absence, not a guessed default."""
+    """The oldest book's answers are its own: with the atelier unanswered,
+    the new book inherits the absence, not the book's four values."""
     async with _client() as client:
-        await _create_novel(client, "Das Atelier-Buch")
+        first_id = await _create_novel(client, "Das Atelier-Buch")
+        await _write_book_answers(first_id, **ATELIER_ANSWERS)
+
         new_id = await _create_novel(client, "Die Prüferin")
 
+    assert await _stored_answers(first_id) == INHERITED
     assert await _stored_answers(new_id) == (None, None, None, None)
 
 
 async def test_a_partial_answer_copies_column_by_column() -> None:
     """Each column rides on its own: an answered one copies, an unanswered
     one stays NULL — no all-or-nothing bundle."""
+    await _write_atelier_answers({"author_typology": "pantser", "canon_strictness": 5})
+
     async with _client() as client:
-        first_id = await _create_novel(client, "Das Atelier-Buch")
-        await _write_answers(first_id, author_typology="pantser", canon_strictness=5)
         new_id = await _create_novel(client, "Die Prüferin")
 
     assert await _stored_answers(new_id) == ("pantser", None, None, 5)
 
 
-async def test_the_copy_never_mutates_the_source_row() -> None:
-    async with _client() as client:
-        first_id = await _create_novel(client, "Das Atelier-Buch")
-        await _write_answers(first_id, **ATELIER_ANSWERS)
-        async with Session() as session:
-            source = await session.get(Novel, UUID(first_id))
-            assert source is not None
-            source_updated_at = source.updated_at
+async def test_the_create_leaves_the_atelier_answers_untouched() -> None:
+    await _write_atelier_answers(ATELIER_ANSWERS)
 
+    async with _client() as client:
         await _create_novel(client, "Die Prüferin")
 
-    async with Session() as session:
-        source = await session.get(Novel, UUID(first_id))
-        assert source is not None
-        assert (
-            source.author_typology,
-            source.dramatic_form,
-            source.ai_role,
-            source.canon_strictness,
-        ) == ("plantser", "three-act", "lektor", 3)
-        # The inheritance is a read of the source, not a write: its own
-        # "last written" stands where it was.
-        assert source.updated_at == source_updated_at
+    # Value-level check: the four stored answers stand unchanged after the
+    # create. `users` has no ``updated_at``, so this proves the values, not
+    # that no statement wrote them.
+    assert await _atelier_answers() == INHERITED
 
 
-async def test_the_oldest_book_is_the_source() -> None:
-    """The atelier's answers live on the FIRST book — the oldest created_at,
-    the one setup made — not on the newest book's later edits."""
-    now = datetime.now(UTC)
-    async with Session() as session:
-        session.add(
-            Novel(
-                user_id=LOCAL_USER_ID,
-                title="Das Atelier-Buch",
-                created_at=now - timedelta(days=2),
-                updated_at=now - timedelta(days=2),
-                author_typology="plotter",
-                dramatic_form="five-act",
-                ai_role="archivar",
-                canon_strictness=1,
-            )
-        )
-        session.add(
-            Novel(
-                user_id=LOCAL_USER_ID,
-                title="Das zweite Buch",
-                created_at=now - timedelta(days=1),
-                updated_at=now - timedelta(days=1),
-                author_typology="pantser",
-                dramatic_form="three-act",
-                ai_role="coautor",
-                canon_strictness=5,
-            )
-        )
-        await session.commit()
+async def test_editing_a_non_oldest_book_does_not_change_the_inheritance() -> None:
+    """#905's critical case: the atelier row is the source, not any book's
+    row. Both books are overwritten with answers of their own — the oldest
+    and the non-oldest — so a new book that still inherits the atelier's
+    four proves the user row wins over every book."""
+    await _write_atelier_answers(ATELIER_ANSWERS)
 
     async with _client() as client:
+        first_id = await _create_novel(client, "Das Atelier-Buch")
+        await _write_book_answers(
+            first_id,
+            author_typology="plotter",
+            dramatic_form="five-act",
+            ai_role="archivar",
+            canon_strictness=1,
+        )
+        second_id = await _create_novel(client, "Das zweite Buch")
+        edited = await client.patch(
+            f"/api/writing/novels/{second_id}",
+            json={
+                "author_typology": "pantser",
+                "dramatic_form": "four-act",
+                "ai_role": "coautor",
+                "canon_strictness": 5,
+            },
+        )
+        assert edited.status_code == 200
+
         new_id = await _create_novel(client, "Die Prüferin")
 
-    assert await _stored_answers(new_id) == ("plotter", "five-act", "archivar", 1)
+    # Both edits landed on the books they named — the test proves the two
+    # scopes differ only while the books really changed.
+    assert await _stored_answers(first_id) == ("plotter", "five-act", "archivar", 1)
+    assert await _stored_answers(second_id) == ("pantser", "four-act", "coautor", 5)
+    assert await _stored_answers(new_id) == INHERITED
+    assert await _atelier_answers() == INHERITED
 
 
-async def test_without_a_source_book_the_answers_stay_null() -> None:
-    """No novel exists yet (the setup book was deleted, or never was): there
-    is nothing to inherit, and the new book lies about nothing."""
+async def test_a_user_with_no_atelier_answers_gets_nulls() -> None:
+    """No answer anywhere: a fresh instance whose user row was never
+    answered creates a book that lies about nothing."""
     async with _client() as client:
         new_id = await _create_novel(client, "Die Prüferin")
 
     assert await _stored_answers(new_id) == (None, None, None, None)
 
 
-async def test_an_archived_first_book_still_answers() -> None:
-    """Archiving is the shelf's organization, not an erasure: the atelier's
-    answers stand on the row, and the oldest book carries them still."""
-    async with _client() as client:
-        first_id = await _create_novel(client, "Das Atelier-Buch")
-        await _write_answers(first_id, **ATELIER_ANSWERS)
-        archived = await client.patch(
-            f"/api/writing/novels/{first_id}",
-            json={"archived_at": datetime.now(UTC).isoformat()},
-        )
-        assert archived.status_code == 200
-
-        new_id = await _create_novel(client, "Die Prüferin")
-
-    assert await _stored_answers(new_id) == ("plantser", "three-act", "lektor", 3)
-
-
-async def test_another_users_book_is_not_the_source() -> None:
-    """The source is the USER's first book: a foreign novel — older, answered —
-    never feeds the local shelf's inheritance."""
+async def test_another_users_atelier_answers_are_not_the_source() -> None:
+    """The source is the USER's own row: a foreign atelier — answered,
+    never read here — does not feed the local shelf's inheritance."""
     await seed_user(OTHER_USER)
-    now = datetime.now(UTC)
-    async with Session() as session:
-        session.add(
-            Novel(
-                user_id=OTHER_USER,
-                title="Fremd",
-                created_at=now - timedelta(days=2),
-                updated_at=now - timedelta(days=2),
-                author_typology="plotter",
-                dramatic_form="five-act",
-                ai_role="archivar",
-                canon_strictness=1,
-            )
-        )
-        await session.commit()
+    await _write_atelier_answers(ATELIER_ANSWERS, user_id=OTHER_USER)
+    assert await _atelier_answers(OTHER_USER) == INHERITED
 
     async with _client() as client:
         new_id = await _create_novel(client, "Die Prüferin")
