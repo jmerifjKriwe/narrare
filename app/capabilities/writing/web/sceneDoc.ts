@@ -1,5 +1,5 @@
 /**
- * The scene editor's bridge between canonical `scene-prose/1` text and the
+ * The scene editor's bridge between canonical `scene-prose/2` text and the
  * TipTap document.
  *
  * The bridge is transport, not a second contract: both directions go through
@@ -12,6 +12,7 @@ import type { JSONContent } from "@tiptap/core";
 
 import {
   canonicalize,
+  SCENE_PROFILE_ID,
   serializeDocument,
   type Block,
   type Document,
@@ -46,12 +47,26 @@ function blockJson(block: Block): JSONContent | null {
     return content.length === 0 ? { type: "paragraph" } : { type: "paragraph", content };
   }
   if (block.type === "thematicBreak") return { type: "horizontalRule" };
+  if (block.type === "list") {
+    const items: JSONContent[] = block.items.map((item) => {
+      const content = item.flatMap((child) => {
+        const json = blockJson(child);
+        return json === null ? [] : [json];
+      });
+      // TipTap's listItem needs a block; an empty item cannot be stored by
+      // the normalizer, but the fallback keeps an imported edge doc valid.
+      return { type: "listItem", content: content.length === 0 ? [{ type: "paragraph" }] : content };
+    });
+    return block.ordered
+      ? { type: "orderedList", attrs: { start: block.start }, content: items }
+      : { type: "bulletList", content: items };
+  }
   // The scene profile normalizes every other block to a paragraph.
   return null;
 }
 
 export function sceneDocFromText(text: string): JSONContent {
-  const { document } = canonicalize(text, "scene-prose/1");
+  const { document } = canonicalize(text, SCENE_PROFILE_ID);
   const content = document.children.flatMap((block) => {
     const json = blockJson(block);
     return json === null ? [] : [json];
@@ -97,21 +112,36 @@ function paragraphInlines(content: JSONContent[]): Inline[] {
   return out;
 }
 
-export function sceneTextFromDoc(json: JSONContent): string {
-  const children: Block[] = [];
-  for (const node of json.content ?? []) {
-    if (node.type === "paragraph") {
-      children.push({ type: "paragraph", children: paragraphInlines(node.content ?? []) });
-    } else if (node.type === "horizontalRule") {
-      children.push({ type: "thematicBreak" });
-    }
+function blocksFromDoc(nodes: JSONContent[]): Block[] {
+  return nodes.flatMap((node) => {
+    const block = blockFromDoc(node);
+    return block === null ? [] : [block];
+  });
+}
+
+function blockFromDoc(node: JSONContent): Block | null {
+  if (node.type === "paragraph") {
+    return { type: "paragraph", children: paragraphInlines(node.content ?? []) };
   }
-  const document: Document = { type: "document", children };
-  return serializeDocument(document, "scene-prose/1");
+  if (node.type === "horizontalRule") return { type: "thematicBreak" };
+  if (node.type === "bulletList" || node.type === "orderedList") {
+    const items = (node.content ?? []).map((item) => blocksFromDoc(item.content ?? []));
+    const start =
+      node.type === "orderedList" && typeof node.attrs?.start === "number"
+        ? node.attrs.start
+        : 1;
+    return { type: "list", ordered: node.type === "orderedList", start, items };
+  }
+  return null;
+}
+
+export function sceneTextFromDoc(json: JSONContent): string {
+  const document: Document = { type: "document", children: blocksFromDoc(json.content ?? []) };
+  return serializeDocument(document, SCENE_PROFILE_ID);
 }
 
 /** A tolerant plain projection for the streaming face: markers vanish, the
  *  words stay readable even while the model is still writing them. */
 export function scenePlainText(text: string): string {
-  return canonicalize(text, "scene-prose/1").plain;
+  return canonicalize(text, SCENE_PROFILE_ID).plain;
 }

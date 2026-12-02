@@ -31,7 +31,7 @@ import { client } from "@shell/lib/api/client";
 import { applyLocale } from "@shell/lib/locale";
 import { de } from "@shell/lib/test/catalogs";
 
-import { SceneEditor } from "./SceneEditor";
+import { ghostTabAccepts, SceneEditor } from "./SceneEditor";
 import { sceneDocFromText, sceneTextFromDoc } from "./sceneDoc";
 import { LeaveGuardDialog } from "./WorkspaceStates";
 import { useAutosave, AUTOSAVE_DELAY_MS } from "./useAutosave";
@@ -69,6 +69,24 @@ async function editorOf(get: () => Editor | null): Promise<Editor> {
   return get() as Editor;
 }
 
+/** The document position just inside `text`, for placing the real caret. */
+function textPosition(editor: Editor, text: string): number {
+  let found = -1;
+  editor.state.doc.descendants((node, at) => {
+    if (found !== -1) return false;
+    if (node.isText && node.text != null) {
+      const index = node.text.indexOf(text);
+      if (index !== -1) {
+        found = at + index + 1;
+        return false;
+      }
+    }
+    return true;
+  });
+  if (found === -1) throw new Error(`text not found: ${text}`);
+  return found;
+}
+
 describe("the canonical scene bridge — what the editor initializes from", () => {
   it("parses paragraphs, hard breaks, marks and thematic breaks", () => {
     const doc = sceneDocFromText("Erster Absatz.\n\n**Fett** und *kursiv*.\n\n---");
@@ -102,6 +120,39 @@ describe("the canonical scene bridge — what the editor initializes from", () =
   it("escapes literal markers so prose cannot become syntax", () => {
     expect(sceneTextFromDoc(sceneDocFromText("\\- not a list"))).toBe("\\- not a list");
     expect(sceneTextFromDoc(sceneDocFromText("\\*literal\\*"))).toBe("\\*literal\\*");
+  });
+
+  it("maps a bullet list to a bulletList of listItems", () => {
+    const doc = sceneDocFromText("- eins\n- zwei");
+    const list = doc.content?.[0];
+    expect(list).toMatchObject({ type: "bulletList" });
+    expect(list?.content).toHaveLength(2);
+    expect(list?.content?.every((item) => item.type === "listItem")).toBe(true);
+  });
+
+  it("nests a list inside the listItem that holds it", () => {
+    const doc = sceneDocFromText("- eins\n\n    - zwei\n- drei");
+    const outer = doc.content?.[0];
+    expect(outer?.content).toHaveLength(2);
+    expect(outer?.content?.[0]?.content?.[1]?.type).toBe("bulletList");
+    expect(outer?.content?.[0]?.content?.[1]?.content?.[0]?.type).toBe("listItem");
+  });
+
+  it("keeps an ordered list's start", () => {
+    const doc = sceneDocFromText("3. eins\n4. zwei");
+    expect(doc.content?.[0]).toMatchObject({ type: "orderedList", attrs: { start: 3 } });
+  });
+
+  it("round-trips bullet, ordered and nested lists byte for byte", () => {
+    const bodies = [
+      "- eins\n- zwei",
+      "1. eins\n2. zwei",
+      "3. eins\n4. zwei",
+      "- eins\n\n    - zwei\n- drei",
+    ];
+    for (const body of bodies) {
+      expect(sceneTextFromDoc(sceneDocFromText(body))).toBe(body);
+    }
   });
 });
 
@@ -261,6 +312,7 @@ describe("the editable seam — the swap window's lock", () => {
   it("a locked prose refuses the ghost's Tab acceptance — the proposal stands for the next face", async () => {
     const onChange = vi.fn();
     const dismiss = vi.fn();
+    let instance: Editor | null = null;
     const continuation: Continuation = {
       phase: "pending",
       text: "Der Vorschlag steht.",
@@ -270,11 +322,23 @@ describe("the editable seam — the swap window's lock", () => {
       retry: () => {},
     };
     const { rerender } = render(
-      <SceneEditor body="Der Nebel kam vom See." onChange={onChange} label="Prosa" continuation={continuation} />,
+      <SceneEditor
+        body="Der Nebel kam vom See."
+        onChange={onChange}
+        label="Prosa"
+        continuation={continuation}
+        onReady={(editor) => {
+          instance = editor;
+        }}
+      />,
     );
     const box = await screen.findByRole("textbox");
     await waitFor(() => expect(box.textContent).toContain("Der Nebel kam vom See."));
-    box.focus();
+    const editor = await editorOf(() => instance);
+    act(() => {
+      editor.commands.focus("end");
+    });
+    expect(ghostTabAccepts(editor.state)).toBe(true);
     rerender(
       <SceneEditor
         body="Der Nebel kam vom See."
@@ -315,6 +379,7 @@ function GhostHarness({
   guard = false,
   onStay = () => {},
   overlayOpen = false,
+  onReady,
 }: {
   body?: string;
   initialPhase?: ContinuationPhase;
@@ -327,6 +392,7 @@ function GhostHarness({
   guard?: boolean;
   onStay?: () => void;
   overlayOpen?: boolean;
+  onReady?: (editor: Editor | null) => void;
 }) {
   const [phase, setPhase] = useState<ContinuationPhase>(initialPhase);
   useEffect(() => {
@@ -354,20 +420,21 @@ function GhostHarness({
         label="Szenenprosa"
         continuation={continuation}
         overlayOpen={overlayOpen}
+        onReady={onReady}
       />
       {guard && <LeaveGuardDialog onStay={onStay} onDiscard={() => {}} />}
     </>
   );
 }
 
-describe("the formatting affordance — scene-prose/1's marks and divider", () => {
-  it("is a named toolbar with the profile's three commands", async () => {
+describe("the formatting affordance — scene-prose/2's marks, lists and divider", () => {
+  it("is a named toolbar with the profile's five commands", async () => {
     render(<SceneEditor body="Ein Satz." onChange={() => {}} label="Prosa" />);
     await screen.findByRole("textbox");
     const toolbar = screen.getByRole("toolbar", {
       name: de["writing.workspace.editor.formatting"],
     });
-    for (const key of ["bold", "italic", "divider"] as const) {
+    for (const key of ["bold", "italic", "bulletList", "orderedList", "divider"] as const) {
       expect(within(toolbar).getByRole("button", { name: de[`writing.workspace.editor.${key}`] })).toBeTruthy();
     }
   });
@@ -394,6 +461,60 @@ describe("the formatting affordance — scene-prose/1's marks and divider", () =
       screen.getByRole("button", { name: de["writing.workspace.editor.bold"] }),
     );
     await waitFor(() => expect(onChange).toHaveBeenCalledWith("**Ein** Satz."));
+  });
+
+  it("turns a paragraph into a bullet list and emits canonical markers", async () => {
+    const onChange = vi.fn();
+    let instance: Editor | null = null;
+    render(
+      <SceneEditor
+        body="Ein Satz."
+        onChange={onChange}
+        label="Prosa"
+        onReady={(editor) => {
+          instance = editor;
+        }}
+      />,
+    );
+    await screen.findByRole("textbox");
+    const editor = await editorOf(() => instance);
+    act(() => {
+      editor.commands.setTextSelection(1);
+    });
+    const button = screen.getByRole("button", {
+      name: de["writing.workspace.editor.bulletList"],
+    });
+    expect(button.getAttribute("aria-pressed")).toBe("false");
+    fireEvent.click(button);
+    await waitFor(() => expect(onChange).toHaveBeenCalledWith("- Ein Satz."));
+    expect(button.getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("turns a paragraph into an ordered list and emits canonical markers", async () => {
+    const onChange = vi.fn();
+    let instance: Editor | null = null;
+    render(
+      <SceneEditor
+        body="Ein Satz."
+        onChange={onChange}
+        label="Prosa"
+        onReady={(editor) => {
+          instance = editor;
+        }}
+      />,
+    );
+    await screen.findByRole("textbox");
+    const editor = await editorOf(() => instance);
+    act(() => {
+      editor.commands.setTextSelection(1);
+    });
+    const button = screen.getByRole("button", {
+      name: de["writing.workspace.editor.orderedList"],
+    });
+    expect(button.getAttribute("aria-pressed")).toBe("false");
+    fireEvent.click(button);
+    await waitFor(() => expect(onChange).toHaveBeenCalledWith("1. Ein Satz."));
+    expect(button.getAttribute("aria-pressed")).toBe("true");
   });
 
   it("stands down with the swap-window lock", async () => {
@@ -427,9 +548,11 @@ describe("the formatting affordance — scene-prose/1's marks and divider", () =
     expect(editor.schema.marks.bold).toBeDefined();
     expect(editor.schema.marks.italic).toBeDefined();
     expect(editor.schema.nodes.horizontalRule).toBeDefined();
+    expect(editor.schema.nodes.bulletList).toBeDefined();
+    expect(editor.schema.nodes.orderedList).toBeDefined();
+    expect(editor.schema.nodes.listItem).toBeDefined();
     // The profile's exclusions stay out of the schema, so paste cannot add them.
     expect(editor.schema.nodes.heading).toBeUndefined();
-    expect(editor.schema.nodes.bulletList).toBeUndefined();
     expect(editor.schema.nodes.blockquote).toBeUndefined();
     expect(editor.schema.nodes.codeBlock).toBeUndefined();
     expect(editor.schema.marks.code).toBeUndefined();
@@ -466,9 +589,20 @@ describe("the ghost's streaming face — KACHEL 7", () => {
 });
 
 describe("the ghost's pending face — the light draft's preview + keycap pill", () => {
-  it("stands at the tail with the [Tab] pill, outside the document", async () => {
-    render(<GhostHarness />);
+  it("stands at the tail with the [Tab] pill at the seat, outside the document", async () => {
+    let instance: Editor | null = null;
+    render(
+      <GhostHarness
+        onReady={(editor) => {
+          instance = editor;
+        }}
+      />,
+    );
     await screen.findByRole("textbox");
+    const editor = await editorOf(() => instance);
+    act(() => {
+      editor.commands.focus("end");
+    });
     const ghost = screen.getByTestId("ghost-preview");
     expect(ghost.textContent).toContain(GHOST_TEXT);
     const pill = screen.getByRole("button", { name: /Vorschlag übernehmen/ });
@@ -489,14 +623,78 @@ describe("the ghost's pending face — the light draft's preview + keycap pill",
     expect(screen.queryByTestId("ghost-preview")).toBeNull();
   });
 
-  it("Tab in the prose accepts — the keyboard's own door", async () => {
+  it("Tab at the end of the last top-level paragraph accepts — the keyboard's own door", async () => {
     const onChange = vi.fn();
-    render(<GhostHarness onChange={onChange} />);
+    let instance: Editor | null = null;
+    render(
+      <GhostHarness
+        onChange={onChange}
+        onReady={(editor) => {
+          instance = editor;
+        }}
+      />,
+    );
     const box = await screen.findByRole("textbox");
-    box.focus();
+    const editor = await editorOf(() => instance);
+    act(() => {
+      editor.commands.focus("end");
+    });
     fireEvent.keyDown(box, { key: "Tab" });
     expect(onChange).toHaveBeenLastCalledWith(`${BODY}\n\n${GHOST_TEXT}`);
     expect(screen.queryByTestId("ghost-preview")).toBeNull();
+  });
+
+  it("Tab inside a list item does not accept — the list indents", async () => {
+    const onChange = vi.fn();
+    let instance: Editor | null = null;
+    render(
+      <GhostHarness
+        body={"- eins\n- zwei"}
+        onChange={onChange}
+        onReady={(editor) => {
+          instance = editor;
+        }}
+      />,
+    );
+    const box = await screen.findByRole("textbox");
+    const editor = await editorOf(() => instance);
+    act(() => {
+      editor.commands.setTextSelection(textPosition(editor, "zwei"));
+    });
+    await waitFor(() => expect(ghostTabAccepts(editor.state)).toBe(false));
+    fireEvent.keyDown(box, { key: "Tab" });
+    // The indent is an edit, not an acceptance: the ghost's proposal stays
+    // out of the document and its preview keeps standing.
+    await waitFor(() => expect(onChange).toHaveBeenLastCalledWith("- eins\n\n    - zwei"));
+    expect(onChange).not.toHaveBeenCalledWith(expect.stringContaining(GHOST_TEXT));
+    expect(screen.getByTestId("ghost-preview")).not.toBeNull();
+    // The list item sinks under the item above it — a real nested list.
+    await waitFor(() => expect(box.querySelectorAll("ul")).toHaveLength(2));
+  });
+
+  it("shows Ctrl+Enter when the caret is in a list, Tab at the seat", async () => {
+    let instance: Editor | null = null;
+    render(
+      <GhostHarness
+        body={"- eins\n- zwei\n\nNachsatz."}
+        onReady={(editor) => {
+          instance = editor;
+        }}
+      />,
+    );
+    await screen.findByRole("textbox");
+    const editor = await editorOf(() => instance);
+    act(() => {
+      editor.commands.setTextSelection(textPosition(editor, "zwei"));
+    });
+    const pill = screen.getByRole("button", { name: /Vorschlag übernehmen/ });
+    await waitFor(() => expect(pill.textContent).toContain("Ctrl+Enter"));
+    expect(pill.getAttribute("aria-keyshortcuts")).toBe("Control+Enter");
+    act(() => {
+      editor.commands.focus("end");
+    });
+    await waitFor(() => expect(pill.textContent).toContain("Tab"));
+    expect(pill.getAttribute("aria-keyshortcuts")).toBe("Tab Control+Enter");
   });
 
   it("Ctrl+Enter in the prose accepts — the keyboard's other door", async () => {
@@ -536,9 +734,21 @@ describe("the ghost's pending face — the light draft's preview + keycap pill",
 
   it("a multi-paragraph proposal keeps its own structure", async () => {
     const onChange = vi.fn();
-    render(<GhostHarness text={"Erster Vorschlag.\n\nZweiter Vorschlag."} onChange={onChange} />);
+    let instance: Editor | null = null;
+    render(
+      <GhostHarness
+        text={"Erster Vorschlag.\n\nZweiter Vorschlag."}
+        onChange={onChange}
+        onReady={(editor) => {
+          instance = editor;
+        }}
+      />,
+    );
     const box = await screen.findByRole("textbox");
-    box.focus();
+    const editor = await editorOf(() => instance);
+    act(() => {
+      editor.commands.focus("end");
+    });
     fireEvent.keyDown(box, { key: "Tab" });
     expect(onChange).toHaveBeenLastCalledWith(`${BODY}\n\nErster Vorschlag.\n\nZweiter Vorschlag.`);
   });
@@ -546,8 +756,18 @@ describe("the ghost's pending face — the light draft's preview + keycap pill",
   it("a multi-paragraph proposal previews with the SAME breaks it inserts on Tab", async () => {
     const onChange = vi.fn();
     const proposal = "Erster Vorschlag.\n\nZweiter Vorschlag.\nMit harter Zeile.";
-    render(<GhostHarness text={proposal} onChange={onChange} />);
+    let instance: Editor | null = null;
+    render(
+      <GhostHarness
+        text={proposal}
+        onChange={onChange}
+        onReady={(editor) => {
+          instance = editor;
+        }}
+      />,
+    );
     const box = await screen.findByRole("textbox");
+    const editor = await editorOf(() => instance);
     // The preview draws the acceptance path's own structure (proseBlocks —
     // bodyToHtml's split): two paragraphs, the second with the hard break.
     const preview = screen.getByTestId("ghost-preview").querySelectorAll("p");
@@ -560,7 +780,9 @@ describe("the ghost's pending face — the light draft's preview + keycap pill",
     const pill = screen.getByRole("button", { name: /Vorschlag übernehmen/ });
     expect(preview[1].contains(pill)).toBe(true);
 
-    box.focus();
+    act(() => {
+      editor.commands.focus("end");
+    });
     fireEvent.keyDown(box, { key: "Tab" });
     expect(onChange).toHaveBeenLastCalledWith(
       `${BODY}\n\nErster Vorschlag.\n\nZweiter Vorschlag.\nMit harter Zeile.`,
@@ -576,15 +798,51 @@ describe("the ghost's pending face — the light draft's preview + keycap pill",
 
   it("the preview trims and drops blank blocks exactly as the insertion does", async () => {
     const onChange = vi.fn();
-    render(<GhostHarness text={"  Erster.\n\n \n\nZweiter.  "} onChange={onChange} />);
+    let instance: Editor | null = null;
+    render(
+      <GhostHarness
+        text={"  Erster.\n\n \n\nZweiter.  "}
+        onChange={onChange}
+        onReady={(editor) => {
+          instance = editor;
+        }}
+      />,
+    );
     const box = await screen.findByRole("textbox");
+    const editor = await editorOf(() => instance);
     // The whitespace-only block is no paragraph — the shared split's rule.
     const preview = screen.getByTestId("ghost-preview").querySelectorAll("p");
     expect(preview).toHaveLength(2);
     expect(preview[0].textContent).toBe("Erster.");
-    box.focus();
+    act(() => {
+      editor.commands.focus("end");
+    });
     fireEvent.keyDown(box, { key: "Tab" });
     expect(onChange).toHaveBeenLastCalledWith(`${BODY}\n\nErster.\n\nZweiter.`);
+  });
+
+  it("previews a pending list as real <ul>/<ol>, never literal markers", async () => {
+    render(<GhostHarness text={"- eins\n- zwei\n\n3. drei\n4. vier"} />);
+    await screen.findByRole("textbox");
+    const preview = screen.getByTestId("ghost-preview");
+    expect(preview.querySelectorAll("ul")).toHaveLength(1);
+    expect(preview.querySelectorAll("ul > li")).toHaveLength(2);
+    const ordered = preview.querySelector("ol");
+    expect(ordered).not.toBeNull();
+    expect(ordered?.getAttribute("start")).toBe("3");
+    expect(preview.querySelectorAll("ol > li")).toHaveLength(2);
+    expect(preview.textContent).not.toContain("- ");
+  });
+
+  it("keeps the [Tab] pill after a trailing list, outside it", async () => {
+    render(<GhostHarness text={"- eins\n- zwei"} />);
+    await screen.findByRole("textbox");
+    const preview = screen.getByTestId("ghost-preview");
+    const list = preview.querySelector("ul");
+    const pill = screen.getByRole("button", { name: /Vorschlag übernehmen/ });
+    expect(list).not.toBeNull();
+    expect(list?.contains(pill)).toBe(false);
+    expect(pill.parentElement?.contains(list)).toBe(true);
   });
 });
 
@@ -905,7 +1163,7 @@ describe("the ghost's error face — KACHEL 8, the corrected copy", () => {
 });
 
 describe("the autosave handoff — Tab inserts, the one write path saves", () => {
-  function HandoffHarness() {
+  function HandoffHarness({ onReady }: { onReady?: (editor: Editor | null) => void }) {
     const autosave = useAutosave("s1", "c1", "n1");
     const [phase, setPhase] = useState<ContinuationPhase>("pending");
     const continuation: Continuation = {
@@ -921,6 +1179,7 @@ describe("the autosave handoff — Tab inserts, the one write path saves", () =>
         body={BODY}
         label="Szenenprosa"
         continuation={continuation}
+        onReady={onReady}
         onChange={(body) => {
           continuation.dismiss();
           autosave.schedule(body);
@@ -931,13 +1190,23 @@ describe("the autosave handoff — Tab inserts, the one write path saves", () =>
 
   it("the accepted body rides the debounce into the scene's PUT", async () => {
     api.PUT.mockResolvedValue({ error: undefined, response: new Response(null, { status: 200 }) });
-    render(<HandoffHarness />);
+    let instance: Editor | null = null;
+    render(
+      <HandoffHarness
+        onReady={(editor) => {
+          instance = editor;
+        }}
+      />,
+    );
     const box = await screen.findByRole("textbox");
     await waitFor(() => expect(box.textContent).toBe(BODY));
+    const editor = await editorOf(() => instance);
+    act(() => {
+      editor.commands.focus("end");
+    });
     // The debounce is the autosave's own clock — fake it from here on.
     vi.useFakeTimers();
     try {
-      box.focus();
       fireEvent.keyDown(box, { key: "Tab" });
       expect(api.PUT).not.toHaveBeenCalled();
       await act(async () => {
@@ -1089,7 +1358,7 @@ describe("paste and drop go through the scene profile", () => {
     expect(screen.getByTestId("paste-announcement").textContent).toContain(
       de["writing.workspace.editor.pasteReportTitle"],
     );
-    for (const key of ["heading", "list", "code", "link"] as const) {
+    for (const key of ["heading", "code", "link"] as const) {
       expect(reportText).toContain(de[`writing.workspace.editor.pasteConstruct.${key}`]);
     }
     await waitFor(() => expect(box.textContent).toContain("Kapitel"));
@@ -1109,6 +1378,31 @@ describe("paste and drop go through the scene profile", () => {
 
     await waitFor(() => expect(box.querySelector("strong")?.textContent).toBe("fett"));
     expect(box.querySelector("em")?.textContent).toBe("weich");
+    expect(screen.queryByTestId("paste-report")).toBeNull();
+  });
+
+  it("turns a plain-text list paste into a real list without a report", async () => {
+    render(<SceneEditor body="" onChange={() => {}} label="Prosa" />);
+    const box = await screen.findByRole("textbox");
+    fireEvent.paste(box, { clipboardData: clipboard("- eins\n- zwei") });
+
+    await waitFor(() => expect(box.querySelectorAll("ul > li")).toHaveLength(2));
+    expect(box.querySelector("ul")?.textContent).toBe("einszwei");
+    expect(screen.queryByTestId("paste-report")).toBeNull();
+  });
+
+  it("keeps ProseMirror's slice for a rich HTML list with supported marks", async () => {
+    render(<SceneEditor body="" onChange={() => {}} label="Prosa" />);
+    const box = await screen.findByRole("textbox");
+    fireEvent.paste(box, {
+      clipboardData: clipboard(
+        "eins zwei",
+        "<ul><li><strong>eins</strong></li><li>zwei</li></ul>",
+      ),
+    });
+
+    await waitFor(() => expect(box.querySelectorAll("ul > li")).toHaveLength(2));
+    expect(box.querySelector("ul")?.querySelector("strong")?.textContent).toBe("eins");
     expect(screen.queryByTestId("paste-report")).toBeNull();
   });
 

@@ -1,8 +1,9 @@
 /**
- * The scene editor (W4 Task 12; scene-prose/1 from #1025) — the TipTap
- * surface over the scene body. The body is canonical `scene-prose/1` text:
+ * The scene editor (W4 Task 12; scene-prose/2 from #1025) — the TipTap
+ * surface over the scene body. The body is canonical `scene-prose/2` text:
  * paragraphs separated by a blank line, a single newline as a hard break,
- * emphasis, strong emphasis and thematic breaks. The shared content module
+ * emphasis, strong emphasis, thematic breaks and bullet/ordered lists. The
+ * shared content module
  * owns both directions — initialization parses canonical text into the
  * editor document, and every update serializes that document with the same
  * deterministic serializer the import, word count and prompt paths use. An
@@ -10,11 +11,11 @@
  * phantom save.
  *
  * The extension set is the StarterKit pared to the profile: document,
- * paragraph, text, hard break, bold, italic, horizontal rule and undo/redo.
- * Headings, lists, blockquotes, links, code, images and tables stay
- * disabled; a formatting shortcut that created a node the storage cannot
- * carry would be a false affordance. The toolbar is that affordance's
- * keyboard-reachable face.
+ * paragraph, text, hard break, bold, italic, horizontal rule, lists
+ * (bullet, ordered and their list item) and undo/redo. Headings,
+ * blockquotes, links, code, images and tables stay disabled; a formatting
+ * shortcut that created a node the storage cannot carry would be a false
+ * affordance. The toolbar is that affordance's keyboard-reachable face.
  *
  * Content initializes once per scene (`sceneDocFromText`); the page keys this
  * component by scene id, so a switch remounts with the new body and a save's
@@ -23,8 +24,8 @@
  *
  * Paste and drop run through the same profile (`sceneClipboard`): plain text
  * is parsed as canonical Markdown, rich HTML whose only formatting the
- * profile supports keeps ProseMirror's slice, and anything else degrades
- * deterministically with a visible, dismissible report.
+ * profile supports (marks and lists) keeps ProseMirror's slice, and anything
+ * else degrades deterministically with a visible, dismissible report.
  *
  * The editable element is a real labelled textbox: @tiptap/core injects
  * role="textbox" in createView, but the React binding re-props the view from
@@ -39,10 +40,12 @@
  * the scene's own words until Tab accepts. Three faces: KACHEL 7's
  * streaming chrome (the pulsing „ARIA schreibt …" chip, the block cursor),
  * the light draft's pending preview (italic, the writing area's ink, the
- * [Tab] keycap pill) and KACHEL 8's corrected error face (the Grund chip,
- * the calm title, the reassurance, Erneut versuchen / Verwerfen). The
- * keyboard contract is the ghost's own: Tab accepts from the prose, Esc
- * dismisses in the CAPTURE phase while the prose has the floor; Ctrl+Enter
+ * [Tab] keycap pill at the seat, [Ctrl+Enter] when the caret is in a list) and
+ * KACHEL 8's corrected error face (the Grund chip, the calm title, the
+ * reassurance, Erneut versuchen / Verwerfen). The
+ * keyboard contract is the ghost's own: Tab accepts at the prose's seat — the
+ * empty selection at the end of the last top-level paragraph — Esc dismisses
+ * in the CAPTURE phase while the prose has the floor; Ctrl+Enter
  * (Cmd+Enter on macOS) accepts from anywhere in the prose. A
  * foreground dialog, drawer or guard stands that contract down (#1012):
  * its own keyboard owns the press, and the ghost waits for the next one.
@@ -83,12 +86,12 @@ import { EditorContent, useEditor, useEditorState } from "@tiptap/react";
 import { Extension, type Editor } from "@tiptap/core";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 import type { Node } from "@tiptap/pm/model";
-import type { Selection } from "@tiptap/pm/state";
+import type { EditorState, Selection } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import StarterKit from "@tiptap/starter-kit";
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { canonicalize } from "@shell/lib/content";
+import { canonicalize, SCENE_PROFILE_ID } from "@shell/lib/content";
 import { type MessageKey, useTranslation } from "@shell/lib/i18n";
 import { Icon } from "@shell/ui/icons";
 
@@ -107,7 +110,6 @@ const CONSTRUCT_LABELS: Readonly<Record<string, MessageKey>> = {
   heading: "writing.workspace.editor.pasteConstruct.heading",
   image: "writing.workspace.editor.pasteConstruct.image",
   link: "writing.workspace.editor.pasteConstruct.link",
-  list: "writing.workspace.editor.pasteConstruct.list",
   raw_html: "writing.workspace.editor.pasteConstruct.raw_html",
   table: "writing.workspace.editor.pasteConstruct.table",
 };
@@ -123,6 +125,17 @@ const FOCUS =
  *  italic voice the draft draws, the writing area's ink at full strength
  *  (the AA floor; the docblock above carries the measured reason). */
 const GHOST_PROSE = `${SERIF} text-[1.18rem] italic leading-[1.85] text-area-writing md:text-[1.22rem]`;
+
+/** The Tab seat: an empty selection at the end of the last top-level
+ *  paragraph. Anywhere else Tab keeps its own meaning — inside a list item it
+ *  is the list's indent key, so the ghost must not steal it. */
+export function ghostTabAccepts(state: EditorState): boolean {
+  const { selection } = state;
+  if (!selection.empty) return false;
+  const { $from } = selection;
+  if ($from.depth !== 1 || $from.parent.type.name !== "paragraph") return false;
+  return $from.index(0) === state.doc.childCount - 1 && $from.pos === $from.end();
+}
 
 // --- The zen focus dimming (W4 Task 18) -------------------------------------
 //
@@ -271,25 +284,22 @@ const zenFocusExtension = Extension.create({
 });
 
 /** The scene profile: the StarterKit pared to its nodes and marks.
- *  Document, paragraph, text, hardBreak, bold, italic, horizontalRule and
- *  undoRedo stay; headings, lists, quotes, links, code, images and tables
- *  are absent from the schema, so a paste cannot smuggle them in. The zen
- *  focus plugin rides along at rest (mode „normal", no decorations) — one
- *  extension set for the component's life, the mode arrives by meta
- *  transaction, never by a rebuild that would drop the caret. */
+ *  Document, paragraph, text, hardBreak, bold, italic, horizontalRule, the
+ *  bullet/ordered list pair with its listItem, and undoRedo stay; headings,
+ *  quotes, links, code, images and tables are absent from the schema, so a
+ *  paste cannot smuggle them in. The zen focus plugin rides along at rest
+ *  (mode „normal", no decorations) — one extension set for the component's
+ *  life, the mode arrives by meta transaction, never by a rebuild that would
+ *  drop the caret. */
 const PROSE_EXTENSIONS = [
   StarterKit.configure({
     blockquote: false,
-    bulletList: false,
     code: false,
     codeBlock: false,
     dropcursor: false,
     gapcursor: false,
     heading: false,
-    listItem: false,
-    listKeymap: false,
     link: false,
-    orderedList: false,
     strike: false,
     trailingNode: false,
     underline: false,
@@ -323,18 +333,27 @@ function GhostStreaming({ text }: { text: string }) {
   );
 }
 
-/** The light draft's pending face — the parsed `scene-prose/1` document at
+/** The light draft's pending face — the parsed `scene-prose/2` document at
  *  the tail with the [Tab] keycap pill after the last block. The preview
  *  draws the very structure acceptance inserts: paragraphs, hard breaks,
- *  emphasis, strong and thematic breaks, never the raw markers. The pill is
- *  a real button (the dark face draws it as one): pointer users accept by
- *  click, the keyboard by Tab from the prose, Ctrl+Enter from anywhere, or
- *  Enter on the pill itself. The preview is NOT a live region — a span
- *  mounted populated never speaks; the arrival is announced by the
+ *  emphasis, strong, thematic breaks and lists, never the raw markers. The
+ *  pill is a real button (the dark face draws it as one): pointer users accept
+ *  by click, the keyboard by Tab at the seat, Ctrl+Enter from anywhere, or
+ *  Enter on the pill itself. Inside a list, Tab is the list's indent key, so
+ *  the pill names Ctrl+Enter instead. The preview is NOT a live region — a
+ *  span mounted populated never speaks; the arrival is announced by the
  *  editor's hidden region at the transition instead. */
-function GhostPending({ text, onAccept }: { text: string; onAccept: () => void }) {
+function GhostPending({
+  text,
+  onAccept,
+  tabAccepts,
+}: {
+  text: string;
+  onAccept: () => void;
+  tabAccepts: boolean;
+}) {
   const t = useTranslation();
-  const { document } = canonicalize(text, "scene-prose/1");
+  const { document } = canonicalize(text, SCENE_PROFILE_ID);
   return (
     <div data-testid="ghost-preview" className="mt-6">
       <div className={`${GHOST_PROSE} text-justify [&_p+p]:mt-6`}>
@@ -343,10 +362,12 @@ function GhostPending({ text, onAccept }: { text: string; onAccept: () => void }
             <button
               type="button"
               onClick={onAccept}
-              aria-keyshortcuts="Tab Control+Enter"
+              aria-keyshortcuts={tabAccepts ? "Tab Control+Enter" : "Control+Enter"}
               className={`ml-2 inline-flex items-center gap-1.5 rounded-full bg-primary px-2 py-0.5 align-middle font-sans text-[11px] font-medium not-italic text-primary-foreground shadow-sm transition-all hover:opacity-95 ${FOCUS}`}
             >
-              <kbd className="rounded border border-primary-foreground/40 px-1 font-mono text-[10px]">Tab</kbd>
+              <kbd className="rounded border border-primary-foreground/40 px-1 font-mono text-[10px]">
+                {tabAccepts ? "Tab" : "Ctrl+Enter"}
+              </kbd>
               <span>{t("writing.workspace.ghost.accept")}</span>
             </button>
           } />
@@ -653,8 +674,11 @@ export function SceneEditor({
     selector: ({ editor: instance }) => ({
       bold: instance?.isActive("bold") ?? false,
       italic: instance?.isActive("italic") ?? false,
+      bulletList: instance?.isActive("bulletList") ?? false,
+      orderedList: instance?.isActive("orderedList") ?? false,
+      tabAccepts: instance === null || instance === undefined ? false : ghostTabAccepts(instance.state),
     }),
-  }) ?? { bold: false, italic: false };
+  }) ?? { bold: false, italic: false, bulletList: false, orderedList: false, tabAccepts: false };
 
   useEffect(() => {
     ready.current?.(editor ?? null);
@@ -740,10 +764,11 @@ export function SceneEditor({
   // never sees that press. A foreground modal, drawer or guard stands the
   // contract down entirely (#1012): its own Esc and focus trap answer
   // first, and the ghost keeps the proposal for the next press. Tab
-  // accepts only from the prose, the writer's seat; everywhere else it
-  // keeps its native meaning. The listener subscribes once and reads the
-  // overlay flag from its ref: a shell menu opening in the same commit must
-  // be honored by this listener before any passive re-subscription (#1135).
+  // accepts only at the prose's seat (`ghostTabAccepts`) — inside a list
+  // item Tab is the list's indent key; everywhere else it keeps its native
+  // meaning. The listener subscribes once and reads the overlay flag from
+  // its ref: a shell menu opening in the same commit must be honored by this
+  // listener before any passive re-subscription (#1135).
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
       if (overlayOpenRef.current) return;
@@ -758,6 +783,8 @@ export function SceneEditor({
       if (event.key === "Tab" && !event.shiftKey && proposal.phase === "pending") {
         const target = event.target;
         if (target instanceof HTMLElement && target.closest(".workspace-prose-live") !== null) {
+          const instance = editorRef.current;
+          if (instance === null || !ghostTabAccepts(instance.state)) return;
           event.preventDefault();
           event.stopPropagation();
           acceptRef.current();
@@ -862,6 +889,30 @@ export function SceneEditor({
           </button>
           <button
             type="button"
+            aria-label={t("writing.workspace.editor.bulletList")}
+            aria-pressed={format.bulletList}
+            disabled={!editable}
+            onClick={() => {
+              if (editor.isEditable) editor.chain().focus().toggleBulletList().run();
+            }}
+            className={`flex h-7 w-7 items-center justify-center rounded text-sm text-muted transition-colors hover:bg-surface-container hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS}`}
+          >
+            <span aria-hidden="true">•</span>
+          </button>
+          <button
+            type="button"
+            aria-label={t("writing.workspace.editor.orderedList")}
+            aria-pressed={format.orderedList}
+            disabled={!editable}
+            onClick={() => {
+              if (editor.isEditable) editor.chain().focus().toggleOrderedList().run();
+            }}
+            className={`flex h-7 w-7 items-center justify-center rounded text-sm text-muted transition-colors hover:bg-surface-container hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS}`}
+          >
+            <span aria-hidden="true">1.</span>
+          </button>
+          <button
+            type="button"
             aria-label={t("writing.workspace.editor.divider")}
             disabled={!editable}
             onClick={() => {
@@ -927,7 +978,13 @@ export function SceneEditor({
       {/* The ghost stands at the tail, outside the document — the scene's
           own words are the textbox's alone until Tab accepts. */}
       {phase === "streaming" && <GhostStreaming text={continuation?.text ?? ""} />}
-      {phase === "pending" && <GhostPending text={continuation?.text ?? ""} onAccept={accept} />}
+      {phase === "pending" && (
+        <GhostPending
+          text={continuation?.text ?? ""}
+          onAccept={accept}
+          tabAccepts={format.tabAccepts}
+        />
+      )}
       {phase === "error" && (
         <GhostError
           errorCode={continuation?.errorCode ?? null}

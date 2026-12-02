@@ -1,8 +1,8 @@
-/** The ghost's pending face: the parsed `scene-prose/1` document, drawn with
+/** The ghost's pending face: the parsed `scene-prose/2` document, drawn with
  *  the same nodes acceptance inserts — never the raw authoring markers. */
 import type { ReactNode } from "react";
 
-import type { Document, Inline } from "@shell/lib/content";
+import type { Block, Document, Inline } from "@shell/lib/content";
 
 function InlineNodes({ nodes }: { nodes: Inline[] }): ReactNode {
   return nodes.map((node, index) => {
@@ -33,6 +33,47 @@ function InlineNodes({ nodes }: { nodes: Inline[] }): ReactNode {
   });
 }
 
+function BlockNode({ block }: { block: Block }) {
+  switch (block.type) {
+    case "paragraph":
+      return (
+        <p>
+          <InlineNodes nodes={block.children} />
+        </p>
+      );
+    case "thematicBreak":
+      return <hr aria-hidden="true" className="my-4 border-rule" />;
+    case "list":
+      return (
+        <>
+          {block.ordered ? (
+            <ol start={block.start} className="scene-prose-list">
+              {block.items.map((item, index) => (
+                <li key={index}>
+                  {item.map((child, childIndex) => (
+                    <BlockNode key={childIndex} block={child} />
+                  ))}
+                </li>
+              ))}
+            </ol>
+          ) : (
+            <ul className="scene-prose-list">
+              {block.items.map((item, index) => (
+                <li key={index}>
+                  {item.map((child, childIndex) => (
+                    <BlockNode key={childIndex} block={child} />
+                  ))}
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
+      );
+    default:
+      return null;
+  }
+}
+
 export function SceneProse({
   document,
   trailing,
@@ -53,10 +94,7 @@ export function SceneProse({
             </p>
           );
         }
-        if (block.type === "thematicBreak") {
-          return <hr key={index} aria-hidden="true" className="my-4 border-rule" />;
-        }
-        return null;
+        return <BlockNode key={index} block={block} />;
       })}
       {!lastIsParagraph ? trailing : null}
     </>
