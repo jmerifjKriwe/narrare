@@ -15,6 +15,11 @@ EXPLICIT = (
     "CONTRIBUTING.md",
     "TESTING.md",
     "AGENTS.md",
+    "SECURITY.md",
+    "ROADMAP.md",
+    "REVIEW.md",
+    "THIRD-PARTY-NOTICES.md",
+    "CHANGELOG.md",
     SPEC.as_posix(),
     "docs/superpowers/follow-ups.md",
 )
