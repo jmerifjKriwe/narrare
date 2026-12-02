@@ -717,6 +717,35 @@ def test_each_section_renders_under_its_heading_and_the_instruction_stays_last()
     assert "SOURCE:" not in prompt
 
 
+def test_the_prompt_reads_the_plain_text_projection() -> None:
+    """Body, entity bodies and predecessor tails reach the model as plain
+    text: no emphasis marker, heading marker or thematic break leaks in."""
+    budgets = ContextBudgets(
+        immediate_text=2000, referenced_entities=800, recent_chapters=800, style_hints=0
+    )
+    prompt = continuation_prompt(
+        budgets=budgets,
+        novel_title="Der Nebel",
+        chapter_title="Ankunft",
+        body="**Fett** und *kursiv*.\n\n---",
+        entities=[
+            Entity(
+                name="Mira",
+                type="character",
+                content="## Bio\n\nEin **Satz**.",
+                aliases=[],
+            )
+        ],
+        predecessors=[_pred("Ursprung", "## Szene\n\nEin *Satz*.")],
+    )
+    assert "Fett und kursiv." in prompt
+    assert "Ein Satz." in prompt
+    assert "**" not in prompt
+    assert "## Bio" not in prompt
+    assert "## Szene" not in prompt
+    assert "\n---" not in prompt
+
+
 def test_the_immediate_section_truncates_hard_at_its_budget_scaffolding_included() -> None:
     """Header, Text-so-far scaffolding and instruction count against the slice:
     the tail shrinks so the whole section is exactly the immediate budget."""
@@ -729,7 +758,7 @@ def test_the_immediate_section_truncates_hard_at_its_budget_scaffolding_included
     )
     assert len(prompt) == 250
     assert body[:40] not in prompt  # the front fell away, the tail is the body's end
-    assert body[-30:] in prompt
+    assert body.rstrip()[-30:] in prompt
 
 
 def test_a_zero_floor_slice_omits_its_section_entirely() -> None:
@@ -863,9 +892,9 @@ def test_predecessors_render_nearest_first_with_hard_cut_tails() -> None:
     assert prompt.index("### Naehe") < prompt.index("### Ursprung")
     section = prompt[prompt.index("Previous chapters:") : prompt.index("Continue the chapter")]
     assert len(section) <= 200
-    assert near_body in prompt  # first claim: the whole short body fits
-    assert old_body not in prompt  # the remainder was hard-cut
-    assert old_body[-60:] in prompt
+    assert near_body.rstrip() in prompt  # first claim: the whole short body fits
+    assert old_body.rstrip() not in prompt  # the remainder was hard-cut
+    assert old_body.rstrip()[-60:] in prompt
 
 
 def test_the_active_chapters_earlier_scenes_render_without_a_chapter_separator() -> None:

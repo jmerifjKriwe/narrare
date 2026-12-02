@@ -229,8 +229,10 @@ Nothing is built by this record. The building blocks and their order are design
 Dependencies the designs must honour:
 
 - The formatting wave's design doc of 2026-11-30 — marker syntax, marker-free
-  normal form, character spans, continuation and rewriting — finished outside the
-  repository and not yet in it; its §5.8 defines the normal form.
+  normal form, character spans, continuation and rewriting — now in the
+  repository as
+  [2026-11-30-formatting-wave-design.md](../../superpowers/specs/2026-11-30-formatting-wave-design.md);
+  its §5.8 defines the normal form.
 - The planned append-only scene versions with diffs (ROADMAP contract 2.4), which
   `SourceVersion` ties into for deduplication and retention.
 
@@ -257,10 +259,11 @@ four proposed rules are proposals under spec §8 until the owner decides each.
 - [ ] When the operating model of ADR-101 changes — more than one user per
       instance reopens the installation-wide embedding profile and the scope
       assumptions (design §10.3).
-- [ ] When the formatting wave's design doc lands — it fixes marker syntax, the
-      marker-free normal form (§5.8) and the character spans; the open questions on
-      the content hash, the offset coordinates and the gold set are then settled
-      with it (design §9.1, §9.2, §13, §15.1).
+- [x] The formatting wave's design doc landed on 2026-12-02 — it fixes marker
+      syntax, the marker-free normal form (§5.8) and the character spans, and
+      settles the offset coordinates. The content-hash question (design §9.1; the
+      formatting design recommends the stored text) and the gold-set marker
+      question (design §15.1) stay with the evidence foundation.
 - [ ] When the owner decides the four proposed rules — this record is updated, and
       `docs/_shared/CONSTRAINTS.md` too if they become standing rules; that form
       exceeds the spec's target of at most five rules and is then recorded as a

@@ -14,8 +14,10 @@
 - Owner decision: the manuscript text stays a separate analysis corpus for now and
   is not taken into document retrieval
 - Dependency: the formatting wave's design doc of 2026-11-30 — marker syntax,
-  marker-free normal form, character spans, continuation and rewriting — finished
-  outside the repository and not yet in it; its §5.8 defines the normal form
+  marker-free normal form, character spans, continuation and rewriting — now in
+  this repository as
+  [2026-11-30-formatting-wave-design.md](2026-11-30-formatting-wave-design.md);
+  its §5.8 defines the normal form
 
 "Spec" in this document means the
 [v2 architecture spec](2026-10-21-narrare-v2-architecture-design.md), the
@@ -1057,8 +1059,9 @@ Questions to the owner. Resolved questions name their date.
   wave's design doc recommends the stored text (§5.8) and leaves the decision here.
 - Is the decision in which coordinates evidence offsets count for scene prose
   (normal form or stored text) left to the formatting wave's design doc? (§9.2,
-  §13) — That document's §5.8 counts them in the normal form and derives the stored
-  span; it is not yet in the repository.
+  §13) — That document's §5.8 counts them in the normal form and derives the
+  stored span; it is now in this repository
+  ([2026-11-30-formatting-wave-design.md](2026-11-30-formatting-wave-design.md)).
 - Does the lead decision hold that the marker-free normal form binds only the
   analyses of strand B and that the formatting wave's design doc decides on
   continuation and rewriting? (§9.1, §11.3) — That document's §7.4 keeps

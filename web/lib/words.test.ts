@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+
 import { afterEach, describe, expect, it } from "vitest";
 
 import { applyFormality } from "./formality";
@@ -48,6 +50,22 @@ describe("countWords", () => {
 
   it("counts an empty body as nothing", () => {
     expect(countWords("")).toBe(0);
+  });
+
+  it("never counts the profile's syntax as words", () => {
+    expect(countWords("**eins** *zwei*\n\ndrei\n\n---")).toBe(3);
+    expect(countWords("---")).toBe(0);
+  });
+
+  it("agrees with the shared corpus projection", () => {
+    const corpus = JSON.parse(
+      readFileSync(new URL("../../app/kernel/content/corpus/corpus.json", import.meta.url), "utf8"),
+    ) as { entries: { profile: string; canonical: string; plain: string; name: string }[] };
+    for (const entry of corpus.entries.filter((item) => item.profile === "scene-prose/1")) {
+      const expected =
+        entry.plain.trim() === "" ? 0 : entry.plain.trim().split(/\s+/).filter(Boolean).length;
+      expect(countWords(entry.canonical), entry.name).toBe(expected);
+    }
   });
 });
 

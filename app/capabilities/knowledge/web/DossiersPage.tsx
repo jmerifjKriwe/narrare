@@ -47,6 +47,7 @@ import { Icon } from "@shell/ui/icons";
 import { useToast } from "@shell/ui/toast";
 
 import { EntityDossier } from "./EntityDossier";
+import { dossierExcerpt, dossierPlainText } from "./DossierBody";
 import { EntityCreateDialog } from "./entityCreate/EntityCreateDialog";
 import { TYPE_KEYS, entityTypeIcon, entityTypeLabel, typeTheme } from "./entityTypes";
 import { useCanonRoster, type CanonMatch } from "./useCanonRoster";
@@ -63,10 +64,11 @@ function tabClass(active: boolean): string {
   }`;
 }
 
-/** The dossiers' own search text: the name OR the body — the graph searches
- *  the name alone, and each page's predicate is its own. */
+/** The dossiers' own search text: the name OR the body's plain-text
+ *  projection — a dossier search never matches an authoring marker. */
 const matchesNameOrBody: CanonMatch = (entity, needle) =>
-  entity.name.toLowerCase().includes(needle) || entity.content.toLowerCase().includes(needle);
+  entity.name.toLowerCase().includes(needle) ||
+  dossierPlainText(entity.content, entity.name).toLowerCase().includes(needle);
 
 export function DossiersPage() {
   const t = useTranslation();
@@ -290,7 +292,7 @@ export function DossiersPage() {
                 {visible.map((entity) => {
                   const theme = typeTheme(entity.type);
                   const isSelected = selected?.id === entity.id;
-                  const excerpt = entity.content.trim();
+                  const excerpt = dossierExcerpt(entity.content, entity.name);
                   const count = relationCounts.get(entity.id) ?? 0;
                   return (
                     <div

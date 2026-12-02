@@ -8,8 +8,10 @@ api, the generated views, the web shell, i18n, both conftests, the justfile,
 ``pyproject.toml`` and the locks. CI definitions owe the ``settings`` harness
 smoke. The narrow ``web/scripts/`` and ``web/lib/test/`` tooling paths are
 checked before the shared web surface and owe nothing. Docs, other tooling and
-release bookkeeping owe nothing. Unknown changed paths fail open to every
-suite; an explicitly unknown ``--paths`` scope is bad usage and exits 2.
+release bookkeeping owe nothing. ``--docs-only`` reports whether a change
+is documentation alone, and fails closed to ``false`` when the range cannot
+be read. Unknown changed paths fail open to every suite; an explicitly
+unknown ``--paths`` scope is bad usage and exits 2.
 
 Every resolution prints its reason to stderr. A checkout with no capability
 E2E suite answers with the empty set and the interim reason. Stdlib only: CI
@@ -57,16 +59,13 @@ SMOKE: str = "settings"
 # carries seven suites; those old per-suite timings are history, not a table.
 HARNESS: tuple[str, ...] = (".github/workflows/", ".github/actions/")
 
-# A change here cannot break a suite, so it owes none of them.
+# A change here cannot break a suite, so it owes none of them. The prose
+# entries (README, CHANGELOG, LICENSE, AGENTS, CONTRIBUTING, TESTING) belong
+# to the docs-first check; docs/ remains because it covers the DOCS_EXCLUDE
+# paths such as docs/demos/.
 INERT: tuple[str, ...] = (
     ".bestpractices.json",
     "docs/",
-    "README*",
-    "CHANGELOG.md",
-    "LICENSE",
-    "AGENTS.md",
-    "CONTRIBUTING.md",
-    "TESTING.md",
     "scripts/",
     "assets/",
     "docker-compose*.yml",
@@ -74,6 +73,37 @@ INERT: tuple[str, ...] = (
     ".release-please-manifest.json",
     ".github/",
 )
+
+# Paths whose only job is documentation: a change touching nothing else
+# cannot break a suite, so CI may skip the browser leg entirely. Separate
+# from INERT because the CLI answers "is this change docs-only?" from it.
+# The exclusions are real content that happens to live under docs/ or carry
+# a Markdown name.
+#
+# Top-level prose is checked by name, not by a path prefix: `README*` was a
+# path glob and `LICENSE`/`AGENTS.md` were prefixes, so `README-runner/main.py`,
+# `LICENSES/app.py` and `AGENTS.md.bak` all read as documentation. A path with
+# no `/` is a top-level file, and only these exact names (or README's variants)
+# are prose.
+DOCS: tuple[str, ...] = (
+    "docs/",
+    ".github/*.md",
+    ".github/ISSUE_TEMPLATE/*.md",
+)
+DOCS_TOP_LEVEL: frozenset[str] = frozenset(
+    {
+        "CHANGELOG.md",
+        "LICENSE",
+        "AGENTS.md",
+        "CONTRIBUTING.md",
+        "TESTING.md",
+        "SECURITY.md",
+        "ROADMAP.md",
+        "REVIEW.md",
+        "THIRD-PARTY-NOTICES.md",
+    }
+)
+DOCS_EXCLUDE: tuple[str, ...] = ("docs/demos/",)
 
 # What a release PR touches and nothing else, so it owes no suite at all —
 # checked before the shared surfaces, which two of these entries also are.
@@ -122,6 +152,22 @@ def _is_harness(path: str) -> bool:
     return any(path == entry.rstrip("/") or path.startswith(entry) for entry in HARNESS)
 
 
+def _is_docs(path: str) -> bool:
+    """A documentation path, unless an exclusion names it as real content."""
+    if any(path.startswith(prefix) for prefix in DOCS_EXCLUDE):
+        return False
+    if "/" not in path:
+        # Top-level prose is an exact name; a glob here matched a directory
+        # whose name merely starts with README.
+        return path.startswith("README") or path in DOCS_TOP_LEVEL
+    return any(_matches(path, entry) for entry in DOCS)
+
+
+def docs_only(paths: Sequence[str]) -> bool:
+    """True only for a non-empty change whose every path is documentation."""
+    return bool(paths) and all(_is_docs(path.removeprefix("./")) for path in paths)
+
+
 def resolve(
     paths: Sequence[str],
     *,
@@ -133,6 +179,10 @@ def resolve(
 
     The release check runs first: a release PR touches only release-please
     files and owes nothing, even though two of them are shared surfaces.
+    The docs check runs before the harness and every other class: a
+    Markdown file under `.github/` is documentation, not a workflow, and a
+    docs path beside code still lets the code decide — docs only add an
+    inert entry, never a suite.
     A harness path beside any other kind of path loses to it — the other
     path's answer (shared: all suites, capability: its suite, unknown: all
     suites) never runs fewer than the harness's smoke.
@@ -155,7 +205,9 @@ def resolve(
     prefix = f"{CAPABILITIES.as_posix()}/"
     for raw in paths:
         path = raw.removeprefix("./")
-        if _is_harness(path):
+        if _is_docs(path):
+            inert.append(path)
+        elif _is_harness(path):
             harness.append(path)
         elif any(_matches(path, entry) for entry in TOOLING):
             inert.append(path)
@@ -313,6 +365,11 @@ def _build_parser() -> argparse.ArgumentParser:
         metavar="SCOPE",
         help="print suite dirs for SCOPE: affected (default), all, or a capability name",
     )
+    output.add_argument(
+        "--docs-only",
+        action="store_true",
+        help="print true when every changed path is documentation, else false",
+    )
     source = parser.add_mutually_exclusive_group()
     source.add_argument("--base", metavar="REF", help="diff against REF, not the default base")
     source.add_argument("--all", action="store_true", help="every capability with an e2e suite")
@@ -331,6 +388,21 @@ def main(argv: Sequence[str] | None = None) -> int:
     is owed but none can be named, 2 only on bad usage."""
     parser = _build_parser()
     args = parser.parse_args(argv)
+    if args.docs_only:
+        # Fail closed: a change set git cannot read is not a docs-only
+        # change, and neither is an explicit all/none scope. `--release-pr`
+        # is deliberately irrelevant here: a release PR is not a docs-only
+        # change, and its heavy gates skip through the `release_pr` branch
+        # in `ci-required`.
+        if args.all or args.none:
+            print("false")
+            return 0
+        base = args.base or default_base()
+        paths = changed(base, worktree=bool(args.worktree))
+        if paths is None:
+            print(f"{_base_failure_reason(base)}: not docs-only", file=sys.stderr)
+        print("true" if paths is not None and docs_only(paths) else "false")
+        return 0
     known = known_capabilities()
     suites = suite_capabilities(known)
     json_mode: bool = args.json

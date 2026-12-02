@@ -376,6 +376,23 @@ class ConflictRead(BaseModel):
     params: dict[str, str]
 
 
+class NormalizationRead(BaseModel):
+    """One construct the content profile changed on import, and what it became.
+
+    `file` is the archive-side path, `surface` names the profile (`scene` or
+    `entity`), and `construct`/`action` are the pipeline's stable keys.
+    """
+
+    model_config = ConfigDict(from_attributes=True, populate_by_name=True)
+
+    file: str
+    surface: str
+    # `construct` is BaseModel's own method name; the alias keeps the public
+    # key while the attribute avoids the collision.
+    construct_: str = Field(alias="construct", serialization_alias="construct")
+    action: str
+
+
 class ImportReportRead(BaseModel):
     """What one import did, per class — the engine's report, field by field.
 
@@ -397,6 +414,7 @@ class ImportReportRead(BaseModel):
     relations_already_current: int
     conflicts: list[ConflictRead]
     metadata_conflicts: list[str]
+    normalizations: list[NormalizationRead]
 
 
 class FieldRefusalRead(BaseModel):

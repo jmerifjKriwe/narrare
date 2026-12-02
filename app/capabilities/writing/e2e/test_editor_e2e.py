@@ -13,6 +13,8 @@ unload prompt. Every face clears the axe WCAG A/AA floor, light and dark.
 """
 
 import re
+import time
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import httpx
@@ -349,3 +351,154 @@ def test_the_dark_editor_face_clears_the_axe_floor(page: Page, installed: Stack)
         assert_accessible(page)
     finally:
         installed.start_api()
+
+
+def _archive_zip(files: dict[str, bytes]) -> bytes:
+    import io
+    import zipfile
+
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        for name, data in files.items():
+            archive.writestr(name, data)
+    return buffer.getvalue()
+
+
+DEMO_CHAPTER_7 = (
+    Path(__file__).resolve().parents[4]
+    / "app"
+    / "kernel"
+    / "interchange"
+    / "demos"
+    / "dead-signal"
+    / "chapters"
+    / "07-katharsis.md"
+)
+
+
+def test_the_dead_signal_chapter_seven_imports_as_two_scenes(page: Page, installed: Stack) -> None:
+    """The demo's own chapter file becomes its scene sequence: two titled
+    scenes, the `---` inside scene two as a house divider, emphasis rendered,
+    and no raw authoring syntax in the editor."""
+    novel = create_novel("Der Archivroman")
+    novel_id = str(novel["id"])
+    with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+        response = client.post(
+            "/api/writing/novels/import",
+            files={
+                "archive": (
+                    "archiv.zip",
+                    _archive_zip({"chapters/07-katharsis.md": DEMO_CHAPTER_7.read_bytes()}),
+                )
+            },
+            data={"novel_id": novel_id},
+        )
+    response.raise_for_status()
+
+    page.goto(f"{BASE}/novels/{novel_id}")
+    scene_rows = page.get_by_test_id(re.compile(r"^tree-scene-"))
+    expect(scene_rows).to_have_count(2)
+    expect(scene_rows.filter(has_text="Scene 1: Showdown Nevada-Array")).to_be_visible()
+    expect(scene_rows.filter(has_text="Scene 2: Verdampfung des Hauptlabors")).to_be_visible()
+
+    scene_rows.filter(has_text="Scene 1: Showdown Nevada-Array").click()
+    box = page.get_by_role("textbox", name=PROSE)
+    expect(box).to_be_visible()
+    expect(box).to_contain_text("The shuttle lifted off from Basin City at dawn.")
+    expect(box.locator("hr")).to_have_count(0)
+    expect(box).not_to_contain_text("##")
+    expect(box).not_to_contain_text("**")
+
+    scene_rows.filter(has_text="Scene 2: Verdampfung des Hauptlabors").click()
+    expect(box).to_contain_text("Horizon Station appeared on the sensors after three days.")
+    expect(box.locator("hr")).to_have_count(1)
+    expect(box.locator("em").first).to_be_visible()
+    expect(box).not_to_contain_text("##")
+    expect(box).not_to_contain_text("---")
+    assert_accessible(page)
+
+
+def test_paste_and_drop_normalize_with_a_visible_report(page: Page, installed: Stack) -> None:
+    """Clipboard content goes through the scene profile: unsupported
+    constructs degrade, the report is visible and dismissible, and the stored
+    body is canonical — no raw `#`, list marker or backtick."""
+    novel_id, scene_id = _seed_scene()
+    _open(page, novel_id)
+    box = page.get_by_role("textbox", name=PROSE)
+    box.click()
+    page.evaluate(
+        """() => {
+          const data = new DataTransfer();
+          data.setData('text/plain', '# Kapitel\\n\\n- eins\\n- zwei\\n\\n`code`\\n\\n[Site](https://example.com)');
+          const el = document.querySelector('.workspace-prose-live .ProseMirror');
+          el.dispatchEvent(new ClipboardEvent('paste', {
+            clipboardData: data, bubbles: true, cancelable: true,
+          }));
+        }"""
+    )
+    report = page.get_by_test_id("paste-report")
+    expect(report).to_be_visible()
+    for label in ("Überschrift", "Liste", "Inline-Code", "Link"):
+        expect(report).to_contain_text(label)
+    expect(box).not_to_contain_text("#")
+    expect(box).not_to_contain_text("```")
+    expect(box).to_contain_text("Kapitel")
+    await_stored_body(scene_id, "Kapitel\n\neins\n\nzwei\n\ncode\n\nSite")
+
+    report.get_by_role("button").click()
+    expect(page.get_by_test_id("paste-report")).to_have_count(0)
+    assert_accessible(page)
+
+    # A drop takes the same road; the report names the heading it flattened.
+    page.evaluate(
+        """() => {
+          const data = new DataTransfer();
+          data.setData('text/plain', '## Szene\\n\\nText.');
+          const el = document.querySelector('.workspace-prose-live .ProseMirror');
+          const rect = el.getBoundingClientRect();
+          el.dispatchEvent(new DragEvent('drop', {
+            dataTransfer: data, bubbles: true, cancelable: true,
+            clientX: rect.left + rect.width / 2, clientY: rect.top + rect.height / 2,
+          }));
+        }"""
+    )
+    drop_report = page.get_by_test_id("paste-report")
+    expect(drop_report).to_be_visible()
+    expect(drop_report).to_contain_text("Überschrift")
+    expect(box).not_to_contain_text("##")
+    expect(box).to_contain_text("Szene")
+    for _ in range(50):
+        if "Szene" in _stored_body(scene_id):
+            break
+        time.sleep(0.2)
+    assert "##" not in _stored_body(scene_id)
+
+
+def test_a_drop_lands_where_it_is_released(page: Page, installed: Stack) -> None:
+    """A drop from outside lands at the release point, not the old caret: the
+    seeded opening text stays first and the dropped scene follows it."""
+    novel_id, scene_id = _seed_scene(body="Anfang.")
+    _open(page, novel_id)
+    box = page.get_by_role("textbox", name=PROSE)
+    box.click(position={"x": 4, "y": 6})
+    page.evaluate(
+        """() => {
+          const data = new DataTransfer();
+          data.setData('text/plain', '## Szene\\n\\nText.');
+          const el = document.querySelector('.workspace-prose-live .ProseMirror');
+          const rect = el.getBoundingClientRect();
+          el.dispatchEvent(new DragEvent('drop', {
+            dataTransfer: data, bubbles: true, cancelable: true,
+            clientX: rect.right - 6, clientY: rect.bottom - 6,
+          }));
+        }"""
+    )
+    expect(page.get_by_test_id("paste-report")).to_be_visible()
+    for _ in range(50):
+        stored = _stored_body(scene_id)
+        if "Szene" in stored:
+            break
+        time.sleep(0.2)
+    stored = _stored_body(scene_id)
+    assert stored.index("Anfang") < stored.index("Szene"), stored
+    assert "##" not in stored

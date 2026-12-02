@@ -116,6 +116,12 @@ test-file file:
 test-cov:
     uv run pytest app scripts/tests --cov --cov-branch --cov-report=xml
 
+# Documentation gates: relative links, documented trees, screenshot README links,
+# the feature inventory. No database: --noconftest keeps the DB-bearing
+# app/kernel/tests/conftest.py out — these file-only tests need no fixtures.
+test-docs:
+    uv run pytest --noconftest scripts/tests/test_doc_paths.py app/kernel/tests/test_screenshot_assets.py app/kernel/tests/test_feature_inventory.py -q
+
 # `all` or a capability name overrides the affected default; workers are the
 # second argument, else two with 6 GB to spare, and an attached instance (the
 # container gate) runs serially on one database. Issue #776 records the OOM

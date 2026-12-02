@@ -130,6 +130,9 @@ subsystem.
 Each wave is the house cycle: a Stitch harmonization round, a port, an E2E suite, a
 gap ledger, one epic of open issues.
 
+The formatting wave — italic and bold in scene text — has its design of
+2026-11-30 approved on 2026-12-02; its first task is the Stitch round.
+
 1. **Assistant modes** — the entity interview's siblings: stub elaboration (the same
    mode, prefilled from the row), the novel interview, the scene and chapter
    brainstorm. Each is a prompt key, a slot list and a sink on the session
@@ -199,6 +202,7 @@ What the roadmap waits for, and why it blocks.
 |---|---|---|
 | Chat | A draft for the free chat and the prose sink | Cut 2 |
 | Analysis | A hub draft and seven families (emotional curve, readability, POV, coreference, author voice, character voice, drift) | Wave 3.2 |
+| Writing | A formatting control: light and dark, its states, the prose and ghost faces | The formatting wave, before its port |
 | Editing | A harmonization round: real fields instead of mock ones, plus states | Wave 3.5 |
 | Production | A verdict, then a harmonization round for the screens v1 never built | Wave 3.7 |
 | Import | A verdict on audio dictation; states for the import studio | Wave 3.6 and one open decision |

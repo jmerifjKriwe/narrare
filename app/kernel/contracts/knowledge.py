@@ -63,8 +63,9 @@ class Entity(UserOwned):
     # One of ENTITY_TYPES. A short string, not an enum type: the set is
     # fixed by the prompt, not by data.
     type: Mapped[str] = mapped_column(String(40))
-    # The body, stored as Markdown from WP1 on (D2): edited and shown as
-    # plain source; WP3 makes Markdown canonical.
+    # The body is canonical Markdown under the `entity-dossier/1` profile:
+    # the dossier renders it, the edit dialog keeps source editing, and the
+    # excerpt, snippet and search read its plain-text projection.
     content: Mapped[str] = mapped_column(Text, default="")
     aliases: Mapped[list[str]] = mapped_column(JSONB, default=list)
     tags: Mapped[list[str]] = mapped_column(JSONB, default=list)

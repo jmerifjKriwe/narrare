@@ -132,6 +132,9 @@ class Scene(UserOwned):
     # The empty title is the localized placeholder's state (design §5), not a
     # stored label; the prose starts empty the same way.
     title: Mapped[str] = mapped_column(String(200), default="")
+    # Canonical `scene-prose/1` text: paragraphs, hard breaks, emphasis,
+    # strong emphasis and thematic breaks. The content pipeline owns it on
+    # both sides; the service normalizes every write.
     body: Mapped[str] = mapped_column(Text, default="")
     # The drafted overline and in-story datetime: nullable label strings, the
     # ``TimelineEvent.date_label`` pattern — a label, not a timestamp. None is

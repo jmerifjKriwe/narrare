@@ -19,6 +19,7 @@ from playwright.sync_api import Page, expect
 from app.capabilities.knowledge.e2e.conftest import (
     BOOT_TIMEOUT,
     create_chapter,
+    create_entity,
     create_novel,
     list_entities,
     seed_canon,
@@ -258,3 +259,45 @@ def test_the_dark_dossiers_face_clears_the_axe_floor(page: Page, installed: Stac
     page.get_by_test_id("dossier-card").filter(has_text="Mira").get_by_role("button").click()
     expect(page.get_by_test_id("entity-dossier")).to_be_visible()
     assert_accessible(page)
+
+
+def test_the_dossier_renders_the_content_profile(page: Page, installed: Stack) -> None:
+    """Entity content is rendered, not shown as source: headings join the
+    dossier outline, lists are real lists, links are sanitized, and the card
+    excerpt and search read the plain-text projection."""
+    novel = create_novel("Das Profil")
+    novel_id = str(novel["id"])
+    create_entity(
+        novel_id,
+        name="Maya Chen",
+        entity_type="character",
+        content=(
+            "# Maya Chen\n\n## Background\n\nA **bold** claim and *soft* one.\n\n"
+            "- one\n- two\n\n> quoted\n\n[Site](https://example.com)\n\n---"
+        ),
+    )
+    _goto_dossiers(page, novel_id)
+
+    card = page.get_by_test_id("dossier-card").filter(has_text="Maya Chen")
+    expect(card).to_be_visible()
+    expect(card).not_to_contain_text("##")
+    expect(card).not_to_contain_text("**")
+
+    card.get_by_role("button", name="Maya Chen, Figur").click()
+    dossier = page.get_by_test_id("entity-dossier")
+    expect(dossier).to_be_visible()
+    # The duplicate H1 is gone; the content's own heading maps to H3.
+    expect(dossier.get_by_role("heading", level=3, name="Background")).to_be_visible()
+    expect(dossier.locator("ul li")).to_have_count(2)
+    expect(dossier.locator("blockquote")).to_contain_text("quoted")
+    expect(dossier.get_by_role("link", name="Site")).to_have_attribute("rel", "noopener noreferrer")
+    expect(dossier).not_to_contain_text("##")
+    expect(dossier).not_to_contain_text("**")
+    assert_accessible(page)
+
+    # Search matches the projection's words, never a marker.
+    search = page.get_by_test_id("dossier-search")
+    search.fill("##")
+    expect(page.get_by_test_id("dossiers-no-results")).to_be_visible()
+    search.fill("Background")
+    expect(page.get_by_test_id("dossier-card").filter(has_text="Maya Chen")).to_be_visible()

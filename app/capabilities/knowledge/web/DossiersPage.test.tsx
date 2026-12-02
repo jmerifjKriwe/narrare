@@ -106,7 +106,12 @@ function entityRow(overrides: Partial<Entity> & { id: string; name: string }): E
 
 const MAYA = entityRow({ id: "e1", name: "Dr. Maya Chen", content: "Leitende Bio-Physikerin." });
 const ARIA = entityRow({ id: "e2", name: "ARIA", content: "Autonome Schiffs-KI." });
-const STATION = entityRow({ id: "e3", name: "Station 7", type: "location", content: "Nevada Deep-Array." });
+const STATION = entityRow({
+  id: "e3",
+  name: "Station 7",
+  type: "location",
+  content: "## Nevada Deep-Array\n\nThe **station** above the array.",
+});
 const RELIKT = entityRow({ id: "e4", name: "Relikt", type: "object", content: "" });
 
 function relationRow(overrides: Partial<Relation> & { id: string }): Relation {
@@ -220,7 +225,7 @@ describe("the grid browses the novel's real cast", () => {
     const expected = [
       { name: "Dr. Maya Chen", type: de["knowledge.type.character"], excerpt: "Leitende Bio-Physikerin." },
       { name: "ARIA", type: de["knowledge.type.character"], excerpt: "Autonome Schiffs-KI." },
-      { name: "Station 7", type: de["knowledge.type.location"], excerpt: "Nevada Deep-Array." },
+      { name: "Station 7", type: de["knowledge.type.location"], excerpt: "Nevada Deep-Array station above the array." },
       { name: "Relikt", type: de["knowledge.type.object"], excerpt: "" },
     ];
     cards.forEach((card, index) => {
@@ -294,6 +299,30 @@ describe("the grid browses the novel's real cast", () => {
     expect(screen.getByText("Station 7")).toBeTruthy();
   });
 
+  it("the search never matches an authoring marker — it reads the projection", async () => {
+    await renderDossiers();
+    await screen.findAllByTestId("dossier-card");
+    // Station 7's body carries `##` and `**`; neither is a searchable word.
+    for (const marker of ["##", "**"]) {
+      fireEvent.change(screen.getByTestId("dossier-search"), { target: { value: marker } });
+      await waitFor(() => expect(screen.queryAllByTestId("dossier-card")).toHaveLength(0));
+    }
+    fireEvent.change(screen.getByTestId("dossier-search"), { target: { value: "station" } });
+    await waitFor(() => expect(screen.getAllByTestId("dossier-card")).toHaveLength(1));
+    expect(screen.getByText("Station 7")).toBeTruthy();
+  });
+
+  it("the card excerpt is plain text — headings and bold lose their markers", async () => {
+    await renderDossiers();
+    const cards = await screen.findAllByTestId("dossier-card");
+    const station = cards.find((card) => within(card).queryByText("Station 7") !== null);
+    expect(station).toBeTruthy();
+    const text = station?.textContent ?? "";
+    expect(text).toContain("Nevada Deep-Array");
+    expect(text).not.toContain("##");
+    expect(text).not.toContain("**");
+  });
+
   it("the search box is named once — the label, not a doubled mechanism", async () => {
     await renderDossiers();
     await screen.findAllByTestId("dossier-card");
@@ -358,7 +387,7 @@ describe("a card opens the shared dossier — one component, two homes", () => {
     await renderDossiers(`/novels/${NOVEL_ID}/knowledge/dossiers?entity=e3`);
     const dossier = await screen.findByTestId("entity-dossier");
     expect(within(dossier).getByText("Station 7")).toBeTruthy();
-    expect(within(dossier).getByText("Nevada Deep-Array.")).toBeTruthy();
+    expect(within(dossier).getByText("Nevada Deep-Array")).toBeTruthy();
   });
 
   it("a relation card selects the other end", async () => {
