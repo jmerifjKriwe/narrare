@@ -178,8 +178,9 @@ jobs:
           if [ "$EVENT" = pull_request ]; then
             # $mode splits deliberately, as it does above.
             # shellcheck disable=SC2086
-            docs_only=$(python3 scripts/affected.py $mode --docs-only 2>/dev/null || true)
-            if [ "$docs_only" != true ]; then
+            if ! docs_only=$(python3 scripts/affected.py $mode --docs-only 2>/dev/null); then
+              docs_only=false
+            elif [ "$docs_only" != true ]; then
               docs_only=false
             fi
           fi

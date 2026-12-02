@@ -243,19 +243,38 @@ def test_the_changes_step_passes_every_resolver_failure_through(
         assert f"affected.py failed with status {expected_status}" in completed.stdout
 
 
-def test_the_changes_step_marks_a_docs_only_pull_request(tmp_path: Path):
+def test_the_changes_step_marks_a_docs_only_pull_request(tmp_path: Path) -> None:
     resolver = "import sys\nprint('true' if '--docs-only' in sys.argv else '[]')\n"
     completed, output = _run_changes_step(tmp_path, resolver, event="pull_request")
     assert completed.returncode == 0, completed.stdout + completed.stderr
-    assert "capabilities=[]" in output
-    assert "docs_only=true" in output
+    assert output == "capabilities=[]\ndocs_only=true\n"
 
 
-def test_the_changes_step_marks_a_code_pull_request(tmp_path: Path):
+def test_the_changes_step_marks_a_code_pull_request(tmp_path: Path) -> None:
     resolver = "import sys\nprint('false' if '--docs-only' in sys.argv else '[]')\n"
     completed, output = _run_changes_step(tmp_path, resolver, event="pull_request")
     assert completed.returncode == 0, completed.stdout + completed.stderr
-    assert "docs_only=false" in output
+    assert output == "capabilities=[]\ndocs_only=false\n"
+
+
+def test_the_changes_step_fails_closed_when_the_docs_only_probe_fails(tmp_path: Path) -> None:
+    resolver = (
+        "import sys\n"
+        "if '--docs-only' in sys.argv:\n"
+        "    print('true')\n"
+        "    raise SystemExit(1)\n"
+        "print('[]')\n"
+    )
+    completed, output = _run_changes_step(tmp_path, resolver, event="pull_request")
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    assert output == "capabilities=[]\ndocs_only=false\n"
+
+
+def test_a_workflow_dispatch_never_probes_for_docs_only(tmp_path: Path) -> None:
+    resolver = "import sys\nprint('true' if '--docs-only' in sys.argv else '[]')\n"
+    completed, output = _run_changes_step(tmp_path, resolver, event="workflow_dispatch")
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    assert output == "capabilities=[]\ndocs_only=false\n"
 
 
 def _run_ci_required(
