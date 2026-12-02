@@ -30,17 +30,16 @@ import { type MessageKey, useTranslation } from "@shell/lib/i18n";
 
 import { sceneTextFromDoc } from "./sceneDoc";
 
-/** The payload the page's split mutation carries — the slices already in
- *  canonical text, the old scene's prose stamp (the page fills the
- *  autosave's live document stamp; the editor's own request carries null),
- *  and the body the editor held when confirm was pressed (the failure path
- *  re-schedules it). */
+/** The payload the editor hands the page: the two canonical slices, the
+ *  new scene's title, and the body the editor held when confirm was pressed
+ *  (the failure path re-schedules it). The compare-and-swap stamp is NOT
+ *  here: the page owns the autosave and reads its live document stamp, one
+ *  authority for the guard. */
 export interface SceneSplitRequest {
   title: string;
   before: string;
   after: string;
   originalBody: string;
-  expectedVersion: string | null;
 }
 
 /** The draft the caret yields: the title the panel starts with, the two

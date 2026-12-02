@@ -1675,7 +1675,6 @@ describe("the confirmed split — the draft at the caret, the panel, the shortcu
       before: "Erster Absatz.",
       after: "Dritter Absatz.",
       originalBody: "Erster Absatz.\n\nTitel der Szene.\n\nDritter Absatz.",
-      expectedVersion: null,
     });
     await waitFor(() => expect(screen.queryByTestId("scene-split-panel")).toBeNull());
   });

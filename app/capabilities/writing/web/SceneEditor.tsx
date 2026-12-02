@@ -678,7 +678,6 @@ export function SceneEditor({
         after: splitAfter(draft, title),
         originalBody:
           instance === null ? originalBodyRef.current : sceneTextFromDoc(instance.getJSON()),
-        expectedVersion: null,
       });
       if (message === null) closeSplit(true);
       else setSplitError(message);
