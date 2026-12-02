@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess  # nosec B404 - fixed argv invocations of bash, git and fakes, no shell
 import sys
@@ -398,6 +399,75 @@ def test_every_gate_pulls_the_one_candidate_and_the_tag() -> None:
     assert promote["env"]["SOURCE"] == "${{ needs.container.outputs.source }}"
 
     assert "pull_request" not in PUBLISH.read_text(encoding="utf-8")
+
+
+# A gate starts the app image to prove the release boots, so every detached
+# app container it starts must name these variables. `kernel/embeddings` has no
+# fallback: v0.7.0's gates went red because the upgrade and external gates
+# started the candidate without it (run 46870197700). A new mandatory startup
+# variable joins this tuple, and the test then names every gate that forgot it.
+# The DB parts (NARRE_DB_*) are excluded on purpose: `ext-incomplete` omits
+# them to prove the app refuses an incomplete database configuration.
+REQUIRED_APP_ENV = ("NARRE_EMBEDDING_PROVIDER",)
+
+# The database containers are the other `docker run -d` in these gate jobs.
+DATABASE_IMAGES = ("postgres:", "pgvector/")
+
+
+def _detached_app_runs(path: Path) -> list[tuple[str, str]]:
+    """Every detached app container ``path`` starts, with its job/step source."""
+    data = _load_yaml(path)
+    # Workflows keep steps under jobs.<name>.steps; composite actions under
+    # runs.steps. Scanning both keeps the container gate's smoke action in the
+    # same guard as the gates that inline their docker commands.
+    jobs: dict[str, Any] = data.get("jobs") or {"action": data.get("runs", {})}
+    runs: list[tuple[str, str]] = []
+    for job_name, job in jobs.items():
+        for step in _steps(job):
+            # The shell splits a command over continuations; the image is the
+            # last word, and an inline comment may follow it. Only the literal
+            # `docker run -d ` form is used in these gates.
+            shell = str(step.get("run", "")).replace("\\\n", " ")
+            for command in shell.splitlines():
+                if "docker run -d " not in command:
+                    continue
+                image = command.split(" # ")[0].split()[-1]
+                if image.startswith(DATABASE_IMAGES):
+                    continue
+                runs.append((str(job_name), command))
+    return runs
+
+
+@pytest.mark.parametrize(
+    "workflow",
+    [PUBLISH, RELEASE_GATES, CONTAINER_SMOKE],
+    ids=["publish", "release-gates", "container-smoke"],
+)
+def test_every_detached_app_container_names_the_required_environment(workflow: Path) -> None:
+    app_runs = _detached_app_runs(workflow)
+    assert app_runs, f"{workflow.name}: no detached app containers found"
+
+    names = {
+        command.split("--name ", 1)[1].split()[0] for _, command in app_runs if "--name " in command
+    }
+    expected = {
+        PUBLISH.name: {"e2e-app", "upgrade-app", "ext-app", "ext-user", "ext-incomplete"},
+        RELEASE_GATES.name: {"e2e-app", "upgrade-app", "ext-app", "ext-user", "ext-incomplete"},
+        CONTAINER_SMOKE.name: {"smoke-app"},
+    }[workflow.name]
+    assert expected <= names, (
+        f"{workflow.name}: detached app containers changed; "
+        f"update the guard if intentional: {names}"
+    )
+
+    missing = [
+        f"{workflow.name} {job}: {command.strip()}"
+        for job, command in app_runs
+        for name in REQUIRED_APP_ENV
+        if not re.search(rf"-e\s+{re.escape(name)}=\S+", command)
+    ]
+
+    assert not missing, "these app containers would refuse to start:\n" + "\n".join(missing)
 
 
 def test_release_notes_are_read_before_they_are_edited() -> None:

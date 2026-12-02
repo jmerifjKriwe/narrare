@@ -20,7 +20,7 @@ why each piece is shaped the way it is lives in the design spec, not here.
 | `pins.yml` | `schedule` (monthly, 1st 08:23 UTC), `workflow_dispatch` | `check` | no — advisory; reports through the [`ci/tool-pins` issue](#dependabot) |
 | `fuzz.yml` | `schedule` (weekly, Sunday 05:17 UTC), `workflow_dispatch` | `fuzz` | no — advisory |
 | `mutation.yml` | `schedule` (monthly, 1st 04:17 UTC), `workflow_dispatch` | `mutation` (mutmut over `app/kernel`, report artifact) | no — advisory |
-| `publish.yml` | `push: tags: ['v*']`, `workflow_dispatch` (a tag input) | `resolve` (checkout the tag, wait for its draft, resolve the identity), `container` (build, size ceiling, smoke, push the candidate), `container-e2e`, `container-upgrade`, `container-external`, `publish` (choose which shared tags may move, promote, sign, record the digest, publish the draft last) | no — a failed publish leaves the Release a draft and fails the run |
+| `publish.yml` | `push: tags: ['v*']`, `workflow_dispatch` (a tag input) | `resolve` (checkout the tag, wait for its draft, resolve the identity), `container` (build, size ceiling, smoke, push the candidate), `container-e2e`, `container-upgrade`, `container-external`, `publish` (choose which shared tags may move, promote, sign, record the digest, publish the draft last), `notify-failure` (open, update or close the `ci/publish` issue for the tag) | no — a failed publish leaves the Release a draft, fails the run and reports through the `ci/publish` issue |
 
 `publish.yml` builds the release image from the tag itself. `resolve` reads the
 tag's Release and waits for its draft, then resolves the version, commit, image
@@ -57,6 +57,9 @@ in the workflow's own header as still missing, not silently absent. The final
 job runs in the `release` environment; that environment currently has no
 protection rules, so publication is automatic once every gate succeeds — the
 human gate is the release-PR approval and the tag push, not a reviewer here.
+`notify-failure` reports the result per tag: a run that does not go green opens
+or comments on a `ci/publish` issue titled with the tag, a green run for that
+same tag closes it, and a cancelled run is silent.
 
 `_lint.yml`, `_test.yml` and `_e2e.yml` declare no trigger of their own
 (`on: workflow_call` only): each defines one job (`lint-types`, `tests`,
