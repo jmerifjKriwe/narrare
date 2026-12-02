@@ -58,13 +58,18 @@ def _postgres_pin() -> check_pins.Pin:
 # until an explicit entry says otherwise. Recognising Docker syntax forms is an
 # allowlist with a hole per form — two review rounds found the same defect twice,
 # and the next form would be a third. The token is the signal, not the syntax.
+# Digests are lowercase by definition: Docker writes them that way, an uppercase
+# spelling is not a valid digest reference, and every pin pattern keeps the same
+# assumption. Widen the token scan and the patterns together or not at all.
 _DIGEST_TOKEN = re.compile(r"(sha256:[0-9a-f]{64})")
 
 # Deliberate non-carriers: (path, digest) -> (occurrences, why it is prose or an
-# example and not a live pin). The count is how many occurrences are exempt; a
-# live reference reusing the digest is not covered by it. Keep this empty while
-# the surface allows it; each entry is an audit trail. None exists today.
-_IGNORED_DIGESTS: dict[tuple[str, str], tuple[int, str]] = {}
+# example and not a live pin, the exact line carrying it). The count is how many
+# occurrences are exempt and must equal the matching lines; a live reference
+# reusing the digest is not covered by it. Binding the entry to the line keeps
+# a replacement from passing on an unchanged count. Keep this empty while the
+# surface allows it; each entry is an audit trail. None exists today.
+_IGNORED_DIGESTS: dict[tuple[str, str], tuple[int, str, str]] = {}
 
 _IGNORED_DIRS = {".git", ".venv", "node_modules"}
 
@@ -108,21 +113,54 @@ def _pin_coverage(
 
 def _unowned_and_shared(
     root: Path,
-    ignored: dict[tuple[str, str], tuple[int, str]] | None = None,
+    ignored: dict[tuple[str, str], tuple[int, str, str]] | None = None,
 ) -> tuple[list[tuple[str, str]], list[tuple[str, str, set[str]]]]:
     ignored = _IGNORED_DIGESTS if ignored is None else ignored
     covered, owners = _pin_coverage(root)
-    unowned: list[tuple[str, str]] = []
-    shared: list[tuple[str, str, set[str]]] = []
+    seen: dict[tuple[str, str], int] = {}
     for path in _workflow_surface(root):
         name = path.relative_to(root).as_posix()
-        for digest, seen in _digest_token_counts(path).items():
-            exempted = ignored.get((name, digest), (0, ""))[0]
-            missing = seen - covered.get((name, digest), 0) - exempted
-            unowned.extend([(name, digest)] * max(missing, 0))
-            pins = owners.get((name, digest), set())
-            if len(pins) > 1:
-                shared.append((name, digest, pins))
+        for digest, count in _digest_token_counts(path).items():
+            seen[(name, digest)] = count
+
+    # An entry describes its file exactly: it must exempt at least one
+    # occurrence (zero is a silent no-op) and exactly the occurrences no pin
+    # reads. Any deviation is an error — an over-declared count would hide a
+    # live carrier, an under-declared one is stale, and a zero or negative
+    # count waives nothing while still claiming an audit trail.
+    for (name, digest), (exempted, reason, prose) in ignored.items():
+        if not reason.strip():
+            raise AssertionError(f"ignore entry {name} {digest} has no reason")
+        if exempted < 1:
+            raise AssertionError(
+                f"ignore entry {name} {digest} exempts {exempted} occurrence(s); "
+                "at least 1 is required"
+            )
+        remaining = seen.get((name, digest), 0) - covered.get((name, digest), 0)
+        if exempted != remaining:
+            raise AssertionError(
+                f"ignore entry {name} {digest} exempts {exempted} occurrence(s) "
+                f"but {remaining} are unowned"
+            )
+        if digest not in prose:
+            raise AssertionError(f"ignore entry {name} {digest} does not name the digest")
+        matching_lines = (root / name).read_text(encoding="utf-8").splitlines().count(prose)
+        found = matching_lines * prose.count(digest)
+        if found != exempted:
+            raise AssertionError(
+                f"ignore entry {name} {digest} covers {found} digest occurrence(s), "
+                f"not {exempted}; a replacement would waive a live carrier"
+            )
+
+    unowned: list[tuple[str, str]] = []
+    shared: list[tuple[str, str, set[str]]] = []
+    for (name, digest), count in seen.items():
+        exempted = ignored.get((name, digest), (0, ""))[0]
+        missing = count - covered.get((name, digest), 0) - exempted
+        unowned.extend([(name, digest)] * max(missing, 0))
+        pins = owners.get((name, digest), set())
+        if len(pins) > 1:
+            shared.append((name, digest, pins))
     return sorted(unowned), sorted(shared)
 
 
@@ -207,18 +245,22 @@ def test_a_drifted_pg18_ref_is_reported_by_its_pin(tmp_path: Path) -> None:
         check_pins.read_pins(tmp_path, pins=(pin,))
 
 
-def test_the_pg17_pin_needs_its_marker_lookahead() -> None:
-    """With the lookahead two refs per file; without it the pg18 ref leaks in."""
+@pytest.mark.parametrize("marker", ["# pg18", "#pg18", "#\tpg18"])
+def test_the_pg17_pin_needs_its_marker_lookahead(marker: str) -> None:
+    """The shipped pattern, not a local copy, must exclude the marked pg18 ref."""
     pin = _pgvector_pin()
     states = {state.pin.name: state for state in check_pins.read_pins(ROOT)}
 
     assert states["pgvector"].current != states["pgvector-pg18"].current
-    blind = replace(
-        pin,
-        pattern=r"^[ \t]+(?:image:[ \t]*)?pgvector/pgvector@(sha256:[0-9a-f]{64})",
+    marked = re.compile(pin.pattern, flags=re.MULTILINE)
+    pg18_line = (
+        "            pgvector/pgvector@sha256:"
+        + "b" * 64
+        + " "
+        + marker
+        + " prepared-server topology"
     )
-    with pytest.raises(check_pins.PinError, match=r"expected 2 match\(es\) in .*publish\.yml"):
-        check_pins.read_pins(ROOT, pins=(blind,))
+    assert marked.search(pg18_line) is None
 
 
 def test_a_marker_less_ref_would_enter_the_pg17_pin(tmp_path: Path) -> None:
@@ -253,12 +295,74 @@ def test_the_postgres_pattern_also_reads_the_image_form(tmp_path: Path) -> None:
     assert check_pins.read_pins(tmp_path, pins=(pin,))[0].current == digest
 
 
+@pytest.mark.parametrize("quote", ['"', "'"])
+def test_a_quoted_image_value_is_read_by_read_pins_and_the_guard(
+    tmp_path: Path, quote: str
+) -> None:
+    """A quoted YAML scalar is the same carrier; both readers must accept it."""
+    _copy_all_pin_files(tmp_path)
+    quoted = [
+        (
+            ".github/workflows/_test.yml",
+            r"image: (pgvector/pgvector@sha256:[0-9a-f]{64})",
+            "image: " + quote + r"\1" + quote,
+        ),
+        (
+            ".github/workflows/publish.yml",
+            r"^([ \t]+)(pgvector/pgvector@sha256:[0-9a-f]{64})([ \t]+# pg18\b.*)$",
+            r"\1" + quote + r"\2" + quote + r"\3",
+        ),
+        (
+            ".github/workflows/publish.yml",
+            r"^([ \t]+)(postgres:17@sha256:[0-9a-f]{64})$",
+            r"\1" + quote + r"\2" + quote,
+        ),
+    ]
+    for name, pattern, replacement in quoted:
+        path = tmp_path / name
+        text = path.read_text(encoding="utf-8")
+        rewritten = re.sub(pattern, replacement, text, count=1, flags=re.MULTILINE)
+        assert rewritten != text, f"{name}: fixture did not find {pattern}"
+        path.write_text(rewritten, encoding="utf-8")
+
+    states = {state.pin.name: state for state in check_pins.read_pins(tmp_path)}
+
+    assert states["pgvector"].current.startswith("sha256:")
+    assert states["pgvector-pg18"].current.startswith("sha256:")
+    assert states["postgres"].current.startswith("sha256:")
+    unowned, shared = _unowned_and_shared(tmp_path)
+    assert not unowned, f"quoted image values read as unowned: {unowned}"
+    assert not shared, f"quoted image values read as shared: {shared}"
+
+
 def test_every_digest_in_the_surface_belongs_to_exactly_one_pin() -> None:
     """Fail closed: a token no pin reads is drift waiting to happen (postgres:17 was one)."""
     unowned, shared = _unowned_and_shared(ROOT)
 
     assert not unowned, f"digests no pin reads: {unowned}"
     assert not shared, f"digests two pins claim: {shared}"
+
+
+def test_a_digest_two_pins_claim_is_shared(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Two pins matching one carrier land in shared; a single owner does not."""
+    shared_digest = "sha256:" + "c" * 64
+    single_digest = "sha256:" + "d" * 64
+    carrier = tmp_path / ".github" / "workflows" / "two.yml"
+    carrier.parent.mkdir(parents=True)
+    carrier.write_text(
+        f"    image: shared@{shared_digest}\n    image: only-first@{single_digest}\n",
+        encoding="utf-8",
+    )
+    both = r"^[ \t]+image: (?:shared|only-first)@(sha256:[0-9a-f]{64})"
+    only_shared = r"^[ \t]+image: shared@(sha256:[0-9a-f]{64})"
+    first = _pin("first", ((".github/workflows/two.yml", 2),), both)
+    second = _pin("second", ((".github/workflows/two.yml", 1),), only_shared)
+    monkeypatch.setattr(check_pins, "PINS", (first, second))
+
+    unowned, shared = _unowned_and_shared(tmp_path)
+
+    assert not unowned
+    assert shared == [(".github/workflows/two.yml", shared_digest, {"first", "second"})]
 
 
 def test_a_new_carrier_line_is_unowned(tmp_path: Path) -> None:
@@ -331,17 +435,19 @@ def test_an_unusual_docker_form_is_still_found(tmp_path: Path, command: str) -> 
     assert not shared
 
 
+def _prose_line(digest: str) -> str:
+    return f'      - run: echo "see image@{digest} in the docs"'
+
+
 def test_an_ignored_prose_example_is_not_reported(tmp_path: Path) -> None:
-    """Prose is the one exception, and it costs an explicit entry with a reason."""
+    """Prose is the one exception, and it costs an exact entry with a reason."""
     _copy_all_pin_files(tmp_path)
     digest = "sha256:" + "4" * 64
     extra = tmp_path / ".github/workflows/extra.yml"
     extra.parent.mkdir(parents=True, exist_ok=True)
-    extra.write_text(
-        f'    steps:\n      - run: echo "see image@{digest} in the docs"\n',
-        encoding="utf-8",
-    )
-    ignored = {(".github/workflows/extra.yml", digest): (1, "prose example, not a carrier")}
+    prose = _prose_line(digest)
+    extra.write_text(f"    steps:\n{prose}\n", encoding="utf-8")
+    ignored = {(".github/workflows/extra.yml", digest): (1, "prose example, not a carrier", prose)}
 
     unowned, shared = _unowned_and_shared(tmp_path)
 
@@ -355,9 +461,128 @@ def test_an_ignored_prose_example_is_not_reported(tmp_path: Path) -> None:
         extra.read_text(encoding="utf-8") + f'      - run: docker pull "live/db@{digest}"\n',
         encoding="utf-8",
     )
-    live, _shared = _unowned_and_shared(tmp_path, ignored=ignored)
 
-    assert live == [(".github/workflows/extra.yml", digest)]
+    with pytest.raises(AssertionError, match=r"exempts 1 .*but 2 are unowned"):
+        _unowned_and_shared(tmp_path, ignored=ignored)
+
+
+def test_replacing_an_ignored_prose_line_with_a_live_carrier_is_an_error(tmp_path: Path) -> None:
+    """An unchanged count cannot hide a prose line swapped for a live pull."""
+    _copy_all_pin_files(tmp_path)
+    digest = "sha256:" + "b" * 64
+    extra = tmp_path / ".github/workflows/extra.yml"
+    extra.parent.mkdir(parents=True, exist_ok=True)
+    prose = _prose_line(digest)
+    extra.write_text(f"    steps:\n{prose}\n", encoding="utf-8")
+    ignored = {(".github/workflows/extra.yml", digest): (1, "prose example, not a carrier", prose)}
+    extra.write_text(f'    steps:\n      - run: docker pull "live/db@{digest}"\n', encoding="utf-8")
+
+    with pytest.raises(AssertionError, match=r"covers 0 digest occurrence\(s\), not 1"):
+        _unowned_and_shared(tmp_path, ignored=ignored)
+
+
+def test_a_prose_line_with_the_digest_twice_exempts_both(tmp_path: Path) -> None:
+    """One line can carry two occurrences; the exemption counts occurrences."""
+    _copy_all_pin_files(tmp_path)
+    digest = "sha256:" + "d" * 64
+    extra = tmp_path / ".github/workflows/extra.yml"
+    extra.parent.mkdir(parents=True, exist_ok=True)
+    prose = f'      - run: echo "compare image@{digest} with mirror@{digest}"'
+    extra.write_text(f"    steps:\n{prose}\n", encoding="utf-8")
+    ignored = {(".github/workflows/extra.yml", digest): (2, "prose example", prose)}
+
+    unowned, shared = _unowned_and_shared(tmp_path, ignored=ignored)
+
+    assert not unowned
+    assert not shared
+
+
+def test_an_ignore_entry_must_bind_to_the_digest_line(tmp_path: Path) -> None:
+    """Binding to a line without the digest would not describe the exemption."""
+    _copy_all_pin_files(tmp_path)
+    digest = "sha256:" + "c" * 64
+    extra = tmp_path / ".github/workflows/extra.yml"
+    extra.parent.mkdir(parents=True, exist_ok=True)
+    extra.write_text(f"    steps:\n{_prose_line(digest)}\n", encoding="utf-8")
+    ignored = {(".github/workflows/extra.yml", digest): (1, "prose example", "    steps:")}
+
+    with pytest.raises(AssertionError, match="does not name the digest"):
+        _unowned_and_shared(tmp_path, ignored=ignored)
+
+
+def test_an_under_declared_ignore_count_is_an_error(tmp_path: Path) -> None:
+    """An entry that exempts fewer occurrences than the file carries is stale."""
+    _copy_all_pin_files(tmp_path)
+    digest = "sha256:" + "9" * 64
+    extra = tmp_path / ".github/workflows/extra.yml"
+    extra.parent.mkdir(parents=True, exist_ok=True)
+    prose = _prose_line(digest)
+    extra.write_text(
+        f'    steps:\n{prose}\n      - run: echo "and image@{digest} once more"\n',
+        encoding="utf-8",
+    )
+    ignored = {(".github/workflows/extra.yml", digest): (1, "prose example, not a carrier", prose)}
+
+    with pytest.raises(AssertionError, match=r"exempts 1 .*but 2 are unowned"):
+        _unowned_and_shared(tmp_path, ignored=ignored)
+
+
+@pytest.mark.parametrize("exempted", [-1, 0])
+def test_a_non_positive_ignore_count_is_an_error(tmp_path: Path, exempted: int) -> None:
+    """A count below one waives nothing but still claims an audit trail."""
+    _copy_all_pin_files(tmp_path)
+    digest = "sha256:" + "a" * 64
+    extra = tmp_path / ".github/workflows/extra.yml"
+    extra.parent.mkdir(parents=True, exist_ok=True)
+    prose = _prose_line(digest)
+    extra.write_text(f"    steps:\n{prose}\n", encoding="utf-8")
+    ignored = {(".github/workflows/extra.yml", digest): (exempted, "prose example", prose)}
+
+    with pytest.raises(AssertionError, match="at least 1 is required"):
+        _unowned_and_shared(tmp_path, ignored=ignored)
+
+
+def test_an_over_declared_ignore_count_cannot_waive_a_live_carrier(tmp_path: Path) -> None:
+    """An entry may never exempt more occurrences than the file leaves unowned."""
+    _copy_all_pin_files(tmp_path)
+    digest = "sha256:" + "6" * 64
+    extra = tmp_path / ".github/workflows/extra.yml"
+    extra.parent.mkdir(parents=True, exist_ok=True)
+    prose = _prose_line(digest)
+    extra.write_text(f"    steps:\n{prose}\n", encoding="utf-8")
+    ignored = {(".github/workflows/extra.yml", digest): (2, "prose example, not a carrier", prose)}
+
+    with pytest.raises(AssertionError, match=r"exempts 2 .*but 1 are unowned"):
+        _unowned_and_shared(tmp_path, ignored=ignored)
+
+
+def test_a_stale_ignore_entry_is_an_error(tmp_path: Path) -> None:
+    """The prose line is gone, so the entry would pre-authorise a later one."""
+    _copy_all_pin_files(tmp_path)
+    digest = "sha256:" + "7" * 64
+    extra = tmp_path / ".github/workflows/extra.yml"
+    extra.parent.mkdir(parents=True, exist_ok=True)
+    prose = _prose_line(digest)
+    extra.write_text(f"    steps:\n{prose}\n", encoding="utf-8")
+    ignored = {(".github/workflows/extra.yml", digest): (1, "prose example, not a carrier", prose)}
+    extra.write_text("    steps: []\n", encoding="utf-8")
+
+    with pytest.raises(AssertionError, match=r"exempts 1 .*but 0 are unowned"):
+        _unowned_and_shared(tmp_path, ignored=ignored)
+
+
+def test_an_ignore_entry_without_a_reason_is_an_error(tmp_path: Path) -> None:
+    """The reason is the audit trail; an empty one is not an entry."""
+    _copy_all_pin_files(tmp_path)
+    digest = "sha256:" + "8" * 64
+    extra = tmp_path / ".github/workflows/extra.yml"
+    extra.parent.mkdir(parents=True, exist_ok=True)
+    prose = _prose_line(digest)
+    extra.write_text(f"    steps:\n{prose}\n", encoding="utf-8")
+    ignored = {(".github/workflows/extra.yml", digest): (1, "   ", prose)}
+
+    with pytest.raises(AssertionError, match="has no reason"):
+        _unowned_and_shared(tmp_path, ignored=ignored)
 
 
 def test_missing_pin_is_an_error(tmp_path: Path) -> None:
