@@ -1,7 +1,7 @@
 /**
  * The Updates section (Task 3): the interval between the app's update checks,
- * in the settings page's own geometry. One field beside the profile form —
- * deliberately not a second dirty form: the save stands only while the answer
+ * in the settings page's own geometry. One field after the two dirty forms —
+ * deliberately not a third form: the save stands only while the answer
  * is valid (the kernel constants' bounds) and differs from the stored one, the
  * saved line answers on success, and a refusal keeps the answer beside its
  * retry.

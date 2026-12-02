@@ -1,7 +1,8 @@
 /**
  * The Allgemein surface (W7 Task 3) — the settings capability's first web
  * page, ported from the owner-approved harmonized `settings-allgemein-2`
- * draft onto the shell's tokens. Three blocks in the draft's geometry:
+ * draft onto the shell's tokens. Four blocks in the draft's geometry, plus
+ * the update check's small field:
  *
  * - Sprache & Aussehen, the immediate section: the three language cards and
  *   the theme's three appearance cards apply AT ONCE, through the existing
@@ -12,14 +13,19 @@
  *   swatch spans pin `color-scheme`, so the parchment swatch stays
  *   parchment and the ink swatch stays ink whatever theme the page wears —
  *   they depict the target, not the current state.
- * - Autoren-Profil, the one dirty form (`profileForm.tsx`), with the two
+ * - Autoren-Profil, the profile dirty form (`profileForm.tsx`), with the two
  *   real addresses the user-block menu doors land on: `#profil-sektion`
  *   and `#tagesziel-feld` — a hash navigation focuses the field it names.
- * - The offline note, the draft's card, carried inside the profile section.
+ * - Atelier-Standard (#905), the second dirty form
+ *   (`AtelierDefaultsForm.tsx`): the four wizard answers a new book
+ *   inherits, with its own dirty state and explicit diff-only save. The two
+ *   forms are independent — a save in one keeps the other's draft — because
+ *   each holds its answers in its own component.
+ * - The offline note, the draft's card, after both forms.
  *
- * W8 Task 9 adds exactly one thing to this page: the shared hub chrome
- * (`SettingsHub`, ruling 4) above the content — the content itself is
- * byte-stable, and the hub carries the two routes that exist.
+ * W8 Task 9 added the shared hub chrome (`SettingsHub`, ruling 4) above the
+ * content; #905 later adds the Atelier-Standard section, so the content is
+ * no longer byte-stable. The hub carries the two routes that exist.
  *
  * Honest states throughout: the loading skeleton while the strict read
  * stands, the outage face with its retry only for a read that failed with
@@ -40,7 +46,8 @@ import { useLanguageChoice } from "@shell/lib/language";
 import { useSettings, useTheme } from "@shell/lib/query";
 import { FOCUS } from "@shell/ui/card";
 
-import { ProfileForm } from "./profileForm";
+import { AtelierDefaultsForm } from "./AtelierDefaultsForm";
+import { OfflineNote, ProfileForm } from "./profileForm";
 import { UpdatesSection } from "./UpdatesSection";
 
 const SERIF = "[font-family:var(--font-serif)]";
@@ -82,8 +89,8 @@ export function SettingsPage() {
   return (
     <div id="main-content" data-testid="settings-page" aria-busy={settings.isPending} className="h-full overflow-y-auto">
       <div className="mx-auto max-w-3xl space-y-12 px-8 py-10 pb-24">
-        {/* BEGIN: the settings hub chrome (W8 ruling 4) — the only change
-            this page takes in PR 2: the content below is byte-stable. */}
+        {/* BEGIN: the settings hub chrome (W8 ruling 4) — it stands above the
+            content, which #905 extended with the Atelier-Standard section. */}
         <SettingsHub />
         {/* END: the hub chrome. */}
 
@@ -298,14 +305,21 @@ export function SettingsPage() {
               </section>
               {/* END: Sprache & Erscheinungsbild */}
 
-              {/* Autoren-Profil — the one dirty form, its section, the
-                  offline note; `#profil-sektion` and `#tagesziel-feld`
-                  live inside. */}
+              {/* Autoren-Profil — the profile dirty form; `#profil-sektion`
+                  and `#tagesziel-feld` live inside. */}
               <ProfileForm row={settings.data} />
 
-              {/* The update check's interval — one small field beside the
-                  profile form, the same row's write. */}
+              {/* Atelier-Standard — the second, independent dirty form, in
+                  the Stitch draft's position between the profile and the
+                  offline card. */}
+              <AtelierDefaultsForm row={settings.data} />
+
+              {/* The update check's interval — one small field after the two
+                  forms, the same row's write. */}
               <UpdatesSection row={settings.data} />
+
+              {/* The offline note, the draft's card, after both forms. */}
+              <OfflineNote />
             </>
           )
         )}
