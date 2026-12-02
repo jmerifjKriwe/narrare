@@ -5,7 +5,8 @@
   them on the basis of this document.
 - Date: 2026-11-30 — German draft of 2026-11-26, aligned with owner decisions on
   2026-11-30, written up in English on 2026-11-30; the operating-model amendment of
-  2026-12-01 is referenced, not decided here
+  2026-12-01 and the coreference amendment of 2026-12-02 are referenced, not decided
+  here
 - Type: target architecture and decision basis
 - Not an implementation plan: every building block gets its own Lane-A design with
   an E2E leg
@@ -21,24 +22,29 @@
 [v2 architecture spec](2026-10-21-narrare-v2-architecture-design.md), the
 architecture authority.
 
-## Dated decisions (alignment of 2026-11-30, operating model amended 2026-12-01)
+## Dated decisions (alignment of 2026-11-30, amended 2026-12-01 and 2026-12-02)
 
 The draft was aligned with owner decisions taken after 2026-11-26, including the
-operating-model amendment of 2026-12-01. The review blockers resolved in the draft
-stay resolved. The marker-free normal-form rule (D1) and the instance-neutral
-wording (D4) were set by the lead for this alignment; the owner reviews them with
-the approval.
+operating-model amendment of 2026-12-01 and the coreference amendment of 2026-12-02.
+The review blockers resolved in the draft stay resolved. The marker-free normal-form
+rule (D1) and the instance-neutral wording (D4) were set by the lead for this
+alignment; the owner reviews them with the approval.
 
 - **D1 — storage form of the scene (Form 2), owner decision of 2026-11-30.**
   Formatting markers — italic and bold only — are part of the stored scene text:
   no TipTap JSON as storage, no separate marks column. Evidence and anchor
   resolution, deterministic metrics, word counts and the LLM inputs read a
   marker-free normal form (§3, §9.1, §9.2, §11.1 to §11.3, §13, §21).
-- **D2 — coreference, staged, owner decision of 2026-11-30.** Stage 1 is
-  rule-based on the spaCy parser and applies to every user (German and French);
-  stage 2 is an optional LLM job, only with a provider. The open stance ("merit
-  and resource check needed", "Stanza or comparable") is replaced (§6.2, §11.2,
-  §11.4, §16, §17, §19).
+- **D2 — coreference, provider-only, owner decision of 2026-12-02.** Coreference is
+  a provider-only feature: with a model provider configured, one analysis job runs
+  on all third-person pronouns of a scene with the character list; users without a
+  provider get no coreference. There is no rule-based stage — two spikes measured
+  candidate hits of 28.8/58.3/37.8 %, at best 59.3/86.1/68.9 % with the gold list,
+  at a marking precision of 0 to 1.6 %, and missed the 90 % and 70 % bars. The
+  first spike's full-coverage LLM arm, with the gold list as a stand-in, resolved
+  96.6/100/98.7 % correctly at 2.6 to 3.4 % wrong merges. This amends the staged
+  decision of 2026-11-30 and the 2026-12-01 decision to widen stage 2 and re-spike
+  the rule stage (§6.2, §11.2, §11.4, §16, §17, §19).
 - **D3 — pgvector: confirmed unchanged; no change.**
 - **D4 — hosting.** The design does not decide the operating model. Instead of
   "local" it is instance-neutral: processing runs in the user's instance, whether
@@ -54,9 +60,8 @@ the approval.
 - **Addendum.** The questions to the owner are in "Open questions" (§19). Two of
   them are lead decisions the owner reviews with the approval: the marker-free
   normal form binds the analyses of strand B, and the formatting wave's design doc
-  decides for continuation and rewriting (§9.1, §11.3); for coreference stage 1 the
-  spike does the checklist, which continues to apply to the other spaCy features
-  (§16).
+  decides for continuation and rewriting (§9.1, §11.3); the spaCy checklist
+  continues to apply to the other linguistic features (§16).
 
 ## 1. Purpose of the concept
 
@@ -241,7 +246,7 @@ The existing project rules apply unchanged:
 | Hybrid retrieval | Planned when vector search becomes visibly weak as the entity or document count grows; `simple` text search for multilingual corpora (`…v2-foundation.md:661-663`) | Adopted. The design does not reverse the WP1 non-goal decision. |
 | ANN | No ANN, because `Vector()` without a dimension cannot be HNSW-indexed; revisit at about 100k chunks (`…v2-foundation.md:664-666`) | Adopted and re-examined by recall, latency and memory. |
 | Novel scope | `Document.novel_id` with NULL = library is planned but not built (`…v2-foundation.md:670-672`; `app/kernel/contracts/knowledge.py:180-197`) | Not assumed as reality. The library stays user-wide for now. |
-| Analysis order | Readability and coreference first (deterministic, without a model), then beta reader, sentiment, POV, voice and drift (`ROADMAP.md:138-139`) | Adopted. Coreference is decided as staged (§11.4): stage 1 rule-based for all users, stage 2 an optional LLM job only with a provider. |
+| Analysis order | Readability first (deterministic, without a model); coreference with a model provider, without a rule stage, then beta reader, sentiment, POV, voice and drift (`ROADMAP.md:138-140`) | Adopted. Coreference is provider-only (§11.4, owner decision 2026-12-02): one LLM job on all third-person pronouns with the character list; users without a provider get none. |
 | Analysis return | Every deferred analysis must justify its permanent effort (spec §11) | Every analysis surface gets its own merit gate. |
 | Evaluation | `eval-nightly` and the golden/VRT machinery were removed (spec §6) | Only optional, manual evaluation; no new CI gate and no baseline machinery. |
 
@@ -612,8 +617,9 @@ marker-free normal form of the scene text (§9.1); formatting markers are not
 counted.
 
 textstat and spaCy are candidates. Their concrete models, language packages,
-versions and resource costs must be checked before introduction. For coreference
-stage 1 the spaCy parser is already decided (§11.4).
+versions and resource costs must be checked before introduction. Coreference uses
+no spaCy stage (§11.4); spaCy remains a candidate for the other linguistic
+features.
 
 ### 11.3 LLM interpretation
 
@@ -643,26 +649,32 @@ Open questions).
 
 ### 11.4 Order and merit gate
 
-The existing roadmap decides: readability and coreference first (deterministic,
-without a model), then beta reader, sentiment, POV, voice and drift
-(`ROADMAP.md:138-139`).
+The existing roadmap decides: readability first, deterministic and without a model;
+coreference follows with a model provider, without a rule stage; then beta reader,
+sentiment, POV, voice and drift (`ROADMAP.md:138-140`).
 
-This design adopts that order. Coreference is decided as staged (owner decision of
-2026-11-30):
+This design adopts that order. Coreference is a provider-only feature (owner
+decision of 2026-12-02, amending the decisions of 2026-11-30 and 2026-12-01):
 
-- Stage 1 is rule-based on the spaCy parser and applies to every user, for German
-  and French: character list, name matching, an agreement filter from the
-  morphology, and a window. It is deterministic and explainable. The merit gate of
-  the analysis surfaces does not apply to it; its merit and resource check is the
-  spike (§16). On a third language see Open questions.
-- Stage 2 is an optional LLM job, only with a provider, and handles only the
-  pronouns stage 1 marked. It stays bound to the merit gate.
-- Ambiguous means: more than one matching character remains in the window.
-- Coreferee, Maverick-coref-de and CorPipe are rejected because of size, runtime
+- With a model provider configured, one analysis job runs on all third-person
+  pronouns of a scene with the character list. It resolves each pronoun to a
+  character, delivers its evidence and stays bound to the merit gate.
+- Users without a provider get no coreference. There is no rule-based stage and no
+  deterministic fallback.
+- Two spikes measured the rule stage: candidate hits of 28.8/58.3/37.8 % and,
+  with the gold character list and every lever, at best 59.3/86.1/68.9 %, at a
+  marking precision of 0 to 1.6 %. Both miss the working bars of 90 % candidate
+  hits and 70 % marking precision. The LLM values come from the first spike's
+  full-coverage arm, with the gold character list as a stand-in, one model, one
+  prompt, one endpoint and an AI annotator; that arm resolved 96.6/100/98.7 %
+  correctly at 2.6 to 3.4 % wrong merges. The second spike measured no LLM (§16).
+- Ambiguous means: more than one character comes into question as the referent.
+- Coreferee, Maverick-coref-de and CorPipe stay rejected because of size, runtime
   and licence.
-- A spike compares the rule stage with an LLM on a small gold set, in its own venv
-  outside the repository; it is being prepared. It measures Python 3.14, RAM and
-  latency and is the merit and resource check of stage 1 (§16).
+- The first spike measured Python 3.14, RAM and latency; the second re-measured
+  the rule variants on Python 3.14 and recorded their duration. Together they are
+  the merit and resource check of the surface (§16). On a third language see Open
+  questions.
 
 Every returning analysis surface must answer per spec §11 whether it justifies its
 permanent effort. The merit gate covers:
@@ -937,19 +949,19 @@ separately. On stochastic results, several runs and their spread are reported.
 | Embeddings | BGE-M3 or another real multilingual profile | To check |
 | Reranking | BGE-M3 INT8 via FastEmbed or an endpoint | Optional, to check |
 | Deterministic analysis | textstat | Suitable candidate |
-| Linguistic features | spaCy with German and French pipelines | Decided for coreference stage 1; suitable candidate for the other features |
+| Linguistic features | spaCy with German and French pipelines | Suitable candidate for the other linguistic features; not used for coreference (§11.4) |
 | Sentiment | VADER / TextBlob | Unsuitable for German and French literature |
-| Coreference | Stage 1: rules on the spaCy parser; stage 2: optional LLM job | Decided as staged; only stage 2 is bound to a provider |
+| Coreference | One LLM job on all third-person pronouns with the character list | Provider-only (owner decision 2026-12-02); no rule stage |
 | ANN | HNSW, later other methods | Benchmark-driven |
 | RAG evaluation | Ragas | Optional complement |
 
 No candidate is adopted for a high score alone. Beforehand, Python 3.14 support,
 licence, data flow, RAM, latency, cost and reproducibility must be checked.
 
-For coreference stage 1 this checklist is done by the spike (§11.4): it measures
-Python 3.14, RAM and latency and is thereby its merit and resource check; the
-licence (MIT) is clarified. For the other spaCy features the checklist continues to
-apply. (Lead decision the owner reviews with the approval; see Open questions.)
+For coreference the first spike measured Python 3.14, RAM and latency; the second
+re-measured the rule variants on Python 3.14 and recorded their duration. Together
+they are its merit and resource check (§11.4); the checklist continues to apply to
+the other spaCy features.
 
 ## 17. Order of decisions
 
@@ -962,9 +974,9 @@ This is not implementation planning but the order of subject-matter dependencies
 4. Introduce hybrid retrieval on the basis of the measurement.
 5. Specify the manuscript-analysis separation and the manuscript gold set.
 6. Begin the deterministic analysis with readability.
-7. Coreference stage 1 (rule-based on the spaCy parser) after readability, with the
-   spike as its merit and resource check (§16); stage 2 (optional LLM job) only
-   with a provider and after its own merit check.
+7. Coreference after readability: one provider-only LLM job on all third-person
+   pronouns with the character list, without a rule stage (§11.4); the completed
+   spike pair is its merit and resource check (§16).
 8. Add LLM analyses with review and evidence.
 9. Only then decide on reranker, ANN, batch and further analysis surfaces.
 10. Use Ragas optionally and outside the normal CI.
@@ -1018,13 +1030,17 @@ its own date, it is named.
   outside the normal CI, and no mandatory CI run with paid judge models arises.
 - The hybrid-retrieval target picture and the ANN triggers follow the existing
   plan.
-- Readability and coreference come before beta reader. Coreference is staged
-  (§11.4): stage 1 is rule-based on the spaCy parser and applies to every user,
-  stage 2 is an optional LLM job only with a provider; only stage 2 stays bound to
-  the merit gate of the analysis surfaces and to the provider; the merit and
-  resource check of stage 1 is done by the spike (§16). Ambiguous means: more than
-  one matching character remains in the window. Every other analysis surface needs
-  a merit gate.
+- Readability comes before coreference, which comes before beta reader.
+  Coreference is a provider-only feature (owner decision 2026-12-02, amending the
+  decisions of 2026-11-30 and 2026-12-01): with a model provider configured, one
+  analysis job runs on all third-person pronouns of a scene with the character
+  list; users without a provider get no coreference. There is no rule-based stage:
+  the rule stage missed the 90 % candidate-hit and 70 % marking-precision bars
+  (candidate hits 28.8/58.3/37.8 %, at best 59.3/86.1/68.9 % with the gold list;
+  marking precision 0 to 1.6 %). The first spike's full-coverage LLM arm, with the
+  gold list as a stand-in, resolved 96.6/100/98.7 % correctly at 2.6 to 3.4 %
+  wrong merges (§11.4, §16). Ambiguous means: more than one character comes into
+  question as the referent. Every other analysis surface needs a merit gate.
 
 ### Recommended preliminary decisions
 
@@ -1065,11 +1081,8 @@ Questions to the owner. Resolved questions name their date.
   continuation and rewriting on the stored text with markers.
 - Should the versioned scenes of the manuscript gold set carry formatting markers,
   so that the normal form and the metrics are checked under them? (§15.1)
-- Does English get a third rule language for coreference stage 1, or does it stay
-  with German and French? (§11.4)
-- Does the lead decision hold that the spike completes the checklist for
-  coreference stage 1 and that it continues to apply to the other spaCy features?
-  (§16)
+- Does English join German and French as a language for the coreference LLM job,
+  or does the job stay with German and French? (§11.4)
 - If the owner approves the four proposed rules of §6.4: where do they live — as
   standing rules in `docs/_shared/CONSTRAINTS.md`, which would exceed the spec's
   end-state target of at most five rules (spec §8), or as invariants of the
