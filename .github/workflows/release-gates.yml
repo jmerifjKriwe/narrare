@@ -295,9 +295,12 @@ jobs:
           start() {
             key=$(docker run --rm --entrypoint .venv/bin/python "$1" \
               -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())')
+            # The app refuses to boot without an embedding provider; this gate
+            # only needs the server to start and keep its database.
             docker run -d --name upgrade-app --network upgrade -p 8080:8000 \
               -e NARRE_DB_HOST=upgrade-pg -e NARRE_DB_NAME=narrare -e NARRE_DB_USER=narrare \
-              -e NARRE_DB_PASSWORD=narrare -e NARRE_SECRET_KEY="$key" "$1"
+              -e NARRE_DB_PASSWORD=narrare -e NARRE_SECRET_KEY="$key" \
+              -e NARRE_EMBEDDING_PROVIDER=fake "$1"
             for _ in $(seq 1 90); do
               curl -sf -o /dev/null "$base/" && return 0
               sleep 1
@@ -401,7 +404,8 @@ jobs:
             -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())')
           docker run -d --name ext-app --network ext \
             -e NARRE_DB_HOST=ext-plain -e NARRE_DB_NAME=narrare -e NARRE_DB_USER=narrare \
-            -e NARRE_DB_PASSWORD=narrare -e NARRE_SECRET_KEY="$key" narrare:candidate
+            -e NARRE_DB_PASSWORD=narrare -e NARRE_SECRET_KEY="$key" \
+            -e NARRE_EMBEDDING_PROVIDER=fake narrare:candidate
           code=$(docker wait ext-app)
           logs=$(docker logs ext-app 2>&1)
           echo "$logs" | tail -5
@@ -432,7 +436,8 @@ jobs:
             -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())')
           docker run -d --name ext-user --network ext -p 8091:8000 \
             -e NARRE_DB_HOST=ext-pg -e NARRE_DB_NAME=narrare -e NARRE_DB_USER=app \
-            -e NARRE_DB_PASSWORD=app -e NARRE_SECRET_KEY="$key" narrare:candidate
+            -e NARRE_DB_PASSWORD=app -e NARRE_SECRET_KEY="$key" \
+            -e NARRE_EMBEDDING_PROVIDER=fake narrare:candidate
           for _ in $(seq 1 90); do
             curl -sf -o /dev/null http://127.0.0.1:8091/ && break
             sleep 1
@@ -442,7 +447,7 @@ jobs:
         run: |
           set -euo pipefail
           docker run -d --name ext-incomplete --network ext \
-            -e NARRE_DB_HOST=ext-plain narrare:candidate
+            -e NARRE_DB_HOST=ext-plain -e NARRE_EMBEDDING_PROVIDER=fake narrare:candidate
           code=$(docker wait ext-incomplete)
           logs=$(docker logs ext-incomplete 2>&1)
           echo "$logs" | tail -3
