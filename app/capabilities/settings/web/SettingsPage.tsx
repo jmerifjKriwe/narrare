@@ -316,7 +316,7 @@ export function SettingsPage() {
 
               {/* The update check's interval — one small field after the two
                   forms, the same row's write. */}
-              <UpdatesSection row={settings.data} />
+              <UpdatesSection row={settings.data} rowVersion={settings.dataUpdatedAt} />
 
               {/* The offline note, the draft's card, after both forms. */}
               <OfflineNote />

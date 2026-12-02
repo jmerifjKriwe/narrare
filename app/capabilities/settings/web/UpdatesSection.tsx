@@ -50,13 +50,25 @@ function parseUpdateInterval(raw: string): number | "invalid" {
   return value;
 }
 
-export function UpdatesSection({ row }: { row: UpdatesRow }) {
+export function UpdatesSection({
+  row,
+  rowVersion,
+}: {
+  row: UpdatesRow;
+  rowVersion?: number;
+}) {
   const t = useTranslation();
   const updateSettings = useUpdateSettings();
 
   // The stored answer: the column's own value, the product default when the
-  // row carries none. The typed answer is local state beside it.
+  // row carries none. The typed answer is local state beside it. When another
+  // writer moves the row, the stored value or its read version changes and the
+  // local state must reconcile, or the field keeps a stale value with no way
+  // to save (#961).
   const stored = row.update_check_interval_days ?? UPDATE_INTERVAL_DEFAULT;
+  const [prevStored, setPrevStored] = useState(stored);
+  const [prevRowVersion, setPrevRowVersion] = useState(rowVersion);
+  const [prevLocale, setPrevLocale] = useState(row.locale);
   const [raw, setRaw] = useState(String(stored));
   const [saved, setSaved] = useState(false);
   // The answer the server accepted: until the row's refetch catches up (or a
@@ -64,6 +76,42 @@ export function UpdatesSection({ row }: { row: UpdatesRow }) {
   // cannot fire in the window where the rendered row is still pre-write.
   const [lastSaved, setLastSaved] = useState<number | null>(null);
   const [error, setError] = useState<Error | null>(null);
+
+  const rowVersionChanged = rowVersion !== prevRowVersion;
+  const settingsFetchStatus = queryClient.getQueryState(["settings", "read"])?.fetchStatus;
+  const localeOnlyPatch =
+    rowVersionChanged && stored === prevStored && row.locale !== prevLocale;
+  const localCachePatch = localeOnlyPatch && settingsFetchStatus === "fetching";
+  const staleLastSavedLock =
+    rowVersionChanged &&
+    !localCachePatch &&
+    lastSaved !== null &&
+    lastSaved !== stored;
+  if (stored !== prevStored || staleLastSavedLock) {
+    const ownSaveCaughtUp = stored === lastSaved;
+    setPrevStored(stored);
+    setPrevRowVersion(rowVersion);
+    setPrevLocale(row.locale);
+    setLastSaved(null);
+    if (!ownSaveCaughtUp) {
+      // Another writer moved the row: reset the stale answer, but keep a
+      // typed-but-unsaved draft so an in-flight external refetch does not
+      // erase the user's edit.
+      const current = parseUpdateInterval(raw);
+      const dirtyDraft =
+        current === "invalid"
+          ? raw.trim() !== String(prevStored)
+          : current !== prevStored && current !== lastSaved;
+      if (!dirtyDraft) setRaw(String(stored));
+      setSaved(false);
+      setError(null);
+    }
+    // Own save caught up: the invalidated read returned the value we just
+    // saved, so keep raw/saved/error as the user left them.
+  } else if (rowVersionChanged) {
+    setPrevRowVersion(rowVersion);
+    setPrevLocale(row.locale);
+  }
 
   const interval = parseUpdateInterval(raw);
   const valid = interval !== "invalid";
