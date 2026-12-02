@@ -172,3 +172,12 @@ exclude_lines = [
   "@abstractmethod",
   "\\.\\.\\.",  # Protocol: ... (Ellipsis) stubs
 ]
+
+[tool.mutmut]
+# mutmut 3 copies source_paths into a mutants/ sandbox and mutates only
+# only_mutate. Copy the whole app package so imports resolve, narrow mutation
+# to the kernel, and run only its tests for fast, representative feedback.
+source_paths = ["app/"]
+only_mutate = ["app/kernel/**/*.py"]
+pytest_add_cli_args_test_selection = ["app/kernel/tests"]
+pytest_add_cli_args = ["-q"]
