@@ -20,6 +20,10 @@ async def test_the_root_conftest_disposes_the_shared_engine_at_session_end() -> 
     from app.kernel.db.session import engine
 
     fixture = root_conftest._dispose_shared_engine  # pyright: ignore[reportPrivateUsage]
+    marker = fixture._fixture_function_marker  # pyright: ignore[reportPrivateUsage]
+    assert marker.scope == "session"
+    assert marker.autouse is True
+
     dispose = fixture._fixture_function()  # pyright: ignore[reportPrivateUsage]
 
     await anext(dispose)
