@@ -2,7 +2,9 @@
 # `just typecheck` + `just check-generated` + gitleaks. Called as
 # `./.github/workflows/_lint.yml` from ci.yml and nightly.yml, which were two
 # copies of the same job. The leading underscore keeps this file triggerless:
-# it does nothing on its own, only when called.
+# it does nothing on its own, only when called. A docs-only caller sets
+# `docs_only` and gets the documentation gate in place of code lint and
+# typecheck; generated files and the secrets scan stay on every run.
 
 on:
   workflow_call:
@@ -21,6 +23,12 @@ on:
         description: just version for the setup action.
         type: string
         required: true
+      docs_only:
+        description: >-
+          Only documentation changed: skip code lint and typecheck, run the docs gate.
+        type: boolean
+        required: false
+        default: false
 
 # Deny by default: the job below grants the one scope it uses.
 permissions: {}
@@ -61,7 +69,12 @@ jobs:
           pnpm-version: ${{ inputs.pnpm-version }}
           just-version: ${{ inputs.just-version }}
       - run: just lint
+        if: ${{ !inputs.docs_only }}
       - run: just typecheck
+        if: ${{ !inputs.docs_only }}
+      - name: Docs gate
+        if: ${{ inputs.docs_only }}
+        run: just test-docs
       - name: Generated files are current
         run: just check-generated
       - uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3
