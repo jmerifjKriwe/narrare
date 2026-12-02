@@ -200,7 +200,7 @@ jobs:
           docker network create e2e
           docker run -d --name e2e-pg --network e2e -p 5439:5432 \
             -e POSTGRES_USER=narrare -e POSTGRES_PASSWORD=narrare -e POSTGRES_DB=narrare \
-            pgvector/pgvector@sha256:7d0a41464797aeb9862dfdc0bbf1526b82cfd324cdd8036df19e3545f4a9ccb8
+            pgvector/pgvector@sha256:b513c48566e4777cd3370451400000c78eda6a08131d68f4c31d4a76f27bd8fd
           for _ in $(seq 1 60); do
             docker exec e2e-pg pg_isready -U narrare -d narrare && break
             sleep 1
@@ -331,7 +331,7 @@ jobs:
           docker network create upgrade
           docker run -d --name upgrade-pg --network upgrade -p 5439:5432 \
             -e POSTGRES_USER=narrare -e POSTGRES_PASSWORD=narrare -e POSTGRES_DB=narrare \
-            pgvector/pgvector@sha256:7d0a41464797aeb9862dfdc0bbf1526b82cfd324cdd8036df19e3545f4a9ccb8
+            pgvector/pgvector@sha256:b513c48566e4777cd3370451400000c78eda6a08131d68f4c31d4a76f27bd8fd
           for _ in $(seq 1 60); do
             docker exec upgrade-pg pg_isready -U narrare -d narrare && break
             sleep 1
@@ -411,7 +411,7 @@ jobs:
           docker network create ext
           docker run -d --name ext-plain --network ext \
             -e POSTGRES_USER=narrare -e POSTGRES_PASSWORD=narrare -e POSTGRES_DB=narrare \
-            postgres:17@sha256:748a18a54d3842d43bc156f0840d78029b8d349e0feca98c12b9c4ce3404a6b3
+            postgres:17@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
           for _ in $(seq 1 60); do
             docker exec ext-plain pg_isready -U narrare -d narrare && break
             sleep 1
@@ -434,7 +434,7 @@ jobs:
           # database, the app user only owns the tables.
           docker run -d --name ext-pg --network ext -p 5439:5432 \
             -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD=postgres \
-            pgvector/pgvector@sha256:c29f30688a9ad961691bdf0ec1650717cc132a5814619d80f80463d6e4c42e47
+            pgvector/pgvector@sha256:38681dc6eaf55308e2a4c6de392d131652dcfac70e1263e35cd9b5ea3fe39782 # pg18 — prepared-server topology
           for _ in $(seq 1 60); do
             docker exec ext-pg pg_isready -U postgres && break
             sleep 1
