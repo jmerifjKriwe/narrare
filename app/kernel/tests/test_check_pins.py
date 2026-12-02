@@ -53,39 +53,18 @@ def _postgres_pin() -> check_pins.Pin:
     return next(pin for pin in check_pins.PINS if pin.name == "postgres")
 
 
-# A real carrier is an `image:` value or a Docker image argument: on its own
-# line (`docker run` continuation) or a token on a `docker run` line. A digest
-# quoted inside prose or `echo` matches none of these, so a documentation line
-# cannot redden the guard.
-_CARRIER_LINE = re.compile(
-    r"^[ \t]*(?:-[ \t]+)?image:[ \t]*[\"']?"
-    r"[A-Za-z0-9][A-Za-z0-9./:_-]*@(sha256:[0-9a-f]{64})",
-    flags=re.MULTILINE,
-)
-_BARE_REF_LINE = re.compile(
-    r"^[ \t]*[A-Za-z0-9][A-Za-z0-9./:_-]*@(sha256:[0-9a-f]{64})"
-    r"[ \t]*(?:\\[ \t]*)?(?:#.*)?$",
-    flags=re.MULTILINE,
-)
-_RUN_REF = re.compile(r"(?<=\s)[A-Za-z0-9][A-Za-z0-9./:_-]*@(sha256:[0-9a-f]{64})(?=\s|$)")
-_DOCKER_IMAGE_CMD = re.compile(r"\bdocker[ \t]+(?:run|pull|create)\b")
+# Fail closed: every sha256 digest token in the carrier surface is a carrier
+# until an explicit entry says otherwise. Recognising Docker syntax forms is an
+# allowlist with a hole per form — two review rounds found the same defect twice,
+# and the next form would be a third. The token is the signal, not the syntax.
+_DIGEST_TOKEN = re.compile(r"(sha256:[0-9a-f]{64})")
+
+# Deliberate non-carriers: (path, digest) -> why it is prose or an example and
+# not a live pin. Keep this empty while the surface allows it; each entry is an
+# audit trail. None exists today.
+_IGNORED_DIGESTS: dict[tuple[str, str], str] = {}
 
 _IGNORED_DIRS = {".git", ".venv", "node_modules"}
-
-
-def _logical_lines(text: str) -> list[str]:
-    """Join backslash continuations, so a `docker run` owns its image line."""
-    lines: list[str] = []
-    pending = ""
-    for line in text.splitlines():
-        if line.rstrip().endswith("\\"):
-            pending += line.rstrip()[:-1] + " "
-            continue
-        lines.append(pending + line)
-        pending = ""
-    if pending:
-        lines.append(pending)
-    return lines
 
 
 def _compose_files(root: Path) -> list[Path]:
@@ -106,14 +85,8 @@ def _workflow_surface(root: Path) -> list[Path]:
     ]
 
 
-def _discovered_refs(path: Path) -> set[str]:
-    text = path.read_text(encoding="utf-8")
-    found = set(_CARRIER_LINE.findall(text))
-    found.update(_BARE_REF_LINE.findall(text))
-    for line in _logical_lines(text):
-        if _DOCKER_IMAGE_CMD.search(line):
-            found.update(_RUN_REF.findall(line))
-    return found
+def _digest_tokens(path: Path) -> set[str]:
+    return set(_DIGEST_TOKEN.findall(path.read_text(encoding="utf-8")))
 
 
 def _pin_owners(root: Path) -> dict[tuple[str, str], set[str]]:
@@ -128,13 +101,17 @@ def _pin_owners(root: Path) -> dict[tuple[str, str], set[str]]:
 
 def _unowned_and_shared(
     root: Path,
+    ignored: dict[tuple[str, str], str] | None = None,
 ) -> tuple[list[tuple[str, str]], list[tuple[str, str, set[str]]]]:
+    ignored = _IGNORED_DIGESTS if ignored is None else ignored
     owners = _pin_owners(root)
     unowned: list[tuple[str, str]] = []
     shared: list[tuple[str, str, set[str]]] = []
     for path in _workflow_surface(root):
         name = path.relative_to(root).as_posix()
-        for digest in _discovered_refs(path):
+        for digest in _digest_tokens(path):
+            if (name, digest) in ignored:
+                continue
             pins = owners.get((name, digest), set())
             if not pins:
                 unowned.append((name, digest))
@@ -270,8 +247,8 @@ def test_the_postgres_pattern_also_reads_the_image_form(tmp_path: Path) -> None:
     assert check_pins.read_pins(tmp_path, pins=(pin,))[0].current == digest
 
 
-def test_every_discovered_image_digest_belongs_to_exactly_one_pin() -> None:
-    """A carrier line no pin reads is drift waiting to happen (postgres:17 was one)."""
+def test_every_digest_in_the_surface_belongs_to_exactly_one_pin() -> None:
+    """Fail closed: a token no pin reads is drift waiting to happen (postgres:17 was one)."""
     unowned, shared = _unowned_and_shared(ROOT)
 
     assert not unowned, f"digests no pin reads: {unowned}"
@@ -291,50 +268,6 @@ def test_a_new_carrier_line_is_unowned(tmp_path: Path) -> None:
     assert not shared
 
 
-def test_a_documentation_reference_is_not_a_carrier(tmp_path: Path) -> None:
-    _copy_all_pin_files(tmp_path)
-    digest = "sha256:" + "f" * 64
-    extra = tmp_path / ".github/workflows/extra.yml"
-    extra.parent.mkdir(parents=True, exist_ok=True)
-    extra.write_text(f'    steps:\n      - run: echo "image@{digest}"\n', encoding="utf-8")
-
-    unowned, shared = _unowned_and_shared(tmp_path)
-
-    assert not unowned
-    assert not shared
-
-
-def test_a_continued_docker_run_argument_is_a_carrier(tmp_path: Path) -> None:
-    _copy_all_pin_files(tmp_path)
-    digest = "sha256:" + "2" * 64
-    extra = tmp_path / ".github/workflows/extra.yml"
-    extra.parent.mkdir(parents=True, exist_ok=True)
-    extra.write_text(
-        "    steps:\n      - run: |\n"
-        "          docker run -d \\\n"
-        f"            evil/db@{digest} postgres -c fsync=off\n",
-        encoding="utf-8",
-    )
-
-    unowned, shared = _unowned_and_shared(tmp_path)
-
-    assert unowned == [(".github/workflows/extra.yml", digest)]
-    assert not shared
-
-
-def test_a_docker_pull_argument_is_a_carrier(tmp_path: Path) -> None:
-    _copy_all_pin_files(tmp_path)
-    digest = "sha256:" + "3" * 64
-    extra = tmp_path / ".github/workflows/extra.yml"
-    extra.parent.mkdir(parents=True, exist_ok=True)
-    extra.write_text(f"    steps:\n      - run: docker pull evil/db@{digest}\n", encoding="utf-8")
-
-    unowned, shared = _unowned_and_shared(tmp_path)
-
-    assert unowned == [(".github/workflows/extra.yml", digest)]
-    assert not shared
-
-
 def test_a_nested_compose_file_is_scanned(tmp_path: Path) -> None:
     _copy_all_pin_files(tmp_path)
     digest = "sha256:" + "1" * 64
@@ -345,6 +278,56 @@ def test_a_nested_compose_file_is_scanned(tmp_path: Path) -> None:
     unowned, _shared = _unowned_and_shared(tmp_path)
 
     assert ("deploy/stack/docker-compose.yaml", digest) in unowned
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        'docker pull "evil/db@{digest}"',
+        "docker container run --rm evil/db@{digest}",
+        "docker image pull evil/db@{digest}",
+        'API="sha256:{hex}"; docker pull "evil/db@$API"',
+        "docker run -d \\\n            evil/db@{digest} postgres -c fsync=off",
+    ],
+)
+def test_an_unusual_docker_form_is_still_found(tmp_path: Path, command: str) -> None:
+    """A syntax allowlist leaves a hole per form; the digest token is the signal."""
+    _copy_all_pin_files(tmp_path)
+    digest = "sha256:" + "5" * 64
+    extra = tmp_path / ".github/workflows/extra.yml"
+    extra.parent.mkdir(parents=True, exist_ok=True)
+    extra.write_text(
+        "    steps:\n      - run: |\n          "
+        + command.format(digest=digest, hex=digest.removeprefix("sha256:"))
+        + "\n",
+        encoding="utf-8",
+    )
+
+    unowned, shared = _unowned_and_shared(tmp_path)
+
+    assert unowned == [(".github/workflows/extra.yml", digest)]
+    assert not shared
+
+
+def test_an_ignored_prose_example_is_not_reported(tmp_path: Path) -> None:
+    """Prose is the one exception, and it costs an explicit entry with a reason."""
+    _copy_all_pin_files(tmp_path)
+    digest = "sha256:" + "4" * 64
+    extra = tmp_path / ".github/workflows/extra.yml"
+    extra.parent.mkdir(parents=True, exist_ok=True)
+    extra.write_text(
+        f'    steps:\n      - run: echo "see image@{digest} in the docs"\n',
+        encoding="utf-8",
+    )
+    ignored = {(".github/workflows/extra.yml", digest): "prose example, not a carrier"}
+
+    unowned, shared = _unowned_and_shared(tmp_path)
+
+    assert unowned == [(".github/workflows/extra.yml", digest)]
+    allowed, shared = _unowned_and_shared(tmp_path, ignored=ignored)
+
+    assert not allowed
+    assert not shared
 
 
 def test_missing_pin_is_an_error(tmp_path: Path) -> None:
