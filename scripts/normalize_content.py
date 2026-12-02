@@ -1,9 +1,9 @@
 """One-time normalizer for canonical scene and entity content.
 
 Backfills rows written before the content profiles landed: scene bodies are
-normalized to ``scene-prose/1`` and entity bodies to ``entity-dossier/1``
-(including dropping a leading H1 that repeats the entity's name). It is a
-maintainer tool, not a read-path rewrite.
+normalized to the active scene profile (``scene-prose/2``, lists included) and
+entity bodies to ``entity-dossier/1`` (including dropping a leading H1 that
+repeats the entity's name). It is a maintainer tool, not a read-path rewrite.
 
 The default is a dry run: every row that would change prints a unified diff
 and nothing is written. ``--write`` applies the changes in one transaction.
@@ -26,6 +26,7 @@ from uuid import UUID
 from sqlalchemy import select
 
 from app.kernel.content import canonicalize
+from app.kernel.content.profiles import SCENE_PROFILE_ID
 from app.kernel.contracts.models import Chapter, Entity, Scene
 from app.kernel.db.session import Session
 
@@ -34,7 +35,6 @@ if TYPE_CHECKING:
 
     from app.kernel.content.ast import ProfileId
 
-SCENE_PROFILE: ProfileId = "scene-prose/1"
 ENTITY_PROFILE: ProfileId = "entity-dossier/1"
 
 
@@ -56,7 +56,7 @@ class Change:
 
 def scene_change(scene: Scene) -> Change | None:
     """The scene's canonical body, or None when it is already canonical."""
-    result = canonicalize(scene.body, SCENE_PROFILE)
+    result = canonicalize(scene.body, SCENE_PROFILE_ID)
     headings = tuple(line.strip() for line in scene.body.splitlines() if line.startswith("## "))
     if result.text == scene.body:
         return None
