@@ -21,6 +21,11 @@
  * cache refetch never resets a live caret. Every edit emits the whole body
  * as canonical text through `onChange` — the page's autosave owns the wire.
  *
+ * Paste and drop run through the same profile (`sceneClipboard`): plain text
+ * is parsed as canonical Markdown, rich HTML whose only formatting the
+ * profile supports keeps ProseMirror's slice, and anything else degrades
+ * deterministically with a visible, dismissible report.
+ *
  * The editable element is a real labelled textbox: @tiptap/core injects
  * role="textbox" in createView, but the React binding re-props the view from
  * the raw editorProps, so the explicit role/aria-multiline/aria-label keep
@@ -89,7 +94,22 @@ import { Icon } from "@shell/ui/icons";
 
 import { SceneProse } from "./SceneProse";
 import { sceneDocFromText, scenePlainText, sceneTextFromDoc } from "./sceneDoc";
+import { inspectClipboard, type ClipboardPayload } from "./sceneClipboard";
 import { activeSentence, type Continuation, type ZenFocusMode } from "./workspace";
+
+/** The report's construct labels — every profile degradation the clipboard
+ *  can produce, in the reader's language. */
+const CONSTRUCT_LABELS: Readonly<Record<string, MessageKey>> = {
+  blockquote: "writing.workspace.editor.pasteConstruct.blockquote",
+  code: "writing.workspace.editor.pasteConstruct.code",
+  code_block: "writing.workspace.editor.pasteConstruct.code_block",
+  heading: "writing.workspace.editor.pasteConstruct.heading",
+  image: "writing.workspace.editor.pasteConstruct.image",
+  link: "writing.workspace.editor.pasteConstruct.link",
+  list: "writing.workspace.editor.pasteConstruct.list",
+  raw_html: "writing.workspace.editor.pasteConstruct.raw_html",
+  table: "writing.workspace.editor.pasteConstruct.table",
+};
 
 /** The brand serif, the BookCover pattern: one stack, read from the token. */
 const SERIF = "[font-family:var(--font-serif)]";
@@ -535,6 +555,24 @@ export function SceneEditor({
   const overlayOpenRef = useRef(overlayOpen);
   overlayOpenRef.current = overlayOpen;
   const phase = continuation?.phase ?? "idle";
+  // The paste/drop report: construct keys, or null when there is nothing to
+  // say. The editor instance rides a ref so the handlers live in the
+  // editorProps object without rebuilding the editor.
+  const [pasteReport, setPasteReport] = useState<string[] | null>(null);
+  const editorRef = useRef<Editor | null>(null);
+
+  const handleClipboard = useCallback((payload: ClipboardPayload): boolean => {
+    const result = inspectClipboard(payload);
+    if (!result.handled) return false;
+    setPasteReport(result.constructs.length > 0 ? result.constructs : null);
+    if (result.insert !== null) {
+      const instance = editorRef.current;
+      if (instance === null) return false;
+      const document = sceneDocFromText(result.insert);
+      instance.chain().focus().insertContent(document.content ?? []).run();
+    }
+    return true;
+  }, []);
 
   const editor = useEditor({
     extensions: PROSE_EXTENSIONS,
@@ -547,8 +585,28 @@ export function SceneEditor({
         "aria-multiline": "true",
         "aria-label": label,
       },
+      handlePaste: (_view, event) => {
+        const data = event.clipboardData;
+        if (data === null) return false;
+        return handleClipboard({
+          text: data.getData("text/plain"),
+          html: data.getData("text/html"),
+          files: data.files.length,
+        });
+      },
+      handleDrop: (_view, event, _slice, moved) => {
+        if (moved) return false;
+        const data = event.dataTransfer;
+        if (data === null) return false;
+        return handleClipboard({
+          text: data.getData("text/plain"),
+          html: data.getData("text/html"),
+          files: data.files.length,
+        });
+      },
     },
   });
+  editorRef.current = editor;
 
   // The toolbar's pressed state is editor state, not render state: TipTap 3
   // does not re-render on every transaction, so `isActive` must be subscribed.
@@ -775,6 +833,37 @@ export function SceneEditor({
             className={`flex h-7 w-7 items-center justify-center rounded text-sm text-muted transition-colors hover:bg-surface-container hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS}`}
           >
             <span aria-hidden="true">—</span>
+          </button>
+        </div>
+      )}
+      {pasteReport !== null && pasteReport.length > 0 && (
+        <div
+          role="status"
+          data-testid="paste-report"
+          className="mb-2 flex items-start justify-between gap-2 rounded border border-border bg-panel px-3 py-2 font-sans text-meta text-foreground"
+        >
+          <p>
+            <span className="font-semibold">
+              {t("writing.workspace.editor.pasteReportTitle")}
+            </span>{" "}
+            {t("writing.workspace.editor.pasteReportBody", {
+              constructs: pasteReport
+                .map((construct) =>
+                  t(
+                    CONSTRUCT_LABELS[construct] ??
+                      "writing.workspace.editor.pasteConstruct.raw_html",
+                  ),
+                )
+                .join(", "),
+            })}
+          </p>
+          <button
+            type="button"
+            aria-label={t("writing.workspace.editor.pasteReportDismiss")}
+            onClick={() => setPasteReport(null)}
+            className={`flex h-6 w-6 shrink-0 items-center justify-center rounded text-muted transition-colors hover:bg-surface-container hover:text-foreground ${FOCUS}`}
+          >
+            <Icon name="cross" size={12} />
           </button>
         </div>
       )}

@@ -25,7 +25,7 @@ configure({ asyncUtilTimeout: 5000 });
 import userEvent from "@testing-library/user-event";
 import type { Editor } from "@tiptap/core";
 import { useEffect, useState } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { client } from "@shell/lib/api/client";
 import { applyLocale } from "@shell/lib/locale";
@@ -1053,5 +1053,87 @@ describe("the zen focus dimming (W4 Task 18) — the presets dim honestly", () =
       expect(paragraphs[3].className).toContain("zen-active-block");
       expect(paragraphs[0].className).toContain("zen-dim-block");
     });
+  });
+});
+
+describe("paste and drop go through the scene profile", () => {
+  // jsdom lays out nothing and has no elementFromPoint; ProseMirror's drop
+  // handler asks it for the drop target before the handleDrop prop runs.
+  beforeAll(() => {
+    Object.defineProperty(document, "elementFromPoint", {
+      configurable: true,
+      value: () => document.querySelector(".workspace-prose-live .ProseMirror") ?? document.body,
+    });
+  });
+  afterAll(() => {
+    Reflect.deleteProperty(document, "elementFromPoint");
+  });
+
+  function clipboard(text: string, html = "", files: unknown[] = []) {
+    return { getData: (type: string) => (type === "text/plain" ? text : type === "text/html" ? html : ""), files };
+  }
+
+  it("normalizes a pasted document and reports every changed construct", async () => {
+    const onChange = vi.fn();
+    render(<SceneEditor body="Start." onChange={onChange} label="Prosa" />);
+    const box = await screen.findByRole("textbox");
+    fireEvent.paste(box, {
+      clipboardData: clipboard(
+        "# Kapitel\n\n- eins\n- zwei\n\n`code`\n\n[Site](https://example.com)",
+      ),
+    });
+
+    const report = await screen.findByTestId("paste-report");
+    const reportText = report.textContent ?? "";
+    expect(reportText).toContain(de["writing.workspace.editor.pasteReportTitle"]);
+    for (const key of ["heading", "list", "code", "link"] as const) {
+      expect(reportText).toContain(de[`writing.workspace.editor.pasteConstruct.${key}`]);
+    }
+    await waitFor(() => expect(box.textContent).toContain("Kapitel"));
+    expect(box.textContent).not.toContain("#");
+    expect(onChange).toHaveBeenLastCalledWith(expect.stringContaining("Kapitel"));
+
+    fireEvent.click(
+      screen.getByRole("button", { name: de["writing.workspace.editor.pasteReportDismiss"] }),
+    );
+    expect(screen.queryByTestId("paste-report")).toBeNull();
+  });
+
+  it("turns pasted Markdown into real marks without a report", async () => {
+    render(<SceneEditor body="" onChange={() => {}} label="Prosa" />);
+    const box = await screen.findByRole("textbox");
+    fireEvent.paste(box, { clipboardData: clipboard("**fett** und *weich*") });
+
+    await waitFor(() => expect(box.querySelector("strong")?.textContent).toBe("fett"));
+    expect(box.querySelector("em")?.textContent).toBe("weich");
+    expect(screen.queryByTestId("paste-report")).toBeNull();
+  });
+
+  it("reports a pasted image and inserts nothing", async () => {
+    render(<SceneEditor body="Start." onChange={() => {}} label="Prosa" />);
+    const box = await screen.findByRole("textbox");
+    fireEvent.paste(box, {
+      clipboardData: clipboard("", '<img src="x.png">', [{ type: "image/png" }]),
+    });
+
+    const report = await screen.findByTestId("paste-report");
+    expect(report.textContent).toContain(
+      de["writing.workspace.editor.pasteConstruct.image"],
+    );
+    expect(box.textContent).toBe("Start.");
+  });
+
+  it("normalizes a dropped document the same way", async () => {
+    const onChange = vi.fn();
+    render(<SceneEditor body="Start." onChange={onChange} label="Prosa" />);
+    const box = await screen.findByRole("textbox");
+    fireEvent.drop(box, { dataTransfer: clipboard("# Kapitel\n\nText.") });
+
+    const report = await screen.findByTestId("paste-report");
+    expect(report.textContent).toContain(
+      de["writing.workspace.editor.pasteConstruct.heading"],
+    );
+    await waitFor(() => expect(box.textContent).toContain("Kapitel"));
+    expect(box.textContent).not.toContain("#");
   });
 });
