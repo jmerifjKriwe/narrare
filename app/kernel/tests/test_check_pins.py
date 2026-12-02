@@ -64,10 +64,12 @@ def _postgres_pin() -> check_pins.Pin:
 _DIGEST_TOKEN = re.compile(r"(sha256:[0-9a-f]{64})")
 
 # Deliberate non-carriers: (path, digest) -> (occurrences, why it is prose or an
-# example and not a live pin). The count is how many occurrences are exempt; a
-# live reference reusing the digest is not covered by it. Keep this empty while
-# the surface allows it; each entry is an audit trail. None exists today.
-_IGNORED_DIGESTS: dict[tuple[str, str], tuple[int, str]] = {}
+# example and not a live pin, the exact line carrying it). The count is how many
+# occurrences are exempt and must equal the matching lines; a live reference
+# reusing the digest is not covered by it. Binding the entry to the line keeps
+# a replacement from passing on an unchanged count. Keep this empty while the
+# surface allows it; each entry is an audit trail. None exists today.
+_IGNORED_DIGESTS: dict[tuple[str, str], tuple[int, str, str]] = {}
 
 _IGNORED_DIRS = {".git", ".venv", "node_modules"}
 
@@ -111,7 +113,7 @@ def _pin_coverage(
 
 def _unowned_and_shared(
     root: Path,
-    ignored: dict[tuple[str, str], tuple[int, str]] | None = None,
+    ignored: dict[tuple[str, str], tuple[int, str, str]] | None = None,
 ) -> tuple[list[tuple[str, str]], list[tuple[str, str, set[str]]]]:
     ignored = _IGNORED_DIGESTS if ignored is None else ignored
     covered, owners = _pin_coverage(root)
@@ -126,7 +128,7 @@ def _unowned_and_shared(
     # reads. Any deviation is an error — an over-declared count would hide a
     # live carrier, an under-declared one is stale, and a zero or negative
     # count waives nothing while still claiming an audit trail.
-    for (name, digest), (exempted, reason) in ignored.items():
+    for (name, digest), (exempted, reason, prose) in ignored.items():
         if not reason.strip():
             raise AssertionError(f"ignore entry {name} {digest} has no reason")
         if exempted < 1:
@@ -139,6 +141,14 @@ def _unowned_and_shared(
             raise AssertionError(
                 f"ignore entry {name} {digest} exempts {exempted} occurrence(s) "
                 f"but {remaining} are unowned"
+            )
+        if digest not in prose:
+            raise AssertionError(f"ignore entry {name} {digest} does not name the digest")
+        matching = (root / name).read_text(encoding="utf-8").splitlines().count(prose)
+        if matching != exempted:
+            raise AssertionError(
+                f"ignore entry {name} {digest} matches {matching} prose line(s), "
+                f"not {exempted}; a replacement would waive a live carrier"
             )
 
     unowned: list[tuple[str, str]] = []
@@ -424,17 +434,19 @@ def test_an_unusual_docker_form_is_still_found(tmp_path: Path, command: str) -> 
     assert not shared
 
 
+def _prose_line(digest: str) -> str:
+    return f'      - run: echo "see image@{digest} in the docs"'
+
+
 def test_an_ignored_prose_example_is_not_reported(tmp_path: Path) -> None:
     """Prose is the one exception, and it costs an exact entry with a reason."""
     _copy_all_pin_files(tmp_path)
     digest = "sha256:" + "4" * 64
     extra = tmp_path / ".github/workflows/extra.yml"
     extra.parent.mkdir(parents=True, exist_ok=True)
-    extra.write_text(
-        f'    steps:\n      - run: echo "see image@{digest} in the docs"\n',
-        encoding="utf-8",
-    )
-    ignored = {(".github/workflows/extra.yml", digest): (1, "prose example, not a carrier")}
+    prose = _prose_line(digest)
+    extra.write_text(f"    steps:\n{prose}\n", encoding="utf-8")
+    ignored = {(".github/workflows/extra.yml", digest): (1, "prose example, not a carrier", prose)}
 
     unowned, shared = _unowned_and_shared(tmp_path)
 
@@ -453,18 +465,46 @@ def test_an_ignored_prose_example_is_not_reported(tmp_path: Path) -> None:
         _unowned_and_shared(tmp_path, ignored=ignored)
 
 
+def test_replacing_an_ignored_prose_line_with_a_live_carrier_is_an_error(tmp_path: Path) -> None:
+    """An unchanged count cannot hide a prose line swapped for a live pull."""
+    _copy_all_pin_files(tmp_path)
+    digest = "sha256:" + "b" * 64
+    extra = tmp_path / ".github/workflows/extra.yml"
+    extra.parent.mkdir(parents=True, exist_ok=True)
+    prose = _prose_line(digest)
+    extra.write_text(f"    steps:\n{prose}\n", encoding="utf-8")
+    ignored = {(".github/workflows/extra.yml", digest): (1, "prose example, not a carrier", prose)}
+    extra.write_text(f'    steps:\n      - run: docker pull "live/db@{digest}"\n', encoding="utf-8")
+
+    with pytest.raises(AssertionError, match=r"matches 0 prose line\(s\), not 1"):
+        _unowned_and_shared(tmp_path, ignored=ignored)
+
+
+def test_an_ignore_entry_must_bind_to_the_digest_line(tmp_path: Path) -> None:
+    """Binding to a line without the digest would not describe the exemption."""
+    _copy_all_pin_files(tmp_path)
+    digest = "sha256:" + "c" * 64
+    extra = tmp_path / ".github/workflows/extra.yml"
+    extra.parent.mkdir(parents=True, exist_ok=True)
+    extra.write_text(f"    steps:\n{_prose_line(digest)}\n", encoding="utf-8")
+    ignored = {(".github/workflows/extra.yml", digest): (1, "prose example", "    steps:")}
+
+    with pytest.raises(AssertionError, match="does not name the digest"):
+        _unowned_and_shared(tmp_path, ignored=ignored)
+
+
 def test_an_under_declared_ignore_count_is_an_error(tmp_path: Path) -> None:
     """An entry that exempts fewer occurrences than the file carries is stale."""
     _copy_all_pin_files(tmp_path)
     digest = "sha256:" + "9" * 64
     extra = tmp_path / ".github/workflows/extra.yml"
     extra.parent.mkdir(parents=True, exist_ok=True)
+    prose = _prose_line(digest)
     extra.write_text(
-        f'    steps:\n      - run: echo "see image@{digest} in the docs"\n'
-        f'      - run: echo "and image@{digest} once more"\n',
+        f'    steps:\n{prose}\n      - run: echo "and image@{digest} once more"\n',
         encoding="utf-8",
     )
-    ignored = {(".github/workflows/extra.yml", digest): (1, "prose example, not a carrier")}
+    ignored = {(".github/workflows/extra.yml", digest): (1, "prose example, not a carrier", prose)}
 
     with pytest.raises(AssertionError, match=r"exempts 1 .*but 2 are unowned"):
         _unowned_and_shared(tmp_path, ignored=ignored)
@@ -477,11 +517,9 @@ def test_a_non_positive_ignore_count_is_an_error(tmp_path: Path, exempted: int) 
     digest = "sha256:" + "a" * 64
     extra = tmp_path / ".github/workflows/extra.yml"
     extra.parent.mkdir(parents=True, exist_ok=True)
-    extra.write_text(
-        f'    steps:\n      - run: echo "see image@{digest} in the docs"\n',
-        encoding="utf-8",
-    )
-    ignored = {(".github/workflows/extra.yml", digest): (exempted, "prose example")}
+    prose = _prose_line(digest)
+    extra.write_text(f"    steps:\n{prose}\n", encoding="utf-8")
+    ignored = {(".github/workflows/extra.yml", digest): (exempted, "prose example", prose)}
 
     with pytest.raises(AssertionError, match="at least 1 is required"):
         _unowned_and_shared(tmp_path, ignored=ignored)
@@ -493,11 +531,9 @@ def test_an_over_declared_ignore_count_cannot_waive_a_live_carrier(tmp_path: Pat
     digest = "sha256:" + "6" * 64
     extra = tmp_path / ".github/workflows/extra.yml"
     extra.parent.mkdir(parents=True, exist_ok=True)
-    extra.write_text(
-        f'    steps:\n      - run: echo "see image@{digest} in the docs"\n',
-        encoding="utf-8",
-    )
-    ignored = {(".github/workflows/extra.yml", digest): (2, "prose example, not a carrier")}
+    prose = _prose_line(digest)
+    extra.write_text(f"    steps:\n{prose}\n", encoding="utf-8")
+    ignored = {(".github/workflows/extra.yml", digest): (2, "prose example, not a carrier", prose)}
 
     with pytest.raises(AssertionError, match=r"exempts 2 .*but 1 are unowned"):
         _unowned_and_shared(tmp_path, ignored=ignored)
@@ -509,11 +545,9 @@ def test_a_stale_ignore_entry_is_an_error(tmp_path: Path) -> None:
     digest = "sha256:" + "7" * 64
     extra = tmp_path / ".github/workflows/extra.yml"
     extra.parent.mkdir(parents=True, exist_ok=True)
-    extra.write_text(
-        f'    steps:\n      - run: echo "see image@{digest} in the docs"\n',
-        encoding="utf-8",
-    )
-    ignored = {(".github/workflows/extra.yml", digest): (1, "prose example, not a carrier")}
+    prose = _prose_line(digest)
+    extra.write_text(f"    steps:\n{prose}\n", encoding="utf-8")
+    ignored = {(".github/workflows/extra.yml", digest): (1, "prose example, not a carrier", prose)}
     extra.write_text("    steps: []\n", encoding="utf-8")
 
     with pytest.raises(AssertionError, match=r"exempts 1 .*but 0 are unowned"):
@@ -526,11 +560,9 @@ def test_an_ignore_entry_without_a_reason_is_an_error(tmp_path: Path) -> None:
     digest = "sha256:" + "8" * 64
     extra = tmp_path / ".github/workflows/extra.yml"
     extra.parent.mkdir(parents=True, exist_ok=True)
-    extra.write_text(
-        f'    steps:\n      - run: echo "see image@{digest} in the docs"\n',
-        encoding="utf-8",
-    )
-    ignored = {(".github/workflows/extra.yml", digest): (1, "   ")}
+    prose = _prose_line(digest)
+    extra.write_text(f"    steps:\n{prose}\n", encoding="utf-8")
+    ignored = {(".github/workflows/extra.yml", digest): (1, "   ", prose)}
 
     with pytest.raises(AssertionError, match="has no reason"):
         _unowned_and_shared(tmp_path, ignored=ignored)
