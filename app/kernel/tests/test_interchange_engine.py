@@ -578,6 +578,10 @@ async def test_a_split_scene_body_round_trips_lists_through_the_archive(
         (scene for scene in await _scenes(novel_id) if scene.chapter_id == chapter.id),
         key=lambda scene: scene.position,
     )
+    # Tight input nests `- zwei` directly under `- eins`; the stored body is
+    # the serializer's canonical loose form. The blank line is the serializer's
+    # block separation between the item's paragraph and its nested list — the
+    # renderer still draws one nested list, not a data change.
     assert [(scene.title, scene.body) for scene in scenes] == [("Szene", "- eins\n\n    - zwei")]
 
     _, files = await _export(novel_id)

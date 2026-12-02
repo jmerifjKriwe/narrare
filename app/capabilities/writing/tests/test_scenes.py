@@ -785,6 +785,27 @@ async def test_scene_word_count_ignores_list_markers() -> None:
     assert scene["word_count"] == 3
 
 
+async def test_scene_word_count_keeps_escaped_literal_markers() -> None:
+    """A serialized literal marker is prose, not structure: the SQL strip
+    leaves it for the projection, which keeps the marker token. A 10-digit
+    number line is not an ordered marker under CommonMark, so it stays prose
+    too."""
+    bodies = (
+        "\\- keine Liste",
+        "\\+ keine Liste",
+        "1\\. keine Liste",
+        "\\---",
+        "\\## keine Ueberschrift",
+        "1234567890. keine Liste",
+    )
+    async with _client() as client:
+        chapter_id = await _create_chapter(client, await _create_novel(client))
+        for body in bodies:
+            scene = await _create_scene(client, chapter_id, body=body)
+            expected = len(project_text(body, SCENE_PROFILE_ID).split())
+            assert scene["word_count"] == expected, body
+
+
 async def test_scene_word_count_matches_the_shared_content_projection() -> None:
     corpus_path = (
         Path(__file__).resolve().parents[4]
@@ -815,6 +836,8 @@ async def test_a_scene_write_stores_canonical_profile_text() -> None:
         chapter_id = await _create_chapter(client, await _create_novel(client))
         created = await _create_scene(client, chapter_id, body="## Heading\n\n**fett**")
         assert created["body"] == "Heading\n\n**fett**"
+        listed = await _create_scene(client, chapter_id, body="- item")
+        assert listed["body"] == "- item"
         updated = await client.put(
             f"/api/writing/scenes/{created['id']}",
             json={"body": "- item\n\n*soft*"},

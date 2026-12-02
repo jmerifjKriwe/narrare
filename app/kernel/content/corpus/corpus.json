@@ -325,6 +325,14 @@
       "normalizations": []
     },
     {
+      "name": "scene-v2-escaped-markers",
+      "profile": "scene-prose/2",
+      "source": "\\- keine Liste\n\n\\+ keine Liste\n\n1\\. keine Liste\n\n\\---\n\n\\## keine Ueberschrift",
+      "canonical": "\\- keine Liste\n\n\\+ keine Liste\n\n1\\. keine Liste\n\n\\---\n\n\\## keine Ueberschrift",
+      "plain": "- keine Liste\n\n+ keine Liste\n\n1. keine Liste\n\n---\n\n## keine Ueberschrift",
+      "normalizations": []
+    },
+    {
       "name": "scene-v2-heading-degrades",
       "profile": "scene-prose/2",
       "source": "## Ueberschrift\n\nText.",

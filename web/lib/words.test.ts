@@ -59,6 +59,18 @@ describe("countWords", () => {
     expect(countWords("1. eins\n2. zwei")).toBe(2);
   });
 
+  it("keeps escaped literal markers as prose", () => {
+    // The serializer guards a marker authored as prose with a backslash, so
+    // the projection keeps the marker text and it counts as a word.
+    expect(countWords("\\- keine Liste")).toBe(3);
+    expect(countWords("\\+ keine Liste")).toBe(3);
+    expect(countWords("1\\. keine Liste")).toBe(3);
+    expect(countWords("\\---")).toBe(1);
+    expect(countWords("\\## keine Ueberschrift")).toBe(3);
+    // Ten digits are past CommonMark's ordered-marker bound: still prose.
+    expect(countWords("1234567890. keine Liste")).toBe(3);
+  });
+
   it("agrees with the shared corpus projection", () => {
     const corpus = JSON.parse(
       readFileSync(new URL("../../app/kernel/content/corpus/corpus.json", import.meta.url), "utf8"),
