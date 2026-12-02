@@ -256,7 +256,8 @@ a providers/models split in the settings surface, i18n, tests, an extended E2E.
   the profile's model and tunables. `_merged` takes the provider's vendor.
   `ANTHROPIC_DEFAULT_BASE_URL = "https://api.anthropic.com/v1"` is the anthropic
   branch's default; the settings gate applies the same rules to `openai-chat`
-  and `anthropic` (model required, key required for a remote host, https only).
+  and `anthropic` (model required, key required for a remote host, https for a
+  public host; a private target may keep cleartext http).
   The audit's `profile_id` keeps naming the model profile; `provider_kind`,
   `model` and `base_url` are unchanged in shape.
 - `anthropic_messages.py` (new): the adapter, same interface as
@@ -312,8 +313,34 @@ Wire mapping for Claude:
   model create/update/read, `kind` create-only as today.
 - `providers_service.py` / `models_service.py` (renamed from
   `profiles_service.py`): the provider and model services; the gate (model
-  required, remote key required, https), masked keys, the default flip in one
-  transaction.
+  required, remote key required, https for a public host), masked keys, the
+  default flip in one transaction.
+- The gate spares a **private target** from the https rule: cleartext `http://`
+  is allowed to an address literal in RFC1918 (`10/8`, `172.16/12`,
+  `192.168/16`), `127.0.0.0/8`, `169.254.0.0/16`, `::1`, `fc00::/7` or
+  `fe80::/10`, and to a name ending in `.lan`, `.local`, `.internal` or
+  `.home.arpa` — or the bare label itself (`local` as well as `host.local`) —
+  matched case-insensitively on an exact label boundary. An IPv4-mapped IPv6
+  literal (`::ffff:192.168.1.1`) is unwrapped to its IPv4 address before the
+  block comparison. This is the normal homelab layout, a key included. The
+  check compares literals in `ipaddress` and matches suffixes; it never
+  resolves a name, because a validator must not gain a network side effect and
+  its latency in the request path. Public hosts stay https-only, an endpoint
+  with no host (`https:host`, `https://`) is refused like any other unusable
+  `base_url`, and the key requirement is unchanged. A cleartext refusal carries
+  its own sentence — http is cleartext for a non-local host, with both ways out
+  (https, or an endpoint on this machine or the local network), and the API
+  key named only when one is actually sent — and never calls the present,
+  well-formed `base_url` missing or unusable.
+
+  **Known limit, deliberately unchanged:** discovery keeps its stricter
+  credential rule. It never sends a key over plain http to a host
+  `needs_api_key` calls remote, so a LAN endpoint at `http://…` is asked
+  anonymously even though the gate now accepts it with a key. A LAN server
+  that requires auth therefore lists no models through discovery (the 401
+  surfaces as a 502); the provider still saves, inference calls carry the key,
+  and model ids can be entered by hand. Loosening discovery's rule is a
+  separate security decision.
 
 ### Web — `app/capabilities/settings/web/`
 

@@ -40,6 +40,8 @@ pytestmark = pytest.mark.timeout(30)
 SECRET = "sk-test-secret"
 REMOTE = "https://api.vendor.example/v1"
 LOCAL = "http://127.0.0.1:9/v1"
+LAN_IP = "http://192.168.1.42:8080/v1"
+LAN_NAME = "http://ollama.lan:11434/v1"
 
 OTHER = uuid4()
 
@@ -470,6 +472,39 @@ async def test_a_half_configured_provider_is_refused_with_named_fields(
     assert (await client.get("/api/settings/providers")).json() == []
 
 
+async def test_the_missing_field_sentence_is_unchanged(client: AsyncClient) -> None:
+    """The field-is-absent wording stays byte-identical; only the cleartext case differs."""
+    no_base_url = await client.post(
+        "/api/settings/providers",
+        json={"name": "Ohne Ziel", "kind": "openai-chat"},
+    )
+    assert no_base_url.status_code == 422
+    assert no_base_url.json()["detail"] == [
+        {
+            "loc": ["body", "base_url"],
+            "msg": (
+                "a half-configured openai-chat provider is refused; missing or unusable: base_url"
+            ),
+            "type": "value_error",
+        }
+    ]
+
+    no_key = await client.post(
+        "/api/settings/providers",
+        json={"name": "Ohne Schlüssel", "kind": "openai-chat", "base_url": REMOTE},
+    )
+    assert no_key.status_code == 422
+    assert no_key.json()["detail"] == [
+        {
+            "loc": ["body", "api_key"],
+            "msg": (
+                "a half-configured openai-chat provider is refused; missing or unusable: api_key"
+            ),
+            "type": "value_error",
+        }
+    ]
+
+
 async def test_an_anthropic_provider_is_gated_like_openai_chat(client: AsyncClient) -> None:
     """The second remote kind: remote needs a key, and https when a key travels."""
     keyless_remote = await client.post(
@@ -542,6 +577,159 @@ async def test_a_remote_http_endpoint_carrying_a_key_is_refused(client: AsyncCli
     assert secure.status_code == 201, secure.text
 
 
+async def test_a_private_network_endpoint_accepts_cleartext_http_with_a_key(
+    client: AsyncClient,
+) -> None:
+    """A homelab endpoint on the LAN is a private target: http is allowed."""
+    response = await client.post(
+        "/api/settings/providers",
+        json={
+            "name": "Homelab",
+            "kind": "openai-chat",
+            "base_url": LAN_IP,
+            "api_key": SECRET,
+        },
+    )
+    assert response.status_code == 201, response.text
+    assert response.json()["base_url"] == LAN_IP
+
+
+async def test_a_private_name_endpoint_accepts_cleartext_http_with_a_key(
+    client: AsyncClient,
+) -> None:
+    """A ``.lan`` name is a private target too, so the cleartext endpoint saves."""
+    response = await client.post(
+        "/api/settings/providers",
+        json={
+            "name": "Ollama",
+            "kind": "openai-chat",
+            "base_url": LAN_NAME,
+            "api_key": SECRET,
+        },
+    )
+    assert response.status_code == 201, response.text
+    assert response.json()["base_url"] == LAN_NAME
+
+
+@pytest.mark.parametrize(
+    ("host", "private"),
+    [
+        ("10.1.2.3", True),
+        ("172.15.0.1", False),
+        ("172.16.0.1", True),
+        ("172.31.255.255", True),
+        ("172.32.0.1", False),
+        ("192.168.1.42", True),
+        ("127.0.0.1", True),
+        ("127.255.255.255", True),
+        ("169.254.1.1", True),
+        ("169.255.0.1", False),
+        ("8.8.8.8", False),
+        ("::1", True),
+        ("fc00::1", True),
+        ("fe80::1", True),
+        ("2001:db8::1", False),
+        ("::ffff:192.168.1.1", True),
+        ("::ffff:c0a8:0101", True),
+        ("::ffff:8.8.8.8", False),
+        ("ollama.lan", True),
+        ("host.local", True),
+        ("db.internal", True),
+        ("printer.home.arpa", True),
+        ("OLLAMA.LAN", True),
+        ("host.lan.", True),
+        ("local", True),
+        ("lan", True),
+        ("home.arpa", True),
+        ("notlan", False),
+        ("foo.lanx", False),
+        ("lan.example.com", False),
+        ("evil.local.example.com", False),
+        ("", False),
+        (None, False),
+    ],
+)
+def test_the_private_target_check_reads_literals_and_name_suffixes(
+    host: str | None, private: bool
+) -> None:
+    """The definition is explicit: these blocks and endings, nothing resolved."""
+    assert providers_service._is_private_endpoint(host) is private  # pyright: ignore[reportPrivateUsage]
+
+
+async def test_a_public_cleartext_endpoint_names_the_cleartext_reason(
+    client: AsyncClient,
+) -> None:
+    """A public http endpoint is still refused, and the message says why."""
+    response = await client.post(
+        "/api/settings/providers",
+        json={
+            "name": "Klar",
+            "kind": "openai-chat",
+            "base_url": "http://api.vendor.example/v1",
+            "api_key": SECRET,
+        },
+    )
+    assert response.status_code == 422
+    detail = response.json()["detail"]
+    assert [entry["loc"] for entry in detail] == [["body", "base_url"]]
+    message = detail[0]["msg"]
+    assert "cleartext" in message
+    assert "https" in message
+    assert "API key" in message  # a key is present, so the message names it
+    assert "missing" not in message
+    assert "unusable: base_url" not in message
+    assert (await client.get("/api/settings/providers")).json() == []
+
+    # The public host itself is fine over https: only the scheme is refused.
+    secure = await client.post(
+        "/api/settings/providers",
+        json={"name": "Sicher", "kind": "openai-chat", "base_url": REMOTE, "api_key": SECRET},
+    )
+    assert secure.status_code == 201, secure.text
+
+
+async def test_a_keyless_public_cleartext_endpoint_names_no_key(client: AsyncClient) -> None:
+    """Without a key there is no credential to lose; the message must not claim one."""
+    response = await client.post(
+        "/api/settings/providers",
+        json={"name": "Klar", "kind": "openai-chat", "base_url": "http://api.vendor.example/v1"},
+    )
+    assert response.status_code == 422
+    by_field = {entry["loc"][-1]: entry["msg"] for entry in response.json()["detail"]}
+    assert set(by_field) == {"api_key", "base_url"}
+    assert by_field["api_key"] == (
+        "a half-configured openai-chat provider is refused; missing or unusable: api_key"
+    )
+    assert "cleartext" in by_field["base_url"]
+    assert "https" in by_field["base_url"]
+    assert "API key" not in by_field["base_url"]
+
+
+async def test_a_keyless_lan_name_provider_still_needs_a_key(client: AsyncClient) -> None:
+    """The name form is exempt from only the scheme rule, exactly as the IP form."""
+    response = await client.post(
+        "/api/settings/providers",
+        json={"name": "Ollama", "kind": "openai-chat", "base_url": LAN_NAME},
+    )
+    assert response.status_code == 422
+    detail = response.json()["detail"]
+    assert [entry["loc"] for entry in detail] == [["body", "api_key"]]
+    assert "missing or unusable: api_key" in detail[0]["msg"]
+
+
+async def test_a_keyless_lan_http_provider_still_needs_a_key(client: AsyncClient) -> None:
+    """The private-target exemption lifts the scheme rule, never the key rule."""
+    response = await client.post(
+        "/api/settings/providers",
+        json={"name": "Ohne Schlüssel", "kind": "openai-chat", "base_url": LAN_IP},
+    )
+    assert response.status_code == 422
+    detail = response.json()["detail"]
+    # The cleartext endpoint is allowed now; only the missing key is named.
+    assert [entry["loc"] for entry in detail] == [["body", "api_key"]]
+    assert "missing or unusable: api_key" in detail[0]["msg"]
+
+
 async def test_a_bare_endpoint_without_scheme_is_refused(client: AsyncClient) -> None:
     """``not-a-url`` has no host, so it counts as remote and never as https."""
     response = await client.post(
@@ -550,6 +738,46 @@ async def test_a_bare_endpoint_without_scheme_is_refused(client: AsyncClient) ->
     )
     assert response.status_code == 422
     assert "base_url" in response.text
+
+
+@pytest.mark.parametrize(
+    "endpoint",
+    [
+        "https:/192.168.1.20:8080/v1",
+        "https:host",
+        "HTTPS:HOST",
+        "http:/host",
+        "https://",  # the old startswith accepted this one: tightened on purpose
+    ],
+)
+async def test_an_endpoint_without_a_host_is_refused_as_base_url(
+    client: AsyncClient, endpoint: str
+) -> None:
+    """A scheme alone is not an endpoint; broken config never reaches a call.
+
+    The old ``startswith("https://")`` refused the slash-less forms, and the
+    first https check after the private-target change let them through with an
+    empty host. The authority is part of what the gate vets now, so every form
+    is a missing-field refusal with the unchanged sentence. ``https://`` was
+    accepted before (it starts with the prefix); pinning it as refused is the
+    deliberate tightening, because the stored row could never answer.
+    """
+    response = await client.post(
+        "/api/settings/providers",
+        json={
+            "name": "Ohne Host",
+            "kind": "openai-chat",
+            "base_url": endpoint,
+            "api_key": SECRET,
+        },
+    )
+    assert response.status_code == 422, response.text
+    detail = response.json()["detail"]
+    assert [entry["loc"] for entry in detail] == [["body", "base_url"]]
+    assert detail[0]["msg"] == (
+        "a half-configured openai-chat provider is refused; missing or unusable: base_url"
+    )
+    assert (await client.get("/api/settings/providers")).json() == []
 
 
 async def test_a_local_endpoint_still_needs_no_key(client: AsyncClient) -> None:
@@ -578,6 +806,20 @@ async def test_a_patch_to_a_remote_http_endpoint_is_refused_with_a_stored_key(
     assert "base_url" in response.text
     stored = (await client.get("/api/settings/providers")).json()[0]
     assert stored["base_url"] == "http://127.0.0.1:9/v1"
+
+
+async def test_a_patch_to_a_private_http_endpoint_keeps_the_stored_key(
+    client: AsyncClient,
+) -> None:
+    """A LAN cleartext endpoint is a private target: the stored key may move there."""
+    provider = await _create(client, "Umzug")
+    response = await client.patch(
+        f"/api/settings/providers/{provider['id']}",
+        json={"base_url": LAN_IP},
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["base_url"] == LAN_IP
+    assert response.json()["api_key_mask"] == "sk-…cret"  # the stored key is intact
 
 
 async def test_a_patch_cannot_clear_the_name(client: AsyncClient) -> None:

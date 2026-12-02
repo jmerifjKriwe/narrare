@@ -179,7 +179,15 @@ def _refusal(error: ProfileRefusedError | ProviderRefusedError) -> HTTPException
     return HTTPException(
         status_code=422,
         detail=[
-            {"loc": ["body", field], "msg": str(error), "type": "value_error"}
+            {
+                "loc": ["body", field],
+                "msg": (
+                    error.message_for(field)
+                    if isinstance(error, ProviderRefusedError)
+                    else str(error)
+                ),
+                "type": "value_error",
+            }
             for field in error.fields
         ],
     )
