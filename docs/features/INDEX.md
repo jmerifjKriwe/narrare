@@ -180,7 +180,7 @@ roadmap's design-debt section.
 | Settings screen (SET-001) | The hub the gear opens: Allgemein (Sprache & Aussehen, Autoren-Profil, Atelier-Standard — the four answers new books inherit, offline card) and AI-Regeln (providers, keys, models, per-task assignment with output profiles, System-Diagnose) under one hub chrome | `live` | `1` |
 | Provider profiles and presets | Several endpoints, keys in the OS keychain or encrypted | `live` | `1` |
 | Per-task model (SET-003) | Each task pointed at its own model, with its output profile | `live` | `1` |
-| Theme and language | Light, dark or system; three languages, du or Sie | `live` | `0` |
+| Theme and language | Light, dark or system; three languages | `live` | `0` |
 | Prompt overrides (PROMPT-001/002) | Every prompt editable, with a diff against the shipped one | `live` | `1` |
 | Prompt variables and preview (PROMPT-003) | See what a prompt renders before it runs; test the draft against the live wire | `live` | `1` |
 | Command palette (⌘K) | Every action by name, from anywhere | `designed` | `2` |
