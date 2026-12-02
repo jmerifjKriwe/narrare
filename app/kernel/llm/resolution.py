@@ -202,7 +202,7 @@ def environment_provider() -> ResolvedProvider:
     ``fake`` (and an unset variable) answer with the fake; anything else
     refuses loudly, exactly as the process-wide choice always did.
     """
-    name = environ.get("NARRE_LLM_PROVIDER", "fake")
+    name = environ.get("NARRE_LLM_PROVIDER") or "fake"
     if name not in ENV_PROVIDERS:
         raise RuntimeError(
             f"unknown LLM provider {name!r}; known: {', '.join(sorted(ENV_PROVIDERS))}"
