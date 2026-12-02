@@ -68,8 +68,24 @@ _BARE_REF_LINE = re.compile(
     flags=re.MULTILINE,
 )
 _RUN_REF = re.compile(r"(?<=\s)[A-Za-z0-9][A-Za-z0-9./:_-]*@(sha256:[0-9a-f]{64})(?=\s|$)")
+_DOCKER_IMAGE_CMD = re.compile(r"\bdocker[ \t]+(?:run|pull|create)\b")
 
 _IGNORED_DIRS = {".git", ".venv", "node_modules"}
+
+
+def _logical_lines(text: str) -> list[str]:
+    """Join backslash continuations, so a `docker run` owns its image line."""
+    lines: list[str] = []
+    pending = ""
+    for line in text.splitlines():
+        if line.rstrip().endswith("\\"):
+            pending += line.rstrip()[:-1] + " "
+            continue
+        lines.append(pending + line)
+        pending = ""
+    if pending:
+        lines.append(pending)
+    return lines
 
 
 def _compose_files(root: Path) -> list[Path]:
@@ -94,8 +110,8 @@ def _discovered_refs(path: Path) -> set[str]:
     text = path.read_text(encoding="utf-8")
     found = set(_CARRIER_LINE.findall(text))
     found.update(_BARE_REF_LINE.findall(text))
-    for line in text.splitlines():
-        if "docker run" in line:
+    for line in _logical_lines(text):
+        if _DOCKER_IMAGE_CMD.search(line):
             found.update(_RUN_REF.findall(line))
     return found
 
@@ -285,6 +301,37 @@ def test_a_documentation_reference_is_not_a_carrier(tmp_path: Path) -> None:
     unowned, shared = _unowned_and_shared(tmp_path)
 
     assert not unowned
+    assert not shared
+
+
+def test_a_continued_docker_run_argument_is_a_carrier(tmp_path: Path) -> None:
+    _copy_all_pin_files(tmp_path)
+    digest = "sha256:" + "2" * 64
+    extra = tmp_path / ".github/workflows/extra.yml"
+    extra.parent.mkdir(parents=True, exist_ok=True)
+    extra.write_text(
+        "    steps:\n      - run: |\n"
+        "          docker run -d \\\n"
+        f"            evil/db@{digest} postgres -c fsync=off\n",
+        encoding="utf-8",
+    )
+
+    unowned, shared = _unowned_and_shared(tmp_path)
+
+    assert unowned == [(".github/workflows/extra.yml", digest)]
+    assert not shared
+
+
+def test_a_docker_pull_argument_is_a_carrier(tmp_path: Path) -> None:
+    _copy_all_pin_files(tmp_path)
+    digest = "sha256:" + "3" * 64
+    extra = tmp_path / ".github/workflows/extra.yml"
+    extra.parent.mkdir(parents=True, exist_ok=True)
+    extra.write_text(f"    steps:\n      - run: docker pull evil/db@{digest}\n", encoding="utf-8")
+
+    unowned, shared = _unowned_and_shared(tmp_path)
+
+    assert unowned == [(".github/workflows/extra.yml", digest)]
     assert not shared
 
 
