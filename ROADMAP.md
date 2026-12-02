@@ -128,7 +128,7 @@ subsystem.
 ## Phase 3 — Waves
 
 Each wave is the house cycle: a Stitch harmonization round, a port, an E2E suite, a
-gap ledger, one index of follow-ups.
+gap ledger, one epic of open issues.
 
 1. **Assistant modes** — the entity interview's siblings: stub elaboration (the same
    mode, prefilled from the row), the novel interview, the scene and chapter
@@ -156,7 +156,7 @@ gap ledger, one index of follow-ups.
 
 E2E for every capability, an accessibility sweep, the French catalogs, user
 documentation and in-app help, a packaged install (not only a container image), and
-the follow-up indices closed or consciously parked. The 110 open follow-ups are paid
+the epics closed or consciously parked. The open bugs and enhancements are paid
 inside the waves that own them; this phase is the remainder.
 
 ## Why this order
@@ -169,7 +169,7 @@ inside the waves that own them; this phase is the remainder.
   writing features share one diff; the editing features share one version model.
   Building the shape once is what keeps each wave a folder plus a test.
 - **Drafts before code.** Where Stitch is the designer, a wave without a harmonized
-  draft is not ready — the round is a task in the wave, not a follow-up after it.
+  draft is not ready — the round is a task in the wave, not an issue after it.
 - **Pocket last.** It is the only area that forces the auth and sync foundation under
   the settled operating model (spec §9; the auth mechanism is decided with Wave 3.9),
   and the sync model is expensive to reverse.
@@ -227,6 +227,7 @@ A wave updates three things in the commit that closes it: the phase it finished,
 inventory rows it made real, and its gap ledger. A phase that grows is split into two,
 never stretched. A phase that loses its reason is deleted, and the inventory says why.
 
-Open findings are GitHub issues labelled `follow-up`, each under its wave's index;
-[`docs/superpowers/follow-ups.md`](docs/superpowers/follow-ups.md) lists the indices.
+Open work lives in GitHub issues labelled `bug` or `enhancement`, each under its
+wave's epic where one applies;
+[`docs/superpowers/follow-ups.md`](docs/superpowers/follow-ups.md) lists the epics.
 They are the day-to-day work; this page is the shape it adds up to.

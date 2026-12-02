@@ -5,7 +5,7 @@ description: Securely process a GitHub issue (end-to-end) or triage a batch: dup
 
 # Secure issue work
 
-Issues are the lifecycle surface for this repo's follow-ups. Processing them
+Issues are the lifecycle surface for this repo's remaining work. Processing them
 with an agent carries four risks, and this skill is the control for all
 four:
 
@@ -117,7 +117,7 @@ Classify the issue into exactly one of:
 - **READY** — actionable. Proceed to Phase 3/4 with user confirmation.
 
 Also check labels against the issue templates: area (`area: <where>`),
-kind (`kind: <what>`), severity for follow-ups. Propose missing labels;
+kind (`kind: <what>`), severity on bugs only. Propose missing labels;
 add them only after the user agrees (label edits are cheap but visible).
 
 Write a short **triage summary** and post it as a comment on the issue so
@@ -163,10 +163,11 @@ load-bearing ones for issue work:
   closed.
 
 Scope discipline: finish all work in the issue's own scope, including related
-findings needed for its behavior, correctness, tests or gates. If you discover
-a larger bug with a clearly different subject, open a new issue (label `follow-up`)
-instead of expanding the change. Discard a pure NIT with no effect on behavior,
-quality or gates without an issue or further triage.
+work needed for its behavior, correctness, tests or gates. If you discover a
+larger defect with a clearly different subject, open a `bug` issue instead of
+expanding the change; a deliberately later improvement gets an `enhancement`
+issue carrying its trigger. There is no `follow-up` label. Discard a pure NIT
+with no effect on behavior, quality or gates without an issue or further triage.
 
 ## Phase 5 — Close-out
 
@@ -187,7 +188,7 @@ quality or gates without an issue or further triage.
 
 ## Batch mode (triage many)
 
-When the user asks to triage a set (e.g. "welche offenen follow-ups sind
+When the user asks to triage a set (e.g. "welche offenen Issues sind
 noch relevant?"):
 
 1. List candidates:

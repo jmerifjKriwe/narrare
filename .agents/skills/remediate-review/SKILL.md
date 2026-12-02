@@ -76,7 +76,7 @@ Walk every Befund bullet, root-cause paragraph, refactoring-candidate table
 row, and closing-summary sentence that describes a *problem*, whether or not
 it sits inside a `### [AUFG…]` block. A problem without a corresponding task is
 a gap candidate. Common gap shapes:
-- a root-cause note with no follow-up task;
+- a root-cause note with no task;
 - a ⚠️ row in a quality table, or an unreferenced row in a "Refactoring
   Candidates" table, that nobody actioned;
 - a Befund that says "should be X" but has no `### [AUFG…]`;
