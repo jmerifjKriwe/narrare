@@ -144,10 +144,11 @@ def _unowned_and_shared(
             )
         if digest not in prose:
             raise AssertionError(f"ignore entry {name} {digest} does not name the digest")
-        matching = (root / name).read_text(encoding="utf-8").splitlines().count(prose)
-        if matching != exempted:
+        matching_lines = (root / name).read_text(encoding="utf-8").splitlines().count(prose)
+        found = matching_lines * prose.count(digest)
+        if found != exempted:
             raise AssertionError(
-                f"ignore entry {name} {digest} matches {matching} prose line(s), "
+                f"ignore entry {name} {digest} covers {found} digest occurrence(s), "
                 f"not {exempted}; a replacement would waive a live carrier"
             )
 
@@ -476,8 +477,24 @@ def test_replacing_an_ignored_prose_line_with_a_live_carrier_is_an_error(tmp_pat
     ignored = {(".github/workflows/extra.yml", digest): (1, "prose example, not a carrier", prose)}
     extra.write_text(f'    steps:\n      - run: docker pull "live/db@{digest}"\n', encoding="utf-8")
 
-    with pytest.raises(AssertionError, match=r"matches 0 prose line\(s\), not 1"):
+    with pytest.raises(AssertionError, match=r"covers 0 digest occurrence\(s\), not 1"):
         _unowned_and_shared(tmp_path, ignored=ignored)
+
+
+def test_a_prose_line_with_the_digest_twice_exempts_both(tmp_path: Path) -> None:
+    """One line can carry two occurrences; the exemption counts occurrences."""
+    _copy_all_pin_files(tmp_path)
+    digest = "sha256:" + "d" * 64
+    extra = tmp_path / ".github/workflows/extra.yml"
+    extra.parent.mkdir(parents=True, exist_ok=True)
+    prose = f'      - run: echo "compare image@{digest} with mirror@{digest}"'
+    extra.write_text(f"    steps:\n{prose}\n", encoding="utf-8")
+    ignored = {(".github/workflows/extra.yml", digest): (2, "prose example", prose)}
+
+    unowned, shared = _unowned_and_shared(tmp_path, ignored=ignored)
+
+    assert not unowned
+    assert not shared
 
 
 def test_an_ignore_entry_must_bind_to_the_digest_line(tmp_path: Path) -> None:
