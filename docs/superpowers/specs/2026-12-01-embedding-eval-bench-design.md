@@ -133,7 +133,7 @@ names another file.
 `schema: 1`, written to `runs/YYYY-MM-DD-HHMM-<model-slug>.json`:
 
     corpus:    {file, sha256, scenes, queries, chunk_size, limit}
-    embedding: {provider, model, dimensions, base_url_host}
+    embedding: {provider, model, dimensions, base_url_host, batch_size}
     # provider is the catalog entry (fake, openai-compatible), never the free
     # description; the endpoint appears only as hostname.
     retrieval: {strategy: "dense", limit}
@@ -179,7 +179,9 @@ number. For the models whose cards require a template (e5, nomic, the English
 bge and mxbai entries, arctic), the fastembed path adds the documented
 query/passage prefix itself; the HTTP path stays raw, because the app's
 provider contract carries no role. `--chunk-size` and `--limit` exist from the
-first version because both change the fingerprint.
+first version because both change the fingerprint. `--batch-size` exists so a
+slow model stays under a provider's per-request timeout; it changes no vector
+and no fingerprint, only the wall time.
 
 ## What one model costs
 

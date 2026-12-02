@@ -24,7 +24,7 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 vi.mock("@shell/lib/api/client", () => ({
@@ -114,6 +114,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  vi.unstubAllGlobals();
   applyLocale("en");
 });
 
@@ -132,6 +133,101 @@ it("names the chunk's wait inside the one main landmark (#1034)", async () => {
   await waitFor(() => expect(within(wait).getByRole("status").textContent).toBe(de["shell.loadingPage"]));
   // The page's landmark set never doubles while the chunk arrives.
   expect(screen.getAllByRole("main")).toHaveLength(1);
+});
+
+it("the rail drawer answers Escape and returns focus to its door (#1138)", async () => {
+  applyLocale("de");
+  renderChrome();
+  const door = await screen.findByRole("button", { name: de["shell.nav.label"] });
+  expect(door.getAttribute("aria-expanded")).toBe("false");
+  // The door announces what it opens: a dialog, not a menu.
+  expect(door.getAttribute("aria-haspopup")).toBe("dialog");
+
+  fireEvent.click(door);
+  const drawer = await screen.findByRole("dialog", { name: de["shell.nav.label"] });
+  expect(door.getAttribute("aria-expanded")).toBe("true");
+  // The covered chrome is inert: the landmark and the header behind the
+  // sheet, so a screen reader cannot browse or activate them.
+  const main = screen.getByRole("main");
+  expect(main.hasAttribute("inert")).toBe(true);
+  const header = document.querySelector("header");
+  expect(header?.hasAttribute("inert")).toBe(true);
+  // The drawer is a shell overlay like the menus: the page under it stands
+  // its ghost and its own traps down while it stands (#1135).
+  await waitFor(() => expect(screen.getByTestId("overlay-state").textContent).toBe("open"));
+  // Opening lands focus on the drawer's own close — its first control, so
+  // Shift+Tab wraps inside the sheet instead of walking back to the page.
+  expect(document.activeElement).toBe(
+    within(drawer).getByRole("button", { name: de["shell.rail.close"] }),
+  );
+
+  fireEvent.keyDown(document, { key: "Escape" });
+  await waitFor(() =>
+    expect(screen.queryByRole("dialog", { name: de["shell.nav.label"] })).toBeNull(),
+  );
+  expect(door.getAttribute("aria-expanded")).toBe("false");
+  expect(document.activeElement).toBe(door);
+  expect(main.hasAttribute("inert")).toBe(false);
+  expect(header?.hasAttribute("inert")).toBe(false);
+  await waitFor(() => expect(screen.getByTestId("overlay-state").textContent).toBe("closed"));
+});
+
+it("the drawer yields the first Escape to the switcher menu inside it (#1138)", async () => {
+  applyLocale("de");
+  renderChrome();
+  const door = await screen.findByRole("button", { name: de["shell.nav.label"] });
+  fireEvent.click(door);
+  const drawer = await screen.findByRole("dialog", { name: de["shell.nav.label"] });
+  // The book switcher is a menu inside the drawer; its Escape closes only
+  // the menu, the drawer answers the next press — the page's drawer rule.
+  fireEvent.click(within(drawer).getByRole("button", { name: de["shell.rail.switcher"] }));
+  const menu = await screen.findByRole("menu");
+  // The menu renders into <body>, outside the drawer's transform/overflow
+  // clip (#1138 review) — fixed positioning inside the sheet was cut off.
+  expect(menu.parentElement).toBe(document.body);
+  fireEvent.keyDown(document, { key: "Escape" });
+  await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+  expect(screen.getByRole("dialog", { name: de["shell.nav.label"] })).toBeTruthy();
+  fireEvent.keyDown(document, { key: "Escape" });
+  await waitFor(() =>
+    expect(screen.queryByRole("dialog", { name: de["shell.nav.label"] })).toBeNull(),
+  );
+});
+
+it("a window that reaches the desk breakpoint closes the drawer (#1138)", async () => {
+  const listeners: Array<() => void> = [];
+  const query = {
+    matches: false,
+    media: "(min-width: 64rem)",
+    addEventListener: (_: string, callback: () => void) => listeners.push(callback),
+    removeEventListener: () => {},
+  };
+  vi.stubGlobal("matchMedia", vi.fn(() => query));
+  applyLocale("de");
+  renderChrome();
+  const door = await screen.findByRole("button", { name: de["shell.nav.label"] });
+  fireEvent.click(door);
+  const drawer = await screen.findByRole("dialog", { name: de["shell.nav.label"] });
+  // The switcher's menu stands when the breakpoint arrives: it is portaled to
+  // <body>, so a rail close that forgot it would leave it floating with no
+  // trigger behind it.
+  fireEvent.click(within(drawer).getByRole("button", { name: de["shell.rail.switcher"] }));
+  expect(await screen.findByRole("menu")).toBeTruthy();
+  // The header behind the sheet is inert too, not only the landmark.
+  expect(document.querySelector("header")?.hasAttribute("inert")).toBe(true);
+  act(() => {
+    query.matches = true;
+    for (const callback of listeners) callback();
+  });
+  expect(screen.queryByRole("dialog", { name: de["shell.nav.label"] })).toBeNull();
+  expect(screen.queryByRole("menu")).toBeNull();
+  // The door is hidden at the desk breakpoint; the keyboard goes to the main
+  // landmark (the page's own programmatic focus target) instead of falling to
+  // <body>.
+  expect(document.activeElement).toBe(screen.getByRole("main"));
+  // And that target stays out of the tab order: -1 is focusable, 0 is not
+  // what a landmark should be (Sonar typescript:S6845).
+  expect(screen.getByRole("main").getAttribute("tabindex")).toBe("-1");
 });
 
 it("every menu trigger in the chrome registers as a shell overlay (#1135 guard)", async () => {

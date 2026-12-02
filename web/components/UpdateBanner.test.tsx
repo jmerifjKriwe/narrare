@@ -100,7 +100,9 @@ function renderBanner(answer?: UpdateRead, client?: QueryClient) {
       createElement(
         ShellOverlayProvider,
         null,
-        createElement("main", { id: "main", tabIndex: 0 }),
+        // The shell's real landmark: programmatic focus target, not a tab
+        // stop (ChromeFrame's main).
+        createElement("main", { id: "main", tabIndex: -1 }),
         createElement(OverlayState),
         children,
       ),
