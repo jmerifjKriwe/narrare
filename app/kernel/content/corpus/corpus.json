@@ -24,14 +24,46 @@
       "canonical": "Heading\n\nLink and code.\n\nquoted\n\nitem\n\nalt\n\nblock\n\n\\<div>html\\</div>",
       "plain": "Heading\n\nLink and code.\n\nquoted\n\nitem\n\nalt\n\nblock\n\n<div>html</div>",
       "normalizations": [
-        { "surface": "scene", "construct": "heading", "action": "paragraph" },
-        { "surface": "scene", "construct": "link", "action": "link_text" },
-        { "surface": "scene", "construct": "code", "action": "text" },
-        { "surface": "scene", "construct": "blockquote", "action": "paragraph" },
-        { "surface": "scene", "construct": "list", "action": "paragraph" },
-        { "surface": "scene", "construct": "image", "action": "alt_text" },
-        { "surface": "scene", "construct": "code_block", "action": "text" },
-        { "surface": "scene", "construct": "raw_html", "action": "text" }
+        {
+          "surface": "scene",
+          "construct": "heading",
+          "action": "paragraph"
+        },
+        {
+          "surface": "scene",
+          "construct": "link",
+          "action": "link_text"
+        },
+        {
+          "surface": "scene",
+          "construct": "code",
+          "action": "text"
+        },
+        {
+          "surface": "scene",
+          "construct": "blockquote",
+          "action": "paragraph"
+        },
+        {
+          "surface": "scene",
+          "construct": "list",
+          "action": "paragraph"
+        },
+        {
+          "surface": "scene",
+          "construct": "image",
+          "action": "alt_text"
+        },
+        {
+          "surface": "scene",
+          "construct": "code_block",
+          "action": "text"
+        },
+        {
+          "surface": "scene",
+          "construct": "raw_html",
+          "action": "text"
+        }
       ]
     },
     {
@@ -41,7 +73,11 @@
       "canonical": "Scene 1: Title\n\nBody.",
       "plain": "Scene 1: Title\n\nBody.",
       "normalizations": [
-        { "surface": "scene", "construct": "heading", "action": "paragraph" }
+        {
+          "surface": "scene",
+          "construct": "heading",
+          "action": "paragraph"
+        }
       ]
     },
     {
@@ -60,7 +96,11 @@
       "canonical": "A short **bio** with *emphasis*.\n\n## Background\n\n- one\n- two\n\n1. first\n2. second\n\n> quoted\n\n[Site](https://example.com)\n\n---",
       "plain": "A short bio with emphasis.\n\nBackground\n\none\ntwo\n\nfirst\nsecond\n\nquoted\n\nSite",
       "normalizations": [
-        { "surface": "entity", "construct": "heading", "action": "dropped" }
+        {
+          "surface": "entity",
+          "construct": "heading",
+          "action": "dropped"
+        }
       ]
     },
     {
@@ -70,7 +110,11 @@
       "canonical": "bad and [ok](mailto:a@b.c)",
       "plain": "bad and ok",
       "normalizations": [
-        { "surface": "entity", "construct": "link", "action": "link_text" }
+        {
+          "surface": "entity",
+          "construct": "link",
+          "action": "link_text"
+        }
       ]
     },
     {
@@ -80,8 +124,16 @@
       "canonical": "alt text and code\n\n> quote\n\n- item",
       "plain": "alt text and code\n\nquote\n\nitem",
       "normalizations": [
-        { "surface": "entity", "construct": "image", "action": "alt_text" },
-        { "surface": "entity", "construct": "code", "action": "text" }
+        {
+          "surface": "entity",
+          "construct": "image",
+          "action": "alt_text"
+        },
+        {
+          "surface": "entity",
+          "construct": "code",
+          "action": "text"
+        }
       ]
     },
     {
@@ -91,8 +143,39 @@
       "canonical": "bad and also",
       "plain": "bad and also",
       "normalizations": [
-        { "surface": "entity", "construct": "link", "action": "link_text" },
-        { "surface": "entity", "construct": "link", "action": "link_text" }
+        {
+          "surface": "entity",
+          "construct": "link",
+          "action": "link_text"
+        },
+        {
+          "surface": "entity",
+          "construct": "link",
+          "action": "link_text"
+        }
+      ]
+    },
+    {
+      "name": "demo-chapter-7-scene-1",
+      "profile": "scene-prose/1",
+      "source": "The shuttle lifted off from Basin City at dawn.\n\nI watched the Nevada desert recede through the viewport—miles of empty scrubland, distant mountains, and the dark shape of the facility disappearing into the landscape. The Permafrost-Schleuse was sealed. The array chamber was locked. The entity was distributed across the Nevada Thrust, permanent and patient and contained.\n\nBut I wasn't finished.",
+      "canonical": "The shuttle lifted off from Basin City at dawn.\n\nI watched the Nevada desert recede through the viewport—miles of empty scrubland, distant mountains, and the dark shape of the facility disappearing into the landscape. The Permafrost-Schleuse was sealed. The array chamber was locked. The entity was distributed across the Nevada Thrust, permanent and patient and contained.\n\nBut I wasn't finished.",
+      "plain": "The shuttle lifted off from Basin City at dawn.\n\nI watched the Nevada desert recede through the viewport—miles of empty scrubland, distant mountains, and the dark shape of the facility disappearing into the landscape. The Permafrost-Schleuse was sealed. The array chamber was locked. The entity was distributed across the Nevada Thrust, permanent and patient and contained.\n\nBut I wasn't finished.",
+      "normalizations": []
+    },
+    {
+      "name": "demo-kb-basin-city",
+      "profile": "entity-dossier/1",
+      "name_field": "Basin City",
+      "source": "# Basin City\n\nA small mining town in Nevada, abandoned after the resonance experiment. The town sits on the Nevada Thrust geological formation, which creates a natural quantum lens that amplifies quantum energy.\n\n## Description\n\nBasin City was a thriving mining community before the resonance experiment.",
+      "canonical": "A small mining town in Nevada, abandoned after the resonance experiment. The town sits on the Nevada Thrust geological formation, which creates a natural quantum lens that amplifies quantum energy.\n\n## Description\n\nBasin City was a thriving mining community before the resonance experiment.",
+      "plain": "A small mining town in Nevada, abandoned after the resonance experiment. The town sits on the Nevada Thrust geological formation, which creates a natural quantum lens that amplifies quantum energy.\n\nDescription\n\nBasin City was a thriving mining community before the resonance experiment.",
+      "normalizations": [
+        {
+          "surface": "entity",
+          "construct": "heading",
+          "action": "dropped"
+        }
       ]
     }
   ]

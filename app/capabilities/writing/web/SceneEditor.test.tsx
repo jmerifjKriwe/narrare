@@ -485,6 +485,16 @@ describe("the ghost's pending face — the light draft's preview + keycap pill",
     expect(screen.queryByTestId("ghost-preview")).toBeNull();
   });
 
+  it("Ctrl+Enter in the prose accepts — the keyboard's other door", async () => {
+    const onChange = vi.fn();
+    render(<GhostHarness onChange={onChange} />);
+    const box = await screen.findByRole("textbox");
+    box.focus();
+    fireEvent.keyDown(box, { key: "Enter", ctrlKey: true });
+    expect(onChange).toHaveBeenLastCalledWith(`${BODY}\n\n${GHOST_TEXT}`);
+    expect(screen.queryByTestId("ghost-preview")).toBeNull();
+  });
+
   it("Tab outside the prose keeps its native meaning — focus moves, nothing inserts", async () => {
     const onChange = vi.fn();
     render(

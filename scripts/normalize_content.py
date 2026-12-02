@@ -32,8 +32,10 @@ from app.kernel.db.session import Session
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-SCENE_PROFILE = "scene-prose/1"
-ENTITY_PROFILE = "entity-dossier/1"
+    from app.kernel.content.ast import ProfileId
+
+SCENE_PROFILE: ProfileId = "scene-prose/1"
+ENTITY_PROFILE: ProfileId = "entity-dossier/1"
 
 
 @dataclass(frozen=True)
@@ -54,7 +56,7 @@ class Change:
 
 def scene_change(scene: Scene) -> Change | None:
     """The scene's canonical body, or None when it is already canonical."""
-    result = canonicalize(scene.body, SCENE_PROFILE)  # type: ignore[arg-type]
+    result = canonicalize(scene.body, SCENE_PROFILE)
     headings = tuple(line.strip() for line in scene.body.splitlines() if line.startswith("## "))
     if result.text == scene.body:
         return None
@@ -70,7 +72,7 @@ def scene_change(scene: Scene) -> Change | None:
 
 def entity_change(entity: Entity) -> Change | None:
     """The entity's canonical body, or None when it is already canonical."""
-    result = canonicalize(entity.content, ENTITY_PROFILE, entity.name)  # type: ignore[arg-type]
+    result = canonicalize(entity.content, ENTITY_PROFILE, entity.name)
     if result.text == entity.content:
         return None
     return Change(
