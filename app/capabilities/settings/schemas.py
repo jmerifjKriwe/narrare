@@ -136,6 +136,16 @@ class SettingsUpdate(BaseModel):
             raise ValueError("author_name is at most 200 characters")
         return name
 
+    @field_validator("dramatic_form", mode="before")
+    @classmethod
+    def _blank_dramatic_form_is_unset(cls, value: str | None) -> str | None:
+        # The column keeps dramatic_form a free string, but a blank answer is
+        # the honest unset, never a phantom option in the select: "" and
+        # whitespace-only fold to the carried null before the width check runs.
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
+
     @field_validator("author_typology")
     @classmethod
     def _typology_is_in_the_vocabulary(cls, value: str | None) -> str | None:

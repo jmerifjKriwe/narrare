@@ -160,7 +160,7 @@
   "writing.shelf.dialog.genreCapNote": "Die Genres dürfen zusammen {cap} Zeichen nicht überschreiten — entferne eine Auswahl, um eine andere zu ergänzen.",
   "writing.shelf.dialog.genreHint": "Definiert KI-Wortschatz",
   "writing.shelf.dialog.genreLabel": "Literarisches Genre & Tonalität",
-  "writing.shelf.dialog.inheritance": "Autorentyp, Dramaturgie, KI-Rolle und Kanon-Strenge übernimmt das Buch aus deinen Atelier-Einstellungen — änderbar, sobald der Workspace da ist.",
+  "writing.shelf.dialog.inheritance": "Autorentyp, Dramaturgie, KI-Rolle und Kanon-Strenge übernimmt das Buch aus deinen Atelier-Einstellungen — änderbar in den Buch-Einstellungen.",
   "writing.shelf.dialog.mode": "Modus: Express-Initialisierung",
   "writing.shelf.dialog.normseiten": "Entspricht ca. {count, plural, one {# Normseite} other {# Normseiten}} im Buchdruckformat.",
   "writing.shelf.dialog.press": "Narrare Press • Anno {year}",

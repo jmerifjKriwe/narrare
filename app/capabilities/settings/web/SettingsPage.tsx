@@ -89,8 +89,8 @@ export function SettingsPage() {
   return (
     <div id="main-content" data-testid="settings-page" aria-busy={settings.isPending} className="h-full overflow-y-auto">
       <div className="mx-auto max-w-3xl space-y-12 px-8 py-10 pb-24">
-        {/* BEGIN: the settings hub chrome (W8 ruling 4) — the only change
-            this page takes in PR 2: the content below is byte-stable. */}
+        {/* BEGIN: the settings hub chrome (W8 ruling 4) — it stands above the
+            content, which #905 extended with the Atelier-Standard section. */}
         <SettingsHub />
         {/* END: the hub chrome. */}
 

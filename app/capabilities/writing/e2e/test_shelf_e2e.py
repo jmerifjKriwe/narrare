@@ -104,7 +104,7 @@ WORDS_LABEL = "Ziel-Umfang des Manuskripts"
 CREATE = "Anlegen"
 INHERITANCE_NOTE = (
     "Autorentyp, Dramaturgie, KI-Rolle und Kanon-Strenge übernimmt das Buch "
-    "aus deinen Atelier-Einstellungen — änderbar, sobald der Workspace da ist."
+    "aus deinen Atelier-Einstellungen — änderbar in den Buch-Einstellungen."
 )
 EMPTY_TITLE = "Dein erstes Buch wartet."
 WELCOME_HEADING = "Tritt ein. Dein ungeschriebenes Werk wartet."

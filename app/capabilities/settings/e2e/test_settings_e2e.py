@@ -55,6 +55,7 @@ from app.kernel.auth import LOCAL_USER_ID
 from app.kernel.testing.a11y import assert_accessible
 from app.kernel.testing.db_rows import rows
 from app.kernel.testing.stack import WEB_URL
+from app.kernel.testing.viewport import assert_page_fits
 
 if TYPE_CHECKING:
     from app.kernel.testing.stack import Stack
@@ -588,3 +589,30 @@ def test_the_atelier_standard_saves_and_survives_a_reload(page: Page, installed:
     expect(section.get_by_text("Stufe 5 von 5 · Strikt")).to_be_visible()
     expect(section.get_by_role("button", name=ATELIER_SAVE)).to_be_disabled()
     assert_accessible(page)
+
+
+def test_the_atelier_standard_is_reachable_and_fits_a_phone(page: Page, installed: Stack) -> None:
+    """#905's viewport leg: the new section at 390 px by 844 px. The settings page is
+    intentionally taller than one phone viewport, but it scrolls inside the
+    shell's own ``#main`` box (the page's ``h-full overflow-y-auto`` div), so
+    both document faces stay clean while the Atelier-Standard heading and its
+    save button come into view. ``assert_page_fits`` proves the two width
+    faces and the shell's height face; reachability proves the scroll."""
+    page.set_viewport_size({"width": 390, "height": 844})
+    goto_settings(page)
+
+    section = _atelier(page)
+    heading = section.get_by_role("heading", name=ATELIER_HEADING)
+    save = section.get_by_role("button", name=ATELIER_SAVE)
+
+    # Below the fold at phone height: the shell's own scroll brings each into
+    # view, so the section and its save are reachable, not merely present.
+    heading.scroll_into_view_if_needed()
+    expect(heading).to_be_in_viewport()
+    save.scroll_into_view_if_needed()
+    expect(save).to_be_in_viewport()
+    expect(save).to_be_disabled()
+
+    # The new controls wrap instead of widening the page: the document and
+    # ``#main`` both fit the 390 px viewport.
+    assert_page_fits(page)

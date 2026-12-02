@@ -160,7 +160,7 @@
   "writing.shelf.dialog.genreCapNote": "Les genres réunis ne doivent pas dépasser {cap} caractères — retire une sélection pour en ajouter une autre.",
   "writing.shelf.dialog.genreHint": "Définit le vocabulaire de l'IA",
   "writing.shelf.dialog.genreLabel": "Genre littéraire & tonalité",
-  "writing.shelf.dialog.inheritance": "Le livre reprend le type d'auteur, la dramaturgie, le rôle de l'IA et la rigueur du canon de tes réglages d'atelier — modifiables dès que l'espace de travail existe.",
+  "writing.shelf.dialog.inheritance": "Le livre reprend le type d'auteur, la dramaturgie, le rôle de l'IA et la rigueur du canon de tes réglages d'atelier — modifiables dans les réglages du livre.",
   "writing.shelf.dialog.mode": "Mode : initialisation express",
   "writing.shelf.dialog.normseiten": "Environ {count, plural, one {# page standard} other {# pages standard}} au format livre imprimé.",
   "writing.shelf.dialog.press": "Narrare Press • Anno {year}",

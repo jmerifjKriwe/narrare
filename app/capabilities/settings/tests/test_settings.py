@@ -476,6 +476,46 @@ async def test_the_dramatic_form_and_canon_bounds_are_inclusive() -> None:
         assert written.json()["canon_strictness"] == 5
 
 
+@pytest.mark.parametrize("blank", ["", "   "])
+async def test_a_blank_dramatic_form_clears_to_the_honest_unset(blank: str) -> None:
+    """The column keeps dramatic_form a free string, so a blank body must not
+    store a phantom form: empty and whitespace-only fold to the carried null."""
+    async with _client() as client:
+        await client.patch("/api/settings", json={"locale": None} | ATELIER)
+        cleared = await client.patch("/api/settings", json={"locale": None, "dramatic_form": blank})
+        assert cleared.status_code == 200
+        assert cleared.json()["dramatic_form"] is None
+        assert (await client.get("/api/settings")).json()["dramatic_form"] is None
+
+    async with Session() as session:
+        user = await session.get(User, LOCAL_USER_ID)
+        assert user is not None
+        assert user.dramatic_form is None
+
+
+async def test_an_atelier_only_save_keeps_the_profile_answers() -> None:
+    """The two scopes share one row but not one write: a body carrying only
+    the atelier's four answers leaves the author name and the goal standing."""
+    profile = {"author_name": "J. Autorin", "daily_goal_words": 500}
+    async with _client() as client:
+        await client.patch("/api/settings", json={"locale": None} | profile)
+        written = await client.patch("/api/settings", json={"locale": None} | ATELIER)
+        assert written.status_code == 200
+        assert written.json() == UNSET | profile | ATELIER
+        assert (await client.get("/api/settings")).json() == UNSET | profile | ATELIER
+
+    async with Session() as session:
+        user = await session.get(User, LOCAL_USER_ID)
+        assert user is not None
+        assert (user.author_name, user.daily_goal_words) == ("J. Autorin", 500)
+        assert (
+            user.author_typology,
+            user.dramatic_form,
+            user.ai_role,
+            user.canon_strictness,
+        ) == ("plantser", "three-act", "lektor", 3)
+
+
 @pytest.mark.parametrize("field", ["author_name", "daily_goal_words"])
 async def test_an_absent_profile_field_keeps_the_stored_answer(field: str) -> None:
     """Absent ≠ null on the profile fields: a body that does not carry one

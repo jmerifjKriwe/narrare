@@ -10,8 +10,8 @@
  * is disabled with the honest note), and the word target keeps the draft's
  * slider, default and format-category display. The inheritance note stands
  * verbatim — the dialog's answers never write wizard settings; author
- * typology, dramaturgy, AI role and canon stay the atelier's until the
- * workspace exists.
+ * typology, dramaturgy, AI role and canon stay the atelier's, editable per
+ * book in the book settings.
  *
  * `Anlegen` posts the three answers once (busy CTA, the dialog held against
  * every close path while the ask runs); success closes and the shelf's own

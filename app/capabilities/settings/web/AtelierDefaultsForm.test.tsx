@@ -374,4 +374,35 @@ describe("the Atelier-Standard section", () => {
     release();
     await waitFor(() => expect(saveButton().disabled).toBe(false));
   });
+
+  it("a control tapped while the write runs changes nothing and the saved row stands", async () => {
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    api.PATCH.mockImplementationOnce(async () => {
+      await gate;
+      return { data: {}, response: ok() };
+    });
+    renderForm();
+    fireEvent.click(radio(de["settings.atelier.typology.plotter.label"]));
+    fireEvent.click(saveButton());
+    await screen.findByRole("button", { name: de["settings.atelier.saving"] });
+
+    // Mid-flight edits are refused, not recorded and then reverted: the
+    // captured answer is the truth the save carries, and onSuccess lands it.
+    fireEvent.click(radio(de["settings.atelier.typology.pantser.label"]));
+    fireEvent.change(canonInput(), { target: { value: "5" } });
+    expect(radio(de["settings.atelier.typology.plotter.label"]).checked).toBe(true);
+    expect(radio(de["settings.atelier.typology.pantser.label"]).checked).toBe(false);
+    expect(canonInput().value).toBe("3");
+    expect(patches()[0][1].body).toEqual({ locale: "de", author_typology: "plotter" });
+
+    release();
+    await waitFor(() => expect(saveButton().disabled).toBe(false));
+    expect(patches().length).toBe(1);
+    expect(patches()[0][1].body).toEqual({ locale: "de", author_typology: "plotter" });
+    expect(radio(de["settings.atelier.typology.plotter.label"]).checked).toBe(true);
+    expect(canonInput().value).toBe("3");
+  });
 });

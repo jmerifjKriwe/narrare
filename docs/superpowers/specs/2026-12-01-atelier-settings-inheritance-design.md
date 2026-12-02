@@ -159,11 +159,15 @@ dark face rides the shell's token ladder, like the rest of the settings page.
 - Settings API tests: read/write the four fields, partial update, validation.
 - `SettingsPage`/`AtelierDefaultsForm` unit tests: dirty state, diff-only
   PATCH, refusal restore, null answers.
-- Settings E2E: save atelier defaults; reload proves persistence.
-- Writing E2E: set atelier defaults on `/settings`, create a book, assert the
-  four stored answers; edit a non-oldest book, create another book, assert the
-  atelier answers still win. The existing `installed_with_atelier` fixture and
-  no-source cases are updated to the user-row source.
+- Settings E2E: drive the Atelier-Standard form, save, reload and prove
+  persistence — the browser save on its own surface.
+- Writing E2E: seed the atelier answers through the settings PATCH, create a
+  book, assert the four stored answers; edit a non-oldest book, create another
+  book, assert the atelier answers still win. The existing
+  `installed_with_atelier` fixture and no-source cases are updated to the
+  user-row source. The coverage split is deliberate: the settings suite proves
+  the browser save; the writing suite proves the inheritance through the real
+  API; there is no cross-capability browser import.
 
 ## Risks
 

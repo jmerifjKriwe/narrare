@@ -162,6 +162,9 @@ export function AtelierDefaultsForm({ row }: { row: AtelierRow }) {
    *  the row's cache at click time (#933), exactly like the profile form. A
    *  carried null is a real change — it clears the stored answer. */
   function save() {
+    // A second submit while the first write runs is the same ask, not a new
+    // one: the mutation is not re-entered.
+    if (busy) return;
     const changes: {
       authorTypology?: string | null;
       dramaticForm?: string | null;
@@ -209,7 +212,10 @@ export function AtelierDefaultsForm({ row }: { row: AtelierRow }) {
     return (
       <button
         type="button"
-        onClick={clear}
+        onClick={() => {
+          if (busy) return;
+          clear();
+        }}
         aria-label={t("settings.atelier.clearField", { field: t(field) })}
         className={`rounded px-1.5 py-0.5 text-[11px] text-muted transition-colors hover:bg-surface-container hover:text-foreground ${FOCUS}`}
       >
@@ -223,7 +229,7 @@ export function AtelierDefaultsForm({ row }: { row: AtelierRow }) {
   // the five registry ids still gets its own option, so it is visible and
   // clearable instead of reading as "no form".
   const customForm =
-    form !== null && !FORMS.some((entry) => entry.id === form) ? form : null;
+    form !== null && form !== "" && !FORMS.some((entry) => entry.id === form) ? form : null;
 
   return (
     <section aria-labelledby="settings-atelier-heading" className="space-y-6 pt-2">
@@ -288,7 +294,10 @@ export function AtelierDefaultsForm({ row }: { row: AtelierRow }) {
                     className="sr-only"
                     aria-label={t(entry.label)}
                     checked={selected}
-                    onChange={() => setTypology(entry.id)}
+                    onChange={() => {
+                      if (busy) return;
+                      setTypology(entry.id);
+                    }}
                   />
                   <span className="flex items-center justify-between gap-2">
                     <span
@@ -333,7 +342,10 @@ export function AtelierDefaultsForm({ row }: { row: AtelierRow }) {
               id="settings-atelier-form"
               name="dramatic_form"
               value={form ?? ""}
-              onChange={(event) => setForm(event.target.value === "" ? null : event.target.value)}
+              onChange={(event) => {
+                if (busy) return;
+                setForm(event.target.value === "" ? null : event.target.value);
+              }}
               className={`${INPUT} appearance-none pr-8`}
             >
               <option value="">{t("settings.atelier.form.none")}</option>
@@ -392,7 +404,10 @@ export function AtelierDefaultsForm({ row }: { row: AtelierRow }) {
                     className="sr-only"
                     aria-label={t(entry.label)}
                     checked={selected}
-                    onChange={() => setRole(entry.id)}
+                    onChange={() => {
+                      if (busy) return;
+                      setRole(entry.id);
+                    }}
                   />
                   <span className="mb-0.5 flex items-center justify-between gap-1">
                     <span
@@ -470,9 +485,11 @@ export function AtelierDefaultsForm({ row }: { row: AtelierRow }) {
               // gesture commits it instead of seeking away. The first arrow is
               // the keyboard's same one gesture; later arrows move natively.
               onPointerDown={() => {
+                if (busy) return;
                 if (canon === null) setCanon(CANON_REST);
               }}
               onKeyDown={(event) => {
+                if (busy) return;
                 if (
                   canon === null &&
                   (event.key === "ArrowLeft" ||
@@ -484,7 +501,10 @@ export function AtelierDefaultsForm({ row }: { row: AtelierRow }) {
                   setCanon(CANON_REST);
                 }
               }}
-              onChange={(event) => setCanon(Number(event.target.value))}
+              onChange={(event) => {
+                if (busy) return;
+                setCanon(Number(event.target.value));
+              }}
               className={`h-2 w-full cursor-pointer accent-primary ${FOCUS}`}
             />
             <div className="flex justify-between gap-2 px-0.5 text-meta text-muted">

@@ -160,7 +160,7 @@
   "writing.shelf.dialog.genreCapNote": "Together the genres may not exceed {cap} characters — remove one selection to add another.",
   "writing.shelf.dialog.genreHint": "Defines the AI's vocabulary",
   "writing.shelf.dialog.genreLabel": "Literary genre & tonality",
-  "writing.shelf.dialog.inheritance": "The book inherits author typology, dramaturgy, AI role and canon strictness from your atelier settings — changeable once the workspace exists.",
+  "writing.shelf.dialog.inheritance": "The book inherits author typology, dramaturgy, AI role and canon strictness from your atelier settings — changeable in the book settings.",
   "writing.shelf.dialog.mode": "Mode: express initialization",
   "writing.shelf.dialog.normseiten": "Approx. {count, plural, one {# standard page} other {# standard pages}} in book print format.",
   "writing.shelf.dialog.press": "Narrare Press • Anno {year}",

@@ -193,15 +193,21 @@ the gap ledger and the issue close from the same change.
 
 - `app/capabilities/settings/e2e/test_settings_e2e.py` — set the four atelier
   values on `/settings`, reload, assert persistence and the dirty/save faces.
-- `app/capabilities/writing/e2e/test_shelf_e2e.py` — set atelier values on
-  `/settings`; create a book; assert the stored four answers; edit a
-  non-oldest book; create another book; assert the atelier values still win.
+- `app/capabilities/writing/e2e/test_shelf_e2e.py` — seed the atelier answers
+  through the settings PATCH; create a book; assert the stored four answers;
+  edit a non-oldest book; create another book; assert the atelier values still
+  win.
 - `app/capabilities/writing/e2e/conftest.py` — helpers for the atelier write
   and the new-book read if the existing ones no longer fit.
 - `docs/design/stitch/gaps/2026-11-16-w4.md` — row 24 moves to resolved with
   the commit/PR reference.
 - `docs/superpowers/follow-ups.md` — #905 closes with the PR; the W4 index row
   stays open until its other children close.
+
+**The coverage split (deliberate).** The settings suite drives the
+Atelier-Standard form and proves the browser save; the writing suite seeds the
+atelier answers through the settings PATCH and proves the inheritance through
+the real API. There is no cross-capability browser import.
 
 **Steps**
 
@@ -232,8 +238,9 @@ fix diff. Nothing merges before that review is green.
   (hidden type; the storage lands before any surface reads it).
 - Task 2: `refactor(writing): inherit the atelier answers from the user row`
   (hidden type; no user-visible change on its own).
-- Task 3: `feat(settings): expose the atelier wizard answers`
-  with a real `User-visible:` line.
+- Task 3: `refactor(settings): expose the atelier answers on the settings API`
+  (hidden type; landed as `d57f109d3` — no surface read the fields yet, so no
+  user can observe it and no `User-visible:` line applies).
 - Task 4: `feat(settings): add the Atelier-Standard section`
   with a real `User-visible:` line.
 - Task 5: `fix(writing): name the atelier and per-book scopes honestly`
