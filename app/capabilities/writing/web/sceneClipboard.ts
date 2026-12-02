@@ -44,6 +44,8 @@ export function inspectClipboard(payload: ClipboardPayload): PastedScene {
   for (const [pattern, construct] of TAG_CONSTRUCTS) {
     if (pattern.test(payload.html)) constructs.add(construct);
   }
+  // A fenced block also contains <code>; report the block, not both.
+  if (constructs.has("code_block")) constructs.delete("code");
   if (payload.files > 0) constructs.add("image");
 
   if (payload.text === "") {

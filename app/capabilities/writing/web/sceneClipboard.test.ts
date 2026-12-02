@@ -46,6 +46,15 @@ describe("inspectClipboard", () => {
     expect(result.insert).toBeNull();
   });
 
+  it("reports a pasted code block once", () => {
+    const result = inspectClipboard({
+      text: "x",
+      html: "<pre><code>x</code></pre>",
+      files: 0,
+    });
+    expect(result.constructs).toEqual(["code_block"]);
+  });
+
   it("blocks an image-only clipboard and reports it", () => {
     const result = inspectClipboard({ text: "", html: '<img src="x.png">', files: 1 });
     expect(result.constructs).toEqual(["image"]);
