@@ -55,7 +55,7 @@ SCENE_PROFILE = Profile(
     strong=True,
 )
 
-#: The profile every scene consumer reads and writes.
+# The profile every scene consumer reads and writes.
 SCENE_PROFILE_ID: ProfileId = SCENE_PROFILE.id
 
 ENTITY_PROFILE = Profile(

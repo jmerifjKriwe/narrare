@@ -330,7 +330,13 @@
       "source": "## Ueberschrift\n\nText.",
       "canonical": "Ueberschrift\n\nText.",
       "plain": "Ueberschrift\n\nText.",
-      "normalizations": [{ "surface": "scene", "construct": "heading", "action": "paragraph" }]
+      "normalizations": [
+        {
+          "surface": "scene",
+          "construct": "heading",
+          "action": "paragraph"
+        }
+      ]
     }
   ]
 }

@@ -69,7 +69,7 @@ def test_adjacent_emphasis_merges_to_one_mark_and_one_text_node() -> None:
     )
 
 
-MARKER_PIECES = ("a", " ", "*", "_", "-", "\n", "\\", "#", "1.", "---", ">")
+MARKER_PIECES = ("a", " ", "*", "_", "-", "+", "\n", "\\", "#", "1.", "---", ">")
 
 
 @pytest.mark.parametrize("profile", ["scene-prose/1", "scene-prose/2", "entity-dossier/1"])
