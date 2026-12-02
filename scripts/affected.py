@@ -61,8 +61,8 @@ HARNESS: tuple[str, ...] = (".github/workflows/", ".github/actions/")
 
 # A change here cannot break a suite, so it owes none of them. The prose
 # entries (README, CHANGELOG, LICENSE, AGENTS, CONTRIBUTING, TESTING) belong
-# to the docs-first check; docs/ stays because it still covers docs/demos/
-# and other docs paths outside DOCS.
+# to the docs-first check; docs/ remains because it covers the DOCS_EXCLUDE
+# paths such as docs/demos/.
 INERT: tuple[str, ...] = (
     ".bestpractices.json",
     "docs/",

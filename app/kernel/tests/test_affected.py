@@ -552,6 +552,9 @@ def test_docs_only_cli_false(repo: Path):
 
 def test_docs_only_cli_fails_closed_on_unreadable_base(repo_without_remote: Path):
     assert run(["--base", "no-such-ref", "--docs-only"]).strip() == "false"
+    assert "base no-such-ref is unreadable: not docs-only" in run(
+        ["--base", "no-such-ref", "--docs-only"], stderr=True
+    )
 
 
 def test_docs_only_cli_fails_closed_without_a_base(repo_without_remote: Path):
