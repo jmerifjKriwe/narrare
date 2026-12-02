@@ -48,6 +48,13 @@ class Pin:
     or ("docker", "image", "tag"), where a tag starting with "@" names another
     pin whose current value is the tag.
 
+    Two images can share `owner/image@digest` on the same kind of line. The
+    one that belongs to another upstream tag marks its site instead — a
+    trailing `# pg18` names the pin that owns it — and that pin's pattern
+    requires the marker. The marker, not the digest, is the discriminator:
+    bumping either image leaves the sibling's sites matching, where excluding
+    by value would redden the sibling pin on every legitimate bump.
+
     The patterns anchor on the active YAML key (`image:`, `run:`, `version:`),
     never on raw text: a digest left in a comment must not satisfy a pin whose
     live reference went back to a mutable tag.
@@ -97,10 +104,45 @@ PINS: tuple[Pin, ...] = (
         files=(
             (".github/workflows/_test.yml", 1),
             (".github/workflows/_e2e.yml", 1),
+            (".github/workflows/screenshots.yml", 1),
+            # Two of three refs in each: the third carries the `# pg18`
+            # marker and belongs to the pin below.
+            (".github/workflows/publish.yml", 2),
+            (".github/workflows/release-gates.yml", 2),
+            (".github/actions/container-smoke/action.yml", 1),
             ("docker-compose.dev.yml", 2),
+            ("docker-compose.release.yml", 1),
         ),
-        pattern=r"^[ \t]+image:[ \t]*pgvector/pgvector@(sha256:[0-9a-f]{64})",
+        # `image:` sites and the bare ref a `docker run` line carries, minus
+        # the prepared-server ref its own pin claims by marker.
+        pattern=(
+            r"^[ \t]+(?:image:[ \t]*)?pgvector/pgvector@(sha256:[0-9a-f]{64})"
+            r"(?![^\n]*#[ \t]*pg18\b)"
+        ),
         upstream=("docker", "pgvector/pgvector", "pg17"),
+    ),
+    Pin(
+        name="pgvector-pg18",
+        files=(
+            (".github/workflows/publish.yml", 1),
+            (".github/workflows/release-gates.yml", 1),
+        ),
+        # The prepared-server topology: PostgreSQL 18, superuser provisioning.
+        pattern=(
+            r"^[ \t]+(?:image:[ \t]*)?pgvector/pgvector@(sha256:[0-9a-f]{64})"
+            r"[ \t]+#[ \t]*pg18\b"
+        ),
+        upstream=("docker", "pgvector/pgvector", "pg18"),
+    ),
+    Pin(
+        name="postgres",
+        files=(
+            (".github/workflows/publish.yml", 1),
+            (".github/workflows/release-gates.yml", 1),
+        ),
+        # A plain PostgreSQL, refused by name where pgvector is missing.
+        pattern=r"^[ \t]+(?:image:[ \t]*)?postgres:17@(sha256:[0-9a-f]{64})",
+        upstream=("docker", "library/postgres", "17"),
     ),
 )
 
