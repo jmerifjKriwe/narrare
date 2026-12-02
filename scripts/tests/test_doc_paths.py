@@ -9,7 +9,6 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 
-SPEC = Path("docs/superpowers/specs/2026-10-21-narrare-v2-architecture-design.md")
 EXPLICIT = (
     "README.md",
     "CONTRIBUTING.md",
@@ -20,13 +19,13 @@ EXPLICIT = (
     "REVIEW.md",
     "THIRD-PARTY-NOTICES.md",
     "CHANGELOG.md",
-    SPEC.as_posix(),
     "docs/superpowers/follow-ups.md",
 )
 GLOBS = (
     "docs/_shared/*.md",
     "docs/architecture/**/*.md",
     "docs/features/*.md",
+    "docs/superpowers/specs/**/*.md",
     "docs/user/*.md",
 )
 FOUND = {path.relative_to(ROOT) for pattern in GLOBS for path in ROOT.glob(pattern)}
@@ -158,6 +157,12 @@ def _tree_directories(text: str) -> list[tuple[int, str]]:
                 described = described or bool(match.group("desc"))
         if len(entries) < 3 or not described:
             continue
+        heads = [line for _, line in block if line.strip()]
+        # A tree whose root line is not a path (for example the
+        # `app/capabilities/<name>/web/` template) has no base to resolve its
+        # children against; anchoring them at ROOT would invent directories.
+        if not heads or not TREE_ENTRY.match(heads[0]):
+            continue
         stack: list[tuple[int, Path]] = []
         for number, indent, name in entries:
             while stack and stack[-1][0] >= indent:
@@ -211,6 +216,18 @@ def test_regressions() -> None:
 def test_regression_missing_tree_directory_is_reported() -> None:
     text = "```\napp/\n  kernel/\n    db/     built\n    missing/   not built\n```\n"
     assert _tree_problems(Path("synthetic.md"), text) == ["synthetic.md:5: app/kernel/missing/"]
+
+
+def test_regression_tree_without_parseable_root_is_skipped() -> None:
+    text = (
+        "```\n"
+        "app/capabilities/<name>/web/\n"
+        "  help/          optional\n"
+        "    en/\n"
+        "      missing/   not resolved against ROOT\n"
+        "```\n"
+    )
+    assert _tree_problems(Path("synthetic.md"), text) == []
 
 
 def test_regression_inline_code_does_not_cross_paragraphs() -> None:
