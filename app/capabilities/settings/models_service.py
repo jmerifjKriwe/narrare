@@ -43,6 +43,7 @@ from app.kernel.llm.resolution import (
     AUDIT_ONLY_TASK_KEYS,
     KNOWN_TASK_KEYS,
     OutputProfile,
+    assignment_output_profile,
     from_profile,
     resolve_provider,
 )
@@ -64,6 +65,67 @@ class ProfileRefusedError(ValueError):
     def __init__(self, fields: tuple[str, ...], message: str) -> None:
         super().__init__(message)
         self.fields = fields
+
+
+class OutputProfileRefusedError(ProfileRefusedError):
+    """An assignment's output choice missed the model's known ceiling.
+
+    ``limit`` is that ceiling — the fact the 422 carries beside the field, so
+    the task editor can name the number and the choices that fit instead of
+    repeating the generic refusal sentence.
+    """
+
+    def __init__(self, message: str, *, limit: int) -> None:
+        super().__init__(("output_profile",), message)
+        self.limit = limit
+
+
+@dataclass(frozen=True)
+class OutputLimitConflict:
+    """One output choice the model's known limit cannot carry.
+
+    ``message`` names both numbers for the log; ``limit`` is the ceiling the
+    choice exceeded, the one fact the surface needs to make the refusal
+    actionable.
+    """
+
+    message: str
+    limit: int
+
+
+def _output_limit_conflict(
+    choice: OutputProfile, *, stored: int | None, catalog: int | None
+) -> OutputLimitConflict | None:
+    """The choice's conflict with the model's known output limit, or None.
+
+    ``stored`` is the model row's own ceiling and wins when it is set: a
+    custom target above it is refused, while a named profile is capped at it
+    by resolution. With no stored ceiling the catalog's number is the only
+    known limit, and any target above it — custom or named — is refused.
+    ``catalog <= 1`` cannot carry a usable task output at all; the caller's
+    message names the stored override as the way out.
+    """
+    target = choice.target
+    if stored is not None:
+        if choice.name == CUSTOM_OUTPUT_PROFILE and target > stored:
+            return OutputLimitConflict(
+                f"a custom output of {target} tokens above the model's stored ceiling of {stored}",
+                limit=stored,
+            )
+        return None
+    if catalog is None:
+        return None
+    if catalog <= 1:
+        return OutputLimitConflict(
+            f"an output the model's catalog limit of {catalog} tokens cannot carry",
+            limit=catalog,
+        )
+    if target > catalog:
+        return OutputLimitConflict(
+            f"an output of {target} tokens above the model's catalog limit of {catalog}",
+            limit=catalog,
+        )
+    return None
 
 
 class DefaultProfileError(RuntimeError):
@@ -96,10 +158,11 @@ class ModelState:
     with — so the page never derives a second truth about what the catalog
     carries. ``catalog_max_output_tokens`` is that lookup's own output
     ceiling for the model string, read-only: the assignment gate bounds a
-    custom choice by the model's stored ``max_output_tokens`` alone (the
-    catalog prices the call and is no ceiling, W8 ruling 5), so the
-    Aufgaben editor needs this answer beside it to name — and refuse
-    above — the one limit the provider is known to enforce. ``last_error_code``
+    custom choice by the model's stored ``max_output_tokens`` when one exists
+    and by this catalog number when none does (the catalog prices the call
+    and never caps a resolved profile, W8 ruling 5), so the Aufgaben editor
+    needs this answer to name — and refuse above — the one limit the provider
+    is known to enforce. ``last_error_code``
     and ``last_error_at`` are the model's newest audit row's, present only
     when that call failed: a later success clears the mark, because the
     mark speaks about the *last* call, not the worst.
@@ -219,7 +282,13 @@ class ModelService:
         Clearing the name, the provider or the model string is refused —
         a model without one of them is not a configuration, and an absent
         field means "keep" the way it always did. The gate runs on the
-        patched pair before anything is stored. ``is_default: true`` hands
+        patched pair before anything is stored. An edit that can move the
+        output limit — the model string, the provider, or
+        ``max_output_tokens`` — also revalidates every assignment riding the
+        model against the resulting configuration: a task the edit would leave
+        above the limit refuses the whole patch, never a silent clamp, and a
+        stored ``max_output_tokens`` stays the explicit override.
+        ``is_default: true`` hands
         the default over from its holder in the same transaction; ``false``
         is refused — "models exist with no default" is not a legal state.
         Two swaps in flight can both unset the old holder before either
@@ -261,6 +330,31 @@ class ModelService:
                 "a model cannot stop being the default by patching;"
                 " make another model the default first",
             )
+        if {"model", "provider_id", "max_output_tokens"} & set_fields:
+            model = payload.model if "model" in set_fields else profile.model
+            info = effective_info(
+                model or "",
+                vendor=provider.vendor,
+                profile_context_window=None,
+                profile_max_output_tokens=None,
+            )
+            catalog_limit = info.max_output_tokens if info is not None else None
+            for assignment in await self._assignments().list_all():
+                if assignment.profile_id != profile.id:
+                    continue
+                conflict = _output_limit_conflict(
+                    assignment_output_profile(assignment),
+                    stored=max_output_tokens,
+                    catalog=catalog_limit,
+                )
+                if conflict is not None:
+                    raise ProfileRefusedError(
+                        ("max_output_tokens",),
+                        f"cannot save this model: task {assignment.task_key!r} keeps"
+                        f" {conflict.message}; raise the model's max_output_tokens to a"
+                        " verified value, shorten the task's output profile, or"
+                        " assign the task elsewhere",
+                    )
 
         updates: dict[str, object] = {}
         for field in (
@@ -477,9 +571,15 @@ class ModelService:
         ``balanced``, no two-state semantics. A custom choice is bounded to a
         known ceiling at save: a number above the assigned model's stored
         ``max_output_tokens`` is refused with the field (never silently
-        clamped, the allocator's own rule), and with no stored ceiling
-        nothing bounds it — the number stands, uncapped, the same rule
-        resolution reads by.
+        clamped, the allocator's own rule). With no stored ceiling the
+        catalog's own output limit is the known ceiling, so a target above it
+        — a custom number or a named constant — is refused the same way,
+        naming the limit: the provider enforces it, and a raw writer outside
+        the editor must not store a call it would reject. A stored ceiling
+        bounds the custom choice; the editor's larger-of cap names a stored
+        ceiling above the catalog, while this gate reads the catalog only when
+        the row stores none. With neither known nothing bounds the choice, and
+        resolution caps a named profile at the stored ceiling as before.
         """
         if not task_key:
             raise ProfileRefusedError(("task_key",), "a task key cannot be empty")
@@ -492,14 +592,31 @@ class ModelService:
         if profile is None:
             raise ProfileNotFoundError(f"no profile {profile_id}")
         choice = output_profile if output_profile is not None else OutputProfile()
-        ceiling = profile.max_output_tokens
-        if choice.name == CUSTOM_OUTPUT_PROFILE and ceiling is not None and choice.target > ceiling:
-            raise ProfileRefusedError(
-                ("output_profile",),
-                f"a custom output of {choice.target} tokens is above the model's"
-                f" stored ceiling of {ceiling}; pick a number at or under it,"
-                " a named profile, or raise the model's max_output_tokens",
-            )
+        catalog_limit: int | None = None
+        if profile.max_output_tokens is None:
+            provider = await self._providers().get(profile.provider_id)
+            info = self._catalog_info(profile, provider) if provider is not None else None
+            catalog_limit = info.max_output_tokens if info is not None else None
+        conflict = _output_limit_conflict(
+            choice, stored=profile.max_output_tokens, catalog=catalog_limit
+        )
+        if conflict is not None:
+            if profile.max_output_tokens is not None:
+                remedy = (
+                    "pick a number at or under it, a named profile, or raise the"
+                    " model's max_output_tokens"
+                )
+            elif catalog_limit is not None and catalog_limit <= 1:
+                remedy = (
+                    "set the model's max_output_tokens to a verified value or"
+                    " assign a different model"
+                )
+            else:
+                remedy = (
+                    "set the model's max_output_tokens to a verified higher ceiling,"
+                    " or pick a number at or under it or a shorter named profile"
+                )
+            raise OutputProfileRefusedError(f"{conflict.message}; {remedy}", limit=conflict.limit)
         assignment = await assignments.set(task_key, profile.id, choice.name, choice.custom)
         await self.session.commit()
         return assignment

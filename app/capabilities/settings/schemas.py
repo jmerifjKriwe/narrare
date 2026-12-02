@@ -5,6 +5,9 @@ providers, the models, the assignments.
 falls back to the email label, and on the daily goal it means no goal. On a
 provider update, an ``api_key`` that is absent or empty means "keep the
 stored one" — clearing a key is not an operation, only replacing it is.
+The atelier's four wizard defaults (#905) ride the same user row and the
+same partial rule: absent keeps the stored answer, a carried ``null``
+clears it.
 Every read of a provider shows the mask (``sk-…`` plus the last four
 characters), never the key: the one response that carries the full key is
 the provider create's, once (design §Masked keys). A model carries no key at
@@ -18,7 +21,15 @@ from uuid import UUID  # noqa: TC003
 from pydantic import BaseModel, Field, field_validator
 
 from app.generated.locales import LOCALES
-from app.kernel.contracts.models import WORD_GOAL_MAX, WORD_GOAL_MIN
+from app.kernel.contracts.models import (
+    AI_ROLES,
+    AUTHOR_TYPOLOGIES,
+    CANON_STRICTNESS_MAX,
+    CANON_STRICTNESS_MIN,
+    DRAMATIC_FORM_MAX_LENGTH,
+    WORD_GOAL_MAX,
+    WORD_GOAL_MIN,
+)
 from app.kernel.language_tag import LANGUAGE_TAG_MAX_LENGTH
 from app.kernel.llm.models import (
     CUSTOM_OUTPUT_PROFILE,
@@ -51,6 +62,14 @@ class SettingsRead(BaseModel):
     # email; the local instance's row may hold none, and None is the honest
     # answer then.
     email: str | None
+    # The atelier's four wizard defaults (#905): user scope, the explicit
+    # source a new book inherits from. None is the honest unset — an
+    # unanswered atelier does not lie, and the new-book dialog falls back to
+    # its own neutral. The read is straight off the row, never a default.
+    author_typology: str | None
+    dramatic_form: str | None
+    ai_role: str | None
+    canon_strictness: int | None
 
 
 class SettingsUpdate(BaseModel):
@@ -82,6 +101,19 @@ class SettingsUpdate(BaseModel):
         # ``UpdatesSection.contract.test.ts`` is the consumer.
         json_schema_extra={"x-narrare-null-reset": UPDATE_CHECK_INTERVAL_DEFAULT},
     )
+    # The atelier's four wizard defaults (#905), partial like the profile
+    # fields: an absent field keeps the stored answer, a carried ``null``
+    # clears it back to the honest unset. The vocabularies and bounds are the
+    # kernel contract's shared constants — the same home setup's request and
+    # writing's novel update validate against. ``dramatic_form`` stays a free
+    # string until the template wave pins its vocabulary; its width is the
+    # column's own.
+    author_typology: str | None = None
+    dramatic_form: str | None = Field(default=None, max_length=DRAMATIC_FORM_MAX_LENGTH)
+    ai_role: str | None = None
+    canon_strictness: int | None = Field(
+        default=None, ge=CANON_STRICTNESS_MIN, le=CANON_STRICTNESS_MAX
+    )
 
     @field_validator("locale")
     @classmethod
@@ -103,6 +135,34 @@ class SettingsUpdate(BaseModel):
         if name is not None and len(name) > 200:
             raise ValueError("author_name is at most 200 characters")
         return name
+
+    @field_validator("dramatic_form", mode="before")
+    @classmethod
+    def _blank_dramatic_form_is_unset(cls, value: str | None) -> str | None:
+        # The column keeps dramatic_form a free string, but a blank answer is
+        # the honest unset, never a phantom option in the select: "" and
+        # whitespace-only fold to the carried null before the width check runs.
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
+
+    @field_validator("author_typology")
+    @classmethod
+    def _typology_is_in_the_vocabulary(cls, value: str | None) -> str | None:
+        # A closed vocabulary in code, like the setup request's own check: a
+        # typo must fail at the gate, naming this field, not land on the row.
+        if value is not None and value not in AUTHOR_TYPOLOGIES:
+            known = "|".join(AUTHOR_TYPOLOGIES)
+            raise ValueError(f"unknown author_typology {value!r}; known: {known}")
+        return value
+
+    @field_validator("ai_role")
+    @classmethod
+    def _role_is_in_the_vocabulary(cls, value: str | None) -> str | None:
+        if value is not None and value not in AI_ROLES:
+            known = "|".join(AI_ROLES)
+            raise ValueError(f"unknown ai_role {value!r}; known: {known}")
+        return value
 
 
 THEMES: tuple[str, ...] = ("light", "dark")
@@ -296,7 +356,9 @@ class AssignmentUpdate(BaseModel):
     two-state semantics, so a save that omits the field states ``balanced``
     by that fact. A custom number above the assigned model's stored
     ``max_output_tokens`` is refused by the service's gate (422 naming the
-    field); with no stored ceiling nothing bounds it.
+    field). With no stored ceiling the catalog's own output limit is the
+    ceiling: a custom number or a named constant above it is refused the same
+    way, naming that limit; with neither known nothing bounds the choice.
     """
 
     profile_id: UUID | None
@@ -354,6 +416,35 @@ class AssignmentRead(BaseModel):
     profile_id: UUID | None
     output_profile: str
     output_profile_custom: int | None
+
+
+class AssignmentFieldRefusalRead(BaseModel):
+    """One refused field inside the assignment PUT's field-list 422."""
+
+    loc: list[str]
+    msg: str
+    type: str
+
+
+class OutputProfileRefusalRead(BaseModel):
+    """The assignment PUT's 422 when the output choice missed a known limit.
+
+    The coded detail the task editor's face reads: the field and the ceiling
+    the service compared, so the face names the refusing number instead of
+    deriving a second one from the model row.
+    """
+
+    code: Literal["output-profile"]
+    detail: str
+    field: Literal["output_profile"]
+    limit: int
+
+
+class AssignmentRefusalsRead(BaseModel):
+    """The assignment PUT's 422 body: a refused field list, or the coded
+    output-profile conflict naming its limit."""
+
+    detail: list[AssignmentFieldRefusalRead] | OutputProfileRefusalRead
 
 
 class TaskEffectiveRead(BaseModel):

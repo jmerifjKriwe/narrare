@@ -1,5 +1,5 @@
 import { Link, useNavigate } from "@tanstack/react-router";
-import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 
 import { client, type SetupResult } from "@shell/lib/api/client";
 import { BookCover } from "@shell/lib/cover/BookCover";
@@ -48,6 +48,24 @@ import {
  * A refused carry-over keeps the mirror (the wizard still speaks it) and a
  * seam failure never flips the bound phase — the book is bound either way.
  *
+ * The bound face's two entry doors are the routes they name, scoped to the
+ * novel the POST created: the writing workspace at `/novels/$novelId` and its
+ * lore graph one step deeper. Both exist for every bound book, so the face
+ * that reported the book ready never answers with a disabled control and a
+ * "coming soon" — the back link to the shelf stays beside them.
+ *
+ * The one POST runs under a deadline (`PROVISIONING_TIMEOUT_MS`): a local
+ * service binds a novel in seconds, so a minute of silence is a connection
+ * that is gone, not work still running. The abort settles the fetch, the
+ * failure card names the timeout as its cause, and the retry re-posts the
+ * wizard's own parameters — the state never re-asks the user, and a repeat
+ * that meets a committed first attempt answers 409 and routes to the shelf
+ * instead of binding a second novel. A real unmount abandons the attempt the
+ * same way (abort + deadline cleared) and drops its settlement, so a user who
+ * navigates away leaves no request running on a face that no longer exists.
+ * The abort is deferred one task there so StrictMode's simulated unmount can
+ * cancel it — a dev double-mount must not kill its own POST.
+ *
  * Deviations from the drafts, kept honest (the gap doc records them): the
  * hand-drawn book object is the shared BookCover at size `hero`; panel 4's
  * stopped checklist with its false check marks stays out because the POST is
@@ -74,13 +92,18 @@ const SERIF = "[font-family:var(--font-serif)]";
 const FOCUS =
   "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus";
 
+/** How long the one POST may stay unanswered before the step abandons it.
+ *  The local service binds a novel in seconds; a minute of silence means the
+ *  connection is gone, and the failed face's retry is the honest next step. */
+export const PROVISIONING_TIMEOUT_MS = 60_000;
+
 /** The three faces the step moves through: the POST in flight, the bound
  *  checklist, the refused binding. */
 type Phase = "binding" | "bound" | "failed";
 
-/** Why a binding failed: the service unreachable, or an HTTP refusal whose
- *  status the cause line names. */
-type Cause = { kind: "network" } | { kind: "status"; status: number };
+/** Why a binding failed: the service unreachable, an HTTP refusal whose
+ *  status the cause line names, or a request that outlived its deadline. */
+type Cause = { kind: "network" } | { kind: "status"; status: number } | { kind: "timeout" };
 
 /** The five dramatic forms → their localized labels, the structure step's
  *  own keys. The ids are the backend Literals. */
@@ -125,43 +148,99 @@ export function ProvisioningStep() {
   const [result, setResult] = useState<SetupResult | null>(null);
   const [cause, setCause] = useState<Cause | null>(null);
   const postedRef = useRef(false);
-  const noteId = useId();
+  // The attempt's abort seam lives in refs so the unmount cleanup can reach
+  // it; `mountedRef` drops a settlement that arrives after the step is gone.
+  const mountedRef = useRef(true);
+  const controllerRef = useRef<AbortController | null>(null);
+  const deadlineRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const deferredAbortRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   usePageTitle(t("setup.provisioning"));
 
+  // A real unmount abandons the attempt: the open POST is aborted and its
+  // deadline cleared, so no request and no timer outlive the step that showed
+  // them, and the settlement it produces is dropped below.
+  //
+  // The abort is deferred one task on purpose: StrictMode's simulated unmount
+  // re-runs this effect in the same commit and cancels the pending abort, so a
+  // dev double-mount never kills its own POST; a real unmount leaves it
+  // standing and nothing cancels it.
+  useEffect(() => {
+    mountedRef.current = true;
+    if (deferredAbortRef.current !== null) {
+      clearTimeout(deferredAbortRef.current);
+      deferredAbortRef.current = null;
+    }
+    return () => {
+      mountedRef.current = false;
+      deferredAbortRef.current = setTimeout(() => {
+        deferredAbortRef.current = null;
+        controllerRef.current?.abort();
+        if (deadlineRef.current !== null) {
+          clearTimeout(deadlineRef.current);
+          deadlineRef.current = null;
+        }
+      }, 0);
+    };
+  }, []);
+
   /** The one POST. Sets the binding face first, posts the wizardState at the
-   *  boundary, and on success renders the response's facts and runs the
-   *  locale seam. A 409 routes to the landing; any other refusal names its
-   *  cause and offers the retry. */
+   *  boundary under the step's deadline, and on success renders the response's
+   *  facts and runs the locale seam. A 409 routes to the landing; any other
+   *  refusal names its cause and offers the retry. A settlement that arrives
+   *  after unmount is dropped: the user navigated away, the step owns no face
+   *  to update any more. */
   const bind = useCallback(async () => {
     setPhase("binding");
     setCause(null);
     const archive = findDemo(state.demo);
+    // The deadline covers the POST alone: the seam's courtesy PATCH after a
+    // landed answer must not be able to abort a binding that already happened.
+    const controller = new AbortController();
+    controllerRef.current = controller;
+    let timedOut = false;
+    const deadline = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, PROVISIONING_TIMEOUT_MS);
+    deadlineRef.current = deadline;
+    /** The POST with the deadline cleared as soon as it settles — a landed
+     *  answer leaves no timer behind to abort anything later. */
+    const post = async () => {
+      try {
+        return await client.POST("/api/setup", {
+          body: {
+            novel_title: archive !== null ? archive.title : state.title.trim(),
+            demo: archive !== null ? archive.slug : undefined,
+            genre:
+              archive !== null
+                ? undefined
+                : state.genrePills.length > 0
+                  ? joinGenres(state.genrePills)
+                  : undefined,
+            target_words: state.targetWords,
+            author_typology: state.typology ?? undefined,
+            dramatic_form: state.form ?? undefined,
+            ai_role: state.aiRole ?? undefined,
+            canon_strictness: state.canon ?? undefined,
+          },
+          signal: controller.signal,
+        });
+      } finally {
+        clearTimeout(deadline);
+        if (deadlineRef.current === deadline) deadlineRef.current = null;
+      }
+    };
     try {
-      const { data, response } = await client.POST("/api/setup", {
-        body: {
-          novel_title: archive !== null ? archive.title : state.title.trim(),
-          demo: archive !== null ? archive.slug : undefined,
-          genre:
-            archive !== null
-              ? undefined
-              : state.genrePills.length > 0
-                ? joinGenres(state.genrePills)
-                : undefined,
-          target_words: state.targetWords,
-          author_typology: state.typology ?? undefined,
-          dramatic_form: state.form ?? undefined,
-          ai_role: state.aiRole ?? undefined,
-          canon_strictness: state.canon ?? undefined,
-        },
-      });
+      const { data, response } = await post();
+      if (!mountedRef.current) return;
       if (response.status === 409) {
         // The instance is already complete: the landing, never a re-post.
-        // Invalidate the status (this step still observes it) and the shelf,
-        // then let the `/` gate read the fresh answer.
-        await Promise.all([
-          queryClient.invalidateQueries({ queryKey: setupStatusQueryKey }),
-          queryClient.invalidateQueries({ queryKey: ["novels"] }),
-        ]);
+        // Publish the fresh answer the `/` gate reads, refresh in the
+        // background, and leave — never await a roundtrip the user has no
+        // face for.
+        queryClient.setQueryData(setupStatusQueryKey, true);
+        void queryClient.invalidateQueries({ queryKey: setupStatusQueryKey });
+        void queryClient.invalidateQueries({ queryKey: ["novels"] });
         void navigate({ to: "/" });
         return;
       }
@@ -170,10 +249,16 @@ export function ProvisioningStep() {
         setPhase("failed");
         return;
       }
-      setResult(data);
-      setPhase("bound");
+      // The POST committed the instance: publish the answer the doors' gates
+      // read before they render, then refresh the shelf and the status in the
+      // background. `setQueryData` is the bounded way — awaiting a stalled
+      // refetch here would hold the user on a locked spinner after the book
+      // already exists.
+      queryClient.setQueryData(setupStatusQueryKey, true);
       void queryClient.invalidateQueries({ queryKey: setupStatusQueryKey });
       void queryClient.invalidateQueries({ queryKey: ["novels"] });
+      setResult(data);
+      setPhase("bound");
       // The locale seam: the row exists now, so carry the pre-setup mirror
       // into it. A refusal keeps the mirror; a seam failure never flips the
       // bound phase — the book is bound either way.
@@ -190,7 +275,8 @@ export function ProvisioningStep() {
         }
       }
     } catch {
-      setCause({ kind: "network" });
+      if (!mountedRef.current) return;
+      setCause(timedOut ? { kind: "timeout" } : { kind: "network" });
       setPhase("failed");
     }
   }, [state, navigate]);
@@ -301,7 +387,9 @@ export function ProvisioningStep() {
                   <p className="mt-2 border-t border-rule pt-2 font-mono text-meta leading-tight text-muted">
                     {cause?.kind === "status"
                       ? t("setup.provisioning.cause.status", { status: cause.status })
-                      : t("setup.provisioning.cause.network")}
+                      : cause?.kind === "timeout"
+                        ? t("setup.provisioning.cause.timeout")
+                        : t("setup.provisioning.cause.network")}
                   </p>
                 </div>
               ) : (
@@ -452,6 +540,10 @@ export function ProvisioningStep() {
             </button>
           </div>
         ) : phase === "bound" ? (
+          // Bound: both entry doors name the route they always meant, scoped
+          // to the novel this POST created — and the way home stays beside
+          // them. The dead "coming soon" note is gone: a face that reports the
+          // book ready offers no control it then refuses.
           <div className="w-full pt-2">
             <div className="flex flex-col items-center justify-between gap-4 sm:flex-row">
               <Link
@@ -463,32 +555,29 @@ export function ProvisioningStep() {
                 </span>
                 <span>{t("setup.provisioning.cta.back")}</span>
               </Link>
-              <div className="flex w-full flex-col items-center gap-3 sm:w-auto sm:flex-row">
-                <button
-                  type="button"
-                  disabled
-                  aria-describedby={noteId}
-                  className={`${disabledButton} w-full border border-border bg-surface-container-lowest text-foreground sm:w-auto`}
-                >
-                  <span className="text-secondary">
-                    <Icon name="hub" size={17} />
-                  </span>
-                  <span>{t("setup.provisioning.cta.lore")}</span>
-                </button>
-                <button
-                  type="button"
-                  disabled
-                  aria-describedby={noteId}
-                  className={`${disabledButton} w-full bg-primary text-primary-foreground sm:w-auto`}
-                >
-                  <span>{t("setup.provisioning.cta.workspace")}</span>
-                  <Icon name="arrowRight" size={18} />
-                </button>
-              </div>
+              {facts === null ? null : (
+                <div className="flex w-full flex-col items-center gap-3 sm:w-auto sm:flex-row">
+                  <Link
+                    to="/novels/$novelId/knowledge/graph"
+                    params={{ novelId: facts.novel_id }}
+                    className={`inline-flex w-full items-center justify-center gap-2 rounded-lg border border-border bg-surface-container-lowest px-4 py-2 text-label font-medium text-foreground transition-colors hover:bg-surface-container sm:w-auto ${FOCUS}`}
+                  >
+                    <span className="text-secondary">
+                      <Icon name="hub" size={17} />
+                    </span>
+                    <span>{t("setup.provisioning.cta.lore")}</span>
+                  </Link>
+                  <Link
+                    to="/novels/$novelId"
+                    params={{ novelId: facts.novel_id }}
+                    className={`inline-flex w-full items-center justify-center gap-2 rounded-lg bg-primary px-5 py-2.5 text-label font-semibold text-primary-foreground shadow-sm transition-all hover:opacity-95 sm:w-auto ${FOCUS}`}
+                  >
+                    <span>{t("setup.provisioning.cta.workspace")}</span>
+                    <Icon name="arrowRight" size={18} />
+                  </Link>
+                </div>
+              )}
             </div>
-            <p id={noteId} className="mt-2 text-center text-meta text-muted">
-              {t("setup.welcome.comingSoon")}
-            </p>
           </div>
         ) : (
           // Binding: both CTAs wait, no way back mid-bind.

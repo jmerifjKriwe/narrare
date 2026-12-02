@@ -175,6 +175,20 @@ registry**: the four capability folders and the files under `app/generated/` and
 novel, chapter, scene, user, sessions, jobs, events, provider routing, prompt
 composition. Anything else belongs in the capability that uses it.
 
+**Evidence and run foundation (2026-11-30,
+[ADR-105](../../architecture/decisions/ADR-105-evidence-based-ai-quality-architecture.md)).**
+AI quality rests on evidence, not on better models alone: a relevant AI statement
+is traceable to a concrete source version. The objects that carry this — a source
+version, an evidence span, a statement or finding, an analysis run, a review
+decision — follow the rule above: kernel domain once two capabilities use them,
+and the capability's own until then. An analysis run is the domain shape of a job
+(D10), not a second run mechanism; a source version is materialised by a reference
+from a run, an evidence span or an answer, never by the text change itself. The
+reasoning is the
+[2026-11-30 evidence-based AI quality design](2026-11-30-evidence-based-ai-quality-architecture-design.md);
+every building block is specified in its own Lane A design (the protocol in
+[AGENTS.md](../../../AGENTS.md)).
+
 ---
 
 ## 4. The capability contract
@@ -264,7 +278,10 @@ direct push is covered by the nightly; the nightly runs every capability.
 `release-please` runs separately. The wall clock is the longest capability suite —
 the suites run side by side, the aggregator waits on them in seconds.
 
-**`justfile` budgets 24 public recipes.** It carries 27: `check-generated`, `test-frontend-changed` and `fuzz` are the three additions §2's governance counters record. The list below is the 24 the architecture targets.
+**`justfile` budgets 24 public recipes.** The live count is `just --list`'s, not a
+number kept here; `check-generated`, `test-frontend-changed` and `fuzz` were the
+first three additions beyond the budget (§2's governance counters, 2026-11-09),
+and later gates added more. The list below is the 24 the architecture targets.
 
 ```text
 dev, dev-api, dev-web, dev-services, dev-services-stop, dev-setup,
@@ -293,6 +310,17 @@ Kept: release-please, CHANGELOG, coverage badge.
 
 Consequence: a developer can run the full local gate in under a minute and a half, and
 every remaining gate names a failure that has occurred.
+
+**AI quality is measured, not assumed (2026-11-30,
+[ADR-105](../../architecture/decisions/ADR-105-evidence-based-ai-quality-architecture.md)).**
+The removal above stands: `eval-nightly` and the golden/VRT machinery do not
+return. The quality of retrieval, of answers and of manuscript analysis is
+measured by a small, optional, manual evaluation layer — two versioned gold sets
+(library, manuscript), Narrare's own metrics, Ragas as an optional complement
+outside the production imports. It names no context in `ci-required`, builds no
+baseline machinery and never takes user manuscripts as its corpus by default.
+Whether a model or method change must wait for a versioned gold set and a
+measurement is proposed rules 3 and 4 in §13 and is not decided.
 
 ---
 
@@ -436,6 +464,21 @@ Each returns only after the kernel works, one area at a time, on the criterion: 
 this feature earn the effort it permanently creates?** That question is asked in the
 same form for every candidate, and a "later" answer is a decision, not a backlog item.
 
+**Analysis surfaces and the merit gate (2026-11-30,
+[ADR-105](../../architecture/decisions/ADR-105-evidence-based-ai-quality-architecture.md)).**
+For an analysis surface the question above takes a fixed form, the merit gate: the
+benefit over a cheaper deterministic alternative; model and update cost; RAM and
+latency; review effort; language coverage; reproducibility; the cost of a later
+correction. The order is decided: deterministic readability first, then
+coreference stage 1 — rules on the spaCy parser, for every user, in German and
+French — then the LLM analyses (beta reader, sentiment, POV, voice, drift), each
+through its own gate; coreference stage 1's merit and resource check is the spike
+(§16), and stage 2 — an optional job for users with a model provider — passes the
+gate. Deterministic analysis and LLM interpretation are separated but versioned
+together, never pressed into one opaque overall score. Manuscript analysis reads
+the prose and the canon directly, separate from library retrieval, each with its
+own gold set.
+
 Also deleted outright, not deferred: the second typechecker, VRT/golden machinery,
 and every gate listed in §6. Tests are not ported (D15) — each capability brings its
 own, and only behaviour is tested, not the existence of wiring. No coverage threshold.
@@ -496,6 +539,7 @@ not by a document:
 | Capability inventory for the port and its order | the implementation plan, separate artefact — deliberately not fixed here |
 | Migration story (Alembic or equivalent) | **resolved 2026-10-31**: Alembic with human-reviewed revisions, applied on startup — approved ahead of go-live by the product owner on 2026-10-30 ([ADR-103](../../architecture/decisions/ADR-103-schema-migrations.md)) |
 | `kernel/jobs` table and the single worker (§9 D10) | **resolved 2026-10-25**: built with the knowledge phase; extraction and the whole-novel check run on it |
+| Four proposed rules for evidence-based AI quality ([ADR-105](../../architecture/decisions/ADR-105-evidence-based-ai-quality-architecture.md), design §6.4): newly accepted statements need evidence or an explicit user origin; prompt and schema version are mandatory metadata for new analyses; a model or method change needs a versioned gold set; quality is measured before adoption | The product owner's explicit approval under §8 — proposed 2026-11-30 with the three statements; until then each is a draft requirement, not a rule |
 
 The prove-it test is a written sentence in the PR that introduces the dependency, not
 a document: *what it saves, what it costs, what smaller thing would replace it.* A
@@ -554,8 +598,9 @@ trigger that would build the missing piece.
   only when `main` carries a commit the last successful nightly did not test;
   an unchanged `main` skips every job through one guard, and a direct push
   to `main` is covered by it.
-- **Recipes: 27** — the justfile's count; §6 budgets 24 and §2 records the
-  three-recipe deviation.
+- **The recipe count is `just --list`'s, not a figure kept here.** §6 budgets
+  24 and §2 records the deviation; a snapshot in this section would go stale
+  with the next recipe, so the command is the authority.
 - **The web shell is a Vite SPA, not Next.js.** Every page was a client
   component, so Next contributed a file router and a dev proxy while costing a
   third runtime in the packaging ladder (ADR-101) and a `next start` process in

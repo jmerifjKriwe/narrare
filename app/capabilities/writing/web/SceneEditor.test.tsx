@@ -11,11 +11,12 @@
  * Task 16 adds the ghost layer: the continuation's three faces at the scene
  * tail (KACHEL 7's streaming chrome, the light draft's pending preview with
  * the [Tab] keycap pill, KACHEL 8's corrected error face), the keyboard
- * contract (Tab accepts from the prose, Esc dismisses BEFORE the leave
- * guard's own Esc) and the autosave handoff (the insertion rides onChange,
- * the one write path). The proposal's arrival is announced once, AT the
- * streaming→pending transition, through the editor's hidden live region —
- * a region mounted populated never speaks, so the preview wears no role.
+ * contract (Tab accepts from the prose, Esc dismisses while the prose has
+ * the floor; a foreground overlay owns it first, #1012) and the autosave
+ * handoff (the insertion rides onChange, the one write path). The ghost's
+ * hidden live region speaks at each transition — the stream's start and
+ * the arrival — because a region mounted populated never speaks; the
+ * preview and the streaming chip wear no role.
  */
 import { act, cleanup, configure, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
@@ -280,8 +281,9 @@ const BODY = "Der Nebel kam von See.";
 
 /** The continuation as a stateful stand-in: dismiss rests the ghost at idle
  *  exactly as the hook does, so the keyboard legs see the real precedence.
- *  onPhase hands the test the setter — the arrival legs drive the real
- *  streaming→pending transition, not a mounted-pending shortcut. */
+ *  onPhase hands the test the setter — the transition legs drive the real
+ *  streaming→pending handoff and the idle→streaming start, never a
+ *  mounted shortcut. */
 function GhostHarness({
   body = BODY,
   initialPhase = "pending" as ContinuationPhase,
@@ -293,6 +295,7 @@ function GhostHarness({
   onPhase,
   guard = false,
   onStay = () => {},
+  overlayOpen = false,
 }: {
   body?: string;
   initialPhase?: ContinuationPhase;
@@ -304,6 +307,7 @@ function GhostHarness({
   onPhase?: (setPhase: (phase: ContinuationPhase) => void) => void;
   guard?: boolean;
   onStay?: () => void;
+  overlayOpen?: boolean;
 }) {
   const [phase, setPhase] = useState<ContinuationPhase>(initialPhase);
   useEffect(() => {
@@ -325,7 +329,13 @@ function GhostHarness({
   };
   return (
     <>
-      <SceneEditor body={body} onChange={onChange} label="Szenenprosa" continuation={continuation} />
+      <SceneEditor
+        body={body}
+        onChange={onChange}
+        label="Szenenprosa"
+        continuation={continuation}
+        overlayOpen={overlayOpen}
+      />
       {guard && <LeaveGuardDialog onStay={onStay} onDiscard={() => {}} />}
     </>
   );
@@ -336,11 +346,11 @@ describe("the ghost's streaming face — KACHEL 7", () => {
     render(<GhostHarness initialPhase="streaming" text="Der Nebel hob sich " />);
     await screen.findByRole("textbox");
     const ghost = screen.getByTestId("ghost-preview");
-    // The chip is the preview's own status — the arrival region stands
-    // empty beside it (two status roles while the stream runs).
-    expect(ghost.querySelector('[role="status"]')?.textContent).toContain(
-      de["writing.workspace.ghost.writing"],
-    );
+    // #900: the chip is visual chrome, not a live region — it mounts
+    // populated, and a live region speaks changes only. The hidden arrival
+    // region is the voice, and it stands empty on this mounted face.
+    expect(ghost.querySelector('[role="status"]')).toBeNull();
+    expect(screen.getByTestId("ghost-announcement").textContent).toBe("");
     expect(ghost.textContent).toContain("Der Nebel hob sich ");
     // The preview is italic and wears the writing area's ink (the /70 draft
     // tone fails the AA floor on both themes — the ink rides full strength,
@@ -472,7 +482,7 @@ describe("the ghost's pending face — the light draft's preview + keycap pill",
   });
 });
 
-describe("the pending arrival — the hidden region speaks at the transition", () => {
+describe("the ghost's voice — the hidden region speaks at each transition", () => {
   it("streaming → pending fills the hidden status; the preview itself wears no role", async () => {
     let land: (() => void) | undefined;
     render(
@@ -493,13 +503,31 @@ describe("the pending arrival — the hidden region speaks at the transition", (
     expect(screen.getByTestId("ghost-preview").querySelector('[role="status"]')).toBeNull();
   });
 
+  it("idle → streaming fills the hidden status with the writing voice", async () => {
+    let setPhase: ((phase: ContinuationPhase) => void) | undefined;
+    render(
+      <GhostHarness initialPhase="idle" onPhase={(set) => { setPhase = set; }} />,
+    );
+    await screen.findByRole("textbox");
+    const live = screen.getByTestId("ghost-announcement");
+    expect(live.textContent).toBe("");
+    act(() => {
+      setPhase?.("streaming");
+    });
+    expect(screen.getByTestId("ghost-preview")).not.toBeNull();
+    // #900: the stream's start speaks through the hidden region; the
+    // visible chip stays visual chrome (a mounted role=status is silent).
+    expect(live.textContent).toBe(de["writing.workspace.ghost.writing"]);
+    expect(screen.getByTestId("ghost-preview").querySelector('[role="status"]')).toBeNull();
+  });
+
   it("a pending face mounted without a stream stays silent — no transition, no words", async () => {
     render(<GhostHarness />);
     await screen.findByRole("textbox");
     expect(screen.getByTestId("ghost-announcement").textContent).toBe("");
   });
 
-  it("the streaming and error faces leave the region empty — only the arrival speaks", async () => {
+  it("a streaming or error face mounted without a transition stays silent", async () => {
     const { unmount } = render(<GhostHarness initialPhase="streaming" />);
     await screen.findByRole("textbox");
     expect(screen.getByTestId("ghost-announcement").textContent).toBe("");
@@ -560,21 +588,25 @@ describe("Esc — the ghost owns it first", () => {
     expect(screen.queryByTestId("ghost-error")).toBeNull();
   });
 
-  it("stands BEFORE the leave guard: Esc drops the ghost, the guard stays", async () => {
+  it("yields to the leave guard: the guard answers first, the ghost waits (#1012)", async () => {
     const onDismiss = vi.fn();
     const onStay = vi.fn();
-    render(<GhostHarness guard onDismiss={onDismiss} onStay={onStay} />);
+    const { rerender } = render(
+      <GhostHarness guard overlayOpen onDismiss={onDismiss} onStay={onStay} />,
+    );
     await screen.findByRole("textbox");
     const stay = screen.getByRole("button", { name: de["writing.workspace.guard.stay"] });
-    // The guard holds focus (its own opening rule); Esc lands there.
-    fireEvent.keyDown(stay, { key: "Escape" });
-    expect(onDismiss).toHaveBeenCalled();
-    expect(onStay).not.toHaveBeenCalled();
-    expect(screen.getByRole("alertdialog")).not.toBeNull();
-    expect(screen.queryByTestId("ghost-preview")).toBeNull();
-    // The ghost is gone: the next Esc is the guard's own — Bleiben.
+    // The guard is the page's foreground overlay: Escape takes the safe
+    // answer (stay) and the proposal keeps standing.
     fireEvent.keyDown(stay, { key: "Escape" });
     expect(onStay).toHaveBeenCalledTimes(1);
+    expect(onDismiss).not.toHaveBeenCalled();
+    expect(screen.getByTestId("ghost-preview")).not.toBeNull();
+    // The guard closed; the next Esc is the ghost's own.
+    rerender(<GhostHarness onDismiss={onDismiss} />);
+    fireEvent.keyDown(screen.getByRole("textbox"), { key: "Escape" });
+    expect(onDismiss).toHaveBeenCalled();
+    expect(screen.queryByTestId("ghost-preview")).toBeNull();
   });
 
   it("no ghost, no interception — the guard's Esc works as before", async () => {
@@ -585,20 +617,72 @@ describe("Esc — the ghost owns it first", () => {
     fireEvent.keyDown(stay, { key: "Escape" });
     expect(onStay).toHaveBeenCalledTimes(1);
   });
+
+  it("stands down while a foreground overlay owns the keyboard (#1012)", async () => {
+    const onDismiss = vi.fn();
+    const { rerender } = render(<GhostHarness onDismiss={onDismiss} overlayOpen />);
+    const box = await screen.findByRole("textbox");
+    fireEvent.keyDown(box, { key: "Escape" });
+    // The dialog/sheet owns Esc: the proposal waits for the next press.
+    expect(onDismiss).not.toHaveBeenCalled();
+    expect(screen.getByTestId("ghost-preview")).not.toBeNull();
+    // The overlay closes; the ghost answers the next Esc.
+    rerender(<GhostHarness onDismiss={onDismiss} overlayOpen={false} />);
+    fireEvent.keyDown(box, { key: "Escape" });
+    expect(onDismiss).toHaveBeenCalled();
+    expect(screen.queryByTestId("ghost-preview")).toBeNull();
+  });
+
+  it("yields in the same commit the overlay opens — the listener reads the live flag (#1135)", async () => {
+    const onDismiss = vi.fn();
+    const add = vi.spyOn(document, "addEventListener");
+    const remove = vi.spyOn(document, "removeEventListener");
+    const { rerender } = render(<GhostHarness onDismiss={onDismiss} overlayOpen={false} />);
+    await screen.findByRole("textbox");
+    const captureAdds = () =>
+      add.mock.calls.filter(([type, , capture]) => type === "keydown" && capture === true).length;
+    const captureRemoves = () =>
+      remove.mock.calls.filter(([type, , capture]) => type === "keydown" && capture === true).length;
+    const addsBefore = captureAdds();
+    // The pin is self-supporting: a render that never subscribed would pass
+    // the "no new add" check for the wrong reason (#1135 review).
+    expect(addsBefore).toBeGreaterThan(0);
+
+    // The foreground flag flips. The ghost must not depend on a passive
+    // re-subscription to see it: the listener subscribed while the overlay
+    // was closed is the one that has to answer. Pre-fix the flag was a
+    // dependency, so this rerender removed and re-added the listener — the
+    // window in which a fast Escape reached the stale closure (#1135).
+    rerender(<GhostHarness onDismiss={onDismiss} overlayOpen />);
+    expect(captureAdds()).toBe(addsBefore);
+    expect(captureRemoves()).toBe(0);
+
+    // That same listener now reads the live flag: the proposal waits while
+    // the foreground surface answers its own Escape.
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(onDismiss).not.toHaveBeenCalled();
+    expect(screen.getByTestId("ghost-preview")).not.toBeNull();
+
+    add.mockRestore();
+    remove.mockRestore();
+  });
 });
 
 describe("the ghost's error face — KACHEL 8, the corrected copy", () => {
-  it("names the failure calmly: the Grund chip, the title, the reassurance, the two doors", async () => {
-    render(<GhostHarness initialPhase="error" />);
-    await screen.findByRole("textbox");
-    const face = screen.getByRole("alert");
-    expect(face.textContent).toContain(de["writing.workspace.ghost.errorChip"]);
-    expect(face.textContent).toContain(de["writing.workspace.ghost.errorTitle"]);
-    expect(face.textContent).toContain(de["writing.workspace.ghost.errorBody"]);
-    // The body stays untouched — the reassurance is true.
-    expect(screen.getByRole("textbox").textContent).toBe(BODY);
-    expect(screen.getByRole("button", { name: de["writing.workspace.ghost.retry"] })).not.toBeNull();
-    expect(screen.getByRole("button", { name: de["writing.workspace.ghost.discard"] })).not.toBeNull();
+  it("names the wire's failure calmly — network and interrupted alike: the Grund chip, the title, the reassurance, the two doors", async () => {
+    for (const code of ["network", "interrupted"]) {
+      const { unmount } = render(<GhostHarness initialPhase="error" errorCode={code} />);
+      await screen.findByRole("textbox");
+      const face = screen.getByRole("alert");
+      expect(face.textContent).toContain(de["writing.workspace.ghost.errorChip"]);
+      expect(face.textContent).toContain(de["writing.workspace.ghost.errorTitle"]);
+      expect(face.textContent).toContain(de["writing.workspace.ghost.errorBody"]);
+      // The body stays untouched — the reassurance is true.
+      expect(screen.getByRole("textbox").textContent).toBe(BODY);
+      expect(screen.getByRole("button", { name: de["writing.workspace.ghost.retry"] })).not.toBeNull();
+      expect(screen.getByRole("button", { name: de["writing.workspace.ghost.discard"] })).not.toBeNull();
+      unmount();
+    }
   });
 
   it("a client-side crash names the app, never the lost connection", async () => {
@@ -622,6 +706,77 @@ describe("the ghost's error face — KACHEL 8, the corrected copy", () => {
     expect(face.textContent).not.toContain(de["writing.workspace.ghost.errorBody"]);
     // The reassurance is true here too: the scene's own words stand.
     expect(screen.getByRole("textbox").textContent).toBe(BODY);
+  });
+
+  it("an empty answer names the silence, never the lost connection", async () => {
+    render(<GhostHarness initialPhase="error" errorCode="empty" />);
+    await screen.findByRole("textbox");
+    const face = screen.getByRole("alert");
+    expect(face.textContent).toContain(de["writing.workspace.ghost.errorEmptyChip"]);
+    expect(face.textContent).toContain(de["writing.workspace.ghost.errorEmptyTitle"]);
+    expect(face.textContent).toContain(de["writing.workspace.ghost.errorEmptyBody"]);
+    expect(face.textContent).not.toContain(de["writing.workspace.ghost.errorChip"]);
+    expect(face.textContent).not.toContain(de["writing.workspace.ghost.errorBody"]);
+  });
+
+  it("a refused ask names the refusal — the provider's and the 422's alike", async () => {
+    for (const code of ["prompt-refused", "http-422"]) {
+      const { unmount } = render(<GhostHarness initialPhase="error" errorCode={code} />);
+      await screen.findByRole("textbox");
+      const face = screen.getByRole("alert");
+      expect(face.textContent).toContain(de["writing.workspace.ghost.errorRefusedChip"]);
+      expect(face.textContent).toContain(de["writing.workspace.ghost.errorRefusedTitle"]);
+      expect(face.textContent).toContain(de["writing.workspace.ghost.errorRefusedBody"]);
+      expect(face.textContent).not.toContain(de["writing.workspace.ghost.errorChip"]);
+      expect(face.textContent).not.toContain(de["writing.workspace.ghost.errorBody"]);
+      unmount();
+    }
+  });
+
+  it("a configuration failure — no key, a refused key, an unknown model — points at the AI rules, never at the wire", async () => {
+    for (const code of ["key-unavailable", "provider-auth", "model-not-found"]) {
+      const { unmount } = render(<GhostHarness initialPhase="error" errorCode={code} />);
+      await screen.findByRole("textbox");
+      const face = screen.getByRole("alert");
+      expect(face.textContent).toContain(de["writing.workspace.ghost.errorKeyChip"]);
+      expect(face.textContent).toContain(de["writing.workspace.ghost.errorKeyTitle"]);
+      expect(face.textContent).toContain(de["writing.workspace.ghost.errorKeyBody"]);
+      expect(face.textContent).not.toContain(de["writing.workspace.ghost.errorChip"]);
+      expect(face.textContent).not.toContain(de["writing.workspace.ghost.errorBody"]);
+      unmount();
+    }
+  });
+
+  it("an unlisted code falls back neutrally, never claiming a lost connection", async () => {
+    // `http-500` is an app-side failure; `unknown` also covers malformed
+    // answers, so neither may imply a broken connection or a broken config.
+    for (const code of ["http-500", "unknown"]) {
+      const { unmount } = render(<GhostHarness initialPhase="error" errorCode={code} />);
+      await screen.findByRole("textbox");
+      const face = screen.getByRole("alert");
+      expect(face.textContent).toContain(de["writing.workspace.ghost.errorFallbackChip"]);
+      expect(face.textContent).toContain(de["writing.workspace.ghost.errorFallbackTitle"]);
+      expect(face.textContent).toContain(de["writing.workspace.ghost.errorFallbackBody"]);
+      expect(face.textContent).not.toContain(de["writing.workspace.ghost.errorChip"]);
+      expect(face.textContent).not.toContain(de["writing.workspace.ghost.errorBody"]);
+      expect(face.textContent).not.toContain(de["writing.workspace.ghost.errorKeyChip"]);
+      // The scene's own words stand untouched here too.
+      expect(screen.getByRole("textbox").textContent).toBe(BODY);
+      unmount();
+    }
+  });
+
+  it("a gateway 502 is the wire's failure too — the dead API keeps its honest face", async () => {
+    // The E2E stops the API behind Vite's proxy; the proxy answers 502, so
+    // the dead-partner case must not fall to the neutral face.
+    render(<GhostHarness initialPhase="error" errorCode="http-502" />);
+    await screen.findByRole("textbox");
+    const face = screen.getByRole("alert");
+    expect(face.textContent).toContain(de["writing.workspace.ghost.errorChip"]);
+    expect(face.textContent).toContain(de["writing.workspace.ghost.errorTitle"]);
+    expect(face.textContent).toContain(de["writing.workspace.ghost.errorBody"]);
+    expect(face.textContent).not.toContain(de["writing.workspace.ghost.errorFallbackChip"]);
+    expect(face.textContent).not.toContain(de["writing.workspace.ghost.errorFallbackBody"]);
   });
 
   it("Erneut versuchen re-runs the ask; Verwerfen clears the face", async () => {

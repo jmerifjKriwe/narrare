@@ -187,7 +187,9 @@ class TaskAssignment(UserOwned):
     carried null both mean it, so no two-state semantics live here. A custom
     choice stores its explicit number in ``output_profile_custom``; the save
     gate bounds that number to the assigned model's stored
-    ``max_output_tokens`` when one exists.
+    ``max_output_tokens`` when one exists, and to the catalog's own output
+    limit when the row stores none — a named constant above that catalog
+    limit is refused there too.
     """
 
     __tablename__ = "task_assignments"

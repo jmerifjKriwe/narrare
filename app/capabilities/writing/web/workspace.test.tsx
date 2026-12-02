@@ -1135,6 +1135,22 @@ describe("sentenceSpans — the sentence focus's geometry", () => {
       [11, 16],
     ]);
   });
+
+  it("a terminal run ends the sentence once — the span end does not move", () => {
+    expect(sentenceSpans("Eins!!!! Zwei.")).toEqual([
+      [0, 8],
+      [9, 14],
+    ]);
+  });
+
+  it("the scan stays linear on a terminal run", () => {
+    const started = performance.now();
+    // A run that never reaches a boundary is the quadratic path: ~40 s before
+    // this change, ~1 ms now — the bound separates the two shapes by orders
+    // of magnitude. A pure run succeeds on the first attempt and proves nothing.
+    expect(sentenceSpans("!".repeat(100_000) + "x")).toEqual([[0, 100_001]]);
+    expect(performance.now() - started).toBeLessThan(3_000);
+  });
 });
 
 describe("activeSentence — the caret's sentence, honestly", () => {

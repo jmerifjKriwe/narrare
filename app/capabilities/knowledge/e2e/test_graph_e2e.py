@@ -19,6 +19,7 @@ import pytest
 from playwright.sync_api import Page, expect
 
 from app.capabilities.knowledge.e2e.conftest import (
+    BOOT_TIMEOUT,
     add_relation,
     create_chapter,
     create_entity,
@@ -39,6 +40,7 @@ if TYPE_CHECKING:
 pytestmark = [pytest.mark.e2e, pytest.mark.timeout(240)]
 
 BASE = WEB_URL
+
 
 # Three capitalized names — Mira, Kavic, Vulkan — typed character, location,
 # faction by the vocabulary cycle. Accepted in reverse, the chain's two
@@ -67,7 +69,7 @@ def _seed_graph() -> str:
 
 def _goto_graph(page: Page, novel_id: str) -> None:
     page.goto(f"{BASE}/novels/{novel_id}/knowledge/graph")
-    expect(page.get_by_test_id("graph-page")).to_be_visible()
+    expect(page.get_by_test_id("graph-page")).to_be_visible(timeout=BOOT_TIMEOUT)
 
 
 HANDMADE_CAST: dict[str, tuple[str, str]] = {

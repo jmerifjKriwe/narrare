@@ -177,12 +177,21 @@ export function ShelfSearch({
     if (open) closeRef.current?.focus();
   }, [open]);
 
+  // `relative` is load-bearing, not decoration: the `sr-only` result
+  // announcement below is absolutely positioned, and with no positioned
+  // ancestor it anchored to the initial containing block at its static
+  // position near the page's foot — it alone pushed a populated shelf's
+  // document 320 px past a phone viewport (#1011).
   return (
-    <div className="flex flex-col items-center justify-between gap-3 pb-1 sm:flex-row">
-      <div className="flex w-full items-center gap-2 sm:w-auto">
+    <div className="relative flex flex-col items-center justify-between gap-3 pb-1 sm:flex-row">
+      <div className="flex w-full min-w-0 items-center gap-2 sm:w-auto">
         {/* The search box — the draft's geometry, live. Escape clears the
-            query, the keyboard path back to the whole shelf. */}
-        <div className="flex h-9 w-full items-center gap-2 rounded-lg border border-border bg-surface px-3 shadow-sm has-[:focus-visible]:border-focus has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-focus sm:w-72">
+            query, the keyboard path back to the whole shelf. `min-w-0` lets
+            the field yield to the filter door on a phone: an input's
+            intrinsic width is otherwise a floor the 326 px row cannot pay
+            (with a fallback font loaded, the row pushed main past its box,
+            #1011). */}
+        <div className="flex h-9 w-full min-w-0 items-center gap-2 rounded-lg border border-border bg-surface px-3 shadow-sm has-[:focus-visible]:border-focus has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-focus sm:w-72">
           <span className="text-muted">
             <Icon name="search" size={18} />
           </span>
@@ -206,7 +215,7 @@ export function ShelfSearch({
             }}
             placeholder={t("writing.shelf.search.placeholder")}
             aria-label={t("writing.shelf.search.placeholder")}
-            className="w-full bg-transparent text-label text-foreground placeholder:text-muted focus:outline-none"
+            className="w-full min-w-0 bg-transparent text-label text-foreground placeholder:text-muted focus:outline-none"
           />
         </div>
         {/* The filter trigger and its popover — the draft's wrapper. */}

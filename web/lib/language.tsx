@@ -50,6 +50,7 @@ import { client } from "./api/client";
 import { registerCatalogReset } from "./catalog";
 import { endonyms, localeOrder } from "./generated/catalogs";
 import { useTranslation } from "./i18n";
+import { useShellOverlay } from "./shellOverlays";
 import {
   activateLocale,
   activeLocale,
@@ -505,6 +506,9 @@ export function LanguageChip() {
   const t = useTranslation();
   const { locale, choose } = useLanguageChoice();
   const [open, setOpen] = useState(false);
+  // The chip is a shell menu too: while it stands it owns Escape, and the
+  // writing page's ghost must stand its capture-phase listener down (#1135).
+  useShellOverlay(open);
   const menuId = useId();
   const wrapperRef = useRef<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
@@ -603,8 +607,13 @@ export function LanguageChip() {
             : "border border-border bg-surface-container-lowest text-foreground transition-colors hover:border-outline-variant"
         } ${FOCUS}`}
       >
+        {/* The chip's face keeps its code at every width; the endonym is the
+            half a phone cannot afford (#1011 — the bar's rigid cluster). The
+            name still spells both out, so the visible run stays inside it
+            (WCAG 2.5.3). */}
         <span className="font-bold">
-          {locale.toUpperCase()} ({endonyms[locale]})
+          {locale.toUpperCase()}
+          <span className="hidden sm:inline"> ({endonyms[locale]})</span>
         </span>
         <Icon name={open ? "expandLess" : "chevronDown"} size={16} />
       </button>

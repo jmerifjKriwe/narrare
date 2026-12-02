@@ -3,7 +3,7 @@
 Every test opens on an uninstalled instance (``e2e/conftest.py`` empties the
 database before each one). The welcome offers the three real demos and an
 honestly disabled import; the blank path answers every wizard question and
-the persisted novel row carries each answer; the demo path keeps the
+the persisted novel and user rows carry each answer; the demo path keeps the
 archive's own identity while the settings bind onto it; a missing title
 blocks continue with the drafted message; and the address keeps the wizard's
 state until step four posts it — after which a returning visit, in this
@@ -38,6 +38,8 @@ CONTINUE_TO_AI_RULES = "Weiter zu Schritt 3 — KI-Partner & Kausalitätsregeln"
 CONTINUE_TO_PROVISIONING = "Weiter zu Schritt 4 — Bereitstellung & Start"
 TITLE_MISSING = "Ein Arbeitstitel fehlt noch — er trägt dein Werk bis zur ersten Seite."
 BACK_TO_SHELF = "Zurück zur Bibliotheksübersicht"
+LORE_CTA = "Zuerst den Entitäten- & Lore-Graphen erkunden"
+WORKSPACE_CTA = "Direkt in den Schreib-Workspace eintreten"
 
 # The real shelf the writing capability shows at `/` once the instance is
 # set up (Task 6's port of the shelf draft family). The welcome moved to
@@ -99,8 +101,8 @@ def test_welcome_offers_the_three_real_demos_and_an_honest_import(page: Page, st
 def test_the_blank_path_binds_every_answer_into_the_novel_row(page: Page, stack: Stack) -> None:
     """Spec (b): title, two genre pills, target, typology, form, role and canon
     through all four steps — the provisioning checklist shows the facts, the
-    way home leads to the real shelf, and the persisted row carries every
-    answer."""
+    way home leads to the real shelf, and the persisted novel and user rows
+    carry every answer."""
     page.goto(BASE + "/")
     expect(page).to_have_url(BASE + "/setup")
     page.get_by_role("link", name="Atelier einrichten").click()
@@ -152,6 +154,18 @@ def test_the_blank_path_binds_every_answer_into_the_novel_row(page: Page, stack:
     expect(page.get_by_text("Bereit (100 %)")).to_be_visible()
     assert_accessible(page)
 
+    # The bound face's entry doors are the routes their labels name, scoped to
+    # the book this POST created — no dead control and no "coming soon" note
+    # beside a finish that just reported the book ready.
+    (novel_id,) = _rows("SELECT id FROM novels")[0]
+    expect(page.get_by_role("link", name=WORKSPACE_CTA)).to_have_attribute(
+        "href", f"/novels/{novel_id}"
+    )
+    expect(page.get_by_role("link", name=LORE_CTA)).to_have_attribute(
+        "href", f"/novels/{novel_id}/knowledge/graph"
+    )
+    expect(page.get_by_text("Noch nicht verfügbar.")).to_have_count(0)
+
     # The shelf takes the root: the way home leads to the real shelf, and
     # its hero speaks the bound novel's own title and target — the row's
     # facts, never the draft's mock. The row below remains the honest check.
@@ -180,6 +194,10 @@ def test_the_blank_path_binds_every_answer_into_the_novel_row(page: Page, stack:
             4,
         )
     ]
+    # The atelier's defaults are the same answers on the user row (#905).
+    assert _rows("SELECT author_typology, dramatic_form, ai_role, canon_strictness FROM users") == [
+        ("plantser", "heros-journey", "lektor", 4)
+    ]
     # The blank path writes the novel and nothing else.
     assert _rows("SELECT id FROM chapters") == []
     assert _rows("SELECT id FROM entities") == []
@@ -191,7 +209,8 @@ def test_the_demo_path_keeps_the_archives_identity_and_binds_the_settings(
 ) -> None:
     """Spec (c): the demo card locks title and genre to the archive; the POST
     carries the slug, the way home leads to the real shelf, and the
-    settings bind onto the imported novel — chapters and knowledge included."""
+    settings bind onto the imported novel and the user row — chapters and
+    knowledge included."""
     page.goto(BASE + "/")
     expect(page).to_have_url(BASE + "/setup")
     page.get_by_role("link", name=f"»{DEMO_TITLE}«").click()
@@ -255,6 +274,10 @@ def test_the_demo_path_keeps_the_archives_identity_and_binds_the_settings(
         " dramatic_form, ai_role, canon_strictness FROM novels"
     ) == [
         (DEMO_TITLE, "Narrare Demo", DEMO_GENRE, "de", 65000, "plotter", "three-act", "archivar", 5)
+    ]
+    # The atelier's defaults are the same answers on the user row (#905).
+    assert _rows("SELECT author_typology, dramatic_form, ai_role, canon_strictness FROM users") == [
+        ("plotter", "three-act", "archivar", 5)
     ]
     assert _rows("SELECT title, position FROM chapters ORDER BY position") == [
         (DEMO_CHAPTERS[0], 0),

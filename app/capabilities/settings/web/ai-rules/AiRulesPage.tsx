@@ -95,7 +95,7 @@ export function AiRulesPage() {
   }
 
   return (
-    <main id="main-content" data-testid="ai-rules-page" aria-busy={data === null} className="h-full overflow-y-auto">
+    <div id="main-content" data-testid="ai-rules-page" aria-busy={data === null} className="h-full overflow-y-auto">
       <div className="mx-auto max-w-5xl space-y-8 px-8 py-10 pb-24">
         <SettingsHub />
 
@@ -220,6 +220,6 @@ export function AiRulesPage() {
           </>
         ) : null}
       </div>
-    </main>
+    </div>
   );
 }

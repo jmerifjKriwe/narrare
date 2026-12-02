@@ -38,6 +38,7 @@ import pytest
 from playwright.sync_api import Page, Route, expect
 
 from app.capabilities.knowledge.e2e.conftest import (
+    BOOT_TIMEOUT,
     create_chapter,
     create_novel,
     list_entities,
@@ -53,6 +54,7 @@ if TYPE_CHECKING:
 pytestmark = [pytest.mark.e2e, pytest.mark.timeout(240)]
 
 BASE = WEB_URL
+
 
 CAST_PROSE = "Mira trifft Kavic auf Forschungsstation."
 NAME = "Resonanz-Transponder LC-89"
@@ -81,7 +83,7 @@ def _add_alias(entity_id: str, alias: str) -> None:
 
 def _goto_graph(page: Page, novel_id: str) -> None:
     page.goto(f"{BASE}/novels/{novel_id}/knowledge/graph")
-    expect(page.get_by_test_id("graph-page")).to_be_visible()
+    expect(page.get_by_test_id("graph-page")).to_be_visible(timeout=BOOT_TIMEOUT)
 
 
 def _interview_id(page: Page) -> str:

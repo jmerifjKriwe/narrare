@@ -15,8 +15,10 @@
  * Honest faces: the Stil trigger keeps its geometry and claims nothing —
  * INTERIM #878, no style presets exist to pick (gap row 13). While the
  * stream runs, KACHEL 7's busy face stands: the spinner, the generating
- * label and Stoppen (a chosen stop dismisses, never an error face). The
- * draft's „(Stil: Lakonisch)" is mock style data and never ships; the
+ * label and Stoppen (a chosen stop dismisses, never an error face). The face
+ * is visual chrome, not a live region (#1133): the scene editor's ghost
+ * region is the stream start's only voice. The draft's „(Stil: Lakonisch)"
+ * is mock style data and never ships; the
  * error face lives at the scene tail (KACHEL 8), the bar rests idle again.
  * The pills' drafted copy is genericized — „Dialog mit ARIA vertiefen" and
  * „Sensor-Details ausschmücken" name the draft novel's own facts; the
@@ -71,9 +73,11 @@ export function PromptBar({ continuation }: { continuation: Continuation }) {
       <div className="pointer-events-auto w-full max-w-[42rem] space-y-2 rounded-2xl border border-border bg-panel/95 p-2.5 shadow-overlay backdrop-blur-md">
         {continuation.phase === "streaming" ? (
           /* KACHEL 7 — the busy face: the spinner, the honest generating
-             label (no style claim), the abort that dismisses. */
+             label (no style claim), the abort that dismisses. Visual chrome,
+             not a live region (#1133): the scene editor's ghost region is
+             the stream start's only voice, so a reader hears it once. */
           <div
-            role="status"
+            data-testid="promptbar-busy"
             className="flex items-center justify-between gap-2 rounded-lg border border-border bg-surface-container-low p-2"
           >
             <span className="flex min-w-0 items-center gap-2">

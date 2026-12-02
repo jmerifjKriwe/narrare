@@ -31,6 +31,7 @@ from playwright.sync_api import Page, expect
 from app.capabilities.settings.e2e.conftest import (
     await_assignments,
     await_tasks,
+    create_default_model,
     create_fake_provider,
     create_model,
     create_novel,
@@ -38,6 +39,8 @@ from app.capabilities.settings.e2e.conftest import (
     expect_ai_rules,
     goto_ai_rules,
     goto_settings,
+    read_assignments,
+    read_models,
     read_providers,
     set_theme,
 )
@@ -86,7 +89,7 @@ def _task_row(page: Page, task_key: str):
 def test_the_hub_chrome_carries_the_area_routes_on_both_pages(page: Page, installed: Stack) -> None:
     """The shared nav: Allgemein + KI-Regeln + Prompts (the third door went
     live with its surface in the same commit), the active face exact on the
-    route each page stands on, the Allgemein content untouched below it."""
+    route each page stands on, the Allgemein content standing below it."""
     goto_settings(page)
     nav = page.get_by_role("navigation", name=HUB_LABEL)
     links = nav.get_by_role("link")
@@ -94,8 +97,9 @@ def test_the_hub_chrome_carries_the_area_routes_on_both_pages(page: Page, instal
     expect(nav.get_by_role("link", name=GENERAL)).to_have_attribute("aria-current", "page")
     expect(nav.get_by_role("link", name=AI_RULES)).not_to_have_attribute("aria-current", "page")
     expect(nav.get_by_role("link", name="Prompts")).not_to_have_attribute("aria-current", "page")
-    # The Allgemein content stands below the chrome, byte-stable: the strict
-    # read answered, the form opened (the W7 legs' own ready face).
+    # The Allgemein content stands below the chrome (the chrome sits above it,
+    # never inside the content): the strict read answered, the form opened
+    # (the W7 legs' own ready face).
     expect(page.get_by_test_id("settings-page")).to_be_visible()
     expect(page.locator("#settings-author-name")).to_be_visible()
 
@@ -203,6 +207,61 @@ def test_the_model_test_face_answers_through_the_fake(page: Page, installed: Sta
     assert_accessible(page)
 
 
+def test_the_delete_asks_first_and_cancel_writes_nothing(page: Page, installed: Stack) -> None:
+    """The provider remove opens the calm confirm before any write: the
+    dialog names the provider, the safe answer holds the focus, Escape closes
+    it with the provider still listed."""
+    # A fake provider holds no models, so a stray DELETE would land — this
+    # leg's "no write" is a real absence, not the 409 guard's refusal.
+    provider_id = create_fake_provider()
+    goto_ai_rules(page)
+
+    card = page.locator('[data-testid="provider-card"]', has_text="Lokal-E2E")
+    opener = card.get_by_role("button", name="Entfernen")
+    opener.focus()
+    opener.click()
+
+    dialog = page.get_by_role("alertdialog")
+    expect(dialog).to_be_visible()
+    expect(dialog).to_contain_text("Lokal-E2E")
+    expect(dialog.get_by_role("button", name="Abbrechen")).to_be_focused()
+    assert_accessible(page)
+
+    # Escape is the same calm answer: no write, the focus returns to the
+    # button that asked.
+    page.keyboard.press("Escape")
+    expect(page.get_by_role("alertdialog")).to_have_count(0)
+    expect(opener).to_be_focused()
+    assert provider_id in {str(row["id"]) for row in read_providers()}
+
+
+def test_the_model_delete_asks_first_and_names_its_consequence(
+    page: Page, installed: Stack
+) -> None:
+    """The model remove asks too: the dialog names the model and the cascade
+    consequence, and only its confirm sends the write."""
+    provider_id = create_provider()
+    create_default_model(provider_id, name="Cloud-Schreiber")
+    create_model(provider_id, name="Zweit-Modell", model_id="second-model")
+    goto_ai_rules(page)
+
+    card = page.locator('[data-testid="model-card"]', has_text="Zweit-Modell")
+    card.get_by_role("button", name="Entfernen").click()
+
+    dialog = page.get_by_role("alertdialog")
+    expect(dialog).to_be_visible()
+    expect(dialog).to_contain_text("Zweit-Modell")
+    expect(dialog).to_contain_text("Kaskade")
+    assert_accessible(page)
+
+    dialog.get_by_role("button", name="Löschen").click()
+    expect(page.get_by_role("alertdialog")).to_have_count(0)
+    # The card is gone; focus lands on the section heading (its tabindex is
+    # what makes it focusable), never back on body.
+    expect(page.locator("#ai-rules-models-heading")).to_be_focused()
+    expect(page.locator('[data-testid="model-card"]', has_text="Zweit-Modell")).to_have_count(0)
+
+
 def test_a_refused_provider_delete_names_the_models_and_the_remedy(
     page: Page, installed: Stack
 ) -> None:
@@ -214,10 +273,18 @@ def test_a_refused_provider_delete_names_the_models_and_the_remedy(
 
     card = page.locator('[data-testid="provider-card"]', has_text="Cloud")
     card.get_by_role("button", name="Entfernen").click()
+    dialog = page.get_by_role("alertdialog")
+    dialog.get_by_role("button", name="Löschen").click()
     alert = card.get_by_role("alert")
     expect(alert).to_contain_text("test-model")
     expect(alert).to_contain_text("Richte sie auf einen anderen Provider aus")
     expect(card).to_be_visible()
+
+    # A second visit answered with Abbrechen writes nothing, so the guard's
+    # explanation must stay on the card rather than vanish behind the close.
+    card.get_by_role("button", name="Entfernen").click()
+    page.get_by_role("alertdialog").get_by_role("button", name="Abbrechen").click()
+    expect(alert).to_contain_text("test-model")
     assert_accessible(page)
 
 
@@ -287,6 +354,54 @@ def test_the_assignment_rides_with_its_profile_and_the_resolved_number(
     assert_accessible(page)
 
 
+def test_a_small_output_model_refusal_names_the_limit_and_the_way_out(
+    page: Page, installed: Stack
+) -> None:
+    """The #945 gate's refusal is actionable in the editor: a catalogued model
+    whose output limit sits below the balanced 4.096 profile refuses the save,
+    the row names the limit the models read carries, and the shorter profile
+    it points to then stores."""
+    provider_id = create_provider()
+    model_id = create_model(provider_id, name="Kurze Ausgabe", model_id="cohere/command-r-08-2024")
+    model = next(row for row in read_models() if row["id"] == model_id)
+    limit = model["catalog_max_output_tokens"]
+    assert isinstance(limit, int)
+    assert limit < 4_096  # balanced must exceed it, or the leg proves nothing
+    formatted = f"{limit:,}".replace(",", ".")
+    goto_ai_rules(page)
+
+    row = _task_row(page, "writing.continuation")
+    model_select = row.get_by_label(MODEL_LABEL)
+    profile_select = row.get_by_label(PROFILE_LABEL)
+
+    # The catalogued limit is below balanced (4.096): the save is refused and
+    # the face names the number and the choices that fit — not the generic
+    # sentence the issue was filed against.
+    model_select.select_option(label="Kurze Ausgabe")
+    expect(
+        row.get_by_text(
+            re.compile(
+                r"Das Ausgabeziel passt nicht zum bekannten Limit des Modells"
+                rf" \({re.escape(formatted)} Tokens\)"
+            )
+        )
+    ).to_be_visible()
+    expect(row.get_by_text(REFUSED)).to_have_count(0)
+    expect(model_select).to_have_value(model_id)  # a refusal keeps the answer
+    assert read_assignments() == []  # and stores nothing
+    # The axe floor holds with the refusal face open — the state this leg
+    # exists to prove, not only the resting page.
+    assert_accessible(page)
+
+    # The shorter profile the face names lands: the refusal was a limit, not
+    # a dead end.
+    profile_select.select_option(label="Schnell (1.024 Tokens)")
+    await_tasks("writing.continuation", profile_id=model_id, output_profile="quick")
+    expect(row.get_by_text(EFFECTIVE_4096)).to_have_count(0)
+    expect(row.get_by_text("Effektiv: 1.024 Tok.")).to_be_visible()
+    assert_accessible(page)
+
+
 def test_the_pointer_door_walks_to_the_book_settings_dialog(page: Page, installed: Stack) -> None:
     """Ruling 1's record: the door routes to the book whose Buch-Einstellungen
     hold the Projekt-Regeln, with the dialog's own deep link — the dialog
@@ -324,6 +439,18 @@ def test_the_dark_ai_rules_clear_the_axe_floor(page: Page, installed: Stack) -> 
 
     provider_id = create_fake_provider()
     create_model(provider_id, name="Lokal-Schreiber", model_id="llama3:8b")
+    create_model(provider_id, name="Zweit-Modell", model_id="llama3:8b-instruct")
     page.reload()
     expect_ai_rules(page)
+    assert_accessible(page)
+
+    # The confirmation surface on the dark tokens too: the sibling contrast
+    # defect was a token issue and would hide in a light-only run.
+    card = page.locator('[data-testid="model-card"]', has_text="Zweit-Modell")
+    card.get_by_role("button", name="Entfernen").click()
+    dialog = page.get_by_role("alertdialog")
+    expect(dialog).to_be_visible()
+    assert_accessible(page)
+    page.keyboard.press("Escape")
+    expect(page.get_by_role("alertdialog")).to_have_count(0)
     assert_accessible(page)

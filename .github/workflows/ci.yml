@@ -570,7 +570,7 @@ jobs:
           # upstream zizmor release would change what this gate enforces
           # without a review. Dependabot does not see this input; the
           # monthly `Tool pins` check reports a newer release.
-          version: 1.32.0
+          version: 1.33.1
           # `online-audits: false` matches the baseline: no API-backed
           # audits either, so a stalled api.github.com cannot red this job.
           online-audits: false

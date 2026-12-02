@@ -9,7 +9,8 @@
  * answers leave, the consequence on the delete control's own title, the
  * drafted second step). The keyboard discipline rides the shell's one home
  * (`@shell/ui/modalKeys`, #895) — the trap and the wrap shared, the Escape
- * answer the dialog's own.
+ * answer the dialog's own, and a held answer spoken instead of swallowed
+ * (#1024).
  *
  * The edit carries the DIRTY-STATE RULE (the whole-branch review's ruling):
  * pristine — every field reads its stored value — keeps the scrim/Escape
@@ -41,7 +42,7 @@ import { useEffect, useId, useRef, useState, type Ref } from "react";
 import type { Chapter } from "@shell/lib/api/client";
 import { useTranslation } from "@shell/lib/i18n";
 import { Icon } from "@shell/ui/icons";
-import { useModalKeys } from "@shell/ui/modalKeys";
+import { useEscapeRefusal, useModalKeys } from "@shell/ui/modalKeys";
 
 import {
   sceneTitle,
@@ -192,9 +193,10 @@ export function TreeEditDialog({
     };
   }, [openerId]);
 
-  useModalKeys(panelRef, () => {
-    if (!busy && !dirty) onClose();
-  });
+  // The edit's Escape hold (#1024): a running write or standing answers
+  // speak the reason instead of holding the key silently.
+  const escapeRefusal = useEscapeRefusal(busy, dirty);
+  const escapeNotice = useModalKeys(panelRef, onClose, { refusal: escapeRefusal });
 
   function save() {
     setError(false);
@@ -223,6 +225,7 @@ export function TreeEditDialog({
 
   return (
     <div
+      role="presentation"
       className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4 backdrop-blur-[1px]"
       onMouseDown={(event) => {
         // The dirty rule: a press outside is not an answer while typed
@@ -251,6 +254,7 @@ export function TreeEditDialog({
             <Icon name="cross" size={14} />
           </button>
         </div>
+        {escapeNotice}
         <Field
           label={t("writing.workspace.crud.titleLabel")}
           value={title}
@@ -336,9 +340,9 @@ export function DeleteTreeDialog({
     };
   }, [openerId]);
 
-  useModalKeys(panelRef, () => {
-    if (!busy) onClose();
-  });
+  // A running delete outranks Escape with its own sentence (#1024).
+  const escapeRefusal = useEscapeRefusal(busy, false);
+  const escapeNotice = useModalKeys(panelRef, onClose, { refusal: escapeRefusal });
 
   function confirm() {
     setError(false);
@@ -368,6 +372,7 @@ export function DeleteTreeDialog({
         <div className="mx-auto flex h-8 w-8 items-center justify-center rounded-full border border-danger/30 bg-danger/10 text-danger">
           <Icon name="trash" size={17} />
         </div>
+        {escapeNotice}
         <div>
           <h2 id={headingId} className={`${SERIF} text-body font-semibold text-foreground`}>
             {t(scene === null ? "writing.workspace.crud.deleteChapterTitle" : "writing.workspace.crud.deleteSceneTitle")}

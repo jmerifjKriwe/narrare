@@ -115,7 +115,7 @@ class OpenAIChatProvider:
     def from_environment(cls) -> OpenAIChatProvider:
         """The environment tier's factory: ``NARRE_LLM_*`` decides, semantics unchanged."""
         return cls(
-            base_url=environ.get("NARRE_LLM_BASE_URL", DEFAULT_BASE_URL),
+            base_url=environ.get("NARRE_LLM_BASE_URL") or DEFAULT_BASE_URL,
             model=environ.get("NARRE_LLM_MODEL", ""),
             api_key=environ.get("NARRE_LLM_API_KEY", ""),
         )

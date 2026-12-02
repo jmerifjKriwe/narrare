@@ -19,6 +19,7 @@ import pytest
 from playwright.sync_api import Locator, Page, expect
 
 from app.capabilities.knowledge.e2e.conftest import (
+    BOOT_TIMEOUT,
     create_chapter,
     create_novel,
     list_entities,
@@ -34,6 +35,7 @@ if TYPE_CHECKING:
 pytestmark = [pytest.mark.e2e, pytest.mark.timeout(240)]
 
 BASE = WEB_URL
+
 
 # The fake derives the capitalized names, in order: Mira (character), Kavic
 # (location), Forschungsstation (faction). The correction names the location
@@ -69,12 +71,12 @@ def _seed_canon_with_station() -> str:
 
 def _goto_graph(page: Page, novel_id: str) -> None:
     page.goto(f"{BASE}/novels/{novel_id}/knowledge/graph")
-    expect(page.get_by_test_id("graph-page")).to_be_visible()
+    expect(page.get_by_test_id("graph-page")).to_be_visible(timeout=BOOT_TIMEOUT)
 
 
 def _goto_dossiers(page: Page, novel_id: str) -> None:
     page.goto(f"{BASE}/novels/{novel_id}/knowledge/dossiers")
-    expect(page.get_by_test_id("dossiers-page")).to_be_visible()
+    expect(page.get_by_test_id("dossiers-page")).to_be_visible(timeout=BOOT_TIMEOUT)
 
 
 def _open_create(page: Page, door: str) -> Locator:
@@ -226,3 +228,30 @@ def test_required_fields_keep_save_disabled(page: Page, installed: Stack) -> Non
     expect(dialog).not_to_be_visible()
     assert len(list_entities(novel_id)) == before
     assert_accessible(page)
+
+
+def test_escape_on_a_dirty_create_names_why_it_holds(page: Page, installed: Stack) -> None:
+    """#1024: a typed name holds Escape, and the dialog says why in its own
+    live region instead of swallowing the key. The region stands empty until
+    the press (a region mounted populated never speaks), then speaks the
+    catalog's hold sentence; the named discard still leaves with the answer
+    standing."""
+    novel_id = _seed_canon_with_station()
+    _goto_graph(page, novel_id)
+
+    dialog = _open_create(page, "graph-new-entity")
+    dialog.get_by_test_id("entity-create-name").fill("Nevada-Trümmerfeld")
+    hold = dialog.get_by_test_id("modal-hold")
+    # The region exists while the refusal stands, still empty.
+    expect(hold).to_have_text("")
+    page.keyboard.press("Escape")
+    expect(dialog).to_be_visible()
+    expect(hold).to_have_text(
+        "Escape schließt nicht: Es gibt ungespeicherte Änderungen. Speichern oder abbrechen."
+    )
+    # The spoken hold is itself an accessible face.
+    assert_accessible(page)
+
+    # Abbrechen is the named discard: it leaves with the typed name.
+    dialog.get_by_test_id("entity-create-cancel").click()
+    expect(dialog).not_to_be_visible()

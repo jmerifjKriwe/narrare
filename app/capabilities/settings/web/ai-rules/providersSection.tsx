@@ -24,12 +24,14 @@ import { useState, type FormEvent } from "react";
 
 import type { Model, Provider, Preset } from "@shell/lib/api/client";
 import { CODE_KEY, codeOf } from "@shell/lib/api/errors";
+import { formatNumber } from "@shell/lib/format";
 import { catalogs } from "@shell/lib/generated/catalogs";
 import { useTranslation } from "@shell/lib/i18n";
 import type { MessageKey } from "@shell/lib/i18n";
 import { Icon } from "@shell/ui/icons";
 
 import { useCreateProvider, useDeleteProvider, useUpdateProvider, type WireError } from "../aiRulesQuery";
+import { DeleteConfirmDialog } from "./DeleteConfirmDialog";
 
 const FOCUS =
   "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus";
@@ -42,6 +44,26 @@ const BUTTON =
 
 const GHOST_BUTTON =
   `rounded px-2.5 py-1 text-label text-danger transition-colors hover:bg-danger/10 ${FOCUS}`;
+
+/** The 422 detail type the provider gate gives its cleartext scheme refusal.
+ *  The type is the machine-readable half of the refusal: the face can speak
+ *  the reason in the reader's language while the wire's English ``msg`` stays
+ *  the API caller's sentence. */
+const CLEARTEXT_REFUSAL_TYPE = "value_error.cleartext_refused";
+
+/** Whether the 422 is the gate's cleartext scheme refusal. The detail is the
+ *  field list the provider routes answer with; a refusal without that shape
+ *  (another route's coded detail) is not this family. */
+function isCleartextRefusal(error: WireError): boolean {
+  const detail = error.detail;
+  if (!Array.isArray(detail)) return false;
+  return detail.some(
+    (entry) =>
+      typeof entry === "object" &&
+      entry !== null &&
+      (entry as { type?: unknown }).type === CLEARTEXT_REFUSAL_TYPE,
+  );
+}
 
 /** The refusal family a wire error's status names: the copy the surface
  *  owes each code — 409 the guard, 502 the unreachable endpoint, 503 the
@@ -90,6 +112,16 @@ function namedFace(name: string, catalogue: Model[] | undefined): string {
   return `${display} (${row.model})`;
 }
 
+/** The known ceiling an `output-profile` refusal names; null when the detail
+ *  carries no finite numeric limit (a stale or foreign wire) — the generic
+ *  sentence stands then, never an unformatted placeholder. */
+function refusedLimit(error: WireError): number | null {
+  const detail = error.detail;
+  if (typeof detail !== "object" || detail === null) return null;
+  const limit = (detail as { limit?: unknown }).limit;
+  return typeof limit === "number" && Number.isFinite(limit) ? limit : null;
+}
+
 /** The backend's own sentence, when one rode the refusal, is not the face's
  *  copy: the family sentence speaks the reader's language, and the code — not
  *  the wire's English — is what names the refusal. A code with its own
@@ -109,10 +141,16 @@ export function FamilyFace({
   if (error === null) return null;
   const code = codeOf(error);
   const models = namedModels(error);
+  const limit = code === "output-profile" ? refusedLimit(error) : null;
   let key: MessageKey;
   let params: Record<string, string> | undefined;
   if (family !== undefined) {
     key = family;
+  } else if (isCleartextRefusal(error)) {
+    key = "settings.ai.errors.cleartext";
+  } else if (code === "output-profile" && limit !== null) {
+    key = "settings.ai.profile.refusedLimit";
+    params = { tokens: formatNumber(limit) };
   } else if (code === "provider-has-models" && models.length > 0) {
     key = "settings.ai.errors.guardedNamed";
     params = { models: models.map((name) => namedFace(name, catalogue)).join(", ") };
@@ -176,6 +214,9 @@ export function ProvidersSection({
   const [editApiKey, setEditApiKey] = useState("");
   const [editError, setEditError] = useState<WireError | null>(null);
   const [deleteErrors, setDeleteErrors] = useState<Record<string, WireError>>({});
+  // The provider whose remove button asked: the confirmation stands until
+  // its own answer, and no delete rides the button's first click.
+  const [deleteTarget, setDeleteTarget] = useState<Provider | null>(null);
 
   const selected: Selection =
     presetId === ""
@@ -245,7 +286,7 @@ export function ProvidersSection({
   return (
     <section id="sektion-provider" aria-labelledby="ai-rules-providers-heading" className="space-y-4">
       <div className="flex items-center gap-3">
-        <h2 id="ai-rules-providers-heading" className="text-title font-semibold text-foreground">
+        <h2 id="ai-rules-providers-heading" tabIndex={-1} className="text-title font-semibold text-foreground">
           {t("settings.ai.section.providers")}
         </h2>
         <span className="rounded bg-surface-container-high px-2 py-0.5 text-meta font-semibold text-primary">
@@ -433,18 +474,9 @@ export function ProvidersSection({
                       </button>
                       <button
                         type="button"
+                        id={`provider-remove-${provider.id}`}
                         title={t("settings.ai.provider.removeTitle")}
-                        onClick={() => {
-                          setDeleteErrors((current) => {
-                            const next = { ...current };
-                            delete next[provider.id];
-                            return next;
-                          });
-                          deleteProvider.mutate(
-                            { id: provider.id },
-                            { onError: (cause) => setDeleteErrors((current) => ({ ...current, [provider.id]: cause })) },
-                          );
-                        }}
+                        onClick={() => setDeleteTarget(provider)}
                         className={GHOST_BUTTON}
                       >
                         {t("settings.ai.provider.remove")}
@@ -571,6 +603,34 @@ export function ProvidersSection({
           </form>
         )}
       </div>
+      {deleteTarget !== null && (
+        <DeleteConfirmDialog
+          kind="provider"
+          name={deleteTarget.name}
+          openerId={`provider-remove-${deleteTarget.id}`}
+          onClose={() => setDeleteTarget(null)}
+          onConfirm={() => {
+            const target = deleteTarget;
+            setDeleteTarget(null);
+            // The retry clears the old cause; opening or cancelling the
+            // question never does, because no write happened.
+            setDeleteErrors((current) => {
+              const next = { ...current };
+              delete next[target.id];
+              return next;
+            });
+            deleteProvider.mutate(
+              { id: target.id },
+              {
+                // The card is gone after the write: the section heading is
+                // the next honest place for the keyboard reader's focus.
+                onSuccess: () => document.getElementById("ai-rules-providers-heading")?.focus(),
+                onError: (cause) => setDeleteErrors((current) => ({ ...current, [target.id]: cause })),
+              },
+            );
+          }}
+        />
+      )}
     </section>
   );
 }

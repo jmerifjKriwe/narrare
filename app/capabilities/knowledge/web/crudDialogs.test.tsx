@@ -193,9 +193,11 @@ describe("EditEntityDialog", () => {
     fireEvent.change(screen.getByLabelText(de["knowledge.crud.nameLabel"]), { target: { value: "Maya" } });
     fireEvent.click(screen.getByRole("button", { name: de["knowledge.crud.save"] }));
     await waitFor(() => expect(screen.getByRole("button", { name: de["knowledge.crud.busy"] })).toBeTruthy());
-    // Escape does not close while busy.
+    // Escape does not close while busy — and says why instead of going
+    // silent (#1024).
     fireEvent.keyDown(document, { key: "Escape" });
     expect(screen.getByRole("dialog")).toBeTruthy();
+    expect(screen.getByTestId("modal-hold").textContent).toBe(de["shell.modal.busyHold"]);
     // The cross is unavailable while busy.
     expect((screen.getByRole("button", { name: de["knowledge.crud.close"] }) as HTMLButtonElement).disabled).toBe(true);
     resolve({ data: MAYA, response: ok() });
@@ -205,15 +207,19 @@ describe("EditEntityDialog", () => {
   it("the dirty rule: Escape closes pristine, holds while edits stand; focus returns to the opener", () => {
     mount(harnessEdit);
     openDialog();
-    // Pristine — Escape closes and hands focus back.
+    // Pristine — no hold region stands, and Escape closes and hands focus
+    // back.
+    expect(screen.queryByTestId("modal-hold")).toBeNull();
     fireEvent.keyDown(document, { key: "Escape" });
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(document.activeElement).toBe(screen.getByText("opener"));
-    // Reopen, type a change — Escape now holds.
+    // Reopen, type a change — Escape now holds, and names the reason in the
+    // dialog's own live region (#1024).
     openDialog();
     fireEvent.change(screen.getByLabelText(de["knowledge.crud.nameLabel"]), { target: { value: "Maya" } });
     fireEvent.keyDown(document, { key: "Escape" });
     expect(screen.getByRole("dialog")).toBeTruthy();
+    expect(screen.getByTestId("modal-hold").textContent).toBe(de["shell.modal.dirtyHold"]);
     // Cancel leaves with edits standing and returns focus.
     fireEvent.click(screen.getByRole("button", { name: de["knowledge.crud.cancel"] }));
     expect(screen.queryByRole("dialog")).toBeNull();

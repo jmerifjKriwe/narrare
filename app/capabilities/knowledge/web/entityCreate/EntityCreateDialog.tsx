@@ -13,6 +13,7 @@ import { useTranslation } from "@shell/lib/i18n";
 import { useCreateEntity } from "@shell/lib/query";
 import { FOCUS } from "@shell/ui/card";
 import { Icon } from "@shell/ui/icons";
+import { useEscapeRefusal } from "@shell/ui/modalKeys";
 
 import { FormHeader, INPUT, Modal, NAME_MAX, Spinner } from "../crudDialogs";
 import {
@@ -131,6 +132,10 @@ export function EntityCreateDialog({
     !sameList(tags, initial.tags) ||
     content !== initial.content ||
     !sameRows(relations, initial.relations);
+
+  // The create's Escape hold (#1024): a running write or standing answers
+  // speak the reason instead of holding the key silently.
+  const escapeRefusal = useEscapeRefusal(busy, dirty);
 
   const nameRef = useRef<HTMLInputElement | null>(null);
   const relationKey = useRef(initial.relations.length);
@@ -262,6 +267,7 @@ export function EntityCreateDialog({
       onDismiss={() => {
         if (!busy && !dirty) onClose();
       }}
+      refusal={escapeRefusal}
       scrimDismiss
       focusRef={nameRef}
       panelClassName={CREATE_PANEL}

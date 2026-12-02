@@ -5,7 +5,7 @@ aliases: []
 tags:
 - frequency
 - identification
-- lins-armband
+- lilas-armband
 - quantum
 ---
 

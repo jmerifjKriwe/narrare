@@ -8,7 +8,8 @@
  * the merge (role="alertdialog", focus on the safe answer, Escape cancels,
  * the scrim does NOT dismiss, the consequence named before it happens). The
  * keyboard discipline rides the shell's one home (`@shell/ui/modalKeys`):
- * the trap and the wrap shared, the Escape answer each dialog's own.
+ * the trap and the wrap shared, the Escape answer each dialog's own, and a
+ * held answer spoken instead of swallowed (#1024).
  *
  * The sources archive (W5 Task 6) mounts the same destructive family for
  * its document delete — one home for the discipline, the document's own
@@ -55,7 +56,7 @@ import {
 } from "@shell/lib/query";
 import { FOCUS } from "@shell/ui/card";
 import { Icon } from "@shell/ui/icons";
-import { useModalKeys } from "@shell/ui/modalKeys";
+import { useEscapeRefusal, useModalKeys } from "@shell/ui/modalKeys";
 
 import { TYPE_KEYS, entityTypeLabel } from "./entityTypes";
 import { relationTypeLabel, relationTypeOptions, resolveRelationType } from "./relations";
@@ -112,13 +113,16 @@ function ErrorLine({ message, onRetry }: { message: string; onRetry: () => void 
  *  returns to the opener on unmount. A destructive write that RETIRES its
  *  opener (a deleted row, a folded dossier) sets `retiredRef`; the return then
  *  lands on `survivorFocusId` — the container that survives the write — instead
- *  of an opener that is gone, so focus never falls to the body. */
+ *  of an opener that is gone, so focus never falls to the body. `refusal`
+ *  is the edit's own hold sentence (dirty or busy): Escape then speaks it
+ *  instead of swallowing the key (#1024). */
 export function Modal({
   openerId,
   role,
   headingId,
   bodyId,
   onDismiss,
+  refusal,
   scrimDismiss,
   focusRef,
   panelClassName,
@@ -132,6 +136,7 @@ export function Modal({
   headingId: string;
   bodyId?: string;
   onDismiss: () => void;
+  refusal?: string;
   scrimDismiss: boolean;
   focusRef: RefObject<HTMLElement | null>;
   panelClassName: string;
@@ -141,7 +146,7 @@ export function Modal({
   children: ReactNode;
 }) {
   const panelRef = useRef<HTMLDivElement | null>(null);
-  useModalKeys(panelRef, onDismiss);
+  const escapeNotice = useModalKeys(panelRef, onDismiss, { refusal });
   useEffect(() => {
     focusRef.current?.focus();
     return () => {
@@ -168,6 +173,9 @@ export function Modal({
         data-testid={panelTestId}
         className={panelClassName}
       >
+        {/* The edit's keyboard hold note: empty until Escape meets an
+            unsaved or running dialog, then the sentence the reader hears. */}
+        {escapeNotice}
         {children}
       </div>
     </div>
@@ -452,6 +460,9 @@ export function EditEntityDialog({
   const update = useUpdateEntity(entity.novel_id);
   const busy = update.isPending;
   const dirty = name !== entity.name || type !== entity.type || content !== entity.content;
+  // The edit's Escape hold (#1024): while a write runs or answers stand
+  // unsaved, the key speaks the reason instead of holding silently.
+  const escapeRefusal = useEscapeRefusal(busy, dirty);
 
   const nameRef = useRef<HTMLInputElement | null>(null);
   const headingId = useId();
@@ -478,6 +489,7 @@ export function EditEntityDialog({
       onDismiss={() => {
         if (!busy && !dirty) onClose();
       }}
+      refusal={escapeRefusal}
       scrimDismiss
       focusRef={nameRef}
       panelClassName={FORM_PANEL}
@@ -522,6 +534,8 @@ export function DeleteEntityDialog({
   const [error, setError] = useState(false);
   const remove = useDeleteEntity(entity.novel_id);
   const busy = remove.isPending;
+  // A running write outranks Escape with its own sentence (#1024).
+  const escapeRefusal = useEscapeRefusal(busy, false);
 
   const cancelRef = useRef<HTMLButtonElement | null>(null);
   const retiredRef = useRef(false);
@@ -549,6 +563,7 @@ export function DeleteEntityDialog({
       onDismiss={() => {
         if (!busy) onClose();
       }}
+      refusal={escapeRefusal}
       scrimDismiss={false}
       focusRef={cancelRef}
       panelClassName={CONFIRM_PANEL}
@@ -606,6 +621,9 @@ export function CreateRelationDialog({
   const add = useAddRelation();
   const busy = add.isPending;
   const dirty = fromId !== initialFrom || toId !== "" || typeInput !== "" || note !== "";
+  // The edit's Escape hold (#1024): while a write runs or answers stand
+  // unsaved, the key speaks the reason instead of holding silently.
+  const escapeRefusal = useEscapeRefusal(busy, dirty);
 
   const fromRef = useRef<HTMLSelectElement | null>(null);
   const toRef = useRef<HTMLSelectElement | null>(null);
@@ -643,6 +661,7 @@ export function CreateRelationDialog({
       onDismiss={() => {
         if (!busy && !dirty) onClose();
       }}
+      refusal={escapeRefusal}
       scrimDismiss
       focusRef={from === null ? fromRef : toRef}
       panelClassName={FORM_PANEL}
@@ -713,6 +732,9 @@ export function EditRelationDialog({
   const update = useUpdateRelation();
   const busy = update.isPending;
   const dirty = typeInput !== initialType || note !== initialNote;
+  // The edit's Escape hold (#1024): while a write runs or answers stand
+  // unsaved, the key speaks the reason instead of holding silently.
+  const escapeRefusal = useEscapeRefusal(busy, dirty);
 
   const typeRef = useRef<HTMLInputElement | null>(null);
   const headingId = useId();
@@ -748,6 +770,7 @@ export function EditRelationDialog({
       onDismiss={() => {
         if (!busy && !dirty) onClose();
       }}
+      refusal={escapeRefusal}
       scrimDismiss
       focusRef={typeRef}
       panelClassName={FORM_PANEL}
@@ -803,6 +826,8 @@ export function DeleteRelationDialog({
   const [error, setError] = useState(false);
   const remove = useDeleteRelation();
   const busy = remove.isPending;
+  // A running write outranks Escape with its own sentence (#1024).
+  const escapeRefusal = useEscapeRefusal(busy, false);
 
   const cancelRef = useRef<HTMLButtonElement | null>(null);
   const retiredRef = useRef(false);
@@ -832,6 +857,7 @@ export function DeleteRelationDialog({
       onDismiss={() => {
         if (!busy) onClose();
       }}
+      refusal={escapeRefusal}
       scrimDismiss={false}
       focusRef={cancelRef}
       panelClassName={CONFIRM_PANEL}
@@ -890,6 +916,8 @@ export function MergeDialog({
   const [error, setError] = useState(false);
   const merge = useMergeEntities(novelId);
   const busy = merge.isPending;
+  // A running write outranks Escape with its own sentence (#1024).
+  const escapeRefusal = useEscapeRefusal(busy, false);
 
   const cancelRef = useRef<HTMLButtonElement | null>(null);
   const headingId = useId();
@@ -923,6 +951,7 @@ export function MergeDialog({
       onDismiss={() => {
         if (!busy) onClose();
       }}
+      refusal={escapeRefusal}
       scrimDismiss={false}
       focusRef={cancelRef}
       panelClassName={CONFIRM_PANEL}
@@ -995,6 +1024,8 @@ export function DeleteDocumentDialog({
   const [error, setError] = useState(false);
   const remove = useDeleteDocument();
   const busy = remove.isPending;
+  // A running write outranks Escape with its own sentence (#1024).
+  const escapeRefusal = useEscapeRefusal(busy, false);
 
   const cancelRef = useRef<HTMLButtonElement | null>(null);
   const retiredRef = useRef(false);
@@ -1021,6 +1052,7 @@ export function DeleteDocumentDialog({
       onDismiss={() => {
         if (!busy) onClose();
       }}
+      refusal={escapeRefusal}
       scrimDismiss={false}
       focusRef={cancelRef}
       panelClassName={CONFIRM_PANEL}

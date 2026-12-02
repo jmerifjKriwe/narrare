@@ -26,6 +26,7 @@ import pytest
 from playwright.sync_api import Page, expect
 
 from app.capabilities.writing.e2e.conftest import (
+    await_stored_body,
     create_chapter,
     create_novel,
     set_daily_goal,
@@ -330,7 +331,7 @@ def test_a_conflict_in_zen_is_named_and_the_overwrite_lands_in_place(
     # The room's own door: the named overwrite lands without leaving zen.
     conflict.get_by_role("button", name="Trotzdem speichern").click()
     expect(page.get_by_test_id("zen-conflict")).to_have_count(0, timeout=10_000)
-    assert _stored_body(str(scene["id"])) == "Aus diesem Tab."
+    await_stored_body(str(scene["id"]), "Aus diesem Tab.")
 
     # A clean exit follows (nothing unsaved), and the row survives the reload.
     page.keyboard.press("Escape")

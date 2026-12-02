@@ -857,6 +857,141 @@ async def test_the_language_widening_keeps_every_stored_tag(url: str) -> None:
 
 
 # ---------------------------------------------------------------------------
+# A data-carrying replay: the atelier answers move to the user row (#905)
+# ---------------------------------------------------------------------------
+
+ATELIER_STEP_PREDECESSOR = "25f1cd5a386a"
+"""The revision before the atelier step, named as the replay's first stop.
+
+The provider-step precedent: a hardcoded id reads better here than a walk of
+the script directory — what the test is about is exactly what lies between the
+two upgrades. The second upgrade to head replays the atelier backfill for real
+over rows written before the user columns existed.
+"""
+
+
+async def test_the_atelier_step_backfills_each_user_from_its_oldest_novel(url: str) -> None:
+    """Each user's oldest book supplies that user's four atelier answers.
+
+    The gate replays real history over real rows: upgrade to the revision
+    before the atelier step, seed two users with two differently aged novels
+    each and a third user with none, upgrade to head. The oldest book wins per
+    user, archived books count as the pre-#905 create path counted them,
+    and the user without a novel keeps the honest NULLs. Two users are the
+    point: a backfill that copied only the first user's rows, or mixed them
+    up, must fail here.
+    """
+    await drop_every_table(url)
+    await asyncio.to_thread(command.upgrade, alembic_config(url), ATELIER_STEP_PREDECESSOR)
+
+    first_user, second_user, bare_user = uuid4(), uuid4(), uuid4()
+    engine = create_async_engine(url)
+    try:
+        async with engine.begin() as connection:
+            for user_id in (first_user, second_user, bare_user):
+                await connection.execute(
+                    text("INSERT INTO users (id, created_at) VALUES (:id, now())"),
+                    {"id": user_id},
+                )
+            novels = (
+                # user, age in days, archived, (typology, form, role, canon)
+                (first_user, 300, False, ("plotter", "three-act", "archivar", 2)),
+                (first_user, 100, False, ("pantser", "save-the-cat", "coautor", 4)),
+                (second_user, 400, True, ("plantser", "heros-journey", "lektor", 5)),
+                (second_user, 50, False, ("plotter", "three-act", "sparring", 1)),
+            )
+            for index, (user_id, age, archived, answers) in enumerate(novels):
+                await connection.execute(
+                    text(
+                        "INSERT INTO novels (id, user_id, title, author_typology,"
+                        " dramatic_form, ai_role, canon_strictness, created_at,"
+                        " updated_at, archived_at)"
+                        " VALUES (:id, :user_id, :title, :author_typology,"
+                        " :dramatic_form, :ai_role, :canon_strictness,"
+                        " now() - make_interval(days => :age), now(),"
+                        " CASE WHEN :archived THEN now() END)"
+                    ),
+                    {
+                        "id": uuid4(),
+                        "user_id": user_id,
+                        "title": f"Buch {index}",
+                        "author_typology": answers[0],
+                        "dramatic_form": answers[1],
+                        "ai_role": answers[2],
+                        "canon_strictness": answers[3],
+                        "age": age,
+                        "archived": archived,
+                    },
+                )
+    finally:
+        await engine.dispose()
+
+    await asyncio.to_thread(command.upgrade, alembic_config(url), "head")
+
+    engine = create_async_engine(url)
+    try:
+        async with engine.connect() as connection:
+            rows = (
+                await connection.execute(
+                    text(
+                        "SELECT id, author_typology, dramatic_form, ai_role,"
+                        " canon_strictness FROM users"
+                    )
+                )
+            ).all()
+    finally:
+        await engine.dispose()
+
+    facts: dict[str, tuple[object, ...]] = {str(user_id): tuple(rest) for user_id, *rest in rows}
+    assert facts[str(first_user)] == ("plotter", "three-act", "archivar", 2)
+    # The second user's oldest book is archived; archiving organizes the
+    # shelf, it does not erase the answers the atelier inherits.
+    assert facts[str(second_user)] == ("plantser", "heros-journey", "lektor", 5)
+    assert facts[str(bare_user)] == (None, None, None, None)
+
+
+async def test_the_atelier_revision_refuses_a_downgrade(url: str) -> None:
+    """The atelier step carries the house refusal, never a silent down.
+
+    ADR-103:197-199 and ``CONTRIBUTING.md:162-163``: the way back is the
+    pre-migration dump, not a downward script. A refused run leaves the
+    database at head and the four new columns in place — a downgrade that
+    quietly dropped them would strand the atelier answers the setup write and
+    the backfill just installed.
+    """
+    await drop_every_table(url)
+    await asyncio.to_thread(command.upgrade, alembic_config(url), "head")
+    head = head_revision()
+
+    with pytest.raises(RuntimeError) as refused:
+        await asyncio.to_thread(command.downgrade, alembic_config(url), ATELIER_STEP_PREDECESSOR)
+    assert "downgrade is not supported" in str(refused.value)
+    assert "pre-migration dump" in str(refused.value)
+    assert await _version_row(url) == head
+
+    # The refusal changed nothing: all four atelier columns still stand.
+    engine = create_async_engine(url)
+    try:
+        async with engine.connect() as connection:
+            columns = {
+                row[0]
+                for row in (
+                    await connection.execute(
+                        text(
+                            "SELECT column_name FROM information_schema.columns "
+                            "WHERE table_schema = 'public' AND table_name = 'users' "
+                            "AND column_name IN ('author_typology', 'dramatic_form', "
+                            "'ai_role', 'canon_strictness')"
+                        )
+                    )
+                ).all()
+            }
+    finally:
+        await engine.dispose()
+    assert columns == {"author_typology", "dramatic_form", "ai_role", "canon_strictness"}
+
+
+# ---------------------------------------------------------------------------
 # A data-carrying replay: the scene step's wrap (W4 design §5)
 # ---------------------------------------------------------------------------
 
@@ -868,13 +1003,6 @@ the script directory — what the test is about is exactly what lies between the
 two upgrades, and history growing above the scene step does not change that.
 The second upgrade to head replays the scene step for real: the wrap runs
 against chapters that already hold prose, the shape an upgraded deployment has.
-"""
-
-SERIES_TITLE_PREDECESSOR = "0864fc68e8b5"
-"""The revision the series-title index sits on: the downgrade refusal's stop.
-
-The scene step's precedent, one shape smaller: the test refuses the downward
-run across the new revision alone, so the id names exactly its parent.
 """
 
 
@@ -1038,7 +1166,9 @@ async def test_the_scene_step_refuses_a_destructive_downgrade(url: str) -> None:
     The gate pins the refusal and that it is clean: the version row stays at head
     and the wrapped prose still stands, so a refused downgrade leaves the database
     exactly as the upgrade left it. The restorable copy ``prepare_database`` takes
-    before the upgrade (D5) is the operator's way back.
+    before the upgrade (D5) is the operator's way back. Called on the revision
+    module: newer revisions sit at head, so ``command.downgrade`` would stop at
+    the first of those instead of at this one.
     """
     await drop_every_table(url)
     await asyncio.to_thread(command.upgrade, alembic_config(url), SCENE_STEP_PREDECESSOR)
@@ -1047,8 +1177,10 @@ async def test_the_scene_step_refuses_a_destructive_downgrade(url: str) -> None:
     head = head_revision()
     assert await _version_row(url) == head
 
+    revision = ScriptDirectory.from_config(default_config()).get_revision("666563abba5d")
+    assert revision is not None
     with pytest.raises(RuntimeError) as refused:
-        await asyncio.to_thread(command.downgrade, alembic_config(url), SCENE_STEP_PREDECESSOR)
+        revision.module.downgrade()
     assert "downgrade is not supported" in str(refused.value)
     assert "pre-migration dump" in str(refused.value)
 
@@ -1068,14 +1200,18 @@ async def test_the_series_title_revision_refuses_a_downgrade(url: str) -> None:
 
     ADR-103: the way back is the pre-migration dump, not a downward script.
     The refused run leaves the database at head and the index in place — a
-    downgrade that quietly dropped the constraint would reopen #902.
+    downgrade that quietly dropped the constraint would reopen #902. Called on
+    the revision module: newer revisions sit at head, so ``command.downgrade``
+    would stop at the first of those instead of at this one.
     """
     await drop_every_table(url)
     await asyncio.to_thread(command.upgrade, alembic_config(url), "head")
     head = head_revision()
 
+    revision = ScriptDirectory.from_config(default_config()).get_revision("25f1cd5a386a")
+    assert revision is not None
     with pytest.raises(RuntimeError) as refused:
-        await asyncio.to_thread(command.downgrade, alembic_config(url), SERIES_TITLE_PREDECESSOR)
+        revision.module.downgrade()
     assert "downgrade is not supported" in str(refused.value)
     assert "pre-migration dump" in str(refused.value)
     assert await _version_row(url) == head

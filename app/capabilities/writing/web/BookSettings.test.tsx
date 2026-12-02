@@ -10,10 +10,10 @@
  * The fields read the REAL rows (novel + series — the settings row left
  * with the atelier section), the save round-trips through the novel PATCH
  * alone, the series create lands inline and selects itself, and the
- * inheritance note the new-book dialog carries is true: this surface edits
- * what setup bound. The profile's home is /settings: the retired atelier
- * section's door routes there at the profile section's address, held while
- * edits stand like every close path.
+ * inheritance notes tell the two scopes apart: this surface edits this book's
+ * overrides, new books inherit the atelier standard. The profile's home is
+ * /settings: the retired atelier section's door routes there at the profile
+ * section's address, held while edits stand like every close path.
  */
 import { cleanup, configure, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 
@@ -432,6 +432,22 @@ describe("the save round-trip", () => {
       dramatic_form: "five-act",
     });
   });
+
+  it("shows an out-of-vocabulary stored form so it is visible and clearable", async () => {
+    await openDialog(novelRow({ dramatic_form: "opera-cycle" }));
+    const select = screen.getByLabelText(de["writing.settings.formLabel"]);
+    expect(valueOf(select)).toBe("opera-cycle");
+    expect(
+      screen.getByRole("option", {
+        name: de["writing.settings.formCustom"].replace("{form}", "opera-cycle"),
+      }),
+    ).toBeTruthy();
+
+    fireEvent.change(select, { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.crud.save"] }));
+    await waitFor(() => expect(api.PATCH).toHaveBeenCalledTimes(1));
+    expect(api.PATCH.mock.calls[0][1].body).toEqual({ dramatic_form: null });
+  });
 });
 
 describe("the series section", () => {
@@ -586,6 +602,10 @@ describe("the modal discipline", () => {
 
   it("pristine: Escape and the scrim close; dirty: both are held and the cross waits", async () => {
     await openDialog();
+    // The scrim is the dismissal surface, not a control of its own.
+    const scrim = screen.getByRole("dialog").parentElement as HTMLElement;
+    expect(scrim.className).toContain("bg-scrim");
+    expect(scrim.getAttribute("role")).toBe("presentation");
     // Pristine — Escape closes.
     fireEvent.keyDown(document, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -593,8 +613,24 @@ describe("the modal discipline", () => {
     // Reopen dirty — Escape holds, the scrim holds, Fertig is unavailable.
     await openDialog();
     fireEvent.change(screen.getByLabelText(de["writing.settings.titleLabel"]), { target: { value: "Anders" } });
+    // The region is mounted (the announcement needs it) but silent and
+    // spacing-free until the press.
+    const silent = screen.getByTestId("modal-hold");
+    expect(silent.className).toContain("sr-only");
+    expect(silent.parentElement?.className).not.toContain("pt-");
     fireEvent.keyDown(document, { key: "Escape" });
     expect(screen.queryByRole("dialog")).not.toBeNull();
+    // The held key names its reason in the dialog itself (#1024), on the
+    // panel's fixed axis: a writer deep in the sections still sees it, so
+    // the notice must not live inside the scrolling body.
+    const hold = screen.getByTestId("modal-hold");
+    expect(hold.textContent).toBe(de["shell.modal.dirtyHold"]);
+    expect(hold.closest(".overflow-y-auto")).toBeNull();
+    // The wrapper pads only horizontally and the sentence brings its own top
+    // margin once visible: the dirty-but-silent region took no height.
+    expect(hold.parentElement?.className).not.toContain("pt-");
+    expect(hold.className).not.toContain("sr-only");
+    expect(hold.className).toContain("mt-3");
     const done = screen.getByRole("button", { name: `${de["writing.settings.close"]} (${de["writing.workspace.crud.close"]})` });
     expect(done.hasAttribute("disabled")).toBe(true);
     // Abbrechen still answers — the named discard.

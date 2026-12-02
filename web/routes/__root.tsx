@@ -3,8 +3,10 @@ import type { ErrorComponentProps } from "@tanstack/react-router";
 import { useEffect, useState, useSyncExternalStore } from "react";
 
 import { ChromeFrame } from "../components/ChromeFrame";
+import { ShellStatus } from "../components/ShellStatus";
 import { useLocalizedError } from "../lib/api/errors";
 import { useTranslation } from "../lib/i18n";
+import { reloadDocument } from "../lib/reload";
 import {
   adoptServerLocale,
   activeLocale,
@@ -28,6 +30,7 @@ import "../globals.css";
  * chrome rode on stays: the settings gate, the locale/theme adoption, the
  * title floor. */
 function Shell() {
+  const t = useTranslation();
   // The language is user data on the server, so the first paint waits for it.
   // Rendering first and switching after would flash the wrong language on
   // every load, which is the one visible artefact this gate prevents. The
@@ -92,7 +95,16 @@ function Shell() {
     applyBaseTitle();
   }, [locale]);
 
-  if (!ready) return null;
+  // The wait is a face, never a blank root (#1034): a slow settings row or
+  // a late catalog would otherwise leave an empty page with nothing to
+  // read and nothing to retry. The settled shell replaces it whole.
+  if (!ready) {
+    return (
+      <main id="main" className="flex min-h-dvh flex-col items-center justify-center">
+        <ShellStatus testId="shell-boot" label={t("shell.loading")} />
+      </main>
+    );
+  }
 
   return (
     <PageTitleProvider>
@@ -149,12 +161,24 @@ function RouteError({ error }: ErrorComponentProps) {
       <p role="alert" className="mt-4 text-body text-muted">
         {localized(error)}
       </p>
-      <Link
-        to="/"
-        className="mt-4 inline-block text-body text-muted underline-offset-4 hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus"
-      >
-        {t("nav.back")}
-      </Link>
+      {/* A failure is retryable, not a dead end (#1034): a fresh document
+          re-asks the chunk or the render that failed before the reader has
+          to give up on the page. */}
+      <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-3">
+        <button
+          type="button"
+          onClick={reloadDocument}
+          className="rounded border border-border bg-panel px-3 py-1.5 text-body font-medium text-foreground transition-colors hover:bg-surface-container-low focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus"
+        >
+          {t("shell.retry")}
+        </button>
+        <Link
+          to="/"
+          className="inline-block text-body text-muted underline-offset-4 hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus"
+        >
+          {t("nav.back")}
+        </Link>
+      </div>
     </div>
   );
 }

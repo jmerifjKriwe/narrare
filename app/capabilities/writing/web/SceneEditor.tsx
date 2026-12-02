@@ -34,12 +34,15 @@
  * [Tab] keycap pill) and KACHEL 8's corrected error face (the Grund chip,
  * the calm title, the reassurance, Erneut versuchen / Verwerfen). The
  * keyboard contract is the ghost's own: Tab accepts from the prose, Esc
- * dismisses in the CAPTURE phase — before the leave guard's bubble-phase
- * Esc, so a standing ghost is dropped first and the guard keeps its ask.
- * The proposal's arrival is spoken once, AT the streaming→pending
- * transition, through a visually-hidden live region: a live region
- * announces changes, never its initial content, so the region stands
- * empty until the draft lands — the preview itself wears no role.
+ * dismisses in the CAPTURE phase while the prose has the floor. A
+ * foreground dialog, drawer or guard stands that contract down (#1012):
+ * its own keyboard owns the press, and the ghost waits for the next one.
+ * The ghost's voice is a visually-hidden live region that stands empty at
+ * mount and changes at each transition: the stream's start speaks the
+ * writing voice (#900), the arrival speaks at streaming→pending. A live
+ * region announces changes, never its initial content, so the region
+ * stands empty until a transition — neither the preview nor the streaming
+ * chip wears a role.
  * Acceptance inserts the proposal as new paragraph(s) at the tail and emits
  * the joined body through onChange: the autosave chain owns the write (and
  * its invalidation family), exactly as a typed edit does. The pending
@@ -75,7 +78,7 @@ import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import StarterKit from "@tiptap/starter-kit";
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 
-import { useTranslation } from "@shell/lib/i18n";
+import { type MessageKey, useTranslation } from "@shell/lib/i18n";
 import { Icon } from "@shell/ui/icons";
 
 import { activeSentence, type Continuation, type ZenFocusMode } from "./workspace";
@@ -304,9 +307,12 @@ export function bodyToHtml(body: string): string {
 }
 
 /** KACHEL 7 — the streaming face: the pulsing ARIA chip over the growing
- *  preview, the block cursor at the wire's edge. The chip is the live
- *  announcement (once, when the stream starts); the preview itself is not
- *  a live region — a delta-by-delta readout would spam the reader. */
+ *  preview, the block cursor at the wire's edge. The chip is visual chrome,
+ *  not a live region: it mounts populated, and a live region speaks changes
+ *  only, so a mounted role="status" would stay silent (#900). The editor's
+ *  hidden region carries the stream's start instead. The preview itself is
+ *  not a live region either — a delta-by-delta readout would spam the
+ *  reader. */
 function GhostStreaming({ text }: { text: string }) {
   const t = useTranslation();
   return (
@@ -314,10 +320,7 @@ function GhostStreaming({ text }: { text: string }) {
       data-testid="ghost-preview"
       className="mt-6 rounded-lg border border-area-writing/30 bg-area-writing/5 p-3.5"
     >
-      <div
-        role="status"
-        className="mb-1.5 flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-area-writing"
-      >
+      <div className="mb-1.5 flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-area-writing">
         <span aria-hidden="true" className="h-1.5 w-1.5 animate-pulse rounded-full bg-area-writing" />
         {t("writing.workspace.ghost.writing")}
       </div>
@@ -375,6 +378,84 @@ function GhostPending({ text, onAccept }: { text: string; onAccept: () => void }
   );
 }
 
+/** The face an error code wears: the Grund chip, the calm title, the body.
+ *  One resolver for every family, one neutral fallback — a code outside the
+ *  named families (any other `http-*` above all) must never claim a
+ *  connection that never broke. A `client-error` — the reader's own callback
+ *  threw — names the app; a `budget-refused` names the too-small context
+ *  window and its fix (the output profile or a shorter override); the key
+ *  family names every configuration failure (no key, refused key, unknown
+ *  model) with its remedy in the AI rules; only `network` / `interrupted` and
+ *  the gateway's `http-502` speak of the wire — a 502 is the gateway's own word
+ *  for "cannot reach the upstream", so a dead or unreachable partner keeps its
+ *  honest face (the E2E's stopped API answers it through the dev proxy). */
+function ghostErrorFace(errorCode: string | null): {
+  chip: MessageKey;
+  title: MessageKey;
+  body: MessageKey;
+} {
+  switch (errorCode) {
+    case "client-error":
+      return {
+        chip: "writing.workspace.ghost.errorClientChip",
+        title: "writing.workspace.ghost.errorClientTitle",
+        body: "writing.workspace.ghost.errorClientBody",
+      };
+    case "budget-refused":
+      return {
+        chip: "writing.workspace.ghost.errorBudgetChip",
+        title: "writing.workspace.ghost.errorTitle",
+        body: "writing.workspace.ghost.errorBudgetBody",
+      };
+    // The call answered and brought no text: the connection stood.
+    case "empty":
+      return {
+        chip: "writing.workspace.ghost.errorEmptyChip",
+        title: "writing.workspace.ghost.errorEmptyTitle",
+        body: "writing.workspace.ghost.errorEmptyBody",
+      };
+    // The provider or the request itself refused the instruction.
+    case "prompt-refused":
+    case "http-422":
+      return {
+        chip: "writing.workspace.ghost.errorRefusedChip",
+        title: "writing.workspace.ghost.errorRefusedTitle",
+        body: "writing.workspace.ghost.errorRefusedBody",
+      };
+    // No model access at all: the fix lives in the AI rules, not a retry. The
+    // provider contract's own configuration failures — the key was refused, the
+    // named model is gone — carry the same remedy, so they share the face.
+    // `unknown` stays neutral: it also covers malformed answers, so it cannot
+    // imply a broken configuration.
+    case "key-unavailable":
+    case "provider-auth":
+    case "model-not-found":
+      return {
+        chip: "writing.workspace.ghost.errorKeyChip",
+        title: "writing.workspace.ghost.errorKeyTitle",
+        body: "writing.workspace.ghost.errorKeyBody",
+      };
+    // The reachability family: the wire is the failure. `http-502` is the
+    // gateway saying it could not reach the upstream — a dead partner, not an
+    // unknown code; a stopped API in the dev proxy lands here, never on the
+    // neutral fallback.
+    case "network":
+    case "interrupted":
+    case "http-502":
+      return {
+        chip: "writing.workspace.ghost.errorChip",
+        title: "writing.workspace.ghost.errorTitle",
+        body: "writing.workspace.ghost.errorBody",
+      };
+    default:
+      return {
+        chip: "writing.workspace.ghost.errorFallbackChip",
+        title: "writing.workspace.ghost.errorFallbackTitle",
+        body: "writing.workspace.ghost.errorFallbackBody",
+      };
+  }
+}
+
 /** KACHEL 8 — the corrected error face (the round-2 authority, verbatim
  *  tri-catalog): the Grund chip, the calm title, the reassurance that the
  *  scene's own words stand untouched, and the two doors — Erneut versuchen
@@ -382,10 +463,9 @@ function GhostPending({ text, onAccept }: { text: string; onAccept: () => void }
  *  The body's muted ink rides the panel, not the draft's red wash: the
  *  wash fails the AA floor for small text in the dark half (the amber
  *  pill's discipline again — the identity rides the ink and the border).
- *  A `client-error` — the reader's own callback threw — keeps the face but
- *  swaps in the app-fault copy: the connection was never the failure. A
- *  `budget-refused` names the too-small context window and its fix — the
- *  output profile or a shorter override — never a lost connection. */
+ *  The copy comes from `ghostErrorFace`, keyed by the error code: each
+ *  family tells its own truth, and only the reachability family blames
+ *  the connection. */
 function GhostError({
   errorCode,
   onRetry,
@@ -396,23 +476,7 @@ function GhostError({
   onDismiss: () => void;
 }) {
   const t = useTranslation();
-  // A throw from the reader's own callbacks is this client's bug, not a lost
-  // connection — the face names the app, never the wire.
-  const clientBug = errorCode === "client-error";
-  // A refused budget is no lost connection: the window cannot hold the ask,
-  // and the writer's fix is a shorter instruction (or the prompt override) or
-  // a smaller output profile.
-  const budget = errorCode === "budget-refused";
-  const chip = budget
-    ? "writing.workspace.ghost.errorBudgetChip"
-    : clientBug
-      ? "writing.workspace.ghost.errorClientChip"
-      : "writing.workspace.ghost.errorChip";
-  const body = budget
-    ? "writing.workspace.ghost.errorBudgetBody"
-    : clientBug
-      ? "writing.workspace.ghost.errorClientBody"
-      : "writing.workspace.ghost.errorBody";
+  const { chip, title, body } = ghostErrorFace(errorCode);
   return (
     <div
       role="alert"
@@ -425,7 +489,7 @@ function GhostError({
       </span>
       <div className="flex items-center gap-1.5 text-xs font-semibold text-danger">
         <Icon name="warning" size={15} />
-        <span>{t(clientBug ? "writing.workspace.ghost.errorClientTitle" : "writing.workspace.ghost.errorTitle")}</span>
+        <span>{t(title)}</span>
       </div>
       <p className="text-[11px] leading-relaxed text-muted">
         {t(body)}
@@ -457,6 +521,7 @@ export function SceneEditor({
   label,
   onReady,
   continuation,
+  overlayOpen = false,
   focus,
   autoFocus,
   editable = true,
@@ -475,6 +540,11 @@ export function SceneEditor({
    *  its faces and owns the keyboard contract; absent, the prose stands
    *  alone (the read-only faces, the tests of the editor itself). */
   continuation?: Continuation;
+  /** A foreground modal, drawer or other overlay owns the keyboard (the
+   *  page's overlay state, the leave guard included): the ghost's
+   *  capture-phase Esc stands down so the overlay answers first; the next
+   *  press is the ghost's own (#1012). */
+  overlayOpen?: boolean;
   /** The zen focus preset (W4 Task 18) — the dimming the plugin draws.
    *  Absent or „normal": the prose stands at full strength, the workspace's
    *  own face. The mode rides a meta transaction, never an editor rebuild. */
@@ -501,6 +571,12 @@ export function SceneEditor({
   ready.current = onReady;
   const ghost = useRef(continuation ?? null);
   ghost.current = continuation ?? null;
+  // The overlay flag is read at event time, not from the listener's closure:
+  // a foreground menu can open between two commits, and the capture listener
+  // must yield in that same turn, before a passive re-subscription exists
+  // (#1135). The effect below subscribes once; this ref carries the live flag.
+  const overlayOpenRef = useRef(overlayOpen);
+  overlayOpenRef.current = overlayOpen;
   const phase = continuation?.phase ?? "idle";
 
   const editor = useEditor({
@@ -596,12 +672,18 @@ export function SceneEditor({
   const acceptRef = useRef(accept);
   acceptRef.current = accept;
 
-  // The ghost's keyboard contract, in the CAPTURE phase: Esc dismisses
-  // before the leave guard's bubble-phase handler ever sees it (the guard
-  // keeps its ask — the next Esc is its own). Tab accepts only from the
-  // prose, the writer's seat; everywhere else it keeps its native meaning.
+  // The ghost's keyboard contract, in the CAPTURE phase: while the prose
+  // has the floor, Esc dismisses and the leave guard's bubble-phase handler
+  // never sees that press. A foreground modal, drawer or guard stands the
+  // contract down entirely (#1012): its own Esc and focus trap answer
+  // first, and the ghost keeps the proposal for the next press. Tab
+  // accepts only from the prose, the writer's seat; everywhere else it
+  // keeps its native meaning. The listener subscribes once and reads the
+  // overlay flag from its ref: a shell menu opening in the same commit must
+  // be honored by this listener before any passive re-subscription (#1135).
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
+      if (overlayOpenRef.current) return;
       const proposal = ghost.current;
       if (proposal == null || proposal.phase === "idle") return;
       if (event.key === "Escape") {
@@ -640,19 +722,23 @@ export function SceneEditor({
     }
   }, [continuation?.phase, editor]);
 
-  // The arrival announcement: the hidden live region stands empty from
-  // mount, and its text flips AT the streaming→pending transition — a
-  // live region speaks changes, never initial content, so a region mounted
-  // populated (the preview span's old role) would stay silent. Leaving
-  // pending clears the words: the next proposal's identical text is a
-  // change again, not a silence. No other phase transition speaks.
+  // The ghost's voice: the hidden live region stands empty from mount, and
+  // its text flips AT each transition — a live region speaks changes, never
+  // initial content, so a region mounted populated would stay silent. A
+  // stream start from rest (idle, or a retry after an error) speaks the
+  // writing voice (#900); the streaming→pending handoff speaks the arrival.
+  // Leaving the ghost clears the words: the next proposal's identical text
+  // is a change again, not a silence. No other phase transition speaks.
   const t = useTranslation();
   const [arrival, setArrival] = useState("");
   const prevPhase = useRef(phase);
   useEffect(() => {
-    if (prevPhase.current === "streaming" && phase === "pending") {
+    const wasStreaming = prevPhase.current === "streaming";
+    if (!wasStreaming && phase === "streaming") {
+      setArrival(t("writing.workspace.ghost.writing"));
+    } else if (wasStreaming && phase === "pending") {
       setArrival(t("writing.workspace.ghost.ready"));
-    } else if (phase !== "pending") {
+    } else if (phase !== "streaming" && phase !== "pending") {
       setArrival("");
     }
     prevPhase.current = phase;
@@ -669,9 +755,10 @@ export function SceneEditor({
         // inside, gone when it leaves (the MarkdownEditor's F18 pattern).
         className={`workspace-prose-live ${SERIF} rounded text-[1.18rem] leading-[1.85] text-foreground/95 focus-within:ring-2 focus-within:ring-focus md:text-[1.22rem]`}
       />
-      {/* The arrival's voice — visually hidden, mounted empty, filled only
-          at the streaming→pending transition (the effect above). It stands
-          whenever the ghost layer does, so the words are always a CHANGE. */}
+      {/* The ghost's voice — visually hidden, mounted empty, filled at each
+          phase transition (the effect above: the stream's start and the
+          arrival). It stands whenever the ghost layer does, so the words
+          are always a CHANGE. */}
       {continuation != null && (
         <p role="status" data-testid="ghost-announcement" className="sr-only">
           {arrival}

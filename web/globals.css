@@ -308,6 +308,17 @@
   }
 }
 
+/* Below lg the rail leaves the layout and becomes a drawer (DESIGN.md's
+ * viewport law: under 1024 the navigation is a sliding sheet). The rule
+ * follows the coarse-pointer one on purpose — a phone is both — so the
+ * drawer wins over the standing-open rail and the content keeps the whole
+ * viewport instead of losing a third of it to a 168 px column (#1138). */
+@media (width < 64rem) {
+  :root {
+    --rail-width: 0px;
+  }
+}
+
 /* The page surface. Explicit rather than a utility on <body>: the shell is the
  * only place the app's background and text colour are set, and a class in
  * index.html would depend on the scanner finding that file. */

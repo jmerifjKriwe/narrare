@@ -19,15 +19,20 @@
  * The continuation is LIVE (Task 16): the prompt bar's ask streams into
  * the ghost preview at the active scene's tail (the page's
  * `useContinuation`); Tab accepts into the autosave chain — the one write
- * path — Esc dismisses before the leave guard's own Esc, and typing
- * dismisses. A scene switch retires the ghost: it belongs to the tail it
- * was asked for. Every ask FLUSHES the autosave first (the leave guard's
- * flush-first rule): the server continues the saved body, and a failed
- * save keeps the ask home — the writer saves first.
+ * path — and typing dismisses. Esc dismisses the ghost while the prose has
+ * the floor; a foreground guard, dialog or row menu owns the first Esc
+ * instead (#1012), and the ghost waits for the next one. The shell's own
+ * menus and dialogs (topbar user menu, rail switcher, release notes) stand
+ * outside this tree, so they join the same flag through the shell overlay
+ * registry (#1135). A scene switch
+ * retires the ghost: it belongs to the tail it was asked for. Every ask
+ * FLUSHES the autosave first (the leave guard's flush-first rule): the
+ * server continues the saved body, and a failed save keeps the ask home —
+ * the writer saves first.
  *
  * The zen room is LIVE (Task 18, D19): F9 toggles it, Esc exits — the
- * ghost owns Esc first, the guard and the dialogs own theirs, the room
- * exits last. Entry and exit both FLUSH the autosave and let the scene
+ * guard and the dialogs own the foreground Esc, the ghost yields to them,
+ * the room exits last. Entry and exit both FLUSH the autosave and let the scene
  * cache catch up before the surface swaps (each face's editor initializes
  * from the cache on mount — a stale remount would drop unsaved words); a
  * failed exit flush raises the same guard: stay in zen, or discard and
@@ -74,6 +79,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { Chapter, Scene } from "@shell/lib/api/client";
 import { useTranslation } from "@shell/lib/i18n";
 import { usePageTitle } from "@shell/lib/pageTitle";
+import { useShellOverlaysOpen } from "@shell/lib/shellOverlays";
+import { Icon } from "@shell/ui/icons";
+import { useModalKeys } from "@shell/ui/modalKeys";
 import {
   activeChapterFallback,
   noteNovelDeletedElsewhere,
@@ -113,6 +121,14 @@ import { LeaveGuardDialog, WorkspaceError, WorkspaceLoading } from "./WorkspaceS
 import { ZenMode } from "./ZenMode";
 
 const routeApi = getRouteApi("/novels/$novelId");
+
+/** The shell's focus ring on the phone bar's two doors. */
+const FOCUS =
+  "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus";
+
+/** Tailwind's `lg` (64rem), named once for the one script that must agree
+ *  with the stylesheet: the drawer closes when the desk columns return. */
+const DESK_QUERY = "(min-width: 64rem)";
 
 /** The page's local selection — a scene, a chapter (its first scene or the
  *  empty-chapter face), or null (the last-edited default). */
@@ -185,6 +201,65 @@ export function WorkspacePage() {
   // inline goal setters (D20 — the ring's daily, the pill's chapter).
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [goalDialog, setGoalDialog] = useState<{ kind: "daily" } | { kind: "chapter"; chapter: Chapter } | null>(null);
+  // The tree row menus are portaled dialogs too (#1012): the page keeps
+  // their open set, so a standing menu stands the ghost's Esc down like
+  // every other overlay. The ids are the tree's own (`chapter:<id>` /
+  // `scene:<id>`), so a tree swap's unmount report cannot free another.
+  const [openRowMenus, setOpenRowMenus] = useState<ReadonlySet<string>>(() => new Set());
+  // #1011 — below lg the two side columns stand as drawers over the editor
+  // instead of beside it (DESIGN.md's viewport law). One at a time; the
+  // mobile bar above the row owns the doors, the scrim and Escape close.
+  const [mobilePanel, setMobilePanel] = useState<"explorer" | "dock" | null>(null);
+  const explorerPanelRef = useRef<HTMLDivElement | null>(null);
+  const dockPanelRef = useRef<HTMLDivElement | null>(null);
+  const panelTriggerRef = useRef<HTMLElement | null>(null);
+  const closeMobilePanel = useCallback(() => {
+    setMobilePanel(null);
+    const trigger = panelTriggerRef.current;
+    panelTriggerRef.current = null;
+    trigger?.focus();
+  }, []);
+  function openMobilePanel(panel: "explorer" | "dock", trigger: HTMLElement) {
+    if (mobilePanel === panel) {
+      closeMobilePanel();
+      return;
+    }
+    panelTriggerRef.current = trigger;
+    setMobilePanel(panel);
+  }
+  // The drawer's modal keyboard contract is bound below, once the page knows
+  // whether a foreground surface stands: a dialog or row menu opened FROM the
+  // drawer owns the keyboard, and two traps would fight over Tab and Escape.
+  useEffect(() => {
+    if (mobilePanel === null) return;
+    const panel = mobilePanel === "explorer" ? explorerPanelRef.current : dockPanelRef.current;
+    // Focus the visible close, not the panel container: a container focus is
+    // not the trap's `first`, so Shift+Tab would walk back out to the mobile
+    // bar. From the close (the drawer's first control) both directions wrap
+    // inside the drawer (review round 2, point 1).
+    const close = panel?.querySelector<HTMLButtonElement>("[data-drawer-close]");
+    (close ?? panel)?.focus();
+  }, [mobilePanel]);
+  // A window that grows past the desk breakpoint shows the columns again;
+  // a drawer left open by the phone must not linger as a modal over them.
+  useEffect(() => {
+    if (typeof window.matchMedia !== "function") return;
+    const desk = window.matchMedia(DESK_QUERY);
+    const close = () => {
+      if (desk.matches) setMobilePanel(null);
+    };
+    desk.addEventListener("change", close);
+    return () => desk.removeEventListener("change", close);
+  }, []);
+  const handleRowMenuOpenChange = useCallback((id: string, open: boolean) => {
+    setOpenRowMenus((previous) => {
+      if (open === previous.has(id)) return previous;
+      const next = new Set(previous);
+      if (open) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  }, []);
 
   // The dialog's deep link (W8 Task 9): the AI-Regeln surface's pointer
   // door lands at `#buch-einstellungen` — the mirror of the dialog's own
@@ -212,6 +287,7 @@ export function WorkspacePage() {
     setZenTransition(false);
     setSettingsOpen(false);
     setGoalDialog(null);
+    setMobilePanel(null);
   }, [novelId]);
 
   // The 404 degrade — the book was deleted elsewhere: the shelf's note
@@ -279,7 +355,7 @@ export function WorkspacePage() {
   const autosaveRef = useRef(autosave);
   autosaveRef.current = autosave;
 
-  // A route leave (the rail's switcher, the topbar's Manuscripts link, the
+  // A route leave (the rail's switcher, the topbar's Atelier link, the
   // shelf mini-card, the browser's back) flushes a healthy pending body
   // first; only a failed write blocks. The resolver then raises the guard.
   const shouldBlock = useCallback(async () => {
@@ -442,12 +518,42 @@ export function WorkspacePage() {
           : null;
   // The keyboard contract reads the live guard and dialogs through refs —
   // a room's Esc defers to whichever owns the ask (the listener above).
-  // The settings dialog and the goal setters own their Esc too (Task 19).
+  // The settings dialog, the tree dialogs, the goal setters, the row
+  // menus and the leave guard all own the foreground Esc (#1012): the
+  // ghost stands down while one stands, so the surface answers first.
   const guardRef = useRef(guard);
   guardRef.current = guard;
-  const overlayOpen = dialog !== null || settingsOpen || goalDialog !== null;
+  // The surfaces that own the foreground on their own. The phone drawer is
+  // deliberately NOT one of them: it yields to a dialog or row menu opened
+  // from it (the drawer's trap stands down below), and it joins the page's
+  // overlay state only through `overlayOpen`, where the ghost and F9 read it
+  // (#1011/#1012 — an open drawer owns the first Escape just like a dialog).
+  const foregroundOpen =
+    dialog !== null ||
+    settingsOpen ||
+    goalDialog !== null ||
+    guard !== null ||
+    openRowMenus.size > 0;
+  // The shell's own overlays (the topbar user menu, the rail's book switcher,
+  // the release-notes dialog) stand outside this page's tree, so they join
+  // through the shell registry (#1135) — the same `overlayOpen` gate, no
+  // per-menu special case. Without it the ghost's capture listener consumes
+  // the press before the shell's bubble listener can close its menu.
+  const shellOverlayOpen = useShellOverlaysOpen();
+  const overlayOpen = foregroundOpen || mobilePanel !== null || shellOverlayOpen;
   const overlayRef = useRef(overlayOpen);
   overlayRef.current = overlayOpen;
+  // The drawer's modal keyboard contract: Tab wraps inside it and Escape
+  // answers through the page's own close. `!foregroundOpen` is the yield —
+  // a dialog opened from the drawer keeps its own trap and its own Escape.
+  // A shell overlay is foreground too: while one stands, the drawer's trap
+  // yields so only the menu answers the first Escape (#1135).
+  useModalKeys(explorerPanelRef, closeMobilePanel, {
+    enabled: mobilePanel === "explorer" && !foregroundOpen && !shellOverlayOpen,
+  });
+  useModalKeys(dockPanelRef, closeMobilePanel, {
+    enabled: mobilePanel === "dock" && !foregroundOpen && !shellOverlayOpen,
+  });
 
   // --- The tree's CRUD (Task 13) — the page owns the writes ---------------
   //
@@ -650,6 +756,7 @@ export function WorkspacePage() {
           entry={activeEntry}
           todayWords={activity.data?.today_words ?? null}
           continuation={continuation}
+          overlayOpen={overlayOpen}
           onBodyChange={handleBodyChange}
           onExit={requestZenExit}
           zenBusy={zenTransition}
@@ -658,72 +765,185 @@ export function WorkspacePage() {
           onOverwrite={() => void autosave.overwrite()}
         />
       ) : (
-        <div className="flex h-full overflow-hidden">
-          <ExplorerColumn
-            novel={novel.data}
-            chapters={chapterList}
-            sceneResults={sceneResults}
-            entries={entries}
-            activeSceneId={activeEntry?.scene.id ?? null}
-            activeChapterId={activeChapter?.id ?? null}
-            collapsed={collapsed}
-            onToggleChapter={(chapterId) => {
-              setCollapsed((previous) => {
-                const next = new Set(previous);
-                if (next.has(chapterId)) next.delete(chapterId);
-                else next.add(chapterId);
-                return next;
-              });
-            }}
-            onSelectChapter={(chapterId) => {
-              requestSelect({ kind: "chapter", id: chapterId });
-              // Selecting a chapter opens it — a collapsed card reveals its rows.
-              setCollapsed((previous) => {
-                if (!previous.has(chapterId)) return previous;
-                const next = new Set(previous);
-                next.delete(chapterId);
-                return next;
-              });
-            }}
-            onSelectScene={(sceneId) => requestSelect({ kind: "scene", id: sceneId })}
-            onCreateChapter={handleCreateChapter}
-            onCreateScene={handleCreateScene}
-            onEditChapter={(chapter, openerId) => setDialog({ kind: "editChapter", chapter, openerId })}
-            onEditScene={(entry, openerId) => setDialog({ kind: "editScene", entry, openerId })}
-            onDeleteChapter={(chapter, openerId) => setDialog({ kind: "deleteChapter", chapter, openerId })}
-            onDeleteScene={(entry, openerId) => setDialog({ kind: "deleteScene", entry, openerId })}
-            onReorderChapters={(ids) => commitReorder("chapters", null, ids)}
-            onReorderScenes={(chapterId, ids) => commitReorder("scenes", chapterId, ids)}
-            reorderBusy={reorderBusy}
-            createBusy={createBusy}
-            notice={notice}
-            onNoticeRetry={retryNotice}
-            onNoticeDismiss={() => setNotice(null)}
-            onOpenSettings={() => setSettingsOpen(true)}
-            onEditGoal={() => setGoalDialog({ kind: "daily" })}
-            activity={activity}
-            storyboard={storyboard}
-          />
-          <EditorColumn
-            novel={novel.data}
-            entry={activeEntry}
-            emptyChapter={chapterList.length > 0 && activeEntry === null}
-            status={autosave.status}
-            conflict={autosave.conflict}
-            onRetry={() => void autosave.flush()}
-            onOverwrite={() => void autosave.overwrite()}
-            onBodyChange={handleBodyChange}
-            onCreateScene={() => {
-              if (activeChapter !== null) handleCreateScene(activeChapter.id);
-            }}
-            onEnterZen={requestZenEntry}
-            onEditTarget={() => {
-              if (activeChapter !== null) setGoalDialog({ kind: "chapter", chapter: activeChapter });
-            }}
-            continuation={continuation}
-            zenBusy={zenTransition}
-          />
-          <InspectorDock novel={novel.data} />
+        /* The desk and the phone are one tree: below lg the mobile bar
+           carries the structure and inspector doors, and the two side
+           columns float over the editor as drawers (the row is their
+           containing block) instead of squeezing it to nothing (#1011). At
+           lg the same components are the static columns the desktop has
+           always drawn. */
+        /* The desk carries the page's overlay flag as an attribute: the E2E
+           waits for the handover before pressing Escape, never for a timeout
+           (#1135 review). The flag flips in the same commit as the menu. */
+        <div className="flex h-full flex-col" data-overlay-open={overlayOpen ? "true" : "false"}>
+          <div className="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-border bg-panel px-3 lg:hidden">
+            <button
+              type="button"
+              aria-expanded={mobilePanel === "explorer"}
+              aria-controls="workspace-explorer-panel"
+              onClick={(event) => openMobilePanel("explorer", event.currentTarget)}
+              className={`flex items-center gap-1.5 rounded border border-border/70 bg-surface-container-low/40 px-2.5 py-1 text-meta text-muted transition-colors hover:text-foreground ${FOCUS}`}
+            >
+              <Icon name="viewList" size={13} />
+              <span>{t("writing.workspace.mobile.structure")}</span>
+            </button>
+            <button
+              type="button"
+              aria-expanded={mobilePanel === "dock"}
+              aria-controls="workspace-dock-panel"
+              onClick={(event) => openMobilePanel("dock", event.currentTarget)}
+              className={`flex items-center gap-1.5 rounded border border-border/70 bg-surface-container-low/40 px-2.5 py-1 text-meta text-muted transition-colors hover:text-foreground ${FOCUS}`}
+            >
+              <Icon name="checkCircle" size={13} />
+              <span>{t("writing.workspace.mobile.inspector")}</span>
+            </button>
+          </div>
+          <div className="relative flex min-h-0 flex-1 overflow-hidden">
+            {mobilePanel !== null && (
+              <div
+                data-testid="mobile-panel-scrim"
+                aria-hidden="true"
+                onClick={closeMobilePanel}
+                className="absolute inset-0 z-30 bg-scrim lg:hidden"
+              />
+            )}
+            <div
+              id="workspace-explorer-panel"
+              ref={explorerPanelRef}
+              tabIndex={-1}
+              role={mobilePanel === "explorer" ? "dialog" : undefined}
+              aria-label={
+                mobilePanel === "explorer" ? t("writing.workspace.mobile.structure") : undefined
+              }
+              className={`${
+                mobilePanel === "explorer"
+                  ? "absolute inset-y-0 left-0 z-40 flex flex-col"
+                  : "hidden lg:flex"
+              } max-lg:w-[280px] max-lg:max-w-[85%] lg:static lg:z-auto lg:h-full lg:w-auto lg:flex-row lg:shrink-0`}
+            >
+              {/* The drawer's own header (#1011 review): a visible close is
+                  the strongest of the three exits (scrim, Escape, repeat
+                  press) on a touch surface, where Escape does not exist. */}
+              <div className="flex h-11 shrink-0 items-center justify-between border-b border-border bg-panel px-3 lg:hidden">
+                <span className="text-meta font-semibold text-foreground">
+                  {t("writing.workspace.mobile.structure")}
+                </span>
+                <button
+                  type="button"
+                  data-drawer-close
+                  onClick={closeMobilePanel}
+                  aria-label={t("writing.workspace.mobile.close")}
+                  className={`flex h-7 w-7 items-center justify-center rounded border border-border text-muted transition-colors hover:bg-surface-container hover:text-foreground ${FOCUS}`}
+                >
+                  <Icon name="cross" size={15} />
+                </button>
+              </div>
+              <div className="flex min-h-0 flex-1 lg:h-full">
+                <ExplorerColumn
+                  novel={novel.data}
+                  chapters={chapterList}
+                  sceneResults={sceneResults}
+                  entries={entries}
+                  activeSceneId={activeEntry?.scene.id ?? null}
+                  activeChapterId={activeChapter?.id ?? null}
+                  collapsed={collapsed}
+                  onToggleChapter={(chapterId) => {
+                    setCollapsed((previous) => {
+                      const next = new Set(previous);
+                      if (next.has(chapterId)) next.delete(chapterId);
+                      else next.add(chapterId);
+                      return next;
+                    });
+                  }}
+                  onSelectChapter={(chapterId) => {
+                    closeMobilePanel();
+                    requestSelect({ kind: "chapter", id: chapterId });
+                    // Selecting a chapter opens it — a collapsed card reveals its rows.
+                    setCollapsed((previous) => {
+                      if (!previous.has(chapterId)) return previous;
+                      const next = new Set(previous);
+                      next.delete(chapterId);
+                      return next;
+                    });
+                  }}
+                  onSelectScene={(sceneId) => {
+                    closeMobilePanel();
+                    requestSelect({ kind: "scene", id: sceneId });
+                  }}
+                  onCreateChapter={handleCreateChapter}
+                  onCreateScene={handleCreateScene}
+                  onEditChapter={(chapter, openerId) => setDialog({ kind: "editChapter", chapter, openerId })}
+                  onEditScene={(entry, openerId) => setDialog({ kind: "editScene", entry, openerId })}
+                  onDeleteChapter={(chapter, openerId) => setDialog({ kind: "deleteChapter", chapter, openerId })}
+                  onDeleteScene={(entry, openerId) => setDialog({ kind: "deleteScene", entry, openerId })}
+                  onMenuOpenChange={handleRowMenuOpenChange}
+                  onReorderChapters={(ids) => commitReorder("chapters", null, ids)}
+                  onReorderScenes={(chapterId, ids) => commitReorder("scenes", chapterId, ids)}
+                  reorderBusy={reorderBusy}
+                  createBusy={createBusy}
+                  notice={notice}
+                  onNoticeRetry={retryNotice}
+                  onNoticeDismiss={() => setNotice(null)}
+                  onOpenSettings={() => setSettingsOpen(true)}
+                  onEditGoal={() => setGoalDialog({ kind: "daily" })}
+                  activity={activity}
+                  storyboard={storyboard}
+                />
+              </div>
+            </div>
+            <EditorColumn
+              novel={novel.data}
+              entry={activeEntry}
+              emptyChapter={chapterList.length > 0 && activeEntry === null}
+              status={autosave.status}
+              conflict={autosave.conflict}
+              onRetry={() => void autosave.flush()}
+              onOverwrite={() => void autosave.overwrite()}
+              onBodyChange={handleBodyChange}
+              onCreateScene={() => {
+                if (activeChapter !== null) handleCreateScene(activeChapter.id);
+              }}
+              onEnterZen={requestZenEntry}
+              onEditTarget={() => {
+                if (activeChapter !== null) setGoalDialog({ kind: "chapter", chapter: activeChapter });
+              }}
+              continuation={continuation}
+              overlayOpen={overlayOpen}
+              zenBusy={zenTransition}
+              inert={mobilePanel !== null}
+            />
+            <div
+              id="workspace-dock-panel"
+              ref={dockPanelRef}
+              tabIndex={-1}
+              role={mobilePanel === "dock" ? "dialog" : undefined}
+              aria-label={
+                mobilePanel === "dock" ? t("writing.workspace.mobile.inspector") : undefined
+              }
+              className={`${
+                mobilePanel === "dock"
+                  ? "absolute inset-y-0 right-0 z-40 flex flex-col"
+                  : "hidden lg:flex"
+              } max-lg:w-[320px] max-lg:max-w-[85%] lg:static lg:z-auto lg:h-full lg:w-auto lg:flex-row lg:shrink-0`}
+            >
+              <div className="flex h-11 shrink-0 items-center justify-between border-b border-border bg-panel px-3 lg:hidden">
+                <span className="text-meta font-semibold text-foreground">
+                  {t("writing.workspace.mobile.inspector")}
+                </span>
+                <button
+                  type="button"
+                  data-drawer-close
+                  onClick={closeMobilePanel}
+                  aria-label={t("writing.workspace.mobile.close")}
+                  className={`flex h-7 w-7 items-center justify-center rounded border border-border text-muted transition-colors hover:bg-surface-container hover:text-foreground ${FOCUS}`}
+                >
+                  <Icon name="cross" size={15} />
+                </button>
+              </div>
+              <div className="flex min-h-0 flex-1 lg:h-full">
+                <InspectorDock novel={novel.data} />
+              </div>
+            </div>
+          </div>
         </div>
       )}
       {/* The guard and the dialogs ride over BOTH faces — a blocked route

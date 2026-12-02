@@ -17,6 +17,7 @@ import pytest
 from playwright.sync_api import Page, expect
 
 from app.capabilities.knowledge.e2e.conftest import (
+    BOOT_TIMEOUT,
     DATABASE,
     create_novel,
     set_theme,
@@ -35,6 +36,7 @@ pytestmark = [pytest.mark.e2e, pytest.mark.timeout(240)]
 
 BASE = WEB_URL
 
+
 # The fake embedding matches words, not meaning: „Der Hafen." shares the
 # query's one token at cosine 0.707, the nebula note shares none at 0.0 —
 # the ranking the search leg asserts is the server's own ordering.
@@ -44,7 +46,7 @@ NEBEL_TEXT = "Nebel zog über das Dorf."
 
 def _goto_sources(page: Page, novel_id: str) -> None:
     page.goto(f"{BASE}/novels/{novel_id}/knowledge/sources")
-    expect(page.get_by_test_id("sources-page")).to_be_visible()
+    expect(page.get_by_test_id("sources-page")).to_be_visible(timeout=BOOT_TIMEOUT)
 
 
 def _novel_id() -> str:

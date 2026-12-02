@@ -138,15 +138,17 @@ function Ribbon({
   return (
     <div
       data-testid="workspace-ribbon"
-      className="flex h-11 shrink-0 items-center justify-between gap-3 border-b border-border bg-panel px-5"
+      className="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-border bg-panel px-3 sm:gap-3 sm:px-5"
     >
+      {/* Below md the breadcrumb folds to the scene code: the phone's width
+          belongs to the prose and the one live door (#1011). */}
       <div className="flex min-w-0 items-center gap-2 text-meta">
-        <span className={`${SERIF} truncate text-muted`}>{novel.title}</span>
-        <span aria-hidden="true" className="text-outline-variant">/</span>
-        <span className="shrink-0 text-muted">
+        <span className={`${SERIF} hidden truncate text-muted md:inline`}>{novel.title}</span>
+        <span aria-hidden="true" className="hidden text-outline-variant md:inline">/</span>
+        <span className="hidden shrink-0 text-muted sm:inline">
           {t("writing.workspace.tree.chapterLabel", { number: code.chapter })}
         </span>
-        <span aria-hidden="true" className="text-outline-variant">/</span>
+        <span aria-hidden="true" className="hidden text-outline-variant sm:inline">/</span>
         <span className="shrink-0 font-medium text-foreground">
           {t("writing.workspace.tree.sceneWord", { number: code.scene })}
         </span>
@@ -165,7 +167,9 @@ function Ribbon({
           </span>
         )}
       </div>
-      <ChapterTargetPill chapter={entry.chapter} onEditTarget={onEditTarget} />
+      <div className="hidden md:flex">
+        <ChapterTargetPill chapter={entry.chapter} onEditTarget={onEditTarget} />
+      </div>
       <div className="flex shrink-0 items-center gap-1.5">
         {/* Fokus: LIVE (Task 18, D19) — the door opens the zen room; F9 is
             the keyboard's own way in (the page owns the toggle). The exit
@@ -182,31 +186,41 @@ function Ribbon({
           className={`flex items-center gap-1 rounded border border-border/70 bg-surface-container-low/40 px-2.5 py-1 text-meta text-muted transition-colors hover:text-foreground ${FOCUS} ${zenBusy ? "cursor-not-allowed opacity-60" : ""}`}
         >
           {zenBusy ? <Spinner tone="muted" /> : <Icon name="focus" size={12} />}
-          <span>{t(zenBusy ? "writing.workspace.ribbon.focusBusy" : "writing.workspace.ribbon.focus")}</span>
+          {/* The icon-only phone face keeps the door's name (WCAG 2.5.3: the
+              icon has no text, the accessible label is the word); from sm up
+              the same span is the visible label. */}
+          <span className="sr-only sm:not-sr-only">
+            {t(zenBusy ? "writing.workspace.ribbon.focusBusy" : "writing.workspace.ribbon.focus")}
+          </span>
         </button>
-        {/* Verlauf: INTERIM #875 — the editing wave's revision-history
-            surface; the light draft's honest note wins over the dark's
-            per-scene availability claim. */}
-        <button
-          type="button"
-          disabled
-          title={t("writing.workspace.ribbon.historyNote")}
-          className={DISABLED_DOOR}
-        >
-          <Icon name="clock" size={12} />
-          <span>{t("writing.workspace.ribbon.history")}</span>
-        </button>
-        {/* Export: INTERIM #876 — the production wave's export studio;
-            the novel-level ZIP stays the shelf quick menu's action. */}
-        <button
-          type="button"
-          disabled
-          title={t("writing.workspace.ribbon.exportNote")}
-          className={DISABLED_DOOR}
-        >
-          <Icon name="export" size={12} />
-          <span>{t("writing.workspace.ribbon.export")}</span>
-        </button>
+        {/* The two drafted-but-unbuilt doors fold away below md: they are
+            disabled at every width, and a phone cannot spend their columns
+            on the prose's width (#1011). */}
+        <div className="hidden items-center gap-1.5 md:flex">
+          {/* Verlauf: INTERIM #875 — the editing wave's revision-history
+              surface; the light draft's honest note wins over the dark's
+              per-scene availability claim. */}
+          <button
+            type="button"
+            disabled
+            title={t("writing.workspace.ribbon.historyNote")}
+            className={DISABLED_DOOR}
+          >
+            <Icon name="clock" size={12} />
+            <span>{t("writing.workspace.ribbon.history")}</span>
+          </button>
+          {/* Export: INTERIM #876 — the production wave's export studio;
+              the novel-level ZIP stays the shelf quick menu's action. */}
+          <button
+            type="button"
+            disabled
+            title={t("writing.workspace.ribbon.exportNote")}
+            className={DISABLED_DOOR}
+          >
+            <Icon name="export" size={12} />
+            <span>{t("writing.workspace.ribbon.export")}</span>
+          </button>
+        </div>
       </div>
     </div>
   );
@@ -286,6 +300,7 @@ function ScenePaper({
   onOverwrite,
   onBodyChange,
   continuation,
+  overlayOpen,
   zenBusy,
 }: {
   novel: Novel;
@@ -296,6 +311,7 @@ function ScenePaper({
   onOverwrite: () => void;
   onBodyChange: (body: string) => void;
   continuation: Continuation;
+  overlayOpen: boolean;
   zenBusy: boolean;
 }) {
   const t = useTranslation();
@@ -314,7 +330,7 @@ function ScenePaper({
   const failed = status === "failed";
   const dotTone = failed ? "bg-danger" : status === "saving" ? "bg-warning" : "bg-success";
   return (
-    <article className="relative flex min-h-[max(780px,100%)] w-full max-w-[48rem] self-start flex-col justify-between rounded-xl border border-border bg-panel p-12 shadow-card md:p-16">
+    <article className="relative flex min-h-[max(780px,100%)] w-full max-w-[48rem] self-start flex-col justify-between rounded-xl border border-border bg-panel p-4 shadow-card sm:p-8 md:p-16">
       <div>
         {/* Running head — book — author (D22), italic, centered, no folio. */}
         <div
@@ -352,6 +368,7 @@ function ScenePaper({
             body={entry.scene.body}
             label={t("writing.workspace.editor.proseLabel")}
             continuation={continuation}
+            overlayOpen={overlayOpen}
             language={novel.language ?? null}
             editable={!zenBusy}
             onChange={(body) => {
@@ -400,7 +417,9 @@ export function EditorColumn({
   onEnterZen,
   onEditTarget,
   continuation,
+  overlayOpen = false,
   zenBusy,
+  inert = false,
 }: {
   novel: Novel;
   /** The active scene — null on the empty faces. */
@@ -428,10 +447,16 @@ export function EditorColumn({
   /** The continuation's state (the page's hook) — the ghost layer and the
    *  prompt bar ride it; the empty faces carry neither. */
   continuation: Continuation;
+  /** A foreground dialog/drawer owns the keyboard (the page's overlay
+   *  state): the ghost stands down on Esc so the overlay answers first. */
+  overlayOpen?: boolean;
   /** The zen swap window stands (the page's flush → invalidate → refetch
    *  → swap): the Fokus door wears the family's busy face and the prose is
    *  locked — keystrokes in the window would die with the unmount. */
   zenBusy: boolean;
+  /** A phone drawer stands over the editor (#1011): the covered column is
+   *  inert, so the keyboard and assistive tech stay in the open panel. */
+  inert?: boolean;
 }) {
   const t = useTranslation();
   // An absent door stays inert rather than falling back to a retry that
@@ -440,6 +465,7 @@ export function EditorColumn({
   return (
     <section
       aria-label={t("writing.workspace.editor.label")}
+      inert={inert || undefined}
       className="relative flex h-full min-w-0 flex-1 flex-col overflow-hidden bg-surface-container-low"
     >
       {entry !== null && (
@@ -452,7 +478,7 @@ export function EditorColumn({
           the card foot stays reachable behind it. */}
       <div
         tabIndex={0}
-        className={`flex flex-1 justify-center overflow-y-auto px-6 pt-7 ${entry !== null ? "pb-36" : "pb-16"}`}
+        className={`flex flex-1 justify-center overflow-y-auto px-3 pt-4 sm:px-6 sm:pt-7 ${entry !== null ? "pb-36" : "pb-16"}`}
       >
         {entry !== null ? (
           <ScenePaper
@@ -465,6 +491,7 @@ export function EditorColumn({
             onOverwrite={overwrite}
             onBodyChange={onBodyChange}
             continuation={continuation}
+            overlayOpen={overlayOpen}
             zenBusy={zenBusy}
           />
         ) : emptyChapter ? (

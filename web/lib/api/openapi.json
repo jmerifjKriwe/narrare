@@ -121,6 +121,33 @@
         "title": "ArchiveInvalidRead",
         "type": "object"
       },
+      "AssignmentFieldRefusalRead": {
+        "description": "One refused field inside the assignment PUT's field-list 422.",
+        "properties": {
+          "loc": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Loc",
+            "type": "array"
+          },
+          "msg": {
+            "title": "Msg",
+            "type": "string"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "AssignmentFieldRefusalRead",
+        "type": "object"
+      },
       "AssignmentRead": {
         "description": "A stored assignment as every read shows it: the model and the profile.\n\nThe profile fields mirror the row's columns — ``custom`` beside its\nnumber, the vocabulary's default where no choice was stored.",
         "properties": {
@@ -165,8 +192,32 @@
         "title": "AssignmentRead",
         "type": "object"
       },
+      "AssignmentRefusalsRead": {
+        "description": "The assignment PUT's 422 body: a refused field list, or the coded\noutput-profile conflict naming its limit.",
+        "properties": {
+          "detail": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/AssignmentFieldRefusalRead"
+                },
+                "type": "array"
+              },
+              {
+                "$ref": "#/components/schemas/OutputProfileRefusalRead"
+              }
+            ],
+            "title": "Detail"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "AssignmentRefusalsRead",
+        "type": "object"
+      },
       "AssignmentUpdate": {
-        "description": "``profile_id: null`` clears the task's assignment (back down the cascade).\n\n``output_profile`` is the task's output-length choice (W8): a vocabulary\nname (:data:`OUTPUT_PROFILES`) or an explicit number — the number *is*\nthe custom profile's carrier, there is no ``\"custom\"`` string. Absent\nand carried null both mean ``balanced``: the profile column has no\ntwo-state semantics, so a save that omits the field states ``balanced``\nby that fact. A custom number above the assigned model's stored\n``max_output_tokens`` is refused by the service's gate (422 naming the\nfield); with no stored ceiling nothing bounds it.",
+        "description": "``profile_id: null`` clears the task's assignment (back down the cascade).\n\n``output_profile`` is the task's output-length choice (W8): a vocabulary\nname (:data:`OUTPUT_PROFILES`) or an explicit number — the number *is*\nthe custom profile's carrier, there is no ``\"custom\"`` string. Absent\nand carried null both mean ``balanced``: the profile column has no\ntwo-state semantics, so a save that omits the field states ``balanced``\nby that fact. A custom number above the assigned model's stored\n``max_output_tokens`` is refused by the service's gate (422 naming the\nfield). With no stored ceiling the catalog's own output limit is the\nceiling: a custom number or a named constant above it is refused the same\nway, naming that limit; with neither known nothing bounds the choice.",
         "properties": {
           "output_profile": {
             "anyOf": [
@@ -772,6 +823,7 @@
           "no-context",
           "not-found",
           "order_mismatch",
+          "output-profile",
           "prompt-refused",
           "provider-auth",
           "provider-error",
@@ -1945,6 +1997,37 @@
           "detail"
         ],
         "title": "OrderMismatchRead",
+        "type": "object"
+      },
+      "OutputProfileRefusalRead": {
+        "description": "The assignment PUT's 422 when the output choice missed a known limit.\n\nThe coded detail the task editor's face reads: the field and the ceiling\nthe service compared, so the face names the refusing number instead of\nderiving a second one from the model row.",
+        "properties": {
+          "code": {
+            "const": "output-profile",
+            "title": "Code",
+            "type": "string"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "field": {
+            "const": "output_profile",
+            "title": "Field",
+            "type": "string"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "code",
+          "detail",
+          "field",
+          "limit"
+        ],
+        "title": "OutputProfileRefusalRead",
         "type": "object"
       },
       "PlanningErrorRead": {
@@ -3821,6 +3904,17 @@
       },
       "SettingsRead": {
         "properties": {
+          "ai_role": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ai Role"
+          },
           "author_name": {
             "anyOf": [
               {
@@ -3832,6 +3926,28 @@
             ],
             "title": "Author Name"
           },
+          "author_typology": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Author Typology"
+          },
+          "canon_strictness": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Canon Strictness"
+          },
           "daily_goal_words": {
             "anyOf": [
               {
@@ -3842,6 +3958,17 @@
               }
             ],
             "title": "Daily Goal Words"
+          },
+          "dramatic_form": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dramatic Form"
           },
           "email": {
             "anyOf": [
@@ -3894,7 +4021,11 @@
           "author_name",
           "daily_goal_words",
           "update_check_interval_days",
-          "email"
+          "email",
+          "author_typology",
+          "dramatic_form",
+          "ai_role",
+          "canon_strictness"
         ],
         "title": "SettingsRead",
         "type": "object"
@@ -3941,6 +4072,17 @@
       },
       "SettingsUpdate": {
         "properties": {
+          "ai_role": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ai Role"
+          },
           "author_name": {
             "anyOf": [
               {
@@ -3951,6 +4093,30 @@
               }
             ],
             "title": "Author Name"
+          },
+          "author_typology": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Author Typology"
+          },
+          "canon_strictness": {
+            "anyOf": [
+              {
+                "maximum": 5,
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Canon Strictness"
           },
           "daily_goal_words": {
             "anyOf": [
@@ -3964,6 +4130,18 @@
               }
             ],
             "title": "Daily Goal Words"
+          },
+          "dramatic_form": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dramatic Form"
           },
           "locale": {
             "anyOf": [
@@ -7930,7 +8108,7 @@
         ]
       },
       "patch": {
-        "description": "The preference row's write in one transaction: the locale is always\ncarried (present-and-nullable — a ``null`` hands it back to the browser,\nan absent one is the schema's refusal); the author name and the daily\ngoal are partial — a carried ``null`` clears, an absent field keeps.",
+        "description": "The preference row's write in one transaction: the locale is always\ncarried (present-and-nullable — a ``null`` hands it back to the browser,\nan absent one is the schema's refusal); the author name, the daily goal\nand the atelier's four wizard defaults are partial — a carried ``null``\nclears, an absent field keeps.",
         "operationId": "update_settings_api_settings_patch",
         "requestBody": {
           "content": {
@@ -8037,11 +8215,11 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/AssignmentRefusalsRead"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "A refused field list, or the coded output-profile conflict naming the model's known limit"
           }
         },
         "summary": "Put Assignment",

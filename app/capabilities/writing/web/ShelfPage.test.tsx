@@ -2305,7 +2305,9 @@ describe("the shelf — the new-book dialog is the drafted modal", () => {
     expect(document.getElementById(labelledBy as string)?.textContent).toBe(de["writing.shelf.dialog.title"]);
     expect(within(dialog).getByRole("heading", { level: 2, name: de["writing.shelf.dialog.title"] })).toBeTruthy();
     // The scrim is the token's own 40% pair, and the page behind it holds still.
-    expect((dialog.parentElement as HTMLElement).className).toContain("bg-scrim");
+    const scrim = dialog.parentElement as HTMLElement;
+    expect(scrim.className).toContain("bg-scrim");
+    expect(scrim.getAttribute("role")).toBe("presentation");
     expect(document.body.style.overflow).toBe("hidden");
 
     // Exactly three fields: the title, the five pills, the word slider.
@@ -2315,7 +2317,7 @@ describe("the shelf — the new-book dialog is the drafted modal", () => {
     expect(within(group).getAllByRole("button")).toHaveLength(5);
     // The inheritance note, verbatim — the draft's own sentence.
     expect(de["writing.shelf.dialog.inheritance"]).toBe(
-      "Dramaturgie, KI-Rolle und Kanon-Strenge übernimmt das Buch aus deinen Atelier-Einstellungen — änderbar, sobald der Workspace da ist.",
+      "Autorentyp, Dramaturgie, KI-Rolle und Kanon-Strenge übernimmt das Buch aus deinen Atelier-Einstellungen — änderbar in den Buch-Einstellungen.",
     );
     expect(within(dialog).getByText(de["writing.shelf.dialog.inheritance"])).toBeTruthy();
     // The CTA waits for a standing title; Abbrechen stands beside it.

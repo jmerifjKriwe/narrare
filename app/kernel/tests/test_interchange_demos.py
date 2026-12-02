@@ -77,6 +77,20 @@ def test_every_demo_parses() -> None:
             assert edge.to_name.casefold() in names, edge
 
 
+def test_the_armband_is_named_after_its_wearer() -> None:
+    """The demo's object is Lila's armband, and its name must say whose it is.
+
+    The description identifies ``Lins Armband`` as Dr. Lila Chen's, so a name
+    naming someone else reads as a second character in the graph and dossiers.
+    The file slug follows the name (the corpus is a byte fixed point), so a
+    rename that misses the file would fail the golden round trip too.
+    """
+    archive = parse_archive(demo_tree("dead-signal"))
+    names = {entity.name for entity in archive.entities}
+    assert "Lilas Armband" in names
+    assert "Lins Armband" not in names
+
+
 def test_a_present_but_empty_english_title_falls_back_to_the_archive_title(
     tmp_path: Path,
 ) -> None:

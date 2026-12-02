@@ -28,6 +28,19 @@ describe("i18n catalogs", () => {
       }
     }
   });
+
+  it("never hand a parameterless reader an ICU quote escape", () => {
+    // `t()` returns a message without parameters verbatim (i18n.ts), so the
+    // parser that would turn '' into ' never runs: a doubled apostrophe is a
+    // visible, spoken defect. French is where it bites — l''atelier reads as
+    // l''atelier — and only parameterized messages may carry the escape.
+    for (const candidate of locales) {
+      for (const [key, value] of Object.entries(merged[candidate])) {
+        if (value.includes("{")) continue;
+        expect(value, `${candidate}/${key}`).not.toContain("''");
+      }
+    }
+  });
 });
 
 describe("ICU message format", () => {

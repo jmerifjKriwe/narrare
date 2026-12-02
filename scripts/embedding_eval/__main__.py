@@ -1,0 +1,517 @@
+"""Run and report the embedding eval bench.
+
+One run embeds a fixed gold set through the app's own provider, ranks it with
+the app's own chunking and cut, and writes a record that later runs can be
+compared against.
+"""
+
+import argparse
+import asyncio
+import json
+import os
+import re
+import statistics
+import sys
+import time
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import TYPE_CHECKING, TypedDict, cast
+from urllib.parse import urlsplit
+
+from app.capabilities.knowledge.chunking import chunk_text
+from app.kernel.embeddings import get_embedding_provider
+from app.kernel.embeddings.contract import EmbeddingProvider  # noqa: TC001
+from app.kernel.embeddings.fake import FakeEmbeddingProvider
+from app.kernel.embeddings.openai_compat import OpenAICompatibleEmbeddingProvider
+from scripts.embedding_eval.corpus import KINDS, Corpus, fingerprint, load_corpus
+from scripts.embedding_eval.fastembed_provider import FastEmbedProvider
+from scripts.embedding_eval.metrics import mrr_at, rank_chunks, recall_at
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+SCHEMA = 1
+DEFAULT_CHUNK_SIZE = 800
+DEFAULT_RETRIEVAL_LIMIT = 5
+DEFAULT_BATCH_SIZE = 16
+DEFAULT_CORPUS = Path("scripts/embedding_eval/corpus/cases-v2.json")
+DEFAULT_RUNS_DIR = Path("docs/superpowers/reports/embedding-eval/runs")
+
+
+class CorpusRef(TypedDict):
+    file: str
+    sha256: str
+    scenes: int
+    queries: int
+    chunk_size: int
+    limit: int
+
+
+class EmbeddingRef(TypedDict):
+    provider: str
+    model: str
+    dimensions: int
+    base_url_host: str
+    batch_size: int
+
+
+class RetrievalRef(TypedDict):
+    strategy: str
+    limit: int
+
+
+class KindMetrics(TypedDict):
+    recall_at_1: float
+    recall_at_5: float
+    mrr_at_5: float
+    queries: int
+
+
+class Metrics(TypedDict):
+    recall_at_1: float
+    recall_at_5: float
+    mrr_at_5: float
+    by_kind: dict[str, KindMetrics]
+
+
+class Timings(TypedDict):
+    embed_ms: int
+    query_p50_ms: float
+
+
+class QueryResult(TypedDict):
+    id: str
+    kind: str
+    rank: int | None
+    hit_ids: list[str]
+
+
+class RunRecord(TypedDict):
+    schema: int
+    created: str
+    variant: str
+    note: str
+    corpus: CorpusRef
+    embedding: EmbeddingRef
+    retrieval: RetrievalRef
+    metrics: Metrics
+    timings: Timings
+    per_query: list[QueryResult]
+
+
+def slug(model: str) -> str:
+    """Turn a model id into a filename that cannot leave its directory."""
+    cleaned = re.sub(r"[^a-z0-9._-]+", "-", model.lower()).strip("-")
+    return cleaned or "model"
+
+
+def provider_label(provider: EmbeddingProvider) -> str:
+    """The catalog entry, never the free description, which can carry the endpoint."""
+    return os.environ.get("NARRE_EMBEDDING_PROVIDER", "").strip() or type(provider).__name__
+
+
+def base_url_host(provider: EmbeddingProvider) -> str:
+    """Only the host of the endpoint the provider actually uses."""
+    if isinstance(provider, OpenAICompatibleEmbeddingProvider):
+        return urlsplit(provider.settings.base_url).hostname or ""
+    return ""
+
+
+def build_chunks(corpus: Corpus, chunk_size: int) -> list[tuple[str, str]]:
+    """Split every scene the way the app does, keeping the scene id per chunk."""
+    pairs: list[tuple[str, str]] = []
+    for scene in corpus.scenes:
+        for text in chunk_text(scene.text, chunk_size):
+            pairs.append((scene.id, text))
+    return pairs
+
+
+async def embed_in_batches(
+    provider: EmbeddingProvider, texts: list[str], role: str, batch_size: int
+) -> list[list[float]]:
+    """Embed in slices so one slow model cannot exceed a provider timeout."""
+    vectors: list[list[float]] = []
+    for start in range(0, len(texts), batch_size):
+        vectors.extend(await embed_texts(provider, texts[start : start + batch_size], role))
+    return vectors
+
+
+async def embed_texts(
+    provider: EmbeddingProvider, texts: list[str], role: str
+) -> list[list[float]]:
+    """Pass the role when the provider understands it; HTTP entries ignore it."""
+    if isinstance(provider, FastEmbedProvider):
+        return await provider.embed(texts, role=role)
+    return await provider.embed(texts)
+
+
+def _require_shape(vectors: list[list[float]], expected: int, what: str) -> None:
+    if len(vectors) != expected:
+        raise RuntimeError(f"provider returned {len(vectors)} vectors for {expected} {what}")
+    widths = {len(vector) for vector in vectors}
+    if len(widths) > 1:
+        raise RuntimeError(f"provider returned mixed widths for {what}: {sorted(widths)}")
+    if widths == {0}:
+        raise RuntimeError(f"provider returned zero-width vectors for {what}")
+    if not any(value for vector in vectors for value in vector):
+        raise RuntimeError(f"provider returned only zero vectors for {what}")
+
+
+def _require_one_width(chunks: list[list[float]], queries: list[list[float]]) -> int:
+    """Reject a provider that embeds chunks and queries into different spaces."""
+    chunk_width = len(chunks[0])
+    if len(queries[0]) != chunk_width:
+        raise RuntimeError(
+            f"provider returned width {chunk_width} for chunks but {len(queries[0])} for queries"
+        )
+    return chunk_width
+
+
+def _metrics(per_query: list[QueryResult], limit: int) -> Metrics:
+    # The record is named after k=5, so a narrower cut only measures what it can deliver.
+    cut = min(DEFAULT_RETRIEVAL_LIMIT, limit)
+    ranks = [entry["rank"] for entry in per_query]
+    by_kind: dict[str, KindMetrics] = {}
+    for kind in KINDS:
+        kind_ranks = [entry["rank"] for entry in per_query if entry["kind"] == kind]
+        if not kind_ranks:
+            continue
+        by_kind[kind] = {
+            "recall_at_1": recall_at(kind_ranks, 1),
+            "recall_at_5": recall_at(kind_ranks, cut),
+            "mrr_at_5": mrr_at(kind_ranks, cut),
+            "queries": len(kind_ranks),
+        }
+    return {
+        "recall_at_1": recall_at(ranks, 1),
+        "recall_at_5": recall_at(ranks, cut),
+        "mrr_at_5": mrr_at(ranks, cut),
+        "by_kind": by_kind,
+    }
+
+
+async def run_bench(
+    *,
+    corpus_path: Path,
+    chunk_size: int,
+    limit: int,
+    note: str,
+    runs_dir: Path,
+    provider: EmbeddingProvider,
+    batch_size: int = DEFAULT_BATCH_SIZE,
+) -> Path:
+    """Measure one provider and write its record; nothing is written on failure."""
+    corpus = load_corpus(corpus_path)
+    chunks = build_chunks(corpus, chunk_size)
+
+    started = time.perf_counter()
+    chunk_vectors = await embed_in_batches(
+        provider, [text for _scene_id, text in chunks], "passage", batch_size
+    )
+    query_vectors = await embed_in_batches(
+        provider, [query.text for query in corpus.queries], "query", batch_size
+    )
+    embed_ms = int((time.perf_counter() - started) * 1000)
+
+    _require_shape(chunk_vectors, len(chunks), "chunks")
+    _require_shape(query_vectors, len(corpus.queries), "queries")
+    dimensions = _require_one_width(chunk_vectors, query_vectors)
+
+    ranked_chunks = list(zip([scene_id for scene_id, _text in chunks], chunk_vectors, strict=True))
+    per_query: list[QueryResult] = []
+    durations: list[float] = []
+    for query, vector in zip(corpus.queries, query_vectors, strict=True):
+        query_started = time.perf_counter()
+        ranked = rank_chunks(vector, ranked_chunks)
+        durations.append((time.perf_counter() - query_started) * 1000)
+        rank = next(
+            (place for place, scene_id in enumerate(ranked, start=1) if scene_id in query.expected),
+            None,
+        )
+        per_query.append(
+            {"id": query.id, "kind": query.kind, "rank": rank, "hit_ids": ranked[:limit]}
+        )
+
+    provider_name = provider_label(provider)
+    configured = os.environ.get("NARRE_EMBEDDING_MODEL", "").strip()
+    # The fake entry matches words, not a model; borrowing a real model id would mislabel it.
+    is_fake = isinstance(provider, FakeEmbeddingProvider)
+    model = configured if configured and not is_fake else provider_name
+    created = datetime.now(UTC)
+    record: RunRecord = {
+        "schema": SCHEMA,
+        "created": created.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "variant": f"{model} dense@{chunk_size}/{limit}",
+        "note": note,
+        "corpus": {
+            "file": str(corpus_path),
+            "sha256": fingerprint(corpus, chunk_size, limit),
+            "scenes": len(corpus.scenes),
+            "queries": len(corpus.queries),
+            "chunk_size": chunk_size,
+            "limit": limit,
+        },
+        "embedding": {
+            "provider": provider_name,
+            "model": model,
+            "dimensions": dimensions,
+            "base_url_host": base_url_host(provider),
+            "batch_size": batch_size,
+        },
+        "retrieval": {"strategy": "dense", "limit": limit},
+        "metrics": _metrics(per_query, limit),
+        "timings": {"embed_ms": embed_ms, "query_p50_ms": statistics.median(durations)},
+        "per_query": per_query,
+    }
+
+    runs_dir.mkdir(parents=True, exist_ok=True)
+    path = free_path(runs_dir, f"{created:%Y-%m-%d-%H%M}-{slug(model)}", created)
+    path.write_text(json.dumps(record, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    return path
+
+
+def free_path(runs_dir: Path, stem: str, created: datetime) -> Path:
+    """Never overwrite an earlier run; the minute in the name can be shared."""
+    path = runs_dir / f"{stem}.json"
+    attempt = 0
+    while path.exists():
+        attempt += 1
+        suffix = f"-{created:%H%M%S}" if attempt == 1 else f"-{created:%H%M%S}-{attempt}"
+        path = runs_dir / f"{stem}{suffix}.json"
+    return path
+
+
+REPORT_HEADER = (
+    "<!-- Generated by scripts/embedding_eval - DO NOT EDIT. "
+    "Run `just embed-eval report` to regenerate. -->"
+)
+REPORT_COLUMNS = [
+    "Date",
+    "Provider",
+    "Variant",
+    "Dim",
+    "Corpus",
+    "R@1",
+    "R@5",
+    "R@5 sem",
+    "R@5 xling",
+    "MRR@5",
+    "p50 ms",
+    "Note",
+]
+
+
+def _as_record(payload: object) -> RunRecord:
+    """Accept only the shape the report reads; anything else is skipped, not guessed."""
+    if not isinstance(payload, dict):
+        raise ValueError("not a run record")
+    record = cast("dict[str, object]", payload)
+    if record.get("schema") != SCHEMA:
+        raise ValueError(f"unsupported schema {record.get('schema')!r}")
+    for key in ("created", "note", "variant"):
+        if not isinstance(record.get(key), str):
+            raise ValueError(f"run record has no usable {key}")
+    for key in ("corpus", "embedding", "metrics", "timings"):
+        if not isinstance(record.get(key), dict):
+            raise ValueError(f"run record has no usable {key}")
+    if not isinstance(record.get("per_query"), list):
+        raise ValueError("run record has no per_query")
+    corpus = cast("dict[str, object]", record["corpus"])
+    embedding = cast("dict[str, object]", record["embedding"])
+    metrics = cast("dict[str, object]", record["metrics"])
+    timings = cast("dict[str, object]", record["timings"])
+    if not isinstance(corpus.get("sha256"), str):
+        raise ValueError("run record has no corpus fingerprint")
+    dimensions = embedding.get("dimensions")
+    if not isinstance(embedding.get("provider"), str) or not isinstance(dimensions, int):
+        raise ValueError("run record has no usable embedding")
+    for key in ("recall_at_1", "recall_at_5", "mrr_at_5"):
+        if not isinstance(metrics.get(key), (int, float)):
+            raise ValueError(f"run record has no usable {key}")
+    by_kind = metrics.get("by_kind")
+    if not isinstance(by_kind, dict):
+        raise ValueError("run record has no usable by_kind")
+    for kind, entry in cast("dict[str, object]", by_kind).items():
+        if not isinstance(entry, dict):
+            raise ValueError(f"run record has a broken {kind!r} entry")
+        if not isinstance(cast("dict[str, object]", entry).get("recall_at_5"), (int, float)):
+            raise ValueError(f"run record has a broken {kind!r} entry")
+    if not isinstance(timings.get("query_p50_ms"), (int, float)):
+        raise ValueError("run record has no usable query_p50_ms")
+    return cast("RunRecord", record)
+
+
+def _cell(value: str) -> str:
+    """Keep one cell on one line; a pipe in a note must not split the row."""
+    return value.replace("|", r"\|").replace("\n", " ")
+
+
+def _kind_cell(record: RunRecord, kind: str) -> str:
+    entry = record["metrics"]["by_kind"].get(kind)
+    return "-" if entry is None else f"{entry['recall_at_5']:.3f}"
+
+
+def _row(record: RunRecord) -> str:
+    metrics = record["metrics"]
+    cells = [
+        record["created"].replace("T", " ").removesuffix("Z"),
+        _cell(record["embedding"]["provider"]),
+        _cell(record["variant"]),
+        str(record["embedding"]["dimensions"]),
+        record["corpus"]["sha256"][:8],
+        f"{metrics['recall_at_1']:.3f}",
+        f"{metrics['recall_at_5']:.3f}",
+        _kind_cell(record, "semantic"),
+        _kind_cell(record, "crosslingual"),
+        f"{metrics['mrr_at_5']:.3f}",
+        f"{record['timings']['query_p50_ms']:.0f}",
+        _cell(record["note"]),
+    ]
+    return "| " + " | ".join(cells) + " |"
+
+
+def _newest(group: list[RunRecord]) -> str:
+    return max(record["created"] for record in group)
+
+
+def render_report(records: Sequence[RunRecord], headline_sha: str | None = None) -> str:
+    """One table per corpus fingerprint, newest run first, never mixed.
+
+    The headline fingerprint leads when given and present; otherwise the largest
+    group does. Every other fingerprint gets its own named section.
+    """
+    groups: dict[str, list[RunRecord]] = {}
+    for record in records:
+        groups.setdefault(record["corpus"]["sha256"], []).append(record)
+    ordered = sorted(
+        groups.items(),
+        key=lambda item: (len(item[1]), _newest(item[1]), item[0]),
+        reverse=True,
+    )
+    if headline_sha is not None:
+        ordered.sort(key=lambda item: item[0] != headline_sha)
+
+    lines = [REPORT_HEADER, "", "# Embedding retrieval bench", ""]
+    lines.append(
+        "Numbers are comparable only within one corpus fingerprint; runs under other "
+        "fingerprints stay listed below, never ranked against these."
+    )
+    for position, (sha, group) in enumerate(ordered):
+        if position >= 1:
+            lines.extend(["", "---"])
+        heading = (
+            f"## Corpus {sha[:8]}"
+            if position == 0
+            else f"## Other corpora - {sha[:8]} (not comparable)"
+        )
+        lines.extend(["", heading, "", f"Fingerprint: `{sha}`", ""])
+        lines.append("| " + " | ".join(REPORT_COLUMNS) + " |")
+        lines.append("| " + " | ".join("---" for _column in REPORT_COLUMNS) + " |")
+        for record in sorted(group, key=lambda item: item["created"], reverse=True):
+            lines.append(_row(record))
+    lines.append("")
+    return "\n".join(lines)
+
+
+def write_report(runs_dir: Path, headline_sha: str | None = None) -> Path:
+    """Read every record and rewrite RESULTS.md beside the runs directory."""
+    records: list[RunRecord] = []
+    for path in sorted(runs_dir.glob("*.json")):
+        try:
+            records.append(_as_record(json.loads(path.read_text(encoding="utf-8"))))
+        except (OSError, ValueError) as error:
+            print(f"skipping {path}: {error}", file=sys.stderr)
+    if not records:
+        raise RuntimeError(f"no run records in {runs_dir}; refusing to write an empty report")
+    target = runs_dir.parent / "RESULTS.md"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(render_report(records, headline_sha), encoding="utf-8")
+    return target
+
+
+def default_fingerprint() -> str | None:
+    """The fingerprint the dashboard leads with; None when the corpus is missing."""
+    try:
+        corpus = load_corpus(DEFAULT_CORPUS)
+    except OSError, ValueError:
+        return None
+    return fingerprint(corpus, DEFAULT_CHUNK_SIZE, DEFAULT_RETRIEVAL_LIMIT)
+
+
+def build_provider() -> EmbeddingProvider:
+    """The app's HTTP entries, plus the bench's in-process fastembed edge."""
+    if os.environ.get("NARRE_EMBEDDING_PROVIDER", "").strip() == "fastembed":
+        model = os.environ.get("NARRE_EMBEDDING_MODEL", "").strip()
+        if not model:
+            raise RuntimeError("NARRE_EMBEDDING_MODEL is not set")
+        return FastEmbedProvider(model, os.environ.get("FASTEMBED_CACHE_DIR") or None)
+    return get_embedding_provider()
+
+
+def _batch_size(value: str) -> int:
+    number = int(value)
+    if not 1 <= number <= 128:
+        raise argparse.ArgumentTypeError("batch size must be between 1 and 128")
+    return number
+
+
+def _limit(value: str) -> int:
+    """Accept only the range the app's own search accepts (1 to 20)."""
+    number = int(value)
+    if not 1 <= number <= 20:
+        raise argparse.ArgumentTypeError("limit must be between 1 and 20")
+    return number
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="embedding_eval")
+    commands = parser.add_subparsers(dest="command", required=True)
+
+    run = commands.add_parser("run", help="measure one provider and write its record")
+    run.add_argument("--corpus", type=Path, default=DEFAULT_CORPUS)
+    run.add_argument("--chunk-size", type=int, default=DEFAULT_CHUNK_SIZE)
+    run.add_argument("--limit", type=_limit, default=DEFAULT_RETRIEVAL_LIMIT)
+    run.add_argument("--batch-size", type=_batch_size, default=DEFAULT_BATCH_SIZE)
+    run.add_argument("--runs-dir", type=Path, default=DEFAULT_RUNS_DIR)
+    run.add_argument("--note", default="")
+
+    report = commands.add_parser("report", help="regenerate RESULTS.md from the records")
+    report.add_argument("--runs-dir", type=Path, default=DEFAULT_RUNS_DIR)
+
+    args = parser.parse_args(argv)
+
+    if args.command == "run":
+        try:
+            provider = build_provider()
+        except RuntimeError as error:
+            print(error, file=sys.stderr)
+            return 2
+        problems = provider.configuration_problems()
+        if problems:
+            print("\n".join(problems), file=sys.stderr)
+            return 2
+        written = asyncio.run(
+            run_bench(
+                corpus_path=args.corpus,
+                chunk_size=args.chunk_size,
+                limit=args.limit,
+                batch_size=args.batch_size,
+                note=args.note,
+                runs_dir=args.runs_dir,
+                provider=provider,
+            )
+        )
+        print(written)
+        return 0
+
+    if args.command == "report":
+        try:
+            print(write_report(args.runs_dir, default_fingerprint()))
+        except RuntimeError as error:
+            print(error, file=sys.stderr)
+            return 2
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

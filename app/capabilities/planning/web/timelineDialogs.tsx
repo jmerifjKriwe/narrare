@@ -8,7 +8,8 @@
  * (role="alertdialog", focus on the safe answer, Escape cancels, the scrim
  * does NOT dismiss, the loss named before it happens). The keyboard
  * discipline rides the shell's one home (`@shell/ui/modalKeys`): the trap
- * and the wrap shared, the Escape answer each dialog's own.
+ * and the wrap shared, the Escape answer each dialog's own and a held one
+ * spoken instead of swallowed (#1024).
  *
  * The fields are the row's real ones only — the title (never blank, the
  * chapters' rule), the free-text date label with its hint, the
@@ -41,7 +42,7 @@ import {
 } from "@shell/lib/query";
 import { FOCUS } from "@shell/ui/card";
 import { Icon } from "@shell/ui/icons";
-import { useModalKeys } from "@shell/ui/modalKeys";
+import { useEscapeRefusal, useModalKeys } from "@shell/ui/modalKeys";
 
 /** The brand serif, the BookCover pattern: one stack, read from the token. */
 const SERIF = "[font-family:var(--font-serif)]";
@@ -111,6 +112,7 @@ function Modal({
   survivorFocusId,
   retiredRef,
   suspended = false,
+  refusal,
   children,
 }: {
   openerId: string;
@@ -118,6 +120,8 @@ function Modal({
   headingId: string;
   bodyId?: string;
   onDismiss: () => void;
+  /** The dialog's own hold sentence while Escape refuses to close (#1024). */
+  refusal?: string;
   scrimDismiss: boolean;
   focusRef: RefObject<HTMLElement | null>;
   panelClassName: string;
@@ -133,7 +137,7 @@ function Modal({
   children: ReactNode;
 }) {
   const panelRef = useRef<HTMLDivElement | null>(null);
-  useModalKeys(panelRef, onDismiss, { enabled: !suspended });
+  const escapeNotice = useModalKeys(panelRef, onDismiss, { enabled: !suspended, refusal });
   // The landing: focus on mount, and again whenever a standing confirm
   // hands the keyboard back.
   useEffect(() => {
@@ -168,6 +172,7 @@ function Modal({
         inert={suspended || undefined}
         className={panelClassName}
       >
+        {escapeNotice}
         {children}
       </div>
     </div>
@@ -503,6 +508,7 @@ export function CreateEventDialog({
     form.title !== "" || form.dateLabel !== "" || form.description !== "" ||
     form.chapterId !== "" || form.positionInput !== "" || form.names.length > 0 ||
     form.namesDraft.trim() !== "";
+  const escapeRefusal = useEscapeRefusal(busy, dirty);
 
   const titleRef = useRef<HTMLInputElement | null>(null);
   const headingId = useId();
@@ -537,6 +543,7 @@ export function CreateEventDialog({
       onDismiss={() => {
         if (!busy && !dirty) onClose();
       }}
+      refusal={escapeRefusal}
       scrimDismiss
       focusRef={titleRef}
       panelClassName={FORM_PANEL}
@@ -590,6 +597,7 @@ export function EditEventDialog({
   // The draft never crosses the wire (eventChanges ignores it), but it
   // holds the close paths: an answer in progress is a dirty form.
   const dirty = Object.keys(eventChanges(event, form)).length > 0 || form.namesDraft.trim() !== "";
+  const escapeRefusal = useEscapeRefusal(busy, dirty);
 
   const titleRef = useRef<HTMLInputElement | null>(null);
   const headingId = useId();
@@ -617,6 +625,7 @@ export function EditEventDialog({
       onDismiss={() => {
         if (!busy && !dirty && !suspended) onClose();
       }}
+      refusal={escapeRefusal}
       scrimDismiss
       focusRef={titleRef}
       panelClassName={FORM_PANEL}
@@ -775,6 +784,7 @@ export function DeleteEventDialog({
   const [error, setError] = useState(false);
   const remove = useDeleteTimelineEvent(novelId);
   const busy = remove.isPending;
+  const escapeRefusal = useEscapeRefusal(busy, false);
 
   const cancelRef = useRef<HTMLButtonElement | null>(null);
   const headingId = useId();
@@ -797,6 +807,7 @@ export function DeleteEventDialog({
       onDismiss={() => {
         if (!busy) onCancel();
       }}
+      refusal={escapeRefusal}
       scrimDismiss={false}
       focusRef={cancelRef}
       panelClassName={CONFIRM_PANEL}

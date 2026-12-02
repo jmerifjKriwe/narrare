@@ -9,8 +9,9 @@
  * ≤80-char string the backend binds (a pill whose addition would overflow
  * is disabled with the honest note), and the word target keeps the draft's
  * slider, default and format-category display. The inheritance note stands
- * verbatim — the dialog's answers never write wizard settings; dramaturgy,
- * AI role and canon stay the atelier's until the workspace exists.
+ * verbatim — the dialog's answers never write wizard settings; author
+ * typology, dramaturgy, AI role and canon stay the atelier's, editable per
+ * book in the book settings.
  *
  * `Anlegen` posts the three answers once (busy CTA, the dialog held against
  * every close path while the ask runs); success closes and the shelf's own
@@ -55,7 +56,7 @@ import { useTranslation, type MessageKey } from "@shell/lib/i18n";
 import { useCreateNovel } from "@shell/lib/query";
 import { formatWordCount } from "@shell/lib/words";
 import { Icon } from "@shell/ui/icons";
-import { useModalKeys } from "@shell/ui/modalKeys";
+import { useEscapeRefusal, useModalKeys } from "@shell/ui/modalKeys";
 
 import {
   DEFAULT_TARGET_WORDS,
@@ -151,8 +152,9 @@ export function NewBookDialog({ onClose }: { onClose: (created: boolean) => void
   // Escape closes — never mid-flight — and Tab wraps inside the panel at
   // both ends: the shell's one modal discipline (@shell/ui/modalKeys,
   // #895), the busy hold the dialog's own Escape rule.
-  useModalKeys(panelRef, () => {
-    if (!busy) onClose(false);
+  const escapeRefusal = useEscapeRefusal(busy, false);
+  const escapeNotice = useModalKeys(panelRef, () => onClose(false), {
+    refusal: escapeRefusal,
   });
 
   function togglePill(value: string) {
@@ -192,6 +194,7 @@ export function NewBookDialog({ onClose }: { onClose: (created: boolean) => void
     // The scrim: the token's own 40% pair over the shelf, the draft's soft
     // blur. A press on the scrim itself closes; a press inside does not.
     <div
+      role="presentation"
       className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4 backdrop-blur-[4px]"
       onClick={(event) => {
         if (!busy && event.target === event.currentTarget) onClose(false);
@@ -206,6 +209,7 @@ export function NewBookDialog({ onClose }: { onClose: (created: boolean) => void
       >
         {/* The bookbinder's accent strip, the draft's own gradient. */}
         <div aria-hidden="true" className="h-1 shrink-0 bg-gradient-to-r from-primary via-focus to-primary" />
+        {escapeNotice}
 
         <header className="flex shrink-0 items-start justify-between gap-4 border-b border-rule px-6 pb-4 pt-5 md:px-8">
           <div>

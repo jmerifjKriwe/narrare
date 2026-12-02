@@ -555,6 +555,36 @@ describe("the prompt bar and the ghost (Task 16)", () => {
     expect(screen.getByText(de["writing.workspace.promptBar.busy"])).toBeTruthy();
     expect(screen.getByRole("button", { name: de["writing.workspace.promptBar.stop"] })).toBeTruthy();
   });
+
+  it("the stream's start speaks once — the ghost's hidden region is the only voice", async () => {
+    const { rerender } = renderColumn();
+    await screen.findByRole("textbox", { name: de["writing.workspace.editor.proseLabel"] });
+    // At rest the ghost region stands empty and mounted; the bar is no live
+    // region of its own.
+    expect(screen.getAllByRole("status")).toHaveLength(1);
+    expect(screen.getAllByRole("status")[0].textContent).toBe("");
+    rerender(
+      <EditorColumn
+        novel={novelRow()}
+        entry={entryOf()}
+        emptyChapter={false}
+        status="idle"
+        onRetry={vi.fn()}
+        onBodyChange={vi.fn()}
+        onCreateScene={vi.fn()}
+        onEnterZen={vi.fn()}
+        onEditTarget={vi.fn()}
+        zenBusy={false}
+        continuation={continuationOf({ phase: "streaming", text: "Der Nebel hob sich " })}
+      />,
+    );
+    // #1133: one event, one voice — the ghost's region speaks the start. The
+    // busy face is visual chrome and adds no second announcement.
+    const live = screen.getAllByRole("status");
+    expect(live).toHaveLength(1);
+    expect(live[0].textContent).toBe(de["writing.workspace.ghost.writing"]);
+    expect(screen.getByTestId("promptbar-busy").getAttribute("role")).toBeNull();
+  });
 });
 
 describe("the scrolling stage clears the floating prompt bar", () => {

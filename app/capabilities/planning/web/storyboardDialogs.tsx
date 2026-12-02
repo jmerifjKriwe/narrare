@@ -8,7 +8,8 @@
  * remove (role="alertdialog", focus on the safe answer, the scrim does
  * NOT dismiss). The keyboard discipline rides the shell's one home
  * (`@shell/ui/modalKeys`): the trap and the wrap shared, the Escape
- * answer each dialog's own.
+ * answer each dialog's own and a held one spoken instead of swallowed
+ * (#1024).
  *
  * The remap dialog is the server's own two-step contract made visible:
  * it opens with the preview (`confirm: false` — nothing written), lists
@@ -34,7 +35,7 @@ import { useTranslation, type MessageKey } from "@shell/lib/i18n";
 import { useRemapStoryboard, type SceneDraft } from "@shell/lib/query";
 import { FOCUS } from "@shell/ui/card";
 import { Icon } from "@shell/ui/icons";
-import { useModalKeys } from "@shell/ui/modalKeys";
+import { useEscapeRefusal, useModalKeys } from "@shell/ui/modalKeys";
 
 /** The brand serif, the BookCover pattern: one stack, read from the token. */
 const SERIF = "[font-family:var(--font-serif)]";
@@ -97,6 +98,7 @@ function Modal({
   headingId,
   bodyId,
   onDismiss,
+  refusal,
   scrimDismiss,
   focusRef,
   panelClassName,
@@ -108,6 +110,8 @@ function Modal({
   headingId: string;
   bodyId?: string;
   onDismiss: () => void;
+  /** The dialog's own hold sentence while Escape refuses to close (#1024). */
+  refusal?: string;
   scrimDismiss: boolean;
   focusRef: RefObject<HTMLElement | null>;
   panelClassName: string;
@@ -117,7 +121,7 @@ function Modal({
   children: ReactNode;
 }) {
   const panelRef = useRef<HTMLDivElement | null>(null);
-  useModalKeys(panelRef, onDismiss, { enabled: true });
+  const escapeNotice = useModalKeys(panelRef, onDismiss, { enabled: true, refusal });
   useEffect(() => {
     focusRef.current?.focus();
   }, [focusRef]);
@@ -143,6 +147,7 @@ function Modal({
         aria-describedby={bodyId}
         className={panelClassName}
       >
+        {escapeNotice}
         {children}
       </div>
     </div>
@@ -276,6 +281,7 @@ export function RemapDialog({
 
   const busy = remap.isPending;
   const unknownStructure = failed?.status === 422;
+  const escapeRefusal = useEscapeRefusal(busy, false);
 
   return (
     <Modal
@@ -286,6 +292,7 @@ export function RemapDialog({
       onDismiss={() => {
         if (!busy) onClose();
       }}
+      refusal={escapeRefusal}
       scrimDismiss
       focusRef={closeRef}
       panelClassName={REMAP_PANEL}
@@ -482,6 +489,7 @@ export function SceneEditDialog({
     form.resolution !== scene.resolution ||
     form.beats.join("\u0000") !== scene.beats.join("\u0000") ||
     form.status !== scene.status;
+  const escapeRefusal = useEscapeRefusal(false, dirty);
 
   const titleRef = useRef<HTMLInputElement | null>(null);
   const headingId = useId();
@@ -495,6 +503,7 @@ export function SceneEditDialog({
       onDismiss={() => {
         if (!dirty) onClose();
       }}
+      refusal={escapeRefusal}
       scrimDismiss
       focusRef={titleRef}
       panelClassName={FORM_PANEL}

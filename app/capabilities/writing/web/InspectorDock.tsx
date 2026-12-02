@@ -19,7 +19,8 @@
  * - Cover miniature: the ONE real card — the cover system's miniature,
  *   the book's own target_words, word_count and the derived progress
  *   (the shelf's floored-percent rule, never the draft's 4 %).
- * - Foot: the ⌘J assistant chip disabled with the canonical status note
+ * - Foot: the assistant chip (⌘J / Ctrl+J, #1023) disabled with the
+ *   canonical status note
  *   (INTERIM #869 — the chat wave owns the composer) and the
  *   Workspace-Layout tune disabled with the same note in its parenthetical
  *   (INTERIM #881 — light wins over the dark's enabled button).
@@ -46,6 +47,7 @@ import type { Novel } from "@shell/lib/api/client";
 import { BookCover } from "@shell/lib/cover/BookCover";
 import { docks } from "@shell/lib/generated/docks";
 import { useTranslation } from "@shell/lib/i18n";
+import { isMac } from "@shell/lib/platform";
 import { useFindingsQuery } from "@shell/lib/query";
 import { CARD_EYEBROW, FOCUS } from "@shell/ui/card";
 import { Icon } from "@shell/ui/icons";
@@ -74,10 +76,14 @@ export function InspectorDock({ novel }: { novel: Novel }) {
     childMatches.some((match) => match.routeId === dock.path),
   );
   const result = progress(novel.word_count, novel.target_words);
+  // The assistant chip's modifier follows the platform (#1023): Linux and
+  // Windows keyboards have no ⌘; the cap and its name spell Ctrl there.
+  const mac = isMac();
+  const assistantShortcut = mac ? "⌘J" : "Ctrl+J";
   return (
     <aside
       aria-label={t("writing.workspace.dock.label")}
-      className="flex h-full w-[320px] shrink-0 flex-col border-l border-border bg-surface-container-low/60 text-meta"
+      className="flex h-full w-[320px] shrink-0 flex-col border-l border-border bg-surface-container-low/60 text-meta max-lg:w-full max-lg:bg-surface-container-low"
     >
       {/* The dock header — the checker's name and its real count (W5
           Task 2 — #866 retired). The badge reads the pending findings;
@@ -242,16 +248,17 @@ export function InspectorDock({ novel }: { novel: Novel }) {
           >
             <div className="flex items-center gap-1.5">
               {/* The keycap carries the shortcut as its accessible name —
-                  ⌘J in the notation a reader knows — while the visible ink
-                  stays the bundled mono J beside the app's own SVG. The SVG
-                  alone is aria-hidden, so without this name the modifier
-                  would leave the accessibility tree. */}
+                  the platform's own notation, ⌘J on Apple platforms and
+                  Ctrl+J elsewhere (#1023) — while the visible ink stays the
+                  bundled mono J beside the app's own SVG. The SVG alone is
+                  aria-hidden, so without this name the modifier would leave
+                  the accessibility tree. */}
               <kbd
                 role="img"
-                aria-label="⌘J"
+                aria-label={assistantShortcut}
                 className="inline-flex items-center gap-px rounded border border-border bg-surface-container-low px-1 font-mono text-[10px]"
               >
-                <Icon name="command" size={10} />
+                {mac ? <Icon name="command" size={10} /> : "Ctrl+"}
                 J
               </kbd>
               <span className="text-meta">{t("writing.workspace.dock.assistant")}</span>

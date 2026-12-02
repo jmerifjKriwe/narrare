@@ -12,6 +12,7 @@ window gate and the assignments round out the surface.
 
 import asyncio
 from collections.abc import Callable, Sequence
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 from uuid import UUID, uuid4
 
@@ -942,6 +943,303 @@ async def test_a_custom_profile_is_bounded_to_the_models_stored_ceiling(
     assert unbounded.status_code == 200
     assert unbounded.json()["output_profile"] == "custom"
     assert unbounded.json()["output_profile_custom"] == 50_000
+
+
+async def test_a_custom_profile_above_the_catalogs_known_limit_is_refused(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A raw PUT cannot store a custom target above the catalog's known limit.
+
+    The editor refuses the same number; the kernel gate is the surface a raw
+    API client (or any writer outside the editor) meets. With no stored
+    ceiling the catalog is the only known limit, so the refusal names it.
+    """
+    monkeypatch.setattr(catalog, "load_catalog", lambda: {"acme/mini": ACME})
+    acme = await _create_provider(client, vendor="acme")
+    model = await _create(client, str(acme["id"]), "Known", model="mini")
+
+    above = await client.put(
+        "/api/settings/assignments/chat.ask",
+        json={"profile_id": model["id"], "output_profile": 5_000},
+    )
+    assert above.status_code == 422
+    assert "output_profile" in above.text
+    assert "4096" in above.text
+    assert "max_output_tokens" in above.text
+    # Refused, never clamped: nothing was stored.
+    assert (await client.get("/api/settings/assignments")).json() == []
+
+    at = await client.put(
+        "/api/settings/assignments/chat.ask",
+        json={"profile_id": model["id"], "output_profile": 4_096},
+    )
+    assert at.status_code == 200
+    assert at.json()["output_profile_custom"] == 4_096
+
+
+async def test_a_named_profile_above_the_catalogs_known_limit_is_refused(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A named constant above a smaller catalog limit is refused, not stored.
+
+    The editor shows no limit conflict for named profiles; the kernel gate
+    closes that window for comprehensive (32 768) and long_texts (12 288) on
+    a 4 096-limit model, and keeps the profile that fits.
+    """
+    monkeypatch.setattr(
+        catalog,
+        "load_catalog",
+        lambda: {"acme/mini": ACME, "acme/small": replace(ACME, max_output_tokens=2_048)},
+    )
+    acme = await _create_provider(client, vendor="acme")
+    model = await _create(client, str(acme["id"]), "Known", model="mini")
+    small = await _create(client, str(acme["id"]), "Small", model="small")
+
+    for name in ("comprehensive", "long_texts"):
+        refused = await client.put(
+            "/api/settings/assignments/chat.ask",
+            json={"profile_id": model["id"], "output_profile": name},
+        )
+        assert refused.status_code == 422, name
+        assert "output_profile" in refused.text, name
+        assert "4096" in refused.text, name
+        assert "max_output_tokens" in refused.text, name
+
+    # The most common client form carries no profile: the default balanced
+    # (4 096) is above a smaller catalog limit and is refused too.
+    default = await client.put(
+        "/api/settings/assignments/chat.ask", json={"profile_id": small["id"]}
+    )
+    assert default.status_code == 422
+    assert "2048" in default.text
+
+    assert (await client.get("/api/settings/assignments")).json() == []
+    fit = await client.put(
+        "/api/settings/assignments/chat.ask",
+        json={"profile_id": model["id"], "output_profile": "balanced"},
+    )
+    assert fit.status_code == 200
+    assert fit.json()["output_profile"] == "balanced"
+
+
+async def test_the_output_profile_refusal_carries_the_limit_it_missed(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The task editor cannot act on a sentence alone: the 422 names the
+    refused field and the known ceiling the choice exceeded, as a coded
+    detail its face localizes. The catalog's number answers when the row
+    stores none; a stored ceiling answers when it does."""
+    monkeypatch.setattr(
+        catalog,
+        "load_catalog",
+        lambda: {"acme/mini": ACME},
+    )
+    acme = await _create_provider(client, vendor="acme")
+    known = await _create(client, str(acme["id"]), "Known", model="mini")
+
+    above = await client.put(
+        "/api/settings/assignments/chat.ask",
+        json={"profile_id": known["id"], "output_profile": "comprehensive"},
+    )
+    assert above.status_code == 422
+    detail = above.json()["detail"]
+    assert detail["code"] == "output-profile"
+    assert detail["field"] == "output_profile"
+    assert detail["limit"] == 4_096
+    assert "4096" in detail["detail"]
+
+    capped = await _create(client, str(acme["id"]), "Capped", model="mini", max_output_tokens=2_048)
+    custom = await client.put(
+        "/api/settings/assignments/chat.ask",
+        json={"profile_id": capped["id"], "output_profile": 3_000},
+    )
+    assert custom.status_code == 422
+    stored = custom.json()["detail"]
+    assert stored["code"] == "output-profile"
+    assert stored["limit"] == 2_048
+    assert "2048" in stored["detail"]
+
+
+async def test_a_stored_ceiling_stays_the_models_limit_beside_the_catalog(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A stored ``max_output_tokens`` is the row's own ceiling.
+
+    It overrides the catalog's number in the merged facts, and the editor's
+    cap is the larger of the two — so the API keeps accepting what that rule
+    accepts: a stored 64 000 above a 4 096 catalog entry carries a 30 000
+    custom and the comprehensive constant, while a stored 2 048 below the
+    catalog keeps the named constant savable and resolution caps the call
+    (W8 ruling 5: the catalog prices the call and is no ceiling).
+    """
+    monkeypatch.setattr(catalog, "load_catalog", lambda: {"acme/mini": ACME})
+    acme = await _create_provider(client, vendor="acme")
+    raised = await _create(
+        client, str(acme["id"]), "Raised", model="mini", max_output_tokens=64_000
+    )
+
+    custom = await client.put(
+        "/api/settings/assignments/chat.ask",
+        json={"profile_id": raised["id"], "output_profile": 30_000},
+    )
+    assert custom.status_code == 200
+    assert custom.json()["output_profile_custom"] == 30_000
+
+    named = await client.put(
+        "/api/settings/assignments/knowledge.extract-entities",
+        json={"profile_id": raised["id"], "output_profile": "comprehensive"},
+    )
+    assert named.status_code == 200
+
+    capped = await _create(client, str(acme["id"]), "Capped", model="mini", max_output_tokens=2_048)
+    under = await client.put(
+        "/api/settings/assignments/knowledge.check-consistency",
+        json={"profile_id": capped["id"], "output_profile": "comprehensive"},
+    )
+    assert under.status_code == 200
+    tasks = {row["task_key"]: row for row in (await client.get("/api/settings/tasks")).json()}
+    assert tasks["knowledge.check-consistency"]["output_profile"] == "comprehensive"
+    assert tasks["knowledge.check-consistency"]["resolved_output_tokens"] == 2_048
+
+
+async def test_clearing_a_models_ceiling_is_refused_when_an_assignment_needs_it(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A model edit may not leave a stored task above the resulting limit.
+
+    ``comprehensive`` (32 768) is accepted against a stored 64 000 override
+    over a 4 096 catalog entry. Clearing the override would resolve the same
+    assignment at 32 768 and send it to the provider, so the patch is refused
+    — and the old ceiling and assignment stand.
+    """
+    monkeypatch.setattr(catalog, "load_catalog", lambda: {"acme/mini": ACME})
+    acme = await _create_provider(client, vendor="acme")
+    model = await _create(client, str(acme["id"]), "Raised", model="mini", max_output_tokens=64_000)
+    assigned = await client.put(
+        "/api/settings/assignments/writing.continuation",
+        json={"profile_id": model["id"], "output_profile": "comprehensive"},
+    )
+    assert assigned.status_code == 200
+
+    refused = await client.patch(
+        f"/api/settings/models/{model['id']}", json={"max_output_tokens": None}
+    )
+    assert refused.status_code == 422
+    assert "max_output_tokens" in refused.text
+    assert "writing.continuation" in refused.text
+    assert "4096" in refused.text
+    # Refused, not clamped: the ceiling and the assignment are untouched.
+    assert await _stored(UUID(str(model["id"])), "max_output_tokens") == (64_000,)
+    listed = (await client.get("/api/settings/assignments")).json()
+    assert [row["output_profile"] for row in listed] == ["comprehensive"]
+
+
+async def test_a_model_update_keeps_a_ceiling_that_covers_its_assignments(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A sufficient ceiling saves, a lower one refuses, an unassigned model clears."""
+    monkeypatch.setattr(catalog, "load_catalog", lambda: {"acme/mini": ACME})
+    acme = await _create_provider(client, vendor="acme")
+    model = await _create(client, str(acme["id"]), "Raised", model="mini", max_output_tokens=64_000)
+    assigned = await client.put(
+        "/api/settings/assignments/chat.ask",
+        json={"profile_id": model["id"], "output_profile": 30_000},
+    )
+    assert assigned.status_code == 200
+
+    too_low = await client.patch(
+        f"/api/settings/models/{model['id']}", json={"max_output_tokens": 20_000}
+    )
+    assert too_low.status_code == 422
+    assert "max_output_tokens" in too_low.text
+    assert "chat.ask" in too_low.text
+    assert await _stored(UUID(str(model["id"])), "max_output_tokens") == (64_000,)
+
+    fits = await client.patch(
+        f"/api/settings/models/{model['id']}", json={"max_output_tokens": 32_000}
+    )
+    assert fits.status_code == 200
+    assert await _stored(UUID(str(model["id"])), "max_output_tokens") == (32_000,)
+
+    free = await _create(client, str(acme["id"]), "Free", model="mini")
+    cleared = await client.patch(
+        f"/api/settings/models/{free['id']}", json={"max_output_tokens": None}
+    )
+    assert cleared.status_code == 200
+    assert await _stored(UUID(str(free["id"])), "max_output_tokens") == (None,)
+
+
+async def test_changing_a_models_string_is_refused_when_an_assignment_no_longer_fits(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The edit's resulting catalog limit is what the assignments are checked against."""
+    monkeypatch.setattr(
+        catalog,
+        "load_catalog",
+        lambda: {"acme/mini": ACME, "acme/tiny": replace(ACME, max_output_tokens=2_048)},
+    )
+    acme = await _create_provider(client, vendor="acme")
+    model = await _create(client, str(acme["id"]), "Known", model="mini")
+    assigned = await client.put(
+        "/api/settings/assignments/chat.ask",
+        json={"profile_id": model["id"], "output_profile": "balanced"},
+    )
+    assert assigned.status_code == 200
+
+    refused = await client.patch(f"/api/settings/models/{model['id']}", json={"model": "tiny"})
+    assert refused.status_code == 422
+    assert "max_output_tokens" in refused.text
+    assert "chat.ask" in refused.text
+    assert "2048" in refused.text
+    assert await _stored(UUID(str(model["id"])), "model") == ("mini",)
+
+
+async def test_a_catalog_limit_at_or_below_one_token_names_the_stored_override(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A catalog limit of 0 or 1 cannot carry a usable output; the refusal names
+    the supported override instead of claiming the model can never serve.
+
+    The catalog understates here: a verified stored ``max_output_tokens`` lifts
+    the refusal exactly as the message says.
+    """
+    monkeypatch.setattr(
+        catalog,
+        "load_catalog",
+        lambda: {
+            "acme/zero": replace(ACME, max_output_tokens=0),
+            "acme/one": replace(ACME, max_output_tokens=1),
+        },
+    )
+    acme = await _create_provider(client, vendor="acme")
+    models: dict[str, dict[str, object]] = {}
+    for model_id in ("zero", "one"):
+        model = await _create(client, str(acme["id"]), model_id.title(), model=model_id)
+        models[model_id] = model
+        default = await client.put(
+            "/api/settings/assignments/chat.ask", json={"profile_id": model["id"]}
+        )
+        assert default.status_code == 422, model_id
+        assert "set the model's max_output_tokens" in default.text, model_id
+        assert (await client.get("/api/settings/assignments")).json() == []
+
+        smallest = await client.put(
+            "/api/settings/assignments/chat.ask",
+            json={"profile_id": model["id"], "output_profile": 1},
+        )
+        assert smallest.status_code == 422, model_id
+        assert "set the model's max_output_tokens" in smallest.text, model_id
+
+    lifted = await client.patch(
+        f"/api/settings/models/{models['zero']['id']}",
+        json={"max_output_tokens": 4_096},
+    )
+    assert lifted.status_code == 200
+    assigned = await client.put(
+        "/api/settings/assignments/chat.ask",
+        json={"profile_id": models["zero"]["id"], "output_profile": "balanced"},
+    )
+    assert assigned.status_code == 200
 
 
 async def test_an_output_profile_outside_the_vocabulary_is_refused(client: AsyncClient) -> None:

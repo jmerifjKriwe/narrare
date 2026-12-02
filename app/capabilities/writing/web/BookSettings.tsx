@@ -4,8 +4,8 @@
  * shell's tokens: the modal over the scrimmed workspace, four sections
  * (book & metadata, status & target, the KI partner family, the series
  * context), the pinned header (the book's own chip) and footer (the
- * inheritance note — now TRUE: this surface edits what setup bound —
- * beside Abbrechen and Speichern).
+ * inheritance note — these answers apply to this book, new books inherit
+ * the atelier standard — beside Abbrechen and Speichern).
  *
  * The fields read the REAL rows: the novel (metadata, status, target, the
  * four wizard answers, the series link) and the user's series list — the
@@ -30,8 +30,9 @@
  * names are draft data; a free-text genre part rides the remainder, never
  * silently dropped); the volume is the integer the column stores (the
  * draft's „I" is a mock face — the shelf speaks the number); the dramatic
- * form select is the wizard's five-form vocabulary (the draft overlooks
- * the fourth wizard field — the established pattern applies); the series
+ * form select is the wizard's five-form vocabulary plus the book's own
+ * stored tag when it names a form outside them (the draft overlooks the
+ * fourth wizard field — the established pattern applies); the series
  * note keeps the standalone sentence and drops the lore-sharing claim no
  * row backs yet; the canon badge names the three drafted stops (1/3/5),
  * the between-stops carry the number alone. The target input opens on
@@ -48,8 +49,9 @@ import type { Novel, NovelChanges, Series } from "@shell/lib/api/client";
 import { localeOrder } from "@shell/lib/generated/catalogs";
 import { useTranslation, type MessageKey } from "@shell/lib/i18n";
 import { queryClient } from "@shell/lib/query";
+import { DramaticFormSelect } from "@shell/ui/dramaticFormSelect";
 import { Icon, type IconName } from "@shell/ui/icons";
-import { useModalKeys } from "@shell/ui/modalKeys";
+import { useEscapeRefusal, useModalKeys } from "@shell/ui/modalKeys";
 
 import {
   formatGoalInput,
@@ -372,9 +374,10 @@ function SettingsForm({
     };
   }, [openerId]);
 
-  useModalKeys(panelRef, () => {
-    if (!busy && !dirty) onClose();
-  });
+  // The settings' Escape hold (#1024): a running write or standing answers
+  // speak the reason instead of holding the key silently.
+  const escapeRefusal = useEscapeRefusal(busy, dirty);
+  const escapeNotice = useModalKeys(panelRef, onClose, { refusal: escapeRefusal });
 
   /** The one save: validate, build the diff, ride the novel PATCH, close
    *  on success. A refusal keeps every answer and stands the family's
@@ -475,6 +478,7 @@ function SettingsForm({
 
   return (
     <div
+      role="presentation"
       className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4 backdrop-blur-[1px]"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget && !busy && !dirty) onClose();
@@ -521,6 +525,14 @@ function SettingsForm({
             <Icon name="cross" size={13} />
           </button>
         </header>
+
+        {/* The Escape hold sits on the panel's fixed axis, between the
+            header and the scrolling body: a writer deep in the five sections
+            still sees why the key did not close (#1024). The bar pads only
+            horizontally; the sentence carries its own top margin once it is
+            visible, so the empty live region mounted while the form is dirty
+            takes no height and nothing shifts before the press. */}
+        <div className="shrink-0 px-7">{escapeNotice}</div>
 
         {/* The scrolling body — the five sections, the draft's divide. */}
         <div className="flex-1 space-y-7 overflow-y-auto p-7 [scrollbar-color:var(--color-outline-variant)_transparent] [scrollbar-width:thin]">
@@ -765,24 +777,16 @@ function SettingsForm({
               <label htmlFor={`${headingId}-form`} className="mb-1.5 block text-label font-medium text-foreground">
                 {t("writing.settings.formLabel")}
               </label>
-              <div className="relative md:w-1/2">
-                <select
-                  id={`${headingId}-form`}
-                  value={form}
-                  onChange={(event) => setForm(event.target.value)}
-                  className={`${INPUT} appearance-none pr-8`}
-                >
-                  <option value="">{t("writing.settings.formNone")}</option>
-                  {FORMS.map((entry) => (
-                    <option key={entry.id} value={entry.id}>
-                      {t(entry.label)}
-                    </option>
-                  ))}
-                </select>
-                <span className="pointer-events-none absolute right-2.5 top-2.5 text-muted">
-                  <Icon name="selectChevron" size={14} />
-                </span>
-              </div>
+              <DramaticFormSelect
+                id={`${headingId}-form`}
+                value={form}
+                options={FORMS.map((entry) => ({ id: entry.id, label: t(entry.label) }))}
+                noneLabel={t("writing.settings.formNone")}
+                customLabel={(custom) => t("writing.settings.formCustom", { form: custom })}
+                onChange={(value) => setForm(value ?? "")}
+                inputClassName={INPUT}
+                wrapperClassName="md:w-1/2"
+              />
             </div>
             <div>
               <span id={`${headingId}-role`} className="mb-1.5 block text-label font-medium text-foreground">
@@ -1029,8 +1033,9 @@ function SettingsForm({
           </section>
         </div>
 
-        {/* The pinned footer — the inheritance note (true now), the error
-            line above the actions, Abbrechen and Speichern. */}
+        {/* The pinned footer — the inheritance note (these answers are this
+            book's overrides), the error line above the actions, Abbrechen
+            and Speichern. */}
         <div className="shrink-0 border-t border-border bg-panel">
           {error && (
             <div className="px-7 pt-3">

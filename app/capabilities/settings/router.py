@@ -29,6 +29,7 @@ from app.capabilities.settings.models_service import (
     DefaultProfileRaceError,
     ModelService,
     ModelState,
+    OutputProfileRefusedError,
     ProfileNotFoundError,
     ProfileRefusedError,
 )
@@ -41,6 +42,7 @@ from app.capabilities.settings.providers_service import (
 )
 from app.capabilities.settings.schemas import (
     AssignmentRead,
+    AssignmentRefusalsRead,
     AssignmentUpdate,
     DriverRead,
     ModelCreate,
@@ -146,6 +148,10 @@ def _settings(user: User | None) -> SettingsRead:
             daily_goal_words=None,
             update_check_interval_days=None,
             email=None,
+            author_typology=None,
+            dramatic_form=None,
+            ai_role=None,
+            canon_strictness=None,
         )
     return SettingsRead(
         locale=user.locale,
@@ -154,15 +160,46 @@ def _settings(user: User | None) -> SettingsRead:
         daily_goal_words=user.daily_goal_words,
         update_check_interval_days=user.update_check_interval_days,
         email=user.email,
+        author_typology=user.author_typology,
+        dramatic_form=user.dramatic_form,
+        ai_role=user.ai_role,
+        canon_strictness=user.canon_strictness,
     )
 
 
 def _refusal(error: ProfileRefusedError | ProviderRefusedError) -> HTTPException:
-    """The gate's refusal as a 422 naming each missing or refused field."""
+    """The gate's refusal as a 422 naming each missing or refused field.
+
+    An assignment's output choice is the one refusal a surface must explain:
+    the coded detail carries the field and the known ceiling the choice
+    missed, so the task editor can name the number and the choices that fit.
+    Every other refusal keeps the field-list shape the forms mark."""
+    if isinstance(error, OutputProfileRefusedError):
+        return HTTPException(
+            status_code=422,
+            detail=coded_detail(
+                ErrorCode.OUTPUT_PROFILE,
+                str(error),
+                field="output_profile",
+                limit=error.limit,
+            ),
+        )
     return HTTPException(
         status_code=422,
         detail=[
-            {"loc": ["body", field], "msg": str(error), "type": "value_error"}
+            {
+                "loc": ["body", field],
+                "msg": (
+                    error.message_for(field)
+                    if isinstance(error, ProviderRefusedError)
+                    else str(error)
+                ),
+                "type": (
+                    error.type_for(field)
+                    if isinstance(error, ProviderRefusedError)
+                    else "value_error"
+                ),
+            }
             for field in error.fields
         ],
     )
@@ -210,8 +247,9 @@ async def get_settings(service: ServiceDep) -> SettingsRead:
 async def update_settings(payload: SettingsUpdate, service: ServiceDep) -> SettingsRead:
     """The preference row's write in one transaction: the locale is always
     carried (present-and-nullable — a ``null`` hands it back to the browser,
-    an absent one is the schema's refusal); the author name and the daily
-    goal are partial — a carried ``null`` clears, an absent field keeps."""
+    an absent one is the schema's refusal); the author name, the daily goal
+    and the atelier's four wizard defaults are partial — a carried ``null``
+    clears, an absent field keeps."""
     try:
         user = await service.write(payload)
     except SetupRequiredError:
@@ -369,7 +407,19 @@ async def list_assignments(service: ModelServiceDep) -> list[AssignmentRead]:
     ]
 
 
-@router.put("/assignments/{task_key}", response_model=AssignmentRead)
+@router.put(
+    "/assignments/{task_key}",
+    response_model=AssignmentRead,
+    responses={
+        422: {
+            "model": AssignmentRefusalsRead,
+            "description": (
+                "A refused field list, or the coded output-profile conflict"
+                " naming the model's known limit"
+            ),
+        },
+    },
+)
 async def put_assignment(
     task_key: Annotated[str, Path(min_length=1)],
     payload: AssignmentUpdate,

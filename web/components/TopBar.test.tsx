@@ -3,8 +3,8 @@
  * The topbar — the W4 chrome draft's semantic bar (56px) on the shell's
  * tokens: the breadcrumb (the shelf face per tile 7, the book face per the
  * live stage — light wins), the interim save chip, the real word chip, the
- * language chip as the real switcher (D17) and the honestly disabled ⌘K
- * search chip (#882). Driven over a bare router with the API client mocked
+ * language chip as the real switcher (D17) and the honestly disabled
+ * search chip (#882) with the platform's own shortcut (#1023). Driven over a bare router with the API client mocked
  * at its module boundary; the queries and the locale store are real.
  */
 import { QueryClientProvider } from "@tanstack/react-query";
@@ -240,10 +240,14 @@ describe("the topbar — the shelf face (tile 7)", () => {
 });
 
 describe("the topbar — the book face (the live stage)", () => {
-  it("breadcrumbs Manuscripts / <active book> with the book's own word count", async () => {
+  it("breadcrumbs Atelier / <active book> with the book's own word count (#1027)", async () => {
     renderTopBar("/novels/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
-    const root = await screen.findByRole("link", { name: de["shell.topbar.manuscripts"] });
+    // The brand link is the same door (`/`) on every face, so it keeps the
+    // same name — the surface behind it changes, the destination does not.
+    const root = await screen.findByRole("link", { name: de["shell.topbar.atelier"] });
     expect(root.getAttribute("href")).toBe("/");
+    // The retired second brand label never returns as a loose string.
+    expect(screen.queryByText("Manuscripts")).toBeNull();
     expect(await screen.findByText("Dead Signal")).toBeTruthy();
     expect(screen.getByText(t("shell.topbar.words", { count: 3384 }))).toBeTruthy();
   });
@@ -283,24 +287,23 @@ describe("the topbar — save, search, language", () => {
     expect(await screen.findByText(de["shell.rail.saved"])).toBeTruthy();
   });
 
-  it("the ⌘K search chip is honestly disabled with the palette note (#882)", async () => {
+  it("the search chip is honestly disabled with the palette note (#882)", async () => {
     renderTopBar("/");
-    const label = `${de["shell.topbar.search"]} K (⌘K)`;
+    // Off Apple platforms the chip names the Ctrl key it actually asks for
+    // (#1023): the accessible name carries the visible run verbatim.
+    const label = `${de["shell.topbar.search"]} Ctrl+K`;
     const search = await screen.findByRole("button", { name: label });
     expect(search.hasAttribute("disabled")).toBe(true);
-    // WCAG 2.5.3: the visible text ("Suchen K") is a literal substring of
-    // the name, which also spells out the command shortcut.
+    // WCAG 2.5.3: the visible text is a literal substring of the name.
     expect(search.getAttribute("aria-label")).toBe(label);
-    expect(search.textContent).toBe(`${de["shell.topbar.search"]} K`);
+    expect(search.textContent).toBe(`${de["shell.topbar.search"]} Ctrl+K`);
     expect(search.textContent).not.toContain("⌘");
-    // The keycap draws the command mark as the app's own SVG; the only text
-    // it carries is the bundled mono K. No U+2318 depends on a system face.
+    // The keycap carries the platform's modifier as bundled mono text — no
+    // U+2318 and no SVG where the platform has no Command key.
     const keycap = search.querySelector("kbd") as HTMLElement | null;
     expect(keycap).not.toBeNull();
-    const command = keycap?.querySelector("svg");
-    expect(command).toBeTruthy();
-    expect(command?.getAttribute("aria-hidden")).toBe("true");
-    expect(keycap?.textContent).toBe("K");
+    expect(keycap?.querySelector("svg")).toBeNull();
+    expect(keycap?.textContent).toBe("Ctrl+K");
     // The drafted tooltip names the reason, and the description carries it
     // to assistive tech even while the tooltip waits for hover.
     const noteId = search.getAttribute("aria-describedby");
@@ -310,10 +313,10 @@ describe("the topbar — save, search, language", () => {
     );
   });
 
-  it("the interim ⌘K chip folds away below sm — the bar fits phone widths (#911)", async () => {
+  it("the interim search chip folds away below sm — the bar fits phone widths (#911)", async () => {
     renderTopBar("/");
     const search = await screen.findByRole("button", {
-      name: `${de["shell.topbar.search"]} K (⌘K)`,
+      name: `${de["shell.topbar.search"]} Ctrl+K`,
     });
     // jsdom lays out nothing, so the pin holds the mechanism — the chip is
     // display:none below the sm breakpoint and back at sm — while the live
@@ -321,12 +324,36 @@ describe("the topbar — save, search, language", () => {
     const chip = search.closest("div") as HTMLElement;
     expect(chip.classList.contains("hidden")).toBe(true);
     expect(chip.classList.contains("sm:block")).toBe(true);
-    // The real controls never fold: the word chip and the language switcher
-    // stay mounted at every width.
+    // The word chip folds too (#1011): the shelf's metrics and the editor
+    // foot carry the same live number, and the phone keeps the real controls
+    // — the language switcher (code-only face there) and the user menu.
     const words = await screen.findByText(t("shell.topbar.wordsTotal", { count: 4584 }));
-    expect((words.closest("div") as HTMLElement).classList.contains("hidden")).toBe(false);
+    const wordChip = words.closest("div") as HTMLElement;
+    expect(wordChip.classList.contains("hidden")).toBe(true);
+    expect(wordChip.classList.contains("md:flex")).toBe(true);
     const language = await screen.findByRole("button", { name: /Sprache/ });
     expect(language.classList.contains("hidden")).toBe(false);
+  });
+
+  it("on macOS the search chip keeps the command notation (#1023)", async () => {
+    vi.stubGlobal("navigator", {
+      language: "de-DE",
+      languages: ["de-DE"],
+      userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_5) AppleWebKit/537.36",
+    });
+    renderTopBar("/");
+    const search = await screen.findByRole("button", {
+      name: `${de["shell.topbar.search"]} K (⌘K)`,
+    });
+    // The keycap draws the command mark as the app's own SVG; the only text
+    // it carries is the bundled mono K, and the name spells ⌘ out.
+    const keycap = search.querySelector("kbd") as HTMLElement | null;
+    expect(keycap).not.toBeNull();
+    const command = keycap?.querySelector("svg");
+    expect(command).toBeTruthy();
+    expect(command?.getAttribute("aria-hidden")).toBe("true");
+    expect(keycap?.textContent).toBe("K");
+    expect(search.textContent).not.toContain("⌘");
   });
 
   it("the language chip is the real switcher — a choice PATCHes the row and speaks it", async () => {
@@ -373,10 +400,11 @@ describe("the topbar — the settings face (W7)", () => {
   it("keeps the settings crumb while the bar folds for phone widths (#911)", async () => {
     renderTopBar("/settings/prompts");
     expect(await screen.findByText(de["shell.nav.settings"])).toBeTruthy();
-    // The narrow mechanism the suite pins stays the search chip's: the real
-    // crumb and the right cluster's controls never fold.
+    // The narrow mechanism this leg pins is the search chip's. The settings
+    // crumb stays; the language switcher stays mounted (its endonym folds
+    // below sm and the code face remains — see the #1011 leg above).
     const search = await screen.findByRole("button", {
-      name: `${de["shell.topbar.search"]} K (⌘K)`,
+      name: `${de["shell.topbar.search"]} Ctrl+K`,
     });
     const chip = search.closest("div") as HTMLElement;
     expect(chip.classList.contains("hidden")).toBe(true);

@@ -379,6 +379,7 @@ function SceneRow({
   onSelect,
   onEdit,
   onDelete,
+  onMenuOpenChange,
 }: {
   entry: SceneEntry;
   active: boolean;
@@ -387,6 +388,7 @@ function SceneRow({
   onSelect: (sceneId: string) => void;
   onEdit: (entry: SceneEntry, openerId: string) => void;
   onDelete: (entry: SceneEntry, openerId: string) => void;
+  onMenuOpenChange: (id: string, open: boolean) => void;
 }) {
   const t = useTranslation();
   const { scene, chapter } = entry;
@@ -443,6 +445,7 @@ function SceneRow({
         editLabel={t("writing.workspace.tree.editScene")}
         onEdit={(openerId) => onEdit(entry, openerId)}
         onDelete={(openerId) => onDelete(entry, openerId)}
+        onOpenChange={(open) => onMenuOpenChange(`scene:${scene.id}`, open)}
       />
     </div>
   );
@@ -469,6 +472,7 @@ function ChapterCard({
   onDeleteChapter,
   onEditScene,
   onDeleteScene,
+  onMenuOpenChange,
 }: {
   chapter: Chapter;
   scenes: readonly Scene[];
@@ -485,6 +489,7 @@ function ChapterCard({
   onDeleteChapter: (chapter: Chapter, openerId: string) => void;
   onEditScene: (entry: SceneEntry, openerId: string) => void;
   onDeleteScene: (entry: SceneEntry, openerId: string) => void;
+  onMenuOpenChange: (id: string, open: boolean) => void;
 }) {
   const t = useTranslation();
   const number = chapter.position + 1;
@@ -543,6 +548,7 @@ function ChapterCard({
             editLabel={t("writing.workspace.tree.rename")}
             onEdit={(openerId) => onEditChapter(chapter, openerId)}
             onDelete={(openerId) => onDeleteChapter(chapter, openerId)}
+            onOpenChange={(open) => onMenuOpenChange(`chapter:${chapter.id}`, open)}
           />
         </div>
       </div>
@@ -571,6 +577,7 @@ function ChapterCard({
                 onSelect={onSelectScene}
                 onEdit={onEditScene}
                 onDelete={onDeleteScene}
+                onMenuOpenChange={onMenuOpenChange}
               />
             ))
           )}
@@ -650,6 +657,7 @@ export function ExplorerColumn({
   onEditScene,
   onDeleteChapter,
   onDeleteScene,
+  onMenuOpenChange = () => {},
   onReorderChapters,
   onReorderScenes,
   reorderBusy,
@@ -682,6 +690,10 @@ export function ExplorerColumn({
   onEditScene: (entry: SceneEntry, openerId: string) => void;
   onDeleteChapter: (chapter: Chapter, openerId: string) => void;
   onDeleteScene: (entry: SceneEntry, openerId: string) => void;
+  /** A row menu's open state (#1012) — the page keeps it in its overlay
+   *  state so the ghost's Esc yields while the portaled menu stands. The
+   *  id is `chapter:<id>` or `scene:<id>`. */
+  onMenuOpenChange?: (id: string, open: boolean) => void;
   /** The whole permutation the drag asks for — the page writes it into
    *  the cache optimistically and PUTs the whole set. */
   onReorderChapters: (ids: string[]) => void;
@@ -784,7 +796,7 @@ export function ExplorerColumn({
   return (
     <aside
       aria-label={t("writing.workspace.explorer.label")}
-      className="flex h-full w-[280px] shrink-0 flex-col border-r border-border bg-surface-container-low/60 text-meta"
+      className="flex h-full w-[280px] shrink-0 flex-col border-r border-border bg-surface-container-low/60 text-meta max-lg:w-full max-lg:bg-surface-container-low"
     >
       <div data-testid="explorer-body" className="flex-1 space-y-3 overflow-y-auto p-3">
         <IdentityCard novel={novel} onOpenSettings={onOpenSettings} />
@@ -852,6 +864,7 @@ export function ExplorerColumn({
                 onDeleteChapter={onDeleteChapter}
                 onEditScene={onEditScene}
                 onDeleteScene={onDeleteScene}
+                onMenuOpenChange={onMenuOpenChange}
               />
             ))}
             <div className="grid grid-cols-2 gap-2 pt-1">

@@ -917,8 +917,9 @@ export interface paths {
          * Update Settings
          * @description The preference row's write in one transaction: the locale is always
          *     carried (present-and-nullable — a ``null`` hands it back to the browser,
-         *     an absent one is the schema's refusal); the author name and the daily
-         *     goal are partial — a carried ``null`` clears, an absent field keeps.
+         *     an absent one is the schema's refusal); the author name, the daily goal
+         *     and the atelier's four wizard defaults are partial — a carried ``null``
+         *     clears, an absent field keeps.
          */
         patch: operations["update_settings_api_settings_patch"];
         trace?: never;
@@ -1768,6 +1769,18 @@ export interface components {
             reason: string;
         };
         /**
+         * AssignmentFieldRefusalRead
+         * @description One refused field inside the assignment PUT's field-list 422.
+         */
+        AssignmentFieldRefusalRead: {
+            /** Loc */
+            loc: string[];
+            /** Msg */
+            msg: string;
+            /** Type */
+            type: string;
+        };
+        /**
          * AssignmentRead
          * @description A stored assignment as every read shows it: the model and the profile.
          *
@@ -1785,6 +1798,15 @@ export interface components {
             task_key: string;
         };
         /**
+         * AssignmentRefusalsRead
+         * @description The assignment PUT's 422 body: a refused field list, or the coded
+         *     output-profile conflict naming its limit.
+         */
+        AssignmentRefusalsRead: {
+            /** Detail */
+            detail: components["schemas"]["AssignmentFieldRefusalRead"][] | components["schemas"]["OutputProfileRefusalRead"];
+        };
+        /**
          * AssignmentUpdate
          * @description ``profile_id: null`` clears the task's assignment (back down the cascade).
          *
@@ -1795,7 +1817,9 @@ export interface components {
          *     two-state semantics, so a save that omits the field states ``balanced``
          *     by that fact. A custom number above the assigned model's stored
          *     ``max_output_tokens`` is refused by the service's gate (422 naming the
-         *     field); with no stored ceiling nothing bounds it.
+         *     field). With no stored ceiling the catalog's own output limit is the
+         *     ceiling: a custom number or a named constant above it is refused the same
+         *     way, naming that limit; with neither known nothing bounds the choice.
          */
         AssignmentUpdate: {
             /** Output Profile */
@@ -2096,7 +2120,7 @@ export interface components {
          *     serializes as itself.
          * @enum {string}
          */
-        ErrorCode: "archive_invalid" | "budget-refused" | "default-profile" | "document-empty" | "embedding-mismatch" | "entity-invalid" | "entity-type-required" | "entity-type-unknown" | "extraction-failed" | "job-lane-busy" | "key-unavailable" | "mode-unknown" | "model-not-found" | "no-context" | "not-found" | "order_mismatch" | "prompt-refused" | "provider-auth" | "provider-error" | "provider-has-models" | "provider-unavailable" | "rate-limited" | "relation-duplicate" | "relation-limit" | "relation-target-invalid" | "scene_conflict" | "session-closed" | "suggestion-mismatch" | "target_not_empty" | "unknown";
+        ErrorCode: "archive_invalid" | "budget-refused" | "default-profile" | "document-empty" | "embedding-mismatch" | "entity-invalid" | "entity-type-required" | "entity-type-unknown" | "extraction-failed" | "job-lane-busy" | "key-unavailable" | "mode-unknown" | "model-not-found" | "no-context" | "not-found" | "order_mismatch" | "output-profile" | "prompt-refused" | "provider-auth" | "provider-error" | "provider-has-models" | "provider-unavailable" | "rate-limited" | "relation-duplicate" | "relation-limit" | "relation-target-invalid" | "scene_conflict" | "session-closed" | "suggestion-mismatch" | "target_not_empty" | "unknown";
         /**
          * ExportDone
          * @description The receipt of a path export: where it went and how much.
@@ -2524,6 +2548,30 @@ export interface components {
          */
         OrderMismatchRead: {
             detail: components["schemas"]["OrderMismatchDetail"];
+        };
+        /**
+         * OutputProfileRefusalRead
+         * @description The assignment PUT's 422 when the output choice missed a known limit.
+         *
+         *     The coded detail the task editor's face reads: the field and the ceiling
+         *     the service compared, so the face names the refusing number instead of
+         *     deriving a second one from the model row.
+         */
+        OutputProfileRefusalRead: {
+            /**
+             * Code
+             * @constant
+             */
+            code: "output-profile";
+            /** Detail */
+            detail: string;
+            /**
+             * Field
+             * @constant
+             */
+            field: "output_profile";
+            /** Limit */
+            limit: number;
         };
         /**
          * PlanningErrorRead
@@ -3431,10 +3479,18 @@ export interface components {
         };
         /** SettingsRead */
         SettingsRead: {
+            /** Ai Role */
+            ai_role: string | null;
             /** Author Name */
             author_name: string | null;
+            /** Author Typology */
+            author_typology: string | null;
+            /** Canon Strictness */
+            canon_strictness: number | null;
             /** Daily Goal Words */
             daily_goal_words: number | null;
+            /** Dramatic Form */
+            dramatic_form: string | null;
             /** Email */
             email: string | null;
             /** Locale */
@@ -3456,10 +3512,18 @@ export interface components {
         };
         /** SettingsUpdate */
         SettingsUpdate: {
+            /** Ai Role */
+            ai_role?: string | null;
             /** Author Name */
             author_name?: string | null;
+            /** Author Typology */
+            author_typology?: string | null;
+            /** Canon Strictness */
+            canon_strictness?: number | null;
             /** Daily Goal Words */
             daily_goal_words?: number | null;
+            /** Dramatic Form */
+            dramatic_form?: string | null;
             /** Locale */
             locale: string | null;
             /** Update Check Interval Days */
@@ -5855,13 +5919,13 @@ export interface operations {
                     "application/json": components["schemas"]["AssignmentRead"];
                 };
             };
-            /** @description Validation Error */
+            /** @description A refused field list, or the coded output-profile conflict naming the model's known limit */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["AssignmentRefusalsRead"];
                 };
             };
         };

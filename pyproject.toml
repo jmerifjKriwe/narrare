@@ -23,8 +23,16 @@ dependencies = [
   "uvicorn[standard]>=0.54.0",
 ]
 
+[project.optional-dependencies]
+bench = [
+  # In-process embeddings for the eval bench; the app talks HTTP instead.
+  "fastembed>=0.9.1",
+]
+
 [dependency-groups]
 dev = [
+  # The brand raster step: the SVG family is text, the PNGs are cairosvg.
+  "cairosvg>=2.7",
   "hypothesis>=6.170.12",
   "pyright==1.1.414",
   "pytest>=9.1.1",
@@ -164,3 +172,12 @@ exclude_lines = [
   "@abstractmethod",
   "\\.\\.\\.",  # Protocol: ... (Ellipsis) stubs
 ]
+
+[tool.mutmut]
+# mutmut 3 copies source_paths into a mutants/ sandbox and mutates only
+# only_mutate. Copy the whole app package so imports resolve, narrow mutation
+# to the kernel, and run only its tests for fast, representative feedback.
+source_paths = ["app/"]
+only_mutate = ["app/kernel/**/*.py"]
+pytest_add_cli_args_test_selection = ["app/kernel/tests"]
+pytest_add_cli_args = ["-q"]

@@ -16,7 +16,7 @@
  */
 import { QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRoute, createRouter, RouterProvider } from "@tanstack/react-router";
-import { act, cleanup, configure, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, configure, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 // Full-suite load: renders RouterProvider; see WorkspacePage.test.tsx.
 configure({ asyncUtilTimeout: 5000 });
@@ -32,10 +32,15 @@ vi.mock("../lib/api/client", () => ({
   },
 }));
 
+// The retry's one door: jsdom cannot navigate, so the seam is mocked and
+// the test proves the control asks for the fresh document (#1034).
+vi.mock("../lib/reload", () => ({ reloadDocument: vi.fn() }));
+
 import { client } from "../lib/api/client";
 import { ApiError } from "../lib/api/errors";
 import { locales } from "../lib/generated/catalogs";
 import { applyLocale } from "../lib/locale";
+import { reloadDocument } from "../lib/reload";
 import { queryClient } from "../lib/query";
 import { de, en, merged } from "../lib/test/catalogs";
 import { rootRoute } from "./__root";
@@ -181,5 +186,25 @@ describe("the shell's fallbacks", () => {
       expect(alert.textContent).not.toContain("x: 503");
       cleanup();
     }
+  });
+
+  it("a failed route offers a retry that re-asks the document (#1034)", async () => {
+    const boom = createRoute({
+      getParentRoute: () => rootRoute,
+      path: "/boom",
+      component: () => {
+        throw new Error("einmal");
+      },
+    });
+    queryClient.clear();
+    scriptSettings("de");
+    applyLocale("de");
+    renderTree([home, boom], "/boom");
+
+    const retry = await screen.findByRole("button", { name: merged.de["shell.retry"] });
+    // The way home stays beside it — the retry is an offer, not a trap.
+    expect(screen.getByRole("link", { name: merged.de["nav.back"] })).toBeTruthy();
+    fireEvent.click(retry);
+    expect(reloadDocument).toHaveBeenCalledTimes(1);
   });
 });

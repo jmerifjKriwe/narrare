@@ -176,6 +176,34 @@ it("the first paint waits for the catalog and speaks the row's language", async 
   expect(isLoaded("fr")).toBe(true);
 });
 
+it("the boot's wait is a named loading shell, not a blank root (#1034)", async () => {
+  resetCatalogs();
+  // A settings read that never answers — the trigger the audit names. The
+  // page must speak its wait and hold a live region for the reader.
+  api.GET.mockImplementation(() => new Promise(() => {}));
+  applyLocale("en");
+  renderTree([home], "/");
+
+  const boot = await screen.findByTestId("shell-boot");
+  expect(boot.textContent).toContain(merged.en["shell.loading"]);
+  // The hidden region fills after mount, so the wait is announced too.
+  await waitFor(() => expect(screen.getByRole("status").textContent).toBe(merged.en["shell.loading"]));
+});
+
+it("the French boot's wait reads its apostrophe, never an ICU escape (#1034)", async () => {
+  // The catalog is held (the beforeEach preload); the settings read never
+  // answers, so the boot speaks the active language's own sentence.
+  api.GET.mockImplementation(() => new Promise(() => {}));
+  applyLocale("fr");
+  renderTree([home], "/");
+
+  // `t()` renders a parameterless message verbatim, so the French sentence
+  // must carry a plain apostrophe; a doubled one would reach the reader.
+  const boot = await screen.findByTestId("shell-boot");
+  expect(boot.textContent).toContain("L'atelier se charge …");
+  expect(boot.textContent).not.toContain("''");
+});
+
 it("a catalog that cannot be fetched opens the page in the source language", async () => {
   resetCatalogs();
   catalogLoaders.fr = () => Promise.reject(new Error("chunk"));
@@ -206,11 +234,14 @@ it("the first paint stays closed until the row's catalog is here", async () => {
   renderTree([home], "/nowhere");
 
   // A flush is all the boot gets while the chunk is out: the ready gate
-  // paints neither the source nor a half-translated face.
+  // paints neither the source nor a half-translated page — but the wait
+  // itself is a named face, never a blank root (#1034).
   await act(async () => {});
   await act(async () => {});
   expect(screen.queryByRole("heading", { name: merged.en["shell.notFound"] })).toBeNull();
   expect(screen.queryByRole("heading", { name: merged.fr["shell.notFound"] })).toBeNull();
+  expect(screen.getByTestId("shell-boot")).toBeTruthy();
+  expect(screen.getByRole("status").textContent).toBe(merged.en["shell.loading"]);
 
   release();
   expect(await screen.findByRole("heading", { name: merged.fr["shell.notFound"] })).toBeTruthy();

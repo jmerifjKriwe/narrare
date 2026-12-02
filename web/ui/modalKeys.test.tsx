@@ -6,7 +6,7 @@
  * population. The hook owns the wrap and the population; the Escape answer
  * (close, stay, hold while busy or dirty) stays with the caller.
  */
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useRef } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -36,6 +36,27 @@ function SuspendedPanel({ onEscape, enabled }: { onEscape: () => void; enabled: 
   return (
     <div ref={panelRef} role="dialog" aria-label="suspended">
       <button type="button">only</button>
+    </div>
+  );
+}
+
+/** A panel that refuses to close while it is dirty — the hold sentence is
+ *  the caller's, the announcement and the region are the hook's (#1024). */
+function HoldingPanel({
+  onEscape,
+  refusal,
+  enabled = true,
+}: {
+  onEscape: () => void;
+  refusal?: string;
+  enabled?: boolean;
+}) {
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  const notice = useModalKeys(panelRef, onEscape, { refusal, enabled });
+  return (
+    <div ref={panelRef} role="dialog" aria-label="holding">
+      <button type="button">only</button>
+      {notice}
     </div>
   );
 }
@@ -135,6 +156,89 @@ describe("useModalKeys", () => {
     fireEvent.keyDown(document, { key: "Tab" });
     expect(onEscape).not.toHaveBeenCalled();
     expect(document.activeElement).toBe(elsewhere);
+  });
+
+  it("Escape with a refusal names why: the dialog stays and the sentence fills the region (#1024)", () => {
+    const onEscape = vi.fn();
+    render(<HoldingPanel onEscape={onEscape} refusal="ungespeicherte Änderungen" />);
+    // The region stands empty while the reason is pending — a region
+    // mounted populated never speaks, so it must exist before the press.
+    const live = screen.getByRole("status");
+    expect(live.textContent).toBe("");
+    expect(live.className).toContain("sr-only");
+    fireEvent.keyDown(document, { key: "Escape" });
+    // The key is not swallowed: the reason is spoken, the dialog stays.
+    expect(onEscape).not.toHaveBeenCalled();
+    expect(screen.getByRole("status").textContent).toBe("ungespeicherte Änderungen");
+    expect(screen.getByRole("status").className).not.toContain("sr-only");
+  });
+
+  it("a repeated Escape updates the region again — the reader hears it twice (#1024)", async () => {
+    const onEscape = vi.fn();
+    render(<HoldingPanel onEscape={onEscape} refusal="halten" />);
+    const live = screen.getByRole("status");
+    let changes = 0;
+    const observer = new MutationObserver((records) => {
+      changes += records.length;
+    });
+    observer.observe(live, { childList: true, characterData: true, subtree: true });
+
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(live.textContent).toBe("halten");
+    fireEvent.keyDown(document, { key: "Escape" });
+    // The repeat empties the region first — a fresh change, not a no-op
+    // assignment of the same string — and fills it on the next task.
+    expect(live.textContent).toBe("");
+    await waitFor(() => expect(live.textContent).toBe("halten"));
+    // The region's own mutation count carries the first fill, the clear and
+    // the refill.
+    await waitFor(() => expect(changes).toBeGreaterThanOrEqual(3));
+    expect(onEscape).not.toHaveBeenCalled();
+    observer.disconnect();
+  });
+
+  it("a pristine dialog keeps no hold region and answers Escape as before (#1024)", () => {
+    const onEscape = vi.fn();
+    render(<HoldingPanel onEscape={onEscape} />);
+    expect(screen.queryByRole("status")).toBeNull();
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(onEscape).toHaveBeenCalledTimes(1);
+  });
+
+  it("a lifted or changed reason retires the spoken sentence (#1024)", () => {
+    const onEscape = vi.fn();
+    const { rerender } = render(<HoldingPanel onEscape={onEscape} refusal="erste" />);
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.getByRole("status").textContent).toBe("erste");
+    // The dialog returned to pristine: the note and its region go.
+    rerender(<HoldingPanel onEscape={onEscape} />);
+    expect(screen.queryByRole("status")).toBeNull();
+    // A different reason (dirty → busy) never leaves the older words up.
+    rerender(<HoldingPanel onEscape={onEscape} refusal="zweite" />);
+    expect(screen.getByRole("status").textContent).toBe("");
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.getByRole("status").textContent).toBe("zweite");
+  });
+
+  it("a suspended dialog drops the spoken sentence — its return remounts empty (#1024)", () => {
+    // The destructive-confirm stack: the form stands down under the confirm
+    // while the refusal (and any sentence it spoke) must not survive the
+    // return, or the region would remount populated and stay silent.
+    const onEscape = vi.fn();
+    const { rerender } = render(<HoldingPanel onEscape={onEscape} refusal="halten" enabled={false} />);
+    expect(screen.queryByRole("status")).toBeNull();
+    rerender(<HoldingPanel onEscape={onEscape} refusal="halten" />);
+    expect(screen.getByRole("status").textContent).toBe("");
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.getByRole("status").textContent).toBe("halten");
+    // The confirm opens: the form's discipline (and its words) stand down.
+    rerender(<HoldingPanel onEscape={onEscape} refusal="halten" enabled={false} />);
+    expect(screen.queryByRole("status")).toBeNull();
+    // The return mounts the region empty again — the next Escape speaks.
+    rerender(<HoldingPanel onEscape={onEscape} refusal="halten" />);
+    expect(screen.getByRole("status").textContent).toBe("");
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.getByRole("status").textContent).toBe("halten");
   });
 
   it("FOCUSABLE names every live control kind the dialogs offer", () => {
