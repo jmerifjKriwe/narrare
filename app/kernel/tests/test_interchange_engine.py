@@ -1086,12 +1086,17 @@ async def test_the_dead_signal_demo_imports_canonical(a_user: None) -> None:
     for scene in scenes:
         assert scene.body == canonicalize(scene.body, "scene-prose/1").text
         assert not any(line.startswith("## ") for line in scene.body.splitlines())
+    assert "The shuttle lifted off from Basin City at dawn." in scenes[0].body
+    assert "Horizon Station appeared on the sensors after three days." in scenes[1].body
+    assert "---" in scenes[1].body.splitlines()
 
     entities = await _entities(report.novel_id)
     assert len(entities) == 18
     for entity in entities:
         assert entity.content == canonicalize(entity.content, "entity-dossier/1", entity.name).text
         assert not entity.content.startswith(f"# {entity.name}\n")
+    basin = next(entity for entity in entities if entity.name == "Basin City")
+    assert "A small mining town in Nevada" in basin.content
     assert any(
         normalization.construct == "heading" and normalization.action == "dropped"
         for normalization in report.normalizations

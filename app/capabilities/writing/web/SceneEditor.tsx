@@ -103,6 +103,7 @@ const CONSTRUCT_LABELS: Readonly<Record<string, MessageKey>> = {
   blockquote: "writing.workspace.editor.pasteConstruct.blockquote",
   code: "writing.workspace.editor.pasteConstruct.code",
   code_block: "writing.workspace.editor.pasteConstruct.code_block",
+  file: "writing.workspace.editor.pasteConstruct.file",
   heading: "writing.workspace.editor.pasteConstruct.heading",
   image: "writing.workspace.editor.pasteConstruct.image",
   link: "writing.workspace.editor.pasteConstruct.link",
@@ -561,18 +562,28 @@ export function SceneEditor({
   const [pasteReport, setPasteReport] = useState<string[] | null>(null);
   const editorRef = useRef<Editor | null>(null);
 
-  const handleClipboard = useCallback((payload: ClipboardPayload): boolean => {
-    const result = inspectClipboard(payload);
-    if (!result.handled) return false;
-    setPasteReport(result.constructs.length > 0 ? result.constructs : null);
-    if (result.insert !== null) {
-      const instance = editorRef.current;
-      if (instance === null) return false;
-      const document = sceneDocFromText(result.insert);
-      instance.chain().focus().insertContent(document.content ?? []).run();
-    }
-    return true;
-  }, []);
+  const handleClipboard = useCallback(
+    (payload: ClipboardPayload, at?: number): boolean => {
+      const result = inspectClipboard(payload);
+      if (!result.handled) {
+        setPasteReport(null);
+        return false;
+      }
+      setPasteReport(result.constructs.length > 0 ? result.constructs : null);
+      // Whitespace alone canonicalizes to nothing; inserting the empty
+      // paragraph would replace the selection with whitespace.
+      if (result.insert !== null && result.insert.trim() !== "") {
+        const instance = editorRef.current;
+        if (instance === null) return false;
+        const document = sceneDocFromText(result.insert);
+        const content = document.content ?? [];
+        if (at === undefined) instance.chain().focus().insertContent(content).run();
+        else instance.chain().focus().insertContentAt(at, content).run();
+      }
+      return true;
+    },
+    [],
+  );
 
   const editor = useEditor({
     extensions: PROSE_EXTENSIONS,
@@ -591,18 +602,27 @@ export function SceneEditor({
         return handleClipboard({
           text: data.getData("text/plain"),
           html: data.getData("text/html"),
-          files: data.files.length,
+          files: Array.from(data.files, (file) => file.type),
         });
       },
-      handleDrop: (_view, event, _slice, moved) => {
+      handleDrop: (view, event, _slice, moved) => {
         if (moved) return false;
         const data = event.dataTransfer;
         if (data === null) return false;
-        return handleClipboard({
-          text: data.getData("text/plain"),
-          html: data.getData("text/html"),
-          files: data.files.length,
-        });
+        // ProseMirror computes the drop point but leaves the selection alone;
+        // insert at the point the writer actually dropped on.
+        const at = view.posAtCoords({
+          left: event.clientX,
+          top: event.clientY,
+        })?.pos;
+        return handleClipboard(
+          {
+            text: data.getData("text/plain"),
+            html: data.getData("text/html"),
+            files: Array.from(data.files, (file) => file.type),
+          },
+          at,
+        );
       },
     },
   });
@@ -610,6 +630,24 @@ export function SceneEditor({
 
   // The toolbar's pressed state is editor state, not render state: TipTap 3
   // does not re-render on every transaction, so `isActive` must be subscribed.
+  const t = useTranslation();
+  const reportConstructs =
+    pasteReport
+      ?.map((construct) =>
+        t(
+          CONSTRUCT_LABELS[construct] ??
+            "writing.workspace.editor.pasteConstruct.raw_html",
+        ),
+      )
+      .join(", ") ?? "";
+  const reportMessage =
+    pasteReport === null
+      ? ""
+      : `${t("writing.workspace.editor.pasteReportTitle")} ${t(
+          "writing.workspace.editor.pasteReportBody",
+          { constructs: reportConstructs },
+        )}`;
+
   const format = useEditorState({
     editor,
     selector: ({ editor: instance }) => ({
@@ -767,7 +805,6 @@ export function SceneEditor({
   // writing voice (#900); the streaming→pending handoff speaks the arrival.
   // Leaving the ghost clears the words: the next proposal's identical text
   // is a change again, not a silence. No other phase transition speaks.
-  const t = useTranslation();
   const [arrival, setArrival] = useState("");
   const prevPhase = useRef(phase);
   useEffect(() => {
@@ -836,9 +873,18 @@ export function SceneEditor({
           </button>
         </div>
       )}
+      {/* A live region speaks changes only; it mounts empty and the report
+          text changes at each paste. The visible box carries no role. */}
+      <p
+        aria-live="polite"
+        aria-atomic="true"
+        data-testid="paste-announcement"
+        className="sr-only"
+      >
+        {reportMessage}
+      </p>
       {pasteReport !== null && pasteReport.length > 0 && (
         <div
-          role="status"
           data-testid="paste-report"
           className="mb-2 flex items-start justify-between gap-2 rounded border border-border bg-panel px-3 py-2 font-sans text-meta text-foreground"
         >
@@ -847,14 +893,7 @@ export function SceneEditor({
               {t("writing.workspace.editor.pasteReportTitle")}
             </span>{" "}
             {t("writing.workspace.editor.pasteReportBody", {
-              constructs: pasteReport
-                .map((construct) =>
-                  t(
-                    CONSTRUCT_LABELS[construct] ??
-                      "writing.workspace.editor.pasteConstruct.raw_html",
-                  ),
-                )
-                .join(", "),
+              constructs: reportConstructs,
             })}
           </p>
           <button

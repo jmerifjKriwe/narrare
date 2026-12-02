@@ -1086,6 +1086,9 @@ describe("paste and drop go through the scene profile", () => {
     const report = await screen.findByTestId("paste-report");
     const reportText = report.textContent ?? "";
     expect(reportText).toContain(de["writing.workspace.editor.pasteReportTitle"]);
+    expect(screen.getByTestId("paste-announcement").textContent).toContain(
+      de["writing.workspace.editor.pasteReportTitle"],
+    );
     for (const key of ["heading", "list", "code", "link"] as const) {
       expect(reportText).toContain(de[`writing.workspace.editor.pasteConstruct.${key}`]);
     }
@@ -1109,6 +1112,26 @@ describe("paste and drop go through the scene profile", () => {
     expect(screen.queryByTestId("paste-report")).toBeNull();
   });
 
+  it("clears the report when a supported rich paste follows", async () => {
+    render(<SceneEditor body="" onChange={() => {}} label="Prosa" />);
+    const box = await screen.findByRole("textbox");
+    fireEvent.paste(box, { clipboardData: clipboard("# Kapitel") });
+    await screen.findByTestId("paste-report");
+    fireEvent.paste(box, {
+      clipboardData: clipboard("fett", "<p><strong>fett</strong></p>"),
+    });
+    await waitFor(() => expect(screen.queryByTestId("paste-report")).toBeNull());
+  });
+
+  it("does not replace a selection with pasted whitespace", async () => {
+    const onChange = vi.fn();
+    render(<SceneEditor body="Bleibt." onChange={onChange} label="Prosa" />);
+    const box = await screen.findByRole("textbox");
+    fireEvent.paste(box, { clipboardData: clipboard("   ") });
+    expect(box.textContent).toBe("Bleibt.");
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
   it("reports a pasted image and inserts nothing", async () => {
     render(<SceneEditor body="Start." onChange={() => {}} label="Prosa" />);
     const box = await screen.findByRole("textbox");
@@ -1121,6 +1144,18 @@ describe("paste and drop go through the scene profile", () => {
       de["writing.workspace.editor.pasteConstruct.image"],
     );
     expect(box.textContent).toBe("Start.");
+  });
+
+  it("names a dropped non-image file as a file", async () => {
+    render(<SceneEditor body="Start." onChange={() => {}} label="Prosa" />);
+    const box = await screen.findByRole("textbox");
+    fireEvent.paste(box, {
+      clipboardData: clipboard("", "", [{ type: "text/markdown" }]),
+    });
+    const report = await screen.findByTestId("paste-report");
+    expect(report.textContent).toContain(
+      de["writing.workspace.editor.pasteConstruct.file"],
+    );
   });
 
   it("normalizes a dropped document the same way", async () => {

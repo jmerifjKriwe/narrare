@@ -127,20 +127,19 @@ async def normalize(novel_id: UUID | None, *, write: bool) -> list[Change]:
     """Plan the changes; write them when asked. Returns what changed (or would)."""
     scenes, entities = await _load(novel_id)
     changes = plan_changes(scenes, entities)
-    if not write or not changes:
-        return changes
-    async with Session() as session:
-        for change in changes:
-            row = await session.get(Scene if change.kind == "scene" else Entity, change.row_id)
-            if row is None:
-                continue
-            if change.kind == "scene":
-                assert isinstance(row, Scene)
-                row.body = change.after
-            else:
-                assert isinstance(row, Entity)
-                row.content = change.after
-        await session.commit()
+    if write and changes:
+        async with Session() as session:
+            for change in changes:
+                row = await session.get(Scene if change.kind == "scene" else Entity, change.row_id)
+                if row is None:
+                    continue
+                if change.kind == "scene":
+                    assert isinstance(row, Scene)
+                    row.body = change.after
+                else:
+                    assert isinstance(row, Entity)
+                    row.content = change.after
+            await session.commit()
     return changes
 
 
@@ -171,15 +170,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     changes = asyncio.run(normalize(args.novel, write=args.write))
     if not changes:
         print("content is already canonical")
-        return 0
-    for change in changes:
-        print(format_change(change))
-        print()
-    verb = "rewrote" if args.write else "would rewrite"
-    print(
-        f"{verb} {len(changes)} row(s); "
-        + ("dry run, nothing written" if not args.write else "committed")
-    )
+    else:
+        for change in changes:
+            print(format_change(change))
+            print()
+        verb = "rewrote" if args.write else "would rewrite"
+        print(
+            f"{verb} {len(changes)} row(s); "
+            + ("dry run, nothing written" if not args.write else "committed")
+        )
     return 0
 
 

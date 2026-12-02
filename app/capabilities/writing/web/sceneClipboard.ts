@@ -7,14 +7,16 @@
  * paragraph with a visible report. Rich clipboard HTML that carries only
  * supported formatting is left to ProseMirror (so copied bold stays bold);
  * HTML that carries a heading, list, code, table, quote, image or link is
- * normalized and reported.
+ * normalized and reported. HTML-only payloads degrade to their text rather
+ * than being dropped.
  */
 import { canonicalize } from "@shell/lib/content";
 
 export type ClipboardPayload = {
   text: string;
   html: string;
-  files: number;
+  /** MIME types of any files on the clipboard, in clipboard order. */
+  files: readonly string[];
 };
 
 export type PastedScene = {
@@ -39,6 +41,34 @@ const TAG_CONSTRUCTS: ReadonlyArray<readonly [RegExp, string]> = [
   [/<a\b/i, "link"],
 ];
 
+/** The readable text of a clipboard HTML fragment, for the HTML-only path. */
+export function textFromHtml(html: string): string {
+  if (html === "") return "";
+  if (typeof DOMParser !== "undefined") {
+    const parsed = new DOMParser().parseFromString(html, "text/html");
+    return (parsed.body.textContent ?? "").replace(/\s+/g, " ").trim();
+  }
+  // Node (unit tests) without a DOM: tags out, the common entities back in.
+  return html
+    .replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, " ")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/gi, "'")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function fileConstructs(files: readonly string[], constructs: Set<string>): void {
+  for (const type of files) {
+    if (type.startsWith("image/")) constructs.add("image");
+    else constructs.add("file");
+  }
+}
+
 export function inspectClipboard(payload: ClipboardPayload): PastedScene {
   const constructs = new Set<string>();
   for (const [pattern, construct] of TAG_CONSTRUCTS) {
@@ -46,16 +76,22 @@ export function inspectClipboard(payload: ClipboardPayload): PastedScene {
   }
   // A fenced block also contains <code>; report the block, not both.
   if (constructs.has("code_block")) constructs.delete("code");
-  if (payload.files > 0) constructs.add("image");
+  fileConstructs(payload.files, constructs);
 
   if (payload.text === "") {
     const keys = [...constructs];
-    return {
-      constructs: keys,
-      insert: null,
-      blocked: keys.length > 0,
-      handled: keys.length > 0,
-    };
+    if (keys.length === 0) {
+      return { constructs: [], insert: null, blocked: false, handled: false };
+    }
+    const projected = textFromHtml(payload.html);
+    if (projected === "") {
+      // A file (or an image tag with no text): nothing insertable.
+      return { constructs: keys, insert: null, blocked: true, handled: true };
+    }
+    // HTML-only content with words: degrade its text instead of dropping it.
+    const result = canonicalize(projected, "scene-prose/1");
+    for (const normalization of result.normalizations) constructs.add(normalization.construct);
+    return { constructs: [...constructs], insert: result.text, blocked: false, handled: true };
   }
 
   // Rich HTML without an unsupported construct: keep ProseMirror's slice so

@@ -302,6 +302,7 @@
   "writing.workspace.editor.pasteConstruct.blockquote": "Quote",
   "writing.workspace.editor.pasteConstruct.code": "Inline code",
   "writing.workspace.editor.pasteConstruct.code_block": "Code block",
+  "writing.workspace.editor.pasteConstruct.file": "File",
   "writing.workspace.editor.pasteConstruct.heading": "Heading",
   "writing.workspace.editor.pasteConstruct.image": "Image",
   "writing.workspace.editor.pasteConstruct.link": "Link",

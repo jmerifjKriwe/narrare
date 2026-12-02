@@ -159,10 +159,21 @@ function serializeBlock(block: Block, profile: Profile): string {
   }
 }
 
+function trimLineEnds(text: string): string {
+  return text
+    .split("\n")
+    .map((line) => {
+      let end = line.length;
+      while (end > 0 && (line[end - 1] === " " || line[end - 1] === "\t")) end -= 1;
+      return line.slice(0, end);
+    })
+    .join("\n");
+}
+
 export function serializeDocument(document: Document, profileId: ProfileId): string {
   const profile = PROFILES[profileId];
   return document.children
-    .map((block) => serializeBlock(block, profile).replace(/[ \t]+$/gm, ""))
+    .map((block) => trimLineEnds(serializeBlock(block, profile)))
     .filter((block) => block !== "")
     .join("\n\n");
 }

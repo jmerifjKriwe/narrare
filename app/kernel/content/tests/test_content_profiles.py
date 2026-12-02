@@ -61,6 +61,14 @@ def test_serialization_is_byte_stable(entry: dict[str, Any]) -> None:
     assert twice == once
 
 
+def test_adjacent_emphasis_merges_to_one_mark_and_one_text_node() -> None:
+    from app.kernel.content.ast import Document, Emphasis, Paragraph, Text
+
+    assert canonicalize("_a_*b*", "entity-dossier/1").document == Document(
+        [Paragraph([Emphasis([Text("ab")])])]
+    )
+
+
 MARKER_PIECES = ("a", " ", "*", "_", "-", "\n", "\\", "#", "1.", "---", ">")
 
 

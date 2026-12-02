@@ -277,6 +277,20 @@
       "canonical": "3. three\n4. four",
       "plain": "three\nfour",
       "normalizations": []
+    },
+    {
+      "name": "scene-fenced-code-spaces",
+      "profile": "scene-prose/1",
+      "source": "```\n  code  with\n\n  spaces\n```",
+      "canonical": "code with spaces",
+      "plain": "code with spaces",
+      "normalizations": [
+        {
+          "surface": "scene",
+          "construct": "code_block",
+          "action": "text"
+        }
+      ]
     }
   ]
 }

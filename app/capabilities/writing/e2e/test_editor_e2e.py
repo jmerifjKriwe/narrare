@@ -13,6 +13,7 @@ unload prompt. Every face clears the axe WCAG A/AA floor, light and dark.
 """
 
 import re
+import time
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -466,3 +467,38 @@ def test_paste_and_drop_normalize_with_a_visible_report(page: Page, installed: S
     expect(drop_report).to_contain_text("Überschrift")
     expect(box).not_to_contain_text("##")
     expect(box).to_contain_text("Szene")
+    for _ in range(50):
+        if "Szene" in _stored_body(scene_id):
+            break
+        time.sleep(0.2)
+    assert "##" not in _stored_body(scene_id)
+
+
+def test_a_drop_lands_where_it_is_released(page: Page, installed: Stack) -> None:
+    """A drop from outside lands at the release point, not the old caret: the
+    seeded opening text stays first and the dropped scene follows it."""
+    novel_id, scene_id = _seed_scene(body="Anfang.")
+    _open(page, novel_id)
+    box = page.get_by_role("textbox", name=PROSE)
+    box.click(position={"x": 4, "y": 6})
+    page.evaluate(
+        """() => {
+          const data = new DataTransfer();
+          data.setData('text/plain', '## Szene\\n\\nText.');
+          const el = document.querySelector('.workspace-prose-live .ProseMirror');
+          const rect = el.getBoundingClientRect();
+          el.dispatchEvent(new DragEvent('drop', {
+            dataTransfer: data, bubbles: true, cancelable: true,
+            clientX: rect.right - 6, clientY: rect.bottom - 6,
+          }));
+        }"""
+    )
+    expect(page.get_by_test_id("paste-report")).to_be_visible()
+    for _ in range(50):
+        stored = _stored_body(scene_id)
+        if "Szene" in stored:
+            break
+        time.sleep(0.2)
+    stored = _stored_body(scene_id)
+    assert stored.index("Anfang") < stored.index("Szene"), stored
+    assert "##" not in stored

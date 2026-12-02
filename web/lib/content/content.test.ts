@@ -47,6 +47,16 @@ describe("content profile corpus", () => {
   }
 });
 
+it("merges adjacent emphasis into one mark and one text node", () => {
+  const document = canonicalize("_a_*b*", "entity-dossier/1").document;
+  expect(document.children).toEqual([
+    {
+      type: "paragraph",
+      children: [{ type: "emphasis", children: [{ type: "text", value: "ab" }] }],
+    },
+  ]);
+});
+
 const MARKER_PIECES = ["a", " ", "*", "_", "-", "\n", "\\", "#", "1.", "---", ">"];
 
 describe("generated marker soup", () => {

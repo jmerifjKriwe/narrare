@@ -45,6 +45,13 @@ function inlineText(nodes: Inline[]): string {
     .join("");
 }
 
+/** Trailing spaces/tabs off one line, without a backtracking regex. */
+function trimEndSpaces(value: string): string {
+  let end = value.length;
+  while (end > 0 && (value[end - 1] === " " || value[end - 1] === "\t")) end -= 1;
+  return value.slice(0, end);
+}
+
 /** Trim leading and trailing hard breaks: a break at the edge of a block or
  *  mark renders nothing and cannot be re-serialized stably. */
 function trimBreaks(nodes: Inline[]): Inline[] {
@@ -71,7 +78,7 @@ function cleanInlines(nodes: Inline[]): Inline[] {
     }
     if (node.type === "break") {
       const previous = out[out.length - 1];
-      if (previous?.type === "text") previous.value = previous.value.replace(/[ \t]+$/, "");
+      if (previous?.type === "text") previous.value = trimEndSpaces(previous.value);
       out.push(node);
       continue;
     }
@@ -229,7 +236,12 @@ function normalizeBlocks(
       case "codeBlock":
         report(normalizations, profile, "code_block", "text");
         if (block.value.trim() !== "") {
-          out.push(paragraphFrom(block.value.replace(/\s*\n\s*/g, " "), profile));
+          out.push(
+            paragraphFrom(
+              block.value.split(/\s+/).filter((part) => part !== "").join(" "),
+              profile,
+            ),
+          );
         }
         break;
       case "htmlBlock":
