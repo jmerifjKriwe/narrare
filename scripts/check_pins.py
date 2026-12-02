@@ -114,9 +114,10 @@ PINS: tuple[Pin, ...] = (
             ("docker-compose.release.yml", 1),
         ),
         # `image:` sites and the bare ref a `docker run` line carries, minus
-        # the prepared-server ref its own pin claims by marker.
+        # the prepared-server ref its own pin claims by marker. A quoted YAML
+        # scalar is the same carrier, so the value's quotes are optional.
         pattern=(
-            r"^[ \t]+(?:image:[ \t]*)?pgvector/pgvector@(sha256:[0-9a-f]{64})"
+            r"^[ \t]+(?:image:[ \t]*)?['\"]?pgvector/pgvector@(sha256:[0-9a-f]{64})"
             r"(?![^\n]*#[ \t]*pg18\b)"
         ),
         upstream=("docker", "pgvector/pgvector", "pg17"),
@@ -129,8 +130,8 @@ PINS: tuple[Pin, ...] = (
         ),
         # The prepared-server topology: PostgreSQL 18, superuser provisioning.
         pattern=(
-            r"^[ \t]+(?:image:[ \t]*)?pgvector/pgvector@(sha256:[0-9a-f]{64})"
-            r"[ \t]+#[ \t]*pg18\b"
+            r"^[ \t]+(?:image:[ \t]*)?['\"]?pgvector/pgvector@(sha256:[0-9a-f]{64})"
+            r"['\"]?[ \t]+#[ \t]*pg18\b"
         ),
         upstream=("docker", "pgvector/pgvector", "pg18"),
     ),
@@ -141,7 +142,7 @@ PINS: tuple[Pin, ...] = (
             (".github/workflows/release-gates.yml", 1),
         ),
         # A plain PostgreSQL, refused by name where pgvector is missing.
-        pattern=r"^[ \t]+(?:image:[ \t]*)?postgres:17@(sha256:[0-9a-f]{64})",
+        pattern=r"^[ \t]+(?:image:[ \t]*)?['\"]?postgres:17@(sha256:[0-9a-f]{64})",
         upstream=("docker", "library/postgres", "17"),
     ),
 )
