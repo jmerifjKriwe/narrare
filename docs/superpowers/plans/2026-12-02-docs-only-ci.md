@@ -2,9 +2,9 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Reine Doku-PRs laufen nur noch durch die statischen Docs-Gates und überspringen die schweren Code-, Build- und E2E-Jobs.
+**Goal:** Documentation-only PRs pass only the static docs gates and skip the heavy code, build and E2E jobs.
 
-**Architecture:** `scripts/affected.py` bekommt eine explizite Docs-Allowlist und einen `--docs-only`-Modus. Der `changes`-Job gibt `docs_only` weiter. `_lint.yml` führt bei Docs-only die Doku-Tests aus und überspringt Code-Lint/Typecheck. `ci-required` akzeptiert die schweren Skips nur bei `docs_only == true`; sonst bleibt ein Skip ein Fehler.
+**Architecture:** `scripts/affected.py` gains an explicit docs allowlist and a `--docs-only` mode. The `changes` job passes on `docs_only`. `_lint.yml` runs the docs tests for docs-only and skips code lint/typecheck. `ci-required` accepts the heavy skips only when `docs_only == true`; otherwise a skip remains an error.
 
 **Tech Stack:** GitHub Actions, Python 3.14, pytest, `just`, `scripts/affected.py`.
 
@@ -12,26 +12,26 @@
 
 ## Global Constraints
 
-- Docs-only-Allowlist: `docs/` **ohne** `docs/demos/`, `README*`, `CHANGELOG.md`, `LICENSE`, `AGENTS.md`, `CONTRIBUTING.md`, `TESTING.md`, `SECURITY.md`, `ROADMAP.md`, `REVIEW.md`, `THIRD-PARTY-NOTICES.md`, `.github/*.md`, `.github/ISSUE_TEMPLATE/*.md`.
-- Top-Level-Docs matchen nur Dateien auf Repo-Ebene: `README*` deckt kein `README-runner/`-Verzeichnis, `AGENTS.md` kein `AGENTS.md.bak`, `LICENSE` kein `LICENSES/app.py`.
-- Demo- und Fuzz-Markdown sind **keine** Docs: `app/kernel/interchange/demos/**/*.md`, `fuzz/corpus/*.md`, `docs/demos/**`.
-- `--docs-only` fällt bei unlesbarem Diff auf `false` zurück (fail closed).
-- Required Checks bleiben `ci-required` und `release-gates-required`; es kommt kein neuer Required-Context hinzu.
-- `CodeQL` bleibt auf PRs unverändert.
-- `just test-docs` läuft ohne Datenbank (`--noconftest`).
-- Jeder Commit endet mit `Assisted-by: OpenCode (<model>)` über `git commit --trailer`.
+- Docs-only allowlist: `docs/` **without** `docs/demos/`, the top-level prose names (`README*` plus the exact `DOCS_TOP_LEVEL` names: `CHANGELOG.md`, `LICENSE`, `AGENTS.md`, `CONTRIBUTING.md`, `TESTING.md`, `SECURITY.md`, `ROADMAP.md`, `REVIEW.md`, `THIRD-PARTY-NOTICES.md`), `.github/*.md`, `.github/ISSUE_TEMPLATE/*.md`.
+- Top-level docs match only files at the repository root: `README*` does not cover a `README-runner/` directory, `AGENTS.md` does not cover `AGENTS.md.bak`, `LICENSE` does not cover `LICENSES/app.py`.
+- Demo and fuzz Markdown are **not** docs: `app/kernel/interchange/demos/**/*.md`, `fuzz/corpus/*.md`, `docs/demos/**`.
+- `--docs-only` falls back to `false` on an unreadable diff (fail closed).
+- Required checks stay `ci-required` and `release-gates-required`; no new required context is added.
+- `CodeQL` stays unchanged on PRs.
+- `just test-docs` runs without a database (`--noconftest`).
+- Every commit ends with `Assisted-by: OpenCode (<model>)` via `git commit --trailer`.
 
 ## Review Focus
 
-1. `docs/demos/*.json` und Demo-/Fuzz-Markdown dürfen **nicht** docs-only werden; sonst fallen `tests`/`video-check` weg, die diese Dateien lesen.
-2. Ein unlesbarer Base-/Diff-Fall darf niemals `docs_only=true` liefern.
-3. `docs_only=true` mit `capabilities != []` muss `ci-required` rot machen (Resolver und Flag widersprechen sich).
-4. Ein übersprungener schwerer Job bei einem Nicht-Docs-PR muss rot bleiben.
-5. Ein Docs-only-PR muss `lint-types` bestehen; ein Skip dort muss rot sein.
+1. `docs/demos/*.json` and demo/fuzz Markdown must **not** become docs-only; otherwise `tests`/`video-check` drop away, and they read these files.
+2. An unreadable base/diff case must never yield `docs_only=true`.
+3. `docs_only=true` with `capabilities != []` must make `ci-required` red (the resolver and the flag contradict each other).
+4. A skipped heavy job on a non-docs PR must stay red.
+5. A docs-only PR must pass `lint-types`; a skip there must be red.
 
 ---
 
-### Task 1: Docs-Klassifikation im Resolver
+### Task 1: Docs classification in the resolver
 
 **Files:**
 - Modify: `scripts/affected.py`
@@ -39,15 +39,16 @@
 
 **Interfaces:**
 - `DOCS: tuple[str, ...]`
+- `DOCS_TOP_LEVEL: frozenset[str]`
 - `DOCS_EXCLUDE: tuple[str, ...]`
 - `_is_docs(path: str) -> bool`
 - `docs_only(paths: Sequence[str]) -> bool`
-- CLI `--docs-only` prints `true` oder `false`
-- `resolve()` liefert für Docs-only `[]`
+- CLI `--docs-only` prints `true` or `false`
+- `resolve()` returns `[]` for docs-only
 
-- [ ] **Step 1: Failing Tests schreiben**
+- [ ] **Step 1: Write failing tests**
 
-In `app/kernel/tests/test_affected.py` den Import um `docs_only` erweitern und ergänzen:
+In `app/kernel/tests/test_affected.py`, extend the import with `docs_only` and add:
 
 ```python
 def test_docs_only_paths_owe_nothing():
@@ -80,6 +81,17 @@ def test_docs_only_requires_every_path():
     assert docs_only([]) is False
 
 
+@pytest.mark.parametrize("path", ["README-runner/main.py", "LICENSES/app.py", "AGENTS.md.bak"])
+def test_a_top_level_lookalike_is_not_docs(path: str):
+    """A path prefix matched a directory and a backup file; neither is prose."""
+    assert docs_only([path]) is False
+
+
+@pytest.mark.parametrize("path", ["README.md", "LICENSE"])
+def test_a_top_level_document_is_docs(path: str):
+    assert docs_only([path]) is True
+
+
 def test_docs_only_cli_true(repo_clean: Path):
     (repo_clean / "docs").mkdir(exist_ok=True)
     (repo_clean / "docs" / "x.md").write_text("x\n", encoding="utf-8")
@@ -96,30 +108,33 @@ def test_docs_only_cli_fails_closed_on_unreadable_base(repo_without_remote: Path
     assert run(["--base", "no-such-ref", "--docs-only"]).strip() == "false"
 ```
 
-- [ ] **Step 2: Tests laufen lassen und Fehlschlag prüfen**
+- [ ] **Step 2: Run the tests and confirm the failure**
 
 Run: `just test-file app/kernel/tests/test_affected.py -k "docs_only or demo_and_fuzz"`
-Expected: FAIL, u. a. `THIRD-PARTY-NOTICES.md is not recognized`.
+Expected: FAIL, including `THIRD-PARTY-NOTICES.md is not recognized`.
 
-- [ ] **Step 3: Resolver implementieren**
+- [ ] **Step 3: Implement the resolver**
 
 In `scripts/affected.py`:
 
 ```python
 DOCS: tuple[str, ...] = (
     "docs/",
-    "README*",
-    "CHANGELOG.md",
-    "LICENSE",
-    "AGENTS.md",
-    "CONTRIBUTING.md",
-    "TESTING.md",
-    "SECURITY.md",
-    "ROADMAP.md",
-    "REVIEW.md",
-    "THIRD-PARTY-NOTICES.md",
     ".github/*.md",
     ".github/ISSUE_TEMPLATE/*.md",
+)
+DOCS_TOP_LEVEL: frozenset[str] = frozenset(
+    {
+        "CHANGELOG.md",
+        "LICENSE",
+        "AGENTS.md",
+        "CONTRIBUTING.md",
+        "TESTING.md",
+        "SECURITY.md",
+        "ROADMAP.md",
+        "REVIEW.md",
+        "THIRD-PARTY-NOTICES.md",
+    }
 )
 DOCS_EXCLUDE: tuple[str, ...] = ("docs/demos/",)
 
@@ -127,6 +142,10 @@ DOCS_EXCLUDE: tuple[str, ...] = ("docs/demos/",)
 def _is_docs(path: str) -> bool:
     if any(path.startswith(prefix) for prefix in DOCS_EXCLUDE):
         return False
+    if "/" not in path:
+        # Top-level prose is an exact name; a glob here matched a directory
+        # whose name merely starts with README.
+        return path.startswith("README") or path in DOCS_TOP_LEVEL
     return any(_matches(path, entry) for entry in DOCS)
 
 
@@ -134,9 +153,11 @@ def docs_only(paths: Sequence[str]) -> bool:
     return bool(paths) and all(_is_docs(path.removeprefix("./")) for path in paths)
 ```
 
-In `resolve()` den Docs-Check **vor** `_is_harness`, `TOOLING`, `SHARED` und Capability einordnen: Docs-Pfade landen in `inert`. Ein gemischter Change aus Docs und Code bleibt Code.
+The path patterns are `docs/`, `.github/*.md` and `.github/ISSUE_TEMPLATE/*.md`. Top-level prose is checked separately: a path with no `/` is a top-level file, so only `README*` variants and the exact `DOCS_TOP_LEVEL` names count — `README-runner/main.py`, `AGENTS.md.bak` and `LICENSES/app.py` stay code.
 
-In `_build_parser()` `--docs-only` in die `output`-Gruppe aufnehmen. In `main()` vor der Capability-Discovery behandeln:
+In `resolve()`, place the docs check **before** `_is_harness`, `TOOLING`, `SHARED` and capability: docs paths land in `inert`. A mixed change of docs and code stays code.
+
+In `_build_parser()`, add `--docs-only` to the `output` group. In `main()`, handle it before capability discovery:
 
 ```python
 if args.docs_only:
@@ -149,7 +170,7 @@ if args.docs_only:
     return 0
 ```
 
-- [ ] **Step 4: Tests grün laufen lassen**
+- [ ] **Step 4: Run the tests green**
 
 Run: `just test-file app/kernel/tests/test_affected.py`
 Expected: PASS.
@@ -164,25 +185,26 @@ git commit --trailer "Assisted-by: OpenCode (deepseek-v4.1-flash)" \
 
 ---
 
-### Task 2: `changes` job gibt `docs_only` aus
+### Task 2: `changes` job outputs `docs_only`
 
 **Files:**
 - Modify: `.github/workflows/ci.yml`
 - Test: `app/kernel/tests/test_ci_contracts.py`
 
 **Interfaces:**
-- `changes.outputs.docs_only` ist `true` oder `false`
-- Der `resolve`-Step schreibt `docs_only=...` nach `GITHUB_OUTPUT`
+- `changes.outputs.docs_only` is `true` or `false`
+- The probe runs only when `EVENT=pull_request` and `RELEASE_PR != true`
+- The `resolve` step writes `docs_only=...` to `GITHUB_OUTPUT`
 
-- [ ] **Step 1: Failing Contract-Tests schreiben**
+- [ ] **Step 1: Write failing contract tests**
 
-`_run_changes_step` um `event: str = "push"` erweitern und `EVENT=event` setzen. Den Push-Test auf den neuen Output anpassen:
+Extend `_run_changes_step` with `event: str = "push"` and `release_pr: str = "false"`, and set `EVENT=event`, `RELEASE_PR=release_pr`. Adjust the push test to the new output:
 
 ```python
 assert output == "capabilities=[]\ndocs_only=false\n"
 ```
 
-Neue Tests:
+New tests:
 
 ```python
 def test_the_changes_step_marks_a_docs_only_pull_request(tmp_path: Path):
@@ -204,16 +226,25 @@ def test_the_changes_step_marks_a_code_pull_request(tmp_path: Path):
     completed, output = _run_changes_step(tmp_path, resolver, event="pull_request")
     assert completed.returncode == 0, completed.stdout + completed.stderr
     assert "docs_only=false" in output
+
+
+def test_the_changes_step_never_probes_a_release_pr_for_docs_only(tmp_path: Path):
+    resolver = "import sys\nprint('true' if '--docs-only' in sys.argv else '[]')\n"
+    completed, output = _run_changes_step(
+        tmp_path, resolver, event="pull_request", release_pr="true"
+    )
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    assert output == "capabilities=[]\ndocs_only=false\n"
 ```
 
-- [ ] **Step 2: Tests laufen lassen und Fehlschlag prüfen**
+- [ ] **Step 2: Run the tests and confirm the failure**
 
 Run: `just test-file app/kernel/tests/test_ci_contracts.py -k "changes_step"`
-Expected: FAIL, weil `docs_only` fehlt.
+Expected: FAIL because `docs_only` is missing.
 
-- [ ] **Step 3: `ci.yml` anpassen**
+- [ ] **Step 3: Adjust `ci.yml`**
 
-`changes.outputs` ergänzen:
+Extend `changes.outputs`:
 
 ```yaml
 outputs:
@@ -222,13 +253,16 @@ outputs:
   docs_only: ${{ steps.resolve.outputs.docs_only }}
 ```
 
-Im `resolve`-Step nach dem Capabilities-Output:
+In the `resolve` step, after the capabilities output:
 
 ```bash
 docs_only=false
 if [ "$EVENT" = pull_request ] && [ "$RELEASE_PR" != true ]; then
-  docs_only=$(python3 scripts/affected.py $mode --docs-only 2>/dev/null || true)
-  if [ "$docs_only" != true ]; then
+  # $mode splits deliberately, as it does above.
+  # shellcheck disable=SC2086
+  if ! docs_only=$(python3 scripts/affected.py $mode --docs-only 2>/dev/null); then
+    docs_only=false
+  elif [ "$docs_only" != true ]; then
     docs_only=false
   fi
 fi
@@ -236,10 +270,9 @@ echo "docs_only=$docs_only"
 echo "docs_only=$docs_only" >> "$GITHUB_OUTPUT"
 ```
 
-Ein Release-PR wird nicht geprobt, auch wenn sein Diff nur Prosa ist: sonst
-fiele `dependency-review` auf genau dem PR weg, der Abhängigkeiten ändert.
+A release PR is not probed even when its diff is prose alone: otherwise `dependency-review` would drop away on exactly the PR that changes dependencies. A push owes nothing and a dispatch is a sweep, so both report `false`. The probe fails closed: a resolver error or an answer other than an explicit `true` stays `false`.
 
-- [ ] **Step 4: Tests grün laufen lassen**
+- [ ] **Step 4: Run the tests green**
 
 Run: `just test-file app/kernel/tests/test_ci_contracts.py`
 Expected: PASS.
@@ -254,18 +287,18 @@ git commit --trailer "Assisted-by: OpenCode (deepseek-v4.1-flash)" \
 
 ---
 
-### Task 3: Datenbankfreies Docs-Gate
+### Task 3: Database-free docs gate
 
 **Files:**
 - Modify: `justfile`
 - Modify: `scripts/tests/test_doc_paths.py`
 
 **Interfaces:**
-- `just test-docs` führt die drei Doku-Testdateien ohne DB aus; `--noconftest`
-  hält das DB-ladende `app/kernel/tests/conftest.py` heraus
-- `EXPLICIT` deckt die Top-Level-Docs ab; `GLOBS` deckt `docs/features/*.md` ab
+- `just test-docs` runs the three documentation test files without a DB; `--noconftest`
+  keeps the DB-loading `app/kernel/tests/conftest.py` out
+- `EXPLICIT` covers the top-level docs; `GLOBS` covers `docs/features/*.md`
 
-- [ ] **Step 1: `just test-docs` Rezept ergänzen**
+- [ ] **Step 1: Add the `just test-docs` recipe**
 
 ```make
 # Documentation gates: relative links, documented trees, screenshot README links,
@@ -275,7 +308,7 @@ test-docs:
     uv run pytest --noconftest scripts/tests/test_doc_paths.py app/kernel/tests/test_screenshot_assets.py app/kernel/tests/test_feature_inventory.py -q
 ```
 
-- [ ] **Step 2: `EXPLICIT` und `GLOBS` erweitern**
+- [ ] **Step 2: Extend `EXPLICIT` and `GLOBS`**
 
 In `scripts/tests/test_doc_paths.py`:
 
@@ -295,7 +328,7 @@ EXPLICIT = (
 )
 ```
 
-`GLOBS` ergänzen:
+Extend `GLOBS`:
 
 ```python
 GLOBS = (
@@ -306,10 +339,10 @@ GLOBS = (
 )
 ```
 
-- [ ] **Step 3: Docs-Gate laufen lassen**
+- [ ] **Step 3: Run the docs gate**
 
 Run: `just test-docs`
-Expected: PASS, alle parametrisierten Doku-Tests grün.
+Expected: PASS, all parametrized docs tests green.
 
 - [ ] **Step 4: Commit**
 
@@ -321,7 +354,7 @@ git commit --trailer "Assisted-by: OpenCode (deepseek-v4.1-flash)" \
 
 ---
 
-### Task 4: Docs-only-Jobs und Aggregator
+### Task 4: Docs-only jobs and aggregator
 
 **Files:**
 - Modify: `.github/workflows/ci.yml`
@@ -329,14 +362,14 @@ git commit --trailer "Assisted-by: OpenCode (deepseek-v4.1-flash)" \
 - Test: `app/kernel/tests/test_ci_contracts.py`
 
 **Interfaces:**
-- `_lint.yml` Input: `docs_only: boolean` (Default `false`)
-- `ci-required` Env: `DOCS_ONLY`
-- Docs-only-Skip-Menge: `tests`, `frontend`, `build`, `video-check`, `workflow-lint`, `dependency-review`, `e2e-suites`
-- Docs-only-Pflicht: `lint-types=success`, `capabilities=[]`, alle Skip-Jobs `skipped`
+- `_lint.yml` input: `docs_only: boolean` (default `false`)
+- `ci-required` env: `DOCS_ONLY`
+- Docs-only skip set: `tests`, `frontend`, `build`, `video-check`, `workflow-lint`, `dependency-review`, `e2e-suites`
+- Docs-only requirement: `lint-types=success`, `capabilities=[]`, every skip job `skipped`
 
-- [ ] **Step 1: Failing Tests schreiben**
+- [ ] **Step 1: Write failing tests**
 
-`_run_ci_required` um `docs_only`, `lint_types`, `tests`, `frontend`, `build`, `video_check`, `workflow_lint` Parameter erweitern (Defaults so, dass bestehende Tests unverändert bleiben). Helper für Docs-only-Fälle:
+Extend `_run_ci_required` with `docs_only`, `lint_types`, `tests`, `frontend`, `build`, `video_check`, `workflow_lint` parameters (defaults such that existing tests stay unchanged). Helper for docs-only cases:
 
 ```python
 def _docs_only(**overrides: str) -> dict[str, str]:
@@ -365,9 +398,27 @@ def test_docs_only_accepts_the_heavy_skips():
 
 
 @pytest.mark.parametrize(
+    "gate",
+    [
+        "tests",
+        "frontend",
+        "build",
+        "video_check",
+        "workflow_lint",
+        "dependency_review",
+        "suites",
+    ],
+)
+def test_docs_only_requires_every_heavy_gate_skipped(gate: str):
+    """A heavy gate that ran on a docs-only PR is a broken handoff, not a pass."""
+    completed = _run_ci_required(**_docs_only(**{gate: "success"}))
+    assert completed.returncode == 1, completed.stdout
+    assert f"{gate.replace('_', '-')}=success" in completed.stdout
+
+
+@pytest.mark.parametrize(
     ("overrides", "message"),
     [
-        ({"tests": "success"}, "tests=success"),
         ({"lint_types": "skipped"}, "lint-types=skipped"),
         ({"capabilities": "['chat']"}, "capabilities=['chat']"),
         ({"docs_only": ""}, "no docs_only"),
@@ -384,7 +435,7 @@ def test_a_non_docs_pr_cannot_skip_a_heavy_job():
     assert completed.returncode == 1
 ```
 
-Statische Tests:
+Static tests:
 
 ```python
 def test_the_heavy_jobs_skip_only_for_docs_only():
@@ -409,14 +460,14 @@ def test_the_lint_job_runs_the_docs_gate_only_for_docs_only():
     assert "inputs.docs_only" in str(by_run["just test-docs"]["if"])
 ```
 
-- [ ] **Step 2: Tests laufen lassen und Fehlschlag prüfen**
+- [ ] **Step 2: Run the tests and confirm the failure**
 
 Run: `just test-file app/kernel/tests/test_ci_contracts.py -k "docs_only or heavy_jobs or lint_job"`
 Expected: FAIL.
 
-- [ ] **Step 3: `_lint.yml` anpassen**
+- [ ] **Step 3: Adjust `_lint.yml`**
 
-Input ergänzen:
+Add the input:
 
 ```yaml
 docs_only:
@@ -439,11 +490,11 @@ Steps:
   run: just test-docs
 ```
 
-`check-generated` und `gitleaks` bleiben unverändert.
+`check-generated` and `gitleaks` stay unchanged.
 
-- [ ] **Step 4: `ci.yml` anpassen**
+- [ ] **Step 4: Adjust `ci.yml`**
 
-`lint-types`-Call:
+`lint-types` call:
 
 ```yaml
 with:
@@ -461,7 +512,7 @@ if: >-
   && needs.changes.outputs.docs_only != 'true'
 ```
 
-`e2e-suites` zusätzlich:
+`e2e-suites` additionally:
 
 ```yaml
 if: >-
@@ -480,13 +531,13 @@ if: >-
   && needs.changes.outputs.docs_only != 'true'
 ```
 
-`ci-required` Env ergänzen:
+Add the `ci-required` env:
 
 ```yaml
 DOCS_ONLY: ${{ needs.changes.outputs.docs_only }}
 ```
 
-Initialcheck ergänzen:
+Add to the initial check:
 
 ```bash
 elif [ -z "$DOCS_ONLY" ]; then
@@ -495,7 +546,7 @@ elif [ -z "$DOCS_ONLY" ]; then
 fi
 ```
 
-Nach dem Release-Branch einfügen:
+Insert after the release branch:
 
 ```bash
 if [ "$DOCS_ONLY" = true ]; then
@@ -521,7 +572,7 @@ if [ "$DOCS_ONLY" = true ]; then
 fi
 ```
 
-- [ ] **Step 5: Fokussierte Tests grün laufen lassen**
+- [ ] **Step 5: Run the focused tests green**
 
 Run:
 
@@ -532,7 +583,7 @@ just test-docs
 just check
 ```
 
-Expected: alle PASS.
+Expected: all PASS.
 
 - [ ] **Step 6: Commit**
 
