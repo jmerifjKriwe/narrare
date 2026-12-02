@@ -487,6 +487,43 @@ describe("the provider section — masks, the key-once moment, the guards", () =
     expect((screen.getByLabelText(de["settings.ai.create.name"]) as HTMLInputElement).value).toBe("Neu");
   });
 
+  it("the cleartext refusal speaks its reason instead of the generic sentence", async () => {
+    api.POST.mockImplementation(async (path: string) => {
+      if (path === "/api/settings/providers") {
+        return {
+          error: {
+            // The real keyless public-http refusal, in its wire order: the
+            // missing key first, the cleartext endpoint second. The face must
+            // find the typed entry wherever it sits, not trust detail[0].
+            detail: [
+              {
+                loc: ["body", "api_key"],
+                msg: "a half-configured openai-chat provider is refused; missing or unusable: api_key",
+                type: "value_error",
+              },
+              {
+                loc: ["body", "base_url"],
+                msg: "a openai-chat provider at a non-local endpoint refuses http://",
+                type: "value_error.cleartext_refused",
+              },
+            ],
+          },
+          response: new Response(null, { status: 422 }),
+        };
+      }
+      throw new Error(`unexpected POST: ${path}`);
+    });
+    renderPage();
+    await screen.findAllByTestId("task-row");
+    fireEvent.change(screen.getByLabelText(de["settings.ai.create.name"]), { target: { value: "Neu" } });
+    fireEvent.click(screen.getByRole("button", { name: de["settings.ai.create.submit"] }));
+    expect(await screen.findByText(de["settings.ai.errors.cleartext"])).toBeTruthy();
+    // The generic sentence no longer speaks for this refusal, and the wire's
+    // English msg never reaches the face.
+    expect(screen.queryByText(de["settings.refused"])).toBeNull();
+    expect(screen.queryByText(/refuses http/)).toBeNull();
+  });
+
   it("the provider remove asks first — the dialog names it and no DELETE rides the click", async () => {
     providers = [provider()];
     api.DELETE.mockImplementation(async () => ({ response: ok(204) }));
@@ -748,6 +785,41 @@ describe("the provider section — masks, the key-once moment, the guards", () =
     const [, init] = patches()[0];
     expect(init.body).toEqual({ name: "Umbenannt", base_url: "https://llm.example.com/v1" });
     expect("api_key" in (init.body as Record<string, unknown>)).toBe(false);
+  });
+
+  it("the inline edit wears the cleartext reason too", async () => {
+    providers = [provider()];
+    api.PATCH.mockImplementation(async (path: string) => {
+      if (path === "/api/settings/providers/{provider_id}") {
+        return {
+          error: {
+            detail: [
+              {
+                loc: ["body", "base_url"],
+                msg: "a openai-chat provider at a non-local endpoint refuses http://",
+                type: "value_error.cleartext_refused",
+              },
+            ],
+          },
+          response: new Response(null, { status: 422 }),
+        };
+      }
+      throw new Error(`unexpected PATCH: ${path}`);
+    });
+    renderPage();
+    await screen.findAllByTestId("task-row");
+    fireEvent.click(screen.getByRole("button", { name: de["settings.ai.provider.edit"] }));
+    // The edit form's labels share their texts with the create form's —
+    // scope the lookups to the card the edit stands in.
+    const card = screen
+      .getAllByTestId("provider-card")
+      .find((entry) => entry.textContent?.includes(de["settings.ai.provider.editKey"])) as HTMLElement;
+    fireEvent.change(within(card).getByLabelText(de["settings.ai.create.baseUrl"]), {
+      target: { value: "http://api.vendor.example/v1" },
+    });
+    fireEvent.click(within(card).getByRole("button", { name: de["settings.ai.save"] }));
+    expect(await screen.findByText(de["settings.ai.errors.cleartext"])).toBeTruthy();
+    expect(screen.queryByText(de["settings.refused"])).toBeNull();
   });
 });
 
