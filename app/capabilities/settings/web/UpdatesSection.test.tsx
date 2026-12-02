@@ -175,4 +175,116 @@ describe("the Updates section", () => {
     expect(await screen.findByText(en["settings.update.error"])).toBeTruthy();
     expect(screen.queryByText(de["settings.update.error"])).toBeNull();
   });
+
+  it("reconciles when another writer moves the stored interval", async () => {
+    const view = render(
+      <QueryClientProvider client={queryClient}>
+        <UpdatesSection row={row(7)} />
+      </QueryClientProvider>,
+    );
+
+    fireEvent.change(intervalInput(), { target: { value: "3" } });
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(api.PATCH).toHaveBeenCalledTimes(1));
+    expect(await screen.findByText(de["settings.update.saved"])).toBeTruthy();
+    expect(saveButton().disabled).toBe(true);
+
+    // Another writer moved the stored row to 14 while the section was open.
+    view.rerender(
+      <QueryClientProvider client={queryClient}>
+        <UpdatesSection row={row(14)} />
+      </QueryClientProvider>,
+    );
+
+    expect(intervalInput().value).toBe("14");
+    expect(saveButton().disabled).toBe(true);
+    expect(screen.queryByText(de["settings.update.saved"])).toBeNull();
+  });
+
+  it("keeps the saved confirmation when the row catches up with its own save", async () => {
+    const view = render(
+      <QueryClientProvider client={queryClient}>
+        <UpdatesSection row={row(7)} />
+      </QueryClientProvider>,
+    );
+
+    fireEvent.change(intervalInput(), { target: { value: "3" } });
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(api.PATCH).toHaveBeenCalledTimes(1));
+    expect(await screen.findByText(de["settings.update.saved"])).toBeTruthy();
+
+    // The invalidated settings read refetches and returns the just-saved row.
+    view.rerender(
+      <QueryClientProvider client={queryClient}>
+        <UpdatesSection row={row(3)} />
+      </QueryClientProvider>,
+    );
+
+    expect(intervalInput().value).toBe("3");
+    expect(screen.getByText(de["settings.update.saved"])).toBeTruthy();
+    expect(saveButton().disabled).toBe(true);
+  });
+
+  it("reconciles a pristine field when the stored interval moves", () => {
+    const view = render(
+      <QueryClientProvider client={queryClient}>
+        <UpdatesSection row={row(7)} />
+      </QueryClientProvider>,
+    );
+
+    view.rerender(
+      <QueryClientProvider client={queryClient}>
+        <UpdatesSection row={row(14)} />
+      </QueryClientProvider>,
+    );
+
+    expect(intervalInput().value).toBe("14");
+    expect(saveButton().disabled).toBe(true);
+  });
+
+  it("keeps a dirty draft when another writer moves the stored interval", () => {
+    const view = render(
+      <QueryClientProvider client={queryClient}>
+        <UpdatesSection row={row(7)} />
+      </QueryClientProvider>,
+    );
+
+    fireEvent.change(intervalInput(), { target: { value: "5" } });
+    expect(saveButton().disabled).toBe(false);
+
+    view.rerender(
+      <QueryClientProvider client={queryClient}>
+        <UpdatesSection row={row(14)} />
+      </QueryClientProvider>,
+    );
+
+    expect(intervalInput().value).toBe("5");
+    expect(saveButton().disabled).toBe(false);
+  });
+
+  it("reconciles when a refetch returns the previous value after an external revert", async () => {
+    const view = render(
+      <QueryClientProvider client={queryClient}>
+        <UpdatesSection row={row(7)} rowVersion={1} />
+      </QueryClientProvider>,
+    );
+
+    fireEvent.change(intervalInput(), { target: { value: "3" } });
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(api.PATCH).toHaveBeenCalledTimes(1));
+    expect(await screen.findByText(de["settings.update.saved"])).toBeTruthy();
+    expect(saveButton().disabled).toBe(true);
+
+    // Another writer restored 7 before our refetch landed; the row value is
+    // unchanged but the read is newer, so the stale lastSaved lock must clear.
+    view.rerender(
+      <QueryClientProvider client={queryClient}>
+        <UpdatesSection row={row(7)} rowVersion={2} />
+      </QueryClientProvider>,
+    );
+
+    expect(intervalInput().value).toBe("7");
+    expect(saveButton().disabled).toBe(true);
+    expect(screen.queryByText(de["settings.update.saved"])).toBeNull();
+  });
 });
