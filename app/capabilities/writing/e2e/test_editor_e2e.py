@@ -79,6 +79,31 @@ def _rail(page: Page) -> Locator:
     return page.locator("aside").filter(has=page.get_by_role("navigation", name="Navigation"))
 
 
+def _scene_rows(page: Page) -> Locator:
+    """The explorer's scene rows in chapter order — the split's own ledger."""
+    return page.get_by_test_id(re.compile(r"^tree-scene-"))
+
+
+def _split_panel(page: Page) -> Locator:
+    """The one non-modal Szene-teilen confirmation, under the prose."""
+    return page.get_by_test_id("scene-split-panel")
+
+
+def _start_hash_split(page: Page) -> Locator:
+    """Type the `## ` accelerator in the empty top-level block before
+    “Nachher.”: Enter at the end of the first paragraph opens that block, and
+    the command fires on the real typed space — never a paste or a node
+    insertion. Returns the open panel."""
+    box = page.get_by_role("textbox", name=PROSE)
+    box.get_by_text("Vorher.", exact=True).click()
+    page.keyboard.press("End")
+    page.keyboard.press("Enter")
+    page.keyboard.type("## ")
+    panel = _split_panel(page)
+    expect(panel).to_be_visible()
+    return panel
+
+
 def test_typing_autosaves_and_survives_a_reload(page: Page, installed: Stack) -> None:
     """type → the engaged indicator → the landed save → the row after reload.
     The foot's live count moves with the writing; the saving face stands on
@@ -504,3 +529,208 @@ def test_a_drop_lands_where_it_is_released(page: Page, installed: Stack) -> None
     stored = _stored_body(scene_id)
     assert stored.index("Anfang") < stored.index("Szene"), stored
     assert "##" not in stored
+
+
+def test_a_scene_list_round_trips_in_the_editor(page: Page, installed: Stack) -> None:
+    """A typed bullet list is a real semantic list, nesting included: the
+    markers never become prose, the row carries the canonical `- ` form with
+    its indented child, and a reload rebuilds the same two-level list."""
+    novel_id, scene_id = _seed_scene()
+    _open(page, novel_id)
+    box = page.get_by_role("textbox", name=PROSE)
+    box.click()
+    page.keyboard.type("- eins")
+    # Enter opens the second bullet; the marker belongs to the list, so the
+    # item itself is typed as plain words.
+    page.keyboard.press("Enter")
+    page.keyboard.type("zwei")
+    # Tab inside a list item is the list's indent key, never the ghost's
+    # acceptance: the second item sinks under the first, and Enter opens the
+    # nested sibling that the last typed word fills.
+    page.keyboard.press("Tab")
+    page.keyboard.press("Enter")
+    page.keyboard.type("drei")
+
+    expect(box.locator("ul")).to_have_count(2)
+    expect(box.locator("ul ul > li")).to_have_count(2)
+    expect(box.locator("ul ul > li").nth(0)).to_contain_text("zwei")
+    expect(box.locator("ul ul > li").nth(1)).to_contain_text("drei")
+    # The markers are the list's own rendering, never the prose's text.
+    expect(box).not_to_contain_text("-")
+    await_stored_body(scene_id, "- eins\n\n    - zwei\n    - drei")
+    assert_accessible(page)
+
+    page.reload()
+    box = page.get_by_role("textbox", name=PROSE)
+    expect(box.locator("ul")).to_have_count(2)
+    expect(box.locator("ul ul > li")).to_have_count(2)
+    expect(box.locator("ul ul > li").nth(0)).to_contain_text("zwei")
+    expect(box.locator("ul ul > li").nth(1)).to_contain_text("drei")
+    expect(box).not_to_contain_text("-")
+    await_stored_body(scene_id, "- eins\n\n    - zwei\n    - drei")
+    assert_accessible(page)
+
+
+def test_the_hash_accelerator_previews_and_creates_nothing_until_confirmed(
+    page: Page, installed: Stack
+) -> None:
+    """`## ` opens the command and writes nothing: the preview names the new
+    scene, the tree keeps its one row, and Cancel leaves the typed marker as
+    literal prose — escaped in the row so a reload cannot invent a scene."""
+    novel_id, scene_id = _seed_scene(body="Vorher.\n\nNachher.")
+    _open(page, novel_id)
+    rows = _scene_rows(page)
+    expect(rows).to_have_count(1)
+
+    panel = _start_hash_split(page)
+    expect(panel).to_have_attribute("aria-label", "Szene teilen")
+    expect(panel.get_by_test_id("scene-split-preview")).to_contain_text("Unbenannte Szene")
+    expect(rows).to_have_count(1)
+
+    panel.get_by_role("button", name="Abbrechen").click()
+    expect(panel).to_have_count(0)
+    box = page.get_by_role("textbox", name=PROSE)
+    marker = box.locator("p").nth(1)
+    assert marker.evaluate("node => node.textContent") == "## "
+    expect(rows).to_have_count(1)
+    # The command paragraph is literal user input: the serializer escapes the
+    # marker so the row cannot reparse as a heading.
+    await_stored_body(scene_id, "Vorher.\n\n\\##\n\nNachher.")
+    assert_accessible(page)
+
+
+def test_confirming_the_split_moves_the_tail_and_focuses_the_new_scene(
+    page: Page, installed: Stack
+) -> None:
+    """Confirm is the one write: the old scene keeps the head, the new scene
+    follows with the typed title and the tail, takes the caret, and the tree
+    shows the resulting order."""
+    novel_id, scene_id = _seed_scene(body="Vorher.\n\nNachher.")
+    _open(page, novel_id)
+    panel = _start_hash_split(page)
+    panel.get_by_role("textbox").fill("Die neue Szene")
+    expect(panel.get_by_test_id("scene-split-preview")).to_contain_text("Die neue Szene")
+
+    with page.expect_response(
+        lambda response: (
+            response.url.endswith(f"/scenes/{scene_id}/split") and response.request.method == "POST"
+        )
+    ) as answer:
+        panel.get_by_role("button", name="Szene teilen").click()
+    assert answer.value.ok
+    created_id = str(answer.value.json()["created"]["id"])
+
+    await_stored_body(scene_id, "Vorher.")
+    await_stored_body(created_id, "Nachher.")
+
+    box = page.get_by_role("textbox", name=PROSE)
+    expect(box).to_be_focused()
+    expect(box).to_contain_text("Nachher.")
+    expect(box).not_to_contain_text("Vorher.")
+    expect(page.get_by_role("heading", name="Die neue Szene", exact=True)).to_be_visible()
+
+    rows = _scene_rows(page)
+    expect(rows).to_have_count(2)
+    expect(rows.nth(0)).to_contain_text("Szene 1 · Die Szene")
+    expect(rows.nth(1)).to_contain_text("Szene 2 · Die neue Szene")
+    assert_accessible(page)
+
+
+def test_the_split_undo_restores_the_original_scene(page: Page, installed: Stack) -> None:
+    """The session's one undo removes the created row and puts back the exact
+    body the writer confirmed — the command paragraph returns as literal,
+    escaped text — and the original scene takes the focus again."""
+    novel_id, scene_id = _seed_scene(body="Vorher.\n\nNachher.")
+    _open(page, novel_id)
+    panel = _start_hash_split(page)
+    panel.get_by_role("textbox").fill("Die neue Szene")
+    with page.expect_response(
+        lambda response: (
+            response.url.endswith(f"/scenes/{scene_id}/split") and response.request.method == "POST"
+        )
+    ) as answer:
+        panel.get_by_role("button", name="Szene teilen").click()
+    assert answer.value.ok
+    created_id = str(answer.value.json()["created"]["id"])
+    await_stored_body(scene_id, "Vorher.")
+
+    offer = page.get_by_test_id("split-undo")
+    expect(offer).to_be_visible()
+    expect(offer).to_contain_text("Szene geteilt")
+    with page.expect_response(
+        lambda response: (
+            response.url.endswith(f"/scenes/{scene_id}/split/undo")
+            and response.request.method == "POST"
+        )
+    ) as undone:
+        offer.get_by_role("button", name="Teilen rückgängig").click()
+    assert undone.value.ok
+
+    expect(offer).to_have_count(0)
+    expect(page.get_by_test_id(f"tree-scene-{created_id}")).to_have_count(0)
+    expect(_scene_rows(page)).to_have_count(1)
+    expect(page.get_by_role("heading", name="Die Szene", exact=True)).to_be_visible()
+    box = page.get_by_role("textbox", name=PROSE)
+    expect(box).to_be_focused()
+    expect(box).to_contain_text("Nachher.")
+    await_stored_body(scene_id, "Vorher.\n\n\\##\n\nNachher.")
+    assert_accessible(page)
+
+
+def test_the_scene_menu_and_shortcut_reach_the_split(page: Page, installed: Stack) -> None:
+    """The command has three doors: the accelerator above, the row menu and
+    Mod-Shift-Enter. The menu is the end-of-scene seat (no caret title and
+    the whole body stays); the shortcut keeps the caret's block."""
+    novel_id, scene_id = _seed_scene(body="Vorher.\n\nNachher.")
+    _open(page, novel_id)
+
+    row = page.get_by_test_id(f"tree-scene-{scene_id}")
+    row.get_by_role("button", name="Szenen-Optionen").click()
+    menu = page.get_by_role("dialog", name="Szenen-Optionen")
+    expect(menu).to_be_visible()
+    menu.get_by_role("button", name="Szene teilen").click()
+    panel = _split_panel(page)
+    expect(panel).to_be_visible()
+    expect(panel.get_by_test_id("scene-split-preview")).to_contain_text("Unbenannte Szene")
+    assert_accessible(page)
+    panel.get_by_role("button", name="Abbrechen").click()
+    expect(panel).to_have_count(0)
+
+    box = page.get_by_role("textbox", name=PROSE)
+    box.get_by_text("Vorher.", exact=True).click()
+    page.keyboard.press("Control+Shift+Enter")
+    panel = _split_panel(page)
+    expect(panel).to_be_visible()
+    expect(panel.get_by_test_id("scene-split-preview")).to_contain_text("Vorher.")
+    assert_accessible(page)
+    panel.get_by_role("button", name="Abbrechen").click()
+    expect(panel).to_have_count(0)
+    expect(_scene_rows(page)).to_have_count(1)
+
+
+def test_pasting_a_hash_line_never_opens_the_split(page: Page, installed: Stack) -> None:
+    """A pasted `## ` line is imported syntax, not the live command: it is
+    normalized to a paragraph with the usual report, and no panel opens."""
+    novel_id, scene_id = _seed_scene()
+    _open(page, novel_id)
+    box = page.get_by_role("textbox", name=PROSE)
+    box.click()
+    page.evaluate(
+        """() => {
+          const data = new DataTransfer();
+          data.setData('text/plain', '## Titel');
+          const el = document.querySelector('.workspace-prose-live .ProseMirror');
+          el.dispatchEvent(new ClipboardEvent('paste', {
+            clipboardData: data, bubbles: true, cancelable: true,
+          }));
+        }"""
+    )
+    expect(_split_panel(page)).to_have_count(0)
+    report = page.get_by_test_id("paste-report")
+    expect(report).to_be_visible()
+    expect(report).to_contain_text("Überschrift")
+    expect(box).to_contain_text("Titel")
+    expect(box).not_to_contain_text("##")
+    await_stored_body(scene_id, "Titel")
+    expect(_scene_rows(page)).to_have_count(1)
+    assert_accessible(page)
