@@ -2251,6 +2251,8 @@ export interface components {
             entities_revised: number;
             /** Metadata Conflicts */
             metadata_conflicts: string[];
+            /** Normalizations */
+            normalizations: components["schemas"]["NormalizationRead"][];
             /**
              * Novel Id
              * Format: uuid
@@ -2409,6 +2411,23 @@ export interface components {
             request_timeout?: number | null;
             /** Temperature */
             temperature?: number | null;
+        };
+        /**
+         * NormalizationRead
+         * @description One construct the content profile changed on import, and what it became.
+         *
+         *     `file` is the archive-side path, `surface` names the profile (`scene` or
+         *     `entity`), and `construct`/`action` are the pipeline's stable keys.
+         */
+        NormalizationRead: {
+            /** Action */
+            action: string;
+            /** Construct */
+            construct: string;
+            /** File */
+            file: string;
+            /** Surface */
+            surface: string;
         };
         /** NovelCreate */
         NovelCreate: {
