@@ -575,7 +575,7 @@ describe("the row menus — the shelf quick menu's discipline on the tree", () =
     );
     expect(props.onSplitScene).toHaveBeenCalledTimes(1);
     expect(mock(props.onSplitScene).mock.calls[0][0]).toMatchObject({ scene: { id: "s11" } });
-    expect(typeof mock(props.onSplitScene).mock.calls[0][1]).toBe("string");
+    expect(mock(props.onSplitScene).mock.calls[0][1]).toBeUndefined();
 
     fireEvent.click(screen.getAllByRole("button", { name: de["writing.workspace.tree.chapterOptions"] })[0]);
     expect(

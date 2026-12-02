@@ -240,6 +240,9 @@ export function WorkspacePage() {
   const splitTokenRef = useRef(0);
   const [splitUndo, setSplitUndo] = useState<SplitUndoOffer | null>(null);
   const [splitUndoError, setSplitUndoError] = useState(false);
+  // A menu split whose flush failed: the target waits with pendingSelect,
+  // and the token opens once the guard's discard has selected the scene.
+  const [pendingSplitSceneId, setPendingSplitSceneId] = useState<string | null>(null);
   // #1011 — below lg the two side columns stand as drawers over the editor
   // instead of beside it (DESIGN.md's viewport law). One at a time; the
   // mobile bar above the row owns the doors, the scrim and Escape close.
@@ -325,6 +328,7 @@ export function WorkspacePage() {
     setSplitRequest(null);
     setSplitUndo(null);
     setSplitUndoError(false);
+    setPendingSplitSceneId(null);
     clearEditorFocus();
   }, [novelId]);
 
@@ -411,6 +415,7 @@ export function WorkspacePage() {
   const requestSelect = useCallback(
     (next: Selection) => {
       setSplitRequest(null);
+      setPendingSplitSceneId(null);
       void autosaveRef.current.flush().then((outcome) => {
         if (outcome === "failed") setPendingSelect(next);
         else setSelection(next);
@@ -537,11 +542,19 @@ export function WorkspacePage() {
         }
       : pendingSelect !== null
         ? {
-            stay: () => setPendingSelect(null),
+            stay: () => {
+              setPendingSelect(null);
+              setPendingSplitSceneId(null);
+            },
             discard: () => {
               autosave.discard();
+              const splitTarget = pendingSplitSceneId;
               setSelection(pendingSelect);
               setPendingSelect(null);
+              setPendingSplitSceneId(null);
+              // The ask survives the guard: the discarded draft selected the
+              // scene, and the split token opens the command there.
+              if (splitTarget !== null) openSplitRequest(splitTarget);
             },
           }
         : pendingZenExit
@@ -651,6 +664,7 @@ export function WorkspacePage() {
    *  selection remount cannot replay an older open. */
   function openSplitRequest(sceneId: string) {
     splitTokenRef.current += 1;
+    setPendingSplitSceneId(null);
     setSplitUndo(null);
     setSplitUndoError(false);
     setSplitRequest({ token: splitTokenRef.current, sceneId });
@@ -670,6 +684,7 @@ export function WorkspacePage() {
     void autosaveRef.current.flush().then((outcome) => {
       if (outcome === "failed") {
         setPendingSelect({ kind: "scene", id: entry.scene.id });
+        setPendingSplitSceneId(entry.scene.id);
         return;
       }
       setCollapsed((previous) => {
@@ -701,7 +716,7 @@ export function WorkspacePage() {
         title: request.title,
         before: request.before,
         after: request.after,
-        expectedVersion: request.expectedVersion ?? entry.scene.body_version,
+        expectedVersion: autosaveRef.current.documentVersion(),
       });
       queryClient.setQueryData<Scene[]>(["scenes", entry.chapter.id], (rows) =>
         rows === undefined ? rows : splitScenesInCache(rows, result.scene, result.created),
@@ -905,6 +920,7 @@ export function WorkspacePage() {
     // The writer's own words end the split's offer: an undo after fresh
     // typing would restore a body that no longer matches what they wrote.
     setSplitUndo(null);
+    setSplitUndoError(false);
     setSplitRequest(null);
     autosave.schedule(body);
   }

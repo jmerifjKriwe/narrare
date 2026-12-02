@@ -31,8 +31,10 @@ import { type MessageKey, useTranslation } from "@shell/lib/i18n";
 import { sceneTextFromDoc } from "./sceneDoc";
 
 /** The payload the page's split mutation carries — the slices already in
- *  canonical text, the old scene's prose stamp, and the body the editor
- *  held when confirm was pressed (the failure path re-schedules it). */
+ *  canonical text, the old scene's prose stamp (the page fills the
+ *  autosave's live document stamp; the editor's own request carries null),
+ *  and the body the editor held when confirm was pressed (the failure path
+ *  re-schedules it). */
 export interface SceneSplitRequest {
   title: string;
   before: string;
@@ -57,6 +59,20 @@ export type SceneSplitSource = "accelerator" | "shortcut" | "menu";
 /** The new scene's title bound, the backend schema's own (SceneCreate 200). */
 const TITLE_MAX_LENGTH = 200;
 
+/** Clamp a title to the schema's bound by code points, so an emoji counts
+ *  once and a long paragraph can never reach a 422. */
+function clampTitle(value: string): string {
+  return [...value].slice(0, TITLE_MAX_LENGTH).join("");
+}
+
+/** The modifier the panel's shortcut hint names — Cmd on Apple platforms,
+ *  Ctrl elsewhere. The shortcut itself is ProseMirror/Mod, so the hint must
+ *  not hardcode one platform's key. */
+export function splitShortcutLabel(): string {
+  if (typeof navigator === "undefined") return "Ctrl";
+  return /Mac|iPhone|iPad|iPod/.test(navigator.userAgent) ? "Cmd" : "Ctrl";
+}
+
 /** The shell's focus ring on every control the panel offers. */
 const FOCUS =
   "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus";
@@ -74,6 +90,18 @@ export function splitDraftFromEditor(
   editor: Editor,
   source: SceneSplitSource,
 ): SceneSplitDraft | null {
+  // The scene MENU has no caret of its own: a row-level command must not
+  // guess where the writer would have clicked. It is the safe end-of-scene
+  // split — the whole body stays, the new scene starts empty and takes the
+  // title from the panel. Only the shortcut keeps the caret's line.
+  if (source === "menu") {
+    return {
+      defaultTitle: "",
+      before: sceneTextFromDoc(editor.getJSON()),
+      after: "",
+      marker: false,
+    };
+  }
   const { selection } = editor.state;
   const $from = selection.$from;
   if ($from.depth < 1) return null;
@@ -94,8 +122,21 @@ export function splitDraftFromEditor(
   // itself: it is always removed, never the title and never the body.
   const marker = source === "accelerator" && block.type.name === "paragraph";
   if (block.type.name === "paragraph") {
+    const title = marker ? "" : block.textContent;
+    // A paragraph longer than the schema's title bound cannot become the
+    // title without losing words. It falls back to the before-the-block
+    // rule: the paragraph moves whole into the new scene, the panel's title
+    // is the input. Nothing is truncated, nothing is lost.
+    if (!marker && [...title].length > TITLE_MAX_LENGTH) {
+      return {
+        defaultTitle: "",
+        before: serializeBlocks(before),
+        after: serializeBlocks([block.toJSON(), ...after]),
+        marker: false,
+      };
+    }
     return {
-      defaultTitle: marker ? "" : block.textContent,
+      defaultTitle: clampTitle(title),
       before: serializeBlocks(before),
       after: serializeBlocks(after),
       marker,
@@ -132,10 +173,10 @@ export function isSplitAcceleratorInput(
   return $from.parent.textContent === "##" && $from.parentOffset === $from.parent.content.size;
 }
 
-/** The title the panel's confirm carries, trimmed; the new scene's length
- *  bound is the input's own maxLength. */
+/** The title the panel's confirm carries, trimmed and clamped to the
+ *  schema's bound. */
 function normalizedTitle(title: string): string {
-  return title.trim();
+  return clampTitle(title.trim());
 }
 
 /** The new scene's body: a cleared paragraph title restores the paragraph
@@ -167,13 +208,15 @@ export function SceneSplitPanel({
 }) {
   const t = useTranslation();
   const inputId = useId();
-  const [title, setTitle] = useState(draft.defaultTitle);
+  const [title, setTitle] = useState(() => clampTitle(draft.defaultTitle));
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const modifier = splitShortcutLabel();
+  const previewTitle = title.trim() !== "" ? title.trim() : t("writing.workspace.split.titlePlaceholder");
 
   // A fresh draft (a new command) starts from its own title and takes the
   // caret at the title field — the reader types the new scene's name.
   useEffect(() => {
-    setTitle(draft.defaultTitle);
+    setTitle(clampTitle(draft.defaultTitle));
   }, [draft]);
   useEffect(() => {
     inputRef.current?.focus();
@@ -190,6 +233,10 @@ export function SceneSplitPanel({
         if (event.key !== "Escape") return;
         event.preventDefault();
         event.stopPropagation();
+        // Busy is the panel's disabled state; Escape must not close a
+        // request that is already on the wire (its failure would be
+        // invisible). The buttons are disabled for the same reason.
+        if (busy) return;
         onCancel();
       }}
     >
@@ -198,7 +245,7 @@ export function SceneSplitPanel({
           {t("writing.workspace.split.title")}
         </span>
         <span aria-hidden="true" className="font-mono text-[10px] text-muted">
-          <kbd className="rounded border border-border px-1">Ctrl</kbd> +
+          <kbd className="rounded border border-border px-1">{modifier}</kbd> +
           <kbd className="rounded border border-border px-1">Shift</kbd> +
           <kbd className="rounded border border-border px-1">Enter</kbd>
         </span>
@@ -208,7 +255,7 @@ export function SceneSplitPanel({
         className="mt-3 space-y-2"
         onSubmit={(event) => {
           event.preventDefault();
-          if (!busy) onConfirm(title);
+          if (!busy) onConfirm(clampTitle(title));
         }}
       >
         <label htmlFor={inputId} className="block text-meta font-medium text-foreground">
@@ -221,11 +268,11 @@ export function SceneSplitPanel({
           maxLength={TITLE_MAX_LENGTH}
           value={title}
           placeholder={t("writing.workspace.split.titlePlaceholder")}
-          onChange={(event) => setTitle(event.target.value)}
+          onChange={(event) => setTitle(clampTitle(event.target.value))}
           className={`w-full rounded border border-border bg-background px-2.5 py-1.5 text-meta text-foreground placeholder:text-muted ${FOCUS}`}
         />
         <p data-testid="scene-split-preview" className="text-[11px] leading-snug text-muted">
-          {t("writing.workspace.split.preview")}
+          {t("writing.workspace.split.preview", { title: previewTitle })}
         </p>
         {error !== null && (
           <p role="alert" data-testid="scene-split-error" className="text-[11px] font-medium text-danger">

@@ -544,7 +544,6 @@ export function SceneEditor({
   language = null,
   onSplit,
   splitRequest,
-  bodyVersion = null,
 }: {
   /** The scene's plain body — initializes the document once (mount-only). */
   body: string;
@@ -593,10 +592,6 @@ export function SceneEditor({
    *  row menu's inactive scene asks for. The `sceneId` lets the page hand
    *  the request only to the editor that now owns it. */
   splitRequest?: { token: number; sceneId: string };
-  /** The old scene's prose stamp (`SceneRead.body_version`) the split
-   *  carries as its compare-and-swap guard. Absent or null, the split is
-   *  the explicit overwrite. */
-  bodyVersion?: string | null;
 }) {
   const emit = useRef(onChange);
   emit.current = onChange;
@@ -627,22 +622,31 @@ export function SceneEditor({
   const consumedSplitToken = useRef(0);
   const onSplitRef = useRef(onSplit);
   onSplitRef.current = onSplit;
-  const bodyVersionRef = useRef(bodyVersion);
-  bodyVersionRef.current = bodyVersion;
   // The panel's Escape and the ghost's capture listener must see the panel
   // as foreground: an open command owns the press, and the ghost waits.
   overlayOpenRef.current = overlayOpen || splitDraft !== null;
 
-  const openSplit = useCallback((source: SceneSplitSource) => {
+  /** Open the panel at the draft this source asks for. Returns false when
+   *  the editor cannot take the command (locked, absent, or no page
+   *  handler) — a menu token stays pending until a real open succeeds. */
+  const openSplit = useCallback((source: SceneSplitSource): boolean => {
     const instance = editorRef.current;
-    if (instance === null || !instance.isEditable || splitOpenRef.current) return;
+    if (
+      instance === null ||
+      !instance.isEditable ||
+      splitOpenRef.current ||
+      onSplitRef.current === undefined
+    ) {
+      return false;
+    }
     const draft = splitDraftFromEditor(instance, source);
-    if (draft === null) return;
+    if (draft === null) return false;
     originalBodyRef.current = sceneTextFromDoc(instance.getJSON());
     splitOpenRef.current = true;
     setSplitError(null);
     setSplitBusy(false);
     setSplitDraft(draft);
+    return true;
   }, []);
 
   /** Close the panel; a cancel (or a landed confirm) returns the caret to
@@ -674,7 +678,7 @@ export function SceneEditor({
         after: splitAfter(draft, title),
         originalBody:
           instance === null ? originalBodyRef.current : sceneTextFromDoc(instance.getJSON()),
-        expectedVersion: bodyVersionRef.current ?? null,
+        expectedVersion: null,
       });
       if (message === null) closeSplit(true);
       else setSplitError(message);
@@ -848,14 +852,16 @@ export function SceneEditor({
   }, [editor, autoFocus]);
 
   // A menu-originated split: one request token opens one panel. The token
-  // is consumed on the instance that owns the scene, so a later remount
-  // (a save's refetch never remounts, a selection does) cannot replay it.
+  // is consumed only when the editor can actually take the command; a zen
+  // transition's lock leaves it pending, and the next editable render opens
+  // it. A later remount (a selection) cannot replay a consumed token.
+  const splitAvailable = onSplit !== undefined;
   useEffect(() => {
-    if (editor === null || splitRequest === undefined) return;
+    if (editor === null || splitRequest === undefined || !splitAvailable) return;
     if (splitRequest.token <= 0 || splitRequest.token === consumedSplitToken.current) return;
-    consumedSplitToken.current = splitRequest.token;
-    openSplit("menu");
-  }, [editor, splitRequest, openSplit]);
+    if (!canEdit) return;
+    if (openSplit("menu")) consumedSplitToken.current = splitRequest.token;
+  }, [editor, splitRequest, openSplit, canEdit, splitAvailable]);
 
   /** Tab's acceptance: the proposal's normalized text joins the tail, an
    *  empty scene takes it alone. The insertion emits through onUpdate →

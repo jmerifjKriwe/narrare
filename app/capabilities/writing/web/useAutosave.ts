@@ -70,6 +70,12 @@ export interface Autosave {
   overwrite: () => Promise<FlushOutcome>;
   /** Drop the unsaved draft: the user chose to leave it behind. */
   discard: () => void;
+  /** The prose stamp the LIVE document was initialized from — advanced only
+   *  by this hook's own landed save, never by a background refetch. A split
+   *  carries THIS value as its compare-and-swap guard: the cache row may
+   *  already name another writer's stamp while the draft is still the old
+   *  document. */
+  documentVersion: () => string | null;
 }
 
 export function useAutosave(
@@ -231,6 +237,9 @@ export function useAutosave(
     setStatus("idle");
   }, []);
 
+  /** The live document's stamp, read at call time — never the cache row. */
+  const documentVersion = useCallback((): string | null => stamp.current.version, []);
+
   // The chrome's faces read the one store: mirror every status into it, and
   // rest it at idle when the editor goes away (the shelf's Ruhe face). The
   // mirror is an effect, so an in-flight answer that lands after unmount —
@@ -258,5 +267,5 @@ export function useAutosave(
     };
   }, [flush]);
 
-  return { status, unsaved: unsavedStatus(status), conflict, schedule, flush, overwrite, discard };
+  return { status, unsaved: unsavedStatus(status), conflict, schedule, flush, overwrite, discard, documentVersion };
 }

@@ -378,7 +378,6 @@ function ScenePaper({
             editable={!zenBusy}
             onSplit={onSplit}
             splitRequest={splitRequest}
-            bodyVersion={entry.scene.body_version}
             onChange={(body) => {
               setWords(countWords(body));
               onBodyChange(body);

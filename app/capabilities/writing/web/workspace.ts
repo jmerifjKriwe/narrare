@@ -564,14 +564,16 @@ export function useUndoSplit(
   });
 }
 
-/** The scene list after a split, written from the server's pair: the two
- *  returned rows replace their own copies, the rows at and after the new
- *  position close the gap the insertion opened. */
+/** The scene list after a split, written from the server's pair. A refetch
+ *  that already reconciled the list is left untouched (the created row is
+ *  present); otherwise the pair replaces its own rows, the rows at and after
+ *  the new position close the gap the insertion opened. Never double-shifts. */
 export function splitScenesInCache(
   rows: readonly Scene[],
   scene: Scene,
   created: Scene,
 ): Scene[] {
+  if (rows.some((row) => row.id === created.id)) return [...rows];
   const others = rows
     .filter((row) => row.id !== scene.id && row.id !== created.id)
     .map((row) => (row.position >= created.position ? { ...row, position: row.position + 1 } : row));
@@ -579,19 +581,20 @@ export function splitScenesInCache(
 }
 
 /** The scene list after an undo: the restored old row replaces its
- *  post-split copy, the created row goes, and the survivors close the gap. */
+ *  post-split copy, the created row goes, and the survivors close the gap.
+ *  A refetch that already removed the created row is left untouched —
+ *  shifting again would move the survivors twice. */
 export function undoSplitScenesInCache(
   rows: readonly Scene[],
   restored: Scene,
   removedId: string,
 ): Scene[] {
   const removed = rows.find((row) => row.id === removedId);
+  if (removed === undefined) return [...rows];
   const others = rows
     .filter((row) => row.id !== removedId && row.id !== restored.id)
     .map((row) =>
-      removed !== undefined && row.position > removed.position
-        ? { ...row, position: row.position - 1 }
-        : row,
+      row.position > removed.position ? { ...row, position: row.position - 1 } : row,
     );
   return [...others, restored].sort((a, b) => a.position - b.position);
 }

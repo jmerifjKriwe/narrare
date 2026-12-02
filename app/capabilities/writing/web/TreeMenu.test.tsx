@@ -93,8 +93,7 @@ describe("the open menu", () => {
     ]);
     fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.tree.splitScene"] }));
     expect(props.onSplit).toHaveBeenCalledTimes(1);
-    const openerId = (props.onSplit as ReturnType<typeof vi.fn>).mock.calls[0][0] as string;
-    expect(document.getElementById(openerId)).toBe(trigger);
+    expect(props.onSplit).toHaveBeenCalledWith();
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 

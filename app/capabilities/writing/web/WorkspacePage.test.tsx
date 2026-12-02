@@ -19,7 +19,6 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
 import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { Editor } from "@tiptap/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // The full-suite run spawns one worker per file (46 on this repo) on a
@@ -2115,24 +2114,6 @@ describe("the confirmed scene split — menu, atomic request, focus and one undo
   const UNDO = de["writing.workspace.split.undoAction"];
   const ORIGINAL = "Erster Absatz.\n\nZweiter Absatz.\n\nDritter Absatz.";
 
-  function setCaretAt(text: string) {
-    const editor = editorProps.instance as Editor | null;
-    expect(editor).not.toBeNull();
-    let found = -1;
-    editor?.state.doc.descendants((node, at) => {
-      if (found !== -1) return false;
-      if (node.isText && node.text != null) {
-        const index = node.text.indexOf(text);
-        if (index !== -1) found = at + index + 1;
-      }
-      return true;
-    });
-    expect(found).toBeGreaterThan(-1);
-    act(() => {
-      editor?.commands.setTextSelection(found);
-    });
-  }
-
   async function openSceneMenu(sceneLabel: RegExp) {
     const row = screen.getByRole("button", { name: sceneLabel }).closest("[data-testid^='tree-scene-']");
     const trigger = within(row as HTMLElement).getByRole("button", {
@@ -2141,50 +2122,51 @@ describe("the confirmed scene split — menu, atomic request, focus and one undo
     fireEvent.click(trigger);
   }
 
+  /** The world the split tests share. The menu door is an END split: the
+   *  old scene keeps the whole body, the created scene starts empty and the
+   *  panel carries the title. */
   function splitWorld() {
     scenesAnswer = async (chapterId) => ({
       data: chapterId === "c1" ? [S11, { ...S12, body: ORIGINAL }] : chapterId === "c2" ? [S21] : [],
       response: ok(),
     });
-    const shortened: Scene = {
-      ...S12,
-      body: "Erster Absatz.",
-      word_count: 2,
-      body_version: "v-split-old",
+    splitSceneAnswer = async (sceneId, body) => {
+      const base = sceneId === "s11" ? S11 : { ...S12, body: ORIGINAL };
+      const scene: Scene = {
+        ...base,
+        body: body.before,
+        body_version: "v-split-old",
+      };
+      const created: Scene = {
+        ...base,
+        id: `${sceneId}-split`,
+        position: base.position + 1,
+        title: body.title,
+        body: body.after,
+        word_count: 0,
+        body_version: "v-split-new",
+      };
+      return { data: { scene, created }, response: new Response(null, { status: 201 }) };
     };
-    const created: Scene = {
-      ...S12,
-      id: "s-split",
-      position: 3,
-      title: "Zweiter Absatz.",
-      body: "Dritter Absatz.",
-      word_count: 2,
-      body_version: "v-split-new",
-    };
-    splitSceneAnswer = async () => ({
-      data: { scene: shortened, created },
-      response: new Response(null, { status: 201 }),
-    });
-    undoSplitAnswer = async () => ({
-      data: { ...S12, body: ORIGINAL, body_version: "v-undone" },
+    undoSplitAnswer = async (sceneId) => ({
+      data: {
+        ...(sceneId === "s11" ? S11 : { ...S12, body: ORIGINAL }),
+        body_version: "v-undone",
+      },
       response: ok(),
     });
-    return { shortened, created };
   }
 
-  it("the menu split posts the caret's slices, selects and focuses the new scene, and one undo restores both", async () => {
+  it("the menu split posts the end seat, selects and focuses the new scene, and one undo restores both", async () => {
     splitWorld();
     await renderWorkspace();
     await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
     await waitFor(() => expect(editorProps.instance).not.toBeNull());
-    setCaretAt("Zweiter Absatz.");
 
     await openSceneMenu(/Szene 2 · Das Signal im Permafrost/);
     fireEvent.click(screen.getByRole("button", { name: SPLIT }));
     const panel = await screen.findByTestId("scene-split-panel");
-    expect((within(panel).getByLabelText(de["writing.workspace.split.titleLabel"]) as HTMLInputElement).value).toBe(
-      "Zweiter Absatz.",
-    );
+    expect((within(panel).getByLabelText(de["writing.workspace.split.titleLabel"]) as HTMLInputElement).value).toBe("");
     fireEvent.click(within(panel).getByRole("button", { name: CONFIRM }));
 
     await waitFor(() =>
@@ -2193,16 +2175,21 @@ describe("the confirmed scene split — menu, atomic request, focus and one undo
         expect.objectContaining({
           params: { path: { scene_id: "s12" } },
           body: {
-            title: "Zweiter Absatz.",
-            before: "Erster Absatz.",
-            after: "Dritter Absatz.",
+            title: "",
+            before: ORIGINAL,
+            after: "",
             expected_version: "v-s12",
           },
         }),
       ),
     );
     // The created scene is the selection and the editor's focus.
-    expect(await screen.findByRole("heading", { level: 1, name: "Zweiter Absatz." })).toBeTruthy();
+    expect(
+      await screen.findByRole("heading", {
+        level: 1,
+        name: de["writing.workspace.untitledScene"],
+      }),
+    ).toBeTruthy();
     await waitFor(() =>
       expect(document.activeElement?.closest(".workspace-prose-live")).not.toBeNull(),
     );
@@ -2217,7 +2204,7 @@ describe("the confirmed scene split — menu, atomic request, focus and one undo
           params: { path: { scene_id: "s12" } },
           body: expect.objectContaining({
             body: ORIGINAL,
-            next_scene_id: "s-split",
+            next_scene_id: "s12-split",
             expected_version: "v-split-old",
             next_expected_version: "v-split-new",
           }),
@@ -2229,11 +2216,56 @@ describe("the confirmed scene split — menu, atomic request, focus and one undo
     await waitFor(() => expect(screen.queryByTestId("split-undo")).toBeNull());
   }, 20000);
 
-  it("a refused split keeps the editor's body and names the failure in the open panel", async () => {
+  it("the split CAS carries the document's stamp, not a refetched cache row", async () => {
+    splitWorld();
+    await renderWorkspace();
+    await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
+    await waitFor(() => expect(editorProps.instance).not.toBeNull());
+
+    // A background refetch moves the cached row's stamp. The live document
+    // was initialized from v-s12 and was never saved, so its guard must stay
+    // v-s12; sending the cache's v-other would overwrite the other writer.
     scenesAnswer = async (chapterId) => ({
-      data: chapterId === "c1" ? [S11, { ...S12, body: ORIGINAL }] : chapterId === "c2" ? [S21] : [],
+      data:
+        chapterId === "c1"
+          ? [S11, { ...S12, body: ORIGINAL, body_version: "v-other" }]
+          : chapterId === "c2"
+            ? [S21]
+            : [],
       response: ok(),
     });
+    await act(async () => {
+      await queryClient.invalidateQueries({ queryKey: ["scenes", "c1"] });
+    });
+    await waitFor(() => {
+      const rows = queryClient.getQueryData<Scene[]>(["scenes", "c1"]);
+      expect(rows?.find((row) => row.id === "s12")?.body_version).toBe("v-other");
+    });
+
+    // The stale split is refused: the server's stored version is not the
+    // one the document carries.
+    splitSceneAnswer = async () => ({
+      data: undefined,
+      response: new Response(null, { status: 409 }),
+    });
+    await openSceneMenu(/Szene 2 · Das Signal im Permafrost/);
+    fireEvent.click(screen.getByRole("button", { name: SPLIT }));
+    fireEvent.click(await screen.findByRole("button", { name: CONFIRM }));
+
+    await waitFor(() =>
+      expect(api.POST).toHaveBeenCalledWith(
+        "/api/writing/scenes/{scene_id}/split",
+        expect.objectContaining({
+          body: expect.objectContaining({ expected_version: "v-s12" }),
+        }),
+      ),
+    );
+    const error = await screen.findByTestId("scene-split-error");
+    expect(error.textContent).toBe(de["writing.workspace.split.conflict"]);
+  }, 20000);
+
+  it("a refused split keeps the editor's body and names the failure in the open panel", async () => {
+    splitWorld();
     splitSceneAnswer = async () => ({
       data: undefined,
       response: new Response(null, { status: 500 }),
@@ -2241,7 +2273,6 @@ describe("the confirmed scene split — menu, atomic request, focus and one undo
     await renderWorkspace();
     await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
     await waitFor(() => expect(editorProps.instance).not.toBeNull());
-    setCaretAt("Zweiter Absatz.");
     await openSceneMenu(/Szene 2 · Das Signal im Permafrost/);
     fireEvent.click(screen.getByRole("button", { name: SPLIT }));
     fireEvent.click(
@@ -2266,11 +2297,10 @@ describe("the confirmed scene split — menu, atomic request, focus and one undo
     await renderWorkspace();
     await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
     await waitFor(() => expect(editorProps.instance).not.toBeNull());
-    setCaretAt("Zweiter Absatz.");
     await openSceneMenu(/Szene 2 · Das Signal im Permafrost/);
     fireEvent.click(screen.getByRole("button", { name: SPLIT }));
     fireEvent.click(await screen.findByRole("button", { name: CONFIRM }));
-    await screen.findByRole("heading", { level: 1, name: "Zweiter Absatz." });
+    await screen.findByRole("heading", { level: 1, name: de["writing.workspace.untitledScene"] });
     await waitFor(() => expect(document.activeElement?.closest(".workspace-prose-live")).not.toBeNull());
     expect(screen.getByTestId("split-undo")).toBeTruthy();
 
@@ -2279,7 +2309,45 @@ describe("the confirmed scene split — menu, atomic request, focus and one undo
     await waitFor(() => expect(screen.queryByTestId("split-undo")).toBeNull());
   }, 20000);
 
-  it("a menu split on an inactive scene selects it first, then opens the command", async () => {
+  it("a failed undo shows the alert and clears the offer", async () => {
+    splitWorld();
+    await renderWorkspace();
+    await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
+    await waitFor(() => expect(editorProps.instance).not.toBeNull());
+    await openSceneMenu(/Szene 2 · Das Signal im Permafrost/);
+    fireEvent.click(screen.getByRole("button", { name: SPLIT }));
+    fireEvent.click(await screen.findByRole("button", { name: CONFIRM }));
+    await screen.findByTestId("split-undo");
+
+    undoSplitAnswer = async () => ({
+      data: undefined,
+      response: new Response(null, { status: 409 }),
+    });
+    fireEvent.click(screen.getByRole("button", { name: UNDO }));
+    const alert = await screen.findByTestId("split-undo-error");
+    expect(alert.textContent).toContain(de["writing.workspace.split.undoFailed"]);
+    expect(screen.queryByTestId("split-undo")).toBeNull();
+  }, 20000);
+
+  it("the undo bar stands over zen too", async () => {
+    splitWorld();
+    await renderWorkspace();
+    await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
+    await waitFor(() => expect(editorProps.instance).not.toBeNull());
+    await openSceneMenu(/Szene 2 · Das Signal im Permafrost/);
+    fireEvent.click(screen.getByRole("button", { name: SPLIT }));
+    fireEvent.click(await screen.findByRole("button", { name: CONFIRM }));
+    await screen.findByTestId("split-undo");
+
+    await pressZenKey("F9");
+    expect(
+      await screen.findByRole("button", { name: de["writing.workspace.zen.exit"] }),
+    ).toBeTruthy();
+    expect(screen.getByTestId("split-undo")).toBeTruthy();
+  }, 20000);
+
+  it("a menu split on an inactive scene selects it first, then posts its end seat", async () => {
+    splitWorld();
     await renderWorkspace();
     await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
     await waitFor(() => expect(editorProps.instance).not.toBeNull());
@@ -2289,6 +2357,48 @@ describe("the confirmed scene split — menu, atomic request, focus and one undo
     // The row's scene is selected before the editor that owns the token
     // mounts; the command opens there, never on the old scene.
     expect(await screen.findByRole("heading", { level: 1, name: "An Bord der Vanguard" })).toBeTruthy();
+    fireEvent.click(
+      await screen.findByRole("button", { name: CONFIRM }),
+    );
+    await waitFor(() =>
+      expect(api.POST).toHaveBeenCalledWith(
+        "/api/writing/scenes/{scene_id}/split",
+        expect.objectContaining({
+          params: { path: { scene_id: "s11" } },
+          body: {
+            title: "",
+            before: S11.body,
+            after: "",
+            expected_version: "v-s11",
+          },
+        }),
+      ),
+    );
+  }, 20000);
+
+  it("a failed flush keeps the ask: discarding the guard opens the command on the target", async () => {
+    splitWorld();
+    putSceneAnswer = async () => ({
+      data: undefined,
+      response: new Response(null, { status: 500 }),
+    });
+    await renderWorkspace();
+    await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
+    await waitFor(() => expect(editorProps.instance).not.toBeNull());
+
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    const box = screen.getByRole("textbox", { name: de["writing.workspace.editor.proseLabel"] });
+    box.focus();
+    await user.keyboard(" Wort.");
+
+    await openSceneMenu(/Szene 1 · An Bord der Vanguard/);
+    fireEvent.click(screen.getByRole("button", { name: SPLIT }));
+    const guard = await screen.findByRole("alertdialog");
+    fireEvent.click(
+      within(guard).getByRole("button", { name: de["writing.workspace.guard.discard"] }),
+    );
+
+    expect(await screen.findByRole("heading", { level: 1, name: "An Bord der Vanguard" })).toBeTruthy();
     expect(await screen.findByTestId("scene-split-panel")).toBeTruthy();
-  }, 15000);
+  }, 25000);
 });

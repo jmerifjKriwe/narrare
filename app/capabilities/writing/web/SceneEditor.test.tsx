@@ -28,6 +28,7 @@ import { useEffect, useState } from "react";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { client } from "@shell/lib/api/client";
+import type { MessageKey } from "@shell/lib/i18n";
 import { applyLocale } from "@shell/lib/locale";
 import { de } from "@shell/lib/test/catalogs";
 
@@ -1642,7 +1643,10 @@ describe("the confirmed split — the draft at the caret, the panel, the shortcu
       name: de["writing.workspace.split.title"],
     });
     expect(within(panel).getByTestId("scene-split-preview").textContent).toBe(
-      de["writing.workspace.split.preview"],
+      de["writing.workspace.split.preview"].replace(
+        "{title}",
+        de["writing.workspace.split.titlePlaceholder"],
+      ),
     );
     expect(within(panel).getByText(de["writing.workspace.split.body"])).toBeTruthy();
     expect(document.activeElement).toBe(
@@ -1697,6 +1701,87 @@ describe("the confirmed split — the draft at the caret, the panel, the shortcu
         after: "Titel der Szene.\n\nDritter Absatz.",
       }),
     );
+  });
+
+  it("the preview names the title and follows the input", async () => {
+    const { editor } = await mount("Erster Absatz.\n\nTitel der Szene.\n\nDritter Absatz.", {
+      onSplit: async () => null,
+    });
+    select(editor, "Titel der Szene");
+    fireEvent.keyDown(screen.getByRole("textbox"), {
+      key: "Enter",
+      ctrlKey: true,
+      shiftKey: true,
+    });
+    const preview = await screen.findByTestId("scene-split-preview");
+    expect(preview.textContent).toBe(
+      de["writing.workspace.split.preview"].replace("{title}", "Titel der Szene."),
+    );
+    const input = screen.getByLabelText(de["writing.workspace.split.titleLabel"]);
+    fireEvent.change(input, { target: { value: "Neu" } });
+    expect(preview.textContent).toBe(
+      de["writing.workspace.split.preview"].replace("{title}", "Neu"),
+    );
+    fireEvent.change(input, { target: { value: "" } });
+    expect(preview.textContent).toBe(
+      de["writing.workspace.split.preview"].replace(
+        "{title}",
+        de["writing.workspace.split.titlePlaceholder"],
+      ),
+    );
+  });
+
+  it("Escape cancels and returns focus to the prose", async () => {
+    const { editor } = await mount("Erster Absatz.\n\nZweiter Absatz.", {
+      onSplit: async () => null,
+    });
+    select(editor, "Zweiter Absatz.");
+    fireEvent.keyDown(screen.getByRole("textbox"), {
+      key: "Enter",
+      ctrlKey: true,
+      shiftKey: true,
+    });
+    const input = await screen.findByLabelText(de["writing.workspace.split.titleLabel"]);
+    expect(document.activeElement).toBe(input);
+    fireEvent.keyDown(input, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByTestId("scene-split-panel")).toBeNull());
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole("textbox", { name: "Prosa" }),
+      ),
+    );
+  });
+
+  it("Escape does nothing while the confirm is on the wire", async () => {
+    let resolve!: (value: MessageKey | null) => void;
+    const onSplit = vi.fn(
+      () => new Promise<MessageKey | null>((done) => {
+        resolve = done;
+      }),
+    );
+    const { editor } = await mount("Erster Absatz.\n\nZweiter Absatz.", { onSplit });
+    select(editor, "Zweiter Absatz.");
+    fireEvent.keyDown(screen.getByRole("textbox"), {
+      key: "Enter",
+      ctrlKey: true,
+      shiftKey: true,
+    });
+    fireEvent.click(
+      await screen.findByRole("button", { name: de["writing.workspace.split.confirm"] }),
+    );
+    await waitFor(() => expect(onSplit).toHaveBeenCalledTimes(1));
+    const panel = screen.getByTestId("scene-split-panel");
+    const busy = within(panel).getByRole("button", {
+      name: de["writing.workspace.split.busy"],
+    });
+    expect((busy as HTMLButtonElement).disabled).toBe(true);
+
+    fireEvent.keyDown(panel, { key: "Escape" });
+    expect(screen.getByTestId("scene-split-panel")).toBeTruthy();
+    expect(onSplit).toHaveBeenCalledTimes(1);
+
+    resolve(null);
+    await waitFor(() => expect(screen.queryByTestId("scene-split-panel")).toBeNull());
   });
 
   it("an error key keeps the panel open and shows the localized message", async () => {

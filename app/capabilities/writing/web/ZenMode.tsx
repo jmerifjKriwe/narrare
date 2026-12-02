@@ -372,7 +372,6 @@ export function ZenMode({
               onChange={handleBodyChange}
               onSplit={onSplit}
               splitRequest={splitRequest}
-              bodyVersion={entry.scene.body_version}
             />
           </div>
           {/* The draft's end mark is muted/45 (zen-focus-2.html:265, 1.8:1) —

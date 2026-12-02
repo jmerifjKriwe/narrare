@@ -388,7 +388,7 @@ function SceneRow({
   sceneIds: readonly string[];
   onSelect: (sceneId: string) => void;
   onEdit: (entry: SceneEntry, openerId: string) => void;
-  onSplit: (entry: SceneEntry, openerId: string) => void;
+  onSplit: (entry: SceneEntry) => void;
   onDelete: (entry: SceneEntry, openerId: string) => void;
   onMenuOpenChange: (id: string, open: boolean) => void;
 }) {
@@ -446,7 +446,7 @@ function SceneRow({
         label={t("writing.workspace.tree.sceneOptions")}
         editLabel={t("writing.workspace.tree.editScene")}
         onEdit={(openerId) => onEdit(entry, openerId)}
-        onSplit={(openerId) => onSplit(entry, openerId)}
+        onSplit={() => onSplit(entry)}
         onDelete={(openerId) => onDelete(entry, openerId)}
         onOpenChange={(open) => onMenuOpenChange(`scene:${scene.id}`, open)}
       />
@@ -492,7 +492,7 @@ function ChapterCard({
   onEditChapter: (chapter: Chapter, openerId: string) => void;
   onDeleteChapter: (chapter: Chapter, openerId: string) => void;
   onEditScene: (entry: SceneEntry, openerId: string) => void;
-  onSplitScene: (entry: SceneEntry, openerId: string) => void;
+  onSplitScene: (entry: SceneEntry) => void;
   onDeleteScene: (entry: SceneEntry, openerId: string) => void;
   onMenuOpenChange: (id: string, open: boolean) => void;
 }) {
@@ -699,7 +699,7 @@ export function ExplorerColumn({
   onDeleteScene: (entry: SceneEntry, openerId: string) => void;
   /** The scene row's split command (the scene-prose/2 change): the page
    *  selects an inactive row first, then opens the editor's command. */
-  onSplitScene: (entry: SceneEntry, openerId: string) => void;
+  onSplitScene: (entry: SceneEntry) => void;
   /** A row menu's open state (#1012) — the page keeps it in its overlay
    *  state so the ghost's Esc yields while the portaled menu stands. The
    *  id is `chapter:<id>` or `scene:<id>`. */

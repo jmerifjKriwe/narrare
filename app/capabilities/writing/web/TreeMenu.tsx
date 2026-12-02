@@ -57,7 +57,7 @@ export function TreeMenu({
   /** The scene-only split command (the scene-prose/2 change): the page
    *  selects the row first when it is inactive, then opens the panel. A
    *  chapter menu carries no split — a chapter is not a scene. */
-  onSplit?: (openerId: string) => void;
+  onSplit?: () => void;
   /** Hands off to the page's delete confirm, the same carry. */
   onDelete: (openerId: string) => void;
   /** Reports the menu's open state to the page (#1012): the menu is a
@@ -189,7 +189,10 @@ export function TreeMenu({
             {onSplit !== undefined && (
               <button
                 type="button"
-                onClick={() => handoff(onSplit)}
+                onClick={() => {
+                  setOpen(false);
+                  onSplit();
+                }}
                 className={`flex w-full items-center gap-2.5 rounded px-2.5 py-1.5 text-left text-label text-foreground transition-colors hover:bg-surface-container ${FOCUS}`}
               >
                 <span className="text-muted">

@@ -416,7 +416,7 @@
   "writing.workspace.split.conflict": "The scene changed in the meantime. Nothing was split — your text stays in the editor.",
   "writing.workspace.split.dismiss": "Dismiss",
   "writing.workspace.split.failed": "The scene could not be split — nothing was lost. Your text stays in the editor.",
-  "writing.workspace.split.preview": "Everything after the split point moves into the new scene. The paragraph becomes its title.",
+  "writing.workspace.split.preview": "“{title}” becomes the title of the new scene; everything after the split point moves with it.",
   "writing.workspace.split.title": "Split scene",
   "writing.workspace.split.titleLabel": "Title of the new scene",
   "writing.workspace.split.titlePlaceholder": "Untitled scene",
