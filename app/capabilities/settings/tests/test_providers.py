@@ -809,9 +809,19 @@ async def test_a_patch_to_a_remote_http_endpoint_is_refused_with_a_stored_key(
         json={"base_url": "http://api.vendor.example/v1"},
     )
     assert response.status_code == 422
-    assert "base_url" in response.text
+    detail = response.json()["detail"]
+    assert [entry["loc"] for entry in detail] == [["body", "base_url"]]
+    assert detail[0]["type"] == "value_error.cleartext_refused"
     stored = (await client.get("/api/settings/providers")).json()[0]
     assert stored["base_url"] == "http://127.0.0.1:9/v1"
+
+    # A base_url refusal that is not the cleartext rule keeps the plain type.
+    unsupported = await client.patch(
+        f"/api/settings/providers/{provider['id']}",
+        json={"base_url": "ftp://api.vendor.example/v1"},
+    )
+    assert unsupported.status_code == 422
+    assert unsupported.json()["detail"][0]["type"] == "value_error"
 
 
 async def test_a_patch_to_a_private_http_endpoint_keeps_the_stored_key(
