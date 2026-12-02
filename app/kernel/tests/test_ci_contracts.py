@@ -285,6 +285,13 @@ def _run_ci_required(
     suites: str = "skipped",
     event: str = "pull_request",
     dependency_review: str = "success",
+    docs_only: str = "false",
+    lint_types: str = "success",
+    tests: str = "success",
+    frontend: str = "success",
+    build: str = "success",
+    video_check: str = "success",
+    workflow_lint: str = "success",
 ) -> subprocess.CompletedProcess[str]:
     step = _steps(_load_yaml(CI)["jobs"]["ci-required"])[0]
     env = {
@@ -293,16 +300,77 @@ def _run_ci_required(
         "RELEASE_PR": release_pr,
         "CAPABILITIES": capabilities,
         "SUITES": suites,
-        "LINT_TYPES": "success",
-        "TESTS": "success",
-        "FRONTEND": "success",
-        "BUILD": "success",
-        "VIDEO_CHECK": "success",
-        "WORKFLOW_LINT": "success",
+        "LINT_TYPES": lint_types,
+        "TESTS": tests,
+        "FRONTEND": frontend,
+        "BUILD": build,
+        "VIDEO_CHECK": video_check,
+        "WORKFLOW_LINT": workflow_lint,
         "EVENT": event,
         "DEPENDENCY_REVIEW": dependency_review,
+        "DOCS_ONLY": docs_only,
     }
     return _run_step(str(step["run"]), env=env, cwd=ROOT)
+
+
+def _docs_only(**overrides: str) -> dict[str, str]:
+    values = {
+        "docs_only": "true",
+        "lint_types": "success",
+        "tests": "skipped",
+        "frontend": "skipped",
+        "build": "skipped",
+        "video_check": "skipped",
+        "workflow_lint": "skipped",
+        "dependency_review": "skipped",
+        "capabilities": "[]",
+        "suites": "skipped",
+    }
+    values.update(overrides)
+    return values
+
+
+def test_docs_only_accepts_the_heavy_skips() -> None:
+    completed = _run_ci_required(**_docs_only())
+    assert completed.returncode == 0, completed.stdout
+
+
+@pytest.mark.parametrize(
+    ("overrides", "message"),
+    [
+        ({"tests": "success"}, "tests=success"),
+        ({"lint_types": "skipped"}, "lint-types=skipped"),
+        ({"capabilities": "['chat']"}, "capabilities=['chat']"),
+        ({"docs_only": ""}, "no docs_only"),
+    ],
+)
+def test_docs_only_rejects_a_broken_handoff(overrides: dict[str, str], message: str) -> None:
+    completed = _run_ci_required(**_docs_only(**overrides))
+    assert completed.returncode == 1
+    assert message in completed.stdout
+
+
+def test_a_non_docs_pr_cannot_skip_a_heavy_job() -> None:
+    completed = _run_ci_required(docs_only="false", tests="skipped")
+    assert completed.returncode == 1
+
+
+def test_the_heavy_jobs_skip_only_for_docs_only() -> None:
+    workflow = _load_yaml(CI)
+    for job in ("tests", "frontend", "build", "video-check", "workflow-lint"):
+        assert "needs.changes.outputs.docs_only != 'true'" in str(workflow["jobs"][job]["if"])
+    assert "needs.changes.outputs.docs_only != 'true'" in str(workflow["jobs"]["e2e-suites"]["if"])
+    assert "needs.changes.outputs.docs_only != 'true'" in str(
+        workflow["jobs"]["dependency-review"]["if"]
+    )
+
+
+def test_the_lint_job_runs_the_docs_gate_only_for_docs_only() -> None:
+    lint = _load_yaml(WORKFLOWS / "_lint.yml")["jobs"]["lint-types"]
+    by_run = {str(step.get("run")): step for step in _steps(lint) if step.get("run")}
+    assert "inputs.docs_only" in str(by_run["just lint"]["if"])
+    assert "inputs.docs_only" in str(by_run["just typecheck"]["if"])
+    assert "inputs.docs_only" in str(by_run["just test-docs"]["if"])
 
 
 def test_an_empty_handoff_is_the_only_diagnosis() -> None:
