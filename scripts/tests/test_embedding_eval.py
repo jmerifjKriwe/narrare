@@ -1145,3 +1145,13 @@ async def test_run_bench_embeds_in_batches(tmp_path: Path) -> None:
     )
     # Three chunks in batches of two mean two calls, plus one query call.
     assert provider.calls == 3
+
+
+def test_run_rejects_an_out_of_range_batch_size() -> None:
+    with pytest.raises(SystemExit):
+        main(["run", "--batch-size", "0"])
+
+
+def test_run_accepts_a_batch_size(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("NARRE_EMBEDDING_PROVIDER", "no-such-entry")
+    assert main(["run", "--batch-size", "8"]) == 2
