@@ -60,10 +60,11 @@ def _postgres_pin() -> check_pins.Pin:
 # and the next form would be a third. The token is the signal, not the syntax.
 _DIGEST_TOKEN = re.compile(r"(sha256:[0-9a-f]{64})")
 
-# Deliberate non-carriers: (path, digest) -> why it is prose or an example and
-# not a live pin. Keep this empty while the surface allows it; each entry is an
-# audit trail. None exists today.
-_IGNORED_DIGESTS: dict[tuple[str, str], str] = {}
+# Deliberate non-carriers: (path, digest) -> (occurrences, why it is prose or an
+# example and not a live pin). The count is how many occurrences are exempt; a
+# live reference reusing the digest is not covered by it. Keep this empty while
+# the surface allows it; each entry is an audit trail. None exists today.
+_IGNORED_DIGESTS: dict[tuple[str, str], tuple[int, str]] = {}
 
 _IGNORED_DIRS = {".git", ".venv", "node_modules"}
 
@@ -107,7 +108,7 @@ def _pin_coverage(
 
 def _unowned_and_shared(
     root: Path,
-    ignored: dict[tuple[str, str], str] | None = None,
+    ignored: dict[tuple[str, str], tuple[int, str]] | None = None,
 ) -> tuple[list[tuple[str, str]], list[tuple[str, str, set[str]]]]:
     ignored = _IGNORED_DIGESTS if ignored is None else ignored
     covered, owners = _pin_coverage(root)
@@ -116,9 +117,8 @@ def _unowned_and_shared(
     for path in _workflow_surface(root):
         name = path.relative_to(root).as_posix()
         for digest, seen in _digest_token_counts(path).items():
-            if (name, digest) in ignored:
-                continue
-            missing = seen - covered.get((name, digest), 0)
+            exempted = ignored.get((name, digest), (0, ""))[0]
+            missing = seen - covered.get((name, digest), 0) - exempted
             unowned.extend([(name, digest)] * max(missing, 0))
             pins = owners.get((name, digest), set())
             if len(pins) > 1:
@@ -341,7 +341,7 @@ def test_an_ignored_prose_example_is_not_reported(tmp_path: Path) -> None:
         f'    steps:\n      - run: echo "see image@{digest} in the docs"\n',
         encoding="utf-8",
     )
-    ignored = {(".github/workflows/extra.yml", digest): "prose example, not a carrier"}
+    ignored = {(".github/workflows/extra.yml", digest): (1, "prose example, not a carrier")}
 
     unowned, shared = _unowned_and_shared(tmp_path)
 
@@ -350,6 +350,14 @@ def test_an_ignored_prose_example_is_not_reported(tmp_path: Path) -> None:
 
     assert not allowed
     assert not shared
+
+    extra.write_text(
+        extra.read_text(encoding="utf-8") + f'      - run: docker pull "live/db@{digest}"\n',
+        encoding="utf-8",
+    )
+    live, _shared = _unowned_and_shared(tmp_path, ignored=ignored)
+
+    assert live == [(".github/workflows/extra.yml", digest)]
 
 
 def test_missing_pin_is_an_error(tmp_path: Path) -> None:
