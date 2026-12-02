@@ -576,6 +576,37 @@ def test_docs_only_cli_false_for_an_empty_change(repo_clean: Path):
     assert run(["--base", "narrare/main", "--docs-only"]).strip() == "false"
 
 
+def test_main_docs_only_true(repo_clean: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """In-process pass: subprocess runs are invisible to coverage."""
+    (repo_clean / "docs").mkdir(exist_ok=True)
+    (repo_clean / "docs" / "x.md").write_text("x\n", encoding="utf-8")
+    _git(repo_clean, "add", "-A")
+    _git(repo_clean, "commit", "-m", "docs: add x")
+    assert affected.main(["--base", "narrare/main", "--docs-only"]) == 0
+    assert capsys.readouterr().out.strip() == "true"
+
+
+def test_main_docs_only_false(repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert affected.main(["--base", "narrare/main", "--docs-only"]) == 0
+    assert capsys.readouterr().out.strip() == "false"
+
+
+def test_main_docs_only_all_and_none_are_false(capsys: pytest.CaptureFixture[str]) -> None:
+    assert affected.main(["--all", "--docs-only"]) == 0
+    assert capsys.readouterr().out.strip() == "false"
+    assert affected.main(["--none", "--docs-only"]) == 0
+    assert capsys.readouterr().out.strip() == "false"
+
+
+def test_main_docs_only_unreadable_base_names_the_reason(
+    repo_without_remote: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert affected.main(["--base", "no-such-ref", "--docs-only"]) == 0
+    captured = capsys.readouterr()
+    assert captured.out.strip() == "false"
+    assert "base no-such-ref is unreadable: not docs-only" in captured.err
+
+
 def test_an_unknown_path_owes_every_suite():
     assert resolve(["newdir/thing.txt"]).capabilities is None
 
