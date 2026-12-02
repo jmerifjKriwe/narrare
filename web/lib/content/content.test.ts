@@ -60,7 +60,7 @@ it("merges adjacent emphasis into one mark and one text node", () => {
 const MARKER_PIECES = ["a", " ", "*", "_", "-", "\n", "\\", "#", "1.", "---", ">"];
 
 describe("generated marker soup", () => {
-  for (const profile of ["scene-prose/1", "entity-dossier/1"] as const) {
+  for (const profile of ["scene-prose/1", "scene-prose/2", "entity-dossier/1"] as const) {
     it(`round-trips every marker combination for ${profile}`, () => {
       const combine = (size: number): string[][] => {
         if (size === 0) return [[]];

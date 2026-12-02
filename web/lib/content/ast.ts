@@ -8,7 +8,7 @@
  * normalizer can report what it degraded.
  */
 
-export type ProfileId = "scene-prose/1" | "entity-dossier/1";
+export type ProfileId = "scene-prose/1" | "scene-prose/2" | "entity-dossier/1";
 
 export type Inline =
   | { type: "text"; value: string }
