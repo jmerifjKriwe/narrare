@@ -175,4 +175,200 @@ describe("the Updates section", () => {
     expect(await screen.findByText(en["settings.update.error"])).toBeTruthy();
     expect(screen.queryByText(de["settings.update.error"])).toBeNull();
   });
+
+  it("reconciles when another writer moves the stored interval", async () => {
+    const view = render(
+      <QueryClientProvider client={queryClient}>
+        <UpdatesSection row={row(7)} />
+      </QueryClientProvider>,
+    );
+
+    fireEvent.change(intervalInput(), { target: { value: "3" } });
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(api.PATCH).toHaveBeenCalledTimes(1));
+    expect(await screen.findByText(de["settings.update.saved"])).toBeTruthy();
+    expect(saveButton().disabled).toBe(true);
+
+    // Another writer moved the stored row to 14 while the section was open.
+    view.rerender(
+      <QueryClientProvider client={queryClient}>
+        <UpdatesSection row={row(14)} />
+      </QueryClientProvider>,
+    );
+
+    expect(intervalInput().value).toBe("14");
+    expect(saveButton().disabled).toBe(true);
+    expect(screen.queryByText(de["settings.update.saved"])).toBeNull();
+  });
+
+  it("keeps the saved confirmation when the row catches up with its own save", async () => {
+    const view = render(
+      <QueryClientProvider client={queryClient}>
+        <UpdatesSection row={row(7)} />
+      </QueryClientProvider>,
+    );
+
+    fireEvent.change(intervalInput(), { target: { value: "3" } });
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(api.PATCH).toHaveBeenCalledTimes(1));
+    expect(await screen.findByText(de["settings.update.saved"])).toBeTruthy();
+
+    // The invalidated settings read refetches and returns the just-saved row.
+    view.rerender(
+      <QueryClientProvider client={queryClient}>
+        <UpdatesSection row={row(3)} />
+      </QueryClientProvider>,
+    );
+
+    expect(intervalInput().value).toBe("3");
+    expect(screen.getByText(de["settings.update.saved"])).toBeTruthy();
+    expect(saveButton().disabled).toBe(true);
+  });
+
+  it("reconciles a pristine field when the stored interval moves", () => {
+    const view = render(
+      <QueryClientProvider client={queryClient}>
+        <UpdatesSection row={row(7)} />
+      </QueryClientProvider>,
+    );
+
+    view.rerender(
+      <QueryClientProvider client={queryClient}>
+        <UpdatesSection row={row(14)} />
+      </QueryClientProvider>,
+    );
+
+    expect(intervalInput().value).toBe("14");
+    expect(saveButton().disabled).toBe(true);
+  });
+
+  it("keeps a dirty draft when another writer moves the stored interval", () => {
+    const view = render(
+      <QueryClientProvider client={queryClient}>
+        <UpdatesSection row={row(7)} />
+      </QueryClientProvider>,
+    );
+
+    fireEvent.change(intervalInput(), { target: { value: "5" } });
+    expect(saveButton().disabled).toBe(false);
+
+    view.rerender(
+      <QueryClientProvider client={queryClient}>
+        <UpdatesSection row={row(14)} />
+      </QueryClientProvider>,
+    );
+
+    expect(intervalInput().value).toBe("5");
+    expect(saveButton().disabled).toBe(false);
+  });
+
+  it("reconciles when a refetch returns the previous value after an external revert", async () => {
+    const view = render(
+      <QueryClientProvider client={queryClient}>
+        <UpdatesSection row={row(7)} rowVersion={1} />
+      </QueryClientProvider>,
+    );
+
+    fireEvent.change(intervalInput(), { target: { value: "3" } });
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(api.PATCH).toHaveBeenCalledTimes(1));
+    expect(await screen.findByText(de["settings.update.saved"])).toBeTruthy();
+    expect(saveButton().disabled).toBe(true);
+
+    // Another writer restored 7 before our refetch landed; the row value is
+    // unchanged but the read is newer, so the stale lastSaved lock must clear.
+    view.rerender(
+      <QueryClientProvider client={queryClient}>
+        <UpdatesSection row={row(7)} rowVersion={2} />
+      </QueryClientProvider>,
+    );
+
+    expect(intervalInput().value).toBe("7");
+    expect(saveButton().disabled).toBe(true);
+    expect(screen.queryByText(de["settings.update.saved"])).toBeNull();
+  });
+
+  it("keeps the saved confirmation when a local locale patch arrives before refetch", async () => {
+    const view = render(
+      <QueryClientProvider client={queryClient}>
+        <UpdatesSection
+          row={{ locale: "de", update_check_interval_days: 3 }}
+          rowVersion={1}
+        />
+      </QueryClientProvider>,
+    );
+
+    fireEvent.change(intervalInput(), { target: { value: "7" } });
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(api.PATCH).toHaveBeenCalledTimes(1));
+    expect(await screen.findByText(de["settings.update.saved"])).toBeTruthy();
+
+    // A local language patch updates the cached row and its timestamp, but the
+    // interval value is still the old server answer until the refetch lands.
+    const fetchState = vi.spyOn(queryClient, "getQueryState").mockReturnValue({
+      fetchStatus: "fetching",
+    } as ReturnType<typeof queryClient.getQueryState>);
+    view.rerender(
+      <QueryClientProvider client={queryClient}>
+        <UpdatesSection
+          row={{ locale: "en", update_check_interval_days: 3 }}
+          rowVersion={2}
+        />
+      </QueryClientProvider>,
+    );
+
+    expect(intervalInput().value).toBe("7");
+    expect(screen.getByText(de["settings.update.saved"])).toBeTruthy();
+    expect(saveButton().disabled).toBe(true);
+
+    fetchState.mockReturnValue({
+      fetchStatus: "idle",
+    } as ReturnType<typeof queryClient.getQueryState>);
+    view.rerender(
+      <QueryClientProvider client={queryClient}>
+        <UpdatesSection
+          row={{ locale: "en", update_check_interval_days: 7 }}
+          rowVersion={3}
+        />
+      </QueryClientProvider>,
+    );
+
+    expect(intervalInput().value).toBe("7");
+    expect(screen.getByText(de["settings.update.saved"])).toBeTruthy();
+    expect(saveButton().disabled).toBe(true);
+    fetchState.mockRestore();
+  });
+
+  it("reconciles when a server refetch reverts the interval with a locale change", async () => {
+    const view = render(
+      <QueryClientProvider client={queryClient}>
+        <UpdatesSection
+          row={{ locale: "de", update_check_interval_days: 3 }}
+          rowVersion={1}
+        />
+      </QueryClientProvider>,
+    );
+
+    fireEvent.change(intervalInput(), { target: { value: "7" } });
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(api.PATCH).toHaveBeenCalledTimes(1));
+    expect(await screen.findByText(de["settings.update.saved"])).toBeTruthy();
+
+    const fetchState = vi.spyOn(queryClient, "getQueryState").mockReturnValue({
+      fetchStatus: "idle",
+    } as ReturnType<typeof queryClient.getQueryState>);
+    view.rerender(
+      <QueryClientProvider client={queryClient}>
+        <UpdatesSection
+          row={{ locale: "en", update_check_interval_days: 3 }}
+          rowVersion={2}
+        />
+      </QueryClientProvider>,
+    );
+
+    expect(intervalInput().value).toBe("3");
+    expect(saveButton().disabled).toBe(true);
+    expect(screen.queryByText(de["settings.update.saved"])).toBeNull();
+    fetchState.mockRestore();
+  });
 });

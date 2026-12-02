@@ -318,9 +318,12 @@ jobs:
           start() {
             key=$(docker run --rm --entrypoint .venv/bin/python "$1" \
               -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())')
+            # The app refuses to boot without an embedding provider; this gate
+            # only needs the server to start and keep its database.
             docker run -d --name upgrade-app --network upgrade -p 8080:8000 \
               -e NARRE_DB_HOST=upgrade-pg -e NARRE_DB_NAME=narrare -e NARRE_DB_USER=narrare \
-              -e NARRE_DB_PASSWORD=narrare -e NARRE_SECRET_KEY="$key" "$1"
+              -e NARRE_DB_PASSWORD=narrare -e NARRE_SECRET_KEY="$key" \
+              -e NARRE_EMBEDDING_PROVIDER=fake "$1"
             for _ in $(seq 1 90); do
               curl -sf -o /dev/null "$base/" && return 0
               sleep 1
@@ -420,7 +423,8 @@ jobs:
             -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())')
           docker run -d --name ext-app --network ext \
             -e NARRE_DB_HOST=ext-plain -e NARRE_DB_NAME=narrare -e NARRE_DB_USER=narrare \
-            -e NARRE_DB_PASSWORD=narrare -e NARRE_SECRET_KEY="$key" narrare:candidate
+            -e NARRE_DB_PASSWORD=narrare -e NARRE_SECRET_KEY="$key" \
+            -e NARRE_EMBEDDING_PROVIDER=fake narrare:candidate
           code=$(docker wait ext-app)
           logs=$(docker logs ext-app 2>&1)
           echo "$logs" | tail -5
@@ -451,7 +455,8 @@ jobs:
             -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())')
           docker run -d --name ext-user --network ext -p 8091:8000 \
             -e NARRE_DB_HOST=ext-pg -e NARRE_DB_NAME=narrare -e NARRE_DB_USER=app \
-            -e NARRE_DB_PASSWORD=app -e NARRE_SECRET_KEY="$key" narrare:candidate
+            -e NARRE_DB_PASSWORD=app -e NARRE_SECRET_KEY="$key" \
+            -e NARRE_EMBEDDING_PROVIDER=fake narrare:candidate
           for _ in $(seq 1 90); do
             curl -sf -o /dev/null http://127.0.0.1:8091/ && break
             sleep 1
@@ -461,7 +466,7 @@ jobs:
         run: |
           set -euo pipefail
           docker run -d --name ext-incomplete --network ext \
-            -e NARRE_DB_HOST=ext-plain narrare:candidate
+            -e NARRE_DB_HOST=ext-plain -e NARRE_EMBEDDING_PROVIDER=fake narrare:candidate
           code=$(docker wait ext-incomplete)
           logs=$(docker logs ext-incomplete 2>&1)
           echo "$logs" | tail -3
@@ -771,3 +776,62 @@ jobs:
               ;;
           esac
           gh release edit "$TAG" --draft=false --latest="$LATEST"
+
+  # A failed publish must not be discoverable only by scrolling through
+  # Actions: one open issue per tag, labeled `ci/publish`, carries the failed
+  # run and the jobs that did not reach green, gains a comment for each further
+  # failure while it stays open, and is closed when that same tag publishes
+  # green. Cancelled runs are not reported: a manual cancellation is deliberate,
+  # not a release failure.
+  notify-failure:
+    needs: [resolve, container, container-e2e, container-upgrade, container-external, publish]
+    if: always() && !cancelled()
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    timeout-minutes: 5
+    steps:
+      - name: Open, update or close the ci/publish issue
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          TAG: ${{ needs.resolve.outputs.tag || inputs.tag || github.ref_name }}
+          RESOLVE_RESULT: ${{ needs.resolve.result }}
+          CONTAINER_RESULT: ${{ needs.container.result }}
+          CONTAINER_E2E_RESULT: ${{ needs.container-e2e.result }}
+          CONTAINER_UPGRADE_RESULT: ${{ needs.container-upgrade.result }}
+          CONTAINER_EXTERNAL_RESULT: ${{ needs.container-external.result }}
+          PUBLISH_RESULT: ${{ needs.publish.result }}
+        run: |
+          set -euo pipefail
+          failed=""
+          note() {
+            if [ "$2" != success ]; then
+              failed="${failed:+$failed, }$1 ($2)"
+            fi
+          }
+          note "resolve" "$RESOLVE_RESULT"
+          note "container" "$CONTAINER_RESULT"
+          note "container-e2e" "$CONTAINER_E2E_RESULT"
+          note "container-upgrade" "$CONTAINER_UPGRADE_RESULT"
+          note "container-external" "$CONTAINER_EXTERNAL_RESULT"
+          note "publish" "$PUBLISH_RESULT"
+          title="Publish failed: $TAG"
+          gh label list --search ci/publish --json name --jq '.[].name' | grep -qx ci/publish || gh label create ci/publish --description "A publish run failed" --color D93F0B
+          # shellcheck disable=SC2016 # jq $title, not a shell expansion
+          existing=$(gh issue list --label ci/publish --state open --limit 100 --json number,title \
+            | jq -r --arg title "$title" 'first(.[] | select(.title == $title) | .number) // empty')
+          if [ -n "$failed" ]; then
+            body=$(printf 'Publish not green: %s\n\nTag: %s\nNot green jobs: %s\n' "$RUN_URL" "$TAG" "$failed")
+            if [ -n "$existing" ]; then
+              gh issue comment "$existing" --body "$body"
+            else
+              gh issue create --label ci/publish --title "$title" --body "$body"
+            fi
+          elif [ -n "$existing" ]; then
+            gh issue close "$existing" --comment "Publish green: $RUN_URL (tag $TAG)"
+          else
+            echo "::notice::Publish green; no open ci/publish issue to close."
+          fi

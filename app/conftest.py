@@ -25,7 +25,7 @@ import pytest
 from app.kernel.db.testsupport import drop_run_databases, ensure_database, test_database, url_for
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import AsyncIterator, Iterator
 
 DATABASE = test_database()
 ensure_database(DATABASE)
@@ -36,6 +36,27 @@ os.environ["NARRE_DATABASE_URL"] = url_for(DATABASE)
 # the API stacks the E2E conftests spawn, because their seeded relevance is
 # the fake's deterministic word hashing. The LLM keeps its kernel default.
 os.environ["NARRE_EMBEDDING_PROVIDER"] = "fake"
+
+
+@pytest.fixture(scope="session", autouse=True)
+async def _dispose_shared_engine() -> AsyncIterator[None]:
+    """Dispose the shared engine once the process is done with it.
+
+    Kernel and capability tests talk through ``app.kernel.db.session``'s
+    module-level engine, which is never disposed by their own fixtures. The
+    pool's asyncpg connections then outlive the event loop and surface as an
+    intermittent ``ResourceWarning`` at interpreter shutdown (#966). The API
+    suite drains this engine in its wrapped lifespan; this is the safety net
+    for every other suite in the process.
+
+    It disposes on the session loop, so every pooled connection must belong to
+    that loop; the API suite keeps portal-loop connections from leaking into
+    the shared pool (``app/api/conftest.py``).
+    """
+    yield
+    from app.kernel.db.session import engine
+
+    await engine.dispose()
 
 
 @pytest.fixture(scope="session", autouse=True)
