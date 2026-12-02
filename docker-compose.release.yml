@@ -28,12 +28,12 @@ services:
       NARRE_SECRET_KEY: ${NARRE_SECRET_KEY:?set NARRE_SECRET_KEY in .env}
       # No default on purpose: the fake matches words, not meaning, so the
       # install names it explicitly or names a real embedding model. The
-      # values below the provider matter only for openai-compatible.
-      # Recommended model: granite-embedding:278m from an Ollama the container
-      # can reach (for example http://192.168.1.20:11434/v1; a non-loopback
-      # endpoint needs NARRE_EMBEDDING_API_KEY even when the server ignores
-      # it); it measured the best retrieval in the embedding bench.
-      # NARRE_EMBEDDING_PROVIDER still decides.
+      # values below the provider matter only for openai-compatible, which
+      # reaches a model through an endpoint you run or rent (Ollama, llama.cpp,
+      # vLLM, a cloud API); a non-loopback endpoint needs
+      # NARRE_EMBEDDING_API_KEY even when the server ignores it.
+      # granite-embedding:278m measured best in the embedding bench (R@1 0.833
+      # on corpus v2). NARRE_EMBEDDING_PROVIDER still decides.
       NARRE_EMBEDDING_PROVIDER: "${NARRE_EMBEDDING_PROVIDER:?set NARRE_EMBEDDING_PROVIDER in .env (fake or openai-compatible)}"
       NARRE_EMBEDDING_BASE_URL: ${NARRE_EMBEDDING_BASE_URL:-https://api.openai.com/v1}
       NARRE_EMBEDDING_MODEL: ${NARRE_EMBEDDING_MODEL:-}

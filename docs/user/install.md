@@ -149,29 +149,40 @@ start until it does.
   how many texts one request carries; 16 is a starting point — lower it if
   your model is slow.
 
-The recommended model is `granite-embedding:278m`, served by an Ollama that
-Narrare can reach over HTTP. In the
+`openai-compatible` reaches a model through an endpoint you run or rent:
+Ollama, llama.cpp, vLLM or a cloud API. The model that measured best in our
 [embedding bench](../superpowers/reports/embedding-eval/RESULTS.md) on the v2
-corpus it had the best first-hit rate (R@1 0.833) at 768 dimensions, and at
-278m parameters it is the smallest model measured on that corpus:
+corpus is `granite-embedding:278m`: R@1 0.833 at 768 dimensions, and the
+smallest parameter count measured on that corpus. One endpoint configuration
+that serves it:
 
 ```dotenv
 NARRE_EMBEDDING_PROVIDER=openai-compatible
 NARRE_EMBEDDING_BASE_URL=http://192.168.1.20:11434/v1
 NARRE_EMBEDDING_MODEL=granite-embedding:278m
-# A container reaches the Ollama host through an address like this one; inside
-# the container, 127.0.0.1 is the container itself. Any non-loopback host
-# needs a key, even when the server ignores its value. Without a container,
-# http://127.0.0.1:11434/v1 needs none.
+# A container reaches the endpoint host through an address like this one;
+# inside the container, 127.0.0.1 is the container itself. Any non-loopback
+# host needs a key, even when the server ignores its value. Without a
+# container, http://127.0.0.1:11434/v1 needs none.
 NARRE_EMBEDDING_API_KEY=local-model
 ```
 
+These are settings for an endpoint of your own; `fake` is the keyless option
+the example `.env` selects, and nothing here is a default — every install still
+names `NARRE_EMBEDDING_PROVIDER`.
+
 The compose installation forwards all six settings from `.env`; the single
 container takes them as `-e` flags. The vectors of one instance belong to one
-model: switching to a model of a different width is refused, and for a model of
-the same width the corpus must be embedded again before the switch. That is an
-operator step through the API — `POST /api/knowledge/reembed` re-embeds the
-stored texts; there is no re-upload and no button in the interface.
+model. Switching to a model of a different width is refused until the corpus is
+re-embedded. Two models of the same width are indistinguishable to that guard,
+so the switch would silently mix their vectors: change the configured model and
+recreate the service first — in a container with `docker compose up -d`,
+because `docker restart` keeps the old environment — then re-embed the corpus
+through the API — `POST /api/knowledge/reembed` re-embeds the stored texts;
+there is no re-upload and no button in the interface. Until that re-embed
+completes, a same-width switch leaves search comparing the new model's query
+vector with the old model's stored vectors; a width change refuses search and
+upload outright.
 
 ## Chat models from the environment
 

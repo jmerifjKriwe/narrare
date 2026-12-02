@@ -65,7 +65,7 @@
           Description="Only for openai-compatible: the endpoint that serves the OpenAI-shaped /embeddings API."
           Type="Variable" Display="advanced" Required="false" Mask="false">https://api.openai.com/v1</Config>
   <Config Name="NARRE_EMBEDDING_MODEL" Target="NARRE_EMBEDDING_MODEL" Default="" Mode=""
-          Description="Only for openai-compatible: the embedding model name the endpoint expects. Recommended: granite-embedding:278m from an Ollama the container can reach (for example http://192.168.1.20:11434/v1; a non-loopback endpoint needs a key), which measured the best retrieval in the embedding bench."
+          Description="Only for openai-compatible: the embedding model name the endpoint expects. granite-embedding:278m measured best in the embedding bench (R@1 0.833 on corpus v2); the endpoint must be one the container can reach, and a non-loopback endpoint needs a key."
           Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
   <Config Name="NARRE_EMBEDDING_API_KEY" Target="NARRE_EMBEDDING_API_KEY" Default="" Mode=""
           Description="Only for openai-compatible with a remote endpoint; a server on this machine needs none."

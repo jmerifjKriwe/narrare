@@ -44,8 +44,9 @@ log for the named cause:
 - **`NARRE_EMBEDDING_PROVIDER` is not set.** Embeddings have no default,
   because the fake matches words, not meaning. Name `fake` for a test or a
   keyless demo, or `openai-compatible` with `NARRE_EMBEDDING_MODEL` (and, for a
-  remote endpoint, `NARRE_EMBEDDING_API_KEY`). The recommended model is
-  `granite-embedding:278m` from an Ollama the container can reach. The
+  remote endpoint, `NARRE_EMBEDDING_API_KEY`). The model with the best
+  first-hit rate in the embedding bench (R@1 0.833) is
+  `granite-embedding:278m`. The
   [Embeddings section](install.md#embeddings) covers the settings.
 - **`NARRE_EMBEDDING_BATCH_SIZE` is not a whole number of at least 1.** The
   value is refused at startup instead of failing on the first upload. Leave it
@@ -195,14 +196,17 @@ the sources are still there.
 
 The safe route back is to keep using the embedding model the corpus was built
 with. Embedding the corpus again with a different model is an operator step:
-`POST /api/knowledge/reembed` re-embeds the stored texts. There is no re-upload
-and no button in the interface. Until the corpus is embedded again, semantic
-search and new uploads stay refused; the rest of the application is unaffected.
+change the configured model and recreate the service first — in a container
+with `docker compose up -d`, because `docker restart` keeps the old environment
+— then `POST /api/knowledge/reembed` re-embeds the stored texts. There is no
+re-upload and no button in the interface. Until the corpus is embedded again,
+search still compares against the old vectors: a width change is refused
+outright, and a same-width change mixes two models silently. The rest of the
+application is unaffected.
 
-For a new instance, pick the model before the first upload: the recommendation
-is `granite-embedding:278m`, and the
-[Embeddings section](install.md#embeddings) has the settings and the bench
-report.
+For a new instance, pick the model before the first upload:
+`granite-embedding:278m` measured the best first-hit rate (R@1 0.833), and the
+[Embeddings section](install.md#embeddings) has the settings and the report.
 
 ## The interface reports the local service as unreachable
 
