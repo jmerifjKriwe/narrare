@@ -672,9 +672,12 @@ decision of 2026-12-02, amending the decisions of 2026-11-30 and 2026-12-01):
 - Coreferee, Maverick-coref-de and CorPipe stay rejected because of size, runtime
   and licence.
 - The first spike measured Python 3.14, RAM and latency; the second re-measured
-  the rule variants on Python 3.14 and recorded their duration. Together they are
-  the merit and resource check of the surface (§16). On a third language see Open
-  questions.
+  the rule variants on Python 3.14 and recorded their duration. The first supplies
+  the LLM accuracy and resource evidence; the second supplies the rule-stage
+  accuracy and duration evidence. The provider-only LLM job still passes the merit
+  gate in its Lane-A design, with model and update cost, review effort, language
+  coverage, reproducibility and the cost of a later correction outstanding. On a
+  third language see Open questions.
 
 Every returning analysis surface must answer per spec §11 whether it justifies its
 permanent effort. The merit gate covers:
@@ -958,10 +961,11 @@ separately. On stochastic results, several runs and their spread are reported.
 No candidate is adopted for a high score alone. Beforehand, Python 3.14 support,
 licence, data flow, RAM, latency, cost and reproducibility must be checked.
 
-For coreference the first spike measured Python 3.14, RAM and latency; the second
-re-measured the rule variants on Python 3.14 and recorded their duration. Together
-they are its merit and resource check (§11.4); the checklist continues to apply to
-the other spaCy features.
+For coreference the first spike measured Python 3.14, RAM and latency and supplies
+the LLM accuracy and resource evidence; the second re-measured the rule variants on
+Python 3.14 and recorded their duration. The remaining merit-gate items for the
+provider-only job are completed in its Lane-A design (§11.4). The checklist
+continues to apply to the other spaCy features.
 
 ## 17. Order of decisions
 
@@ -975,8 +979,9 @@ This is not implementation planning but the order of subject-matter dependencies
 5. Specify the manuscript-analysis separation and the manuscript gold set.
 6. Begin the deterministic analysis with readability.
 7. Coreference after readability: one provider-only LLM job on all third-person
-   pronouns with the character list, without a rule stage (§11.4); the completed
-   spike pair is its merit and resource check (§16).
+   pronouns with the character list, without a rule stage (§11.4). The first spike
+   supplies its LLM accuracy and resource evidence, the second records the rejected
+   rule stage, and its Lane-A design completes the merit gate (§16).
 8. Add LLM analyses with review and evidence.
 9. Only then decide on reranker, ANN, batch and further analysis surfaces.
 10. Use Ragas optionally and outside the normal CI.
@@ -1040,7 +1045,8 @@ its own date, it is named.
   marking precision 0 to 1.6 %). The first spike's full-coverage LLM arm, with the
   gold list as a stand-in, resolved 96.6/100/98.7 % correctly at 2.6 to 3.4 %
   wrong merges (§11.4, §16). Ambiguous means: more than one character comes into
-  question as the referent. Every other analysis surface needs a merit gate.
+  question as the referent. Every analysis surface, coreference included, needs a
+  merit gate.
 
 ### Recommended preliminary decisions
 

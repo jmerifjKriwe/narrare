@@ -127,7 +127,8 @@ existing platform, not a new AI stack.
    first spike's full-coverage LLM arm, with the gold character list as a stand-in,
    one model, one prompt, one endpoint and an AI annotator, resolved
    96.6/100/98.7 % correctly at 2.6 to 3.4 % wrong merges (design §11.4, §16).
-   Every analysis surface passes the merit gate (spec §11).
+   Every analysis surface, coreference included, passes the merit gate
+   (spec §11).
 7. Evaluation is a small, optional, manual layer: two gold sets and Narrare's own
    metrics, with no mandatory CI run with paid judge models. Ragas is an optional
    complement for RAG answer quality (design §15).
@@ -232,8 +233,9 @@ Nothing is built by this record. The building blocks and their order are design
 3. The manuscript-analysis separation and the manuscript gold set.
 4. The deterministic analysis, beginning with readability; coreference after it
    as one provider-only LLM job on all third-person pronouns with the character
-   list, with the first spike's measurement and the second spike's re-measurement
-   of the rule variants as its merit and resource check.
+   list. The first spike supplies the LLM accuracy and resource evidence, the
+   second records the rejected rule stage; the Lane-A design still completes the
+   merit gate.
 5. LLM analyses with review and evidence; only then reranker, ANN and batch
    decisions; Ragas optionally and outside the normal CI.
 
