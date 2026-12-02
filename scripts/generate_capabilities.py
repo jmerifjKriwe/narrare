@@ -341,6 +341,8 @@ def facts(
         unknown_needs = set(entry.needs) - {"llm", "embeddings"}
         if unknown_needs:
             raise SystemExit(f"{source}: unknown needs {sorted(unknown_needs)}")
+        if entry.nav and entry.path is None:
+            raise SystemExit(f"{source}: nav is true but path is absent; a nav entry needs a path")
         if entry.id in present:
             if entry.title is None:
                 raise SystemExit(f"{source}: a capability that owns web/ must declare a title key")
