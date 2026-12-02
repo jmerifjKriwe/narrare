@@ -1,0 +1,99 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "name": "scene-basic",
+      "profile": "scene-prose/1",
+      "source": "First line\nsecond line.\n\n**Bold** and *italic*.\n\n---\n\nAfter.",
+      "canonical": "First line\nsecond line.\n\n**Bold** and *italic*.\n\n---\n\nAfter.",
+      "plain": "First line\nsecond line.\n\nBold and italic.\n\nAfter.",
+      "normalizations": []
+    },
+    {
+      "name": "scene-literals",
+      "profile": "scene-prose/1",
+      "source": "A literal \\*star\\* and snake\\_case.\n\n\\## not a heading\n\n\\- not a list\n\n1\\. not a list\n\n\\---",
+      "canonical": "A literal \\*star\\* and snake\\_case.\n\n\\## not a heading\n\n\\- not a list\n\n1\\. not a list\n\n\\---",
+      "plain": "A literal *star* and snake_case.\n\n## not a heading\n\n- not a list\n\n1. not a list\n\n---",
+      "normalizations": []
+    },
+    {
+      "name": "scene-degradation",
+      "profile": "scene-prose/1",
+      "source": "## Heading\n\n[Link](https://example.com) and `code`.\n\n> quoted\n\n- item\n\n![alt](x.png)\n\n```\nblock\n```\n\n<div>html</div>",
+      "canonical": "Heading\n\nLink and code.\n\nquoted\n\nitem\n\nalt\n\nblock\n\n\\<div>html\\</div>",
+      "plain": "Heading\n\nLink and code.\n\nquoted\n\nitem\n\nalt\n\nblock\n\n<div>html</div>",
+      "normalizations": [
+        { "surface": "scene", "construct": "heading", "action": "paragraph" },
+        { "surface": "scene", "construct": "link", "action": "link_text" },
+        { "surface": "scene", "construct": "code", "action": "text" },
+        { "surface": "scene", "construct": "blockquote", "action": "paragraph" },
+        { "surface": "scene", "construct": "list", "action": "paragraph" },
+        { "surface": "scene", "construct": "image", "action": "alt_text" },
+        { "surface": "scene", "construct": "code_block", "action": "text" },
+        { "surface": "scene", "construct": "raw_html", "action": "text" }
+      ]
+    },
+    {
+      "name": "scene-structural-heading",
+      "profile": "scene-prose/1",
+      "source": "## Scene 1: Title\n\nBody.",
+      "canonical": "Scene 1: Title\n\nBody.",
+      "plain": "Scene 1: Title\n\nBody.",
+      "normalizations": [
+        { "surface": "scene", "construct": "heading", "action": "paragraph" }
+      ]
+    },
+    {
+      "name": "scene-nested-emphasis",
+      "profile": "scene-prose/1",
+      "source": "***both*** and **strong *em***",
+      "canonical": "***both*** and **strong *em***",
+      "plain": "both and strong em",
+      "normalizations": []
+    },
+    {
+      "name": "entity-basic",
+      "profile": "entity-dossier/1",
+      "name_field": "Maya Chen",
+      "source": "# Maya Chen\n\nA short **bio** with *emphasis*.\n\n## Background\n\n- one\n- two\n\n1. first\n2. second\n\n> quoted\n\n[Site](https://example.com)\n\n---",
+      "canonical": "A short **bio** with *emphasis*.\n\n## Background\n\n- one\n- two\n\n1. first\n2. second\n\n> quoted\n\n[Site](https://example.com)\n\n---",
+      "plain": "A short bio with emphasis.\n\nBackground\n\none\ntwo\n\nfirst\nsecond\n\nquoted\n\nSite",
+      "normalizations": [
+        { "surface": "entity", "construct": "heading", "action": "dropped" }
+      ]
+    },
+    {
+      "name": "entity-unsafe-link",
+      "profile": "entity-dossier/1",
+      "source": "[bad](javascript:alert(1)) and [ok](mailto:a@b.c)",
+      "canonical": "bad and [ok](mailto:a@b.c)",
+      "plain": "bad and ok",
+      "normalizations": [
+        { "surface": "entity", "construct": "link", "action": "link_text" }
+      ]
+    },
+    {
+      "name": "entity-degradation",
+      "profile": "entity-dossier/1",
+      "source": "![alt text](x.png) and `code`\n\n> quote\n\n- item",
+      "canonical": "alt text and code\n\n> quote\n\n- item",
+      "plain": "alt text and code\n\nquote\n\nitem",
+      "normalizations": [
+        { "surface": "entity", "construct": "image", "action": "alt_text" },
+        { "surface": "entity", "construct": "code", "action": "text" }
+      ]
+    },
+    {
+      "name": "entity-protocol-relative",
+      "profile": "entity-dossier/1",
+      "source": "[bad](//evil.example/x) and [also](data:text/html,x)",
+      "canonical": "bad and also",
+      "plain": "bad and also",
+      "normalizations": [
+        { "surface": "entity", "construct": "link", "action": "link_text" },
+        { "surface": "entity", "construct": "link", "action": "link_text" }
+      ]
+    }
+  ]
+}
