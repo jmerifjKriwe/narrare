@@ -269,6 +269,14 @@
       "canonical": "| a | b | |---|---| | 1 | 2 |",
       "plain": "| a | b | |---|---| | 1 | 2 |",
       "normalizations": []
+    },
+    {
+      "name": "entity-ordered-list-start",
+      "profile": "entity-dossier/1",
+      "source": "3. three\n4. four",
+      "canonical": "3. three\n4. four",
+      "plain": "three\nfour",
+      "normalizations": []
     }
   ]
 }

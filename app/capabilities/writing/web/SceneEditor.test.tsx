@@ -410,7 +410,8 @@ describe("the formatting affordance — scene-prose/1's marks and divider", () =
     expect(onChange).not.toHaveBeenCalled();
   });
 
-  it("enables exactly the scene profile's nodes and marks", async () => {    let instance: Editor | null = null;
+  it("enables exactly the scene profile's nodes and marks", async () => {
+    let instance: Editor | null = null;
     render(
       <SceneEditor
         body=""

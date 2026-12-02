@@ -39,8 +39,13 @@ _MD.validateLink = lambda _url: True  # type: ignore[method-assign]
 
 
 def _attr(token: Token, name: str) -> str | None:
+    """A token attribute as text: markdown-it stores `start` as an int."""
     value = token.attrGet(name)
-    return value if isinstance(value, str) else None
+    if isinstance(value, str):
+        return value
+    if isinstance(value, int):
+        return str(value)
+    return None
 
 
 def _parse_inline_tokens(tokens: list[Token]) -> list[Inline]:

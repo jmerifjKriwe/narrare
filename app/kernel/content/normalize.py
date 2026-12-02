@@ -74,14 +74,14 @@ def _clean(nodes: list[Inline]) -> list[Inline]:
             children = _trim_breaks(_clean(node.children))
             previous = out[-1] if out else None
             if isinstance(previous, Emphasis):
-                previous.children.extend(children)
+                previous.children = _clean([*previous.children, *children])
             else:
                 out.append(Emphasis(children))
         elif isinstance(node, Strong):
             children = _trim_breaks(_clean(node.children))
             previous = out[-1] if out else None
             if isinstance(previous, Strong):
-                previous.children.extend(children)
+                previous.children = _clean([*previous.children, *children])
             else:
                 out.append(Strong(children))
         elif isinstance(node, Link):

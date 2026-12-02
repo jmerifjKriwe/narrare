@@ -435,7 +435,10 @@ the file and the construct. The default degradation is deterministic:
 | blockquote | text + report | rendered |
 
 The exact mapping is pinned by tests; this table is the default, not a
-license to guess per file.
+license to guess per file. The parsers are CommonMark, not GFM: a pipe table
+is paragraph text under this pipeline, so the table row is the fallback for a
+source dialect that carries table nodes — the cells survive as text, and no
+table node is rendered or reported.
 
 The import report gains a dedicated `normalizations` array with one entry
 per degraded construct (`file`, `surface`, `construct`, `action`). It is a

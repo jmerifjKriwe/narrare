@@ -79,7 +79,7 @@ function cleanInlines(nodes: Inline[]): Inline[] {
       const children = trimBreaks(cleanInlines(node.children));
       const previous = out[out.length - 1];
       if (previous?.type === node.type) {
-        previous.children = [...previous.children, ...children];
+        previous.children = cleanInlines([...previous.children, ...children]);
       } else {
         out.push({ type: node.type, children });
       }
