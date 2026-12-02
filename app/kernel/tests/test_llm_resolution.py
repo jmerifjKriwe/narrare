@@ -270,6 +270,23 @@ def test_an_unknown_environment_name_refuses_loudly(
         environment_provider()
 
 
+def test_an_empty_environment_name_answers_with_the_fake(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An empty value is how a cleared field arrives; it means unset, not a typo.
+
+    Unraid writes every configured variable, so a cleared provider field reaches
+    the process as ``""`` rather than as an absent name. That must keep the
+    fake serving instead of refusing startup over an empty string.
+    """
+    monkeypatch.setenv("NARRE_LLM_PROVIDER", "")
+
+    resolved = environment_provider()
+
+    assert isinstance(resolved.provider, FakeProvider)
+    assert (resolved.kind, resolved.model) == ("fake", "fake")
+
+
 @pytest.mark.usefixtures("two_users")
 async def test_two_users_with_different_defaults_resolve_to_their_own() -> None:
     """Per-user isolation: each user's default serves their tasks, never the other's."""
