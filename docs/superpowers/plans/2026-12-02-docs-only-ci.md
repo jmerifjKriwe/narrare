@@ -13,11 +13,12 @@
 ## Global Constraints
 
 - Docs-only-Allowlist: `docs/` **ohne** `docs/demos/`, `README*`, `CHANGELOG.md`, `LICENSE`, `AGENTS.md`, `CONTRIBUTING.md`, `TESTING.md`, `SECURITY.md`, `ROADMAP.md`, `REVIEW.md`, `THIRD-PARTY-NOTICES.md`, `.github/*.md`, `.github/ISSUE_TEMPLATE/*.md`.
+- Top-Level-Docs matchen nur Dateien auf Repo-Ebene: `README*` deckt kein `README-runner/`-Verzeichnis, `AGENTS.md` kein `AGENTS.md.bak`, `LICENSE` kein `LICENSES/app.py`.
 - Demo- und Fuzz-Markdown sind **keine** Docs: `app/kernel/interchange/demos/**/*.md`, `fuzz/corpus/*.md`, `docs/demos/**`.
 - `--docs-only` fällt bei unlesbarem Diff auf `false` zurück (fail closed).
 - Required Checks bleiben `ci-required` und `release-gates-required`; es kommt kein neuer Required-Context hinzu.
 - `CodeQL` bleibt auf PRs unverändert.
-- `just test-docs` läuft ohne Datenbank (`--confcutdir=app/kernel/tests`).
+- `just test-docs` läuft ohne Datenbank (`--noconftest`).
 - Jeder Commit endet mit `Assisted-by: OpenCode (<model>)` über `git commit --trailer`.
 
 ## Review Focus
@@ -225,7 +226,7 @@ Im `resolve`-Step nach dem Capabilities-Output:
 
 ```bash
 docs_only=false
-if [ "$EVENT" = pull_request ]; then
+if [ "$EVENT" = pull_request ] && [ "$RELEASE_PR" != true ]; then
   docs_only=$(python3 scripts/affected.py $mode --docs-only 2>/dev/null || true)
   if [ "$docs_only" != true ]; then
     docs_only=false
@@ -234,6 +235,9 @@ fi
 echo "docs_only=$docs_only"
 echo "docs_only=$docs_only" >> "$GITHUB_OUTPUT"
 ```
+
+Ein Release-PR wird nicht geprobt, auch wenn sein Diff nur Prosa ist: sonst
+fiele `dependency-review` auf genau dem PR weg, der Abhängigkeiten ändert.
 
 - [ ] **Step 4: Tests grün laufen lassen**
 
@@ -257,16 +261,18 @@ git commit --trailer "Assisted-by: OpenCode (deepseek-v4.1-flash)" \
 - Modify: `scripts/tests/test_doc_paths.py`
 
 **Interfaces:**
-- `just test-docs` führt die beiden Doku-Testdateien ohne DB aus
+- `just test-docs` führt die drei Doku-Testdateien ohne DB aus; `--noconftest`
+  hält das DB-ladende `app/kernel/tests/conftest.py` heraus
 - `EXPLICIT` deckt die Top-Level-Docs ab
 
 - [ ] **Step 1: `just test-docs` Rezept ergänzen**
 
 ```make
-# Documentation gates: relative links, documented trees, screenshot README links.
-# No database: --confcutdir keeps app/conftest.py out of these file-only tests.
+# Documentation gates: relative links, documented trees, screenshot README links,
+# the feature inventory. No database: --noconftest keeps the DB-bearing
+# app/kernel/tests/conftest.py out — these file-only tests need no fixtures.
 test-docs:
-    uv run pytest --confcutdir=app/kernel/tests scripts/tests/test_doc_paths.py app/kernel/tests/test_screenshot_assets.py -q
+    uv run pytest --noconftest scripts/tests/test_doc_paths.py app/kernel/tests/test_screenshot_assets.py app/kernel/tests/test_feature_inventory.py -q
 ```
 
 - [ ] **Step 2: `EXPLICIT` erweitern**

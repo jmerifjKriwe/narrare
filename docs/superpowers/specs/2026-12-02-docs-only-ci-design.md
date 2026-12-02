@@ -43,6 +43,10 @@ the video and manifest tests. `app/kernel/interchange/demos/**/*.md` are
 demo content read by interchange tests. `fuzz/corpus/*.md` are fuzz inputs.
 Treating them as docs would skip the jobs that validate them.
 
+The top-level names match only files at the repository root: `README*` does
+not cover a `README-runner/` directory and `AGENTS.md` does not cover
+`AGENTS.md.bak`. The `docs/` and `.github/` entries are path patterns.
+
 ## Approaches considered
 
 - **A: only fix the E2E resolver.** Add Markdown to the inert set. Small and
@@ -62,18 +66,18 @@ Treating them as docs would skip the jobs that validate them.
   no E2E suite. A new `--docs-only` CLI mode prints `true` or `false` and
   fails closed.
 - The `changes` job adds `docs_only` to its outputs. It asks
-  `affected.py --docs-only` only on pull requests; push and dispatch report
-  `false`.
+  `affected.py --docs-only` only on pull requests that are not release PRs;
+  push and dispatch report `false`.
 - A docs-only pull request skips `tests`, `frontend`, `build`, `video-check`,
   `workflow-lint`, `dependency-review` and `e2e-suites`. `sonar` follows
   through its `needs`.
 - `lint-types` still runs. It carries `check-generated`, `gitleaks` and, for
   docs-only, a new `just test-docs` gate. It skips `just lint` and
   `just typecheck`, which a prose-only change cannot need.
-- `just test-docs` runs `scripts/tests/test_doc_paths.py` and
-  `app/kernel/tests/test_screenshot_assets.py` without the database
-  (`--confcutdir=app/kernel/tests`). `test_doc_paths.py` explicitly covers
-  the top-level docs.
+- `just test-docs` runs `scripts/tests/test_doc_paths.py`,
+  `app/kernel/tests/test_screenshot_assets.py` and
+  `app/kernel/tests/test_feature_inventory.py` without the database
+  (`--noconftest`). `test_doc_paths.py` explicitly covers the top-level docs.
 - `ci-required` treats a skipped heavy job as legitimate only when
   `docs_only` is true. It requires `lint-types` to succeed, requires
   `capabilities` to be `[]`, and reddens when a docs-only flag disagrees with

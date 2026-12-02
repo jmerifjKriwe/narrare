@@ -171,12 +171,15 @@ jobs:
           echo "capabilities=$capabilities"
           echo "capabilities=$capabilities" >> "$GITHUB_OUTPUT"
           # Whether a pull request touches documentation only. Only a pull
-          # request has a range to judge; a push owes nothing and a dispatch
-          # is a sweep, so both report false. The resolver fails closed, and
-          # anything that is not an explicit `true` — an error, an empty
-          # answer — stays false, so a broken read never skips a gate.
+          # request has a range to judge, and a release PR is not docs-only
+          # even when it touches only prose: probing it would skip
+          # `dependency-review` on the very PR that changes dependencies.
+          # A push owes nothing and a dispatch is a sweep, so both report
+          # false. The resolver fails closed, and anything that is not an
+          # explicit `true` — an error, an empty answer — stays false, so a
+          # broken read never skips a gate.
           docs_only=false
-          if [ "$EVENT" = pull_request ]; then
+          if [ "$EVENT" = pull_request ] && [ "$RELEASE_PR" != true ]; then
             # $mode splits deliberately, as it does above.
             # shellcheck disable=SC2086
             if ! docs_only=$(python3 scripts/affected.py $mode --docs-only 2>/dev/null); then

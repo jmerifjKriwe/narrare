@@ -79,20 +79,29 @@ INERT: tuple[str, ...] = (
 # from INERT because the CLI answers "is this change docs-only?" from it.
 # The exclusions are real content that happens to live under docs/ or carry
 # a Markdown name.
+#
+# Top-level prose is checked by name, not by a path prefix: `README*` was a
+# path glob and `LICENSE`/`AGENTS.md` were prefixes, so `README-runner/main.py`,
+# `LICENSES/app.py` and `AGENTS.md.bak` all read as documentation. A path with
+# no `/` is a top-level file, and only these exact names (or README's variants)
+# are prose.
 DOCS: tuple[str, ...] = (
     "docs/",
-    "README*",
-    "CHANGELOG.md",
-    "LICENSE",
-    "AGENTS.md",
-    "CONTRIBUTING.md",
-    "TESTING.md",
-    "SECURITY.md",
-    "ROADMAP.md",
-    "REVIEW.md",
-    "THIRD-PARTY-NOTICES.md",
     ".github/*.md",
     ".github/ISSUE_TEMPLATE/*.md",
+)
+DOCS_TOP_LEVEL: frozenset[str] = frozenset(
+    {
+        "CHANGELOG.md",
+        "LICENSE",
+        "AGENTS.md",
+        "CONTRIBUTING.md",
+        "TESTING.md",
+        "SECURITY.md",
+        "ROADMAP.md",
+        "REVIEW.md",
+        "THIRD-PARTY-NOTICES.md",
+    }
 )
 DOCS_EXCLUDE: tuple[str, ...] = ("docs/demos/",)
 
@@ -147,6 +156,10 @@ def _is_docs(path: str) -> bool:
     """A documentation path, unless an exclusion names it as real content."""
     if any(path.startswith(prefix) for prefix in DOCS_EXCLUDE):
         return False
+    if "/" not in path:
+        # Top-level prose is an exact name; a glob here matched a directory
+        # whose name merely starts with README.
+        return path.startswith("README") or path in DOCS_TOP_LEVEL
     return any(_matches(path, entry) for entry in DOCS)
 
 

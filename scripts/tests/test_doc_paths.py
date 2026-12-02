@@ -23,7 +23,12 @@ EXPLICIT = (
     SPEC.as_posix(),
     "docs/superpowers/follow-ups.md",
 )
-GLOBS = ("docs/_shared/*.md", "docs/architecture/**/*.md", "docs/user/*.md")
+GLOBS = (
+    "docs/_shared/*.md",
+    "docs/architecture/**/*.md",
+    "docs/features/*.md",
+    "docs/user/*.md",
+)
 FOUND = {path.relative_to(ROOT) for pattern in GLOBS for path in ROOT.glob(pattern)}
 DOCUMENTS = tuple(sorted({Path(name) for name in EXPLICIT} | FOUND))
 

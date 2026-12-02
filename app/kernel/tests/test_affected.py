@@ -538,6 +538,17 @@ def test_docs_only_requires_every_path():
     assert docs_only([]) is False
 
 
+@pytest.mark.parametrize("path", ["README-runner/main.py", "LICENSES/app.py", "AGENTS.md.bak"])
+def test_a_top_level_lookalike_is_not_docs(path: str):
+    """A path prefix matched a directory and a backup file; neither is prose."""
+    assert docs_only([path]) is False
+
+
+@pytest.mark.parametrize("path", ["README.md", "LICENSE"])
+def test_a_top_level_document_is_docs(path: str):
+    assert docs_only([path]) is True
+
+
 def test_docs_only_cli_true(repo_clean: Path):
     (repo_clean / "docs").mkdir(exist_ok=True)
     (repo_clean / "docs" / "x.md").write_text("x\n", encoding="utf-8")
