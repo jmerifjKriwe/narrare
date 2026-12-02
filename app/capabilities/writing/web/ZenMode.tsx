@@ -49,13 +49,14 @@
 import { useEffect, useRef, useState } from "react";
 
 import type { Novel } from "@shell/lib/api/client";
-import { useTranslation } from "@shell/lib/i18n";
+import { type MessageKey, useTranslation } from "@shell/lib/i18n";
 import type { SaveStatus } from "@shell/lib/saveStatus";
 import { Icon } from "@shell/ui/icons";
 
 import { todayState } from "./activity";
 import { PromptBar } from "./PromptBar";
 import { SceneEditor } from "./SceneEditor";
+import type { SceneSplitRequest } from "./SceneSplit";
 import { Spinner } from "./TreeDialogs";
 import {
   formatClock,
@@ -99,6 +100,8 @@ export function ZenMode({
   status,
   conflict = false,
   onOverwrite,
+  onSplit,
+  splitRequest,
 }: {
   novel: Novel;
   /** The active scene — the room's prose, overline and chapter head. */
@@ -127,6 +130,11 @@ export function ZenMode({
   conflict?: boolean;
   /** Land the held body over the other tab's copy. */
   onOverwrite: () => void;
+  /** The page's confirmed split (the scene-prose/2 change) — the room's
+   *  editor carries the same command as the desk's. */
+  onSplit?: (request: SceneSplitRequest) => Promise<MessageKey | null>;
+  /** A menu-originated split for this scene — the page's request token. */
+  splitRequest?: { token: number; sceneId: string };
 }) {
   const t = useTranslation();
   const roomRef = useRef<HTMLDivElement>(null);
@@ -352,6 +360,7 @@ export function ZenMode({
               indent) and the dimming ride globals.css's .zen-prose rules. */}
           <div className="zen-prose" data-testid="zen-prose">
             <SceneEditor
+              key={entry.scene.id}
               body={entry.scene.body}
               label={t("writing.workspace.editor.proseLabel")}
               continuation={continuation}
@@ -361,6 +370,9 @@ export function ZenMode({
               autoFocus
               editable={!zenBusy}
               onChange={handleBodyChange}
+              onSplit={onSplit}
+              splitRequest={splitRequest}
+              bodyVersion={entry.scene.body_version}
             />
           </div>
           {/* The draft's end mark is muted/45 (zen-focus-2.html:265, 1.8:1) —

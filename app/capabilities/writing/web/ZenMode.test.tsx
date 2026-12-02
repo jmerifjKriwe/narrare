@@ -436,3 +436,37 @@ describe("the room's keyboard discipline", () => {
     expect(request).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("the split inside the room — the editor follows the scene", () => {
+  it("keys the editor by scene id, so the created scene re-initializes the document", async () => {
+    const utils = renderZen();
+    const box = await screen.findByRole("textbox", {
+      name: de["writing.workspace.editor.proseLabel"],
+    });
+    await waitFor(() => expect(box.textContent).toContain("Dritter Absatz schließt ab."));
+
+    const continuation = utils.continuation;
+    const onBodyChange = vi.fn();
+    const onExit = vi.fn();
+    const onOverwrite = vi.fn();
+    utils.rerender(
+      <ZenMode
+        novel={NOVEL}
+        entry={{ scene: { ...SCENE, id: "s-after-split", body: "Der neue Anfang." }, chapter: CHAPTER }}
+        todayWords={412}
+        continuation={continuation}
+        onBodyChange={onBodyChange}
+        onExit={onExit}
+        zenBusy={false}
+        status="idle"
+        conflict={false}
+        onOverwrite={onOverwrite}
+      />,
+    );
+    await waitFor(() =>
+      expect(
+        screen.getByRole("textbox", { name: de["writing.workspace.editor.proseLabel"] }).textContent,
+      ).toContain("Der neue Anfang."),
+    );
+  });
+});

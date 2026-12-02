@@ -32,6 +32,7 @@ import { applyLocale } from "@shell/lib/locale";
 import { de } from "@shell/lib/test/catalogs";
 
 import { ghostTabAccepts, SceneEditor } from "./SceneEditor";
+import { isSplitAcceleratorInput, splitDraftFromEditor } from "./SceneSplit";
 import { sceneDocFromText, sceneTextFromDoc } from "./sceneDoc";
 import { LeaveGuardDialog } from "./WorkspaceStates";
 import { useAutosave, AUTOSAVE_DELAY_MS } from "./useAutosave";
@@ -1541,5 +1542,196 @@ describe("paste and drop go through the scene profile", () => {
     );
     await waitFor(() => expect(box.textContent).toContain("Kapitel"));
     expect(box.textContent).not.toContain("#");
+  });
+});
+
+describe("the confirmed split — the draft at the caret, the panel, the shortcut", () => {
+  async function mount(body: string, props: Partial<Parameters<typeof SceneEditor>[0]> = {}) {
+    let instance: Editor | null = null;
+    const utils = render(
+      <SceneEditor
+        body={body}
+        onChange={() => {}}
+        label="Prosa"
+        onReady={(editor) => {
+          instance = editor;
+        }}
+        {...props}
+      />,
+    );
+    const editor = await editorOf(() => instance);
+    return { ...utils, editor };
+  }
+
+  function select(editor: Editor, text: string) {
+    act(() => {
+      editor.commands.setTextSelection(textPosition(editor, text));
+    });
+  }
+
+  function paste(text: string) {
+    return {
+      getData: (type: string) => (type === "text/plain" ? text : ""),
+      files: [],
+    };
+  }
+
+  it("a paragraph becomes the title; the slices exclude exactly that paragraph", async () => {
+    const { editor } = await mount("Erster Absatz.\n\nTitel der Szene.\n\nDritter Absatz.");
+    select(editor, "Titel der Szene");
+    expect(splitDraftFromEditor(editor, "shortcut")).toEqual({
+      defaultTitle: "Titel der Szene.",
+      before: "Erster Absatz.",
+      after: "Dritter Absatz.",
+      marker: false,
+    });
+  });
+
+  it("the `## ` marker is always removed and never becomes the title", async () => {
+    const { editor } = await mount("Vorher.\n\n\\##\n\nNachher.");
+    select(editor, "##");
+    expect(splitDraftFromEditor(editor, "accelerator")).toEqual({
+      defaultTitle: "",
+      before: "Vorher.",
+      after: "Nachher.",
+      marker: true,
+    });
+  });
+
+  it("a list block splits before the list, with an empty default title", async () => {
+    const { editor } = await mount("- eins\n- zwei\n\nDanach.");
+    select(editor, "zwei");
+    expect(splitDraftFromEditor(editor, "shortcut")).toEqual({
+      defaultTitle: "",
+      before: "",
+      after: "- eins\n- zwei\n\nDanach.",
+      marker: false,
+    });
+  });
+
+  it("isSplitAcceleratorInput sees only the space after `##` in an empty top-level paragraph", async () => {
+    const { editor } = await mount("\\##");
+    const end = editor.state.doc.resolve(textPosition(editor, "##")).end();
+    expect(isSplitAcceleratorInput(editor.state, end, end, " ")).toBe(true);
+    // A space anywhere else, or another character, is no command.
+    expect(isSplitAcceleratorInput(editor.state, end - 1, end - 1, " ")).toBe(false);
+    expect(isSplitAcceleratorInput(editor.state, end, end, "x")).toBe(false);
+
+    const { editor: prose } = await mount("Text.");
+    const proseInside = textPosition(prose, "Text.");
+    expect(isSplitAcceleratorInput(prose.state, proseInside, proseInside, " ")).toBe(false);
+
+    const { editor: list } = await mount("- \\##\n- zwei");
+    const listInside = textPosition(list, "##");
+    expect(isSplitAcceleratorInput(list.state, listInside, listInside, " ")).toBe(false);
+  });
+
+  it("a splitRequest token opens the labelled panel, focuses the title and cancels clean", async () => {
+    const onChange = vi.fn();
+    const onSplit = vi.fn(async () => null);
+    render(
+      <SceneEditor
+        body="Erster Absatz.\n\nZweiter Absatz."
+        onChange={onChange}
+        label="Prosa"
+        onSplit={onSplit}
+        splitRequest={{ token: 1, sceneId: "s1" }}
+      />,
+    );
+    const panel = await screen.findByRole("dialog", {
+      name: de["writing.workspace.split.title"],
+    });
+    expect(within(panel).getByTestId("scene-split-preview").textContent).toBe(
+      de["writing.workspace.split.preview"],
+    );
+    expect(within(panel).getByText(de["writing.workspace.split.body"])).toBeTruthy();
+    expect(document.activeElement).toBe(
+      within(panel).getByLabelText(de["writing.workspace.split.titleLabel"]),
+    );
+    fireEvent.click(within(panel).getByRole("button", { name: de["writing.workspace.split.cancel"] }));
+    expect(screen.queryByTestId("scene-split-panel")).toBeNull();
+    expect(onSplit).not.toHaveBeenCalled();
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("Mod-Shift-Enter opens the panel; confirm sends the canonical request and closes on null", async () => {
+    const onSplit = vi.fn(async () => null);
+    const { editor } = await mount("Erster Absatz.\n\nTitel der Szene.\n\nDritter Absatz.", { onSplit });
+    select(editor, "Titel der Szene");
+    fireEvent.keyDown(screen.getByRole("textbox"), {
+      key: "Enter",
+      ctrlKey: true,
+      shiftKey: true,
+    });
+    const panel = await screen.findByTestId("scene-split-panel");
+    fireEvent.click(within(panel).getByRole("button", { name: de["writing.workspace.split.confirm"] }));
+    await waitFor(() => expect(onSplit).toHaveBeenCalledTimes(1));
+    expect(onSplit).toHaveBeenCalledWith({
+      title: "Titel der Szene.",
+      before: "Erster Absatz.",
+      after: "Dritter Absatz.",
+      originalBody: "Erster Absatz.\n\nTitel der Szene.\n\nDritter Absatz.",
+      expectedVersion: null,
+    });
+    await waitFor(() => expect(screen.queryByTestId("scene-split-panel")).toBeNull());
+  });
+
+  it("an empty title keeps the paragraph in the new scene — no text is lost", async () => {
+    const onSplit = vi.fn(async () => null);
+    const { editor } = await mount("Erster Absatz.\n\nTitel der Szene.\n\nDritter Absatz.", { onSplit });
+    select(editor, "Titel der Szene");
+    fireEvent.keyDown(screen.getByRole("textbox"), {
+      key: "Enter",
+      ctrlKey: true,
+      shiftKey: true,
+    });
+    const input = await screen.findByLabelText(de["writing.workspace.split.titleLabel"]);
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    await user.clear(input);
+    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.split.confirm"] }));
+    await waitFor(() => expect(onSplit).toHaveBeenCalledTimes(1));
+    expect(onSplit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: "",
+        before: "Erster Absatz.",
+        after: "Titel der Szene.\n\nDritter Absatz.",
+      }),
+    );
+  });
+
+  it("an error key keeps the panel open and shows the localized message", async () => {
+    const onSplit = vi.fn(async () => "writing.workspace.split.failed" as const);
+    const { editor } = await mount("Erster Absatz.\n\nZweiter Absatz.", { onSplit });
+    select(editor, "Zweiter Absatz.");
+    fireEvent.keyDown(screen.getByRole("textbox"), {
+      key: "Enter",
+      ctrlKey: true,
+      shiftKey: true,
+    });
+    fireEvent.click(
+      await screen.findByRole("button", { name: de["writing.workspace.split.confirm"] }),
+    );
+    const error = await screen.findByTestId("scene-split-error");
+    expect(error.textContent).toBe(de["writing.workspace.split.failed"]);
+    expect(screen.getByTestId("scene-split-panel")).toBeTruthy();
+  });
+
+  it("the shortcut stands down while a foreground overlay owns the keyboard", async () => {
+    const { editor } = await mount("Erster Absatz.", { onSplit: async () => null, overlayOpen: true });
+    select(editor, "Erster Absatz.");
+    fireEvent.keyDown(screen.getByRole("textbox"), {
+      key: "Enter",
+      ctrlKey: true,
+      shiftKey: true,
+    });
+    expect(screen.queryByTestId("scene-split-panel")).toBeNull();
+  });
+
+  it("a pasted `## ` line never opens the command — the accelerator is typing only", async () => {
+    render(<SceneEditor body="Start." onChange={() => {}} label="Prosa" onSplit={async () => null} />);
+    const box = await screen.findByRole("textbox");
+    fireEvent.paste(box, { clipboardData: paste("## Titel") });
+    await waitFor(() => expect(box.textContent).toContain("Titel"));
+    expect(screen.queryByTestId("scene-split-panel")).toBeNull();
   });
 });

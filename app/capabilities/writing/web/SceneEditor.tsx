@@ -81,6 +81,14 @@
  * `editable` prop — TipTap's setEditable, no update emission, no remount —
  * so keystrokes in the window cannot die with the unmount; the ghost's Tab
  * acceptance waits with the lock.
+ *
+ * The confirmed split (the scene-prose/2 change): `## ` at the start of an
+ * empty top-level paragraph, Mod-Shift-Enter, or the scene row's menu opens
+ * the non-modal panel under the prose. The accelerator is a
+ * `handleTextInput` prop, so a paste or drop can never open it; the panel's
+ * open state stands the ghost down on Esc, and the prose locks while it
+ * stands (the slices were cut at open). Nothing is written until confirm,
+ * and Cancel leaves the typed marker as literal text.
  */
 import { EditorContent, useEditor, useEditorState } from "@tiptap/react";
 import { Extension, type Editor } from "@tiptap/core";
@@ -98,7 +106,16 @@ import { Icon } from "@shell/ui/icons";
 import { SceneProse } from "./SceneProse";
 import { sceneDocFromText, scenePlainText, sceneTextFromDoc } from "./sceneDoc";
 import { inspectClipboard, type ClipboardPayload } from "./sceneClipboard";
-import { activeSentence, type Continuation, type ZenFocusMode } from "./workspace";
+import {
+  isSplitAcceleratorInput,
+  SceneSplitPanel,
+  splitAfter,
+  splitDraftFromEditor,
+  type SceneSplitDraft,
+  type SceneSplitRequest,
+  type SceneSplitSource,
+} from "./SceneSplit";
+import { activeSentence, takeEditorFocus, type Continuation, type ZenFocusMode } from "./workspace";
 
 /** The report's construct labels — every profile degradation the clipboard
  *  can produce, in the reader's language. */
@@ -525,6 +542,9 @@ export function SceneEditor({
   autoFocus,
   editable = true,
   language = null,
+  onSplit,
+  splitRequest,
+  bodyVersion = null,
 }: {
   /** The scene's plain body — initializes the document once (mount-only). */
   body: string;
@@ -563,6 +583,20 @@ export function SceneEditor({
    *  `:lang()` rules pick the faces; absent or null, the prose keeps the
    *  interface's language. */
   language?: string | null;
+  /** The page's confirmed split (spec §6.2). The editor computes the
+   *  canonical slices and the title the caret yields; a `null` answer
+   *  closes the panel, a message key keeps it open with the localized
+   *  error. Absent, the command is not offered (the read-only faces). */
+  onSplit?: (request: SceneSplitRequest) => Promise<MessageKey | null>;
+  /** A menu-originated command for the page's active scene — the token
+   *  makes one request one open, even across the selection remount that a
+   *  row menu's inactive scene asks for. The `sceneId` lets the page hand
+   *  the request only to the editor that now owns it. */
+  splitRequest?: { token: number; sceneId: string };
+  /** The old scene's prose stamp (`SceneRead.body_version`) the split
+   *  carries as its compare-and-swap guard. Absent or null, the split is
+   *  the explicit overwrite. */
+  bodyVersion?: string | null;
 }) {
   const emit = useRef(onChange);
   emit.current = onChange;
@@ -575,13 +609,81 @@ export function SceneEditor({
   // must yield in that same turn, before a passive re-subscription exists
   // (#1135). The effect below subscribes once; this ref carries the live flag.
   const overlayOpenRef = useRef(overlayOpen);
-  overlayOpenRef.current = overlayOpen;
   const phase = continuation?.phase ?? "idle";
   // The paste/drop report: construct keys, or null when there is nothing to
   // say. The editor instance rides a ref so the handlers live in the
   // editorProps object without rebuilding the editor.
   const [pasteReport, setPasteReport] = useState<string[] | null>(null);
   const editorRef = useRef<Editor | null>(null);
+  // The confirmed split (spec §6.2): the draft at the caret, the one
+  // request's busy/error faces, and the original body the failure path
+  // re-schedules. The open flag is read at event time (the accelerator, the
+  // shortcut, the ghost's Esc), like the overlay flag above.
+  const [splitDraft, setSplitDraft] = useState<SceneSplitDraft | null>(null);
+  const [splitBusy, setSplitBusy] = useState(false);
+  const [splitError, setSplitError] = useState<MessageKey | null>(null);
+  const splitOpenRef = useRef(false);
+  const originalBodyRef = useRef("");
+  const consumedSplitToken = useRef(0);
+  const onSplitRef = useRef(onSplit);
+  onSplitRef.current = onSplit;
+  const bodyVersionRef = useRef(bodyVersion);
+  bodyVersionRef.current = bodyVersion;
+  // The panel's Escape and the ghost's capture listener must see the panel
+  // as foreground: an open command owns the press, and the ghost waits.
+  overlayOpenRef.current = overlayOpen || splitDraft !== null;
+
+  const openSplit = useCallback((source: SceneSplitSource) => {
+    const instance = editorRef.current;
+    if (instance === null || !instance.isEditable || splitOpenRef.current) return;
+    const draft = splitDraftFromEditor(instance, source);
+    if (draft === null) return;
+    originalBodyRef.current = sceneTextFromDoc(instance.getJSON());
+    splitOpenRef.current = true;
+    setSplitError(null);
+    setSplitBusy(false);
+    setSplitDraft(draft);
+  }, []);
+
+  /** Close the panel; a cancel (or a landed confirm) returns the caret to
+   *  the prose. Cancel changes nothing — the typed `## ` stays literal. */
+  function closeSplit(returnFocus: boolean) {
+    splitOpenRef.current = false;
+    setSplitDraft(null);
+    setSplitError(null);
+    setSplitBusy(false);
+    if (returnFocus) editorRef.current?.commands.focus();
+  }
+
+  /** One confirm, one answer: the page's request. A null result closes; a
+   *  message key keeps the panel open with its localized error. The
+   *  original body is read HERE, not at open: the accelerator's space lands
+   *  after the panel exists, and a failed request must re-schedule every
+   *  typed character. */
+  async function confirmSplit(title: string) {
+    const draft = splitDraft;
+    const handler = onSplitRef.current;
+    if (draft === null || handler === undefined || splitBusy) return;
+    setSplitBusy(true);
+    setSplitError(null);
+    try {
+      const instance = editorRef.current;
+      const message = await handler({
+        title: title.trim(),
+        before: draft.before,
+        after: splitAfter(draft, title),
+        originalBody:
+          instance === null ? originalBodyRef.current : sceneTextFromDoc(instance.getJSON()),
+        expectedVersion: bodyVersionRef.current ?? null,
+      });
+      if (message === null) closeSplit(true);
+      else setSplitError(message);
+    } catch {
+      setSplitError("writing.workspace.split.failed");
+    } finally {
+      setSplitBusy(false);
+    }
+  }
 
   const handleClipboard = useCallback(
     (payload: ClipboardPayload, at?: number): boolean => {
@@ -625,6 +727,17 @@ export function SceneEditor({
           html: data.getData("text/html"),
           files: Array.from(data.files, (file) => file.type),
         });
+      },
+      // The `## ` accelerator is real TYPING only: paste and drop run
+      // through handlePaste/handleDrop and never reach this prop, so they
+      // can never open the command (spec §6.2). The space is left to be
+      // inserted — cancel keeps the typed marker as literal text.
+      handleTextInput: (view, from, to, text) => {
+        if (overlayOpenRef.current) return false;
+        if (isSplitAcceleratorInput(view.state, from, to, text)) {
+          openSplit("accelerator");
+        }
+        return false;
       },
       handleDrop: (view, event, _slice, moved) => {
         if (moved) return false;
@@ -704,11 +817,14 @@ export function SceneEditor({
   // a lock is not an edit, and a phantom onChange would schedule an autosave
   // of unchanged words. The effect runs on the live instance, so the lock
   // falls and lifts without a remount (a remount would re-initialize the
-  // body — the very loss the window exists to prevent).
+  // body — the very loss the window exists to prevent). An open split panel
+  // is the second lock: its preview was cut at open, so editing behind it
+  // would make the promised slices a lie.
+  const canEdit = editable && splitDraft === null;
   useEffect(() => {
     if (editor === null) return;
-    if (editor.isEditable !== editable) editor.setEditable(editable, false);
-  }, [editor, editable]);
+    if (editor.isEditable !== canEdit) editor.setEditable(canEdit, false);
+  }, [editor, canEdit]);
 
   // The manuscript's language rides the ProseMirror element itself, so the
   // prose's own faces resolve there (globals.css's :lang() rules) and a
@@ -721,10 +837,25 @@ export function SceneEditor({
   }, [editor, language]);
 
   // The zen entry's seat: the caret lands at the prose tail once the
-  // instance exists — the writer continues where the scene stands.
+  // instance exists — the writer continues where the scene stands. The
+  // page's split handoff rides the same seat: the created scene's editor
+  // asks for the focus through the module flag (the desk's zen-return
+  // pattern), consumed exactly once by the instance that mounts.
   useEffect(() => {
-    if (editor !== null && autoFocus) editor.commands.focus("end");
+    if (editor === null) return;
+    const owed = takeEditorFocus();
+    if (autoFocus || owed) editor.commands.focus("end");
   }, [editor, autoFocus]);
+
+  // A menu-originated split: one request token opens one panel. The token
+  // is consumed on the instance that owns the scene, so a later remount
+  // (a save's refetch never remounts, a selection does) cannot replay it.
+  useEffect(() => {
+    if (editor === null || splitRequest === undefined) return;
+    if (splitRequest.token <= 0 || splitRequest.token === consumedSplitToken.current) return;
+    consumedSplitToken.current = splitRequest.token;
+    openSplit("menu");
+  }, [editor, splitRequest, openSplit]);
 
   /** Tab's acceptance: the proposal's normalized text joins the tail, an
    *  empty scene takes it alone. The insertion emits through onUpdate →
@@ -794,6 +925,7 @@ export function SceneEditor({
       if (
         event.key === "Enter" &&
         (event.ctrlKey || event.metaKey) &&
+        !event.shiftKey &&
         proposal.phase === "pending"
       ) {
         const target = event.target;
@@ -807,6 +939,25 @@ export function SceneEditor({
     document.addEventListener("keydown", onKey, true);
     return () => document.removeEventListener("keydown", onKey, true);
   }, []);
+
+  // The split command's keyboard door: Mod-Shift-Enter in the prose opens
+  // the same confirmation the `## ` accelerator and the scene menu do. A
+  // foreground overlay owns the keyboard first; the panel itself is covered
+  // by the overlay ref (an open command never opens a second one).
+  useEffect(() => {
+    function onKey(event: KeyboardEvent) {
+      if (event.repeat) return;
+      if (!(event.key === "Enter" && event.shiftKey && (event.ctrlKey || event.metaKey))) return;
+      if (overlayOpenRef.current) return;
+      const target = event.target;
+      if (!(target instanceof HTMLElement) || target.closest(".workspace-prose-live") === null) return;
+      event.preventDefault();
+      event.stopPropagation();
+      openSplit("shortcut");
+    }
+    document.addEventListener("keydown", onKey, true);
+    return () => document.removeEventListener("keydown", onKey, true);
+  }, [openSplit]);
 
   // The streaming start moves the caret to the prose tail — the ghost
   // appears where the writer now sits, and Tab's seat is ready. The focus
@@ -968,6 +1119,18 @@ export function SceneEditor({
         // inside, gone when it leaves (the MarkdownEditor's F18 pattern).
         className={`workspace-prose-live ${SERIF} rounded text-[1.18rem] leading-[1.85] text-foreground/95 focus-within:ring-2 focus-within:ring-focus md:text-[1.22rem]`}
       />
+      {/* The confirmed split — non-modal, under the prose it would cut.
+          Nothing is written until its confirm; Cancel leaves the typed
+          marker exactly where it stands. */}
+      {splitDraft !== null && (
+        <SceneSplitPanel
+          draft={splitDraft}
+          busy={splitBusy}
+          error={splitError}
+          onConfirm={(title) => void confirmSplit(title)}
+          onCancel={() => closeSplit(true)}
+        />
+      )}
       {/* The ghost's voice — visually hidden, mounted empty, filled at each
           phase transition (the effect above: the stream's start and the
           arrival). It stands whenever the ghost layer does, so the words

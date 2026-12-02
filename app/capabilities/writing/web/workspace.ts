@@ -35,6 +35,7 @@ import {
   type Series,
   type Storyboard,
 } from "@shell/lib/api/client";
+import type { components } from "@shell/lib/api/schema";
 import { readAnswer } from "@shell/lib/api/sse";
 import { catalogs } from "@shell/lib/generated/catalogs";
 import type { MessageKey } from "@shell/lib/i18n";
@@ -455,6 +456,144 @@ export function useDeleteScene(
     },
     onSuccess: (_data, { chapterId }) => invalidateSceneReads(chapterId, novelId),
   });
+}
+
+// --- The confirmed split (the scene-prose/2 change) ------------------------
+//
+// The editor computes the canonical slices at the caret; the page discards
+// the pending autosave draft first, then makes ONE request. The server's
+// answer carries both halves, so the cache is written from the truth rather
+// than a second PUT chain (the plan's atomicity rule). Undo is the second
+// one-shot request: it restores the original body and removes the created
+// row only when its carried stamps still match.
+
+/** The split request: the old scene, its chapter (the cache key), the two
+ *  canonical slices, the new title and the prose stamp the document was
+ *  written from. */
+export interface SplitSceneInput {
+  sceneId: string;
+  chapterId: string;
+  title: string;
+  before: string;
+  after: string;
+  expectedVersion: string | null;
+}
+
+/** The undo request: the original body, the scene the split created, and
+ *  both post-split stamps (the compare-and-swap guard). */
+export interface UndoSplitInput {
+  sceneId: string;
+  chapterId: string;
+  body: string;
+  nextSceneId: string;
+  expectedVersion: string | null;
+  nextExpectedVersion: string | null;
+}
+
+/** Split a scene at the writer's line: one POST, both halves back. The
+ *  structure family refetches (word counts, the book's totals, the day's
+ *  words); the scene list is written by the page from the returned pair,
+ *  never by a second save chain. */
+export function useSplitScene(
+  novelId: string,
+): UseMutationResult<components["schemas"]["SceneSplitRead"], Error, SplitSceneInput> {
+  return useMutation({
+    mutationFn: async ({
+      sceneId,
+      title,
+      before,
+      after,
+      expectedVersion,
+    }: SplitSceneInput) => {
+      const { data, response } = await client.POST("/api/writing/scenes/{scene_id}/split", {
+        params: { path: { scene_id: sceneId } },
+        body: {
+          title,
+          before,
+          after,
+          ...(expectedVersion !== null ? { expected_version: expectedVersion } : {}),
+        },
+      });
+      if (!response.ok || !data) {
+        throw Object.assign(refused("scene split refused", response.status), {
+          status: response.status,
+        });
+      }
+      return data;
+    },
+    onSuccess: () => invalidateStructureReads(novelId),
+  });
+}
+
+/** Undo one split: the restored body returns, the created scene goes. The
+ *  structure family refetches; the page rewrites the scene list from the
+ *  answer and removes the created row. */
+export function useUndoSplit(
+  novelId: string,
+): UseMutationResult<Scene, Error, UndoSplitInput> {
+  return useMutation({
+    mutationFn: async ({
+      sceneId,
+      body,
+      nextSceneId,
+      expectedVersion,
+      nextExpectedVersion,
+    }: UndoSplitInput) => {
+      const { data, response } = await client.POST(
+        "/api/writing/scenes/{scene_id}/split/undo",
+        {
+          params: { path: { scene_id: sceneId } },
+          body: {
+            body,
+            next_scene_id: nextSceneId,
+            ...(expectedVersion !== null ? { expected_version: expectedVersion } : {}),
+            ...(nextExpectedVersion !== null
+              ? { next_expected_version: nextExpectedVersion }
+              : {}),
+          },
+        },
+      );
+      if (!response.ok || !data) {
+        throw Object.assign(refused("scene split undo refused", response.status), {
+          status: response.status,
+        });
+      }
+      return data;
+    },
+    onSuccess: () => invalidateStructureReads(novelId),
+  });
+}
+
+/** The scene list after a split, written from the server's pair: the two
+ *  returned rows replace their own copies, the rows at and after the new
+ *  position close the gap the insertion opened. */
+export function splitScenesInCache(
+  rows: readonly Scene[],
+  scene: Scene,
+  created: Scene,
+): Scene[] {
+  const others = rows
+    .filter((row) => row.id !== scene.id && row.id !== created.id)
+    .map((row) => (row.position >= created.position ? { ...row, position: row.position + 1 } : row));
+  return [...others, scene, created].sort((a, b) => a.position - b.position);
+}
+
+/** The scene list after an undo: the restored old row replaces its
+ *  post-split copy, the created row goes, and the survivors close the gap. */
+export function undoSplitScenesInCache(
+  rows: readonly Scene[],
+  restored: Scene,
+  removedId: string,
+): Scene[] {
+  const removed = rows.find((row) => row.id === removedId);
+  const others = rows
+    .filter((row) => row.id !== removedId && row.id !== restored.id)
+    .map((row) =>
+      removed !== undefined && row.position > removed.position
+        ? { ...row, position: row.position - 1 }
+        : row,
+    );
+  return [...others, restored].sort((a, b) => a.position - b.position);
 }
 
 /** The 409's stored ids, when the refusal is the order mismatch — the
@@ -1067,4 +1206,27 @@ export function takeDeskFocus(): boolean {
  *  page that asked it, never the next mount's door. */
 export function clearDeskFocus(): void {
   deskFocusPending = false;
+}
+
+// The split's focus handoff. The created scene's editor mounts in the
+// selection's commit; a timer or a rAF would race that commit (the door's
+// lesson above). The page sets the flag before it selects the new scene and
+// the editor instance that mounts takes it exactly once — the same
+// deterministic seat the desk's door uses.
+let editorFocusPending = false;
+
+export function requestEditorFocus(): void {
+  editorFocusPending = true;
+}
+
+export function takeEditorFocus(): boolean {
+  const pending = editorFocusPending;
+  editorFocusPending = false;
+  return pending;
+}
+
+/** The page's unmount clears the pending seat — the flag dies with the
+ *  page that asked it, never the next mount's editor. */
+export function clearEditorFocus(): void {
+  editorFocusPending = false;
 }

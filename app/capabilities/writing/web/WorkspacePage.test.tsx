@@ -19,6 +19,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
 import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { Editor } from "@tiptap/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // The full-suite run spawns one worker per file (46 on this repo) on a
@@ -43,6 +44,7 @@ vi.mock("@shell/lib/api/client", () => ({
  *  other leg keeps its behavior. */
 const editorProps = vi.hoisted(() => ({
   current: null as { overlayOpen?: boolean } | null,
+  instance: null as unknown,
 }));
 
 vi.mock("./SceneEditor", async (importOriginal) => {
@@ -52,7 +54,15 @@ vi.mock("./SceneEditor", async (importOriginal) => {
     ...actual,
     SceneEditor: (props: Parameters<typeof RealSceneEditor>[0]) => {
       editorProps.current = props;
-      return <RealSceneEditor {...props} />;
+      return (
+        <RealSceneEditor
+          {...props}
+          onReady={(editor) => {
+            editorProps.instance = editor;
+            props.onReady?.(editor);
+          }}
+        />
+      );
     },
   };
 });
@@ -231,6 +241,14 @@ let chapterOrderAnswer: (body: { chapter_ids: string[] }) => Promise<{ data?: un
 let sceneOrderAnswer: (chapterId: string, body: { ids: string[] }) => Promise<{ data?: unknown; error?: unknown; response: Response }>;
 let deleteChapterAnswer: (chapterId: string) => Promise<{ data?: unknown; response: Response }>;
 let deleteSceneAnswer: (sceneId: string) => Promise<{ data?: unknown; response: Response }>;
+let splitSceneAnswer: (
+  sceneId: string,
+  body: { title: string; before: string; after: string; expected_version?: string },
+) => Promise<{ data?: unknown; response: Response }>;
+let undoSplitAnswer: (
+  sceneId: string,
+  body: { body: string; next_scene_id: string },
+) => Promise<{ data?: unknown; response: Response }>;
 
 const CH3: Chapter = { ...CH2, id: "c3", position: 2, title: "Drittes Kapitel", scene_count: 0, word_count: 0 };
 const NEW_CHAPTER: Chapter = { ...CH1, id: "c-new", position: 0, title: "", scene_count: 0, word_count: 0 };
@@ -260,10 +278,22 @@ function scriptApi() {
     if (path === "/api/knowledge/novels/{novel_id}/findings") return { data: [], response: ok() };
     throw new Error(`unexpected request: ${path}`);
   });
-  api.POST.mockImplementation(async (path: string, init?: { params?: { path?: Record<string, string> } }) => {
+  api.POST.mockImplementation(async (path: string, init?: { params?: { path?: Record<string, string> }; body?: Record<string, unknown> }) => {
     if (path === "/api/writing/novels/{novel_id}/chapters") return postChapterAnswer();
     if (path === "/api/writing/chapters/{chapter_id}/scenes") {
       return postSceneAnswer(init?.params?.path?.chapter_id ?? "");
+    }
+    if (path === "/api/writing/scenes/{scene_id}/split") {
+      return splitSceneAnswer(
+        init?.params?.path?.scene_id ?? "",
+        (init?.body ?? {}) as { title: string; before: string; after: string; expected_version?: string },
+      );
+    }
+    if (path === "/api/writing/scenes/{scene_id}/split/undo") {
+      return undoSplitAnswer(
+        init?.params?.path?.scene_id ?? "",
+        (init?.body ?? {}) as { body: string; next_scene_id: string },
+      );
     }
     throw new Error(`unexpected POST: ${path}`);
   });
@@ -350,6 +380,10 @@ beforeEach(() => {
   sceneOrderAnswer = async () => ({ data: undefined, response: noContent() });
   deleteChapterAnswer = async () => ({ data: undefined, response: noContent() });
   deleteSceneAnswer = async () => ({ data: undefined, response: noContent() });
+  splitSceneAnswer = async () => ({ data: undefined, response: new Response(null, { status: 500 }) });
+  undoSplitAnswer = async () => ({ data: undefined, response: new Response(null, { status: 500 }) });
+  editorProps.current = null;
+  editorProps.instance = null;
   scriptApi();
 });
 
@@ -2072,5 +2106,189 @@ describe("book settings and the goal setters (Task 19) — the page's doors", ()
         de["writing.workspace.ribbon.targetValue"].replace("{count, number}", "765").replace("{target, number}", "1.000"),
       ),
     ).toBeTruthy();
+  }, 15000);
+});
+
+describe("the confirmed scene split — menu, atomic request, focus and one undo", () => {
+  const SPLIT = de["writing.workspace.tree.splitScene"];
+  const CONFIRM = de["writing.workspace.split.confirm"];
+  const UNDO = de["writing.workspace.split.undoAction"];
+  const ORIGINAL = "Erster Absatz.\n\nZweiter Absatz.\n\nDritter Absatz.";
+
+  function setCaretAt(text: string) {
+    const editor = editorProps.instance as Editor | null;
+    expect(editor).not.toBeNull();
+    let found = -1;
+    editor?.state.doc.descendants((node, at) => {
+      if (found !== -1) return false;
+      if (node.isText && node.text != null) {
+        const index = node.text.indexOf(text);
+        if (index !== -1) found = at + index + 1;
+      }
+      return true;
+    });
+    expect(found).toBeGreaterThan(-1);
+    act(() => {
+      editor?.commands.setTextSelection(found);
+    });
+  }
+
+  async function openSceneMenu(sceneLabel: RegExp) {
+    const row = screen.getByRole("button", { name: sceneLabel }).closest("[data-testid^='tree-scene-']");
+    const trigger = within(row as HTMLElement).getByRole("button", {
+      name: de["writing.workspace.tree.sceneOptions"],
+    });
+    fireEvent.click(trigger);
+  }
+
+  function splitWorld() {
+    scenesAnswer = async (chapterId) => ({
+      data: chapterId === "c1" ? [S11, { ...S12, body: ORIGINAL }] : chapterId === "c2" ? [S21] : [],
+      response: ok(),
+    });
+    const shortened: Scene = {
+      ...S12,
+      body: "Erster Absatz.",
+      word_count: 2,
+      body_version: "v-split-old",
+    };
+    const created: Scene = {
+      ...S12,
+      id: "s-split",
+      position: 3,
+      title: "Zweiter Absatz.",
+      body: "Dritter Absatz.",
+      word_count: 2,
+      body_version: "v-split-new",
+    };
+    splitSceneAnswer = async () => ({
+      data: { scene: shortened, created },
+      response: new Response(null, { status: 201 }),
+    });
+    undoSplitAnswer = async () => ({
+      data: { ...S12, body: ORIGINAL, body_version: "v-undone" },
+      response: ok(),
+    });
+    return { shortened, created };
+  }
+
+  it("the menu split posts the caret's slices, selects and focuses the new scene, and one undo restores both", async () => {
+    splitWorld();
+    await renderWorkspace();
+    await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
+    await waitFor(() => expect(editorProps.instance).not.toBeNull());
+    setCaretAt("Zweiter Absatz.");
+
+    await openSceneMenu(/Szene 2 · Das Signal im Permafrost/);
+    fireEvent.click(screen.getByRole("button", { name: SPLIT }));
+    const panel = await screen.findByTestId("scene-split-panel");
+    expect((within(panel).getByLabelText(de["writing.workspace.split.titleLabel"]) as HTMLInputElement).value).toBe(
+      "Zweiter Absatz.",
+    );
+    fireEvent.click(within(panel).getByRole("button", { name: CONFIRM }));
+
+    await waitFor(() =>
+      expect(api.POST).toHaveBeenCalledWith(
+        "/api/writing/scenes/{scene_id}/split",
+        expect.objectContaining({
+          params: { path: { scene_id: "s12" } },
+          body: {
+            title: "Zweiter Absatz.",
+            before: "Erster Absatz.",
+            after: "Dritter Absatz.",
+            expected_version: "v-s12",
+          },
+        }),
+      ),
+    );
+    // The created scene is the selection and the editor's focus.
+    expect(await screen.findByRole("heading", { level: 1, name: "Zweiter Absatz." })).toBeTruthy();
+    await waitFor(() =>
+      expect(document.activeElement?.closest(".workspace-prose-live")).not.toBeNull(),
+    );
+    const offer = screen.getByTestId("split-undo");
+    expect(offer.textContent).toContain(de["writing.workspace.split.undoBody"]);
+
+    fireEvent.click(within(offer).getByRole("button", { name: UNDO }));
+    await waitFor(() =>
+      expect(api.POST).toHaveBeenCalledWith(
+        "/api/writing/scenes/{scene_id}/split/undo",
+        expect.objectContaining({
+          params: { path: { scene_id: "s12" } },
+          body: expect.objectContaining({
+            body: ORIGINAL,
+            next_scene_id: "s-split",
+            expected_version: "v-split-old",
+            next_expected_version: "v-split-new",
+          }),
+        }),
+      ),
+    );
+    // The original selection and body stand again; the offer is gone.
+    expect(await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" })).toBeTruthy();
+    await waitFor(() => expect(screen.queryByTestId("split-undo")).toBeNull());
+  }, 20000);
+
+  it("a refused split keeps the editor's body and names the failure in the open panel", async () => {
+    scenesAnswer = async (chapterId) => ({
+      data: chapterId === "c1" ? [S11, { ...S12, body: ORIGINAL }] : chapterId === "c2" ? [S21] : [],
+      response: ok(),
+    });
+    splitSceneAnswer = async () => ({
+      data: undefined,
+      response: new Response(null, { status: 500 }),
+    });
+    await renderWorkspace();
+    await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
+    await waitFor(() => expect(editorProps.instance).not.toBeNull());
+    setCaretAt("Zweiter Absatz.");
+    await openSceneMenu(/Szene 2 · Das Signal im Permafrost/);
+    fireEvent.click(screen.getByRole("button", { name: SPLIT }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: CONFIRM }),
+    );
+    const error = await screen.findByTestId("scene-split-error");
+    expect(error.textContent).toBe(de["writing.workspace.split.failed"]);
+    // The prose is untouched — the panel is the only thing that failed.
+    expect(screen.getByRole("textbox", { name: de["writing.workspace.editor.proseLabel"] }).textContent).toContain(
+      "Dritter Absatz.",
+    );
+    // The original body is re-scheduled: the failure is not a lost draft.
+    await waitFor(
+      () => expect(api.PUT).toHaveBeenCalledTimes(1),
+      { timeout: 3000 },
+    );
+    expect(api.PUT.mock.calls[0][1].body.body).toBe(ORIGINAL);
+  }, 15000);
+
+  it("the first prose edit dismisses the undo offer", async () => {
+    splitWorld();
+    await renderWorkspace();
+    await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
+    await waitFor(() => expect(editorProps.instance).not.toBeNull());
+    setCaretAt("Zweiter Absatz.");
+    await openSceneMenu(/Szene 2 · Das Signal im Permafrost/);
+    fireEvent.click(screen.getByRole("button", { name: SPLIT }));
+    fireEvent.click(await screen.findByRole("button", { name: CONFIRM }));
+    await screen.findByRole("heading", { level: 1, name: "Zweiter Absatz." });
+    await waitFor(() => expect(document.activeElement?.closest(".workspace-prose-live")).not.toBeNull());
+    expect(screen.getByTestId("split-undo")).toBeTruthy();
+
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    await user.keyboard(" Mehr.");
+    await waitFor(() => expect(screen.queryByTestId("split-undo")).toBeNull());
+  }, 20000);
+
+  it("a menu split on an inactive scene selects it first, then opens the command", async () => {
+    await renderWorkspace();
+    await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
+    await waitFor(() => expect(editorProps.instance).not.toBeNull());
+
+    await openSceneMenu(/Szene 1 · An Bord der Vanguard/);
+    fireEvent.click(screen.getByRole("button", { name: SPLIT }));
+    // The row's scene is selected before the editor that owns the token
+    // mounts; the command opens there, never on the old scene.
+    expect(await screen.findByRole("heading", { level: 1, name: "An Bord der Vanguard" })).toBeTruthy();
+    expect(await screen.findByTestId("scene-split-panel")).toBeTruthy();
   }, 15000);
 });

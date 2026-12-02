@@ -3,9 +3,9 @@
  * left column on the shell's tokens: the identity card, the daily ring,
  * the tension card, the scene tree and the shelf mini-card. The tree's
  * CRUD doors are LIVE (Task 13): create chapter/scene, the row menus
- * (rename/edit, delete — the shelf quick menu's discipline, the drafts
- * draw no tree affordance of their own), drag reorder at both levels and
- * the honest notice under the tree. The column itself writes nothing —
+ * (rename/edit, the scene's split command, delete — the shelf quick menu's
+ * discipline, the drafts draw no tree affordance of their own), drag
+ * reorder at both levels and the honest notice under the tree. The column itself writes nothing —
  * every action asks the page through a callback; the page owns the
  * mutations, the selection and the optimistic order.
  *
@@ -378,6 +378,7 @@ function SceneRow({
   sceneIds,
   onSelect,
   onEdit,
+  onSplit,
   onDelete,
   onMenuOpenChange,
 }: {
@@ -387,6 +388,7 @@ function SceneRow({
   sceneIds: readonly string[];
   onSelect: (sceneId: string) => void;
   onEdit: (entry: SceneEntry, openerId: string) => void;
+  onSplit: (entry: SceneEntry, openerId: string) => void;
   onDelete: (entry: SceneEntry, openerId: string) => void;
   onMenuOpenChange: (id: string, open: boolean) => void;
 }) {
@@ -444,6 +446,7 @@ function SceneRow({
         label={t("writing.workspace.tree.sceneOptions")}
         editLabel={t("writing.workspace.tree.editScene")}
         onEdit={(openerId) => onEdit(entry, openerId)}
+        onSplit={(openerId) => onSplit(entry, openerId)}
         onDelete={(openerId) => onDelete(entry, openerId)}
         onOpenChange={(open) => onMenuOpenChange(`scene:${scene.id}`, open)}
       />
@@ -471,6 +474,7 @@ function ChapterCard({
   onEditChapter,
   onDeleteChapter,
   onEditScene,
+  onSplitScene,
   onDeleteScene,
   onMenuOpenChange,
 }: {
@@ -488,6 +492,7 @@ function ChapterCard({
   onEditChapter: (chapter: Chapter, openerId: string) => void;
   onDeleteChapter: (chapter: Chapter, openerId: string) => void;
   onEditScene: (entry: SceneEntry, openerId: string) => void;
+  onSplitScene: (entry: SceneEntry, openerId: string) => void;
   onDeleteScene: (entry: SceneEntry, openerId: string) => void;
   onMenuOpenChange: (id: string, open: boolean) => void;
 }) {
@@ -576,6 +581,7 @@ function ChapterCard({
                 sceneIds={sceneIds}
                 onSelect={onSelectScene}
                 onEdit={onEditScene}
+                onSplit={onSplitScene}
                 onDelete={onDeleteScene}
                 onMenuOpenChange={onMenuOpenChange}
               />
@@ -657,6 +663,7 @@ export function ExplorerColumn({
   onEditScene,
   onDeleteChapter,
   onDeleteScene,
+  onSplitScene,
   onMenuOpenChange = () => {},
   onReorderChapters,
   onReorderScenes,
@@ -690,6 +697,9 @@ export function ExplorerColumn({
   onEditScene: (entry: SceneEntry, openerId: string) => void;
   onDeleteChapter: (chapter: Chapter, openerId: string) => void;
   onDeleteScene: (entry: SceneEntry, openerId: string) => void;
+  /** The scene row's split command (the scene-prose/2 change): the page
+   *  selects an inactive row first, then opens the editor's command. */
+  onSplitScene: (entry: SceneEntry, openerId: string) => void;
   /** A row menu's open state (#1012) — the page keeps it in its overlay
    *  state so the ghost's Esc yields while the portaled menu stands. The
    *  id is `chapter:<id>` or `scene:<id>`. */
@@ -863,6 +873,7 @@ export function ExplorerColumn({
                 onEditChapter={onEditChapter}
                 onDeleteChapter={onDeleteChapter}
                 onEditScene={onEditScene}
+                onSplitScene={onSplitScene}
                 onDeleteScene={onDeleteScene}
                 onMenuOpenChange={onMenuOpenChange}
               />
