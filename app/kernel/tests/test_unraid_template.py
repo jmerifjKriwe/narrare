@@ -32,6 +32,10 @@ VARIABLES = frozenset(
         "NARRE_EMBEDDING_MODEL",
         "NARRE_EMBEDDING_API_KEY",
         "NARRE_EMBEDDING_DIMENSIONS",
+        "NARRE_LLM_PROVIDER",
+        "NARRE_LLM_BASE_URL",
+        "NARRE_LLM_MODEL",
+        "NARRE_LLM_API_KEY",
     }
 )
 
@@ -76,7 +80,12 @@ def test_the_database_port_defaults_to_the_image_default() -> None:
 def test_secrets_are_masked() -> None:
     """The keys and the database password are the values that must not show."""
     configs = _configs()
-    for name in ("NARRE_SECRET_KEY", "NARRE_DB_PASSWORD", "NARRE_EMBEDDING_API_KEY"):
+    for name in (
+        "NARRE_SECRET_KEY",
+        "NARRE_DB_PASSWORD",
+        "NARRE_EMBEDDING_API_KEY",
+        "NARRE_LLM_API_KEY",
+    ):
         assert configs[name].get("Mask") == "true", f"{name} is visible in the template"
 
 
@@ -148,6 +157,33 @@ def test_the_compose_forwards_every_openai_compatible_embedding_setting() -> Non
     assert environment["NARRE_EMBEDDING_MODEL"] == "${NARRE_EMBEDDING_MODEL:-}"
     assert environment["NARRE_EMBEDDING_API_KEY"] == "${NARRE_EMBEDDING_API_KEY:-}"
     assert environment["NARRE_EMBEDDING_DIMENSIONS"] == "${NARRE_EMBEDDING_DIMENSIONS:-}"
+
+
+def test_the_compose_forwards_every_environment_chat_model_setting() -> None:
+    """The environment tier is the path to an http-only LAN model.
+
+    A dropped forward leaves ``NARRE_LLM_PROVIDER`` at its fake default no
+    matter what the install wrote, so the endpoint would never serve. The model
+    and the key default to empty, as they do for embeddings; ``fake`` and the
+    public base URL keep an install that sets none of them unchanged.
+    """
+    compose: Any = yaml.safe_load(COMPOSE.read_text(encoding="utf-8"))
+    environment = compose["services"]["app"]["environment"]
+    assert environment["NARRE_LLM_PROVIDER"] == "${NARRE_LLM_PROVIDER:-fake}"
+    assert environment["NARRE_LLM_BASE_URL"] == "${NARRE_LLM_BASE_URL:-https://api.openai.com/v1}"
+    assert environment["NARRE_LLM_MODEL"] == "${NARRE_LLM_MODEL:-}"
+    assert environment["NARRE_LLM_API_KEY"] == "${NARRE_LLM_API_KEY:-}"
+
+
+def test_the_template_keeps_the_offline_chat_default() -> None:
+    """The LLM tier has a working default, unlike embeddings, so it stays optional."""
+    configs = _configs()
+    provider = configs["NARRE_LLM_PROVIDER"]
+    assert provider.get("Required") == "false"
+    assert provider.get("Default") == "fake"
+    assert provider.text == "fake"
+    assert configs["NARRE_LLM_BASE_URL"].get("Default") == "https://api.openai.com/v1"
+    assert configs["NARRE_LLM_MODEL"].get("Default") == ""
 
 
 def test_the_overview_names_the_prerequisite() -> None:

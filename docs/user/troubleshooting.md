@@ -46,6 +46,12 @@ log for the named cause:
   keyless demo, or `openai-compatible` with `NARRE_EMBEDDING_MODEL` (and, for a
   remote endpoint, `NARRE_EMBEDDING_API_KEY`). The
   [Embeddings section](install.md#embeddings) covers the five values.
+- **`NARRE_LLM_PROVIDER=openai-compatible` is half configured.** The
+  environment tier refuses startup when `NARRE_LLM_MODEL` is missing, and when
+  `NARRE_LLM_API_KEY` is missing for an endpoint on another machine. A local
+  server may omit the key. The
+  [environment tier section](install.md#chat-models-from-the-environment)
+  covers the four values and why a LAN server needs its own base URL.
 - **`NARRE_ALLOWED_ORIGINS` is invalid.** A malformed origin stops startup
   instead of turning every browser write into a 403. An origin is exactly
   `scheme://host[:port]`: no path, query, fragment, trailing slash or user
