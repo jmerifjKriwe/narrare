@@ -2,6 +2,12 @@
 
 Status: 2026-11-10 · State: draft for the next planning · Location: `docs/superpowers/specs/`
 
+Amended 2026-12-02: coreference (ANAL-005) is a provider-only LLM job, not a
+deterministic rule check; it needs the uniform run template and result storage.
+Only readability (ANAL-003) remains the deterministic, storage-free candidate.
+The ANAL-005 row below and the ordering recommendation keep their 2026-11-10
+wording as the record; this block supersedes both.
+
 The place atlas (`2026-11-06-narrare-ui-command-fokus-design.md`, §5.7 — the atlas is the German-language design record) gives
 each feature family exactly one home. This page records what remains open after the
 frontend-remainder slice: per family, what exists today, which backend contract is
