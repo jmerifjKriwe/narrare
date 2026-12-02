@@ -1,6 +1,7 @@
 """The pin check reads every pin from the tree, and its comparisons bite."""
 
 import re
+from collections import Counter
 from dataclasses import replace
 from pathlib import Path
 
@@ -85,18 +86,23 @@ def _workflow_surface(root: Path) -> list[Path]:
     ]
 
 
-def _digest_tokens(path: Path) -> set[str]:
-    return set(_DIGEST_TOKEN.findall(path.read_text(encoding="utf-8")))
+def _digest_token_counts(path: Path) -> Counter[str]:
+    return Counter(_DIGEST_TOKEN.findall(path.read_text(encoding="utf-8")))
 
 
-def _pin_owners(root: Path) -> dict[tuple[str, str], set[str]]:
+def _pin_coverage(
+    root: Path,
+) -> tuple[Counter[tuple[str, str]], dict[tuple[str, str], set[str]]]:
+    """How many occurrences each pin reads, and which pins read a (file, digest)."""
+    covered: Counter[tuple[str, str]] = Counter()
     owners: dict[tuple[str, str], set[str]] = {}
     for pin in check_pins.PINS:
         for name, _expected in pin.files:
             text = (root / name).read_text(encoding="utf-8")
             for digest in re.findall(pin.pattern, text, flags=re.MULTILINE):
+                covered[(name, digest)] += 1
                 owners.setdefault((name, digest), set()).add(pin.name)
-    return owners
+    return covered, owners
 
 
 def _unowned_and_shared(
@@ -104,18 +110,18 @@ def _unowned_and_shared(
     ignored: dict[tuple[str, str], str] | None = None,
 ) -> tuple[list[tuple[str, str]], list[tuple[str, str, set[str]]]]:
     ignored = _IGNORED_DIGESTS if ignored is None else ignored
-    owners = _pin_owners(root)
+    covered, owners = _pin_coverage(root)
     unowned: list[tuple[str, str]] = []
     shared: list[tuple[str, str, set[str]]] = []
     for path in _workflow_surface(root):
         name = path.relative_to(root).as_posix()
-        for digest in _digest_tokens(path):
+        for digest, seen in _digest_token_counts(path).items():
             if (name, digest) in ignored:
                 continue
+            missing = seen - covered.get((name, digest), 0)
+            unowned.extend([(name, digest)] * max(missing, 0))
             pins = owners.get((name, digest), set())
-            if not pins:
-                unowned.append((name, digest))
-            elif len(pins) > 1:
+            if len(pins) > 1:
                 shared.append((name, digest, pins))
     return sorted(unowned), sorted(shared)
 
@@ -278,6 +284,22 @@ def test_a_nested_compose_file_is_scanned(tmp_path: Path) -> None:
     unowned, _shared = _unowned_and_shared(tmp_path)
 
     assert ("deploy/stack/docker-compose.yaml", digest) in unowned
+
+
+def test_an_extra_occurrence_of_an_owned_digest_is_unowned(tmp_path: Path) -> None:
+    """Ownership is per occurrence: a second ref of the same digest is still a carrier."""
+    _copy_all_pin_files(tmp_path)
+    carrier = tmp_path / ".github/workflows/_test.yml"
+    text = carrier.read_text(encoding="utf-8")
+    match = re.search(r"image: pgvector/pgvector@(sha256:[0-9a-f]{64})", text)
+    assert match is not None
+    digest = match.group(1)
+    carrier.write_text(text + f'      - run: docker pull "evil/db@{digest}"\n', encoding="utf-8")
+
+    unowned, shared = _unowned_and_shared(tmp_path)
+
+    assert unowned == [(".github/workflows/_test.yml", digest)]
+    assert not shared
 
 
 @pytest.mark.parametrize(
