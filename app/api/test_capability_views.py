@@ -270,11 +270,10 @@ def test_a_capability_with_neither_path_nor_nav_still_generates(
     assert [(entry.id, entry.path, entry.nav) for entry in entries] == [("demo", None, False)]
 
 
-def test_an_absent_path_never_reaches_a_view_as_none(tmp_path: Path) -> None:
-    # The home page navigates by path and the INDEX prints one per row: a
-    # nav flag alone cannot carry a nav row, so the entry is skipped rather
-    # than rendered at the string "None"; the INDEX has a dash for the path
-    # it does not have.
+def test_nav_without_a_path_stops_generation(tmp_path: Path) -> None:
+    # A nav entry is a link: nav true without a path is a contradiction, so
+    # generation stops naming the file instead of rendering a docs row with
+    # no route and silently omitting the nav entry.
     root = _facts_tree(
         tmp_path,
         title="demo.heading",
@@ -284,12 +283,8 @@ def test_an_absent_path_never_reaches_a_view_as_none(tmp_path: Path) -> None:
     )
     known = locales(root)
     loaded = catalogs(root, known)
-    entries = facts(root, known, loaded)
-    assert [(entry.id, entry.path, entry.nav) for entry in entries] == [("demo", None, True)]
-    assert 'id: "demo"' not in typescript_nav(entries, root)
-    index = docs_index(entries, known, loaded, root)
-    assert "| demo.heading | — | ✓ | — |" in index
-    assert "None" not in index
+    with pytest.raises(SystemExit, match=r"nav is true but path is absent"):
+        facts(root, known, loaded)
 
 
 def test_the_nav_view_applies_the_ui_less_rule_itself(tmp_path: Path) -> None:
