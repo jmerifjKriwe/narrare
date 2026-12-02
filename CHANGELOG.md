@@ -20,6 +20,16 @@ Commits follow [Conventional Commits](https://www.conventionalcommits.org/).
 
 ---
 
+## [0.7.1](https://github.com/jmerifjKriwe/narrare/compare/v0.7.0...v0.7.1) (2026-12-02)
+
+
+### 🐛 Bug Fixes
+
+* **kernel:** dispose shared engine after test session ([affbb3c](https://github.com/jmerifjKriwe/narrare/commit/affbb3ca99c4944008c40a0c981f6842d146da81)), closes [#966](https://github.com/jmerifjKriwe/narrare/issues/966)
+* **settings:** distinguish local patches from server refetches ([ad9052d](https://github.com/jmerifjKriwe/narrare/commit/ad9052d67ca316ee20f86807b422f84fadc9d56a))
+* **settings:** keep interval save confirmation through locale patches ([6a29681](https://github.com/jmerifjKriwe/narrare/commit/6a2968174ad409c0b947c24755d0e6b55247587d))
+* **settings:** reconcile stale update interval field ([932cbf7](https://github.com/jmerifjKriwe/narrare/commit/932cbf72609a9e586eeee46a0a937e3210b58244)), closes [#961](https://github.com/jmerifjKriwe/narrare/issues/961)
+
 ## [0.7.0](https://github.com/jmerifjKriwe/narrare/compare/v0.6.2...v0.7.0) (2026-12-02)
 
 
