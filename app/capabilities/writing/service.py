@@ -964,7 +964,8 @@ class WritingService:
             raise NotFoundError
         expected = payload.expected_version
         if expected is not None and expected != body_version(old_body):
-            raise await self._stored_scene_conflict(scene)
+            error = await self._stored_scene_conflict(scene)
+            raise error
         before = canonicalize(payload.before, SCENE_PROFILE_ID).text
         after = canonicalize(payload.after, SCENE_PROFILE_ID).text
         # The chapter's current order, read under the lock: the new row's
@@ -989,8 +990,9 @@ class WritingService:
         old_words, before_words, after_words = await self.scenes.count_words(
             old_body, before, after
         )
+        # ``create`` above and ``save`` here already advance the novel's
+        # timestamp; a second bump would only repeat the same write.
         scene = await self.scenes.save(scene, {"body": before}, novel_id)
-        await self.scenes.touch_novel(novel_id)
         delta = before_words + after_words - old_words
         if delta:
             await self.daily_words.add_words(novel_id, datetime.now(UTC).date(), delta)
@@ -1014,11 +1016,13 @@ class WritingService:
 
         Both committed bodies are read under the lock, so a concurrent save
         cannot stale the stamps or the activity diff. Carried stamps are
-        compare-and-swaps: the old scene's ``expected_version`` and the new
-        scene's ``next_expected_version`` — a moved one raises
-        ``SceneConflictError`` carrying the stored scene and nothing is
-        written. A successor that is no longer adjacent (moved, deleted or
-        replaced) is the same 409 naming the stored scene.
+        compare-and-swaps, checked in a fixed order: the old scene's
+        ``expected_version`` first — the URL's subject, so a stale one names
+        the old scene — then the successor's adjacency, then its
+        ``next_expected_version``. A moved or non-adjacent row raises
+        ``SceneConflictError`` carrying the stored scene, and nothing is
+        written. A non-adjacent successor is a deleted, moved or replaced
+        row, never a row this undo removes.
 
         The activity's delta is the restored body's words minus what the two
         halves held together. Return the restored scene with its word count
@@ -1031,6 +1035,13 @@ class WritingService:
         old_body = await self.scenes.committed_body(scene_id)
         if old_body is None:
             raise NotFoundError
+        # The URL's subject answers first: a stale old stamp reports the old
+        # scene, so the writer sees the prose they actually raced. Only then
+        # does the successor check and its stamp matter.
+        expected = payload.expected_version
+        if expected is not None and expected != body_version(old_body):
+            error = await self._stored_scene_conflict(scene)
+            raise error
         next_scene = await self.scenes.get(payload.next_scene_id)
         current = [row.id for row in await self.scenes.list_for_chapter(chapter.id)]
         index = current.index(scene_id) if scene_id in current else -1
@@ -1043,16 +1054,16 @@ class WritingService:
         ):
             # The split's row is no longer the immediate successor: the undo
             # would delete the wrong words, so it writes nothing.
-            raise await self._stored_scene_conflict(next_scene or scene)
+            error = await self._stored_scene_conflict(next_scene or scene)
+            raise error
         next_body = await self.scenes.committed_body(payload.next_scene_id)
-        expected = payload.expected_version
-        if expected is not None and expected != body_version(old_body):
-            raise await self._stored_scene_conflict(scene)
-        next_expected = payload.next_expected_version
         if next_body is None:
-            raise await self._stored_scene_conflict(scene)
+            error = await self._stored_scene_conflict(scene)
+            raise error
+        next_expected = payload.next_expected_version
         if next_expected is not None and next_expected != body_version(next_body):
-            raise await self._stored_scene_conflict(next_scene)
+            error = await self._stored_scene_conflict(next_scene)
+            raise error
         restored = canonicalize(payload.body, SCENE_PROFILE_ID).text
         old_words, next_words, restored_words = await self.scenes.count_words(
             old_body, next_body, restored
@@ -1065,7 +1076,6 @@ class WritingService:
         await self.session.flush()
         survivors = await self.scenes.list_for_chapter(chapter.id)
         await self.scenes.renumber(chapter.id, [row.id for row in survivors])
-        await self.scenes.touch_novel(novel_id)
         delta = restored_words - old_words - next_words
         if delta:
             await self.daily_words.add_words(novel_id, datetime.now(UTC).date(), delta)
