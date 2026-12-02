@@ -26,6 +26,7 @@
   "settings.ai.diag.noAction": "Keine Aktion erforderlich · Aktiv",
   "settings.ai.diag.retest": "Erneut testen",
   "settings.ai.diag.sub": "Echtzeit-Rückmeldungen der Schnittstellen und automatische Schutzmechanismen.",
+  "settings.ai.errors.cleartext": "Dieser Endpunkt liegt außerhalb deines Netzes, und http ist Klartext. Nutze https:// — oder eine Adresse auf dieser Maschine oder in deinem lokalen Netz.",
   "settings.ai.errors.defaultModel": "Löschen abgelehnt — das ist das Standardmodell. Mache zuerst ein anderes Modell zum Standard und lösche dann dieses.",
   "settings.ai.errors.generic": "Das konnte nicht gespeichert werden. Deine Daten bleiben unverändert.",
   "settings.ai.errors.guarded": "Löschen abgelehnt — an diesem Provider hängen noch Modelle.",

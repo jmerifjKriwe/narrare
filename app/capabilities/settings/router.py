@@ -194,7 +194,11 @@ def _refusal(error: ProfileRefusedError | ProviderRefusedError) -> HTTPException
                     if isinstance(error, ProviderRefusedError)
                     else str(error)
                 ),
-                "type": "value_error",
+                "type": (
+                    error.type_for(field)
+                    if isinstance(error, ProviderRefusedError)
+                    else "value_error"
+                ),
             }
             for field in error.fields
         ],

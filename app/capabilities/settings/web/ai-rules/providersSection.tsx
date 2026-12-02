@@ -45,6 +45,26 @@ const BUTTON =
 const GHOST_BUTTON =
   `rounded px-2.5 py-1 text-label text-danger transition-colors hover:bg-danger/10 ${FOCUS}`;
 
+/** The 422 detail type the provider gate gives its cleartext scheme refusal.
+ *  The type is the machine-readable half of the refusal: the face can speak
+ *  the reason in the reader's language while the wire's English ``msg`` stays
+ *  the API caller's sentence. */
+const CLEARTEXT_REFUSAL_TYPE = "value_error.cleartext_refused";
+
+/** Whether the 422 is the gate's cleartext scheme refusal. The detail is the
+ *  field list the provider routes answer with; a refusal without that shape
+ *  (another route's coded detail) is not this family. */
+function isCleartextRefusal(error: WireError): boolean {
+  const detail = error.detail;
+  if (!Array.isArray(detail)) return false;
+  return detail.some(
+    (entry) =>
+      typeof entry === "object" &&
+      entry !== null &&
+      (entry as { type?: unknown }).type === CLEARTEXT_REFUSAL_TYPE,
+  );
+}
+
 /** The refusal family a wire error's status names: the copy the surface
  *  owes each code — 409 the guard, 502 the unreachable endpoint, 503 the
  *  key store, 422 the atelier's own refusal, anything else the loss-free
@@ -126,6 +146,8 @@ export function FamilyFace({
   let params: Record<string, string> | undefined;
   if (family !== undefined) {
     key = family;
+  } else if (isCleartextRefusal(error)) {
+    key = "settings.ai.errors.cleartext";
   } else if (code === "output-profile" && limit !== null) {
     key = "settings.ai.profile.refusedLimit";
     params = { tokens: formatNumber(limit) };

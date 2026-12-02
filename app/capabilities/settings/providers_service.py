@@ -66,6 +66,15 @@ _PRIVATE_NETWORKS = tuple(
 _PRIVATE_NAME_SUFFIXES = (".lan", ".local", ".internal", ".home.arpa")
 """The name endings a homelab DNS uses; matched on a label boundary, folded."""
 
+CLEARTEXT_REFUSAL_TYPE = "value_error.cleartext_refused"
+"""The 422 detail ``type`` a cleartext scheme refusal carries.
+
+The field list keeps its shape — ``loc``, ``msg`` and ``type`` — so no client
+needs a new schema, while a consumer can tell the cleartext refusal from every
+other field refusal without rendering the wire's English sentence. The
+``msg`` stays the explaining sentence for API users.
+"""
+
 
 def _is_private_endpoint(host: str | None) -> bool:
     """Whether ``host`` is a private target the cleartext rule spares.
@@ -139,7 +148,9 @@ class ProviderRefusedError(ValueError):
 
     ``field_messages`` names a field's own reason when the shared sentence
     would be wrong for it — a present, syntactically valid ``base_url``
-    refused for its scheme is not "missing or unusable".
+    refused for its scheme is not "missing or unusable". ``cleartext_fields``
+    marks the fields whose refusal is the cleartext scheme rule; the router
+    gives them the machine-readable detail type.
     """
 
     def __init__(
@@ -148,14 +159,20 @@ class ProviderRefusedError(ValueError):
         message: str,
         *,
         field_messages: dict[str, str] | None = None,
+        cleartext_fields: tuple[str, ...] = (),
     ) -> None:
         super().__init__(message)
         self.fields = fields
         self.field_messages = field_messages or {}
+        self.cleartext_fields = cleartext_fields
 
     def message_for(self, field: str) -> str:
         """The refusal to show for one field; the shared sentence when it has none."""
         return self.field_messages.get(field, str(self))
+
+    def type_for(self, field: str) -> str:
+        """The 422 detail type for one field; the cleartext rule has its own."""
+        return CLEARTEXT_REFUSAL_TYPE if field in self.cleartext_fields else "value_error"
 
 
 class ProviderHasModelsError(RuntimeError):
@@ -454,6 +471,7 @@ class ProviderService:
         if kind not in REMOTE_KINDS:
             return
         messages: dict[str, str] = {}
+        cleartext_fields: list[str] = []
         if not base_url:
             messages["base_url"] = _missing_field(kind, "base_url")
         elif needs_api_key(base_url):
@@ -465,6 +483,7 @@ class ProviderService:
             elif url.scheme == "http":
                 if not _is_private_endpoint(url.host):
                     messages["base_url"] = _cleartext_message(kind, has_key=has_key)
+                    cleartext_fields.append("base_url")
             elif url.scheme != "https":
                 messages["base_url"] = _missing_field(kind, "base_url")
         if messages:
@@ -472,6 +491,7 @@ class ProviderService:
                 tuple(messages),
                 "; ".join(messages.values()),
                 field_messages=messages,
+                cleartext_fields=tuple(cleartext_fields),
             )
 
     def _store_key(self, provider_id: UUID, plaintext: str) -> tuple[str, str | None]:

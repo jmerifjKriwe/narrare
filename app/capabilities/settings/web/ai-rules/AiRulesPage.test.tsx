@@ -487,6 +487,35 @@ describe("the provider section — masks, the key-once moment, the guards", () =
     expect((screen.getByLabelText(de["settings.ai.create.name"]) as HTMLInputElement).value).toBe("Neu");
   });
 
+  it("the cleartext refusal speaks its reason instead of the generic sentence", async () => {
+    api.POST.mockImplementation(async (path: string) => {
+      if (path === "/api/settings/providers") {
+        return {
+          error: {
+            detail: [
+              {
+                loc: ["body", "base_url"],
+                msg: "a openai-chat provider at a non-local endpoint refuses http://",
+                type: "value_error.cleartext_refused",
+              },
+            ],
+          },
+          response: new Response(null, { status: 422 }),
+        };
+      }
+      throw new Error(`unexpected POST: ${path}`);
+    });
+    renderPage();
+    await screen.findAllByTestId("task-row");
+    fireEvent.change(screen.getByLabelText(de["settings.ai.create.name"]), { target: { value: "Neu" } });
+    fireEvent.click(screen.getByRole("button", { name: de["settings.ai.create.submit"] }));
+    expect(await screen.findByText(de["settings.ai.errors.cleartext"])).toBeTruthy();
+    // The generic sentence no longer speaks for this refusal, and the wire's
+    // English msg never reaches the face.
+    expect(screen.queryByText(de["settings.refused"])).toBeNull();
+    expect(screen.queryByText(/refuses http/)).toBeNull();
+  });
+
   it("the provider remove asks first — the dialog names it and no DELETE rides the click", async () => {
     providers = [provider()];
     api.DELETE.mockImplementation(async () => ({ response: ok(204) }));

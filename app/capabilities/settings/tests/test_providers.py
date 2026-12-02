@@ -672,6 +672,7 @@ async def test_a_public_cleartext_endpoint_names_the_cleartext_reason(
     assert response.status_code == 422
     detail = response.json()["detail"]
     assert [entry["loc"] for entry in detail] == [["body", "base_url"]]
+    assert detail[0]["type"] == "value_error.cleartext_refused"
     message = detail[0]["msg"]
     assert "cleartext" in message
     assert "https" in message
@@ -696,7 +697,12 @@ async def test_a_keyless_public_cleartext_endpoint_names_no_key(client: AsyncCli
     )
     assert response.status_code == 422
     by_field = {entry["loc"][-1]: entry["msg"] for entry in response.json()["detail"]}
+    type_by_field = {entry["loc"][-1]: entry["type"] for entry in response.json()["detail"]}
     assert set(by_field) == {"api_key", "base_url"}
+    assert type_by_field == {
+        "api_key": "value_error",
+        "base_url": "value_error.cleartext_refused",
+    }
     assert by_field["api_key"] == (
         "a half-configured openai-chat provider is refused; missing or unusable: api_key"
     )
