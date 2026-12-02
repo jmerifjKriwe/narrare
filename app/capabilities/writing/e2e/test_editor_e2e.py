@@ -420,8 +420,8 @@ def test_the_dead_signal_chapter_seven_imports_as_two_scenes(page: Page, install
 
 def test_paste_and_drop_normalize_with_a_visible_report(page: Page, installed: Stack) -> None:
     """Clipboard content goes through the scene profile: unsupported
-    constructs degrade, the report is visible and dismissible, and the stored
-    body is canonical — no raw `#`, list marker or backtick."""
+    constructs degrade, a list stays a list, the report is visible and
+    dismissible, and the stored body is canonical — no raw `#` or backtick."""
     novel_id, scene_id = _seed_scene()
     _open(page, novel_id)
     box = page.get_by_role("textbox", name=PROSE)
@@ -438,12 +438,14 @@ def test_paste_and_drop_normalize_with_a_visible_report(page: Page, installed: S
     )
     report = page.get_by_test_id("paste-report")
     expect(report).to_be_visible()
-    for label in ("Überschrift", "Liste", "Inline-Code", "Link"):
+    for label in ("Überschrift", "Inline-Code", "Link"):
         expect(report).to_contain_text(label)
+    expect(report).not_to_contain_text("Liste")
     expect(box).not_to_contain_text("#")
     expect(box).not_to_contain_text("```")
     expect(box).to_contain_text("Kapitel")
-    await_stored_body(scene_id, "Kapitel\n\neins\n\nzwei\n\ncode\n\nSite")
+    expect(box.locator("ul > li")).to_have_count(2)
+    await_stored_body(scene_id, "Kapitel\n\n- eins\n- zwei\n\ncode\n\nSite")
 
     report.get_by_role("button").click()
     expect(page.get_by_test_id("paste-report")).to_have_count(0)

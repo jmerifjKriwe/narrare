@@ -859,7 +859,7 @@ export function SceneEditor({
         >
           <button
             type="button"
-            aria-label={t("writing.workspace.editor.bold")}
+            aria-label={`${t("writing.workspace.editor.bold")}: B`}
             aria-keyshortcuts="Control+B"
             aria-pressed={format.bold}
             disabled={!editable}
@@ -874,7 +874,7 @@ export function SceneEditor({
           </button>
           <button
             type="button"
-            aria-label={t("writing.workspace.editor.italic")}
+            aria-label={`${t("writing.workspace.editor.italic")}: I`}
             aria-keyshortcuts="Control+I"
             aria-pressed={format.italic}
             disabled={!editable}
@@ -889,7 +889,7 @@ export function SceneEditor({
           </button>
           <button
             type="button"
-            aria-label={t("writing.workspace.editor.bulletList")}
+            aria-label={`${t("writing.workspace.editor.bulletList")}: •`}
             aria-keyshortcuts="Control+Shift+8"
             aria-pressed={format.bulletList}
             disabled={!editable}
@@ -902,7 +902,7 @@ export function SceneEditor({
           </button>
           <button
             type="button"
-            aria-label={t("writing.workspace.editor.orderedList")}
+            aria-label={`${t("writing.workspace.editor.orderedList")}: 1.`}
             aria-keyshortcuts="Control+Shift+7"
             aria-pressed={format.orderedList}
             disabled={!editable}
@@ -915,7 +915,7 @@ export function SceneEditor({
           </button>
           <button
             type="button"
-            aria-label={t("writing.workspace.editor.divider")}
+            aria-label={`${t("writing.workspace.editor.divider")}: —`}
             disabled={!editable}
             onClick={() => {
               if (editor.isEditable) editor.chain().focus().setHorizontalRule().run();

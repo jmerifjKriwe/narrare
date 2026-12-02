@@ -460,6 +460,20 @@ function GhostHarness({
   );
 }
 
+/** The toolbar's visible glyphs, part of the accessible name so axe's
+ *  label-content-name-mismatch rule sees the rendered text. */
+const TOOL_GLYPHS = {
+  bold: "B",
+  italic: "I",
+  bulletList: "•",
+  orderedList: "1.",
+  divider: "—",
+} as const;
+
+function toolName(key: keyof typeof TOOL_GLYPHS): string {
+  return `${de[`writing.workspace.editor.${key}`]}: ${TOOL_GLYPHS[key]}`;
+}
+
 describe("the formatting affordance — scene-prose/2's marks, lists and divider", () => {
   it("is a named toolbar with the profile's five commands", async () => {
     render(<SceneEditor body="Ein Satz." onChange={() => {}} label="Prosa" />);
@@ -468,7 +482,7 @@ describe("the formatting affordance — scene-prose/2's marks, lists and divider
       name: de["writing.workspace.editor.formatting"],
     });
     for (const key of ["bold", "italic", "bulletList", "orderedList", "divider"] as const) {
-      expect(within(toolbar).getByRole("button", { name: de[`writing.workspace.editor.${key}`] })).toBeTruthy();
+      expect(within(toolbar).getByRole("button", { name: toolName(key) })).toBeTruthy();
     }
   });
 
@@ -491,7 +505,7 @@ describe("the formatting affordance — scene-prose/2's marks, lists and divider
       editor.commands.setTextSelection({ from: 1, to: 4 });
     });
     fireEvent.click(
-      screen.getByRole("button", { name: de["writing.workspace.editor.bold"] }),
+      screen.getByRole("button", { name: toolName("bold") }),
     );
     await waitFor(() => expect(onChange).toHaveBeenCalledWith("**Ein** Satz."));
   });
@@ -515,7 +529,7 @@ describe("the formatting affordance — scene-prose/2's marks, lists and divider
       editor.commands.setTextSelection(1);
     });
     const button = screen.getByRole("button", {
-      name: de["writing.workspace.editor.bulletList"],
+      name: toolName("bulletList"),
     });
     expect(button.getAttribute("aria-pressed")).toBe("false");
     expect(button.getAttribute("aria-keyshortcuts")).toBe("Control+Shift+8");
@@ -543,7 +557,7 @@ describe("the formatting affordance — scene-prose/2's marks, lists and divider
       editor.commands.setTextSelection(1);
     });
     const button = screen.getByRole("button", {
-      name: de["writing.workspace.editor.orderedList"],
+      name: toolName("orderedList"),
     });
     expect(button.getAttribute("aria-pressed")).toBe("false");
     expect(button.getAttribute("aria-keyshortcuts")).toBe("Control+Shift+7");
@@ -559,7 +573,7 @@ describe("the formatting affordance — scene-prose/2's marks, lists and divider
     );
     await screen.findByRole("textbox");
     const bold = screen.getByRole("button", {
-      name: de["writing.workspace.editor.bold"],
+      name: toolName("bold"),
     }) as HTMLButtonElement;
     expect(bold.disabled).toBe(true);
     fireEvent.click(bold);
