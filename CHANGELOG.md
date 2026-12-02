@@ -20,6 +20,71 @@ Commits follow [Conventional Commits](https://www.conventionalcommits.org/).
 
 ---
 
+## [0.7.0](https://github.com/jmerifjKriwe/narrare/compare/v0.6.2...v0.7.0) (2026-12-02)
+
+
+### ✨ Features
+
+* **settings:** add the Atelier-Standard section ([1724f9a](https://github.com/jmerifjKriwe/narrare/commit/1724f9a098ff582b0548e3a726d28b80535cf66c))
+
+
+### 🐛 Bug Fixes
+
+* **api:** revalidate cached root files instead of refetching ([4047eab](https://github.com/jmerifjKriwe/narrare/commit/4047eabedf73dc5574ef4be07a9edb5d83f0b6b5))
+* **api:** serve root fonts and favicons in production ([047e6f3](https://github.com/jmerifjKriwe/narrare/commit/047e6f39db92ae0acc87495363bde3475be51dd0)), closes [#727](https://github.com/jmerifjKriwe/narrare/issues/727)
+* **demo:** name the Dead Signal armband after its wearer ([7f900cc](https://github.com/jmerifjKriwe/narrare/commit/7f900cc3ba5ec6267a6909985b91551e031a1872)), closes [#1030](https://github.com/jmerifjKriwe/narrare/issues/1030)
+* **kernel:** align migration and backup helper contracts ([35322cb](https://github.com/jmerifjKriwe/narrare/commit/35322cba869b745857a0bac31ddee59beffc181c)), closes [#712](https://github.com/jmerifjKriwe/narrare/issues/712) [#758](https://github.com/jmerifjKriwe/narrare/issues/758) [#759](https://github.com/jmerifjKriwe/narrare/issues/759)
+* **kernel:** stop treating labels as consistency claims ([13e5efb](https://github.com/jmerifjKriwe/narrare/commit/13e5efb3c66c375b09454cea20e79f395529dde3)), closes [#1052](https://github.com/jmerifjKriwe/narrare/issues/1052)
+* **knowledge:** clear the lane-busy alert when the blocking job settles ([2801682](https://github.com/jmerifjKriwe/narrare/commit/2801682b08767062021d7da98d45266a1c5a4314)), closes [#921](https://github.com/jmerifjKriwe/narrare/issues/921)
+* **knowledge:** format the transcript time in the chosen language ([fbf11b4](https://github.com/jmerifjKriwe/narrare/commit/fbf11b4715bb4fdba8b06fc5e44a08899cb73f13)), closes [#1031](https://github.com/jmerifjKriwe/narrare/issues/1031)
+* **knowledge:** keep focus inside the edge popover it opened from ([120f30c](https://github.com/jmerifjKriwe/narrare/commit/120f30c21722338aeb7c0121c5a8a957127a6512)), closes [#1018](https://github.com/jmerifjKriwe/narrare/issues/1018) [#1021](https://github.com/jmerifjKriwe/narrare/issues/1021) [#1056](https://github.com/jmerifjKriwe/narrare/issues/1056)
+* **knowledge:** keep the busy alert's settle effect stable ([f8b70b3](https://github.com/jmerifjKriwe/narrare/commit/f8b70b3bdb462dd15ca62a157c30e87d95583cc2)), closes [#921](https://github.com/jmerifjKriwe/narrare/issues/921)
+* **knowledge:** refuse running analysis requests and name the busy lane ([b0143cc](https://github.com/jmerifjKriwe/narrare/commit/b0143cc2df24e96c5ee830af1ed23e2d63b85696)), closes [#921](https://github.com/jmerifjKriwe/narrare/issues/921)
+* **knowledge:** reload the settled lane's queue after a busy refusal ([de72da6](https://github.com/jmerifjKriwe/narrare/commit/de72da6f9c4242d0be5f49b1c23a86d7bcfdb541)), closes [#921](https://github.com/jmerifjKriwe/narrare/issues/921)
+* **knowledge:** run one analysis job per novel at a time ([2f1a8e4](https://github.com/jmerifjKriwe/narrare/commit/2f1a8e473b75bea7aed2b9b70d9ed6404412e627)), closes [#921](https://github.com/jmerifjKriwe/narrare/issues/921)
+* **knowledge:** serialize relation writes with merge locks ([857c0be](https://github.com/jmerifjKriwe/narrare/commit/857c0be7e3d12b13ba792974336ef9519c53ba81)), closes [#608](https://github.com/jmerifjKriwe/narrare/issues/608) [#620](https://github.com/jmerifjKriwe/narrare/issues/620)
+* **knowledge:** walk moved relation ends again and take key share ([c8da8c7](https://github.com/jmerifjKriwe/narrare/commit/c8da8c7dc6cd4bdc1c8546608c0d304283312310))
+* **planning:** reject stale storyboard aggregate saves ([d9181fe](https://github.com/jmerifjKriwe/narrare/commit/d9181fe100f392aa2bed8efb28d344861c3eb4b5)), closes [#930](https://github.com/jmerifjKriwe/narrare/issues/930)
+* **settings:** allow cleartext http to private model endpoints ([ab72acd](https://github.com/jmerifjKriwe/narrare/commit/ab72acd099b3c5e353b1082fea315289fd531e5a)), closes [#1159](https://github.com/jmerifjKriwe/narrare/issues/1159)
+* **settings:** ask before removing a provider or a model ([fd7b4e0](https://github.com/jmerifjKriwe/narrare/commit/fd7b4e087b32d698d54be42ed45a2f6c77cfa384)), closes [#1014](https://github.com/jmerifjKriwe/narrare/issues/1014)
+* **settings:** derive the update interval from one kernel constant ([37f8d68](https://github.com/jmerifjKriwe/narrare/commit/37f8d6843d3e62c82305b2ef52306ff8e8853215))
+* **settings:** keep a refused delete's cause after cancelling ([978891d](https://github.com/jmerifjKriwe/narrare/commit/978891d92ce44ac23b9232ec81568a413de737a0))
+* **settings:** keep assignments within a model's output limit when the model changes ([cadbaa7](https://github.com/jmerifjKriwe/narrare/commit/cadbaa72d7c496c22b4ca54bea056ea07758d039)), closes [#945](https://github.com/jmerifjKriwe/narrare/issues/945) [#1129](https://github.com/jmerifjKriwe/narrare/issues/1129)
+* **settings:** keep the API key encryption promise to remote endpoints ([6610faf](https://github.com/jmerifjKriwe/narrare/commit/6610faf4b3e68bba1ddddbc0ca939e7dc766a013)), closes [#1029](https://github.com/jmerifjKriwe/narrare/issues/1029)
+* **settings:** keep the Atelier-Standard form honest under a save ([6ea0565](https://github.com/jmerifjKriwe/narrare/commit/6ea05656bf5cd631745a87f2b16c5a1ab159395d))
+* **settings:** name the limit and the way out when a task model is refused ([aa28795](https://github.com/jmerifjKriwe/narrare/commit/aa28795a2e016928e69c188d50575c6cd94a01da)), closes [#1129](https://github.com/jmerifjKriwe/narrare/issues/1129)
+* **settings:** refuse a task model above its catalog output limit ([caaf704](https://github.com/jmerifjKriwe/narrare/commit/caaf7042df1b30ffcfd1a60b57c38f2fdc445964)), closes [#945](https://github.com/jmerifjKriwe/narrare/issues/945) [#1129](https://github.com/jmerifjKriwe/narrare/issues/1129)
+* **settings:** say the API key travels encrypted in German ([32e0514](https://github.com/jmerifjKriwe/narrare/commit/32e051499da543dc1ccb22c9b9fd8145e892114b)), closes [#1029](https://github.com/jmerifjKriwe/narrare/issues/1029)
+* **settings:** show the cleartext refusal in the provider form ([3cd18e6](https://github.com/jmerifjKriwe/narrare/commit/3cd18e66ad8b636ba9cb52a0d7e3ed8871527ad4))
+* **setup:** open the finished book and bound the provisioning wait ([6d1b581](https://github.com/jmerifjKriwe/narrare/commit/6d1b581460e610632af9b1bd18f975d903baaef6))
+* **setup:** pass the chat model env to compose and Unraid ([ee0f908](https://github.com/jmerifjKriwe/narrare/commit/ee0f9082e92caea7b3b77524dd7bb49c9c8dbeb4)), closes [#1159](https://github.com/jmerifjKriwe/narrare/issues/1159)
+* **setup:** require an explicit embedding provider ([58f6890](https://github.com/jmerifjKriwe/narrare/commit/58f6890c073a11817b689035cc9d839272579093)), closes [#373](https://github.com/jmerifjKriwe/narrare/issues/373)
+* **shell:** give each page one main landmark and answer escape ([f8c4519](https://github.com/jmerifjKriwe/narrare/commit/f8c45190b5a057c088c5b84243e8b38860060588)), closes [#1019](https://github.com/jmerifjKriwe/narrare/issues/1019) [#1023](https://github.com/jmerifjKriwe/narrare/issues/1023) [#1024](https://github.com/jmerifjKriwe/narrare/issues/1024) [#1027](https://github.com/jmerifjKriwe/narrare/issues/1027) [#1034](https://github.com/jmerifjKriwe/narrare/issues/1034)
+* **shell:** hand escape over to the shell menu the moment it opens ([a947cb7](https://github.com/jmerifjKriwe/narrare/commit/a947cb7583e7264d2641de760bfffeb66a689c6a)), closes [#1135](https://github.com/jmerifjKriwe/narrare/issues/1135)
+* **shell:** keep the covered chrome inert behind the drawer ([0297095](https://github.com/jmerifjKriwe/narrare/commit/0297095467232cc06324280a62e2d6c0f65a42ba))
+* **shell:** keep the escape hold honest, visible and repeatable ([d5f6fe0](https://github.com/jmerifjKriwe/narrare/commit/d5f6fe0ecd5ff759b6a477301bc3315b06f329a5))
+* **shell:** keep the escape notice's space for its words only ([06e42d4](https://github.com/jmerifjKriwe/narrare/commit/06e42d49cb1d34a76d5102135e9b748b63d541ac))
+* **shell:** keep the main landmark out of the tab order ([875691d](https://github.com/jmerifjKriwe/narrare/commit/875691d858254b60f4c977632085d560f3b745ad))
+* **shell:** put the shell rail in a drawer on a phone ([21bc591](https://github.com/jmerifjKriwe/narrare/commit/21bc591b420acd29d203fa9349856ca995038791)), closes [#1138](https://github.com/jmerifjKriwe/narrare/issues/1138)
+* **web:** name the 600 font SemiBold ([10850fa](https://github.com/jmerifjKriwe/narrare/commit/10850fa288c60027b466e37f8e721152bc9d91aa)), closes [#568](https://github.com/jmerifjKriwe/narrare/issues/568)
+* **writing:** complete the continuation failure families and streaming proof ([d4954a4](https://github.com/jmerifjKriwe/narrare/commit/d4954a4f7329e0407d4f7fd03eee3c4e06a06434))
+* **writing:** count the shelf hero with its cards and confirm before archiving ([9ed89fd](https://github.com/jmerifjKriwe/narrare/commit/9ed89fd599aad02d310452ab40c1c89501f50ad0))
+* **writing:** give budget refusals their own error code ([cde90c1](https://github.com/jmerifjKriwe/narrare/commit/cde90c13f0f6f61454258de74804eedfd7d1efa9)), closes [#743](https://github.com/jmerifjKriwe/narrare/issues/743)
+* **writing:** give the writing workspace a phone-sized layout ([062faaf](https://github.com/jmerifjKriwe/narrare/commit/062faaf33d48a8fcf65ca03f1e8f64f6e1cbcf67)), closes [#1011](https://github.com/jmerifjKriwe/narrare/issues/1011)
+* **writing:** keep a long punctuation run from stalling the sentence focus ([9d2391c](https://github.com/jmerifjKriwe/narrare/commit/9d2391ca221e46eb0eb75d99235c725cf5b68245))
+* **writing:** keep series titles unique per user ([163d62f](https://github.com/jmerifjKriwe/narrare/commit/163d62f97d69fd08617ac502009c8375c1e97af1)), closes [#902](https://github.com/jmerifjKriwe/narrare/issues/902)
+* **writing:** let a shell menu own escape over an open drawer ([7a72584](https://github.com/jmerifjKriwe/narrare/commit/7a72584614251bdc2d8b2e96eb734a3868914031)), closes [#1135](https://github.com/jmerifjKriwe/narrare/issues/1135)
+* **writing:** let the ghost be the only voice for a started stream ([558a0d6](https://github.com/jmerifjKriwe/narrare/commit/558a0d6a76679d23b5237bc94ab32c295c69d18b)), closes [#1133](https://github.com/jmerifjKriwe/narrare/issues/1133)
+* **writing:** let the overlay own escape while a proposal waits ([68a6720](https://github.com/jmerifjKriwe/narrare/commit/68a6720088b8d019be0f013ad361bf94795aa235)), closes [#1012](https://github.com/jmerifjKriwe/narrare/issues/1012) [#900](https://github.com/jmerifjKriwe/narrare/issues/900)
+* **writing:** name the atelier and per-book scopes honestly ([03882d7](https://github.com/jmerifjKriwe/narrare/commit/03882d7736cc20b8bd46ccd49e41157fc05f2ffc))
+* **writing:** name the continuation failure families honestly ([9d15756](https://github.com/jmerifjKriwe/narrare/commit/9d157562ea754d47aef4ef55c259f130eae1c2c5)), closes [#898](https://github.com/jmerifjKriwe/narrare/issues/898)
+* **writing:** refuse a stale scene body from another tab ([366d1b4](https://github.com/jmerifjKriwe/narrare/commit/366d1b477c9d1c79ee0c68c9150ea92dfcc0df3c)), closes [#896](https://github.com/jmerifjKriwe/narrare/issues/896)
+
+
+### 📚 Documentation
+
+* **security:** describe the user-operated server and its boundary ([7c6df24](https://github.com/jmerifjKriwe/narrare/commit/7c6df2410308722342fb3d0330d1d231114b8a9a))
+
 ## [0.6.2](https://github.com/jmerifjKriwe/narrare/compare/v0.6.1...v0.6.2) (2026-11-30)
 
 
