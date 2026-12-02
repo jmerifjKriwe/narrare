@@ -65,7 +65,7 @@
           Description="Only for openai-compatible: the endpoint that serves the OpenAI-shaped /embeddings API."
           Type="Variable" Display="advanced" Required="false" Mask="false">https://api.openai.com/v1</Config>
   <Config Name="NARRE_EMBEDDING_MODEL" Target="NARRE_EMBEDDING_MODEL" Default="" Mode=""
-          Description="Only for openai-compatible: the embedding model name the endpoint expects."
+          Description="Only for openai-compatible: the embedding model name the endpoint expects. granite-embedding:278m measured best in the embedding bench (R@1 0.833 on corpus v2); the endpoint must be one the container can reach, and a non-loopback endpoint needs a key."
           Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
   <Config Name="NARRE_EMBEDDING_API_KEY" Target="NARRE_EMBEDDING_API_KEY" Default="" Mode=""
           Description="Only for openai-compatible with a remote endpoint; a server on this machine needs none."
@@ -73,6 +73,9 @@
   <Config Name="NARRE_EMBEDDING_DIMENSIONS" Target="NARRE_EMBEDDING_DIMENSIONS" Default="" Mode=""
           Description="Optional for openai-compatible: ask a truncation-capable vendor for fewer than the model's native dimensions."
           Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
+  <Config Name="NARRE_EMBEDDING_BATCH_SIZE" Target="NARRE_EMBEDDING_BATCH_SIZE" Default="16" Mode=""
+          Description="Optional for openai-compatible: how many texts one /embeddings request carries. 16 is a starting point; lower it if your model is slow. A whole number of at least 1."
+          Type="Variable" Display="advanced" Required="false" Mask="false">16</Config>
 
   <Config Name="NARRE_LLM_PROVIDER" Target="NARRE_LLM_PROVIDER" Default="fake" Mode=""
           Description="Optional: fake (the offline driver, no model) or openai-compatible (a real chat model reached through the three values below). An empty field means fake, like leaving it unset. The environment tier accepts an http:// endpoint on the LAN; a provider profile in the app requires https for a non-loopback host."

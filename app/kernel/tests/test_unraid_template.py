@@ -32,6 +32,7 @@ VARIABLES = frozenset(
         "NARRE_EMBEDDING_MODEL",
         "NARRE_EMBEDDING_API_KEY",
         "NARRE_EMBEDDING_DIMENSIONS",
+        "NARRE_EMBEDDING_BATCH_SIZE",
         "NARRE_LLM_PROVIDER",
         "NARRE_LLM_BASE_URL",
         "NARRE_LLM_MODEL",
@@ -157,6 +158,7 @@ def test_the_compose_forwards_every_openai_compatible_embedding_setting() -> Non
     assert environment["NARRE_EMBEDDING_MODEL"] == "${NARRE_EMBEDDING_MODEL:-}"
     assert environment["NARRE_EMBEDDING_API_KEY"] == "${NARRE_EMBEDDING_API_KEY:-}"
     assert environment["NARRE_EMBEDDING_DIMENSIONS"] == "${NARRE_EMBEDDING_DIMENSIONS:-}"
+    assert environment["NARRE_EMBEDDING_BATCH_SIZE"] == "${NARRE_EMBEDDING_BATCH_SIZE:-16}"
 
 
 def test_the_compose_forwards_every_environment_chat_model_setting() -> None:
