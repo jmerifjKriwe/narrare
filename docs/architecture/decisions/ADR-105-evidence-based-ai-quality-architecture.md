@@ -260,10 +260,10 @@ four proposed rules are proposals under spec §8 until the owner decides each.
       instance reopens the installation-wide embedding profile and the scope
       assumptions (design §10.3).
 - [x] The formatting wave's design doc landed on 2026-12-02 — it fixes marker
-      syntax, the marker-free normal form (§5.8) and the character spans; the
-      content-hash question stays open there (formatting-wave design §5.8) and is
-      decided with the first building block of the evidence foundation (design
-      §9.1).
+      syntax, the marker-free normal form (§5.8) and the character spans, and
+      settles the offset coordinates. The content-hash question (design §9.1; the
+      formatting design recommends the stored text) and the gold-set marker
+      question (design §15.1) stay with the evidence foundation.
 - [ ] When the owner decides the four proposed rules — this record is updated, and
       `docs/_shared/CONSTRAINTS.md` too if they become standing rules; that form
       exceeds the spec's target of at most five rules and is then recorded as a

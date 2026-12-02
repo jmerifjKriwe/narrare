@@ -9,6 +9,8 @@
 - Date: 2026-11-30 — drafted in the plan session; completed and verified on
   2026-12-01 against `main` (`9e8ff6001`); revised the same day after the
   independent review; approved by the owner on 2026-12-02.
+- Corrected: 2026-12-02, after the PR review — §7.2 (the continuation's entity
+  scan reads the normal form) and §7.3 (marker costs).
 - Type: Wave design, **Lane A** — a new user-visible surface (the formatting
   control), so: design doc, plan, one implementer and one reviewer per task, one
   whole-branch review, a new E2E leg (`AGENTS.md:112-115`).
@@ -31,7 +33,8 @@
   of §5 re-implemented as a probe (§5.5); re-verified the same day after the
   independent review (R2 split, R5 corrected for marked bodies, the live tests
   added as readers, the knowledge leg extended); every `path:line` re-read on
-  2026-12-02 at the branch base `5b9811b74`.
+  2026-12-02 at the PR head (`2a9b26272`, rebased onto `main` `e8c776bd2`), and
+  the PR-review corrections re-checked the same day.
 
 ---
 
@@ -526,7 +529,7 @@ normal form (§11.2).
 |---|---|---|
 | Word count — the shelf's and the chapter's SQL sums and `count_words` (`writing/repository.py:37-51`, `:150`, `:421`, `:429`, `:465`; `planning/repository.py:31-44`, `:167`), `committed_body` (`:443-457`) for the day's diff, the client (`web/lib/words.ts:29-32`) | stored string — equal to the normal form's count (§7.1) | none; marker fixtures |
 | Knowledge jobs **and live tests** — the per-chapter join `prose_by_chapter` (`knowledge/jobs.py:288-312`) behind the entity extraction (`:347-358`), the consistency check (`:491-492`, `chapter_groups` `:408-442`) and the prompt page's two live tests (`knowledge/prompts.py:281-310`, `:313-340`), reached from the prompt editor | **normal form** — rule D1 | **changes:** the join reads each scene through the kernel reader, so all four callers get one text; `BODY_LIMIT` measures the normal form, so a cut never lands inside a marker; each live preview shows exactly what its job sends, and the extraction preview's `chars` fact counts the normal form (`prompts.py:307`; the consistency context has no `chars`, only novel, chapters and entities, `:360-364`) |
-| Continuation — the active scene's tail and entity scan (`writing/service.py:562`), the prompt's tail (`:588` → `prompts.py:195`, `:224-231`), the predecessors (`:640`, `:649` → `prompts.py:437`) | stored text with markers (document's call, M4) | none |
+| Continuation — the active scene's tail and entity scan (`writing/service.py:562`), the prompt's tail (`:588` → `prompts.py:195`, `:224-231`), the predecessors (`:640`, `:649` → `prompts.py:437`) | prompt tail and predecessors: stored text with markers (document's call, M4); the entity scan: **normal form** of the budgeted tail | **changes:** the entity scan reads the tail through the kernel reader, so an entity split by markers still matches; the prompt text stays stored |
 | Export — the join (`interchange/engine.py:285-295`), the chapter file (`format.py:679`) | stored text | none |
 | Import — the prose compare and the scene write (`engine.py:602-603`, `:607`, `:618`) | stored text | none |
 | Duplicate (`writing/repository.py:519`, `SceneRepository.copy_into`) | stored text | none |
@@ -542,11 +545,15 @@ keep in step and let a preview show a text the job never sends.
 
 The continuation's cuts slice the stored text by character offset
 (`writing/service.py:562`, `prompts.py:195`, `:224-231`, `:437`). A cut can land
-inside a marker; the remainder is one dangling `*` that the model sees as a
-character. Marker characters count toward the continuation's budgets — at most
-three per boundary, one per escape. No code changes. The knowledge jobs cut the
-normal form (§7.2), so nothing dangles there once the join reads through the
-kernel reader.
+inside a marker; the remainder is a dangling run of one to four `*` that the
+model sees as characters. For bodies this editor serialized, marker characters
+count toward the continuation's budgets — up to five per boundary (a run may
+close three and open two more), one per escape; an imported foreign layout stays
+as it is (§8, §12) and can be longer. The cuts themselves need no code changes;
+the entity scan does (§7.2): it reads the normal form of the cut tail through the
+kernel reader, so a marker-split name still matches, while the prompt keeps the
+stored text. The knowledge jobs cut the normal form (§7.2), so nothing dangles
+there once the join reads through the kernel reader.
 
 ### 7.4 What the model sees — flagged as requested
 
@@ -699,6 +706,9 @@ but the wave does not build.
 - **Word parity:** the same marker fixtures counted in both SQL expressions
   (`writing` and `planning`), in `countWords` and in the normal form — all four
   equal, and equal to today's figure for the stored string.
+- **Continuation entity scan:** a stored tail with `**Captain** Mira` names the
+  entity `Captain Mira` through the normal form, while the prompt's tail keeps
+  the markers — `app/capabilities/writing/tests/test_continuation.py`.
 - **Interchange:** import → export byte identity for a chapter with `*…*`,
   `**…**`, `***…***`, `\*…\*`, `* * *` and a `---` line mid-prose.
 - **Fake provider:** a second exact-instruction contract beside the single one
@@ -794,13 +804,14 @@ titles are plain sentences, not conventional.
 | # | Commit | Content | Proof |
 |---|---|---|---|
 | 1 | `chore(design)` — PR 1 | The Stitch round: new drafts and their archive rows, the wave's gap ledger, W4's gap row 22 unchanged (Q2: the limit stays), the wave's follow-up index issue. Design only. | Archive sanity, README parity; the owner's checkpoint in Stitch (Q3) |
-| 2 | `feat(writing)` — the scene text format | The TypeScript parser/serializer module; the kernel's Python reader (normal form and the two stored-side maps, §5.8) and the one shared conformance fixture; the knowledge join on that reader (§7.2) behind the two jobs and the two live tests; the editor reads and writes marks (§6); the ghost's two faces and the acceptance; paste through the parser; `Scene.body`'s comment pointer; the ADR and its INDEX row; the unused `@tiptap/markdown` dependency dropped; word parity, reader, interchange, fake-provider, knowledge and live-test tests; E2E legs 1–4; the knowledge leg's marked-scene case (§11.3) | vitest, pytest, `just check`, the new E2E file, `just verify writing`, the knowledge leg with its new case green, and — where the live-test half of §11.3 sits in the prompts leg — that leg too, so both legs are the gate |
+| 2 | `feat(writing)` — the scene text format | The TypeScript parser/serializer module; the kernel's Python reader (normal form and the two stored-side maps, §5.8) and the one shared conformance fixture; the knowledge join on that reader (§7.2) behind the two jobs and the two live tests; the continuation's entity scan on that reader (§7.2); the editor reads and writes marks (§6); the ghost's two faces and the acceptance; paste through the parser; `Scene.body`'s comment pointer; the ADR and its INDEX row; the unused `@tiptap/markdown` dependency dropped; word parity, reader, interchange, fake-provider, continuation, knowledge and live-test tests; E2E legs 1–4; the knowledge leg's marked-scene case (§11.3) | vitest, pytest, `just check`, the new E2E file, `just verify writing`, the knowledge leg with its new case green, and — where the live-test half of §11.3 sits in the prompts leg — that leg too, so both legs are the gate |
 | 3 | `feat(writing)` — the formatting control | The port of the harmonized draft: the RAC toolbar and its toggles, the pressed state, the prose and ghost faces in CSS, the three catalogs, E2E leg 5 | vitest, the E2E file, axe both themes |
 | 4 | `docs` — the user guide | Emphasis, literal asterisks, the two shortcuts | Static checks for prose |
 
-Commit 2 changes `app/kernel` (the reader, the fixture, the fake, a comment) and
-`app/capabilities/knowledge/` (one join), so the branch runs `CI=true just verify
-all` once before the whole-branch review. Commits 2 and 3 share `SceneEditor.tsx`
+Commit 2 changes `app/kernel` (the reader, the fixture, the fake, a comment),
+`app/capabilities/knowledge/` (one join) and `app/capabilities/writing/service.py`
+(the entity scan), so the branch runs `CI=true just verify all` once before the
+whole-branch review. Commits 2 and 3 share `SceneEditor.tsx`
 but not a seam: 2 is "the body carries marks", 3 is "the author has a control";
 2 is reachable without 3 through import and the keyboard. The ADR takes the next
 free number — 106 today: the quality architecture concept landed first and took
@@ -976,6 +987,7 @@ catalogs are the existing mechanism. Nothing needs `NEEDS-APPROVAL`.
 *Drafted 2026-11-30 (plan session); completed and verified 2026-12-01 against
 `main` `9e8ff6001`, and revised the same day after the independent review (R2
 split into meaning and bytes, R5 corrected for marked bodies, the live tests
-added as readers, the knowledge leg extended). Approved by the owner on
-2026-12-02; the plan (superpowers:writing-plans) is written only on request
-(D3).*
+added as readers, the knowledge leg extended). Corrected 2026-12-02 after the PR
+review: §7.2 (the continuation's entity scan reads the normal form) and §7.3
+(marker costs). Approved by the owner on 2026-12-02; the plan
+(superpowers:writing-plans) is written only on request (D3).*
