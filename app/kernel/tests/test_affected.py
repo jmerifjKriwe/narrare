@@ -15,7 +15,14 @@ from pathlib import Path
 import pytest
 
 from scripts import affected
-from scripts.affected import changed, default_base, known_capabilities, resolve, suite_capabilities
+from scripts.affected import (
+    changed,
+    default_base,
+    docs_only,
+    known_capabilities,
+    resolve,
+    suite_capabilities,
+)
 
 # The checkout's own root — scripts/ sits directly under it — for the one
 # test where the real directories, not the fixture's, are the subject.
@@ -472,6 +479,75 @@ def test_docs_and_tooling_owe_nothing():
         ]
     )
     assert r.capabilities == []
+
+
+def test_docs_only_paths_owe_nothing():
+    assert (
+        resolve(
+            [
+                "docs/x.md",
+                "README.md",
+                "CHANGELOG.md",
+                "LICENSE",
+                "AGENTS.md",
+                "CONTRIBUTING.md",
+                "TESTING.md",
+                "SECURITY.md",
+                "ROADMAP.md",
+                "REVIEW.md",
+                "THIRD-PARTY-NOTICES.md",
+                ".github/PULL_REQUEST_TEMPLATE.md",
+                ".github/ISSUE_TEMPLATE/bug_report.md",
+            ]
+        ).capabilities
+        == []
+    )
+
+
+def test_demo_and_fuzz_markdown_are_not_docs():
+    assert docs_only(["docs/demos/keep-the-plot-honest.json"]) is False
+    assert (
+        docs_only(
+            [
+                "app/kernel/interchange/demos/echoes-of-the-thornwall/"
+                "chapters/01-the-compass-points.md"
+            ]
+        )
+        is False
+    )
+    assert docs_only(["fuzz/corpus/plain.md"]) is False
+    assert (
+        resolve(
+            [
+                "app/kernel/interchange/demos/echoes-of-the-thornwall/"
+                "chapters/01-the-compass-points.md"
+            ]
+        ).capabilities
+        is None
+    )
+    assert resolve(["fuzz/corpus/plain.md"]).capabilities is None
+
+
+def test_docs_only_requires_every_path():
+    assert docs_only(["docs/x.md"]) is True
+    assert docs_only(["docs/x.md", "app/kernel/x.py"]) is False
+    assert docs_only([]) is False
+
+
+def test_docs_only_cli_true(repo_clean: Path):
+    (repo_clean / "docs").mkdir(exist_ok=True)
+    (repo_clean / "docs" / "x.md").write_text("x\n", encoding="utf-8")
+    _git(repo_clean, "add", "-A")
+    _git(repo_clean, "commit", "-m", "docs: add x")
+    assert run(["--base", "narrare/main", "--docs-only"]).strip() == "true"
+
+
+def test_docs_only_cli_false(repo: Path):
+    assert run(["--base", "narrare/main", "--docs-only"]).strip() == "false"
+
+
+def test_docs_only_cli_fails_closed_on_unreadable_base(repo_without_remote: Path):
+    assert run(["--base", "no-such-ref", "--docs-only"]).strip() == "false"
 
 
 def test_an_unknown_path_owes_every_suite():
