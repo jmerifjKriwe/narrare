@@ -191,17 +191,17 @@ def _changes_step() -> dict[str, Any]:
 
 
 def _run_changes_step(
-    tmp_path: Path, resolver: str
+    tmp_path: Path, resolver: str, event: str = "push", release_pr: str = "false"
 ) -> tuple[subprocess.CompletedProcess[str], str]:
-    """Run the changes step on a push with a stand-in ``affected.py``."""
+    """Run the changes step on the given event with a stand-in ``affected.py``."""
     (tmp_path / "scripts").mkdir()
     (tmp_path / "scripts" / "affected.py").write_text(resolver, encoding="utf-8")
     output = tmp_path / "github-output"
     output.write_text("", encoding="utf-8")
     env = {
         **os.environ,
-        "EVENT": "push",
-        "RELEASE_PR": "false",
+        "EVENT": event,
+        "RELEASE_PR": release_pr,
         "PR_BASE_SHA": "",
         "GITHUB_OUTPUT": str(output),
     }
@@ -238,9 +238,58 @@ def test_the_changes_step_passes_every_resolver_failure_through(
 
     assert completed.returncode == expected_status, completed.stdout + completed.stderr
     if expected_status == 0:
-        assert output == "capabilities=[]\n"
+        assert output == "capabilities=[]\ndocs_only=false\n"
     else:
         assert f"affected.py failed with status {expected_status}" in completed.stdout
+
+
+def test_the_changes_step_marks_a_docs_only_pull_request(tmp_path: Path) -> None:
+    resolver = "import sys\nprint('true' if '--docs-only' in sys.argv else '[]')\n"
+    completed, output = _run_changes_step(tmp_path, resolver, event="pull_request")
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    assert output == "capabilities=[]\ndocs_only=true\n"
+
+
+def test_the_changes_step_marks_a_code_pull_request(tmp_path: Path) -> None:
+    resolver = "import sys\nprint('false' if '--docs-only' in sys.argv else '[]')\n"
+    completed, output = _run_changes_step(tmp_path, resolver, event="pull_request")
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    assert output == "capabilities=[]\ndocs_only=false\n"
+
+
+def test_the_changes_step_fails_closed_when_the_docs_only_probe_fails(tmp_path: Path) -> None:
+    resolver = (
+        "import sys\n"
+        "if '--docs-only' in sys.argv:\n"
+        "    print('true')\n"
+        "    raise SystemExit(1)\n"
+        "print('[]')\n"
+    )
+    completed, output = _run_changes_step(tmp_path, resolver, event="pull_request")
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    assert output == "capabilities=[]\ndocs_only=false\n"
+
+
+def test_a_workflow_dispatch_never_probes_for_docs_only(tmp_path: Path) -> None:
+    resolver = "import sys\nprint('true' if '--docs-only' in sys.argv else '[]')\n"
+    completed, output = _run_changes_step(tmp_path, resolver, event="workflow_dispatch")
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    assert output == "capabilities=[]\ndocs_only=false\n"
+
+
+def test_the_changes_step_never_probes_a_release_pr_for_docs_only(tmp_path: Path) -> None:
+    """A release PR touches dependencies; its dependency-review must run.
+
+    A release PR whose range is prose alone would otherwise report
+    `docs_only=true`, skip `dependency-review`, and leave the job red in the
+    aggregator's eyes — or worse, green without reviewing the bump.
+    """
+    resolver = "import sys\nprint('true' if '--docs-only' in sys.argv else '[]')\n"
+    completed, output = _run_changes_step(
+        tmp_path, resolver, event="pull_request", release_pr="true"
+    )
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    assert output == "capabilities=[]\ndocs_only=false\n"
 
 
 def _run_ci_required(
@@ -251,6 +300,13 @@ def _run_ci_required(
     suites: str = "skipped",
     event: str = "pull_request",
     dependency_review: str = "success",
+    docs_only: str = "false",
+    lint_types: str = "success",
+    tests: str = "success",
+    frontend: str = "success",
+    build: str = "success",
+    video_check: str = "success",
+    workflow_lint: str = "success",
 ) -> subprocess.CompletedProcess[str]:
     step = _steps(_load_yaml(CI)["jobs"]["ci-required"])[0]
     env = {
@@ -259,16 +315,147 @@ def _run_ci_required(
         "RELEASE_PR": release_pr,
         "CAPABILITIES": capabilities,
         "SUITES": suites,
-        "LINT_TYPES": "success",
-        "TESTS": "success",
-        "FRONTEND": "success",
-        "BUILD": "success",
-        "VIDEO_CHECK": "success",
-        "WORKFLOW_LINT": "success",
+        "LINT_TYPES": lint_types,
+        "TESTS": tests,
+        "FRONTEND": frontend,
+        "BUILD": build,
+        "VIDEO_CHECK": video_check,
+        "WORKFLOW_LINT": workflow_lint,
         "EVENT": event,
         "DEPENDENCY_REVIEW": dependency_review,
+        "DOCS_ONLY": docs_only,
     }
     return _run_step(str(step["run"]), env=env, cwd=ROOT)
+
+
+def _docs_only(**overrides: str) -> dict[str, str]:
+    values = {
+        "docs_only": "true",
+        "lint_types": "success",
+        "tests": "skipped",
+        "frontend": "skipped",
+        "build": "skipped",
+        "video_check": "skipped",
+        "workflow_lint": "skipped",
+        "dependency_review": "skipped",
+        "capabilities": "[]",
+        "suites": "skipped",
+    }
+    values.update(overrides)
+    return values
+
+
+def test_docs_only_accepts_the_heavy_skips() -> None:
+    completed = _run_ci_required(**_docs_only())
+    assert completed.returncode == 0, completed.stdout
+
+
+@pytest.mark.parametrize(
+    "gate",
+    [
+        "tests",
+        "frontend",
+        "build",
+        "video_check",
+        "workflow_lint",
+        "dependency_review",
+        "suites",
+    ],
+)
+def test_docs_only_requires_every_heavy_gate_skipped(gate: str) -> None:
+    """A heavy gate that ran on a docs-only PR is a broken handoff, not a pass."""
+    completed = _run_ci_required(**_docs_only(**{gate: "success"}))
+    assert completed.returncode == 1, completed.stdout
+    assert f"{gate.replace('_', '-')}=success" in completed.stdout
+
+
+@pytest.mark.parametrize(
+    ("overrides", "message"),
+    [
+        ({"tests": "success"}, "tests=success"),
+        ({"lint_types": "skipped"}, "lint-types=skipped"),
+        ({"capabilities": "['chat']"}, "capabilities=['chat']"),
+        ({"docs_only": ""}, "no docs_only"),
+    ],
+)
+def test_docs_only_rejects_a_broken_handoff(overrides: dict[str, str], message: str) -> None:
+    completed = _run_ci_required(**_docs_only(**overrides))
+    assert completed.returncode == 1
+    assert message in completed.stdout
+
+
+@pytest.mark.parametrize(
+    "gate",
+    [
+        "tests",
+        "frontend",
+        "build",
+        "video_check",
+        "workflow_lint",
+        "dependency_review",
+    ],
+)
+def test_a_non_docs_pr_cannot_skip_a_heavy_job(gate: str) -> None:
+    completed = _run_ci_required(docs_only="false", **{gate: "skipped"})
+    assert completed.returncode == 1
+
+
+def test_the_heavy_jobs_skip_only_for_docs_only() -> None:
+    workflow = _load_yaml(CI)
+    for job in ("tests", "frontend", "build", "video-check", "workflow-lint"):
+        assert "needs.changes.outputs.docs_only != 'true'" in str(workflow["jobs"][job]["if"])
+    assert "needs.changes.outputs.docs_only != 'true'" in str(workflow["jobs"]["e2e-suites"]["if"])
+    assert "needs.changes.outputs.docs_only != 'true'" in str(
+        workflow["jobs"]["dependency-review"]["if"]
+    )
+    # The output is only available if the job actually waits on `changes`.
+    needs = workflow["jobs"]["dependency-review"]["needs"]
+    assert "changes" in ([needs] if isinstance(needs, str) else needs)
+
+
+def test_the_lint_job_runs_the_docs_gate_only_for_docs_only() -> None:
+    lint = _load_yaml(WORKFLOWS / "_lint.yml")["jobs"]["lint-types"]
+    by_run = {str(step.get("run")): step for step in _steps(lint) if step.get("run")}
+    for run in ("just lint", "just typecheck"):
+        assert "!inputs.docs_only" in str(by_run[run]["if"])
+    docs_gate = str(by_run["just test-docs"]["if"])
+    assert "inputs.docs_only" in docs_gate
+    assert "!inputs.docs_only" not in docs_gate
+
+
+def test_the_lint_input_defaults_off_so_existing_callers_stay_whole() -> None:
+    """Nightly calls `_lint.yml` without the input: it must lint and typecheck."""
+    inputs = _load_yaml(WORKFLOWS / "_lint.yml")["on"]["workflow_call"]["inputs"]
+    assert inputs["docs_only"]["default"] == "false"
+
+
+def _justfile_recipe(name: str) -> str:
+    """One recipe body, without its header comment."""
+    lines = (ROOT / "justfile").read_text(encoding="utf-8").splitlines()
+    try:
+        start = next(index for index, line in enumerate(lines) if line.startswith(f"{name}:"))
+    except StopIteration:
+        raise AssertionError(f"justfile has no {name} recipe") from None
+    body: list[str] = []
+    for line in lines[start + 1 :]:
+        if line.strip() and not line.startswith((" ", "\t")):
+            break
+        body.append(line)
+    return "\n".join(body)
+
+
+def test_the_docs_gate_recipe_stays_database_free_and_covers_the_inventory() -> None:
+    """`lint-types` has no Postgres; loading a DB conftest reddens every docs PR.
+
+    `--confcutdir=app/kernel/tests` still loaded the kernel conftest, whose
+    module-level `test_database()` opens and sweeps Postgres. `--noconftest`
+    is what keeps those file-only tests fixture-free, and the feature
+    inventory reads docs/ and ROADMAP.md, so it belongs in the gate.
+    """
+    recipe = _justfile_recipe("test-docs")
+    assert "--noconftest" in recipe
+    assert "--confcutdir" not in recipe
+    assert "app/kernel/tests/test_feature_inventory.py" in recipe
 
 
 def test_an_empty_handoff_is_the_only_diagnosis() -> None:

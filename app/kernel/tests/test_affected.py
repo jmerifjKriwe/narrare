@@ -15,7 +15,14 @@ from pathlib import Path
 import pytest
 
 from scripts import affected
-from scripts.affected import changed, default_base, known_capabilities, resolve, suite_capabilities
+from scripts.affected import (
+    changed,
+    default_base,
+    docs_only,
+    known_capabilities,
+    resolve,
+    suite_capabilities,
+)
 
 # The checkout's own root — scripts/ sits directly under it — for the one
 # test where the real directories, not the fixture's, are the subject.
@@ -472,6 +479,132 @@ def test_docs_and_tooling_owe_nothing():
         ]
     )
     assert r.capabilities == []
+
+
+def test_docs_only_paths_owe_nothing():
+    assert (
+        resolve(
+            [
+                "docs/x.md",
+                "README.md",
+                "CHANGELOG.md",
+                "LICENSE",
+                "AGENTS.md",
+                "CONTRIBUTING.md",
+                "TESTING.md",
+                "SECURITY.md",
+                "ROADMAP.md",
+                "REVIEW.md",
+                "THIRD-PARTY-NOTICES.md",
+                ".github/PULL_REQUEST_TEMPLATE.md",
+                ".github/ISSUE_TEMPLATE/bug_report.md",
+            ]
+        ).capabilities
+        == []
+    )
+
+
+def test_demo_and_fuzz_markdown_are_not_docs():
+    assert docs_only(["docs/demos/keep-the-plot-honest.json"]) is False
+    assert (
+        docs_only(
+            [
+                "app/kernel/interchange/demos/echoes-of-the-thornwall/"
+                "chapters/01-the-compass-points.md"
+            ]
+        )
+        is False
+    )
+    assert docs_only(["fuzz/corpus/plain.md"]) is False
+    assert (
+        resolve(
+            [
+                "app/kernel/interchange/demos/echoes-of-the-thornwall/"
+                "chapters/01-the-compass-points.md"
+            ]
+        ).capabilities
+        is None
+    )
+    assert resolve(["fuzz/corpus/plain.md"]).capabilities is None
+    # The demo JSON is not docs (docs_only answers false), but INERT's docs/
+    # prefix still covers it, so the resolver owes nothing rather than
+    # failing open.
+    assert resolve(["docs/demos/keep-the-plot-honest.json"]).capabilities == []
+
+
+def test_docs_only_requires_every_path():
+    assert docs_only(["docs/x.md"]) is True
+    assert docs_only(["docs/x.md", "app/kernel/x.py"]) is False
+    assert docs_only([]) is False
+
+
+@pytest.mark.parametrize("path", ["README-runner/main.py", "LICENSES/app.py", "AGENTS.md.bak"])
+def test_a_top_level_lookalike_is_not_docs(path: str):
+    """A path prefix matched a directory and a backup file; neither is prose."""
+    assert docs_only([path]) is False
+
+
+@pytest.mark.parametrize("path", ["README.md", "LICENSE"])
+def test_a_top_level_document_is_docs(path: str):
+    assert docs_only([path]) is True
+
+
+def test_docs_only_cli_true(repo_clean: Path):
+    (repo_clean / "docs").mkdir(exist_ok=True)
+    (repo_clean / "docs" / "x.md").write_text("x\n", encoding="utf-8")
+    _git(repo_clean, "add", "-A")
+    _git(repo_clean, "commit", "-m", "docs: add x")
+    assert run(["--base", "narrare/main", "--docs-only"]).strip() == "true"
+
+
+def test_docs_only_cli_false(repo: Path):
+    assert run(["--base", "narrare/main", "--docs-only"]).strip() == "false"
+
+
+def test_docs_only_cli_fails_closed_on_unreadable_base(repo_without_remote: Path):
+    assert run(["--base", "no-such-ref", "--docs-only"]).strip() == "false"
+    assert "base no-such-ref is unreadable: not docs-only" in run(
+        ["--base", "no-such-ref", "--docs-only"], stderr=True
+    )
+
+
+def test_docs_only_cli_fails_closed_without_a_base(repo_without_remote: Path):
+    assert run(["--docs-only"]).strip() == "false"
+
+
+def test_docs_only_cli_false_for_an_empty_change(repo_clean: Path):
+    assert run(["--base", "narrare/main", "--docs-only"]).strip() == "false"
+
+
+def test_main_docs_only_true(repo_clean: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """In-process pass: subprocess runs are invisible to coverage."""
+    (repo_clean / "docs").mkdir(exist_ok=True)
+    (repo_clean / "docs" / "x.md").write_text("x\n", encoding="utf-8")
+    _git(repo_clean, "add", "-A")
+    _git(repo_clean, "commit", "-m", "docs: add x")
+    assert affected.main(["--base", "narrare/main", "--docs-only"]) == 0
+    assert capsys.readouterr().out.strip() == "true"
+
+
+def test_main_docs_only_false(repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert affected.main(["--base", "narrare/main", "--docs-only"]) == 0
+    assert capsys.readouterr().out.strip() == "false"
+
+
+def test_main_docs_only_all_and_none_are_false(capsys: pytest.CaptureFixture[str]) -> None:
+    assert affected.main(["--all", "--docs-only"]) == 0
+    assert capsys.readouterr().out.strip() == "false"
+    assert affected.main(["--none", "--docs-only"]) == 0
+    assert capsys.readouterr().out.strip() == "false"
+
+
+def test_main_docs_only_unreadable_base_names_the_reason(
+    repo_without_remote: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert affected.main(["--base", "no-such-ref", "--docs-only"]) == 0
+    captured = capsys.readouterr()
+    assert captured.out.strip() == "false"
+    assert "base no-such-ref is unreadable: not docs-only" in captured.err
 
 
 def test_an_unknown_path_owes_every_suite():

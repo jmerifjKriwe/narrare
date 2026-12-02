@@ -38,6 +38,7 @@ import {
   EditEntityDialog,
   EditRelationDialog,
 } from "./crudDialogs";
+import { DossierBody, dossierPlainText } from "./DossierBody";
 import { entityTypeLabel, typeTheme } from "./entityTypes";
 import { relationTypeLabel } from "./relations";
 
@@ -187,12 +188,13 @@ export function EntityDossier({
             stands in the draft's place, never a fake „Aktiv". */}
         <NeutralRow label={t("knowledge.dossier.status")} />
 
-        {/* The description — the entity's real Markdown body, shown as the
-            plain source the storage keeps; an empty body reads as empty. */}
+        {/* The description — the entity's canonical Markdown body rendered
+            through the entity-dossier profile. Emptiness is decided from the
+            plain-text projection: a body of markers alone is still empty. */}
         <div className="rounded-[var(--radius-surface)] border border-rule bg-surface-container-low p-3.5">
           <span className={`${CARD_EYEBROW} mb-1 block`}>{t("knowledge.dossier.description")}</span>
-          {entity.content.trim() !== "" ? (
-            <p className="whitespace-pre-wrap text-body leading-relaxed text-foreground">{entity.content}</p>
+          {dossierPlainText(entity.content, entity.name).trim() !== "" ? (
+            <DossierBody content={entity.content} name={entity.name} />
           ) : (
             <p className="text-body italic text-muted">{t("knowledge.dossier.noDescription")}</p>
           )}

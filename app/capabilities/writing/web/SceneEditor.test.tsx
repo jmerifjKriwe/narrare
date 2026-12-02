@@ -18,20 +18,21 @@
  * the arrival — because a region mounted populated never speaks; the
  * preview and the streaming chip wear no role.
  */
-import { act, cleanup, configure, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 
 // Full-suite load: heavy editor surface; see WorkspacePage.test.tsx.
 configure({ asyncUtilTimeout: 5000 });
 import userEvent from "@testing-library/user-event";
 import type { Editor } from "@tiptap/core";
 import { useEffect, useState } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { client } from "@shell/lib/api/client";
 import { applyLocale } from "@shell/lib/locale";
 import { de } from "@shell/lib/test/catalogs";
 
-import { SceneEditor, bodyToHtml } from "./SceneEditor";
+import { SceneEditor } from "./SceneEditor";
+import { sceneDocFromText, sceneTextFromDoc } from "./sceneDoc";
 import { LeaveGuardDialog } from "./WorkspaceStates";
 import { useAutosave, AUTOSAVE_DELAY_MS } from "./useAutosave";
 import type { Continuation, ContinuationPhase } from "./workspace";
@@ -68,21 +69,39 @@ async function editorOf(get: () => Editor | null): Promise<Editor> {
   return get() as Editor;
 }
 
-describe("bodyToHtml — the plain prose the editor initializes from", () => {
-  it("blank lines separate paragraphs, single newlines are hard breaks", () => {
-    expect(bodyToHtml("Erster Absatz.\n\nZweiter Absatz.")).toBe(
-      "<p>Erster Absatz.</p><p>Zweiter Absatz.</p>",
-    );
-    expect(bodyToHtml("Zeile eins\nZeile zwei")).toBe("<p>Zeile eins<br>Zeile zwei</p>");
+describe("the canonical scene bridge — what the editor initializes from", () => {
+  it("parses paragraphs, hard breaks, marks and thematic breaks", () => {
+    const doc = sceneDocFromText("Erster Absatz.\n\n**Fett** und *kursiv*.\n\n---");
+    const content = doc.content ?? [];
+    expect(content[0]).toMatchObject({ type: "paragraph" });
+    expect(content[1]).toMatchObject({ type: "paragraph" });
+    expect(content[2]).toEqual({ type: "horizontalRule" });
   });
 
-  it("an empty body is one empty paragraph — no invented prose", () => {
-    expect(bodyToHtml("")).toBe("<p></p>");
-    expect(bodyToHtml("   \n\n  ")).toBe("<p></p>");
+  it("serializes an unchanged document to identical bytes", () => {
+    const body = "Erster Absatz.\n\n**Fett** und *kursiv*.\n\n---";
+    expect(sceneTextFromDoc(sceneDocFromText(body))).toBe(body);
   });
 
-  it("escapes the markup characters prose may carry", () => {
-    expect(bodyToHtml("<x> & y")).toBe("<p>&lt;x&gt; &amp; y</p>");
+  it("merges split text runs so the bytes do not depend on the document", () => {
+    const doc = {
+      type: "doc",
+      content: [
+        {
+          type: "paragraph",
+          content: [
+            { type: "text", text: "bo", marks: [{ type: "bold" }] },
+            { type: "text", text: "ld", marks: [{ type: "bold" }] },
+          ],
+        },
+      ],
+    };
+    expect(sceneTextFromDoc(doc)).toBe("**bold**");
+  });
+
+  it("escapes literal markers so prose cannot become syntax", () => {
+    expect(sceneTextFromDoc(sceneDocFromText("\\- not a list"))).toBe("\\- not a list");
+    expect(sceneTextFromDoc(sceneDocFromText("\\*literal\\*"))).toBe("\\*literal\\*");
   });
 });
 
@@ -341,6 +360,83 @@ function GhostHarness({
   );
 }
 
+describe("the formatting affordance — scene-prose/1's marks and divider", () => {
+  it("is a named toolbar with the profile's three commands", async () => {
+    render(<SceneEditor body="Ein Satz." onChange={() => {}} label="Prosa" />);
+    await screen.findByRole("textbox");
+    const toolbar = screen.getByRole("toolbar", {
+      name: de["writing.workspace.editor.formatting"],
+    });
+    for (const key of ["bold", "italic", "divider"] as const) {
+      expect(within(toolbar).getByRole("button", { name: de[`writing.workspace.editor.${key}`] })).toBeTruthy();
+    }
+  });
+
+  it("toggles bold over a selection and emits canonical text", async () => {
+    const onChange = vi.fn();
+    let instance: Editor | null = null;
+    render(
+      <SceneEditor
+        body="Ein Satz."
+        onChange={onChange}
+        label="Prosa"
+        onReady={(editor) => {
+          instance = editor;
+        }}
+      />,
+    );
+    await screen.findByRole("textbox");
+    const editor = await editorOf(() => instance);
+    act(() => {
+      editor.commands.setTextSelection({ from: 1, to: 4 });
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: de["writing.workspace.editor.bold"] }),
+    );
+    await waitFor(() => expect(onChange).toHaveBeenCalledWith("**Ein** Satz."));
+  });
+
+  it("stands down with the swap-window lock", async () => {
+    const onChange = vi.fn();
+    render(
+      <SceneEditor body="Ein Satz." onChange={onChange} label="Prosa" editable={false} />,
+    );
+    await screen.findByRole("textbox");
+    const bold = screen.getByRole("button", {
+      name: de["writing.workspace.editor.bold"],
+    }) as HTMLButtonElement;
+    expect(bold.disabled).toBe(true);
+    fireEvent.click(bold);
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("enables exactly the scene profile's nodes and marks", async () => {
+    let instance: Editor | null = null;
+    render(
+      <SceneEditor
+        body=""
+        onChange={() => {}}
+        label="Prosa"
+        onReady={(editor) => {
+          instance = editor;
+        }}
+      />,
+    );
+    await screen.findByRole("textbox");
+    const editor = await editorOf(() => instance);
+    expect(editor.schema.marks.bold).toBeDefined();
+    expect(editor.schema.marks.italic).toBeDefined();
+    expect(editor.schema.nodes.horizontalRule).toBeDefined();
+    // The profile's exclusions stay out of the schema, so paste cannot add them.
+    expect(editor.schema.nodes.heading).toBeUndefined();
+    expect(editor.schema.nodes.bulletList).toBeUndefined();
+    expect(editor.schema.nodes.blockquote).toBeUndefined();
+    expect(editor.schema.nodes.codeBlock).toBeUndefined();
+    expect(editor.schema.marks.code).toBeUndefined();
+    expect(editor.schema.marks.link).toBeUndefined();
+  });
+});
+
 describe("the ghost's streaming face — KACHEL 7", () => {
   it("the ARIA chip pulses over the accumulating preview, outside the document", async () => {
     render(<GhostHarness initialPhase="streaming" text="Der Nebel hob sich " />);
@@ -351,7 +447,7 @@ describe("the ghost's streaming face — KACHEL 7", () => {
     // region is the voice, and it stands empty on this mounted face.
     expect(ghost.querySelector('[role="status"]')).toBeNull();
     expect(screen.getByTestId("ghost-announcement").textContent).toBe("");
-    expect(ghost.textContent).toContain("Der Nebel hob sich ");
+    expect(ghost.textContent).toContain("Der Nebel hob sich");
     // The preview is italic and wears the writing area's ink (the /70 draft
     // tone fails the AA floor on both themes — the ink rides full strength,
     // the wash carries the softness; the amber pill's own discipline).
@@ -377,7 +473,7 @@ describe("the ghost's pending face — the light draft's preview + keycap pill",
     expect(ghost.textContent).toContain(GHOST_TEXT);
     const pill = screen.getByRole("button", { name: /Vorschlag übernehmen/ });
     expect(pill.textContent).toContain("Tab");
-    expect(pill.getAttribute("aria-keyshortcuts")).toBe("Tab");
+    expect(pill.getAttribute("aria-keyshortcuts")).toBe("Tab Control+Enter");
     expect(screen.getByRole("textbox").textContent).toBe(BODY);
   });
 
@@ -399,6 +495,16 @@ describe("the ghost's pending face — the light draft's preview + keycap pill",
     const box = await screen.findByRole("textbox");
     box.focus();
     fireEvent.keyDown(box, { key: "Tab" });
+    expect(onChange).toHaveBeenLastCalledWith(`${BODY}\n\n${GHOST_TEXT}`);
+    expect(screen.queryByTestId("ghost-preview")).toBeNull();
+  });
+
+  it("Ctrl+Enter in the prose accepts — the keyboard's other door", async () => {
+    const onChange = vi.fn();
+    render(<GhostHarness onChange={onChange} />);
+    const box = await screen.findByRole("textbox");
+    box.focus();
+    fireEvent.keyDown(box, { key: "Enter", ctrlKey: true });
     expect(onChange).toHaveBeenLastCalledWith(`${BODY}\n\n${GHOST_TEXT}`);
     expect(screen.queryByTestId("ghost-preview")).toBeNull();
   });
@@ -947,5 +1053,122 @@ describe("the zen focus dimming (W4 Task 18) — the presets dim honestly", () =
       expect(paragraphs[3].className).toContain("zen-active-block");
       expect(paragraphs[0].className).toContain("zen-dim-block");
     });
+  });
+});
+
+describe("paste and drop go through the scene profile", () => {
+  // jsdom lays out nothing and has no elementFromPoint; ProseMirror's drop
+  // handler asks it for the drop target before the handleDrop prop runs.
+  beforeAll(() => {
+    Object.defineProperty(document, "elementFromPoint", {
+      configurable: true,
+      value: () => document.querySelector(".workspace-prose-live .ProseMirror") ?? document.body,
+    });
+  });
+  afterAll(() => {
+    Reflect.deleteProperty(document, "elementFromPoint");
+  });
+
+  function clipboard(text: string, html = "", files: unknown[] = []) {
+    return { getData: (type: string) => (type === "text/plain" ? text : type === "text/html" ? html : ""), files };
+  }
+
+  it("normalizes a pasted document and reports every changed construct", async () => {
+    const onChange = vi.fn();
+    render(<SceneEditor body="Start." onChange={onChange} label="Prosa" />);
+    const box = await screen.findByRole("textbox");
+    fireEvent.paste(box, {
+      clipboardData: clipboard(
+        "# Kapitel\n\n- eins\n- zwei\n\n`code`\n\n[Site](https://example.com)",
+      ),
+    });
+
+    const report = await screen.findByTestId("paste-report");
+    const reportText = report.textContent ?? "";
+    expect(reportText).toContain(de["writing.workspace.editor.pasteReportTitle"]);
+    expect(screen.getByTestId("paste-announcement").textContent).toContain(
+      de["writing.workspace.editor.pasteReportTitle"],
+    );
+    for (const key of ["heading", "list", "code", "link"] as const) {
+      expect(reportText).toContain(de[`writing.workspace.editor.pasteConstruct.${key}`]);
+    }
+    await waitFor(() => expect(box.textContent).toContain("Kapitel"));
+    expect(box.textContent).not.toContain("#");
+    expect(onChange).toHaveBeenLastCalledWith(expect.stringContaining("Kapitel"));
+
+    fireEvent.click(
+      screen.getByRole("button", { name: de["writing.workspace.editor.pasteReportDismiss"] }),
+    );
+    expect(screen.queryByTestId("paste-report")).toBeNull();
+  });
+
+  it("turns pasted Markdown into real marks without a report", async () => {
+    render(<SceneEditor body="" onChange={() => {}} label="Prosa" />);
+    const box = await screen.findByRole("textbox");
+    fireEvent.paste(box, { clipboardData: clipboard("**fett** und *weich*") });
+
+    await waitFor(() => expect(box.querySelector("strong")?.textContent).toBe("fett"));
+    expect(box.querySelector("em")?.textContent).toBe("weich");
+    expect(screen.queryByTestId("paste-report")).toBeNull();
+  });
+
+  it("clears the report when a supported rich paste follows", async () => {
+    render(<SceneEditor body="" onChange={() => {}} label="Prosa" />);
+    const box = await screen.findByRole("textbox");
+    fireEvent.paste(box, { clipboardData: clipboard("# Kapitel") });
+    await screen.findByTestId("paste-report");
+    fireEvent.paste(box, {
+      clipboardData: clipboard("fett", "<p><strong>fett</strong></p>"),
+    });
+    await waitFor(() => expect(screen.queryByTestId("paste-report")).toBeNull());
+  });
+
+  it("does not replace a selection with pasted whitespace", async () => {
+    const onChange = vi.fn();
+    render(<SceneEditor body="Bleibt." onChange={onChange} label="Prosa" />);
+    const box = await screen.findByRole("textbox");
+    fireEvent.paste(box, { clipboardData: clipboard("   ") });
+    expect(box.textContent).toBe("Bleibt.");
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("reports a pasted image and inserts nothing", async () => {
+    render(<SceneEditor body="Start." onChange={() => {}} label="Prosa" />);
+    const box = await screen.findByRole("textbox");
+    fireEvent.paste(box, {
+      clipboardData: clipboard("", '<img src="x.png">', [{ type: "image/png" }]),
+    });
+
+    const report = await screen.findByTestId("paste-report");
+    expect(report.textContent).toContain(
+      de["writing.workspace.editor.pasteConstruct.image"],
+    );
+    expect(box.textContent).toBe("Start.");
+  });
+
+  it("names a dropped non-image file as a file", async () => {
+    render(<SceneEditor body="Start." onChange={() => {}} label="Prosa" />);
+    const box = await screen.findByRole("textbox");
+    fireEvent.paste(box, {
+      clipboardData: clipboard("", "", [{ type: "text/markdown" }]),
+    });
+    const report = await screen.findByTestId("paste-report");
+    expect(report.textContent).toContain(
+      de["writing.workspace.editor.pasteConstruct.file"],
+    );
+  });
+
+  it("normalizes a dropped document the same way", async () => {
+    const onChange = vi.fn();
+    render(<SceneEditor body="Start." onChange={onChange} label="Prosa" />);
+    const box = await screen.findByRole("textbox");
+    fireEvent.drop(box, { dataTransfer: clipboard("# Kapitel\n\nText.") });
+
+    const report = await screen.findByTestId("paste-report");
+    expect(report.textContent).toContain(
+      de["writing.workspace.editor.pasteConstruct.heading"],
+    );
+    await waitFor(() => expect(box.textContent).toContain("Kapitel"));
+    expect(box.textContent).not.toContain("#");
   });
 });
