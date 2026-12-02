@@ -68,6 +68,7 @@ export function UpdatesSection({
   const stored = row.update_check_interval_days ?? UPDATE_INTERVAL_DEFAULT;
   const [prevStored, setPrevStored] = useState(stored);
   const [prevRowVersion, setPrevRowVersion] = useState(rowVersion);
+  const [prevLocale, setPrevLocale] = useState(row.locale);
   const [raw, setRaw] = useState(String(stored));
   const [saved, setSaved] = useState(false);
   // The answer the server accepted: until the row's refetch catches up (or a
@@ -77,12 +78,18 @@ export function UpdatesSection({
   const [error, setError] = useState<Error | null>(null);
 
   const rowVersionChanged = rowVersion !== prevRowVersion;
+  const localeOnlyPatch =
+    rowVersionChanged && stored === prevStored && row.locale !== prevLocale;
   const staleLastSavedLock =
-    rowVersionChanged && lastSaved !== null && lastSaved !== stored;
+    rowVersionChanged &&
+    !localeOnlyPatch &&
+    lastSaved !== null &&
+    lastSaved !== stored;
   if (stored !== prevStored || staleLastSavedLock) {
     const ownSaveCaughtUp = stored === lastSaved;
     setPrevStored(stored);
     setPrevRowVersion(rowVersion);
+    setPrevLocale(row.locale);
     setLastSaved(null);
     if (!ownSaveCaughtUp) {
       // Another writer moved the row: reset the stale answer, but keep a
@@ -101,6 +108,7 @@ export function UpdatesSection({
     // saved, so keep raw/saved/error as the user left them.
   } else if (rowVersionChanged) {
     setPrevRowVersion(rowVersion);
+    setPrevLocale(row.locale);
   }
 
   const interval = parseUpdateInterval(raw);

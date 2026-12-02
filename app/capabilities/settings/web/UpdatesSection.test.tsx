@@ -287,4 +287,48 @@ describe("the Updates section", () => {
     expect(saveButton().disabled).toBe(true);
     expect(screen.queryByText(de["settings.update.saved"])).toBeNull();
   });
+
+  it("keeps the saved confirmation when a local locale patch arrives before refetch", async () => {
+    const view = render(
+      <QueryClientProvider client={queryClient}>
+        <UpdatesSection
+          row={{ locale: "de", update_check_interval_days: 3 }}
+          rowVersion={1}
+        />
+      </QueryClientProvider>,
+    );
+
+    fireEvent.change(intervalInput(), { target: { value: "7" } });
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(api.PATCH).toHaveBeenCalledTimes(1));
+    expect(await screen.findByText(de["settings.update.saved"])).toBeTruthy();
+
+    // A local language patch updates the cached row and its timestamp, but the
+    // interval value is still the old server answer until the refetch lands.
+    view.rerender(
+      <QueryClientProvider client={queryClient}>
+        <UpdatesSection
+          row={{ locale: "en", update_check_interval_days: 3 }}
+          rowVersion={2}
+        />
+      </QueryClientProvider>,
+    );
+
+    expect(intervalInput().value).toBe("7");
+    expect(screen.getByText(de["settings.update.saved"])).toBeTruthy();
+    expect(saveButton().disabled).toBe(true);
+
+    view.rerender(
+      <QueryClientProvider client={queryClient}>
+        <UpdatesSection
+          row={{ locale: "en", update_check_interval_days: 7 }}
+          rowVersion={3}
+        />
+      </QueryClientProvider>,
+    );
+
+    expect(intervalInput().value).toBe("7");
+    expect(screen.getByText(de["settings.update.saved"])).toBeTruthy();
+    expect(saveButton().disabled).toBe(true);
+  });
 });
