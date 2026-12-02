@@ -32,14 +32,28 @@ def apply_changes(row: Any, changes: dict[str, Any]) -> None:
 _WS = "[" + r"\s" + chr(0x00A0) + chr(0x2007) + chr(0x202F) + "]"
 _TRIM_PATTERN = f"^{_WS}+|{_WS}+$"
 _SPLIT_PATTERN = _WS + "+"
+# Canonical scene text carries two block-level syntax forms that are not
+# words: the emphasis asterisk (inline) and a thematic-break line. The
+# client's countWords reads the parser's projection; this strip is the one
+# allowed duplicate and the corpus parity test pins it.
+_RULE_LINE = r"^[ \t]*---+[ \t]*$"
+_ASTERISK = "\\" + chr(42)
+
+
+def _scene_projection(body: Any) -> Any:
+    """Canonical scene text with its non-word syntax removed: a thematic-break
+    line disappears whole, an emphasis asterisk disappears in place. Backslash
+    escapes left behind never change a whitespace token's count."""
+    without_rules = func.regexp_replace(body, _RULE_LINE, "", "gn")
+    return func.regexp_replace(without_rules, _ASTERISK, "", "g")
 
 
 def _word_count_expression(body: Any) -> Any:
     """The one whitespace rule as a SQL expression over any body value:
-    tokens of the trimmed body, zero when the trim is empty. The shelf's
+    tokens of the trimmed projection, zero when the trim is empty. The shelf's
     grouped sum and the activity's write-path diff count through this one
     expression, so the two cannot drift."""
-    trimmed = func.regexp_replace(body, _TRIM_PATTERN, "", "g")
+    trimmed = func.regexp_replace(_scene_projection(body), _TRIM_PATTERN, "", "g")
     return case(
         (
             trimmed != "",

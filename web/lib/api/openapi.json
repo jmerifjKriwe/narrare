@@ -1099,6 +1099,13 @@
             "title": "Metadata Conflicts",
             "type": "array"
           },
+          "normalizations": {
+            "items": {
+              "$ref": "#/components/schemas/NormalizationRead"
+            },
+            "title": "Normalizations",
+            "type": "array"
+          },
           "novel_id": {
             "format": "uuid",
             "title": "Novel Id",
@@ -1125,7 +1132,8 @@
           "relations_created",
           "relations_already_current",
           "conflicts",
-          "metadata_conflicts"
+          "metadata_conflicts",
+          "normalizations"
         ],
         "title": "ImportReportRead",
         "type": "object"
@@ -1547,6 +1555,35 @@
           }
         },
         "title": "ModelUpdate",
+        "type": "object"
+      },
+      "NormalizationRead": {
+        "description": "One construct the content profile changed on import, and what it became.\n\n`file` is the archive-side path, `surface` names the profile (`scene` or\n`entity`), and `construct`/`action` are the pipeline's stable keys.",
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "construct": {
+            "title": "Construct",
+            "type": "string"
+          },
+          "file": {
+            "title": "File",
+            "type": "string"
+          },
+          "surface": {
+            "title": "Surface",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file",
+          "surface",
+          "construct",
+          "action"
+        ],
+        "title": "NormalizationRead",
         "type": "object"
       },
       "NovelCreate": {
