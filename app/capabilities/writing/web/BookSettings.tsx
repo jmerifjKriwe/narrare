@@ -49,6 +49,7 @@ import type { Novel, NovelChanges, Series } from "@shell/lib/api/client";
 import { localeOrder } from "@shell/lib/generated/catalogs";
 import { useTranslation, type MessageKey } from "@shell/lib/i18n";
 import { queryClient } from "@shell/lib/query";
+import { DramaticFormSelect } from "@shell/ui/dramaticFormSelect";
 import { Icon, type IconName } from "@shell/ui/icons";
 import { useEscapeRefusal, useModalKeys } from "@shell/ui/modalKeys";
 
@@ -463,10 +464,6 @@ function SettingsForm({
   const band = targetValue !== "invalid" && targetValue !== null ? wordBand(targetValue) : null;
   const canonName = canon !== null ? CANON_NAMES[canon] : undefined;
   const seriesOptions = series.data ?? [];
-  // The backend keeps dramatic_form a free string; a stored answer outside
-  // the five registry ids still gets its own option, so it is visible and
-  // clearable instead of reading as "no form".
-  const customForm = form !== "" && !FORMS.some((entry) => entry.id === form) ? form : null;
   // The registry's codes, plus the book's own stored tag when the list does
   // not carry it: a language the dialog cannot otherwise show (a manuscript
   // saved as `ja` or `pt-BR`) stays visible, selected and reachable from the
@@ -780,29 +777,16 @@ function SettingsForm({
               <label htmlFor={`${headingId}-form`} className="mb-1.5 block text-label font-medium text-foreground">
                 {t("writing.settings.formLabel")}
               </label>
-              <div className="relative md:w-1/2">
-                <select
-                  id={`${headingId}-form`}
-                  value={form}
-                  onChange={(event) => setForm(event.target.value)}
-                  className={`${INPUT} appearance-none pr-8`}
-                >
-                  <option value="">{t("writing.settings.formNone")}</option>
-                  {FORMS.map((entry) => (
-                    <option key={entry.id} value={entry.id}>
-                      {t(entry.label)}
-                    </option>
-                  ))}
-                  {customForm !== null && (
-                    <option value={customForm}>
-                      {t("writing.settings.formCustom", { form: customForm })}
-                    </option>
-                  )}
-                </select>
-                <span className="pointer-events-none absolute right-2.5 top-2.5 text-muted">
-                  <Icon name="selectChevron" size={14} />
-                </span>
-              </div>
+              <DramaticFormSelect
+                id={`${headingId}-form`}
+                value={form}
+                options={FORMS.map((entry) => ({ id: entry.id, label: t(entry.label) }))}
+                noneLabel={t("writing.settings.formNone")}
+                customLabel={(custom) => t("writing.settings.formCustom", { form: custom })}
+                onChange={(value) => setForm(value ?? "")}
+                inputClassName={INPUT}
+                wrapperClassName="md:w-1/2"
+              />
             </div>
             <div>
               <span id={`${headingId}-role`} className="mb-1.5 block text-label font-medium text-foreground">

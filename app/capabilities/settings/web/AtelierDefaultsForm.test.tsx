@@ -99,6 +99,7 @@ describe("the Atelier-Standard section", () => {
     expect(screen.getByText(de["settings.atelier.sub"])).toBeTruthy();
     expect(screen.getByRole("radiogroup", { name: de["settings.atelier.typology.label"] })).toBeTruthy();
     expect(formSelect()).toBeTruthy();
+    expect(formSelect().name).toBe("dramatic_form");
     expect(screen.getByRole("radiogroup", { name: de["settings.atelier.role.label"] })).toBeTruthy();
     expect(canonInput()).toBeTruthy();
     expect(screen.getByText(de["settings.atelier.note"])).toBeTruthy();

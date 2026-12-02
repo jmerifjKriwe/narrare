@@ -36,6 +36,7 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation, type MessageKey } from "@shell/lib/i18n";
 import { queryClient, useUpdateSettings } from "@shell/lib/query";
 import { FOCUS } from "@shell/ui/card";
+import { DramaticFormSelect } from "@shell/ui/dramaticFormSelect";
 import { Icon } from "@shell/ui/icons";
 
 /** The brand serif, the BookCover pattern: one stack, read from the token. */
@@ -225,11 +226,6 @@ export function AtelierDefaultsForm({ row }: { row: AtelierRow }) {
   }
 
   const canonName = canon === null ? undefined : CANON_NAMES[canon];
-  // The backend keeps dramatic_form a free string; a stored answer outside
-  // the five registry ids still gets its own option, so it is visible and
-  // clearable instead of reading as "no form".
-  const customForm =
-    form !== null && form !== "" && !FORMS.some((entry) => entry.id === form) ? form : null;
 
   return (
     <section aria-labelledby="settings-atelier-heading" className="space-y-6 pt-2">
@@ -337,33 +333,20 @@ export function AtelierDefaultsForm({ row }: { row: AtelierRow }) {
           >
             {t("settings.atelier.form.label")}
           </label>
-          <div className="relative md:w-1/2">
-            <select
-              id="settings-atelier-form"
-              name="dramatic_form"
-              value={form ?? ""}
-              onChange={(event) => {
-                if (busy) return;
-                setForm(event.target.value === "" ? null : event.target.value);
-              }}
-              className={`${INPUT} appearance-none pr-8`}
-            >
-              <option value="">{t("settings.atelier.form.none")}</option>
-              {FORMS.map((entry) => (
-                <option key={entry.id} value={entry.id}>
-                  {t(entry.label)}
-                </option>
-              ))}
-              {customForm !== null && (
-                <option value={customForm}>
-                  {t("settings.atelier.form.custom", { form: customForm })}
-                </option>
-              )}
-            </select>
-            <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-muted">
-              <Icon name="selectChevron" size={14} />
-            </span>
-          </div>
+          <DramaticFormSelect
+            id="settings-atelier-form"
+            name="dramatic_form"
+            value={form}
+            options={FORMS.map((entry) => ({ id: entry.id, label: t(entry.label) }))}
+            noneLabel={t("settings.atelier.form.none")}
+            customLabel={(custom) => t("settings.atelier.form.custom", { form: custom })}
+            onChange={(value) => {
+              if (busy) return;
+              setForm(value);
+            }}
+            inputClassName={INPUT}
+            wrapperClassName="md:w-1/2"
+          />
         </div>
 
         {/* Feld: KI-Rolle — four cards, none marked while unset. */}
