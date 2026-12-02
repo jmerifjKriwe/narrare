@@ -515,9 +515,9 @@ async def export_novel(
     if novel is None:
         raise NovelNotFoundError(f"novel {novel_id} does not exist for this user")
     chapters = await _Chapters(session, user_id).list_for_novel(novel_id)
-    # The prose lives on the scenes now (W4 §5): the archive stays chapter-shaped,
-    # so each chapter file carries its scenes' prose joined in position order —
-    # scene boundaries are workspace structure, not a manuscript export fact.
+    # The prose lives on the scenes: each chapter file carries its scene
+    # sequence, one `## <title>` section per scene in position order — the
+    # archive's scene boundaries are part of the export (design §6.1).
     scenes = await _Scenes(session, user_id).list_for_chapters([chapter.id for chapter in chapters])
     prose = _export_body_by_chapter(scenes)
     entities = await _Entities(session, user_id).list_for_novel(novel_id)

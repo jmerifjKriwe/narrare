@@ -8,9 +8,9 @@
  * highest remaining content heading maps to H3, the rest follow, so the
  * entity name (H2) stays the single parent.
  *
- * Links are rendered as text nodes with `rel="noopener noreferrer"`; the
- * normalizer already refused every scheme but http, https and mailto, and
- * the renderer refuses them a second time.
+ * Links render as anchors with `rel="noopener noreferrer"`; the normalizer
+ * already refused every scheme but http, https and mailto, and the renderer
+ * refuses them a second time.
  */
 import { useMemo, type ReactNode } from "react";
 
@@ -142,9 +142,20 @@ export function DossierBody({ content, name }: { content: string; name: string }
   );
 }
 
+// Search runs this per entity on every keystroke; one bounded cache keeps
+// the parse off the typing path without holding an unbounded canon.
+const PLAIN_CACHE_LIMIT = 500;
+const plainCache = new Map<string, string>();
+
 /** The plain text every display/search surface reads instead of the raw body. */
 export function dossierPlainText(content: string, name: string): string {
-  return projectText(content, "entity-dossier/1", { name });
+  const key = `${name}\u0000${content}`;
+  const cached = plainCache.get(key);
+  if (cached !== undefined) return cached;
+  const value = projectText(content, "entity-dossier/1", { name });
+  if (plainCache.size >= PLAIN_CACHE_LIMIT) plainCache.clear();
+  plainCache.set(key, value);
+  return value;
 }
 
 /** The card excerpt: the projection with its line structure collapsed. */

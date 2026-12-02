@@ -74,7 +74,7 @@
  * so keystrokes in the window cannot die with the unmount; the ghost's Tab
  * acceptance waits with the lock.
  */
-import { EditorContent, useEditor } from "@tiptap/react";
+import { EditorContent, useEditor, useEditorState } from "@tiptap/react";
 import { Extension, type Editor } from "@tiptap/core";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 import type { Node } from "@tiptap/pm/model";
@@ -550,6 +550,16 @@ export function SceneEditor({
     },
   });
 
+  // The toolbar's pressed state is editor state, not render state: TipTap 3
+  // does not re-render on every transaction, so `isActive` must be subscribed.
+  const format = useEditorState({
+    editor,
+    selector: ({ editor: instance }) => ({
+      bold: instance?.isActive("bold") ?? false,
+      italic: instance?.isActive("italic") ?? false,
+    }),
+  }) ?? { bold: false, italic: false };
+
   useEffect(() => {
     ready.current?.(editor ?? null);
     return () => ready.current?.(null);
@@ -729,9 +739,12 @@ export function SceneEditor({
             type="button"
             aria-label={t("writing.workspace.editor.bold")}
             aria-keyshortcuts="Control+B"
-            aria-pressed={editor.isActive("bold")}
-            onClick={() => editor.chain().focus().toggleBold().run()}
-            className={`flex h-7 w-7 items-center justify-center rounded text-sm text-muted transition-colors hover:bg-surface-container hover:text-foreground ${FOCUS}`}
+            aria-pressed={format.bold}
+            disabled={!editable}
+            onClick={() => {
+              if (editor.isEditable) editor.chain().focus().toggleBold().run();
+            }}
+            className={`flex h-7 w-7 items-center justify-center rounded text-sm text-muted transition-colors hover:bg-surface-container hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS}`}
           >
             <span aria-hidden="true" className="font-bold">
               B
@@ -741,9 +754,12 @@ export function SceneEditor({
             type="button"
             aria-label={t("writing.workspace.editor.italic")}
             aria-keyshortcuts="Control+I"
-            aria-pressed={editor.isActive("italic")}
-            onClick={() => editor.chain().focus().toggleItalic().run()}
-            className={`flex h-7 w-7 items-center justify-center rounded text-sm text-muted transition-colors hover:bg-surface-container hover:text-foreground ${FOCUS}`}
+            aria-pressed={format.italic}
+            disabled={!editable}
+            onClick={() => {
+              if (editor.isEditable) editor.chain().focus().toggleItalic().run();
+            }}
+            className={`flex h-7 w-7 items-center justify-center rounded text-sm text-muted transition-colors hover:bg-surface-container hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS}`}
           >
             <span aria-hidden="true" className="italic">
               I
@@ -752,8 +768,11 @@ export function SceneEditor({
           <button
             type="button"
             aria-label={t("writing.workspace.editor.divider")}
-            onClick={() => editor.chain().focus().setHorizontalRule().run()}
-            className={`flex h-7 w-7 items-center justify-center rounded text-sm text-muted transition-colors hover:bg-surface-container hover:text-foreground ${FOCUS}`}
+            disabled={!editable}
+            onClick={() => {
+              if (editor.isEditable) editor.chain().focus().setHorizontalRule().run();
+            }}
+            className={`flex h-7 w-7 items-center justify-center rounded text-sm text-muted transition-colors hover:bg-surface-container hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS}`}
           >
             <span aria-hidden="true">—</span>
           </button>

@@ -84,7 +84,7 @@
       "name": "scene-nested-emphasis",
       "profile": "scene-prose/1",
       "source": "***both*** and **strong *em***",
-      "canonical": "***both*** and **strong *em***",
+      "canonical": "_**both**_ and __strong *em*__",
       "plain": "both and strong em",
       "normalizations": []
     },
@@ -177,6 +177,98 @@
           "action": "dropped"
         }
       ]
+    },
+    {
+      "name": "scene-collapse-blanks",
+      "profile": "scene-prose/1",
+      "source": "A\n\n\n\nB",
+      "canonical": "A\n\nB",
+      "plain": "A\n\nB",
+      "normalizations": []
+    },
+    {
+      "name": "scene-interrupting-heading",
+      "profile": "scene-prose/1",
+      "source": "Text.\n# Heading",
+      "canonical": "Text.\n\nHeading",
+      "plain": "Text.\n\nHeading",
+      "normalizations": [
+        {
+          "surface": "scene",
+          "construct": "heading",
+          "action": "paragraph"
+        }
+      ]
+    },
+    {
+      "name": "scene-indented-code",
+      "profile": "scene-prose/1",
+      "source": "    code",
+      "canonical": "code",
+      "plain": "code",
+      "normalizations": [
+        {
+          "surface": "scene",
+          "construct": "code_block",
+          "action": "text"
+        }
+      ]
+    },
+    {
+      "name": "scene-thematic-variants",
+      "profile": "scene-prose/1",
+      "source": "***",
+      "canonical": "---",
+      "plain": "",
+      "normalizations": []
+    },
+    {
+      "name": "scene-hard-break-markers",
+      "profile": "scene-prose/1",
+      "source": "a\\\n\\# b\n\\---\n\\> b",
+      "canonical": "a\n\\# b\n\\---\n\\> b",
+      "plain": "a\n# b\n---\n> b",
+      "normalizations": []
+    },
+    {
+      "name": "scene-adjacent-emphasis",
+      "profile": "scene-prose/1",
+      "source": "_a_*b*",
+      "canonical": "*ab*",
+      "plain": "ab",
+      "normalizations": []
+    },
+    {
+      "name": "scene-break-in-emphasis",
+      "profile": "scene-prose/1",
+      "source": "*\\\nabc*",
+      "canonical": "*abc*",
+      "plain": "abc",
+      "normalizations": []
+    },
+    {
+      "name": "scene-adjacent-mixed",
+      "profile": "scene-prose/1",
+      "source": "x*y***z**",
+      "canonical": "x*y*__z__",
+      "plain": "xyz",
+      "normalizations": []
+    },
+    {
+      "name": "scene-literal-underscore",
+      "profile": "scene-prose/1",
+      "source": "a_b_c",
+      "canonical": "a\\_b\\_c",
+      "plain": "a_b_c",
+      "normalizations": []
+    },
+    {
+      "name": "entity-pipe-table-is-paragraph-text",
+      "profile": "entity-dossier/1",
+      "source": "| a | b |\n|---|---|\n| 1 | 2 |",
+      "canonical": "| a | b | |---|---| | 1 | 2 |",
+      "plain": "| a | b | |---|---| | 1 | 2 |",
+      "normalizations": []
     }
   ]
 }

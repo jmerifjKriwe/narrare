@@ -6,6 +6,7 @@ a rule that drifts on either side turns one of the two red.
 
 from __future__ import annotations
 
+import itertools
 import json
 from pathlib import Path
 from typing import Any, cast
@@ -58,3 +59,18 @@ def test_serialization_is_byte_stable(entry: dict[str, Any]) -> None:
     once = canonicalize(entry["source"], profile, entry.get("name_field")).text
     twice = canonicalize(once, profile, entry.get("name_field")).text
     assert twice == once
+
+
+MARKER_PIECES = ("a", " ", "*", "_", "-", "\n", "\\", "#", "1.", "---", ">")
+
+
+@pytest.mark.parametrize("profile", ["scene-prose/1", "entity-dossier/1"])
+def test_generated_marker_soup_round_trips(profile: ProfileId) -> None:
+    """The escape set's own property: any marker-heavy string canonicalizes to
+    bytes that canonicalize to themselves. A single failing pair names the
+    source in both suites' output."""
+    for size in (1, 2, 3):
+        for pieces in itertools.product(MARKER_PIECES, repeat=size):
+            source = "".join(pieces)
+            once = canonicalize(source, profile).text
+            assert canonicalize(once, profile).text == once, repr(source)

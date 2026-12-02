@@ -396,8 +396,21 @@ describe("the formatting affordance — scene-prose/1's marks and divider", () =
     await waitFor(() => expect(onChange).toHaveBeenCalledWith("**Ein** Satz."));
   });
 
-  it("enables exactly the scene profile's nodes and marks", async () => {
-    let instance: Editor | null = null;
+  it("stands down with the swap-window lock", async () => {
+    const onChange = vi.fn();
+    render(
+      <SceneEditor body="Ein Satz." onChange={onChange} label="Prosa" editable={false} />,
+    );
+    await screen.findByRole("textbox");
+    const bold = screen.getByRole("button", {
+      name: de["writing.workspace.editor.bold"],
+    }) as HTMLButtonElement;
+    expect(bold.disabled).toBe(true);
+    fireEvent.click(bold);
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("enables exactly the scene profile's nodes and marks", async () => {    let instance: Editor | null = null;
     render(
       <SceneEditor
         body=""

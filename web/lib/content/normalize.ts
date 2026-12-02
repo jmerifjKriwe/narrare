@@ -45,8 +45,19 @@ function inlineText(nodes: Inline[]): string {
     .join("");
 }
 
-/** Trim trailing spaces before a break (a source hard-break artefact) and
- *  merge neighbouring text nodes, so the AST has one canonical shape. */
+/** Trim leading and trailing hard breaks: a break at the edge of a block or
+ *  mark renders nothing and cannot be re-serialized stably. */
+function trimBreaks(nodes: Inline[]): Inline[] {
+  let start = 0;
+  let end = nodes.length;
+  while (start < end && nodes[start].type === "break") start += 1;
+  while (end > start && nodes[end - 1].type === "break") end -= 1;
+  return nodes.slice(start, end);
+}
+
+/** Trim trailing spaces before a break (a source hard-break artefact), merge
+ *  neighbouring text nodes and adjacent marks of one kind, so the AST has one
+ *  canonical shape and adjacent `*` delimiters cannot pile up. */
 function cleanInlines(nodes: Inline[]): Inline[] {
   const out: Inline[] = [];
   for (const node of nodes) {
@@ -65,7 +76,13 @@ function cleanInlines(nodes: Inline[]): Inline[] {
       continue;
     }
     if (node.type === "emphasis" || node.type === "strong") {
-      out.push({ ...node, children: cleanInlines(node.children) });
+      const children = trimBreaks(cleanInlines(node.children));
+      const previous = out[out.length - 1];
+      if (previous?.type === node.type) {
+        previous.children = [...previous.children, ...children];
+      } else {
+        out.push({ type: node.type, children });
+      }
       continue;
     }
     out.push({ ...node, children: cleanInlines(node.children) });
@@ -166,7 +183,7 @@ function normalizeBlocks(
   for (const block of blocks) {
     switch (block.type) {
       case "paragraph": {
-        const children = normalizeInlines(block.children, profile, normalizations);
+        const children = trimBreaks(normalizeInlines(block.children, profile, normalizations));
         if (inlineText(children).trim() !== "") out.push({ type: "paragraph", children });
         break;
       }
@@ -196,9 +213,9 @@ function normalizeBlocks(
         break;
       }
       case "list": {
-        const items = block.items.map((item) =>
-          normalizeBlocks(item, profile, normalizations),
-        );
+        const items = block.items
+          .map((item) => normalizeBlocks(item, profile, normalizations))
+          .filter((item) => item.length > 0);
         if (profile.lists) {
           if (items.length > 0) {
             out.push({ type: "list", ordered: block.ordered, start: block.start, items });

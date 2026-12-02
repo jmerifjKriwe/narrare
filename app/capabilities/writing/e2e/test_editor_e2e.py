@@ -13,6 +13,7 @@ unload prompt. Every face clears the axe WCAG A/AA floor, light and dark.
 """
 
 import re
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import httpx
@@ -362,40 +363,55 @@ def _archive_zip(files: dict[str, bytes]) -> bytes:
     return buffer.getvalue()
 
 
-def test_a_chapter_archive_splits_into_scenes_and_renders_the_profile(
-    page: Page, installed: Stack
-) -> None:
-    """One imported chapter file becomes its scene sequence: two titled
-    scenes, `---` as a divider inside the first, and no raw authoring syntax
-    anywhere in the editor."""
+DEMO_CHAPTER_7 = (
+    Path(__file__).resolve().parents[4]
+    / "app"
+    / "kernel"
+    / "interchange"
+    / "demos"
+    / "dead-signal"
+    / "chapters"
+    / "07-katharsis.md"
+)
+
+
+def test_the_dead_signal_chapter_seven_imports_as_two_scenes(page: Page, installed: Stack) -> None:
+    """The demo's own chapter file becomes its scene sequence: two titled
+    scenes, the `---` inside scene two as a house divider, emphasis rendered,
+    and no raw authoring syntax in the editor."""
     novel = create_novel("Der Archivroman")
     novel_id = str(novel["id"])
-    chapter = (
-        b"---\ntitle: Katharsis\nposition: 1\n---\n\n"
-        b"## Scene 1: Showdown\n\nErste **Zeile**.\n\n---\n\nZweite.\n\n"
-        b"## Scene 2: Verdampfung\n\nDritte.\n"
-    )
     with httpx.Client(base_url=API_URL, timeout=30.0) as client:
         response = client.post(
             "/api/writing/novels/import",
-            files={"archive": ("archiv.zip", _archive_zip({"chapters/07-katharsis.md": chapter}))},
+            files={
+                "archive": (
+                    "archiv.zip",
+                    _archive_zip({"chapters/07-katharsis.md": DEMO_CHAPTER_7.read_bytes()}),
+                )
+            },
             data={"novel_id": novel_id},
         )
     response.raise_for_status()
 
     page.goto(f"{BASE}/novels/{novel_id}")
-    expect(page.get_by_text("Katharsis")).to_be_visible()
     scene_rows = page.get_by_test_id(re.compile(r"^tree-scene-"))
     expect(scene_rows).to_have_count(2)
-    expect(scene_rows.filter(has_text="Scene 1: Showdown")).to_be_visible()
-    expect(scene_rows.filter(has_text="Scene 2: Verdampfung")).to_be_visible()
+    expect(scene_rows.filter(has_text="Scene 1: Showdown Nevada-Array")).to_be_visible()
+    expect(scene_rows.filter(has_text="Scene 2: Verdampfung des Hauptlabors")).to_be_visible()
 
-    scene_rows.filter(has_text="Scene 1: Showdown").click()
+    scene_rows.filter(has_text="Scene 1: Showdown Nevada-Array").click()
     box = page.get_by_role("textbox", name=PROSE)
     expect(box).to_be_visible()
-    expect(box).to_contain_text("Erste Zeile.")
-    expect(box.locator("strong")).to_have_text("Zeile")
+    expect(box).to_contain_text("The shuttle lifted off from Basin City at dawn.")
+    expect(box.locator("hr")).to_have_count(0)
+    expect(box).not_to_contain_text("##")
+    expect(box).not_to_contain_text("**")
+
+    scene_rows.filter(has_text="Scene 2: Verdampfung des Hauptlabors").click()
+    expect(box).to_contain_text("Horizon Station appeared on the sensors after three days.")
     expect(box.locator("hr")).to_have_count(1)
+    expect(box.locator("em").first).to_be_visible()
     expect(box).not_to_contain_text("##")
     expect(box).not_to_contain_text("---")
     assert_accessible(page)

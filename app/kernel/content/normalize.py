@@ -45,6 +45,16 @@ def _inline_text(nodes: list[Inline]) -> str:
     return "".join(parts)
 
 
+def _trim_breaks(nodes: list[Inline]) -> list[Inline]:
+    start = 0
+    end = len(nodes)
+    while start < end and isinstance(nodes[start], Break):
+        start += 1
+    while end > start and isinstance(nodes[end - 1], Break):
+        end -= 1
+    return nodes[start:end]
+
+
 def _clean(nodes: list[Inline]) -> list[Inline]:
     out: list[Inline] = []
     for node in nodes:
@@ -60,8 +70,20 @@ def _clean(nodes: list[Inline]) -> list[Inline]:
             if out and isinstance(out[-1], Text):
                 out[-1] = Text(out[-1].value.rstrip(" \t"))
             out.append(node)
-        elif isinstance(node, (Emphasis, Strong)):
-            out.append(type(node)(_clean(node.children)))
+        elif isinstance(node, Emphasis):
+            children = _trim_breaks(_clean(node.children))
+            previous = out[-1] if out else None
+            if isinstance(previous, Emphasis):
+                previous.children.extend(children)
+            else:
+                out.append(Emphasis(children))
+        elif isinstance(node, Strong):
+            children = _trim_breaks(_clean(node.children))
+            previous = out[-1] if out else None
+            if isinstance(previous, Strong):
+                previous.children.extend(children)
+            else:
+                out.append(Strong(children))
         elif isinstance(node, Link):
             out.append(Link(node.url, _clean(node.children)))
         # The parser's raw-only inline types never reach a normalized list.
@@ -130,7 +152,7 @@ def _normalize_blocks(
     out: list[Block] = []
     for block in blocks:
         if isinstance(block, Paragraph):
-            children = _normalize_inlines(block.children, profile, normalizations)
+            children = _trim_breaks(_normalize_inlines(block.children, profile, normalizations))
             if _inline_text(children).strip():
                 out.append(Paragraph(children))
         elif isinstance(block, Heading):
@@ -154,7 +176,13 @@ def _normalize_blocks(
                 normalizations.append(Normalization(profile.surface, "blockquote", "paragraph"))
                 out.extend(inner)
         elif isinstance(block, ListBlock):
-            items = [_normalize_blocks(item, profile, normalizations) for item in block.items]
+            items = [
+                item
+                for item in (
+                    _normalize_blocks(entry, profile, normalizations) for entry in block.items
+                )
+                if item
+            ]
             if profile.lists:
                 if items:
                     out.append(ListBlock(block.ordered, block.start, items))

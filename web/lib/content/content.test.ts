@@ -46,3 +46,25 @@ describe("content profile corpus", () => {
     });
   }
 });
+
+const MARKER_PIECES = ["a", " ", "*", "_", "-", "\n", "\\", "#", "1.", "---", ">"];
+
+describe("generated marker soup", () => {
+  for (const profile of ["scene-prose/1", "entity-dossier/1"] as const) {
+    it(`round-trips every marker combination for ${profile}`, () => {
+      const combine = (size: number): string[][] => {
+        if (size === 0) return [[]];
+        return combine(size - 1).flatMap((prefix) =>
+          MARKER_PIECES.map((piece) => [...prefix, piece]),
+        );
+      };
+      for (const size of [1, 2, 3]) {
+        for (const pieces of combine(size)) {
+          const source = pieces.join("");
+          const once = canonicalize(source, profile).text;
+          expect(canonicalize(once, profile).text, JSON.stringify(source)).toBe(once);
+        }
+      }
+    });
+  }
+});
