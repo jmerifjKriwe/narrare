@@ -246,6 +246,47 @@ class SceneUpdate(BaseModel):
     expected_version: str | None = Field(default=None, max_length=64)
 
 
+class SceneSplitCreate(BaseModel):
+    """The split body: the two prose slices and the new scene's title.
+
+    The client computes the slices from canonical text and the backend
+    canonicalizes each one again through the one scene profile, so a direct
+    caller cannot store raw markers. ``before`` stays on the old scene (which
+    keeps its title and labels); ``after`` becomes the new scene's body.
+    ``expected_version`` is the old scene's ``body_version`` the caller wrote
+    from: carried, it makes the split a compare-and-swap against the body
+    read under the book's lock; absent is the explicit overwrite.
+    """
+
+    title: str = Field(default="", max_length=200)
+    before: str = ""
+    after: str = ""
+    expected_version: str | None = Field(default=None, max_length=64)
+
+
+class SceneSplitRead(BaseModel):
+    """Both halves of one split: the shortened scene and the new one after it."""
+
+    scene: SceneRead
+    created: SceneRead
+
+
+class SceneSplitUndo(BaseModel):
+    """The undo body: the restored body, the row to remove and both stamps.
+
+    ``next_scene_id`` is the scene the split created; the service refuses
+    unless it is the old scene's immediate successor in the chapter.
+    ``expected_version`` is the old scene's prose stamp and
+    ``next_expected_version`` the created scene's — carried, a mismatch is
+    the 409 that writes nothing; absent is the explicit overwrite.
+    """
+
+    body: str
+    next_scene_id: UUID
+    expected_version: str | None = Field(default=None, max_length=64)
+    next_expected_version: str | None = Field(default=None, max_length=64)
+
+
 class SceneContinue(BaseModel):
     """The continue body (W4 D5): the writer's optional instruction.
 

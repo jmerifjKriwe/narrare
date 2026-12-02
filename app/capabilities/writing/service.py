@@ -38,6 +38,8 @@ from app.capabilities.writing.schemas import (
     NovelUpdate,
     SceneCreate,
     SceneRead,
+    SceneSplitCreate,
+    SceneSplitUndo,
     SceneUpdate,
 )
 from app.kernel.auth import SetupRequiredError
@@ -913,6 +915,163 @@ class WritingService:
         await self.session.commit()
         (words,) = await self.scenes.count_words(scene.body)
         return self._scene_with_words(scene, words)
+
+    async def _stored_scene_conflict(self, scene: Scene) -> SceneConflictError:
+        """The 409's stored scene, re-read under the book's lock.
+
+        The caller's pre-lock instance may predate the other writer, so the
+        conflict face refreshes it and counts the committed prose. Only
+        reached before the caller writes, so it reads the truth it raced.
+        """
+        await self.session.refresh(scene)
+        (words,) = await self.scenes.count_words(scene.body)
+        return SceneConflictError(self._scene_with_words(scene, words))
+
+    async def split_scene(
+        self, scene_id: UUID, payload: SceneSplitCreate
+    ) -> tuple[SceneRead, SceneRead]:
+        """Split an owned scene into two, in one transaction under the book lock.
+
+        The old scene keeps its title and labels and takes ``before`` as its
+        body; a new scene carrying the requested title and no labels takes
+        ``after`` and sits directly after it. The chapter is renumbered in
+        the same transaction with the new id after the old, so the written
+        order the client shows is the committed one — the following scenes
+        moved a number, never a "last written" (``renumber`` pins each
+        survivor's ``updated_at``, D8).
+
+        Both slices are canonicalized through the one scene profile. The
+        activity's delta is the new total body words (both scenes) minus the
+        old committed body's: when the split line becomes the title, words
+        leave the bodies and the day records that loss honestly.
+
+        A carried ``expected_version`` is a compare-and-swap against the
+        committed body read under the lock; a stamp that moved raises
+        ``SceneConflictError`` carrying the stored scene and nothing is
+        written. Return the two reads, each with its word count and stamp.
+        Raise NotFoundError for an absent or unowned scene.
+        """
+        scene = await self.get_scene(scene_id)
+        chapter = await self.get_chapter(scene.chapter_id)
+        novel_id = chapter.novel_id
+        await lock_novel(self.session, user_id=self.user_id, novel_id=novel_id)
+        # The old body is re-read under the lock: the get above may predate a
+        # concurrent save, and both the stamp and the diff count from the
+        # committed prose (update_scene's own rule).
+        old_body = await self.scenes.committed_body(scene_id)
+        if old_body is None:
+            # A delete committed while this split waited for the lock.
+            raise NotFoundError
+        expected = payload.expected_version
+        if expected is not None and expected != body_version(old_body):
+            raise await self._stored_scene_conflict(scene)
+        before = canonicalize(payload.before, SCENE_PROFILE_ID).text
+        after = canonicalize(payload.after, SCENE_PROFILE_ID).text
+        # The chapter's current order, read under the lock: the new row's
+        # seat and the renumber both come from this read, never from the
+        # pre-lock instance's position, which a reorder may have moved.
+        current = [row.id for row in await self.scenes.list_for_chapter(chapter.id)]
+        if scene_id not in current:
+            raise NotFoundError
+        index = current.index(scene_id)
+        created = await self.scenes.create(
+            chapter.id,
+            novel_id,
+            payload.title.strip(),
+            after,
+            None,
+            None,
+            position=index + 2,
+        )
+        await self.scenes.renumber(
+            chapter.id, [*current[: index + 1], created.id, *current[index + 1 :]]
+        )
+        old_words, before_words, after_words = await self.scenes.count_words(
+            old_body, before, after
+        )
+        scene = await self.scenes.save(scene, {"body": before}, novel_id)
+        await self.scenes.touch_novel(novel_id)
+        delta = before_words + after_words - old_words
+        if delta:
+            await self.daily_words.add_words(novel_id, datetime.now(UTC).date(), delta)
+        # Read the rows back under the lock: the refreshed positions are the
+        # renumber's, and the response is what the client caches.
+        await self.session.refresh(scene)
+        await self.session.refresh(created)
+        await self.session.commit()
+        return (
+            self._scene_with_words(scene, before_words),
+            self._scene_with_words(created, after_words),
+        )
+
+    async def undo_scene_split(self, scene_id: UUID, payload: SceneSplitUndo) -> SceneRead:
+        """Undo one split, in one transaction under the book lock.
+
+        ``body`` is the original prose restored to the old scene;
+        ``next_scene_id`` must be that scene's immediate successor in the
+        chapter — the split's own new row — because the undo deletes it and
+        closes the gap by renumbering the survivors in the same transaction.
+
+        Both committed bodies are read under the lock, so a concurrent save
+        cannot stale the stamps or the activity diff. Carried stamps are
+        compare-and-swaps: the old scene's ``expected_version`` and the new
+        scene's ``next_expected_version`` — a moved one raises
+        ``SceneConflictError`` carrying the stored scene and nothing is
+        written. A successor that is no longer adjacent (moved, deleted or
+        replaced) is the same 409 naming the stored scene.
+
+        The activity's delta is the restored body's words minus what the two
+        halves held together. Return the restored scene with its word count
+        and stamp; raise NotFoundError for an absent or unowned scene.
+        """
+        scene = await self.get_scene(scene_id)
+        chapter = await self.get_chapter(scene.chapter_id)
+        novel_id = chapter.novel_id
+        await lock_novel(self.session, user_id=self.user_id, novel_id=novel_id)
+        old_body = await self.scenes.committed_body(scene_id)
+        if old_body is None:
+            raise NotFoundError
+        next_scene = await self.scenes.get(payload.next_scene_id)
+        current = [row.id for row in await self.scenes.list_for_chapter(chapter.id)]
+        index = current.index(scene_id) if scene_id in current else -1
+        if (
+            next_scene is None
+            or next_scene.chapter_id != chapter.id
+            or index < 0
+            or index + 1 >= len(current)
+            or current[index + 1] != payload.next_scene_id
+        ):
+            # The split's row is no longer the immediate successor: the undo
+            # would delete the wrong words, so it writes nothing.
+            raise await self._stored_scene_conflict(next_scene or scene)
+        next_body = await self.scenes.committed_body(payload.next_scene_id)
+        expected = payload.expected_version
+        if expected is not None and expected != body_version(old_body):
+            raise await self._stored_scene_conflict(scene)
+        next_expected = payload.next_expected_version
+        if next_body is None:
+            raise await self._stored_scene_conflict(scene)
+        if next_expected is not None and next_expected != body_version(next_body):
+            raise await self._stored_scene_conflict(next_scene)
+        restored = canonicalize(payload.body, SCENE_PROFILE_ID).text
+        old_words, next_words, restored_words = await self.scenes.count_words(
+            old_body, next_body, restored
+        )
+        scene = await self.scenes.save(scene, {"body": restored}, novel_id)
+        await self.session.delete(next_scene)
+        # The flush makes the delete visible to the survivor read below, or
+        # the renumber would count the row it just removed (delete_chapter's
+        # own note).
+        await self.session.flush()
+        survivors = await self.scenes.list_for_chapter(chapter.id)
+        await self.scenes.renumber(chapter.id, [row.id for row in survivors])
+        await self.scenes.touch_novel(novel_id)
+        delta = restored_words - old_words - next_words
+        if delta:
+            await self.daily_words.add_words(novel_id, datetime.now(UTC).date(), delta)
+        await self.session.refresh(scene)
+        await self.session.commit()
+        return self._scene_with_words(scene, restored_words)
 
     async def delete_scene(self, scene_id: UUID) -> None:
         """Delete one scene and close the gap it leaves in the numbering.

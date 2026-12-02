@@ -186,6 +186,41 @@ async def test_the_same_text_added_then_removed_same_day_nets_zero() -> None:
         assert (await _activity(client))["today_words"] == 3
 
 
+async def test_split_then_undo_returns_todays_words_to_where_they_began() -> None:
+    """The split's honest delta: the line that became the title leaves the
+    bodies, so the day loses those words; the undo restores them. Today's row
+    ends where it started — one ledger for both atomic calls."""
+    async with _client() as client:
+        novel_id = await _create_novel(client, "Der Nebel")
+        chapter_id = await _add_chapter(client, novel_id, "Der Nebel kam.\n\nAm Hafen.")
+        scene_id = await _scene_id(client, chapter_id)
+        start = (await _activity(client))["today_words"]
+        assert start == 5
+
+        split = await client.post(
+            f"/api/writing/scenes/{scene_id}/split",
+            json={"title": "Am Hafen", "before": "Der Nebel kam.", "after": ""},
+        )
+        assert split.status_code == 201
+        halves = split.json()
+        # Two body words moved into the title: the day nets 3, not 5.
+        assert (await _activity(client))["today_words"] == 3
+
+        undone = await client.post(
+            f"/api/writing/scenes/{scene_id}/split/undo",
+            json={
+                "body": "Der Nebel kam.\n\nAm Hafen.",
+                "next_scene_id": halves["created"]["id"],
+                "expected_version": halves["scene"]["body_version"],
+                "next_expected_version": halves["created"]["body_version"],
+            },
+        )
+        assert undone.status_code == 200
+        body = await _activity(client)
+        assert body["today_words"] == start
+        assert undone.json()["word_count"] == 5
+
+
 async def test_same_day_writes_accumulate_across_chapters_and_novels() -> None:
     async with _client() as client:
         first_id = await _create_novel(client, "Erstes")

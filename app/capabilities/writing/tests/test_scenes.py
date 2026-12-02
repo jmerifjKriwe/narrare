@@ -735,6 +735,263 @@ async def test_reorder_answers_404_for_a_foreign_chapter() -> None:
     assert refused.status_code == 404
 
 
+# --- Split: one atomic seat, one atomic undo ------------------------------
+
+
+async def _split(client: AsyncClient, scene_id: str, **fields: object) -> Any:
+    return await client.post(f"/api/writing/scenes/{scene_id}/split", json=fields)
+
+
+async def _undo_split(client: AsyncClient, scene_id: str, **fields: object) -> Any:
+    return await client.post(f"/api/writing/scenes/{scene_id}/split/undo", json=fields)
+
+
+async def test_split_updates_the_old_scene_and_inserts_the_new_one_after_it() -> None:
+    async with _client() as client:
+        chapter_id = await _create_chapter(client, await _create_novel(client))
+        first = await _create_scene(client, chapter_id, title="Ankunft", body="Erster Teil.")
+        middle = await _create_scene(
+            client,
+            chapter_id,
+            title="Nacht",
+            body="Der Nebel kam von See.\n\nDer Hafen lag still.",
+        )
+        last = await _create_scene(client, chapter_id, title="Abfahrt", body="Letzter Teil.")
+        split = await _split(
+            client,
+            middle["id"],
+            title="Hafen",
+            before="Der Nebel kam von See.",
+            after="Der Hafen lag still.",
+        )
+        listed = await client.get(f"/api/writing/chapters/{chapter_id}/scenes")
+
+    assert split.status_code == 201
+    body = split.json()
+    # The old scene keeps its title and labels; only its prose moved.
+    assert body["scene"]["id"] == middle["id"]
+    assert body["scene"]["title"] == "Nacht"
+    assert body["scene"]["body"] == "Der Nebel kam von See."
+    assert body["scene"]["position"] == 2
+    assert body["scene"]["word_count"] == 5
+    # The new scene carries the requested title and empty labels.
+    assert body["created"]["title"] == "Hafen"
+    assert body["created"]["body"] == "Der Hafen lag still."
+    assert body["created"]["position"] == 3
+    assert body["created"]["word_count"] == 4
+    assert body["created"]["setting"] is None
+    assert body["created"]["story_time"] is None
+
+    assert [scene["id"] for scene in listed.json()] == [
+        first["id"],
+        middle["id"],
+        body["created"]["id"],
+        last["id"],
+    ]
+    assert [scene["position"] for scene in listed.json()] == [1, 2, 3, 4]
+    # The following scene moved down a number; its "last written" did not (D8).
+    assert listed.json()[3]["updated_at"] == last["updated_at"]
+
+
+async def test_split_keeps_list_structure() -> None:
+    canonical_before = "- eins\n\n    - zwei"
+    canonical_after = "- vier\n\n    - fünf"
+    async with _client() as client:
+        chapter_id = await _create_chapter(client, await _create_novel(client))
+        scene = await _create_scene(client, chapter_id, body="- eins\n  - zwei\n\n- vier\n  - fünf")
+        split = await _split(
+            client,
+            scene["id"],
+            before="- eins\n  - zwei",
+            after="- vier\n  - fünf",
+        )
+        listed = await client.get(f"/api/writing/chapters/{chapter_id}/scenes")
+
+    assert split.status_code == 201
+    body = split.json()
+    # The service canonicalizes each slice through the one scene profile, so
+    # both stored bodies are the normalizer's canonical nested-list text.
+    assert body["scene"]["body"] == canonical_before
+    assert body["created"]["body"] == canonical_after
+    assert body["scene"]["word_count"] == 2
+    assert body["created"]["word_count"] == 2
+    assert [scene["body"] for scene in listed.json()] == [canonical_before, canonical_after]
+
+
+async def test_split_refuses_a_stale_expected_version() -> None:
+    async with _client() as client:
+        chapter_id = await _create_chapter(client, await _create_novel(client))
+        scene = await _create_scene(client, chapter_id, body="Der erste Satz.")
+        stamp = scene["body_version"]
+        saved = await client.put(
+            f"/api/writing/scenes/{scene['id']}", json={"body": "Der zweite Satz."}
+        )
+        assert saved.status_code == 200
+        refused = await _split(
+            client,
+            scene["id"],
+            title="Neu",
+            before="Der zweite",
+            after="Satz.",
+            expected_version=stamp,
+        )
+        listed = await client.get(f"/api/writing/chapters/{chapter_id}/scenes")
+
+    assert refused.status_code == 409
+    detail = refused.json()["detail"]
+    assert detail["code"] == "scene_conflict"
+    assert detail["scene"]["body"] == "Der zweite Satz."
+    assert detail["scene"]["body_version"] == saved.json()["body_version"]
+    # Nothing moved: no second row, no body change.
+    assert len(listed.json()) == 1
+    assert listed.json()[0]["body"] == "Der zweite Satz."
+
+
+async def test_split_at_the_end_creates_the_last_scene() -> None:
+    async with _client() as client:
+        chapter_id = await _create_chapter(client, await _create_novel(client))
+        scene = await _create_scene(client, chapter_id, body="Der Anfang.\n\nDas Ende.")
+        split = await _split(client, scene["id"], before="Der Anfang.\n\nDas Ende.", after="")
+
+    assert split.status_code == 201
+    body = split.json()
+    assert body["created"]["body"] == ""
+    assert body["created"]["word_count"] == 0
+    assert body["created"]["position"] == 2
+    assert body["scene"]["position"] == 1
+
+
+async def test_split_requires_an_owned_scene() -> None:
+    scene_id = await _seed_foreign_scene()
+    async with _client() as client:
+        refused = await _split(client, str(scene_id), title="Eindringen", before="", after="")
+    assert refused.status_code == 404
+    assert refused.json()["detail"] == "scene not found"
+    async with Session() as session:
+        kept = await session.scalar(
+            text("SELECT count(*) FROM scenes WHERE id = :id"), {"id": scene_id}
+        )
+    assert kept == 1
+
+
+async def _split_for_undo(
+    client: AsyncClient, chapter_id: str
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """One scene split in two, its two halves returned for the undo's stamps."""
+    original = "Der Nebel kam von See.\n\nDer Hafen lag still."
+    scene = await _create_scene(client, chapter_id, title="Ankunft", body=original)
+    split = await _split(
+        client,
+        scene["id"],
+        title="Hafen",
+        before="Der Nebel kam von See.\n\nDer Hafen lag still.",
+        after="",
+    )
+    assert split.status_code == 201
+    return split.json()["scene"], split.json()["created"]
+
+
+async def test_undo_restores_the_original_body_and_removes_the_new_scene() -> None:
+    async with _client() as client:
+        novel_id = await _create_novel(client)
+        chapter_id = await _create_chapter(client, novel_id)
+        original = "Der Nebel kam von See.\n\nDer Hafen lag still."
+        scene = await _create_scene(client, chapter_id, body=original)
+        split = await _split(
+            client,
+            scene["id"],
+            title="Hafen",
+            before="Der Nebel kam von See.\n\nDer Hafen lag still.",
+            after="",
+        )
+        assert split.status_code == 201
+        halves = split.json()
+        undone = await _undo_split(
+            client,
+            scene["id"],
+            body=original,
+            next_scene_id=halves["created"]["id"],
+            expected_version=halves["scene"]["body_version"],
+            next_expected_version=halves["created"]["body_version"],
+        )
+        listed = await client.get(f"/api/writing/chapters/{chapter_id}/scenes")
+        gone = await client.get(f"/api/writing/scenes/{halves['created']['id']}")
+        novel = await client.get(f"/api/writing/novels/{novel_id}")
+
+    assert undone.status_code == 200
+    assert undone.json()["body"] == original
+    assert undone.json()["word_count"] == 9
+    assert gone.status_code == 404
+    assert [row["id"] for row in listed.json()] == [scene["id"]]
+    assert [row["position"] for row in listed.json()] == [1]
+    assert novel.json()["word_count"] == 9
+
+
+async def test_undo_refuses_when_the_next_scene_moved() -> None:
+    async with _client() as client:
+        chapter_id = await _create_chapter(client, await _create_novel(client))
+        old_scene, created = await _split_for_undo(client, chapter_id)
+        # Another tab edits the new scene: the stamp the undo carries is stale.
+        moved = await client.put(
+            f"/api/writing/scenes/{created['id']}", json={"body": "Ganz anders."}
+        )
+        assert moved.status_code == 200
+        refused = await _undo_split(
+            client,
+            old_scene["id"],
+            body="Der Nebel kam von See.\n\nDer Hafen lag still.",
+            next_scene_id=created["id"],
+            expected_version=old_scene["body_version"],
+            next_expected_version=created["body_version"],
+        )
+        listed = await client.get(f"/api/writing/chapters/{chapter_id}/scenes")
+
+    assert refused.status_code == 409
+    detail = refused.json()["detail"]
+    assert detail["code"] == "scene_conflict"
+    assert detail["scene"]["id"] == created["id"]
+    assert detail["scene"]["body"] == "Ganz anders."
+    # Nothing was written: both rows stand, the old body untouched.
+    assert [row["id"] for row in listed.json()] == [old_scene["id"], created["id"]]
+    assert listed.json()[0]["body"] == old_scene["body"]
+
+
+async def test_undo_refuses_a_non_adjacent_next_scene() -> None:
+    async with _client() as client:
+        chapter_id = await _create_chapter(client, await _create_novel(client))
+        first = await _create_scene(client, chapter_id, title="Ankunft")
+        middle = await _create_scene(client, chapter_id, title="Nacht")
+        last = await _create_scene(client, chapter_id, title="Abfahrt")
+        split = await _split(
+            client,
+            middle["id"],
+            title="Hafen",
+            before="Der Nebel kam.",
+            after="Der Hafen lag.",
+        )
+        assert split.status_code == 201
+        # The created scene is the immediate successor; the last scene is not.
+        refused = await _undo_split(
+            client,
+            middle["id"],
+            body="Der Nebel kam.\n\nDer Hafen lag.",
+            next_scene_id=last["id"],
+        )
+        listed = await client.get(f"/api/writing/chapters/{chapter_id}/scenes")
+
+    assert refused.status_code == 409
+    assert refused.json()["detail"]["code"] == "scene_conflict"
+    assert refused.json()["detail"]["scene"]["id"] == last["id"]
+    # Nothing was deleted: the split's four rows still stand, contiguous.
+    assert [row["id"] for row in listed.json()] == [
+        first["id"],
+        middle["id"],
+        split.json()["created"]["id"],
+        last["id"],
+    ]
+    assert [row["position"] for row in listed.json()] == [1, 2, 3, 4]
+
+
 # --- Positions: the allocator under the book's lock (#521) ----------------
 
 

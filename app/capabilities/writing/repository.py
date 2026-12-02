@@ -500,6 +500,8 @@ class SceneRepository(ScopedRepository[Scene]):
         body: str,
         setting: str | None,
         story_time: str | None,
+        *,
+        position: int | None = None,
     ) -> Scene:
         """Append a scene at the next position and update its novel's timestamp.
 
@@ -508,6 +510,13 @@ class SceneRepository(ScopedRepository[Scene]):
         number comes from the one allocator every scene append uses, which
         also takes the book's row lock that keeps two writers off one
         number (#521, one level down).
+
+        A caller that already holds the book's lock and knows the row's seat
+        — the split, which inserts directly after its source — passes
+        ``position`` instead: no allocator runs, because its ``max`` read
+        would answer the number the renumber is about to rewrite. The
+        deferrable unique constraint judges the finished set at commit
+        (#521), so the colliding intermediate value is harmless.
         """
         scene = Scene(
             user_id=self.user_id,
@@ -516,7 +525,9 @@ class SceneRepository(ScopedRepository[Scene]):
             body=body,
             setting=setting,
             story_time=story_time,
-            position=await next_scene_position(
+            position=position
+            if position is not None
+            else await next_scene_position(
                 self.session, user_id=self.user_id, novel_id=novel_id, chapter_id=chapter_id
             ),
         )
