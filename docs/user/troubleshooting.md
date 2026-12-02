@@ -46,6 +46,9 @@ log for the named cause:
   keyless demo, or `openai-compatible` with `NARRE_EMBEDDING_MODEL` (and, for a
   remote endpoint, `NARRE_EMBEDDING_API_KEY`). The
   [Embeddings section](install.md#embeddings) covers the five values.
+- **`NARRE_EMBEDDING_BATCH_SIZE` is not a whole number of at least 1.** The
+  value is refused at startup instead of failing on the first upload. Leave it
+  unset for the default of 16 texts per request.
 - **`NARRE_LLM_PROVIDER=openai-compatible` is half configured.** The
   environment tier refuses startup when `NARRE_LLM_MODEL` is missing, and when
   `NARRE_LLM_API_KEY` is missing for an endpoint on another machine. A local

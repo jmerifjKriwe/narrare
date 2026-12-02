@@ -7,7 +7,7 @@ else stays real: the HTTP request, the framing, the parsing, the refusal path.
 
 import json
 import threading
-from collections.abc import Generator  # noqa: TC003
+from collections.abc import Generator, Sequence  # noqa: TC003
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -48,8 +48,19 @@ class _Handler(BaseHTTPRequestHandler):
                 "body": json.loads(raw) if raw else None,
             }
         )
-        payload: bytes = server.body.encode()
-        self.send_response(server.status)
+        index = len(server.received) - 1
+        answer = (
+            server.bodies[index]
+            if server.bodies is not None and index < len(server.bodies)
+            else server.body
+        )
+        status = (
+            server.statuses[index]
+            if server.statuses is not None and index < len(server.statuses)
+            else server.status
+        )
+        payload: bytes = answer.encode()
+        self.send_response(status)
         self.send_header("Content-Type", server.content_type)
         self.send_header("Content-Length", str(len(payload)))
         self.end_headers()
@@ -61,12 +72,26 @@ class _Handler(BaseHTTPRequestHandler):
 
 @contextmanager
 def vendor_server(
-    *, body: str = "", status: int = 200, content_type: str = "application/json"
+    *,
+    body: str = "",
+    bodies: Sequence[str] | None = None,
+    status: int = 200,
+    statuses: Sequence[int] | None = None,
+    content_type: str = "application/json",
 ) -> Generator[Vendor]:
-    """A real HTTP server on a free port, reachable at ``/v1``."""
+    """A real HTTP server on a free port, reachable at ``/v1``.
+
+    ``body`` answers every request. ``bodies`` answers the first requests in
+    order and falls back to ``body`` once it runs out — the shape a batching
+    test needs, where each request carries a different group of texts.
+    ``statuses`` does the same for the status code, so a later request in a
+    batch list can fail while an earlier one succeeds.
+    """
     server: Any = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
     server.status = status
+    server.statuses = statuses
     server.body = body
+    server.bodies = bodies
     server.content_type = content_type
     server.received = []
     thread = threading.Thread(target=server.serve_forever, daemon=True)

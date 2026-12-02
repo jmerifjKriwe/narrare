@@ -34,6 +34,7 @@ services:
       NARRE_EMBEDDING_MODEL: ${NARRE_EMBEDDING_MODEL:-}
       NARRE_EMBEDDING_API_KEY: ${NARRE_EMBEDDING_API_KEY:-}
       NARRE_EMBEDDING_DIMENSIONS: ${NARRE_EMBEDDING_DIMENSIONS:-}
+      NARRE_EMBEDDING_BATCH_SIZE: ${NARRE_EMBEDDING_BATCH_SIZE:-16}
       # The chat model can also come from the environment instead of a provider
       # profile in the app. `fake` is the default, so an install that sets none
       # of these still answers offline. The environment tier does not demand
