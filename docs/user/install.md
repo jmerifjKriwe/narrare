@@ -145,12 +145,33 @@ start until it does.
   needs `NARRE_EMBEDDING_API_KEY`, while a server on this machine needs none.
   `NARRE_EMBEDDING_BASE_URL` defaults to `https://api.openai.com/v1`, and
   `NARRE_EMBEDDING_DIMENSIONS` optionally asks a truncation-capable vendor for
-  fewer than the model's native dimensions.
+  fewer than the model's native dimensions. `NARRE_EMBEDDING_BATCH_SIZE` sets
+  how many texts one request carries; 16 is a starting point — lower it if
+  your model is slow.
 
-The compose installation forwards all five values from `.env`; the single
-container takes them as `-e` flags. One knowledge base stays with one model: a
-switch is refused until the documents are re-uploaded, which re-embeds the
-whole corpus.
+The recommended model is `granite-embedding:278m`, served by an Ollama that
+Narrare can reach over HTTP. In the
+[embedding bench](../superpowers/reports/embedding-eval/RESULTS.md) on the v2
+corpus it had the best first-hit rate (R@1 0.833) at 768 dimensions, and at
+278m parameters it is the smallest model measured on that corpus:
+
+```dotenv
+NARRE_EMBEDDING_PROVIDER=openai-compatible
+NARRE_EMBEDDING_BASE_URL=http://192.168.1.20:11434/v1
+NARRE_EMBEDDING_MODEL=granite-embedding:278m
+# A container reaches the Ollama host through an address like this one; inside
+# the container, 127.0.0.1 is the container itself. Any non-loopback host
+# needs a key, even when the server ignores its value. Without a container,
+# http://127.0.0.1:11434/v1 needs none.
+NARRE_EMBEDDING_API_KEY=local-model
+```
+
+The compose installation forwards all six settings from `.env`; the single
+container takes them as `-e` flags. The vectors of one instance belong to one
+model: switching to a model of a different width is refused, and for a model of
+the same width the corpus must be embedded again before the switch. That is an
+operator step through the API — `POST /api/knowledge/reembed` re-embeds the
+stored texts; there is no re-upload and no button in the interface.
 
 ## Chat models from the environment
 

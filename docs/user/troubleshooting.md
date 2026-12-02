@@ -44,8 +44,9 @@ log for the named cause:
 - **`NARRE_EMBEDDING_PROVIDER` is not set.** Embeddings have no default,
   because the fake matches words, not meaning. Name `fake` for a test or a
   keyless demo, or `openai-compatible` with `NARRE_EMBEDDING_MODEL` (and, for a
-  remote endpoint, `NARRE_EMBEDDING_API_KEY`). The
-  [Embeddings section](install.md#embeddings) covers the five values.
+  remote endpoint, `NARRE_EMBEDDING_API_KEY`). The recommended model is
+  `granite-embedding:278m` from an Ollama the container can reach. The
+  [Embeddings section](install.md#embeddings) covers the settings.
 - **`NARRE_EMBEDDING_BATCH_SIZE` is not a whole number of at least 1.** The
   value is refused at startup instead of failing on the first upload. Leave it
   unset for the default of 16 texts per request.
@@ -193,9 +194,15 @@ model cannot be compared with vectors made by another. The knowledge base and
 the sources are still there.
 
 The safe route back is to keep using the embedding model the corpus was built
-with. Embedding the corpus again with a different model is an operator step;
-this build has no re-embed button. Until the corpus is embedded again, semantic
+with. Embedding the corpus again with a different model is an operator step:
+`POST /api/knowledge/reembed` re-embeds the stored texts. There is no re-upload
+and no button in the interface. Until the corpus is embedded again, semantic
 search and new uploads stay refused; the rest of the application is unaffected.
+
+For a new instance, pick the model before the first upload: the recommendation
+is `granite-embedding:278m`, and the
+[Embeddings section](install.md#embeddings) has the settings and the bench
+report.
 
 ## The interface reports the local service as unreachable
 
