@@ -43,11 +43,12 @@ diff.
   owes the smoke suite `settings`, not every suite.
 - A schema change whose model and revision are not in one commit, or whose commit
   does not state why the schema changed.
-- A task that closes with unfinished work from its own scope. Findings needed for
-  the agreed behavior, correctness, tests or gates belong in that change; only a
-  larger bug with a clearly different subject becomes a `follow-up` issue before
-  merge (`area:` mandatory, `kind:` optional). A pure NIT with no effect on behavior,
-  quality or gates is discarded, not filed.
+- A task that closes with unfinished work from its own scope. Work needed for the
+  agreed behavior, correctness, tests or gates belongs in that change. What remains
+  is filed as `bug` + `severity:` (a defect in shipped behavior) or `enhancement`
+  (a deliberately later improvement with a trigger in its body) before merge;
+  `area:` is mandatory, `kind:` optional, and there is no `follow-up` label. A pure
+  NIT with no effect on behavior, quality or gates is discarded, not filed.
 - A commit of a release-note type (`feat`, `fix`, `perf`, `docs`) without an honest
   `User-visible:` line, or observable work hidden under a hidden type.
 - `--no-verify`, a force push, or an agent commit without the
