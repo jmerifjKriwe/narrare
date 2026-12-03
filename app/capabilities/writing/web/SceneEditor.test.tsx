@@ -1685,6 +1685,29 @@ describe("the confirmed split — the draft at the caret, the panel, the shortcu
     await waitFor(() => expect(screen.queryByTestId("scene-split-panel")).toBeNull());
   });
 
+  it("a replaced title keeps the paragraph under the typed title — no text is lost", async () => {
+    const onSplit = vi.fn(async () => null);
+    const { editor } = await mount("Erster Absatz.\n\nTitel der Szene.\n\nDritter Absatz.", { onSplit });
+    select(editor, "Titel der Szene");
+    fireEvent.keyDown(screen.getByRole("textbox"), {
+      key: "Enter",
+      ctrlKey: true,
+      shiftKey: true,
+    });
+    const input = await screen.findByLabelText(de["writing.workspace.split.titleLabel"]);
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    await user.clear(input);
+    await user.type(input, "Nacht");
+    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.split.confirm"] }));
+    await waitFor(() => expect(onSplit).toHaveBeenCalledTimes(1));
+    expect(onSplit).toHaveBeenCalledWith({
+      title: "Nacht",
+      before: "Erster Absatz.",
+      after: "Titel der Szene.\n\nDritter Absatz.",
+      originalBody: "Erster Absatz.\n\nTitel der Szene.\n\nDritter Absatz.",
+    });
+  });
+
   it("an empty title keeps the paragraph in the new scene — no text is lost", async () => {
     const onSplit = vi.fn(async () => null);
     const { editor } = await mount("Erster Absatz.\n\nTitel der Szene.\n\nDritter Absatz.", { onSplit });
@@ -1724,8 +1747,10 @@ describe("the confirmed split — the draft at the caret, the panel, the shortcu
     );
     const input = screen.getByLabelText(de["writing.workspace.split.titleLabel"]);
     fireEvent.change(input, { target: { value: "Neu" } });
+    // A title of the writer's own leaves the paragraph in the body; the
+    // preview promises that, not a title that would swallow the text.
     expect(preview.textContent).toBe(
-      de["writing.workspace.split.preview"].replace("{title}", "Neu"),
+      de["writing.workspace.split.previewCustomTitle"].replace("{title}", "Neu"),
     );
     fireEvent.change(input, { target: { value: "" } });
     // A cleared title restores the paragraph as prose — the preview says so

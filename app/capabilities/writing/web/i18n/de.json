@@ -417,6 +417,7 @@
   "writing.workspace.split.dismiss": "Ausblenden",
   "writing.workspace.split.failed": "Die Szene konnte nicht geteilt werden — nichts verloren. Dein Text bleibt im Editor.",
   "writing.workspace.split.preview": "„{title}“ wird die Überschrift der neuen Szene; alles nach der Trennstelle zieht mit.",
+  "writing.workspace.split.previewCustomTitle": "Der Absatz an der Trennstelle bleibt als Text in der neuen Szene; „{title}“ wird ihre Überschrift.",
   "writing.workspace.split.previewEmptyTitle": "Der Absatz an der Trennstelle bleibt als Text in der neuen Szene; die Überschrift bleibt leer.",
   "writing.workspace.split.previewMenu": "„{title}“ beginnt eine neue Szene direkt nach dieser; nichts zieht um.",
   "writing.workspace.split.title": "Szene teilen",

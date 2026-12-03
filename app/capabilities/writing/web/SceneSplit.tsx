@@ -11,8 +11,9 @@
  *
  * The split point is the caret's top-level block:
  * - a paragraph becomes the new scene's title and is removed from the body
- *   when the title is non-empty; an empty title keeps the paragraph in the
- *   new scene, so no text is lost;
+ *   only when the confirmed title is the paragraph's own; an empty title, or
+ *   one the writer typed over it, keeps the paragraph at the start of the
+ *   new scene's body, so no text is lost;
  * - the `## ` marker paragraph is always removed — it was the command
  *   itself, not prose;
  * - any other block (a list, a thematic break) splits BEFORE the block, and
@@ -49,11 +50,11 @@ export interface SceneSplitDraft {
   source: SceneSplitSource;
   defaultTitle: string;
   /** The block that became the title, serialized as canonical text (marks
-   *  and hard breaks kept). When the title is cleared it is restored
-   *  verbatim, not rebuilt from `defaultTitle`'s plain text — otherwise a
-   *  bold run would flatten and a leading `-`/`---` would turn into a list
-   *  or divider. Empty when no block left the body (marker, list, over-long
-   *  paragraph, menu). */
+   *  and hard breaks kept). When the title is cleared or replaced it is
+   *  restored verbatim, not rebuilt from `defaultTitle`'s plain text —
+   *  otherwise a bold run would flatten and a leading `-`/`---` would turn
+   *  into a list or divider. Empty when no block left the body (marker,
+   *  list, over-long paragraph, menu). */
   restoreBody: string;
   before: string;
   after: string;
@@ -206,13 +207,41 @@ function normalizedTitle(title: string): string {
   return clampTitle(title.trim());
 }
 
-/** The new scene's body: a cleared paragraph title restores the serialized
- *  block (its marks, hard breaks and escaping intact); a marker and a
- *  non-paragraph draft never restore. */
-export function splitAfter(draft: SceneSplitDraft, title: string): string {
+/**
+ * Whether the split paragraph stays in the new scene's body: when the title
+ * is cleared, and when the writer typed a title of their own over the one the
+ * paragraph proposed — the paragraph was never the title then, so it must not
+ * vanish. A marker, a non-paragraph block and an over-long paragraph have no
+ * `restoreBody` and never restore. The panel's preview and the request share
+ * this decision, so the promise and the write cannot diverge.
+ */
+function keepsSplitParagraph(draft: SceneSplitDraft, title: string): boolean {
+  if (draft.marker || draft.restoreBody === "") return false;
   const trimmed = normalizedTitle(title);
-  if (draft.marker || trimmed !== "" || draft.restoreBody === "") return draft.after;
+  return trimmed === "" || trimmed !== normalizedTitle(draft.defaultTitle);
+}
+
+/** The new scene's body: the kept paragraph is restored verbatim (its marks,
+ *  hard breaks and escaping intact) at the start of the new scene, then the
+ *  tail follows; otherwise the tail alone moves. */
+export function splitAfter(draft: SceneSplitDraft, title: string): string {
+  if (!keepsSplitParagraph(draft, title)) return draft.after;
   return draft.after === "" ? draft.restoreBody : `${draft.restoreBody}\n\n${draft.after}`;
+}
+
+/** The preview sentence for THIS door and this title: the menu appends an
+ *  empty scene after the current one, a cleared or replaced paragraph title
+ *  keeps the paragraph as prose, and the caret split moves the tail. */
+function previewKeyFor(draft: SceneSplitDraft, title: string): MessageKey {
+  if (draft.source === "menu") return "writing.workspace.split.previewMenu";
+  if (title.trim() === "") {
+    return draft.restoreBody === ""
+      ? "writing.workspace.split.preview"
+      : "writing.workspace.split.previewEmptyTitle";
+  }
+  return keepsSplitParagraph(draft, title)
+    ? "writing.workspace.split.previewCustomTitle"
+    : "writing.workspace.split.preview";
 }
 
 /**
@@ -241,15 +270,7 @@ export function SceneSplitPanel({
   const modifier = splitShortcutLabel();
   const trimmedTitle = title.trim();
   const previewTitle = trimmedTitle !== "" ? trimmedTitle : t("writing.workspace.split.titlePlaceholder");
-  // The preview tells the truth of THIS door: the menu appends an empty
-  // scene after the current one, a cleared paragraph title keeps the
-  // paragraph as prose, and only the caret split moves the tail.
-  const previewKey =
-    draft.source === "menu"
-      ? "writing.workspace.split.previewMenu"
-      : trimmedTitle === "" && draft.restoreBody !== ""
-        ? "writing.workspace.split.previewEmptyTitle"
-        : "writing.workspace.split.preview";
+  const previewKey = previewKeyFor(draft, title);
 
   // A fresh draft (a new command) starts from its own title and takes the
   // caret at the title field — the reader types the new scene's name.

@@ -417,6 +417,7 @@
   "writing.workspace.split.dismiss": "Masquer",
   "writing.workspace.split.failed": "La scène n'a pas pu être divisée — rien n'est perdu. Ton texte reste dans l'éditeur.",
   "writing.workspace.split.preview": "« {title} » devient le titre de la nouvelle scène ; tout ce qui suit le point de division l'accompagne.",
+  "writing.workspace.split.previewCustomTitle": "Le paragraphe au point de division reste en texte dans la nouvelle scène ; « {title} » en devient le titre.",
   "writing.workspace.split.previewEmptyTitle": "Le paragraphe au point de division reste en texte dans la nouvelle scène ; le titre reste vide.",
   "writing.workspace.split.previewMenu": "« {title} » commence une nouvelle scène juste après celle-ci ; rien ne bouge.",
   "writing.workspace.split.title": "Diviser la scène",

@@ -19,6 +19,7 @@ import { de } from "@shell/lib/test/catalogs";
 import { SceneEditor } from "./SceneEditor";
 import {
   isSplitAcceleratorInput,
+  type SceneSplitDraft,
   splitAfter,
   splitDraftFromEditor,
   splitShortcutLabel,
@@ -196,6 +197,62 @@ describe("the draft each door asks for", () => {
   });
 });
 
+describe("a paragraph whose title the writer replaces", () => {
+  function paragraphDraft(overrides: Partial<SceneSplitDraft> = {}): SceneSplitDraft {
+    return {
+      source: "shortcut",
+      defaultTitle: "Titel der Szene.",
+      restoreBody: "Titel der Szene.",
+      before: "Vorher.",
+      after: "Nachher.",
+      marker: false,
+      ...overrides,
+    };
+  }
+
+  it("keeps the paragraph at the start of the new scene's body", () => {
+    // The typed title names the scene; the paragraph was never consumed, so
+    // it stays as the new scene's first prose.
+    expect(splitAfter(paragraphDraft(), "Nacht")).toBe("Titel der Szene.\n\nNachher.");
+    expect(splitAfter(paragraphDraft({ after: "" }), "Nacht")).toBe("Titel der Szene.");
+  });
+
+  it("removes the paragraph when the confirmed title is its own", () => {
+    expect(splitAfter(paragraphDraft(), "Titel der Szene.")).toBe("Nachher.");
+    // The panel trims its input: a padded copy is still the same title.
+    expect(splitAfter(paragraphDraft(), "  Titel der Szene.  ")).toBe("Nachher.");
+  });
+
+  it("keeps the paragraph when the title is empty", () => {
+    expect(splitAfter(paragraphDraft(), "")).toBe("Titel der Szene.\n\nNachher.");
+  });
+
+  it("still removes the `## ` marker, whatever the title says", () => {
+    const marker: SceneSplitDraft = {
+      source: "accelerator",
+      defaultTitle: "",
+      restoreBody: "",
+      before: "Vorher.",
+      after: "Nachher.",
+      marker: true,
+    };
+    expect(splitAfter(marker, "Nacht")).toBe("Nachher.");
+    expect(splitAfter(marker, "")).toBe("Nachher.");
+  });
+
+  it("restores the canonical block, not its plain text", async () => {
+    // The replaced-title path must restore the same serialized block the
+    // cleared-title path does: marks kept and a leading `-` still escaped.
+    const styled = await mount("**Fett** und *kursiv*.");
+    const styledDraft = splitDraftFromEditor(styled, "shortcut");
+    expect(splitAfter(styledDraft!, "Nacht")).toBe("**Fett** und *kursiv*.");
+
+    const leading = await mount("\\- eins");
+    const leadingDraft = splitDraftFromEditor(leading, "shortcut");
+    expect(splitAfter(leadingDraft!, "Nacht")).toBe("\\- eins");
+  });
+});
+
 describe("the accelerator's state after Cancel", () => {
   it("the `## ` marker left in the body no longer fires the detector", async () => {
     const editor = await mount("\\##");
@@ -244,6 +301,7 @@ describe("the cache surgery is idempotent", () => {
 describe("the panel copy names the title", () => {
   it("keeps the untitled placeholder honest in the preview", () => {
     expect(de["writing.workspace.split.preview"]).toContain("{title}");
+    expect(de["writing.workspace.split.previewCustomTitle"]).toContain("{title}");
     expect(de["writing.workspace.split.titlePlaceholder"].trim()).not.toBe("");
   });
 });
