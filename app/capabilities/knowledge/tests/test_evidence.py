@@ -330,6 +330,58 @@ async def test_an_included_keys_override_changes_the_version() -> None:
     assert after != with_include  # the included key's own override is inside the closure
 
 
+async def test_an_unknown_include_is_the_refusal_the_render_names() -> None:
+    """The walk raises the render's own ``include-missing``, named for the
+    unknown key — never a bare ``KeyError`` a caller would have to decode."""
+    from app.kernel.prompts import PromptRenderError
+
+    async with Session() as session:
+        novel = await _seed_novel(session)
+        await PromptTemplateRepository(session, LOCAL_USER_ID).save(
+            CONSISTENCY_KEY, "{% include 'knowledge.no-such-prompt' %}", None
+        )
+        with pytest.raises(PromptRenderError) as refused:
+            await _check_fingerprint(session, novel.id)
+    assert refused.value.reason == "include-missing"
+    assert refused.value.name == "knowledge.no-such-prompt"
+
+
+async def test_another_users_version_is_the_scoped_absence() -> None:
+    """Spec §10.2's scoped absence: a second user materialising the same
+    scene id answers their own row — the unique key leads with user_id, so
+    the first user's row is untouched, and neither read crosses the boundary."""
+    from app.kernel.contracts.models import User
+
+    async with Session() as session:
+        novel = await _seed_novel(session)
+        other_user = uuid4()
+        session.add(User(id=other_user))
+        await session.flush()
+        scene_id = uuid4()
+        [mine] = await materialise_scenes(
+            session, LOCAL_USER_ID, [SceneSource(novel.id, scene_id, "Mira ist 34.")]
+        )
+        [theirs] = await materialise_scenes(
+            session, other_user, [SceneSource(novel.id, scene_id, "Mira ist 34.")]
+        )
+        await session.commit()
+        assert mine.id != theirs.id  # separate rows: user_id is inside the unique key
+        mine_rows = await session.scalar(
+            select(func.count())
+            .select_from(SourceVersion)
+            .where(SourceVersion.user_id == LOCAL_USER_ID)
+        )
+        their_rows = await session.scalar(
+            select(func.count())
+            .select_from(SourceVersion)
+            .where(SourceVersion.user_id == other_user)
+        )
+        assert mine.user_id == LOCAL_USER_ID
+        assert theirs.user_id == other_user
+    assert mine_rows == 1
+    assert their_rows == 1
+
+
 async def test_record_call_carries_the_job_and_the_run() -> None:
     async with Session() as session:
         novel = await _seed_novel(session)

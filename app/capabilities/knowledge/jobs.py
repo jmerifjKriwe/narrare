@@ -295,21 +295,33 @@ def parse_findings(answer: str) -> list[ParsedFinding]:
     return findings
 
 
+def projected_prose(scenes: Sequence[Scene]) -> dict[UUID, str]:
+    """The projected join, from scene rows already read: each stored body
+    projected to plain text and joined in position order with a blank line,
+    the manuscript's paragraph seam. The scenes must arrive in their reading
+    order (chapter, then position) — the order the check's and this module's
+    own reads use. The projection is spec §8's: the extraction and
+    consistency prompts receive words, never the storage's Markdown markers.
+    """
+    bodies: dict[UUID, list[str]] = {}
+    for scene in scenes:
+        bodies.setdefault(scene.chapter_id, []).append(project_text(scene.body, SCENE_PROFILE_ID))
+    return {chapter_id: "\n\n".join(parts) for chapter_id, parts in bodies.items()}
+
+
 async def prose_by_chapter(
     session: AsyncSession, user_id: UUID, chapter_ids: Sequence[UUID]
 ) -> dict[UUID, str]:
     """Each chapter's prose as its scenes carry it (W4 §5): the scene bodies
-    projected to plain text and joined in position order with a blank line,
-    the manuscript's paragraph seam. A chapter is a grouping shell now — its
-    prose lives on its scenes — so the jobs read the scenes, never the retired
-    chapter body. Each body is projected through the scene profile before the
-    join, so a single-scene chapter reads back as that scene's plain
-    projection (the migration's wrap included), not its stored Markdown bytes.
-    The projection is spec §8's: the extraction and consistency prompts
-    receive words, never the storage's Markdown markers (``- ``, ``---``,
-    ``**``). The join is the one convention the interchange export shares: an
-    empty chapter reads "". Scoped to the job's owner; chapters without scenes
-    have no entry and the caller's ``.get(..., "")`` answers the empty prose.
+    projected to plain text and joined in position order with a blank line.
+    A chapter is a grouping shell now — its prose lives on its scenes — so
+    the jobs read the scenes, never the retired chapter body. Each body is
+    projected through the scene profile before the join, so a single-scene
+    chapter reads back as that scene's plain projection (the migration's wrap
+    included), not its stored Markdown bytes. The join is the one convention
+    the interchange export shares: an empty chapter reads "". Scoped to the
+    job's owner; chapters without scenes have no entry and the caller's
+    ``.get(..., "")`` answers the empty prose.
     """
     if not chapter_ids:
         return {}
@@ -320,10 +332,7 @@ async def prose_by_chapter(
             .order_by(Scene.chapter_id, Scene.position)
         )
     ).all()
-    bodies: dict[UUID, list[str]] = {}
-    for scene in scenes:
-        bodies.setdefault(scene.chapter_id, []).append(project_text(scene.body, SCENE_PROFILE_ID))
-    return {chapter_id: "\n\n".join(parts) for chapter_id, parts in bodies.items()}
+    return projected_prose(scenes)
 
 
 async def extract_entities(
@@ -531,13 +540,13 @@ async def check_consistency(
     entities = await EntityRepository(session, job.user_id).list_for_novel(novel_id)
 
     canon = [(entity.name, entity.type) for entity in entities]
-    prose = await prose_by_chapter(session, job.user_id, [chapter.id for chapter in chapters])
-    groups, skipped = chapter_groups(chapters, prose)
 
-    # The Q1 input versions: the scenes' stored bodies, read scoped and in
-    # reading order. ``prose_by_chapter`` above is a reading (the projected
-    # join the prompt carries); the version keeps the stored text, markers and
-    # all — its hash is the scene read's own ``body_version``.
+    # The scenes are read ONCE, scoped and in reading order, and both views
+    # derive from that one result: the projected join the prompt carries (the
+    # reading) and the stored bodies the versions keep (the Q1 input, whose
+    # hash is the scene read's own ``body_version``). Two separate reads could
+    # straddle a concurrent save under READ COMMITTED and make the version
+    # newer than the text the prompt carried — one read is the fix.
     scenes = (
         await session.scalars(
             select(Scene)
@@ -548,6 +557,8 @@ async def check_consistency(
             .order_by(Scene.chapter_id, Scene.position)
         )
     ).all()
+    prose = projected_prose(scenes)
+    groups, skipped = chapter_groups(chapters, prose)
     sources_by_chapter: dict[UUID, list[SceneSource]] = {}
     for scene in scenes:
         sources_by_chapter.setdefault(scene.chapter_id, []).append(

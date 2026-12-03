@@ -380,6 +380,38 @@ async def test_the_finding_read_carries_its_run() -> None:
     assert finding["run_id"] == str(stored_run_id)
 
 
+async def test_a_finding_filed_before_the_wave_reads_run_id_null() -> None:
+    """Spec §10.3's legacy marker: a row filed before the wave keeps its
+    ``run_id`` NULL — nothing is backfilled, and the read names the absence.
+    PR 1's read model carries no evidence field; the assertion pins exactly
+    what this wave's read answers."""
+    from app.kernel.auth import LOCAL_USER_ID
+    from app.kernel.contracts.models import ConsistencyFinding
+
+    async with Session() as session:
+        novel = Novel(user_id=LOCAL_USER_ID, title="Vor der Welle")
+        session.add(novel)
+        await session.flush()
+        session.add(
+            ConsistencyFinding(
+                user_id=LOCAL_USER_ID,
+                novel_id=novel.id,
+                summary="Die alte Inkonsistenz",
+                status="pending",
+            )
+        )
+        await session.commit()
+        novel_id = str(novel.id)
+
+    findings = []
+    async with _client() as client:
+        findings = await _pending_findings(client, novel_id)
+    [finding] = findings
+    assert finding["summary"] == "Die alte Inkonsistenz"
+    assert finding["run_id"] is None
+    assert "evidence" not in finding
+
+
 async def test_a_rerun_after_a_dead_outcome_write_makes_one_run_and_one_call(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

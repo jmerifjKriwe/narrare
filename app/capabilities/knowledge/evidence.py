@@ -18,6 +18,7 @@ the audit rows can name it, and committed with them.
 """
 
 from typing import TYPE_CHECKING, NamedTuple
+from uuid import UUID  # noqa: TC003  signatures evaluate — the NamedTuples' field types are data
 
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -33,7 +34,6 @@ from app.kernel.evidence import (
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
-    from uuid import UUID
 
     from app.kernel.jobs.models import Job
     from app.kernel.llm.resolution import ResolvedProvider
