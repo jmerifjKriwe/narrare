@@ -268,6 +268,34 @@ async def test_extraction_reads_a_chapters_scenes_joined_in_position_order(
     assert f"{SOURCE_PREFIX}Zweite Szene.\n\nErste Szene." not in sent
 
 
+async def test_extraction_receives_the_plain_projection_not_storage_markers(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Spec §8: the prompt reads the plain projection, not canonical Markdown.
+
+    A list body would otherwise teach the model that ``- `` and ``**`` belong
+    in the prose it returns; the projection strips the block and inline
+    markers and keeps the words.
+    """
+    import app.capabilities.knowledge.jobs as jobs
+
+    provider = _RecordingProvider()
+    monkeypatch.setattr(jobs, "resolve_provider", _resolving(provider))
+    async with _client() as client:
+        novel_id, chapter_id = await _chapter(client)
+        await _write_body(client, chapter_id, "- **eins**\n- zwei")
+        job_id = await _enqueue_extraction(client, novel_id, chapter_id)
+        assert await _run_lane_once() is True
+        done = (await client.get(f"/api/jobs/{job_id}")).json()
+        assert done["status"] == "done"
+
+    sent = provider.requests[0].messages[0].content
+    assert "eins\nzwei" in sent
+    assert "- eins" not in sent
+    assert "- zwei" not in sent
+    assert "**eins**" not in sent
+
+
 async def test_extraction_enqueues_then_the_worker_files_suggestions() -> None:
     """Verify queued extraction commits suggestions, completed progress, and a successful audit."""
     async with _client() as client:
