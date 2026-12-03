@@ -726,9 +726,13 @@ export function WorkspacePage() {
     // Every non-success answer is fatal here: `failed` means the words never
     // landed, and `stale` means the draft was retired mid-flight — the live
     // document no longer matches the stamp the split would carry. Only a
-    // clean or landed flush may hand the split a guard.
+    // clean or landed flush may hand the split a guard. A failed flush that
+    // lost the prose to another tab keeps the split's conflict copy, the
+    // same truth the request's own 409 tells.
     if (flushed !== "clean" && flushed !== "saved") {
-      return "writing.workspace.split.failed";
+      return autosaveRef.current.documentConflict()
+        ? "writing.workspace.split.conflict"
+        : "writing.workspace.split.failed";
     }
     const expectedVersion = autosaveRef.current.documentVersion();
     try {
@@ -740,9 +744,16 @@ export function WorkspacePage() {
         after: request.after,
         expectedVersion,
       });
+      // The flush's save invalidated this scene key, and that refetch may
+      // still be in flight carrying the pre-split rows. Cancel it before the
+      // pair is written, or its late answer would overwrite the created scene
+      // and put the source row back. The fresh invalidation below then
+      // reconciles the list from the server's committed split state.
+      await queryClient.cancelQueries({ queryKey: ["scenes", entry.chapter.id] });
       queryClient.setQueryData<Scene[]>(["scenes", entry.chapter.id], (rows) =>
         rows === undefined ? rows : splitScenesInCache(rows, result.scene, result.created),
       );
+      void queryClient.invalidateQueries({ queryKey: ["scenes", entry.chapter.id] });
       setSplitUndo({
         sceneId: result.scene.id,
         createdId: result.created.id,

@@ -74,7 +74,7 @@ import { rootRoute } from "@shell/routes/__root";
 import { de, en } from "@shell/lib/test/catalogs";
 
 import { AUTOSAVE_DELAY_MS } from "./useAutosave";
-import { requestDeskFocus } from "./workspace";
+import { requestDeskFocus, splitScenesInCache, undoSplitScenesInCache } from "./workspace";
 
 const NOVEL_ID = "11111111-1111-1111-1111-111111111111";
 
@@ -2126,8 +2126,9 @@ describe("the confirmed scene split — menu, atomic request, focus and one undo
    *  old scene keeps the whole body, the created scene starts empty and the
    *  panel carries the title. */
   function splitWorld() {
+    let rows: Scene[] = [S11, { ...S12, body: ORIGINAL }];
     scenesAnswer = async (chapterId) => ({
-      data: chapterId === "c1" ? [S11, { ...S12, body: ORIGINAL }] : chapterId === "c2" ? [S21] : [],
+      data: chapterId === "c1" ? rows : chapterId === "c2" ? [S21] : [],
       response: ok(),
     });
     splitSceneAnswer = async (sceneId, body) => {
@@ -2146,15 +2147,22 @@ describe("the confirmed scene split — menu, atomic request, focus and one undo
         word_count: 0,
         body_version: "v-split-new",
       };
+      // The refetches after the split must answer the committed world, not
+      // the pre-split rows: the cache write is reconciled by a fresh read.
+      rows = splitScenesInCache(rows, scene, created);
       return { data: { scene, created }, response: new Response(null, { status: 201 }) };
     };
-    undoSplitAnswer = async (sceneId) => ({
-      data: {
+    undoSplitAnswer = async (sceneId) => {
+      const restored: Scene = {
         ...(sceneId === "s11" ? S11 : { ...S12, body: ORIGINAL }),
         body_version: "v-undone",
-      },
-      response: ok(),
-    });
+      };
+      rows = undoSplitScenesInCache(rows, restored, `${sceneId}-split`);
+      return {
+        data: restored,
+        response: ok(),
+      };
+    };
   }
 
   it("the menu split posts the end seat, selects and focuses the new scene, and one undo restores both", async () => {
@@ -2345,6 +2353,105 @@ describe("the confirmed scene split — menu, atomic request, focus and one undo
     ).toContain("Mehr.");
     expect(screen.getByTestId("scene-split-panel")).toBeTruthy();
   }, 20000);
+
+  it("a conflict on the pre-split flush names the split's conflict copy", async () => {
+    splitWorld();
+    putSceneAnswer = async () => ({
+      data: undefined,
+      response: new Response(null, { status: 409 }),
+    });
+    await renderWorkspace();
+    await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
+    await waitFor(() => expect(editorProps.instance).not.toBeNull());
+    await typeIntoProse(" Mehr.");
+
+    await openSceneMenu(/Szene 2 · Das Signal im Permafrost/);
+    fireEvent.click(screen.getByRole("button", { name: SPLIT }));
+    fireEvent.click(await screen.findByRole("button", { name: CONFIRM }));
+
+    const error = await screen.findByTestId("scene-split-error");
+    expect(error.textContent).toBe(de["writing.workspace.split.conflict"]);
+    expect(api.POST).not.toHaveBeenCalled();
+  }, 20000);
+
+  it("a late pre-split refetch cannot overwrite the split pair", async () => {
+    splitWorld();
+    let splitBefore = "";
+    let splitCreated: Scene | null = null;
+    splitSceneAnswer = async (sceneId, body) => {
+      splitBefore = body.before;
+      const scene: Scene = { ...S12, body: body.before, body_version: "v-split-old" };
+      splitCreated = {
+        ...S12,
+        id: `${sceneId}-split`,
+        position: S12.position + 1,
+        title: body.title,
+        body: body.after,
+        word_count: 0,
+        body_version: "v-split-new",
+      };
+      return { data: { scene, created: splitCreated }, response: new Response(null, { status: 201 }) };
+    };
+    putSceneAnswer = async (sceneId, body) => ({
+      data: { ...S12, id: sceneId, body: (body as { body: string }).body, body_version: "v-flushed" },
+      response: ok(),
+    });
+
+    let c1Reads = 0;
+    let releaseStale!: () => void;
+    let staleResolved = false;
+    const staleGate = new Promise<void>((resolve) => {
+      releaseStale = resolve;
+    });
+    scenesAnswer = async (chapterId) => {
+      if (chapterId === "c2") return { data: [S21], response: ok() };
+      if (chapterId !== "c1") return { data: [], response: ok() };
+      c1Reads += 1;
+      if (c1Reads === 1) {
+        return { data: [S11, { ...S12, body: ORIGINAL }], response: ok() };
+      }
+      if (c1Reads === 2) {
+        // The flush's save invalidated the scene key; this refetch carries
+        // the pre-split rows and lands only after the split has answered.
+        await staleGate;
+        staleResolved = true;
+        return { data: [S11, { ...S12, body: ORIGINAL }], response: ok() };
+      }
+      return {
+        data: [
+          S11,
+          { ...S12, body: splitBefore, body_version: "v-split-old" },
+          ...(splitCreated === null ? [] : [splitCreated]),
+        ],
+        response: ok(),
+      };
+    };
+
+    await renderWorkspace();
+    await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
+    await waitFor(() => expect(editorProps.instance).not.toBeNull());
+    await typeIntoProse(" Mehr.");
+
+    await openSceneMenu(/Szene 2 · Das Signal im Permafrost/);
+    fireEvent.click(screen.getByRole("button", { name: SPLIT }));
+    fireEvent.click(await screen.findByRole("button", { name: CONFIRM }));
+    await screen.findByTestId("split-undo");
+
+    // The stale read lands after the split's pair was written.
+    await act(async () => {
+      releaseStale();
+      await staleGate;
+    });
+    await waitFor(() => expect(staleResolved).toBe(true));
+
+    await waitFor(() => {
+      const rows = queryClient.getQueryData<Scene[]>(["scenes", "c1"]) ?? [];
+      expect(rows.some((row) => row.id === "s12-split")).toBe(true);
+      expect(rows.find((row) => row.id === "s12")?.body).toBe(splitBefore);
+      expect(rows.find((row) => row.id === "s12")?.body).not.toBe(ORIGINAL);
+    });
+    expect(screen.getByTestId("tree-scene-s12-split")).toBeTruthy();
+  }, 25000);
 
   it("undo of the already-active scene restores the tail and the stamp", async () => {
     splitWorld();

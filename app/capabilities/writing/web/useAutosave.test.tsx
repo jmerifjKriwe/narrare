@@ -249,6 +249,9 @@ describe("the stale body (two tabs, one scene)", () => {
     await tick(AUTOSAVE_DELAY_MS);
     expect(result.current.status).toBe("failed");
     expect(result.current.conflict).toBe(true);
+    // The same answer is readable in the tick the flush settled, for the
+    // page's split confirm.
+    expect(result.current.documentConflict()).toBe(true);
     // The draft stays in memory, still written from the old stamp: a plain
     // retry must not turn into a silent overwrite of the other tab's words.
     api.PUT.mockResolvedValueOnce(conflict());

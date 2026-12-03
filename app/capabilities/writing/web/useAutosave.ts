@@ -76,6 +76,10 @@ export interface Autosave {
    *  already name another writer's stamp while the draft is still the old
    *  document. */
   documentVersion: () => string | null;
+  /** The same conflict truth as `conflict`, readable in the same tick a
+   *  flush settles — before React has necessarily re-rendered the object
+   *  this hook returned. The split confirm reads it after `await flush()`. */
+  documentConflict: () => boolean;
 }
 
 export function useAutosave(
@@ -87,6 +91,10 @@ export function useAutosave(
 ): Autosave {
   const [status, setStatus] = useState<SaveStatus>("idle");
   const [conflict, setConflict] = useState(false);
+  // The same truth as `conflict`, readable in the same tick a flush settles:
+  // the page's split confirm asks it synchronously after `await flush()`,
+  // before React has necessarily re-rendered the hook's returned object.
+  const conflictRef = useRef(false);
   const timer = useRef<number | null>(null);
   // The body awaiting the wire. Replaced, never patched in place — a newer
   // body mid-flight is a new attempt, and the reference tells them apart.
@@ -149,6 +157,7 @@ export function useAutosave(
         // Another tab moved the prose. The stamp stays the one this
         // document was written from: adopting the server's moved stamp
         // would let this stale body overwrite on the next keystroke.
+        conflictRef.current = true;
         setConflict(true);
         setStatus("failed");
         return "failed";
@@ -162,6 +171,7 @@ export function useAutosave(
       }
       // The landed answer's stamp is the truth the guard follows next —
       // content, so a title edit beside it never refuses a prose save.
+      conflictRef.current = false;
       setConflict(false);
       if (data?.body_version) stamp.current.version = data.body_version;
       if (pending.current === body) {
@@ -233,6 +243,7 @@ export function useAutosave(
       clearTimeout(timer.current);
       timer.current = null;
     }
+    conflictRef.current = false;
     setConflict(false);
     setStatus("idle");
   }, []);
@@ -267,5 +278,15 @@ export function useAutosave(
     };
   }, [flush]);
 
-  return { status, unsaved: unsavedStatus(status), conflict, schedule, flush, overwrite, discard, documentVersion };
+  return {
+    status,
+    unsaved: unsavedStatus(status),
+    conflict,
+    schedule,
+    flush,
+    overwrite,
+    discard,
+    documentVersion,
+    documentConflict: () => conflictRef.current,
+  };
 }
