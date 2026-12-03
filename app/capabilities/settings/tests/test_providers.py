@@ -869,6 +869,17 @@ async def test_the_preset_list_offers_no_fake_without_the_switch(
     not carry a kind the gate would refuse — with or without the switch."""
     monkeypatch.delenv("NARRE_ALLOW_FAKE", raising=False)
     presets = (await client.get("/api/settings/presets")).json()
+    assert [preset["id"] for preset in presets] == [
+        "openai",
+        "anthropic",
+        "xai",
+        "google",
+        "openrouter",
+        "opencode",
+        "opencode-go",
+        "zai",
+        "zai-coding-plan",
+    ]
     assert not [preset for preset in presets if preset["kind"] == "fake"]
 
 

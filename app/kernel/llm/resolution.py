@@ -177,31 +177,43 @@ async def resolve_provider(
     sound, and a provider whose key its tier can no longer produce raises
     :class:`app.kernel.secrets.KeyUnavailableError` — the message names the
     row, never the key — before any call runs. A stored provider of kind
-    ``fake`` serves only under the development switch; without it the cascade
-    falls through to the environment tier, which may serve nothing. The
-    assignment that hit also carries the task's output profile; the resolved
-    structure states the choice and the number it reserves
-    (:meth:`OutputProfile.resolved`). ``None`` means no tier serves.
+    ``fake`` serves only under the development switch; without it the candidate
+    is skipped and the next tier is tried — a stale fake assignment cannot
+    shadow a real segment, default or environment tier. The assignment that hit
+    also carries the task's output profile (the exact assignment's choice when
+    one exists, else the segment's); the resolved structure states the choice
+    and the number it reserves (:meth:`OutputProfile.resolved`). ``None`` means
+    no tier serves.
     """
     # Imported here: configuration imports this module, so a module-level
     # import would close the cycle.
     from app.kernel.configuration import fakes_allowed
 
     assignments = AssignmentRepository(session, user_id)
-    assignment = await assignments.for_task(task_key)
-    if assignment is None:
-        assignment = await assignments.for_prefix(task_key.split(".")[0])
+    exact = await assignments.for_task(task_key)
+    segment = await assignments.for_prefix(task_key.split(".")[0], exclude=task_key)
+    output_profile = assignment_output_profile(exact if exact is not None else segment)
+
     profiles = ProfileRepository(session, user_id)
-    profile = await profiles.get(assignment.profile_id) if assignment is not None else None
-    if profile is None:
-        ordered = await profiles.ordered()  # the default first, then by name
-        profile = ordered[0] if ordered else None
-    if profile is not None:
-        provider = await ProviderRepository(session, user_id).get(profile.provider_id)
-        if provider is not None and not (provider.kind == "fake" and not fakes_allowed()):
-            return from_profile(
-                profile, provider, output_profile=assignment_output_profile(assignment)
-            )
+    ordered = await profiles.ordered()  # the default first, then by name
+    candidates: list[UUID] = []
+    for candidate in (exact, segment):
+        if candidate is not None and candidate.profile_id not in candidates:
+            candidates.append(candidate.profile_id)
+    if ordered and ordered[0].id not in candidates:
+        candidates.append(ordered[0].id)
+
+    providers = ProviderRepository(session, user_id)
+    for profile_id in candidates:
+        profile = await profiles.get(profile_id)
+        if profile is None:
+            continue
+        provider = await providers.get(profile.provider_id)
+        if provider is None:
+            continue
+        if provider.kind == "fake" and not fakes_allowed():
+            continue
+        return from_profile(profile, provider, output_profile=output_profile)
     return environment_provider()
 
 

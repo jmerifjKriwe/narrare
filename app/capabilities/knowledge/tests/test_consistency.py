@@ -726,3 +726,43 @@ async def test_a_consistency_runner_without_a_provider_fails_the_job_by_name(
     assert job["status"] == "failed"
     assert job["error"] == "llm-not-configured"
     assert job["result"] is None
+
+
+async def test_enqueueing_a_consistency_check_whose_key_is_lost_answers_503(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The check's pre-check resolves a row whose key is gone: the named 503,
+    and still no job lands."""
+    import app.kernel.llm.resolution as resolution
+    from app.kernel.auth import LOCAL_USER_ID
+    from app.kernel.llm.repositories import (
+        AssignmentRepository,
+        ProfileRepository,
+        ProviderRepository,
+    )
+    from app.kernel.secrets import KeyUnavailableError
+
+    async with Session() as session:
+        provider = await ProviderRepository(session, LOCAL_USER_ID).create(
+            name="Broken", kind="openai-chat", base_url="https://api.vendor.example/v1"
+        )
+        profile = await ProfileRepository(session, LOCAL_USER_ID).create(
+            name="Broken model", provider_id=provider.id, model="acme/turbo-3"
+        )
+        await AssignmentRepository(session, LOCAL_USER_ID).set(
+            "knowledge.check-consistency", profile.id
+        )
+        await session.commit()
+
+    def lost_key(profile_id: UUID, column: str) -> str:
+        raise KeyUnavailableError(f"the key of provider {profile_id}")
+
+    monkeypatch.setattr(resolution, "load_key", lost_key)
+    async with _client() as client:
+        novel_id = await _novel_with_chapters(client, AGREEING_BODIES)
+        response = await client.post(f"/api/knowledge/consistency/{novel_id}")
+
+    assert response.status_code == 503
+    assert response.json()["detail"]["code"] == "key-unavailable"
+    async with Session() as session:
+        assert await session.scalar(text("SELECT count(*) FROM jobs")) == 0

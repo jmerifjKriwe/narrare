@@ -47,6 +47,7 @@ from app.kernel.db.session import get_session
 from app.kernel.embeddings import EmbeddingProvider, get_embedding_provider
 from app.kernel.errors import ErrorCode, NotConfiguredError, coded, coded_detail
 from app.kernel.retrieval import EmbeddingMismatchError
+from app.kernel.secrets import KeyUnavailableError
 
 router = APIRouter(prefix="/api/knowledge", tags=["knowledge"])
 
@@ -172,6 +173,13 @@ async def start_extraction(
     except NotConfiguredError as error:
         # No model serves the run: refuse before the lane, so no job lands.
         raise HTTPException(status_code=409, detail=coded(error.code)) from None
+    except KeyUnavailableError as error:
+        # The row resolved but its key tier cannot produce the key; the
+        # message names the row, never the key.
+        raise HTTPException(
+            status_code=503,
+            detail=coded_detail(ErrorCode.KEY_UNAVAILABLE, str(error)),
+        ) from None
     except NotFoundError:
         raise HTTPException(status_code=404, detail="novel or chapter not found") from None
     except JobLaneBusyError as busy:
@@ -287,6 +295,13 @@ async def start_consistency(novel_id: UUID, service: ServiceDep) -> ConsistencyA
     except NotConfiguredError as error:
         # No model serves the run: refuse before the lane, so no job lands.
         raise HTTPException(status_code=409, detail=coded(error.code)) from None
+    except KeyUnavailableError as error:
+        # The row resolved but its key tier cannot produce the key; the
+        # message names the row, never the key.
+        raise HTTPException(
+            status_code=503,
+            detail=coded_detail(ErrorCode.KEY_UNAVAILABLE, str(error)),
+        ) from None
     except NotFoundError:
         raise HTTPException(status_code=404, detail="novel not found") from None
     except JobLaneBusyError as busy:

@@ -148,20 +148,22 @@ class AssignmentRepository(ScopedRepository[TaskAssignment]):
         """The user's assignment for exactly this task key."""
         return await self.session.scalar(self.query().where(TaskAssignment.task_key == task_key))
 
-    async def for_prefix(self, prefix: str) -> TaskAssignment | None:
+    async def for_prefix(self, prefix: str, *, exclude: str | None = None) -> TaskAssignment | None:
         """The user's assignment standing in for a task segment.
 
         Matches assignments on ``<prefix>.…`` keys; the bare ``prefix`` itself
         never matches — that is an exact assignment :meth:`for_task` owns.
         When several assignments sit in the segment, the lowest task_key
-        wins, so the stand-in is deterministic.
+        wins, so the stand-in is deterministic. ``exclude`` drops one key from
+        the segment — the cascade passes the exact task key, whose own row
+        would otherwise be the lowest stand-in and hide a real sibling.
         """
-        result = await self.session.scalars(
-            self.query()
-            .where(TaskAssignment.task_key.startswith(f"{prefix}.", autoescape=True))
-            .order_by(TaskAssignment.task_key)
-            .limit(1)
+        statement = self.query().where(
+            TaskAssignment.task_key.startswith(f"{prefix}.", autoescape=True)
         )
+        if exclude is not None:
+            statement = statement.where(TaskAssignment.task_key != exclude)
+        result = await self.session.scalars(statement.order_by(TaskAssignment.task_key).limit(1))
         return result.first()
 
     async def set(
