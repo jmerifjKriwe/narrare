@@ -1,9 +1,11 @@
-"""The two content profiles, declared once.
+"""The content profiles, declared once.
 
-``scene-prose/1`` carries paragraphs, hard breaks, emphasis, strong emphasis
-and thematic breaks. ``entity-dossier/1`` carries the safe CommonMark subset
-the dossier renders. Change 2 extends ``scene-prose`` with lists; until then
-scene list markers degrade to paragraphs with a report.
+``scene-prose/2`` carries paragraphs, hard breaks, emphasis, strong emphasis,
+thematic breaks and lists. ``scene-prose/1`` is the earlier pinned declaration
+kept for the corpus and for pinned degradation tests: it carries the same
+constructs without lists, so scene list markers degrade to paragraphs with a
+report. ``entity-dossier/1`` carries the safe CommonMark subset the dossier
+renders.
 """
 
 from __future__ import annotations
@@ -29,7 +31,7 @@ class Profile:
     strong: bool
 
 
-SCENE_PROFILE = Profile(
+SCENE_PROFILE_V1 = Profile(
     id="scene-prose/1",
     surface="scene",
     headings=False,
@@ -40,6 +42,21 @@ SCENE_PROFILE = Profile(
     emphasis=True,
     strong=True,
 )
+
+SCENE_PROFILE = Profile(
+    id="scene-prose/2",
+    surface="scene",
+    headings=False,
+    lists=True,
+    blockquotes=False,
+    links=False,
+    thematic_breaks=True,
+    emphasis=True,
+    strong=True,
+)
+
+# The profile every scene consumer reads and writes.
+SCENE_PROFILE_ID: ProfileId = SCENE_PROFILE.id
 
 ENTITY_PROFILE = Profile(
     id="entity-dossier/1",
@@ -54,7 +71,8 @@ ENTITY_PROFILE = Profile(
 )
 
 PROFILES: dict[ProfileId, Profile] = {
-    "scene-prose/1": SCENE_PROFILE,
+    "scene-prose/1": SCENE_PROFILE_V1,
+    "scene-prose/2": SCENE_PROFILE,
     "entity-dossier/1": ENTITY_PROFILE,
 }
 

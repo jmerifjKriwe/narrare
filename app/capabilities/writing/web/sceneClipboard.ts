@@ -1,16 +1,17 @@
 /**
  * Clipboard handling for the scene editor.
  *
- * Paste and drop go through the same `scene-prose/1` pipeline the editor and
+ * Paste and drop go through the same `scene-prose/2` pipeline the editor and
  * the service use. Plain text is parsed as canonical Markdown, so pasted
- * `**bold**` becomes a real mark and a pasted `# heading` degrades to a
- * paragraph with a visible report. Rich clipboard HTML that carries only
- * supported formatting is left to ProseMirror (so copied bold stays bold);
- * HTML that carries a heading, list, code, table, quote, image or link is
+ * `**bold**` becomes a real mark, a pasted list stays a real list, and a
+ * pasted `# heading` degrades to a paragraph with a visible report. Rich
+ * clipboard HTML that carries only supported formatting (marks and lists) is
+ * left to ProseMirror (so copied bold stays bold and a copied list keeps its
+ * shape); HTML that carries a heading, code, table, quote, image or link is
  * normalized and reported. HTML-only payloads degrade to their text rather
  * than being dropped.
  */
-import { canonicalize } from "@shell/lib/content";
+import { canonicalize, SCENE_PROFILE_ID } from "@shell/lib/content";
 
 export type ClipboardPayload = {
   text: string;
@@ -32,7 +33,6 @@ export type PastedScene = {
 
 const TAG_CONSTRUCTS: ReadonlyArray<readonly [RegExp, string]> = [
   [/<h[1-6]\b/i, "heading"],
-  [/<(?:ul|ol)\b/i, "list"],
   [/<pre\b/i, "code_block"],
   [/<code\b/i, "code"],
   [/<blockquote\b/i, "blockquote"],
@@ -141,7 +141,7 @@ export function inspectClipboard(payload: ClipboardPayload): PastedScene {
       return { constructs: keys, insert: null, blocked: true, handled: true };
     }
     // HTML-only content with words: degrade its text instead of dropping it.
-    const result = canonicalize(projected, "scene-prose/1");
+    const result = canonicalize(projected, SCENE_PROFILE_ID);
     for (const normalization of result.normalizations) constructs.add(normalization.construct);
     return { constructs: [...constructs], insert: result.text, blocked: false, handled: true };
   }
@@ -152,7 +152,7 @@ export function inspectClipboard(payload: ClipboardPayload): PastedScene {
     return { constructs: [], insert: null, blocked: false, handled: false };
   }
 
-  const result = canonicalize(payload.text, "scene-prose/1");
+  const result = canonicalize(payload.text, SCENE_PROFILE_ID);
   for (const normalization of result.normalizations) constructs.add(normalization.construct);
   return {
     constructs: [...constructs],

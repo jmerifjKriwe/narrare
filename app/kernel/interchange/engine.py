@@ -53,6 +53,7 @@ from uuid import UUID  # noqa: TC003  runtime: Task 4 serializes ImportReport vi
 from sqlalchemy import delete
 
 from app.kernel.content import Canonicalized, canonicalize
+from app.kernel.content.profiles import SCENE_PROFILE_ID
 from app.kernel.contracts.models import (
     ENTITY_TYPES,
     Chapter,
@@ -343,7 +344,7 @@ def _canonical_sections(file: str, body: str, report: ImportReport) -> list[tupl
     """Each section through the scene profile; every degradation is reported."""
     sections: list[tuple[str, str]] = []
     for title, text in split_scene_sections(body):
-        result = canonicalize(text, "scene-prose/1")
+        result = canonicalize(text, SCENE_PROFILE_ID)
         _record_normalizations(file, result, report)
         sections.append((title, result.text))
     return sections
@@ -363,10 +364,10 @@ def join_scene_sequence(sections: Sequence[tuple[str, str]]) -> str:
     them.
     """
     if len(sections) == 1 and sections[0][0] == "":
-        return canonicalize(sections[0][1], "scene-prose/1").text
+        return canonicalize(sections[0][1], SCENE_PROFILE_ID).text
     parts: list[str] = []
     for title, body in sections:
-        canonical = canonicalize(body, "scene-prose/1").text
+        canonical = canonicalize(body, SCENE_PROFILE_ID).text
         heading = f"## {title}" if title else "##"
         parts.append(f"{heading}\n\n{canonical}" if canonical else heading)
     return "\n\n".join(parts)
@@ -648,7 +649,7 @@ async def _merge_chapters(
     disagreement is a reported conflict; on matched chapters it is ignored.
 
     The prose is the chapter's scene sequence: the body splits at ``## ``
-    lines, each section is normalized through ``scene-prose/1`` and becomes
+    lines, each section is normalized through ``scene-prose/2`` and becomes
     one scene with its title and position. ``---`` stays inside its scene.
     The already-current check compares the file's sequence against the
     stock's sequence joined; a revision replaces the chapter's scenes with

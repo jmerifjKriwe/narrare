@@ -26,16 +26,22 @@ from app.kernel.db.base import ScopedRepository
 _WS = "[" + r"\s" + chr(0x00A0) + chr(0x2007) + chr(0x202F) + "]"
 _TRIM_PATTERN = f"^{_WS}+|{_WS}+$"
 _SPLIT_PATTERN = _WS + "+"
-# Canonical scene text's non-word syntax: an emphasis asterisk and a
-# thematic-break line. The writer's count (web `countWords`) reads the parser
-# projection; this strip is the same duplicate the writing repository carries.
+# Canonical scene text's non-word syntax: a thematic-break line, a list
+# marker and an emphasis asterisk. The writer's count (web `countWords`) reads
+# the parser projection; this strip is the required duplicate of the canonical
+# definition in the writing repository (capabilities do not import each
+# other). A marker is a line-leading bullet (``-``/``+``) or ordered
+# (``1.``/``1)``) marker with 1-9 digits, indented for nesting, followed by
+# whitespace or the line's end.
 _RULE_LINE = r"^[ \t]*---+[ \t]*$"
+_LIST_MARKER = r"^[ \t]*(?:[-+]|[0-9]{1,9}[.)])(?:[ \t]+|$)"
 _ASTERISK = "\\" + chr(42)
 
 
 def _scene_projection(body: Any) -> Any:
     without_rules = func.regexp_replace(body, _RULE_LINE, "", "gn")
-    return func.regexp_replace(without_rules, _ASTERISK, "", "g")
+    without_markers = func.regexp_replace(without_rules, _LIST_MARKER, "", "gn")
+    return func.regexp_replace(without_markers, _ASTERISK, "", "g")
 
 
 def _word_count_expression(body: Any) -> Any:

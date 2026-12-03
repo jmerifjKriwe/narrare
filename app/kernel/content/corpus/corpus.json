@@ -291,6 +291,60 @@
           "action": "text"
         }
       ]
+    },
+    {
+      "name": "scene-v2-bullet-list",
+      "profile": "scene-prose/2",
+      "source": "- eins\n- zwei",
+      "canonical": "- eins\n- zwei",
+      "plain": "eins\nzwei",
+      "normalizations": []
+    },
+    {
+      "name": "scene-v2-nested-lists",
+      "profile": "scene-prose/2",
+      "source": "- eins\n    - zwei\n- drei",
+      "canonical": "- eins\n\n    - zwei\n- drei",
+      "plain": "eins\n\nzwei\ndrei",
+      "normalizations": []
+    },
+    {
+      "name": "scene-v2-ordered-list-start",
+      "profile": "scene-prose/2",
+      "source": "3. drei\n4. vier",
+      "canonical": "3. drei\n4. vier",
+      "plain": "drei\nvier",
+      "normalizations": []
+    },
+    {
+      "name": "scene-v2-literal-list-marker",
+      "profile": "scene-prose/2",
+      "source": "\\- keine Liste",
+      "canonical": "\\- keine Liste",
+      "plain": "- keine Liste",
+      "normalizations": []
+    },
+    {
+      "name": "scene-v2-escaped-markers",
+      "profile": "scene-prose/2",
+      "source": "\\- keine Liste\n\n\\+ keine Liste\n\n1\\. keine Liste\n\n\\---\n\n\\## keine Ueberschrift",
+      "canonical": "\\- keine Liste\n\n\\+ keine Liste\n\n1\\. keine Liste\n\n\\---\n\n\\## keine Ueberschrift",
+      "plain": "- keine Liste\n\n+ keine Liste\n\n1. keine Liste\n\n---\n\n## keine Ueberschrift",
+      "normalizations": []
+    },
+    {
+      "name": "scene-v2-heading-degrades",
+      "profile": "scene-prose/2",
+      "source": "## Ueberschrift\n\nText.",
+      "canonical": "Ueberschrift\n\nText.",
+      "plain": "Ueberschrift\n\nText.",
+      "normalizations": [
+        {
+          "surface": "scene",
+          "construct": "heading",
+          "action": "paragraph"
+        }
+      ]
     }
   ]
 }

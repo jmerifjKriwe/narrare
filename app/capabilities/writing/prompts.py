@@ -41,6 +41,7 @@ from uuid import UUID  # noqa: TC003
 from sqlalchemy.ext.asyncio import AsyncSession  # noqa: TC002
 
 from app.kernel.content import project_text
+from app.kernel.content.profiles import SCENE_PROFILE_ID
 from app.kernel.context import BudgetImpossibleError, ContextBudgets
 from app.kernel.contracts.models import Entity  # noqa: TC001
 from app.kernel.prompts import (
@@ -310,7 +311,7 @@ def continuation_prompt(
         _fit_tail(
             bundled,
             budgets,
-            project_text(body, "scene-prose/1"),
+            project_text(body, SCENE_PROFILE_ID),
             _packed_variables(
                 budgets,
                 novel_title,
@@ -372,7 +373,7 @@ async def render_continuation(
     return await _fit_tail(
         chain,
         budgets,
-        project_text(body, "scene-prose/1"),
+        project_text(body, SCENE_PROFILE_ID),
         _packed_variables(
             budgets,
             novel_title,
@@ -424,7 +425,7 @@ def _predecessors_block(
     used = len(heading) + _SECTION_OVERHEAD
     current_chapter = active_chapter_id
     for scene in predecessors:
-        body = project_text(scene.body, "scene-prose/1")
+        body = project_text(scene.body, SCENE_PROFILE_ID)
         if not body.strip():
             continue
         join = 1 if entries else 0

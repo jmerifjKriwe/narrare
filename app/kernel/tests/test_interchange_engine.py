@@ -17,6 +17,7 @@ import pytest
 from sqlalchemy import delete, func, select
 
 from app.kernel.content import canonicalize
+from app.kernel.content.profiles import SCENE_PROFILE_ID
 from app.kernel.contracts.models import Chapter, Entity, EntityRelation, Novel, Scene
 from app.kernel.db.session import Session
 from app.kernel.db.testsupport import seed_user
@@ -186,7 +187,7 @@ async def _prose(novel_id: UUID) -> dict[UUID, str]:
     for scene in await _scenes(novel_id):
         bodies.setdefault(scene.chapter_id, []).append(scene.body)
     return {
-        chapter_id: "\n\n".join(canonicalize(body, "scene-prose/1").text for body in parts)
+        chapter_id: "\n\n".join(canonicalize(body, SCENE_PROFILE_ID).text for body in parts)
         for chapter_id, parts in bodies.items()
     }
 
@@ -559,6 +560,39 @@ async def test_a_single_titled_scene_exports_with_its_heading(a_user: None) -> N
     archive = parse_archive(ArchiveTree(files))
     chapter = next(c for c in archive.chapters if c.title == "neu")
     assert chapter.body == "## Eins\n\nText."
+
+
+async def test_a_split_scene_body_round_trips_lists_through_the_archive(
+    a_user: None,
+) -> None:
+    """A chapter body's nested list lands as one scene, exports the same
+    canonical sequence, and a re-import moves nothing."""
+    novel_id = await _seed_novel()
+    report = await _import(
+        ArchiveTree({"chapters/neu.md": b"## Szene\n\n- eins\n    - zwei"}),
+        novel_id,
+    )
+    assert report.conflicts == []
+    chapter = next(c for c in await _chapters(novel_id) if c.title == "neu")
+    scenes = sorted(
+        (scene for scene in await _scenes(novel_id) if scene.chapter_id == chapter.id),
+        key=lambda scene: scene.position,
+    )
+    # Tight input nests `- zwei` directly under `- eins`; the stored body is
+    # the serializer's canonical loose form. The blank line is the serializer's
+    # block separation between the item's paragraph and its nested list — the
+    # renderer still draws one nested list, not a data change.
+    assert [(scene.title, scene.body) for scene in scenes] == [("Szene", "- eins\n\n    - zwei")]
+
+    _, files = await _export(novel_id)
+    exported = next(c for c in parse_archive(ArchiveTree(files)).chapters if c.title == "neu")
+    assert exported.body == "## Szene\n\n- eins\n\n    - zwei"
+
+    again = await _import(ArchiveTree(files), novel_id)
+    assert (again.chapters_new, again.chapters_revised) == (0, 0)
+    assert again.chapters_already_current == len(await _chapters(novel_id))
+    _, files_again = await _export(novel_id)
+    assert files_again == files
 
 
 def test_the_dead_signal_demo_chapter_seven_is_two_scenes() -> None:
@@ -1084,7 +1118,7 @@ async def test_the_dead_signal_demo_imports_canonical(a_user: None) -> None:
         "Scene 2: Verdampfung des Hauptlabors",
     ]
     for scene in scenes:
-        assert scene.body == canonicalize(scene.body, "scene-prose/1").text
+        assert scene.body == canonicalize(scene.body, SCENE_PROFILE_ID).text
         assert not any(line.startswith("## ") for line in scene.body.splitlines())
     assert "The shuttle lifted off from Basin City at dawn." in scenes[0].body
     assert "Horizon Station appeared on the sensors after three days." in scenes[1].body

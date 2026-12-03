@@ -1,8 +1,8 @@
-/** The ghost's pending face: the parsed `scene-prose/1` document, drawn with
+/** The ghost's pending face: the parsed `scene-prose/2` document, drawn with
  *  the same nodes acceptance inserts — never the raw authoring markers. */
 import type { ReactNode } from "react";
 
-import type { Document, Inline } from "@shell/lib/content";
+import type { Block, Document, Inline } from "@shell/lib/content";
 
 function InlineNodes({ nodes }: { nodes: Inline[] }): ReactNode {
   return nodes.map((node, index) => {
@@ -33,6 +33,49 @@ function InlineNodes({ nodes }: { nodes: Inline[] }): ReactNode {
   });
 }
 
+function ParagraphNode({
+  block,
+  trailing,
+}: {
+  block: Extract<Block, { type: "paragraph" }>;
+  trailing?: ReactNode;
+}) {
+  return (
+    <p>
+      <InlineNodes nodes={block.children} />
+      {trailing}
+    </p>
+  );
+}
+
+function ListBlock({ block }: { block: Extract<Block, { type: "list" }> }) {
+  const Tag = block.ordered ? "ol" : "ul";
+  return (
+    <Tag className="scene-prose-list" {...(block.ordered ? { start: block.start } : {})}>
+      {block.items.map((item, index) => (
+        <li key={index}>
+          {item.map((child, childIndex) => (
+            <BlockNode key={childIndex} block={child} />
+          ))}
+        </li>
+      ))}
+    </Tag>
+  );
+}
+
+function BlockNode({ block }: { block: Block }) {
+  switch (block.type) {
+    case "paragraph":
+      return <ParagraphNode block={block} />;
+    case "thematicBreak":
+      return <hr aria-hidden="true" className="my-4 border-rule" />;
+    case "list":
+      return <ListBlock block={block} />;
+    default:
+      return null;
+  }
+}
+
 export function SceneProse({
   document,
   trailing,
@@ -44,20 +87,17 @@ export function SceneProse({
   const lastIsParagraph = document.children[last]?.type === "paragraph";
   return (
     <>
-      {document.children.map((block, index) => {
-        if (block.type === "paragraph") {
-          return (
-            <p key={index}>
-              <InlineNodes nodes={block.children} />
-              {index === last ? trailing : null}
-            </p>
-          );
-        }
-        if (block.type === "thematicBreak") {
-          return <hr key={index} aria-hidden="true" className="my-4 border-rule" />;
-        }
-        return null;
-      })}
+      {document.children.map((block, index) =>
+        block.type === "paragraph" ? (
+          <ParagraphNode
+            key={index}
+            block={block}
+            trailing={index === last ? trailing : undefined}
+          />
+        ) : (
+          <BlockNode key={index} block={block} />
+        ),
+      )}
       {!lastIsParagraph ? trailing : null}
     </>
   );

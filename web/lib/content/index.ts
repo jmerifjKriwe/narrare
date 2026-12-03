@@ -13,6 +13,7 @@ export type { Block, Canonicalized, Document, Inline, Normalization, ProfileId }
 export { projectDocument, projectInlinesPlain } from "./project";
 export { normalizeDocument } from "./normalize";
 export { parseDocument } from "./parse";
+export { SCENE_PROFILE_ID } from "./profiles";
 export { serializeDocument } from "./serialize";
 
 export function canonicalize(

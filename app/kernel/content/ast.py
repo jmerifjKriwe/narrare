@@ -11,7 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Literal
 
-ProfileId = Literal["scene-prose/1", "entity-dossier/1"]
+ProfileId = Literal["scene-prose/1", "scene-prose/2", "entity-dossier/1"]
 Surface = Literal["scene", "entity"]
 
 

@@ -44,7 +44,7 @@
  */
 
 import type { Chapter, Novel } from "@shell/lib/api/client";
-import { useTranslation } from "@shell/lib/i18n";
+import { type MessageKey, useTranslation } from "@shell/lib/i18n";
 import { capitalizedWord } from "@shell/lib/numberWords";
 import { unsavedStatus, type SaveStatus } from "@shell/lib/saveStatus";
 import { countWords } from "@shell/lib/words";
@@ -53,6 +53,7 @@ import { useCallback, useState } from "react";
 
 import { PromptBar } from "./PromptBar";
 import { SceneEditor } from "./SceneEditor";
+import type { SceneSplitRequest } from "./SceneSplit";
 import { Spinner } from "./TreeDialogs";
 import type { Continuation, SceneEntry } from "./workspace";
 import { sceneCodeNumbers, sceneTitle, takeDeskFocus } from "./workspace";
@@ -302,6 +303,8 @@ function ScenePaper({
   continuation,
   overlayOpen,
   zenBusy,
+  onSplit,
+  splitRequest,
 }: {
   novel: Novel;
   entry: SceneEntry;
@@ -313,6 +316,8 @@ function ScenePaper({
   continuation: Continuation;
   overlayOpen: boolean;
   zenBusy: boolean;
+  onSplit?: (request: SceneSplitRequest) => Promise<MessageKey | null>;
+  splitRequest?: { token: number; sceneId: string };
 }) {
   const t = useTranslation();
   const code = sceneCodeNumbers(entry);
@@ -371,6 +376,8 @@ function ScenePaper({
             overlayOpen={overlayOpen}
             language={novel.language ?? null}
             editable={!zenBusy}
+            onSplit={onSplit}
+            splitRequest={splitRequest}
             onChange={(body) => {
               setWords(countWords(body));
               onBodyChange(body);
@@ -408,6 +415,7 @@ export function EditorColumn({
   novel,
   entry,
   emptyChapter,
+  documentEpoch = 0,
   status,
   conflict = false,
   onRetry,
@@ -420,10 +428,16 @@ export function EditorColumn({
   overlayOpen = false,
   zenBusy,
   inert = false,
+  onSplit,
+  splitRequest,
 }: {
   novel: Novel;
   /** The active scene — null on the empty faces. */
   entry: SceneEntry | null;
+  /** The page's document-reset epoch: a restored undo of the ACTIVE scene
+   *  bumps it, so the paper (and its live editor) remounts on the restored
+   *  body even though the scene id did not change. */
+  documentEpoch?: number;
   /** Chapters stand but the active one holds no scene (D16's real state). */
   emptyChapter: boolean;
   /** The one save-status owner's state (the page's autosave). */
@@ -457,6 +471,11 @@ export function EditorColumn({
   /** A phone drawer stands over the editor (#1011): the covered column is
    *  inert, so the keyboard and assistive tech stay in the open panel. */
   inert?: boolean;
+  /** The page's confirmed split (the scene-prose/2 change): the request the
+   *  editor computes at the caret and the page's one POST. */
+  onSplit?: (request: SceneSplitRequest) => Promise<MessageKey | null>;
+  /** A menu-originated split for this scene — the page's request token. */
+  splitRequest?: { token: number; sceneId: string };
 }) {
   const t = useTranslation();
   // An absent door stays inert rather than falling back to a retry that
@@ -482,7 +501,7 @@ export function EditorColumn({
       >
         {entry !== null ? (
           <ScenePaper
-            key={entry.scene.id}
+            key={`${entry.scene.id}:${documentEpoch}`}
             novel={novel}
             entry={entry}
             status={status}
@@ -493,6 +512,8 @@ export function EditorColumn({
             continuation={continuation}
             overlayOpen={overlayOpen}
             zenBusy={zenBusy}
+            onSplit={onSplit}
+            splitRequest={splitRequest}
           />
         ) : emptyChapter ? (
           /* Kachel 4 — the empty chapter: the scene explained, the
