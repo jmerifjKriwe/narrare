@@ -751,13 +751,12 @@ export function SceneEditor({
       // The `## ` accelerator is real TYPING only: paste and drop run
       // through handlePaste/handleDrop and never reach this prop, so they
       // can never open the command (spec §6.2). The space is left to be
-      // inserted — cancel keeps the typed marker as literal text.
+      // inserted — cancel keeps the typed marker as literal text. The
+      // implicit undefined return is ProseMirror's "not handled".
       handleTextInput: (view, from, to, text) => {
-        if (overlayOpenRef.current) return false;
-        if (isSplitAcceleratorInput(view.state, from, to, text)) {
+        if (!overlayOpenRef.current && isSplitAcceleratorInput(view.state, from, to, text)) {
           openSplit("accelerator");
         }
-        return false;
       },
       handleDrop: (view, event, _slice, moved) => {
         if (moved) return false;

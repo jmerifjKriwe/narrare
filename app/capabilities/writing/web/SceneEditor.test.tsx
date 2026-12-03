@@ -1876,6 +1876,36 @@ describe("the confirmed split — the draft at the caret, the panel, the shortcu
     expect(screen.queryByTestId("scene-split-panel")).toBeNull();
   });
 
+  it("the accelerator opens on the typed space after `##` — and claims nothing", async () => {
+    const { editor } = await mount("\\##", { onSplit: async () => null });
+    const end = editor.state.doc.resolve(textPosition(editor, "##")).end();
+    const handler = editor.view.props.handleTextInput;
+    expect(typeof handler).toBe("function");
+    let outcome: unknown = "unset";
+    act(() => {
+      outcome = handler?.(editor.view, end, end, " ", () => editor.state.tr);
+    });
+    // Not handled: ProseMirror inserts the space, the panel opens.
+    expect(outcome).toBeUndefined();
+    expect(await screen.findByTestId("scene-split-panel")).toBeTruthy();
+  });
+
+  it("the accelerator stands down while a foreground overlay owns the keyboard", async () => {
+    const { editor } = await mount("\\##", {
+      onSplit: async () => null,
+      overlayOpen: true,
+    });
+    const end = editor.state.doc.resolve(textPosition(editor, "##")).end();
+    const handler = editor.view.props.handleTextInput;
+    expect(typeof handler).toBe("function");
+    let outcome: unknown = "unset";
+    act(() => {
+      outcome = handler?.(editor.view, end, end, " ", () => editor.state.tr);
+    });
+    expect(outcome).toBeUndefined();
+    expect(screen.queryByTestId("scene-split-panel")).toBeNull();
+  });
+
   it("a pasted `## ` line never opens the command — the accelerator is typing only", async () => {
     render(<SceneEditor body="Start." onChange={() => {}} label="Prosa" onSplit={async () => null} />);
     const box = await screen.findByRole("textbox");
