@@ -62,6 +62,7 @@ from scripts.screenshot_manifest import SHOTS, render_index, validate_shots
 from scripts.screenshots_publish import publish
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
     from typing import Literal
 
     from playwright.sync_api import Page
@@ -317,6 +318,26 @@ def _seed(api: httpx.Client) -> tuple[str, list[dict[str, object]]]:
     return novel_id, list(chapters.json())
 
 
+def _renumber_one_mention(
+    scenes: Sequence[dict[str, object]],
+    *,
+    needle: str = "Research Facility 7",
+    replacement: str = "Research Facility 9",
+) -> tuple[dict[str, object], str]:
+    """Pick the first scene carrying the needle and renumber one mention.
+
+    The chapter is the grouping shell (W4 §5), so the mentions are counted
+    across all its scenes: a chapter split at a scene boundary keeps its
+    second mention in another scene and still plants the contradiction. Fewer
+    than two mentions means the seed drifted, and that fails before any write.
+    """
+    mentions = sum(str(scene["body"]).count(needle) for scene in scenes)
+    if mentions < 2:
+        raise SystemExit(f"the seed no longer names {needle!r} twice in one chapter")
+    scene = next(scene for scene in scenes if needle in str(scene["body"]))
+    return scene, str(scene["body"]).replace(needle, replacement, 1)
+
+
 def _plant_contradiction(
     api: httpx.Client,
     chapter: dict[str, object],
@@ -331,23 +352,19 @@ def _plant_contradiction(
     what the consistency contract reports, and the same-chapter edit keeps
     both readings in the group the map-reduce sends to the provider. The prose
     lives on scenes now (W4 §5) — the chapter is the grouping shell, so the
-    edit finds the scene carrying the mention (the list is in position order)
-    and renumbers it there, the same one-mention edit a writer makes. The
-    default needle is the demo's label form, which no consistency check runs
-    on; the writing project passes a claim form (``Facility was 7``) so the
-    kernel fake's verb-bound detection reports it.
+    edit finds the first scene carrying the mention (the list is in position
+    order) and renumbers it there, the same one-mention edit a writer makes.
+    A chapter split at a scene boundary keeps its second mention in another
+    scene and still groups both readings. The default needle is the demo's
+    label form, which no consistency check runs on; the writing project passes
+    a claim form (``Facility was 7``) so the kernel fake's verb-bound detection
+    reports it.
     """
     listed = api.get(f"/api/writing/chapters/{chapter['id']}/scenes")
     listed.raise_for_status()
-    for scene in listed.json():
-        original = str(scene["body"])
-        if original.count(needle) < 2:
-            continue
-        body = original.replace(needle, replacement, 1)
-        updated = api.put(f"/api/writing/scenes/{scene['id']}", json={"body": body})
-        updated.raise_for_status()
-        return
-    raise SystemExit(f"the seed no longer names {needle!r} twice in one chapter")
+    scene, body = _renumber_one_mention(listed.json(), needle=needle, replacement=replacement)
+    updated = api.put(f"/api/writing/scenes/{scene['id']}", json={"body": body})
+    updated.raise_for_status()
 
 
 def _run_check(api: httpx.Client, novel_id: str) -> None:
