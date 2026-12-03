@@ -92,7 +92,7 @@ PNG_SIZES: tuple[tuple[Path, int, int], ...] = (
 )
 
 _CMD_ARGS = {"M": 2, "L": 2, "H": 1, "V": 1, "Q": 4, "C": 6, "Z": 0}
-_TOKEN = re.compile(r"[A-Za-z]|[-+]?(?:\d+\.\d*|\.\d+|\d+)(?:[eE][-+]?\d+)?")
+_TOKEN = re.compile(r"[A-Za-z]|[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?")
 _FORBIDDEN = re.compile(r"<(?:text|font)\b|font-family", re.IGNORECASE)
 _PAINT = re.compile(r'\b(?:fill|stroke|stop-color|color)\s*[:=]\s*"?([^";\s]+)"?', re.IGNORECASE)
 

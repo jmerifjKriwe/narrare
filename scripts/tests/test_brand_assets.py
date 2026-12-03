@@ -166,6 +166,22 @@ def test_an_implicit_pair_after_moveto_reads_as_a_line() -> None:
     assert commands == ["M", "L"]
 
 
+@pytest.mark.parametrize(
+    ("path", "expected"),
+    [
+        ("M10 20", [("M", [10.0, 20.0])]),
+        ("M10.5.25-3+4", [("M", [10.5, 0.25]), ("L", [-3.0, 4.0])]),
+        ("M1e2-3E+4 5e-6 0", [("M", [100.0, -30000.0]), ("L", [5e-6, 0.0])]),
+        ("M0 0L1. 2.", [("M", [0.0, 0.0]), ("L", [1.0, 2.0])]),
+        ("Z", [("Z", list[float]())]),
+    ],
+)
+def test_segments_tokenize_svg_number_forms(
+    path: str, expected: list[tuple[str, list[float]]]
+) -> None:
+    assert list(brand_assets._segments(path)) == expected  # pyright: ignore[reportPrivateUsage]
+
+
 def test_cubic_curves_are_transformed_and_sampled() -> None:
     path = "M0 0C1 2 3 4 5 6Z"
     assert "C" in brand_assets._transform_path(path, 1.0, 0.0, 0.0)  # pyright: ignore[reportPrivateUsage]
