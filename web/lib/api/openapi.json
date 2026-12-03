@@ -1005,6 +1005,18 @@
             "title": "Novel Id",
             "type": "string"
           },
+          "run_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
+          },
           "status": {
             "title": "Status",
             "type": "string"
@@ -1020,6 +1032,7 @@
           "summary",
           "detail",
           "status",
+          "run_id",
           "created_at"
         ],
         "title": "FindingRead",

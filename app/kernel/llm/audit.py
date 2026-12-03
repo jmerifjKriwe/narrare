@@ -58,6 +58,8 @@ async def record_call(
     output_tokens: int | None = None,
     novel_id: UUID | None = None,
     prompt_key: str | None = None,
+    job_id: UUID | None = None,
+    run_id: UUID | None = None,
     error: str | None = None,
     error_code: str | None = None,
     profile_id: UUID | None = None,
@@ -72,8 +74,10 @@ async def record_call(
     ``latency_ms`` is the caller's elapsed time in milliseconds; absent token
     counts remain NULL. ``error_code`` is the closed wire code a failed call's
     contract failure maps to (:func:`app.kernel.llm.contract.error_code`),
-    absent for a clean call. This function neither flushes nor commits the
-    session.
+    absent for a clean call. ``job_id`` and ``run_id`` name the lane's job and
+    the run row the call rode when it rode one — values, no FK, like
+    ``novel_id``; NULL for a call outside a job-driven run. This function
+    neither flushes nor commits the session.
 
     The cost comes from the caller's facts: ``kind`` is the resolved kind (the
     fake tier is free whatever else is known), ``info`` is the catalog entry
@@ -97,6 +101,8 @@ async def record_call(
             output_tokens=output_tokens,
             novel_id=novel_id,
             prompt_key=prompt_key,
+            job_id=job_id,
+            run_id=run_id,
             error=error,
             error_code=error_code,
             truncated=prompt_clipped or response_clipped,

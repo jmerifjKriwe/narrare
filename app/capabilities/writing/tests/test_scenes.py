@@ -330,6 +330,17 @@ async def test_a_title_edit_does_not_move_the_body_version() -> None:
     assert saved.json()["body"] == "Prosa. Mehr."
 
 
+def test_the_body_stamp_is_the_kernel_content_hash() -> None:
+    """One hash over stored text in the tree: writing's stamp *is* the kernel's
+    `content_hash`, so a version the check materialises cites the same stamp
+    the editor's read carries."""
+    from app.capabilities.writing.service import body_version
+    from app.kernel.evidence import content_hash
+
+    for body in ("", "Mira ist 34.", "a\n b", "*Mira* ist 34."):
+        assert body_version(body) == content_hash(body)
+
+
 async def test_a_metadata_write_ignores_the_prose_stamp() -> None:
     """The stamp guards the prose, and only a body write (#896 ruling): a
     metadata PUT may carry it and still lands, even after another tab's

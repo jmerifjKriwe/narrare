@@ -235,4 +235,6 @@ class FindingRead(BaseModel):
     summary: str
     detail: str | None
     status: str
+    # The run that found the finding; NULL for a row filed before the wave.
+    run_id: UUID | None
     created_at: datetime

@@ -1,0 +1,355 @@
+"""The evidence row writer: versions, runs and their links, against real Postgres.
+
+Mirrors the suite's shape: one `Session` per test, the caller's transaction —
+nothing in `evidence.py` commits. The writer's contract (design §8.1): values
+in, rows out; the dedup answers the existing row on unchanged text; one run
+per job; a deterministic run carries no prompt or provider facts; the prompt
+fingerprint follows the effective chain, includes included.
+"""
+
+from uuid import UUID, uuid4
+
+import pytest
+from sqlalchemy import func, select, text
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession  # noqa: TC002  the helpers' parameter
+
+from app.capabilities.knowledge.evidence import (
+    PromptIdentity,
+    SceneSource,
+    finish_run,
+    materialise_scenes,
+    run_for_job,
+    start_run,
+)
+from app.capabilities.knowledge.models import AnalysisRun, RunSource, SourceVersion
+from app.capabilities.knowledge.prompts import CONSISTENCY_KEY, EXTRACTION_KEY
+from app.kernel.auth import LOCAL_USER_ID
+from app.kernel.contracts.models import Novel
+from app.kernel.db.session import Session
+from app.kernel.evidence import content_hash, model_configuration
+from app.kernel.jobs.models import Job
+from app.kernel.llm.audit import record_call
+from app.kernel.llm.fake import FakeProvider
+from app.kernel.llm.resolution import ResolvedProvider
+from app.kernel.prompts import prompt_fingerprint
+from app.kernel.prompts.models import PromptTemplateRepository
+
+
+def _resolved(**changes: object) -> ResolvedProvider:
+    """The resolved provider a check runs under, the kernel test's shape."""
+    fields: dict[str, object] = {
+        "provider": FakeProvider(),
+        "profile_id": None,
+        "kind": "fake",
+        "model": "fake",
+        "context_window": None,
+        "max_output_tokens": None,
+        "temperature": 0.2,
+        "request_timeout": 30.0,
+        "base_url": "http://localhost:11434",
+        "api_key": "sk-test",
+        "output_profile": "balanced",
+        "resolved_output_tokens": 4096,
+    }
+    return ResolvedProvider(**{**fields, **changes})  # pyright: ignore[reportArgumentType]
+
+
+async def _seed_novel(session: AsyncSession) -> Novel:
+    """One novel of the local user, flushed so its id exists."""
+    novel = Novel(user_id=LOCAL_USER_ID, title="Buch")
+    session.add(novel)
+    await session.flush()
+    return novel
+
+
+async def _seed_job(session: AsyncSession) -> Job:
+    """One job of the local user, flushed so its id exists — the lane's row."""
+    job = Job(user_id=LOCAL_USER_ID, kind="check-consistency", payload={})
+    session.add(job)
+    await session.flush()
+    return job
+
+
+async def _versions(session: AsyncSession, novel: Novel) -> list[SourceVersion]:
+    """The two scene sources a check would read, materialised."""
+    return list(
+        await materialise_scenes(
+            session,
+            LOCAL_USER_ID,
+            [
+                SceneSource(novel.id, uuid4(), "Mira ist 34."),
+                SceneSource(novel.id, uuid4(), "Mira ist 37."),
+            ],
+        )
+    )
+
+
+async def _run(
+    session: AsyncSession,
+    novel: Novel,
+    job: Job | None,
+    *,
+    prompt: PromptIdentity | None,
+    resolved: ResolvedProvider | None,
+) -> AnalysisRun:
+    """One run over the novel's scene sources, in the writer's argument shape."""
+    return await start_run(
+        session,
+        LOCAL_USER_ID,
+        job=job,
+        analysis=CONSISTENCY_KEY,
+        novel_id=novel.id,
+        versions=await _versions(session, novel),
+        prompt=prompt,
+        schema={"type": "object"},
+        resolved=resolved,
+    )
+
+
+async def _check_fingerprint(session: AsyncSession, novel_id: UUID) -> str:
+    """The check prompt's fingerprint at the novel's scope."""
+    return await prompt_fingerprint(session, LOCAL_USER_ID, CONSISTENCY_KEY, novel_id)
+
+
+async def test_materialise_answers_one_row_for_one_content() -> None:
+    async with Session() as session:
+        novel = Novel(user_id=LOCAL_USER_ID, title="Buch")
+        session.add(novel)
+        await session.flush()
+        source = SceneSource(novel.id, uuid4(), "Mira ist 34.")
+        [version] = await materialise_scenes(session, LOCAL_USER_ID, [source])
+        await session.commit()
+        assert version.content_hash == content_hash("Mira ist 34.")
+        assert version.char_count == len("Mira ist 34.")
+        assert version.text == "Mira ist 34."
+
+
+async def test_the_same_content_answers_the_same_row() -> None:
+    async with Session() as session:
+        novel = await _seed_novel(session)
+        source = SceneSource(novel.id, uuid4(), "Mira ist 34.")
+        [first] = await materialise_scenes(session, LOCAL_USER_ID, [source])
+        [second] = await materialise_scenes(session, LOCAL_USER_ID, [source])
+        await session.commit()
+        assert second.id == first.id
+        count = await session.scalar(select(func.count()).select_from(SourceVersion))
+    assert count == 1
+
+
+async def test_changed_content_adds_a_row() -> None:
+    async with Session() as session:
+        novel = await _seed_novel(session)
+        scene_id = uuid4()
+        [older] = await materialise_scenes(
+            session, LOCAL_USER_ID, [SceneSource(novel.id, scene_id, "Mira ist 34.")]
+        )
+        [newer] = await materialise_scenes(
+            session, LOCAL_USER_ID, [SceneSource(novel.id, scene_id, "Mira ist 37.")]
+        )
+        # A→B→A: the scene returns to its first text — the dedup answers the
+        # first row again, and no third row appears.
+        [returned] = await materialise_scenes(
+            session, LOCAL_USER_ID, [SceneSource(novel.id, scene_id, "Mira ist 34.")]
+        )
+        await session.commit()
+        assert older.id != newer.id
+        assert older.content_hash != newer.content_hash
+        assert older.scene_id == scene_id
+        assert newer.scene_id == scene_id
+        assert returned.id == older.id
+        # The second is the newest: a clock tie answers ">=" and stays honest —
+        # the run's own reads order versions newest-first only beside a live text.
+        assert newer.created_at >= older.created_at
+        count = await session.scalar(
+            select(func.count())
+            .select_from(SourceVersion)
+            .where(SourceVersion.scene_id == scene_id)
+        )
+    assert count == 2
+
+
+async def test_a_rolled_back_transaction_leaves_no_version() -> None:
+    async with Session() as session:
+        novel = await _seed_novel(session)
+        await materialise_scenes(
+            session, LOCAL_USER_ID, [SceneSource(novel.id, uuid4(), "Mira ist 34.")]
+        )
+        await session.rollback()
+        count = await session.scalar(select(func.count()).select_from(SourceVersion))
+    assert count == 0
+
+
+async def test_scenes_are_materialised_in_input_order() -> None:
+    async with Session() as session:
+        novel = await _seed_novel(session)
+        sources = [
+            SceneSource(novel.id, uuid4(), "Erster."),
+            SceneSource(novel.id, uuid4(), "Zweiter."),
+            SceneSource(novel.id, uuid4(), "Dritter."),
+        ]
+        versions = await materialise_scenes(session, LOCAL_USER_ID, sources)
+        await session.commit()
+        # One row per source, in the caller's order — Task 2 maps them back by
+        # position, so the order is the contract, not an implementation detail.
+        assert [version.scene_id for version in versions] == [source.scene_id for source in sources]
+        assert [version.text for version in versions] == [source.body for source in sources]
+
+
+async def test_start_run_writes_the_run_and_its_sources() -> None:
+    async with Session() as session:
+        novel = await _seed_novel(session)
+        job = await _seed_job(session)
+        resolved = _resolved()
+        run = await _run(
+            session, novel, job, prompt=PromptIdentity(CONSISTENCY_KEY, "a" * 64), resolved=resolved
+        )
+        await session.commit()
+        assert run.job_id == job.id
+        assert run.analysis == CONSISTENCY_KEY
+        assert run.prompt_key == CONSISTENCY_KEY
+        assert run.prompt_version == "a" * 64
+        assert run.schema_version is not None
+        assert len(run.schema_version) == 64
+        assert run.provider_kind == "fake"
+        assert run.model == "fake"
+        assert run.model_revision is None
+        assert run.model_config == model_configuration(resolved)
+        assert run.model_config_hash is not None
+        assert len(run.model_config_hash) == 64
+        count = await session.scalar(select(func.count()).select_from(RunSource))
+    assert count == 2
+
+
+async def test_a_deterministic_run_records_its_schema_and_leaves_the_prompt_fields_null() -> None:
+    async with Session() as session:
+        novel = await _seed_novel(session)
+        job = await _seed_job(session)
+        run = await _run(session, novel, job, prompt=None, resolved=None)
+        await session.commit()
+        assert run.schema_version is not None
+        assert len(run.schema_version) == 64
+        assert run.job_id == job.id
+        assert run.prompt_key is None
+        assert run.prompt_version is None
+        assert run.provider_kind is None
+        assert run.model is None
+        assert run.model_revision is None
+        assert run.model_config is None
+        assert run.model_config_hash is None
+
+
+async def test_a_second_run_for_one_job_is_refused() -> None:
+    async with Session() as session:
+        novel = await _seed_novel(session)
+        job = await _seed_job(session)
+        await _run(session, novel, job, prompt=None, resolved=None)
+        with pytest.raises(IntegrityError):
+            await _run(session, novel, job, prompt=None, resolved=None)
+
+
+async def test_a_provider_run_without_a_prompt_is_refused() -> None:
+    async with Session() as session:
+        novel = await _seed_novel(session)
+        with pytest.raises(ValueError):
+            await _run(session, novel, None, prompt=None, resolved=_resolved())
+
+
+async def test_a_deterministic_run_refuses_a_prompt() -> None:
+    async with Session() as session:
+        novel = await _seed_novel(session)
+        identity = PromptIdentity(CONSISTENCY_KEY, "a" * 64)
+        with pytest.raises(ValueError):
+            await _run(session, novel, None, prompt=identity, resolved=None)
+
+
+async def test_run_for_job_answers_the_runs_row_and_is_scoped() -> None:
+    async with Session() as session:
+        novel = await _seed_novel(session)
+        job = await _seed_job(session)
+        run = await _run(session, novel, job, prompt=None, resolved=None)
+        await session.commit()
+        found = await run_for_job(session, LOCAL_USER_ID, job.id)
+        foreign = await run_for_job(session, uuid4(), job.id)
+        assert found is not None
+        assert found.id == run.id
+        assert foreign is None
+
+
+async def test_finish_run_writes_the_outcome_once() -> None:
+    async with Session() as session:
+        novel = await _seed_novel(session)
+        job = await _seed_job(session)
+        run = await _run(session, novel, job, prompt=None, resolved=None)
+        await finish_run(session, run, {"findings": 1, "skipped_chapters": []})
+        await session.commit()
+        assert run.outcome == {"findings": 1, "skipped_chapters": []}
+        with pytest.raises(ValueError):
+            await finish_run(session, run, {"findings": 2, "skipped_chapters": []})
+
+
+async def test_a_global_override_changes_the_prompt_version() -> None:
+    async with Session() as session:
+        novel = await _seed_novel(session)
+        before = await _check_fingerprint(session, novel.id)
+        await PromptTemplateRepository(session, LOCAL_USER_ID).save(
+            CONSISTENCY_KEY, "Override {{ purpose_line }}", None
+        )
+        after = await _check_fingerprint(session, novel.id)
+        await session.commit()
+    assert after != before
+
+
+async def test_a_novel_override_changes_the_version_at_the_novels_scope_only() -> None:
+    async with Session() as session:
+        novel_a = await _seed_novel(session)
+        novel_b = await _seed_novel(session)
+        a_before = await _check_fingerprint(session, novel_a.id)
+        b_before = await _check_fingerprint(session, novel_b.id)
+        await PromptTemplateRepository(session, LOCAL_USER_ID).save(
+            CONSISTENCY_KEY, "Override {{ purpose_line }}", novel_a.id
+        )
+        a_after = await _check_fingerprint(session, novel_a.id)
+        b_after = await _check_fingerprint(session, novel_b.id)
+        await session.commit()
+    assert a_after != a_before
+    assert b_after == b_before
+
+
+async def test_an_included_keys_override_changes_the_version() -> None:
+    async with Session() as session:
+        novel = await _seed_novel(session)
+        repository = PromptTemplateRepository(session, LOCAL_USER_ID)
+        before = await _check_fingerprint(session, novel.id)
+        await repository.save(CONSISTENCY_KEY, "{% include 'knowledge.extract-entities' %}", None)
+        with_include = await _check_fingerprint(session, novel.id)
+        await repository.save(EXTRACTION_KEY, "Override {{ purpose_line }}", None)
+        after = await _check_fingerprint(session, novel.id)
+        await session.commit()
+    assert with_include != before  # the override itself is a different source
+    assert after != with_include  # the included key's own override is inside the closure
+
+
+async def test_record_call_carries_the_job_and_the_run() -> None:
+    async with Session() as session:
+        novel = await _seed_novel(session)
+        job = await _seed_job(session)
+        run = await _run(session, novel, job, prompt=None, resolved=None)
+        await record_call(
+            session,
+            user_id=LOCAL_USER_ID,
+            task_key=CONSISTENCY_KEY,
+            provider_kind="fake",
+            model="fake",
+            latency_ms=1,
+            status="ok",
+            prompt_text="p",
+            response_text="a",
+            novel_id=novel.id,
+            job_id=job.id,
+            run_id=run.id,
+        )
+        await session.commit()
+        stored = (await session.execute(text("SELECT job_id, run_id FROM llm_calls"))).one()
+        assert stored.job_id == job.id
+        assert stored.run_id == run.id

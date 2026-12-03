@@ -19,6 +19,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession  # noqa: TC002
 
 from app.api.main import app
+from app.capabilities.knowledge.tests.conftest import DATABASE
 from app.kernel.contracts.models import Novel
 from app.kernel.db.session import Session
 from app.kernel.db.testsupport import seed_user
@@ -30,9 +31,11 @@ from app.kernel.llm.contract import (
     TextProvider,
 )
 from app.kernel.llm.resolution import ResolvedProvider
+from app.kernel.testing import db_rows
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Awaitable, Callable
+    from typing import Any
 
 pytestmark = pytest.mark.timeout(60)
 
@@ -136,6 +139,15 @@ async def _pending_findings(client: AsyncClient, novel_id: str) -> list[dict[str
     listed = await client.get(f"/api/knowledge/novels/{novel_id}/findings")
     assert listed.status_code == 200
     return listed.json()
+
+
+def rows(statement: str) -> list[tuple[Any, ...]]:
+    """The suite database's rows for one statement, as tuples.
+
+    :func:`app.kernel.testing.db_rows.rows` over this suite's own database —
+    the assertions read the committed truth, never the handler's session.
+    """
+    return db_rows.rows(DATABASE, statement)
 
 
 class _GarbageProvider:
@@ -298,12 +310,15 @@ async def test_the_worker_files_one_pending_finding_per_contradiction() -> None:
 
         # The audit row (plan §3.4): the call itself is recorded on the
         # handler's own commit — task, novel, tokens, status, NULL cost (D5).
+        # PR 1 adds the run's links: the job the lane drove, the run row the
+        # call rode, and the prompt key the ask carried.
         async with Session() as session:
             row = (
                 await session.execute(
                     text(
                         "SELECT task_key, novel_id, provider_kind, model, input_tokens,"
-                        " output_tokens, status, cost_usd FROM llm_calls"
+                        " output_tokens, status, cost_usd, job_id, run_id, prompt_key"
+                        " FROM llm_calls"
                     )
                 )
             ).one()
@@ -316,6 +331,86 @@ async def test_the_worker_files_one_pending_finding_per_contradiction() -> None:
         assert row.status == "ok"
         # The fake kind is free by the truth table (design D4): 0.0, not unknown.
         assert row.cost_usd == 0.0
+        assert str(row.job_id) == job_id
+        assert row.prompt_key == "knowledge.check-consistency"
+        # The link names the run the database holds — a value, no FK.
+        [(stored_run_id,)] = rows("SELECT id FROM analysis_runs")
+        assert str(row.run_id) == str(stored_run_id)
+
+
+async def test_a_check_records_its_run_its_input_versions_and_its_audit_links() -> None:
+    """The check writes the run row, its input links and the audit's links.
+
+    One job, one run: the run names the job that drove it, the prompt key it
+    asked under and the three fingerprints (prompt, schema, configuration) at
+    64 hex characters each; `run_sources` carries one link per read scene; the
+    audit row names the job, the run and the prompt key (design §9.2)."""
+    async with _client() as client:
+        novel_id = await _novel_with_chapters(client, CONTRADICTING_BODIES)
+        job_id = await _enqueue_check(client, novel_id)
+        assert await _run_lane_once() is True
+
+    [run_row] = rows(
+        "SELECT id, job_id, provider_kind, prompt_key, prompt_version, schema_version,"
+        " model_config_hash, model_revision FROM analysis_runs"
+    )
+    run_id, run_job, kind, prompt_key = run_row[:4]
+    prompt_version, schema_version, config_hash, revision = run_row[4:]
+    assert str(run_job) == job_id and kind == "fake" and prompt_key == "knowledge.check-consistency"
+    assert revision is None
+    assert all(len(value) == 64 for value in (prompt_version, schema_version, config_hash))
+    assert rows("SELECT count(*) FROM run_sources") == [(2,)]
+    [(audit_job, audit_run, audit_key)] = rows("SELECT job_id, run_id, prompt_key FROM llm_calls")
+    assert (str(audit_job), str(audit_run), audit_key) == (
+        job_id,
+        str(run_id),
+        "knowledge.check-consistency",
+    )
+
+
+async def test_the_finding_read_carries_its_run() -> None:
+    """The findings read answers the run's id — the value the database holds."""
+    async with _client() as client:
+        novel_id = await _novel_with_chapters(client, CONTRADICTING_BODIES)
+        await _enqueue_check(client, novel_id)
+        assert await _run_lane_once() is True
+        findings = await _pending_findings(client, novel_id)
+    [finding] = findings
+    [(stored_run_id,)] = rows("SELECT run_id FROM consistency_findings")
+    assert finding["run_id"] == str(stored_run_id)
+
+
+async def test_a_rerun_after_a_dead_outcome_write_makes_one_run_and_one_call(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The terminal commit landed, the lane's outcome write died: the re-run
+    finds the run, returns its outcome, and makes no second provider pass
+    (design §9.1) — one run, one call, one finding set."""
+    import app.capabilities.knowledge.jobs as jobs
+
+    provider = _ScriptedProvider((_findings_json("Mira: 34 vs. 37"),))
+    monkeypatch.setattr(jobs, "require_provider", _resolving(provider))
+    async with _client() as client:
+        novel_id = await _novel_with_chapters(client, CONTRADICTING_BODIES)
+        job_id = await _enqueue_check(client, novel_id)
+        assert await _run_lane_once() is True
+
+    # The handler's commit landed; the lane's outcome write died. Requeue the
+    # row the way the stale sweep would and run the lane again.
+    async with Session() as session:
+        await session.execute(
+            text("UPDATE jobs SET status = 'queued', result = NULL WHERE id = :id"),
+            {"id": UUID(job_id)},
+        )
+        await session.commit()
+
+    assert await _run_lane_once() is True
+    assert len(provider.requests) == 1
+    assert rows("SELECT count(*) FROM analysis_runs") == [(1,)]
+    assert rows("SELECT count(*) FROM consistency_findings") == [(1,)]
+    async with _client() as client:
+        done = (await client.get(f"/api/jobs/{job_id}")).json()
+    assert done["result"] == {"findings": 1, "skipped_chapters": []}
 
 
 async def test_an_agreeing_novel_checks_to_an_empty_queue() -> None:
@@ -347,6 +442,22 @@ async def test_a_novel_without_chapters_checks_to_an_empty_queue() -> None:
         assert done["status"] == "done"
         assert done["result"] == {"findings": 0, "skipped_chapters": []}
         assert await _pending_findings(client, novel_id) == []
+
+
+async def test_an_empty_novel_still_leaves_one_run() -> None:
+    """One job, one run, for the first zero-pass shape: the run is written
+    before the group loop, so even a novel without chapters leaves its run
+    row — with no sources (nothing was read) and no calls (nothing was asked)."""
+    async with _client() as client:
+        novel = await client.post("/api/writing/novels", json={"title": "Leer"})
+        novel_id = novel.json()["id"]
+        await _enqueue_check(client, novel_id)
+
+        assert await _run_lane_once() is True
+
+    assert rows("SELECT count(*) FROM analysis_runs") == [(1,)]
+    assert rows("SELECT count(*) FROM run_sources") == [(0,)]
+    assert rows("SELECT count(*) FROM llm_calls") == [(0,)]
 
 
 async def test_a_malformed_answer_fails_the_job_and_writes_nothing(
@@ -682,6 +793,37 @@ async def test_a_novel_of_only_oversized_chapters_makes_no_call(
             {"position": 1, "title": "Später"},
         ],
     }
+
+
+async def test_a_novel_of_only_skipped_chapters_still_leaves_one_run(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The second zero-pass shape pins the same one-run rule: every chapter
+    over the bound is done with the same skipped result, one run row, zero
+    versions and zero calls — nothing skipped is ever referenced."""
+    import app.capabilities.knowledge.jobs as jobs
+
+    provider = _ScriptedProvider(())
+    monkeypatch.setattr(jobs, "require_provider", _resolving(provider))
+
+    async with _client() as client:
+        novel_id = await _novel_with_chapters(client, ("x" * 20_001, "y" * 20_001))
+        job_id = await _enqueue_check(client, novel_id)
+        assert await _run_lane_once() is True
+        done = (await client.get(f"/api/jobs/{job_id}")).json()
+
+    assert provider.requests == []
+    assert done["status"] == "done"
+    assert done["result"] == {
+        "findings": 0,
+        "skipped_chapters": [
+            {"position": 0, "title": "Ankunft"},
+            {"position": 1, "title": "Später"},
+        ],
+    }
+    assert rows("SELECT count(*) FROM analysis_runs") == [(1,)]
+    assert rows("SELECT count(*) FROM run_sources") == [(0,)]
+    assert rows("SELECT count(*) FROM llm_calls") == [(0,)]
 
 
 async def test_enqueueing_a_consistency_check_without_a_provider_answers_409(

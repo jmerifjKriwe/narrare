@@ -13,6 +13,14 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession  # noqa: TC002
 
+from app.capabilities.knowledge.evidence import (
+    PromptIdentity,
+    SceneSource,
+    finish_run,
+    materialise_scenes,
+    run_for_job,
+    start_run,
+)
 from app.capabilities.knowledge.prompts import (
     BODY_LIMIT,
     CONSISTENCY_KEY,
@@ -34,7 +42,7 @@ from app.kernel.contracts.models import ENTITY_TYPES, Chapter, Novel, Scene
 from app.kernel.llm.audit import record_call
 from app.kernel.llm.resolution import require_provider
 from app.kernel.llm.structured import AuditedCall, MalformedAnswerError, ask_structured
-from app.kernel.prompts import render
+from app.kernel.prompts import prompt_fingerprint, render
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -371,7 +379,8 @@ async def extract_entities(
         # files: the call is part of the work. A raise before the commit — a
         # malformed answer twice over, a dead provider — writes no row; the
         # rollback would take it anyway (D3, D14). The retry audits as its
-        # own call because it is one.
+        # own call because it is one. The row names the job that drove it —
+        # the run's link, so the audit joins the run record later.
         await record_call(
             session,
             user_id=job.user_id,
@@ -385,6 +394,7 @@ async def extract_entities(
             input_tokens=call.usage.input_tokens if call.usage else None,
             output_tokens=call.usage.output_tokens if call.usage else None,
             novel_id=chapter.novel_id,
+            job_id=job.id,
             profile_id=resolved.profile_id,
             base_url=resolved.base_url,
             kind=resolved.kind,
@@ -458,11 +468,29 @@ async def check_consistency(
     a lie a writer acts on. A novel whose chapters all fit makes exactly one
     pass, which is what the check always did.
 
+    The handler's first act is the idempotency look (design §9.1): a committed
+    run for this job means the terminal commit landed and only the lane's
+    outcome write died — the stored outcome is returned, and no second
+    provider pass, run row or finding set is made. A first attempt that fails
+    before its commit leaves nothing, so the retry starts clean.
+
+    The check also writes the run record (design §9.2): the stored scene
+    bodies it reads are materialised as versions (``source_versions``, deduped
+    by content), the run row (``analysis_runs``) names the job, the novel, the
+    prompt and schema fingerprints and the resolved model configuration, and
+    ``run_sources`` links the run to the exact versions it read. Skipped
+    chapters are never referenced — they leave no version. The prompt's
+    chapters read the projected prose as always; the versions keep the stored
+    text, whose hash is the scene read's own ``body_version``. The outcome is
+    written once onto the run (:func:`finish_run`) and everything — versions,
+    run, links, findings, audit rows — rides the handler's one terminal
+    commit: a raise leaves no run, as it leaves no findings.
+
     The novel's chapters and entities are read scoped to the job's owner.
-    The provider calls happen here, in the worker, never in a request (D14);
-    everything this handler writes commits once at the end, so a raise leaves
-    no half-written queue. A novel without chapters, or one whose every chapter
-    is over the bound, makes no provider call and files no findings.
+    The provider calls happen here, in the worker, never in a request (D14).
+    A novel without chapters, or one whose every chapter is over the bound,
+    makes no provider call and files no findings — and still leaves its run
+    row, written before the group loop.
 
     ``job.payload['novel_id']`` identifies the novel as a UUID. Missing or invalid IDs,
     or a novel missing from the owner's rows, raise ValueError. Invalid answers
@@ -473,6 +501,15 @@ async def check_consistency(
     commits findings and every call's audit together, and returns ``findings``
     as the filed count plus ``skipped_chapters``. A failure writes no audit row.
     """
+    # The idempotency look: the run's committed outcome is the answer (§9.1).
+    # A committed run always carries its outcome — ``finish_run`` wrote it in
+    # the same transaction; a run without one is a defect that fails loudly.
+    existing = await run_for_job(session, job.user_id, job.id)
+    if existing is not None:
+        stored = existing.outcome
+        if stored is None:
+            raise ValueError(f"the run of job {job.id} committed without an outcome")
+        return stored
     try:
         novel_id = UUID(str(job.payload["novel_id"]))
     except KeyError as error:
@@ -496,12 +533,54 @@ async def check_consistency(
     canon = [(entity.name, entity.type) for entity in entities]
     prose = await prose_by_chapter(session, job.user_id, [chapter.id for chapter in chapters])
     groups, skipped = chapter_groups(chapters, prose)
+
+    # The Q1 input versions: the scenes' stored bodies, read scoped and in
+    # reading order. ``prose_by_chapter`` above is a reading (the projected
+    # join the prompt carries); the version keeps the stored text, markers and
+    # all — its hash is the scene read's own ``body_version``.
+    scenes = (
+        await session.scalars(
+            select(Scene)
+            .where(
+                Scene.chapter_id.in_([chapter.id for chapter in chapters]),
+                Scene.user_id == job.user_id,
+            )
+            .order_by(Scene.chapter_id, Scene.position)
+        )
+    ).all()
+    sources_by_chapter: dict[UUID, list[SceneSource]] = {}
+    for scene in scenes:
+        sources_by_chapter.setdefault(scene.chapter_id, []).append(
+            SceneSource(novel_id=novel.id, scene_id=scene.id, body=scene.body)
+        )
+    # Only the chapters a pass will carry are referenced: a skipped chapter
+    # was never read, so it leaves no version behind.
+    sent = [chapter for group in groups for chapter in group]
+    sources = [source for chapter in sent for source in sources_by_chapter.get(chapter.id, [])]
+    versions = await materialise_scenes(session, job.user_id, sources)
+
     resolved = await require_provider(session, job.user_id, "knowledge.check-consistency")
+    identity = PromptIdentity(
+        CONSISTENCY_KEY,
+        await prompt_fingerprint(session, job.user_id, CONSISTENCY_KEY, novel_id),
+    )
+    run = await start_run(
+        session,
+        job.user_id,
+        job=job,
+        analysis="knowledge.check-consistency",
+        novel_id=novel_id,
+        versions=versions,
+        prompt=identity,
+        schema=FINDINGS_SCHEMA,
+        resolved=resolved,
+    )
 
     async def audit(call: AuditedCall) -> None:
         # One row per pass, riding the terminal commit with the findings: a
         # raise before the commit writes none (D3), and a retry audits as the
-        # separate call it is.
+        # separate call it is. The row names the job, the run and the prompt
+        # key, so the audit joins the run record in one hop.
         await record_call(
             session,
             user_id=job.user_id,
@@ -515,6 +594,9 @@ async def check_consistency(
             input_tokens=call.usage.input_tokens if call.usage else None,
             output_tokens=call.usage.output_tokens if call.usage else None,
             novel_id=novel_id,
+            prompt_key=CONSISTENCY_KEY,
+            job_id=job.id,
+            run_id=run.id,
             profile_id=resolved.profile_id,
             base_url=resolved.base_url,
             kind=resolved.kind,
@@ -531,7 +613,7 @@ async def check_consistency(
     for group in groups:
         # Render through the effective chain so a saved override that includes
         # another registered key resolves instead of being refused include-missing.
-        prompt = await render(
+        rendered = await render(
             session,
             job.user_id,
             CONSISTENCY_KEY,
@@ -543,7 +625,7 @@ async def check_consistency(
         )
         found = await ask_structured(
             resolved.provider,
-            prompt,
+            rendered,
             schema=FINDINGS_SCHEMA,
             parse=parse_findings,
             audit=audit,
@@ -557,10 +639,12 @@ async def check_consistency(
         await report(round(done / total * 100))
 
     repository = ConsistencyFindingRepository(session, job.user_id)
-    await repository.create_many(novel_id, findings)
+    await repository.create_many(novel_id, findings, run_id=run.id)
+    outcome: dict[str, object] = {"findings": len(findings), "skipped_chapters": skipped}
+    await finish_run(session, run, outcome)
     await report(100)
     await session.commit()
-    return {"findings": len(findings), "skipped_chapters": skipped}
+    return outcome
 
 
 # The annotation is the convention the api app reads (``jobs.py`` exporting

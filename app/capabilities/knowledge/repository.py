@@ -463,10 +463,14 @@ class ConsistencyFindingRepository(ScopedRepository[ConsistencyFinding]):
         )
         return result.all()
 
-    async def create_many(self, novel_id: UUID, findings: Sequence[ParsedFinding]) -> None:
+    async def create_many(
+        self, novel_id: UUID, findings: Sequence[ParsedFinding], *, run_id: UUID
+    ) -> None:
         """File one finding per parsed contradiction, all pending review.
 
-        The dedupe ruling, mirroring the suggestion queue's: a parsed finding
+        Every filed row names the run that found it — the run metadata is
+        mandatory (design §14 rule 2), so the parameter takes no default. The
+        dedupe ruling, mirroring the suggestion queue's: a parsed finding
         whose summary is already pending files nothing — a re-run, the outage
         retry's shape, answers with the rows the queue already holds instead
         of stacking a second set behind them. The skip reads only pending
@@ -496,6 +500,7 @@ class ConsistencyFindingRepository(ScopedRepository[ConsistencyFinding]):
                     summary=finding.summary,
                     detail=finding.detail,
                     status=PENDING,
+                    run_id=run_id,
                 )
             )
         await self.session.flush()
