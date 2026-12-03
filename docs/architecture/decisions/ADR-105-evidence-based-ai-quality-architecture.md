@@ -1,12 +1,13 @@
 # ADR-105 — AI quality is built on evidence, on the existing platform
 
 > **Status:** ✅ Accepted — the direction, approved by the product owner on
-> 2026-11-30. The four proposed rules under "Not decided" are not part of the
-> approval.
+> 2026-11-30. The four rules decided on 2026-12-03 are in force since that day
+> (Decision 8).
 > **Date:** 2026-11-30
 > **Amended:** 2026-12-02 — coreference is provider-only (Decision 6);
 > embeddings default to none and the fake serves only under
-> `NARRE_ALLOW_FAKE=1` (PR 1 of the real-AI design)
+> `NARRE_ALLOW_FAKE=1` (PR 1 of the real-AI design);
+> 2026-12-03 — the four rules are in force (Decision 8)
 > **Deciders:** Product owner
 > **Related:** [ADR-100](ADR-100-v2-greenfield-rebuild.md),
 > [ADR-101](ADR-101-local-service.md), spec §3, §6, §8, §9, §11, §13; the
@@ -37,9 +38,10 @@ decision to widen stage 2 and re-spike the rule stage. The owner settled the
 operating model on 2026-11-30 — one user per instance — and amended ADR-101 on
 2026-12-01 to include a server the user operates; the design therefore says "the
 user's instance", not "local". The owner approved the overall direction on
-2026-11-30 and left four proposed rules open. The design carries the reasoning, the
-alternatives inside the direction and the open questions; this record states the
-decision, its scope and its cost.
+2026-11-30 and left four proposed rules open; the owner decided all four on
+2026-12-03. The design carries the reasoning, the alternatives inside the
+direction and the open questions; this record states the decision, its scope and
+its cost.
 
 ---
 
@@ -134,20 +136,28 @@ existing platform, not a new AI stack.
 7. Evaluation is a small, optional, manual layer: two gold sets and Narrare's own
    metrics, with no mandatory CI run with paid judge models. Ragas is an optional
    complement for RAG answer quality (design §15).
+8. The four rules below are in force since 2026-12-03: newly accepted statements
+   need evidence or an explicit user origin; prompt and schema version are
+   mandatory metadata for new analyses; a model or method change needs a
+   versioned gold set; quality is measured before adoption. They stand as rules
+   6–9 in `docs/_shared/CONSTRAINTS.md`.
 
-**Not decided — four proposed rules, `NEEDS-APPROVAL` (spec §8).** The owner
-approves or rejects each on the basis of the design (§6.4); the three statements
-spec §8 demands:
+**Decided on 2026-12-03 — the four rules, in force since that day.** The owner
+approved each on the basis of the design (§6.4); the three statements spec §8
+demands:
 
-| Proposed rule | (1) Failure it prevents | (2) Effort per change | (3) Cheaper alternative |
+| Rule | (1) Failure it prevents | (2) Effort per change | (3) Cheaper alternative |
 |---|---|---|---|
 | Newly accepted statements need evidence or an explicit user origin | Unsubstantiated canon is taken over as truth | Every accept path must supply or resolve evidence; the existing stock must be classified | Leave evidence optional and visibly mark unverified entries |
 | Prompt and schema version are mandatory metadata for new analyses | Runs cannot be reproduced or compared | Every producer must write stable versions; old data is marked `unknown` | Store only the prompt key and a configuration hash |
 | A model or method change needs a versioned gold set | Optimisation by taste and overfitting | Curate cases, freeze splits, archive runs | A small blind A/B check without permanent infrastructure |
 | Quality is measured before adoption | Expensive regressions are noticed only by users | Maintain harness and artefacts | Adoption with limited rollback and observation |
 
-Until a rule is approved it is a draft requirement: not in force, not in
-`docs/_shared/CONSTRAINTS.md`, enforced by nothing.
+The four rules stand in `docs/_shared/CONSTRAINTS.md` as rules 6–9, in the
+design's §14 wording, with the origin "design §14, ADR-105" and the date
+2026-12-03. The form exceeds the spec's target of at most five rules; that
+deviation is recorded in spec §8 and in the constraints page, as this record's
+review trigger foresaw.
 
 **Lead decisions the owner confirms with the approval.** The marker-free normal
 form for the analyses of strand B (design D1, §9.1) and the instance-neutral wording
@@ -181,10 +191,10 @@ and run foundation, built as kernel domain only where two capabilities need it.
 
 The trade accepted deliberately: the foundation is real work — source versioning
 granularity, quote resolution, a legacy projection without a second truth — and
-until it exists, better models remain hard to judge. The four proposed rules are
-kept out of the decision because each creates effort on every future change, and
-spec §8 wants that effort weighed by the owner, statement by statement, not
-carried in with a direction.
+until it exists, better models remain hard to judge. The four rules were kept out
+of the 2026-11-30 decision because each creates effort on every future change,
+and spec §8 wants that effort weighed by the owner, statement by statement, not
+carried in with a direction. The owner weighed and approved them on 2026-12-03.
 
 ---
 
@@ -214,8 +224,9 @@ carried in with a direction.
   visible, not repaired.
 
 **Constraints introduced:**
-- No new standing rule: `docs/_shared/CONSTRAINTS.md` is unchanged, and the four
-  proposed rules stay out of it until the owner approves them.
+- Four standing rules were added on 2026-12-03 (rules 6–9 in
+  `docs/_shared/CONSTRAINTS.md`); the nine rules exceed the spec's target of at
+  most five, and the deviation is recorded in spec §8.
 - Data moves such as an embedding generation go through the `jobs` table, never
   through a revision (ADR-103, D8); their handlers are idempotent because the
   lane is at-least-once.
@@ -253,11 +264,11 @@ Dependencies the designs must honour:
 
 The spec changes shipped with this record: §3 (the evidence and run foundation),
 §6 (evaluation), §11 (analysis surfaces and the merit gate) and §13 (the four
-proposed rules as an open decision). The operating-model lines of spec §9 and §13
+rules, resolved on 2026-12-03). The operating-model lines of spec §9 and §13
 are not touched by this record.
 
-**ADR status:** ✅ Accepted — the direction is in force since 2026-11-30. The
-four proposed rules are proposals under spec §8 until the owner decides each.
+**ADR status:** ✅ Accepted — the direction is in force since 2026-11-30; the
+four rules are in force since 2026-12-03.
 
 ---
 
@@ -282,9 +293,9 @@ four proposed rules are proposals under spec §8 until the owner decides each.
 - [ ] When a rule-based or local-model coreference stage becomes credible — the rule
       stage reached a marking precision of 0 to 1.6 % in the two spikes; a new
       measurement reopens it (design §11.4, §16).
-- [ ] When the owner decides the four proposed rules — this record is updated, and
-      `docs/_shared/CONSTRAINTS.md` too if they become standing rules; that form
-      exceeds the spec's target of at most five rules and is then recorded as a
+- [x] The owner decided the four rules on 2026-12-03 — this record is updated
+      and `docs/_shared/CONSTRAINTS.md` carries them as rules 6–9; the form
+      exceeds the spec's target of at most five rules and is recorded as a
       deviation (spec §8).
 - [ ] When a measured blockade of the single worker appears — a separate lane or
       a batch claim is designed only then (design §14.1).

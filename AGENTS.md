@@ -10,7 +10,7 @@ rules.
 
 ## Rules
 
-The five standing rules, the shape of a capability, the reading order and the
+The nine standing rules, the shape of a capability, the reading order and the
 governance budget are normative in
 [`docs/_shared/CONSTRAINTS.md`](docs/_shared/CONSTRAINTS.md) and are
 not restated here — read that page before your first change. A change that
