@@ -13,7 +13,7 @@
 [![Python 3.14+](https://img.shields.io/badge/Python-3.14%2B-blue.svg)](https://www.python.org/downloads/)
 [![Code style: Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
 [![Coverage](https://sonarcloud.io/api/project_badges/measure?project=jmerifjKriwe_narrare&metric=coverage)](https://sonarcloud.io/summary/new_code?id=jmerifjKriwe_narrare)
-[![Downloads](https://img.shields.io/github/downloads/jmerifjKriwe/narrare/total?label=Downloads&color=blue)](https://github.com/jmerifjKriwe/narrare/releases)
+[![GHCR Pulls](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fghcr-badge.elias.eu.org%2Fapi%2Fjmerifjkriwe%2Fnarrare&query=downloadCount&label=GHCR%20Pulls&logo=docker&color=2496ed)](https://github.com/jmerifjKriwe/narrare/pkgs/container/narrare)
 
 > Local-first, AI-assisted creative writing. Bring your own model — cloud or local.
 

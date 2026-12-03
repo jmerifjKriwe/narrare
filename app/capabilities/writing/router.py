@@ -31,6 +31,9 @@ from app.capabilities.writing.schemas import (
     SceneOrderMismatchRead,
     SceneOrderUpdate,
     SceneRead,
+    SceneSplitCreate,
+    SceneSplitRead,
+    SceneSplitUndo,
     SceneUpdate,
     SeriesCreate,
     SeriesRead,
@@ -673,6 +676,81 @@ async def update_scene(scene_id: UUID, payload: SceneUpdate, service: ServiceDep
             detail=coded(ErrorCode.SCENE_CONFLICT, scene=error.current.model_dump(mode="json")),
         ) from None
     return scene
+
+
+@router.post(
+    "/scenes/{scene_id}/split",
+    response_model=SceneSplitRead,
+    status_code=201,
+    responses={
+        404: {"model": WritingErrorRead, "description": "Scene not found"},
+        409: {
+            "model": SceneConflictRead,
+            "description": (
+                "A carried expected_version moved — another writer saved the "
+                "prose first; detail.scene carries the stored copy"
+            ),
+        },
+    },
+)
+async def split_scene(
+    scene_id: UUID, payload: SceneSplitCreate, service: ServiceDep
+) -> SceneSplitRead:
+    """Split an owned scene into two at the writer's chosen line, atomically.
+
+    The old scene keeps its title and labels and takes ``before``; a new
+    scene with the requested title and empty labels takes ``after`` and sits
+    directly after it, the chapter renumbered in the same transaction.
+    Respond with HTTP 404 when the scene is absent or unowned, or HTTP 409
+    with the stored scene (``detail.scene``) when a carried
+    ``expected_version`` moved — the stale split writes nothing.
+    """
+    try:
+        scene, created = await service.split_scene(scene_id, payload)
+    except NotFoundError:
+        raise HTTPException(status_code=404, detail="scene not found") from None
+    except SceneConflictError as error:
+        raise HTTPException(
+            status_code=409,
+            detail=coded(ErrorCode.SCENE_CONFLICT, scene=error.current.model_dump(mode="json")),
+        ) from None
+    return SceneSplitRead(scene=scene, created=created)
+
+
+@router.post(
+    "/scenes/{scene_id}/split/undo",
+    response_model=SceneRead,
+    responses={
+        404: {"model": WritingErrorRead, "description": "Scene not found"},
+        409: {
+            "model": SceneConflictRead,
+            "description": (
+                "A carried version moved, or the next scene is no longer the "
+                "immediate successor; detail.scene carries the stored copy"
+            ),
+        },
+    },
+)
+async def undo_scene_split(
+    scene_id: UUID, payload: SceneSplitUndo, service: ServiceDep
+) -> SceneRead:
+    """Undo one split: restore the original body and remove the new scene.
+
+    ``next_scene_id`` must still be the old scene's immediate successor; the
+    delete, the survivors' renumber and the activity delta are one
+    transaction. Respond with HTTP 404 when the scene is absent or unowned,
+    or HTTP 409 with the stored scene (``detail.scene``) when either carried
+    stamp moved or the next scene is no longer adjacent — nothing is written.
+    """
+    try:
+        return await service.undo_scene_split(scene_id, payload)
+    except NotFoundError:
+        raise HTTPException(status_code=404, detail="scene not found") from None
+    except SceneConflictError as error:
+        raise HTTPException(
+            status_code=409,
+            detail=coded(ErrorCode.SCENE_CONFLICT, scene=error.current.model_dump(mode="json")),
+        ) from None
 
 
 @router.delete(

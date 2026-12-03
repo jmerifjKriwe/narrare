@@ -9,7 +9,7 @@
  * focus. The actions hand off to the page's dialogs (the menu closes; the
  * opener's id rides along so the dialog can return focus to the trigger).
  */
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { applyLocale } from "@shell/lib/locale";
@@ -75,6 +75,32 @@ describe("the open menu", () => {
     fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.tree.delete"] }));
     expect(props.onDelete).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("the scene's split row stands between edit and delete and hands off the opener", () => {
+    const onSplit = vi.fn();
+    const props = renderMenu({ onSplit });
+    const trigger = screen.getByRole("button", { name: de["writing.workspace.tree.chapterOptions"] });
+    fireEvent.click(trigger);
+    const dialog = screen.getByRole("dialog");
+    const rows = within(dialog)
+      .getAllByRole("button")
+      .map((row) => row.textContent?.trim());
+    expect(rows).toEqual([
+      de["writing.workspace.tree.rename"],
+      de["writing.workspace.tree.splitScene"],
+      de["writing.workspace.tree.delete"],
+    ]);
+    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.tree.splitScene"] }));
+    expect(props.onSplit).toHaveBeenCalledTimes(1);
+    expect(props.onSplit).toHaveBeenCalledWith();
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("a menu without a split door carries no split row — the chapter's face", () => {
+    renderMenu();
+    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.tree.chapterOptions"] }));
+    expect(screen.queryByRole("button", { name: de["writing.workspace.tree.splitScene"] })).toBeNull();
   });
 
   it("Escape closes and returns focus to the trigger", () => {

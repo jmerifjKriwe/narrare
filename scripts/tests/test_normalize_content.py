@@ -48,6 +48,13 @@ def test_a_scene_change_normalizes_and_reports_structural_headings() -> None:
     assert change.structural_headings == ("## Szene 1",)
 
 
+def test_a_scene_change_uses_the_active_profile_and_keeps_lists() -> None:
+    assert scene_change(_scene("- eins\n- zwei")) is None
+    change = scene_change(_scene("- eins\n    - zwei"))
+    assert change is not None
+    assert change.after == "- eins\n\n    - zwei"
+
+
 def test_an_entity_change_drops_the_duplicate_title() -> None:
     change = entity_change(_entity("Mira", "# Mira\n\n![alt](x.png)"))
     assert change is not None

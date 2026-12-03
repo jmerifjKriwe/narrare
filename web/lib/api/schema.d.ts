@@ -1663,6 +1663,59 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/writing/scenes/{scene_id}/split": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Split Scene
+         * @description Split an owned scene into two at the writer's chosen line, atomically.
+         *
+         *     The old scene keeps its title and labels and takes ``before``; a new
+         *     scene with the requested title and empty labels takes ``after`` and sits
+         *     directly after it, the chapter renumbered in the same transaction.
+         *     Respond with HTTP 404 when the scene is absent or unowned, or HTTP 409
+         *     with the stored scene (``detail.scene``) when a carried
+         *     ``expected_version`` moved — the stale split writes nothing.
+         */
+        post: operations["split_scene_api_writing_scenes__scene_id__split_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/writing/scenes/{scene_id}/split/undo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Undo Scene Split
+         * @description Undo one split: restore the original body and remove the new scene.
+         *
+         *     ``next_scene_id`` must still be the old scene's immediate successor; the
+         *     delete, the survivors' renumber and the activity delta are one
+         *     transaction. Respond with HTTP 404 when the scene is absent or unowned,
+         *     or HTTP 409 with the stored scene (``detail.scene``) when either carried
+         *     stamp moved or the next scene is no longer adjacent — nothing is written.
+         */
+        post: operations["undo_scene_split_api_writing_scenes__scene_id__split_undo_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/writing/series": {
         parameters: {
             query?: never;
@@ -3250,6 +3303,68 @@ export interface components {
         SceneOrderUpdate: {
             /** Ids */
             ids: string[];
+        };
+        /**
+         * SceneSplitCreate
+         * @description The split body: the two prose slices and the new scene's title.
+         *
+         *     The client computes the slices from canonical text and the backend
+         *     canonicalizes each one again through the one scene profile, so a direct
+         *     caller cannot store raw markers. ``before`` stays on the old scene (which
+         *     keeps its title and labels); ``after`` becomes the new scene's body.
+         *     ``expected_version`` is the old scene's ``body_version`` the caller wrote
+         *     from: carried, it makes the split a compare-and-swap against the body
+         *     read under the book's lock; absent is the explicit overwrite.
+         */
+        SceneSplitCreate: {
+            /**
+             * After
+             * @default
+             */
+            after: string;
+            /**
+             * Before
+             * @default
+             */
+            before: string;
+            /** Expected Version */
+            expected_version?: string | null;
+            /**
+             * Title
+             * @default
+             */
+            title: string;
+        };
+        /**
+         * SceneSplitRead
+         * @description Both halves of one split: the shortened scene and the new one after it.
+         */
+        SceneSplitRead: {
+            created: components["schemas"]["app__capabilities__writing__schemas__SceneRead"];
+            scene: components["schemas"]["app__capabilities__writing__schemas__SceneRead"];
+        };
+        /**
+         * SceneSplitUndo
+         * @description The undo body: the restored body, the row to remove and both stamps.
+         *
+         *     ``next_scene_id`` is the scene the split created; the service refuses
+         *     unless it is the old scene's immediate successor in the chapter.
+         *     ``expected_version`` is the old scene's prose stamp and
+         *     ``next_expected_version`` the created scene's — carried, a mismatch is
+         *     the 409 that writes nothing; absent is the explicit overwrite.
+         */
+        SceneSplitUndo: {
+            /** Body */
+            body: string;
+            /** Expected Version */
+            expected_version?: string | null;
+            /** Next Expected Version */
+            next_expected_version?: string | null;
+            /**
+             * Next Scene Id
+             * Format: uuid
+             */
+            next_scene_id: string;
         };
         /**
          * SceneUpdate
@@ -7434,6 +7549,112 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WritingErrorRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    split_scene_api_writing_scenes__scene_id__split_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scene_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SceneSplitCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SceneSplitRead"];
+                };
+            };
+            /** @description Scene not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WritingErrorRead"];
+                };
+            };
+            /** @description A carried expected_version moved — another writer saved the prose first; detail.scene carries the stored copy */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SceneConflictRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    undo_scene_split_api_writing_scenes__scene_id__split_undo_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scene_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SceneSplitUndo"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["app__capabilities__writing__schemas__SceneRead"];
+                };
+            };
+            /** @description Scene not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WritingErrorRead"];
+                };
+            };
+            /** @description A carried version moved, or the next scene is no longer the immediate successor; detail.scene carries the stored copy */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SceneConflictRead"];
                 };
             };
             /** @description Validation Error */

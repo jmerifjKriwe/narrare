@@ -215,6 +215,7 @@ function explorerProps(overrides: Partial<ExplorerProps> = {}): ExplorerProps {
     onEditScene: vi.fn(),
     onDeleteChapter: vi.fn(),
     onDeleteScene: vi.fn(),
+    onSplitScene: vi.fn(),
     onReorderChapters: vi.fn(),
     onReorderScenes: vi.fn(),
     reorderBusy: false,
@@ -554,6 +555,35 @@ describe("the row menus — the shelf quick menu's discipline on the tree", () =
     fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.tree.delete"] }));
     expect(props.onDeleteScene).toHaveBeenCalledTimes(1);
     expect(mock(props.onDeleteScene).mock.calls[0][0]).toMatchObject({ scene: { id: "s11" } });
+  });
+
+  it("the scene menu carries the split row between edit and delete; a chapter menu does not", async () => {
+    const props = await renderExplorer();
+    fireEvent.click(screen.getAllByRole("button", { name: de["writing.workspace.tree.sceneOptions"] })[0]);
+    const sceneMenu = screen.getByRole("dialog");
+    expect(
+      within(sceneMenu)
+        .getAllByRole("button")
+        .map((row) => row.textContent?.trim()),
+    ).toEqual([
+      de["writing.workspace.tree.editScene"],
+      de["writing.workspace.tree.splitScene"],
+      de["writing.workspace.tree.delete"],
+    ]);
+    fireEvent.click(
+      within(sceneMenu).getByRole("button", { name: de["writing.workspace.tree.splitScene"] }),
+    );
+    expect(props.onSplitScene).toHaveBeenCalledTimes(1);
+    expect(props.onSplitScene).toHaveBeenCalledWith(
+      expect.objectContaining({ scene: expect.objectContaining({ id: "s11" }) }),
+    );
+
+    fireEvent.click(screen.getAllByRole("button", { name: de["writing.workspace.tree.chapterOptions"] })[0]);
+    expect(
+      within(screen.getByRole("dialog")).queryByRole("button", {
+        name: de["writing.workspace.tree.splitScene"],
+      }),
+    ).toBeNull();
   });
 });
 

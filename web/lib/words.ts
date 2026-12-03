@@ -4,13 +4,13 @@
  * `\s`, plus the three near spaces a browser counts (U+00A0, U+2007, U+202F)
  * — and trims and splits with that one class so the two ends cannot drift.
  *
- * The body is canonical `scene-prose/1` text: the count reads the plain-text
- * projection, so emphasis markers and a thematic-break line are never words.
- * The server's SQL expression applies the same strip before its one
- * whitespace rule; the two move together.
+ * The body is canonical `scene-prose/2` text: the count reads the plain-text
+ * projection, so emphasis markers, list markers and a thematic-break line are
+ * never words. The server's SQL expression applies the same strip before its
+ * one whitespace rule; the two move together.
  */
 
-import { projectText } from "./content";
+import { projectText, SCENE_PROFILE_ID } from "./content";
 import { formatNumber } from "./format";
 
 /**
@@ -29,7 +29,7 @@ const WORD_EDGE = new RegExp(`^${WORD_GAP.source}|${WORD_GAP.source}$`, "g");
  * as its one empty token.
  */
 export function countWords(body: string): number {
-  const trimmed = projectText(body, "scene-prose/1").replace(WORD_EDGE, "");
+  const trimmed = projectText(body, SCENE_PROFILE_ID).replace(WORD_EDGE, "");
   return trimmed === "" ? 0 : trimmed.split(WORD_GAP).length;
 }
 

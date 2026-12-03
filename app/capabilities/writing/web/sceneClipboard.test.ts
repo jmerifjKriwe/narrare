@@ -16,14 +16,37 @@ describe("inspectClipboard", () => {
     expect(result.constructs).toEqual(["heading"]);
   });
 
-  it("degrades a pasted list, inline code and link", () => {
+  it("keeps a pasted list and degrades inline code and link", () => {
     const result = inspectClipboard({
       text: "- eins\n- zwei\n\n`code`\n\n[Site](https://example.com)",
       html: "",
       files: [],
     });
-    expect(result.constructs).toEqual(["list", "code", "link"]);
-    expect(result.insert).toBe("eins\n\nzwei\n\ncode\n\nSite");
+    expect(result.constructs).toEqual(["code", "link"]);
+    expect(result.insert).toBe("- eins\n- zwei\n\ncode\n\nSite");
+  });
+
+  it("keeps a plain-text bullet and ordered list as canonical list text", () => {
+    const bullet = inspectClipboard({ text: "- eins\n- zwei", html: "", files: [] });
+    expect(bullet.constructs).toEqual([]);
+    expect(bullet.insert).toBe("- eins\n- zwei");
+    expect(bullet.handled).toBe(true);
+
+    const ordered = inspectClipboard({ text: "1. eins\n2. zwei", html: "", files: [] });
+    expect(ordered.constructs).toEqual([]);
+    expect(ordered.insert).toBe("1. eins\n2. zwei");
+    expect(ordered.handled).toBe(true);
+  });
+
+  it("leaves a rich HTML list to ProseMirror's slice", () => {
+    const result = inspectClipboard({
+      text: "eins zwei",
+      html: "<ul><li>eins</li><li>zwei</li></ul>",
+      files: [],
+    });
+    expect(result.constructs).toEqual([]);
+    expect(result.insert).toBeNull();
+    expect(result.handled).toBe(false);
   });
 
   it("reads unsupported constructs from rich HTML that plain text hides", () => {

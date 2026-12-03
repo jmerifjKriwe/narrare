@@ -249,6 +249,9 @@ describe("the stale body (two tabs, one scene)", () => {
     await tick(AUTOSAVE_DELAY_MS);
     expect(result.current.status).toBe("failed");
     expect(result.current.conflict).toBe(true);
+    // The same answer is readable in the tick the flush settled, for the
+    // page's split confirm.
+    expect(result.current.documentConflict()).toBe(true);
     // The draft stays in memory, still written from the old stamp: a plain
     // retry must not turn into a silent overwrite of the other tab's words.
     api.PUT.mockResolvedValueOnce(conflict());
@@ -292,6 +295,23 @@ describe("the stale body (two tabs, one scene)", () => {
     expect(api.PUT.mock.calls[0][1].body).toEqual({
       body: "Aus dem frischen Dokument.",
       expected_version: "v-zen",
+    });
+  });
+
+  it("an undo that restores the same scene re-captures the stamp on its epoch", async () => {
+    // The scene id does not change when an undo restores the row the user is
+    // already editing; only the document epoch marks the re-initialization.
+    const { result, rerender } = renderHook(
+      (props: { version: string; epoch: string }) =>
+        useAutosave(SCENE, CHAPTER, NOVEL, props.version, props.epoch),
+      { initialProps: { version: "v-split", epoch: "desk:0" } },
+    );
+    rerender({ version: "v-restored", epoch: "desk:1" });
+    act(() => result.current.schedule("Der wiederhergestellte Text."));
+    await tick(AUTOSAVE_DELAY_MS);
+    expect(api.PUT.mock.calls[0][1].body).toEqual({
+      body: "Der wiederhergestellte Text.",
+      expected_version: "v-restored",
     });
   });
 

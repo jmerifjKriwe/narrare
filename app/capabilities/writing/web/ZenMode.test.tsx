@@ -123,6 +123,7 @@ function renderZen(
     entry?: SceneEntry;
     todayWords?: number | null;
     continuation?: Continuation;
+    documentEpoch?: number;
     onBodyChange?: (body: string) => void;
     onExit?: () => void;
     zenBusy?: boolean;
@@ -141,6 +142,7 @@ function renderZen(
       entry={props.entry ?? { scene: SCENE, chapter: CHAPTER }}
       todayWords={props.todayWords === undefined ? 412 : props.todayWords}
       continuation={continuation}
+      documentEpoch={props.documentEpoch ?? 0}
       onBodyChange={onBodyChange}
       onExit={onExit}
       zenBusy={props.zenBusy ?? false}
@@ -434,5 +436,74 @@ describe("the room's keyboard discipline", () => {
     renderZen();
     fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.zen.fullscreen"] }));
     expect(request).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("the split inside the room — the editor follows the scene", () => {
+  it("keys the editor by scene id, so the created scene re-initializes the document", async () => {
+    const utils = renderZen();
+    const box = await screen.findByRole("textbox", {
+      name: de["writing.workspace.editor.proseLabel"],
+    });
+    await waitFor(() => expect(box.textContent).toContain("Dritter Absatz schließt ab."));
+
+    const continuation = utils.continuation;
+    const onBodyChange = vi.fn();
+    const onExit = vi.fn();
+    const onOverwrite = vi.fn();
+    utils.rerender(
+      <ZenMode
+        novel={NOVEL}
+        entry={{ scene: { ...SCENE, id: "s-after-split", body: "Der neue Anfang." }, chapter: CHAPTER }}
+        todayWords={412}
+        continuation={continuation}
+        onBodyChange={onBodyChange}
+        onExit={onExit}
+        zenBusy={false}
+        status="idle"
+        conflict={false}
+        onOverwrite={onOverwrite}
+      />,
+    );
+    await waitFor(() =>
+      expect(
+        screen.getByRole("textbox", { name: de["writing.workspace.editor.proseLabel"] }).textContent,
+      ).toContain("Der neue Anfang."),
+    );
+  });
+
+  it("re-initializes on the document epoch even when the scene id stays", async () => {
+    // An undo restores the row the room is already showing: the id does not
+    // change, so the page's epoch must remount the document.
+    const utils = renderZen();
+    const box = await screen.findByRole("textbox", {
+      name: de["writing.workspace.editor.proseLabel"],
+    });
+    await waitFor(() => expect(box.textContent).toContain("Dritter Absatz schließt ab."));
+
+    const continuation = utils.continuation;
+    const onBodyChange = vi.fn();
+    const onExit = vi.fn();
+    const onOverwrite = vi.fn();
+    utils.rerender(
+      <ZenMode
+        novel={NOVEL}
+        entry={{ scene: { ...SCENE, body: "Der wiederhergestellte Anfang." }, chapter: CHAPTER }}
+        todayWords={412}
+        continuation={continuation}
+        documentEpoch={1}
+        onBodyChange={onBodyChange}
+        onExit={onExit}
+        zenBusy={false}
+        status="idle"
+        conflict={false}
+        onOverwrite={onOverwrite}
+      />,
+    );
+    await waitFor(() =>
+      expect(
+        screen.getByRole("textbox", { name: de["writing.workspace.editor.proseLabel"] }).textContent,
+      ).toContain("Der wiederhergestellte Anfang."),
+    );
   });
 });

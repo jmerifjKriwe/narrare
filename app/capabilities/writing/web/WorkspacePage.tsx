@@ -57,6 +57,18 @@
  * setters (D20) — the dialogs ride over both faces, their Esc before the
  * room's.
  *
+ * The confirmed split (the scene-prose/2 change): the scene row's menu asks
+ * for the command on the active editor — an inactive row is selected first,
+ * then the request token opens the panel. Confirm FLUSHES the pending draft
+ * first (the leave guard's own rule), then makes one atomic split request
+ * with the flushed document's stamp, writes both returned scenes into the
+ * chapter's cache, selects and focuses the new scene, and offers one undo
+ * until the next prose edit. A failed flush keeps the panel open with its
+ * error and cuts nothing; a refusal after the flush leaves every word in the
+ * editor. An undo that restores the already-active scene bumps the scene
+ * epoch, so both the live editor and the autosave stamp reset to the
+ * restored body.
+ *
  * The leave guard (WP0b's rule, the states sheet's Kachel 10): a leave —
  * a scene/chapter switch, any route navigation (the router blocker, which
  * also carries the browser's unload prompt) — first FLUSHES a healthy
@@ -77,7 +89,7 @@ import { getRouteApi, useBlocker, useNavigate } from "@tanstack/react-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { Chapter, Scene } from "@shell/lib/api/client";
-import { useTranslation } from "@shell/lib/i18n";
+import { type MessageKey, useTranslation } from "@shell/lib/i18n";
 import { usePageTitle } from "@shell/lib/pageTitle";
 import { useShellOverlaysOpen } from "@shell/lib/shellOverlays";
 import { Icon } from "@shell/ui/icons";
@@ -98,21 +110,28 @@ import { ExplorerColumn } from "./ExplorerColumn";
 import { GoalSetterDialog } from "./GoalSetter";
 import { InspectorDock } from "./InspectorDock";
 import { DeleteTreeDialog, TreeEditDialog } from "./TreeDialogs";
+import type { SceneSplitRequest } from "./SceneSplit";
 import { useAutosave } from "./useAutosave";
 import {
   clearDeskFocus,
+  clearEditorFocus,
   lastEditedEntry,
   orderedSceneEntries,
   requestDeskFocus,
+  requestEditorFocus,
   rowsInOrder,
   scenesByChapterFrom,
+  splitScenesInCache,
+  undoSplitScenesInCache,
   useChapterScenes,
   useContinuation,
   useCreateChapter,
   useCreateScene,
   useReorderChapters,
   useReorderScenes,
+  useSplitScene,
   useStoryboardQuery,
+  useUndoSplit,
   sceneTitle,
   type SceneEntry,
   type TreeNotice,
@@ -142,6 +161,17 @@ type CrudDialog =
   | { kind: "deleteChapter"; chapter: Chapter; openerId: string }
   | { kind: "deleteScene"; entry: SceneEntry; openerId: string }
   | null;
+
+/** One split's offer: the rows it touched and the stamps its undo must
+ *  still find, so a second edit elsewhere cannot undo the wrong shape. */
+type SplitUndoOffer = {
+  sceneId: string;
+  createdId: string;
+  chapterId: string;
+  originalBody: string;
+  sceneVersion: string;
+  createdVersion: string;
+};
 
 /** Every zen exit's focus return — the ribbon door that opened the room
  *  (the dialogs' own focus-return discipline). ONE home: the healthy exit
@@ -206,6 +236,22 @@ export function WorkspacePage() {
   // every other overlay. The ids are the tree's own (`chapter:<id>` /
   // `scene:<id>`), so a tree swap's unmount report cannot free another.
   const [openRowMenus, setOpenRowMenus] = useState<ReadonlySet<string>>(() => new Set());
+  // The confirmed split (the scene-prose/2 change): the menu's one-shot
+  // request token (the editor consumes it), the undo offer, and the honest
+  // alert after a refused undo. The offer stands until the next edit or its
+  // own dismissal — one split, one undo.
+  const [splitRequest, setSplitRequest] = useState<{ token: number; sceneId: string } | null>(null);
+  const splitTokenRef = useRef(0);
+  const [splitUndo, setSplitUndo] = useState<SplitUndoOffer | null>(null);
+  const [splitUndoError, setSplitUndoError] = useState(false);
+  // The document-reset epoch: bumped when an undo restores the ACTIVE scene,
+  // so the live editor remounts on the restored body and the autosave
+  // re-captures the restored stamp. A selection that already names the
+  // restored scene does not change the id, so the id alone cannot carry it.
+  const [sceneEpoch, setSceneEpoch] = useState(0);
+  // A menu split whose flush failed: the target waits with pendingSelect,
+  // and the token opens once the guard's discard has selected the scene.
+  const [pendingSplitSceneId, setPendingSplitSceneId] = useState<string | null>(null);
   // #1011 — below lg the two side columns stand as drawers over the editor
   // instead of beside it (DESIGN.md's viewport law). One at a time; the
   // mobile bar above the row owns the doors, the scrim and Escape close.
@@ -288,6 +334,12 @@ export function WorkspacePage() {
     setSettingsOpen(false);
     setGoalDialog(null);
     setMobilePanel(null);
+    setSplitRequest(null);
+    setSplitUndo(null);
+    setSplitUndoError(false);
+    setPendingSplitSceneId(null);
+    setSceneEpoch(0);
+    clearEditorFocus();
   }, [novelId]);
 
   // The 404 degrade — the book was deleted elsewhere: the shelf's note
@@ -338,9 +390,11 @@ export function WorkspacePage() {
     activeEntry?.chapter.id ?? null,
     novelId,
     activeEntry?.scene.body_version ?? null,
-    // The editor re-initializes on a scene change and on the zen swap's
-    // fresh read; only then may a newer stamp be adopted (#896).
-    zen ? "zen" : "desk",
+    // The editor re-initializes on a scene change, the zen swap's fresh read
+    // and an undo that restored the active scene; only then may a newer
+    // stamp be adopted (#896). The undo's epoch is what lets the same scene
+    // id re-initialize without a selection change.
+    `${zen ? "zen" : "desk"}:${sceneEpoch}`,
   );
   // The continuation lives beside the autosave (Task 16): one ghost for the
   // active scene, retired on a switch. The ghost is never an unsaved edit —
@@ -372,6 +426,8 @@ export function WorkspacePage() {
   // dialog; a healthy one selects straight away.
   const requestSelect = useCallback(
     (next: Selection) => {
+      setSplitRequest(null);
+      setPendingSplitSceneId(null);
       void autosaveRef.current.flush().then((outcome) => {
         if (outcome === "failed") setPendingSelect(next);
         else setSelection(next);
@@ -400,6 +456,7 @@ export function WorkspacePage() {
   const requestZenEntry = useCallback(() => {
     const target = activeEntryRef.current;
     if (target === null || zenTransitionRef.current) return;
+    setSplitRequest(null);
     setZenTransition(true);
     void autosaveRef.current.flush().then(async (outcome) => {
       if (outcome === "failed") {
@@ -415,6 +472,7 @@ export function WorkspacePage() {
   const requestZenExit = useCallback(() => {
     const target = activeEntryRef.current;
     if (zenTransitionRef.current) return;
+    setSplitRequest(null);
     setZenTransition(true);
     void autosaveRef.current.flush().then(async (outcome) => {
       if (outcome === "failed") {
@@ -438,6 +496,7 @@ export function WorkspacePage() {
   // unasked. The unmount cleanup owns the invariant: a fresh page starts with
   // no focus owed (Task 21's review pin).
   useEffect(() => clearDeskFocus, []);
+  useEffect(() => clearEditorFocus, []);
 
   // The room's keyboard contract, read through refs so the listener stays
   // stable. The order is the draft's and the ghost's own: the ghost's
@@ -495,11 +554,19 @@ export function WorkspacePage() {
         }
       : pendingSelect !== null
         ? {
-            stay: () => setPendingSelect(null),
+            stay: () => {
+              setPendingSelect(null);
+              setPendingSplitSceneId(null);
+            },
             discard: () => {
               autosave.discard();
+              const splitTarget = pendingSplitSceneId;
               setSelection(pendingSelect);
               setPendingSelect(null);
+              setPendingSplitSceneId(null);
+              // The ask survives the guard: the discarded draft selected the
+              // scene, and the split token opens the command there.
+              if (splitTarget !== null) openSplitRequest(splitTarget);
             },
           }
         : pendingZenExit
@@ -568,6 +635,8 @@ export function WorkspacePage() {
   const createScene = useCreateScene(novelId);
   const reorderChapters = useReorderChapters(novelId);
   const reorderScenes = useReorderScenes(novelId);
+  const splitScene = useSplitScene(novelId);
+  const undoSplit = useUndoSplit(novelId);
   const createBusy = createChapter.isPending || createScene.isPending;
   const reorderBusy = reorderChapters.isPending || reorderScenes.isPending;
 
@@ -600,6 +669,154 @@ export function WorkspacePage() {
         onError: () => setNotice({ kind: "createSceneFailed", chapterId }),
       },
     );
+  }
+
+  /** Open the editor's split command for a scene: one token per ask. The
+   *  request token is consumed by the editor that owns the scene, so the
+   *  selection remount cannot replay an older open. */
+  function openSplitRequest(sceneId: string) {
+    splitTokenRef.current += 1;
+    setPendingSplitSceneId(null);
+    setSplitUndo(null);
+    setSplitUndoError(false);
+    setSplitRequest({ token: splitTokenRef.current, sceneId });
+  }
+
+  /** The scene row's split door: an inactive row is selected first (the
+   *  flush-first rule), then the command opens on the editor that mounts.
+   *  A failed flush holds the target for the leave guard; the command waits
+   *  for the writer's answer rather than opening behind the guard. */
+  function handleSplitScene(entry: SceneEntry) {
+    setNotice(null);
+    closeMobilePanel();
+    if (activeEntryRef.current?.scene.id === entry.scene.id) {
+      openSplitRequest(entry.scene.id);
+      return;
+    }
+    void autosaveRef.current.flush().then((outcome) => {
+      if (outcome === "failed") {
+        setPendingSelect({ kind: "scene", id: entry.scene.id });
+        setPendingSplitSceneId(entry.scene.id);
+        return;
+      }
+      setCollapsed((previous) => {
+        if (!previous.has(entry.chapter.id)) return previous;
+        const next = new Set(previous);
+        next.delete(entry.chapter.id);
+        return next;
+      });
+      setSelection({ kind: "scene", id: entry.scene.id });
+      openSplitRequest(entry.scene.id);
+    });
+  }
+
+  /** The editor's confirm — one atomic split. The source body is FLUSHED
+   *  first (the leave guard's own rule): the split's compare-and-swap stamp
+   *  is the live document's after that flush, and a failed save keeps the
+   *  panel open with its error — nothing is cut over an unsaved tail. Only
+   *  then does the one POST carry the slices and the flushed stamp. The
+   *  answer's two rows are written into the scene cache, the created scene
+   *  is selected and focused, and the session gets one undo offer. A refused
+   *  split leaves the editor's words exactly where they stand (they were
+   *  already flushed) and names the failure in the open panel. */
+  async function handleSplit(request: SceneSplitRequest): Promise<MessageKey | null> {
+    const entry = activeEntryRef.current;
+    if (entry === null) return "writing.workspace.split.failed";
+    const flushed = await autosaveRef.current.flush();
+    // Every non-success answer is fatal here: `failed` means the words never
+    // landed, and `stale` means the draft was retired mid-flight — the live
+    // document no longer matches the stamp the split would carry. Only a
+    // clean or landed flush may hand the split a guard. A failed flush that
+    // lost the prose to another tab keeps the split's conflict copy, the
+    // same truth the request's own 409 tells.
+    if (flushed !== "clean" && flushed !== "saved") {
+      return autosaveRef.current.documentConflict()
+        ? "writing.workspace.split.conflict"
+        : "writing.workspace.split.failed";
+    }
+    const expectedVersion = autosaveRef.current.documentVersion();
+    try {
+      const result = await splitScene.mutateAsync({
+        sceneId: entry.scene.id,
+        chapterId: entry.chapter.id,
+        title: request.title,
+        before: request.before,
+        after: request.after,
+        expectedVersion,
+      });
+      // The flush's save invalidated this scene key, and that refetch may
+      // still be in flight carrying the pre-split rows. Cancel it before the
+      // pair is written, or its late answer would overwrite the created scene
+      // and put the source row back. The fresh invalidation below then
+      // reconciles the list from the server's committed split state.
+      await queryClient.cancelQueries({ queryKey: ["scenes", entry.chapter.id] });
+      queryClient.setQueryData<Scene[]>(["scenes", entry.chapter.id], (rows) =>
+        rows === undefined ? rows : splitScenesInCache(rows, result.scene, result.created),
+      );
+      void queryClient.invalidateQueries({ queryKey: ["scenes", entry.chapter.id] });
+      setSplitUndo({
+        sceneId: result.scene.id,
+        createdId: result.created.id,
+        chapterId: entry.chapter.id,
+        originalBody: request.originalBody,
+        sceneVersion: result.scene.body_version,
+        createdVersion: result.created.body_version,
+      });
+      setSplitUndoError(false);
+      setSplitRequest(null);
+      requestEditorFocus();
+      setSelection({ kind: "scene", id: result.created.id });
+      return null;
+    } catch (error) {
+      // The source body was flushed before the request, so there is nothing
+      // to re-schedule; the editor keeps every word it held. Name the truth.
+      const status = (error as { status?: number }).status;
+      return status === 409
+        ? "writing.workspace.split.conflict"
+        : "writing.workspace.split.failed";
+    }
+  }
+
+  /** The offer's one door: the undo endpoint restores the original body and
+   *  removes the created row. A refusal is honest — both scenes stay, the
+   *  offer clears, and the alert names the truth. */
+  async function handleUndoSplit() {
+    const offer = splitUndo;
+    if (offer === null || undoSplit.isPending) return;
+    try {
+      const restored = await undoSplit.mutateAsync({
+        sceneId: offer.sceneId,
+        chapterId: offer.chapterId,
+        body: offer.originalBody,
+        nextSceneId: offer.createdId,
+        expectedVersion: offer.sceneVersion,
+        nextExpectedVersion: offer.createdVersion,
+      });
+      // The split's confirm invalidated this scene key to reconcile, and that
+      // read may still be in flight carrying the split rows. Cancel it before
+      // the undo removes the created row, or its late answer would put the
+      // created scene back and re-seed the editor with the split head. The
+      // fresh invalidation below reconciles from the server's undo state.
+      await queryClient.cancelQueries({ queryKey: ["scenes", offer.chapterId] });
+      queryClient.setQueryData<Scene[]>(["scenes", offer.chapterId], (rows) =>
+        rows === undefined ? rows : undoSplitScenesInCache(rows, restored, offer.createdId),
+      );
+      void queryClient.invalidateQueries({ queryKey: ["scenes", offer.chapterId] });
+      // The undo put a new body and stamp into the row the user may ALREADY
+      // be looking at. The selection id does not change, so only the epoch
+      // can remount the live editor and re-capture the autosave stamp; without
+      // it the next save would carry the pre-undo version over the tail.
+      if (restored.id === (activeEntryRef.current?.scene.id ?? null)) {
+        setSceneEpoch((epoch) => epoch + 1);
+      }
+      setSplitUndo(null);
+      setSplitUndoError(false);
+      requestEditorFocus();
+      setSelection({ kind: "scene", id: restored.id });
+    } catch {
+      setSplitUndo(null);
+      setSplitUndoError(true);
+    }
   }
 
   /** The scene delete landed: the active scene's draft dies with it, the
@@ -735,12 +952,24 @@ export function WorkspacePage() {
   }
   if (novel.data == null) return null;
 
+  // A menu split request belongs to the active scene's editor only — the
+  // page hands it down once the selection has moved to the row that asked.
+  const activeSplitRequest =
+    splitRequest !== null && splitRequest.sceneId === (activeEntry?.scene.id ?? "")
+      ? splitRequest
+      : undefined;
+
   // Every prose edit rides the one path: typing dismisses the ghost (design
   // G4 — the writer's own words win over the proposal, a running stream
   // aborts with it), the autosave owns the wire. The zen room's editor and
   // the workspace's editor feed the same door.
   function handleBodyChange(body: string) {
     continuation.dismiss();
+    // The writer's own words end the split's offer: an undo after fresh
+    // typing would restore a body that no longer matches what they wrote.
+    setSplitUndo(null);
+    setSplitUndoError(false);
+    setSplitRequest(null);
     autosave.schedule(body);
   }
 
@@ -757,12 +986,15 @@ export function WorkspacePage() {
           todayWords={activity.data?.today_words ?? null}
           continuation={continuation}
           overlayOpen={overlayOpen}
+          documentEpoch={sceneEpoch}
           onBodyChange={handleBodyChange}
           onExit={requestZenExit}
           zenBusy={zenTransition}
           status={autosave.status}
           conflict={autosave.conflict}
           onOverwrite={() => void autosave.overwrite()}
+          onSplit={handleSplit}
+          splitRequest={activeSplitRequest}
         />
       ) : (
         /* The desk and the phone are one tree: below lg the mobile bar
@@ -875,6 +1107,7 @@ export function WorkspacePage() {
                   onEditScene={(entry, openerId) => setDialog({ kind: "editScene", entry, openerId })}
                   onDeleteChapter={(chapter, openerId) => setDialog({ kind: "deleteChapter", chapter, openerId })}
                   onDeleteScene={(entry, openerId) => setDialog({ kind: "deleteScene", entry, openerId })}
+                  onSplitScene={(entry) => handleSplitScene(entry)}
                   onMenuOpenChange={handleRowMenuOpenChange}
                   onReorderChapters={(ids) => commitReorder("chapters", null, ids)}
                   onReorderScenes={(chapterId, ids) => commitReorder("scenes", chapterId, ids)}
@@ -894,6 +1127,7 @@ export function WorkspacePage() {
               novel={novel.data}
               entry={activeEntry}
               emptyChapter={chapterList.length > 0 && activeEntry === null}
+              documentEpoch={sceneEpoch}
               status={autosave.status}
               conflict={autosave.conflict}
               onRetry={() => void autosave.flush()}
@@ -910,6 +1144,8 @@ export function WorkspacePage() {
               overlayOpen={overlayOpen}
               zenBusy={zenTransition}
               inert={mobilePanel !== null}
+              onSplit={handleSplit}
+              splitRequest={activeSplitRequest}
             />
             <div
               id="workspace-dock-panel"
@@ -1009,6 +1245,50 @@ export function WorkspacePage() {
           openerId="ribbon-target-door"
           onClose={() => setGoalDialog(null)}
         />
+      )}
+      {/* The split's one undo, over BOTH faces (desk and zen): the offer
+          stands until the next prose edit or its own dismissal. A refused
+          undo clears the offer and names the truth in an alert — the two
+          scenes stay exactly as the server has them. */}
+      {splitUndo !== null && (
+        <div
+          role="status"
+          data-testid="split-undo"
+          className="fixed bottom-6 right-4 z-[60] flex max-w-[22rem] flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-border bg-card/95 px-3 py-2 text-meta text-foreground shadow-overlay backdrop-blur-md"
+        >
+          <span className="min-w-0 flex-1">{t("writing.workspace.split.undoBody")}</span>
+          <button
+            type="button"
+            onClick={() => void handleUndoSplit()}
+            disabled={undoSplit.isPending}
+            className={`rounded bg-primary px-2.5 py-1 text-[11px] font-semibold text-primary-foreground transition-all hover:opacity-95 ${FOCUS} ${undoSplit.isPending ? "cursor-not-allowed opacity-60" : ""}`}
+          >
+            {t("writing.workspace.split.undoAction")}
+          </button>
+          <button
+            type="button"
+            onClick={() => setSplitUndo(null)}
+            className={`rounded border border-border px-2.5 py-1 text-[11px] font-medium text-muted transition-colors hover:text-foreground ${FOCUS}`}
+          >
+            {t("writing.workspace.split.dismiss")}
+          </button>
+        </div>
+      )}
+      {splitUndoError && (
+        <div
+          role="alert"
+          data-testid="split-undo-error"
+          className="fixed bottom-6 right-4 z-[60] flex max-w-[22rem] flex-wrap items-center gap-3 rounded-lg border border-danger/40 bg-card/95 px-3 py-2 text-meta text-danger shadow-overlay backdrop-blur-md"
+        >
+          <span className="min-w-0 flex-1">{t("writing.workspace.split.undoFailed")}</span>
+          <button
+            type="button"
+            onClick={() => setSplitUndoError(false)}
+            className={`rounded border border-danger/40 px-2.5 py-1 text-[11px] font-medium text-danger transition-colors hover:bg-danger/10 ${FOCUS}`}
+          >
+            {t("writing.workspace.split.dismiss")}
+          </button>
+        </div>
       )}
     </>
   );
