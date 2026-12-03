@@ -319,8 +319,8 @@ measured by a small, optional, manual evaluation layer — two versioned gold se
 (library, manuscript), Narrare's own metrics, Ragas as an optional complement
 outside the production imports. It names no context in `ci-required`, builds no
 baseline machinery and never takes user manuscripts as its corpus by default.
-Whether a model or method change must wait for a versioned gold set and a
-measurement is proposed rules 3 and 4 in §13 and is not decided.
+A model or method change must wait for a versioned gold set and a measurement —
+rules 3 and 4 in §13, in force since 2026-12-03.
 
 ---
 
@@ -379,7 +379,10 @@ the compiler cannot do: secrets and licences), and **no mandatory per-feature
 documents**.
 
 The 16 decisions in this document are one-time architecture decisions, not standing
-rules. The standing rules are the ≤ 5 that survive in `docs/_shared/CONSTRAINTS.md`.
+rules. The standing rules are the nine in `docs/_shared/CONSTRAINTS.md` — four of
+them added on 2026-12-03 ([ADR-105](../../architecture/decisions/ADR-105-evidence-based-ai-quality-architecture.md)),
+which deliberately exceeds the ≤ 5 target; that deviation is recorded here, as
+ADR-105 foresaw, and the target stays as written.
 
 ---
 
@@ -545,7 +548,7 @@ not by a document:
 | Capability inventory for the port and its order | the implementation plan, separate artefact — deliberately not fixed here |
 | Migration story (Alembic or equivalent) | **resolved 2026-10-31**: Alembic with human-reviewed revisions, applied on startup — approved ahead of go-live by the product owner on 2026-10-30 ([ADR-103](../../architecture/decisions/ADR-103-schema-migrations.md)) |
 | `kernel/jobs` table and the single worker (§9 D10) | **resolved 2026-10-25**: built with the knowledge phase; extraction and the whole-novel check run on it |
-| Four proposed rules for evidence-based AI quality ([ADR-105](../../architecture/decisions/ADR-105-evidence-based-ai-quality-architecture.md), design §6.4): newly accepted statements need evidence or an explicit user origin; prompt and schema version are mandatory metadata for new analyses; a model or method change needs a versioned gold set; quality is measured before adoption | The product owner's explicit approval under §8 — proposed 2026-11-30 with the three statements; until then each is a draft requirement, not a rule |
+| Four rules for evidence-based AI quality ([ADR-105](../../architecture/decisions/ADR-105-evidence-based-ai-quality-architecture.md), design §6.4): newly accepted statements need evidence or an explicit user origin; prompt and schema version are mandatory metadata for new analyses; a model or method change needs a versioned gold set; quality is measured before adoption | **resolved 2026-12-03**: approved by the product owner and in force as rules 6–9 in `docs/_shared/CONSTRAINTS.md`; the deviation from the ≤ 5 target is recorded (§8, ADR-105) |
 
 The prove-it test is a written sentence in the PR that introduces the dependency, not
 a document: *what it saves, what it costs, what smaller thing would replace it.* A
