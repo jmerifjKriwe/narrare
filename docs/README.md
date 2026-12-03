@@ -33,7 +33,7 @@ from a fresh clone to a running stack and points at the rule pages.
 
 ## Architecture
 
-- [Constraints](_shared/CONSTRAINTS.md) — the five standing rules, the shape of a
+- [Constraints](_shared/CONSTRAINTS.md) — the nine standing rules, the shape of a
   capability, and the governance budget.
 - [Architecture spec](superpowers/specs/2026-10-21-narrare-v2-architecture-design.md)
   — why the boundaries sit where they do.

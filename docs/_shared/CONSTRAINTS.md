@@ -1,10 +1,10 @@
 # Narrare — Standing Constraints
 
-The five rules every change obeys, the shape of a capability, and where to read
+The nine rules every change obeys, the shape of a capability, and where to read
 what. The architecture authority — reasoning, boundaries and the governance
 budget — is the [v2 architecture spec](../superpowers/specs/2026-10-21-narrare-v2-architecture-design.md).
 
-## The five rules
+## The nine rules
 
 1. **One capability is one folder** under `app/capabilities/<name>/`. A capability
    never imports another capability; shared domain lives in `app/kernel/`.
@@ -28,6 +28,18 @@ budget — is the [v2 architecture spec](../superpowers/specs/2026-10-21-narrare
    plural category its language has — except a lone `many` where the language's
    set is exactly `one/many/other`; `other` remains the runtime fallback. A
    missing key is a build error.
+6. **Newly accepted statements need evidence or an explicit user origin.**
+   (design §14 rule 1, ADR-105; in force since 2026-12-03)
+7. **Prompt and schema version are mandatory metadata for new analyses.**
+   (design §14 rule 2, ADR-105; in force since 2026-12-03)
+8. **A model or method change needs a versioned gold set.**
+   (design §14 rule 3, ADR-105; in force since 2026-12-03)
+9. **Quality is measured before adoption.**
+   (design §14 rule 4, ADR-105; in force since 2026-12-03)
+
+The four rules of 2026-12-03 exceed the architecture spec's end-state target of
+at most five rules (spec §8). This is the deviation ADR-105 foresaw and records:
+deliberate, dated and recorded here rather than hidden.
 
 ## Flakes
 
@@ -76,7 +88,7 @@ commit that lands the fix.
 
 ## Changing a rule
 
-Adding a sixth rule, a registry, a check script, a hook, a required field or a
+Adding a tenth rule, a registry, a check script, a hook, a required field or a
 mandatory document is forbidden by default: report `NEEDS-APPROVAL` with the
 failure it prevents, the effort it creates per change, and the cheaper
 alternative (spec §8).

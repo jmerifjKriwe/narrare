@@ -1,8 +1,8 @@
 # Narrare — Evidence-based AI quality architecture: overall concept
 
-- Status: direction approved by the product owner on 2026-11-30. The four proposed
-  rules in §6.4 are **not** approved (`NEEDS-APPROVAL`, spec §8); the owner decides
-  them on the basis of this document.
+- Status: direction approved by the product owner on 2026-11-30. The four rules
+  in §6.4 are in force since 2026-12-03 as standing rules 6–9 in
+  [`docs/_shared/CONSTRAINTS.md`](../../_shared/CONSTRAINTS.md) (ADR-105).
 - Date: 2026-11-30 — German draft of 2026-11-26, aligned with owner decisions on
   2026-11-30, written up in English on 2026-11-30; the operating-model amendment of
   2026-12-01 and the coreference amendment of 2026-12-02 are referenced, not decided
@@ -269,29 +269,30 @@ The form, carried out on 2026-11-30:
 1. [ADR-105](../../architecture/decisions/ADR-105-evidence-based-ai-quality-architecture.md)
    carries the durable target decision.
 2. The spec change covers the affected sections: the evidence and run foundation
-   (spec §3), evaluation (spec §6), analysis (spec §11) and the four proposed rules
-   as an open decision (spec §13).
+   (spec §3), evaluation (spec §6), analysis (spec §11) and the four rules, in
+   force since 2026-12-03 (spec §13).
 3. Every building block gets its own Lane-A design with an E2E leg.
 
 The design is therefore neither the spec nor an ADR; it is the reasoning both are
 built on.
 
-### 6.4 Proposed rule changes — `NEEDS-APPROVAL`
+### 6.4 The four rules — in force since 2026-12-03
 
-> **Not approved.** The product owner approved the direction on 2026-11-30 and did
-> not approve these four rules. Each needs the three statements spec §8 demands;
-> they stand here for the owner's decision. Until a rule is approved it is a draft
-> requirement and not in force: nothing in the repository enforces it, and
-> `docs/_shared/CONSTRAINTS.md` is unchanged.
+> **Decided.** The product owner approved the direction on 2026-11-30 and the
+> four rules on 2026-12-03. Each carries the three statements spec §8 demands;
+> they stand here as the reasoning behind rules 6–9 in
+> `docs/_shared/CONSTRAINTS.md`.
 
-| Proposed rule | (1) Failure it prevents | (2) Effort per change | (3) Cheaper alternative |
+| Rule | (1) Failure it prevents | (2) Effort per change | (3) Cheaper alternative |
 | --- | --- | --- | --- |
 | Newly accepted statements need evidence or an explicit user origin | Unsubstantiated canon is taken over as truth | Every accept path must supply or resolve evidence; the existing stock must be classified | Leave evidence optional and visibly mark unverified entries |
 | Prompt and schema version are mandatory metadata for new analyses | Runs cannot be reproduced or compared | Every producer must write stable versions; old data is marked `unknown` | Store only the prompt key and a configuration hash |
 | A model or method change needs a versioned gold set | Optimisation by taste and overfitting | Curate cases, freeze splits, archive runs | A small blind A/B check without permanent infrastructure |
 | Quality is measured before adoption | Expensive regressions are noticed only by users | Maintain harness and artefacts | Adoption with limited rollback and observation |
 
-Until these rules are approved, they remain draft requirements.
+The four rules are in force since 2026-12-03 and stand as rules 6–9 in
+`docs/_shared/CONSTRAINTS.md`; the exceedance of the spec's ≤ 5 target is
+recorded as a deviation (spec §8, ADR-105).
 
 ## 7. Architecture approaches considered
 
@@ -308,7 +309,8 @@ standardised RAG answer metrics. Narrare's own metrics stay responsible for
 retrieval, scope safety and evidence quality.
 
 **Decision of 2026-11-30:** the product owner approved this direction; ADR-105
-records it. The approval does not cover the four proposed rules of §6.4.
+records it. The four rules of §6.4 are in force since 2026-12-03 and stand as
+rules 6–9 in `docs/_shared/CONSTRAINTS.md`.
 
 ## 8. Target architecture
 
@@ -429,7 +431,7 @@ The names are conceptual and not final table names.
 | SourceVersion | Immutable, referenced version of a scene or a library document | Materialised only on demand and deduplicated by content hash |
 | EvidenceSpan | Resolved quote with prefix/suffix and source version | Identity is quote plus context, not offset |
 | Statement | Claim, entity, relation or interpretation | Starts as a proposal, not as truth |
-| StatementEvidence | Link between a statement and evidence | Newly accepted statements need an origin (proposed rule 1, §6.4, not approved) |
+| StatementEvidence | Link between a statement and evidence | Newly accepted statements need an origin (rule 1, §6.4, in force since 2026-12-03) |
 | AnalysisRun | Domain shape of the Uniform Run | Holds input, method and configuration |
 | Finding | Result of a run | Has evidence, severity and uncertainty |
 | ReviewDecision | Append-only accept, reject, correct or supersede | Decisions are never overwritten in place |
@@ -453,8 +455,7 @@ The target state is:
 ### 9.5 Binding rules
 
 - A newly accepted statement has at least one piece of evidence or an explicitly
-  marked user origin. (This is proposed rule 1 of §6.4 and is not approved until
-  the owner decides it.)
+  marked user origin. (This is rule 1 of §6.4, in force since 2026-12-03.)
 - Evidence always names a concrete source version.
 - Text changes do not create a new source version automatically; only a reference
   does.
@@ -1092,11 +1093,11 @@ Questions to the owner. Resolved questions name their date.
   so that the normal form and the metrics are checked under them? (§15.1)
 - Does English join German and French as a language for the coreference LLM job,
   or does the job stay with German and French? (§11.4)
-- If the owner approves the four proposed rules of §6.4: where do they live — as
-  standing rules in `docs/_shared/CONSTRAINTS.md`, which would exceed the spec's
-  end-state target of at most five rules (spec §8), or as invariants of the
-  Lane-A designs that implement them? (Raised with the English transfer on
-  2026-11-30, not in the draft of 2026-11-26.)
+- Where the four rules of §6.4 live — **resolved 2026-12-03**: as standing rules
+  6–9 in `docs/_shared/CONSTRAINTS.md`, which exceeds the spec's end-state
+  target of at most five rules (spec §8); the deviation is recorded there and in
+  ADR-105. (Raised with the English transfer on 2026-11-30, not in the draft of
+  2026-11-26.)
 - Resolved 2026-11-30 (amended 2026-12-01): in hosted operation, is an installation
   for the embedding profile the whole instance across all users or the single
   user? (§10.3) — One user per instance, whether on the user's machine or on a
@@ -1135,8 +1136,8 @@ The next review should pay particular attention to these points:
 - Is the separation of library retrieval and manuscript analysis extensible in the
   long run without creating two competing domain models?
 - Which analysis surface justifies its permanent effort first?
-- Are the proposed governance rules and their cheaper alternatives soundly
-  reasoned?
+- Are the four governance rules and their cheaper alternatives soundly reasoned?
+  (Decided by the owner on 2026-12-03.)
 
 ## 22. Overall verdict
 
@@ -1155,4 +1156,4 @@ existing platform:
 
 The design is thereby not a second architecture record but the reasoned basis for
 ADR-105, the spec change and the later Lane-A designs. It introduces no new
-infrastructure and introduces none of the proposed rules without approval.
+infrastructure; the four rules were approved on 2026-12-03.
