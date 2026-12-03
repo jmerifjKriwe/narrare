@@ -43,7 +43,7 @@ log for the named cause:
   requirement that the database user may create tables and extensions.
 - **`NARRE_EMBEDDING_BATCH_SIZE` is not a whole number of at least 1.** The
   value is refused at startup with the variable named — instead of a bare
-  traceback, or, for a number below 1, a vendor refusal on the first upload.
+  traceback, or, for a number below 1, a local failure on the first upload.
   Leave it unset for the default of 16 texts per request.
 - **`NARRE_EMBEDDING_DIMENSIONS` is not a whole number of at least 1.** The
   value is refused at startup with the variable named — instead of a bare
