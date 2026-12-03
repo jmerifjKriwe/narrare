@@ -812,12 +812,14 @@
           "default-profile",
           "document-empty",
           "embedding-mismatch",
+          "embedding-not-configured",
           "entity-invalid",
           "entity-type-required",
           "entity-type-unknown",
           "extraction-failed",
           "job-lane-busy",
           "key-unavailable",
+          "llm-not-configured",
           "mode-unknown",
           "model-not-found",
           "no-context",
@@ -5755,7 +5757,7 @@
     },
     "/api/knowledge/consistency/{novel_id}": {
       "post": {
-        "description": "Enqueue the whole-novel consistency check. The worker does the rest;\npoll ``GET /api/jobs/{job_id}`` — the row's state is the answer.\n\nOne check runs per novel: a queued check answers that job's id (202). A\nrunning check is HTTP 409 with the coded ``job-lane-busy`` detail naming\nit — the running check already read the novel, so it could not cover edits\nsaved since; retry after it settles.\n\nRaise HTTP 404 for an absent or unowned novel. Raise HTTP 409 if setup is\nrequired, or while the novel's check lane holds a running job.",
+        "description": "Enqueue the whole-novel consistency check. The worker does the rest;\npoll ``GET /api/jobs/{job_id}`` — the row's state is the answer.\n\nOne check runs per novel: a queued check answers that job's id (202). A\nrunning check is HTTP 409 with the coded ``job-lane-busy`` detail naming\nit — the running check already read the novel, so it could not cover edits\nsaved since; retry after it settles.\n\nThe provider refusal comes first: without a serving model the answer is\nHTTP 409 ``llm-not-configured`` and no job lands. Once a provider serves,\nHTTP 404 names an absent or unowned novel. Raise HTTP 409 if setup is\nrequired, or while the novel's check lane holds a running job.",
         "operationId": "start_consistency_api_knowledge_consistency__novel_id__post",
         "parameters": [
           {
@@ -6186,7 +6188,7 @@
     },
     "/api/knowledge/extraction/{novel_id}": {
       "post": {
-        "description": "Enqueue entity extraction for a chapter. The worker does the rest; poll\n``GET /api/jobs/{job_id}`` — the row's state is the answer.\n\nOne extraction runs per novel at a time. Asking again while its job is\nqueued for the same chapter answers that job's id (202). A queued job for\nanother chapter, or any running job, is HTTP 409 with the coded\n``job-lane-busy`` detail naming that job: a running job already read its\ninputs, so it cannot cover the requested chapter's edits.\n\nRespond with HTTP 404 for an absent or unowned novel or chapter, including\na chapter from a different novel. Respond with HTTP 409 when setup is\nrequired, or when the novel's extraction lane holds work this request\ncannot reuse.",
+        "description": "Enqueue entity extraction for a chapter. The worker does the rest; poll\n``GET /api/jobs/{job_id}`` — the row's state is the answer.\n\nOne extraction runs per novel at a time. Asking again while its job is\nqueued for the same chapter answers that job's id (202). A queued job for\nanother chapter, or any running job, is HTTP 409 with the coded\n``job-lane-busy`` detail naming that job: a running job already read its\ninputs, so it cannot cover the requested chapter's edits.\n\nThe provider refusal comes first: without a serving model the answer is\nHTTP 409 ``llm-not-configured`` and no job lands. Once a provider serves,\nHTTP 404 names an absent or unowned novel or chapter, including a chapter\nfrom a different novel. Respond with HTTP 409 when setup is required, or\nwhen the novel's extraction lane holds work this request cannot reuse.",
         "operationId": "start_extraction_api_knowledge_extraction__novel_id__post",
         "parameters": [
           {

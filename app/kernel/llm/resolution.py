@@ -31,6 +31,7 @@ from uuid import UUID  # noqa: TC003
 
 from sqlalchemy.ext.asyncio import AsyncSession  # noqa: TC002
 
+from app.kernel.errors import ErrorCode, NotConfiguredError
 from app.kernel.llm.anthropic_messages import AnthropicMessagesProvider
 from app.kernel.llm.catalog import ModelInfo, effective_info
 from app.kernel.llm.contract import TextProvider  # noqa: TC001  the dataclass field names it
@@ -202,6 +203,22 @@ async def resolve_provider(
                 profile, provider, output_profile=assignment_output_profile(assignment)
             )
     return environment_provider()
+
+
+async def require_provider(session: AsyncSession, user_id: UUID, task_key: str) -> ResolvedProvider:
+    """Resolve the provider, refusing by name when no tier serves.
+
+    The JSON faces' half of the cascade: they cannot answer anything when
+    :func:`resolve_provider` returns ``None``, so the missing model becomes
+    :class:`app.kernel.errors.NotConfiguredError` with
+    :attr:`ErrorCode.LLM_NOT_CONFIGURED` and each router maps it to its own
+    coded 409. The streaming faces keep the raw cascade because they answer
+    the same condition as an SSE error frame.
+    """
+    resolved = await resolve_provider(session, user_id, task_key)
+    if resolved is None:
+        raise NotConfiguredError(ErrorCode.LLM_NOT_CONFIGURED)
+    return resolved
 
 
 def environment_provider() -> ResolvedProvider | None:

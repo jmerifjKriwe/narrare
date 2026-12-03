@@ -1505,6 +1505,29 @@ async def test_a_dying_provider_with_a_prompt_keeps_the_coded_frame(
     assert "done" not in names
 
 
+async def test_a_continuation_without_a_provider_ends_the_stream_with_the_code(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """No tier serves: the stream ends with the coded frame, before any prompt
+    assembly and with no audit row claiming a call that never ran."""
+
+    async def _missing(session: AsyncSession, user_id: UUID, task_key: str) -> None:
+        return None
+
+    monkeypatch.setattr(writing_router, "resolve_provider", _missing)
+    async with _client() as client:
+        scene_id = await _create_scene(client)
+        response = await client.post(
+            f"/api/writing/scenes/{scene_id}/continue", json={"prompt": "weiter"}
+        )
+
+    assert response.status_code == 200
+    assert event_names(response.text) == ["error"]
+    assert response.text == 'event: error\ndata: {"code": "llm-not-configured"}\n\n'
+    async with Session() as session:
+        assert await session.scalar(text("SELECT count(*) FROM llm_calls")) == 0
+
+
 async def test_a_foreign_scene_with_a_prompt_is_still_a_404() -> None:
     """The ownership door does not move for the parameter: another user's
     scene is the honest 404, prompt or no prompt, and no call runs."""

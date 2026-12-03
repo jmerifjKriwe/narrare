@@ -443,3 +443,32 @@ async def test_a_model_switch_after_ingest_answers_with_the_refusal() -> None:
         app.dependency_overrides.clear()
     assert response.status_code == 409
     assert response.json()["detail"]["code"] == "embedding-mismatch"
+
+
+async def test_a_chat_without_a_provider_ends_the_stream_with_the_code(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """No tier serves: the one error frame names the missing model, byte for byte."""
+
+    async def _missing(session: AsyncSession, user_id: UUID, task_key: str) -> None:
+        return None
+
+    monkeypatch.setattr(chat_router, "resolve_provider", _missing)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.post("/api/chat/ask", json={"question": "Wo war er?"})
+
+    assert response.status_code == 200
+    assert response.text == 'event: error\ndata: {"code": "llm-not-configured"}\n\n'
+
+
+async def test_a_chat_without_an_embedding_provider_ends_the_stream_with_the_code() -> None:
+    """The retrieval boundary is missing: the stream names the embedding, not the LLM."""
+    app.dependency_overrides[get_embedding_provider] = lambda: None
+    try:
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            response = await client.post("/api/chat/ask", json={"question": "Wo war er?"})
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 200
+    assert response.text == 'event: error\ndata: {"code": "embedding-not-configured"}\n\n'

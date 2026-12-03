@@ -42,6 +42,7 @@ from app.capabilities.prompts.schemas import (
 from app.kernel.context import BudgetImpossibleError
 from app.kernel.contracts.models import Novel
 from app.kernel.embeddings.contract import EmbeddingProvider  # noqa: TC001  the live test's param
+from app.kernel.errors import ErrorCode, NotConfiguredError
 from app.kernel.llm import (
     ASSISTANT_PREFIX,
     PURPOSE_PREFIX,
@@ -367,7 +368,11 @@ class PromptService:
         )
 
     async def prepare_live_test(
-        self, key: str, content: str | None, novel_id: UUID | None, embeddings: EmbeddingProvider
+        self,
+        key: str,
+        content: str | None,
+        novel_id: UUID | None,
+        embeddings: EmbeddingProvider | None,
     ) -> LiveTestPrepared:
         """Gate the draft, resolve the key's task, assemble the real context.
 
@@ -408,6 +413,10 @@ class PromptService:
         # The spec may ride another task's assignment: the interview is a key
         # of its own but a chat task, so the resolution uses `spec.task_key`.
         resolved = await resolve_provider(self.session, self.user_id, spec.task_key)
+        if resolved is None:
+            # No tier serves: the live test cannot exist, and the face is the
+            # named missing model rather than a generic provider failure.
+            raise NotConfiguredError(ErrorCode.LLM_NOT_CONFIGURED)
         assemble = spec.assemble
         if assemble is None:
             # Every bundled key registers one; a key without its assembly is

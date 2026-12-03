@@ -5,13 +5,15 @@ from uuid import UUID  # noqa: TC003
 from sqlalchemy.ext.asyncio import AsyncSession  # noqa: TC002
 
 from app.capabilities.chat.prompts import CHAT_KEY, sources_block
-from app.kernel.embeddings import EmbeddingProvider  # noqa: TC001
+from app.kernel.embeddings import EmbeddingProvider, require_embedding_provider
 from app.kernel.prompts import render
 from app.kernel.retrieval import Passage, PassageRepository
 
 
 class ChatService:
-    def __init__(self, session: AsyncSession, user_id: UUID, embeddings: EmbeddingProvider) -> None:
+    def __init__(
+        self, session: AsyncSession, user_id: UUID, embeddings: EmbeddingProvider | None
+    ) -> None:
         self.session = session
         self.user_id = user_id
         self.embeddings = embeddings
@@ -28,7 +30,8 @@ class ChatService:
         the chain refuses raises `PromptRenderError` — the router's error
         frame, never a silent bundled swap.
         """
-        [vector] = await self.embeddings.embed([question])
+        embeddings = require_embedding_provider(self.embeddings)
+        [vector] = await embeddings.embed([question])
         passages = await self.passages.search(vector, limit)
         prompt = await render(
             self.session,

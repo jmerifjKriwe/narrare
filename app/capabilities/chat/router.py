@@ -28,7 +28,7 @@ from app.capabilities.chat.service import ChatService
 from app.kernel.auth import current_user_id
 from app.kernel.db.session import get_session
 from app.kernel.embeddings import EmbeddingProvider, get_embedding_provider
-from app.kernel.errors import ErrorCode, coded, coded_detail
+from app.kernel.errors import ErrorCode, NotConfiguredError, coded, coded_detail
 from app.kernel.llm.audit import audited_stream
 from app.kernel.llm.contract import CompletionRequest
 from app.kernel.llm.resolution import ResolvedProvider, resolve_provider
@@ -49,7 +49,7 @@ SSE_HEADERS = {"Cache-Control": "no-cache"}
 
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
 UserDep = Annotated[UUID, Depends(current_user_id)]
-EmbeddingsDep = Annotated[EmbeddingProvider, Depends(get_embedding_provider)]
+EmbeddingsDep = Annotated[EmbeddingProvider | None, Depends(get_embedding_provider)]
 
 
 def _service(session: SessionDep, user_id: UserDep, embeddings: EmbeddingsDep) -> ChatService:
@@ -129,6 +129,14 @@ async def ask(
     """Stream a sourced answer; return HTTP 409 for incompatible source embeddings."""
     try:
         prompt, passages = await service.prepare(payload.question, payload.limit)
+    except NotConfiguredError as error:
+        # No embedding boundary serves retrieval: the one coded frame names
+        # it, and no provider call was attempted.
+        return FinalizingStreamingResponse(
+            error_events(error.code),
+            media_type="text/event-stream",
+            headers=SSE_HEADERS,
+        )
     except EmbeddingMismatchError as error:
         # A dict, not a sentence: the UI localizes this error and needs a code.
         raise HTTPException(
@@ -155,6 +163,14 @@ async def ask(
         logger.exception("chat provider resolution failed")
         return FinalizingStreamingResponse(
             error_events(ErrorCode.KEY_UNAVAILABLE),
+            media_type="text/event-stream",
+            headers=SSE_HEADERS,
+        )
+    if resolved is None:
+        # No tier serves: the one coded frame names the missing model. The
+        # stream is the surface, so this is not a 409 like the JSON faces.
+        return FinalizingStreamingResponse(
+            error_events(ErrorCode.LLM_NOT_CONFIGURED),
             media_type="text/event-stream",
             headers=SSE_HEADERS,
         )
@@ -208,6 +224,10 @@ async def take_turn(
     """Take one turn; the refusal names why nothing (or only the marks) moved."""
     try:
         return await service.take_turn(session_id, payload)
+    except NotConfiguredError as error:
+        # No language model serves the turn: a 409 with the code the surface
+        # localizes, not the generic provider-unavailable 502.
+        raise HTTPException(status_code=409, detail=coded(error.code)) from None
     except InterviewRefusalError as error:
         raise _refusal(error) from None
 

@@ -2296,6 +2296,32 @@ async def test_the_prompt_carries_the_last_twenty_turns(
 
 
 @pytest.mark.usefixtures("two_users")
+async def test_a_turn_without_a_provider_answers_409_llm_not_configured(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A cascade with no serving tier is the named missing model, not a 502:
+    the writer can fix it in Settings, and nothing was written."""
+
+    async def missing(session: AsyncSession, user_id: UUID, task_key: str) -> None:
+        return None
+
+    novel = await _seed_novel()
+    session_id = await _seed_session(novel)
+    monkeypatch.setattr(interviews, "resolve_provider", missing)
+
+    async with _client() as client:
+        response = await client.post(
+            f"/api/chat/sessions/{session_id}/turns", json={"text": "Sie heißt Mira."}
+        )
+        detail = await client.get(f"/api/chat/sessions/{session_id}")
+
+    assert response.status_code == 409
+    assert response.json()["detail"] == {"code": "llm-not-configured"}
+    assert detail.json()["turns"] == []
+    assert await _audit_rows() == []
+
+
+@pytest.mark.usefixtures("two_users")
 async def test_the_list_is_newest_first_per_state() -> None:
     """The open sessions lead, newest first; a newer closed one still follows them."""
     novel = await _seed_novel()

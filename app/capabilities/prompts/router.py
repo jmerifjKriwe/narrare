@@ -47,7 +47,7 @@ from app.capabilities.prompts.service import (
 from app.kernel.auth import current_user_id
 from app.kernel.db.session import get_session
 from app.kernel.embeddings import EmbeddingProvider, get_embedding_provider
-from app.kernel.errors import ErrorCode, coded_detail
+from app.kernel.errors import ErrorCode, NotConfiguredError, coded_detail
 from app.kernel.llm.audit import audited_stream
 from app.kernel.llm.contract import CompletionEvent, CompletionRequest, Message, error_code
 from app.kernel.llm.streaming import FinalizingStreamingResponse, answer_events
@@ -63,7 +63,7 @@ SSE_HEADERS = {"Cache-Control": "no-cache"}
 
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
 UserDep = Annotated[UUID, Depends(current_user_id)]
-EmbeddingsDep = Annotated[EmbeddingProvider, Depends(get_embedding_provider)]
+EmbeddingsDep = Annotated[EmbeddingProvider | None, Depends(get_embedding_provider)]
 
 
 def _service(session: SessionDep, user_id: UserDep) -> PromptService:
@@ -294,6 +294,10 @@ async def live_test_prompt(
         raise _errors(error) from None
     except PromptRefusedError as error:
         raise _refused(error) from None
+    except NotConfiguredError as error:
+        # The live test's model or its embedding boundary serves nothing: the
+        # coded 409 names which one, never a generic provider failure.
+        raise _coded(409, error.code, str(error)) from None
     except LiveContextMissingError as error:
         # The capability's real assembly found nothing to ride: the named
         # 409, never a sample swap.

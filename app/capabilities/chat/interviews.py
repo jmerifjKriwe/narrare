@@ -47,7 +47,7 @@ from app.capabilities.chat.schemas import (
     TurnReadback,
 )
 from app.kernel.contracts.models import ENTITY_TYPES, MAX_RELATIONS, Entity
-from app.kernel.errors import ErrorCode
+from app.kernel.errors import ErrorCode, NotConfiguredError
 from app.kernel.llm import (
     ASSISTANT_PREFIX,
     USER_PREFIX,
@@ -839,6 +839,12 @@ class InterviewService:
                 raise PromptRefusedError(str(error)) from None
             try:
                 resolved = await resolve_provider(self.session, self.user_id, CHAT_KEY)
+                if resolved is None:
+                    raise NotConfiguredError(ErrorCode.LLM_NOT_CONFIGURED)
+            except NotConfiguredError:
+                # A missing model is the router's coded 409, not the generic
+                # 502: the writer can fix it in Settings, and no call ran.
+                raise
             except Exception as error:
                 raise ProviderUnavailableError(str(error)) from None
             # The prompt's override read and resolution end here: nothing

@@ -744,6 +744,14 @@ async def continue_scene(
             media_type="text/event-stream",
             headers=SSE_HEADERS,
         )
+    if resolved is None:
+        # No tier serves: the one coded frame names the missing model. The
+        # stream is the surface, so this is not a 409 like the JSON faces.
+        return FinalizingStreamingResponse(
+            error_events(ErrorCode.LLM_NOT_CONFIGURED),
+            media_type="text/event-stream",
+            headers=SSE_HEADERS,
+        )
     # The builder sizes its slices from the resolved facts; a pair whose output
     # reserve fills the window refused there — mapped like the lost key above:
     # the one coded error frame, no provider call, no audit row. The reserve is

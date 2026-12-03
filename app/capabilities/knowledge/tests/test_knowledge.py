@@ -159,6 +159,48 @@ async def test_the_refusal_is_machine_readable_through_the_api() -> None:
     }
 
 
+async def test_upload_without_an_embedding_provider_is_a_named_409() -> None:
+    """The boundary serves nothing: the upload names the missing model and
+    writes no row."""
+    app.dependency_overrides[get_embedding_provider] = lambda: None
+    try:
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            status, body = await _post_document(client, TEXT, "Notizen")
+    finally:
+        app.dependency_overrides.clear()
+
+    assert status == 409
+    assert body["detail"] == {"code": "embedding-not-configured"}
+    async with Session() as session:
+        assert await session.scalar(sql("SELECT count(*) FROM documents")) == 0
+
+
+async def test_search_without_an_embedding_provider_is_a_named_409() -> None:
+    """Search cannot embed its query: the 409 names the embedding, not the LLM."""
+    app.dependency_overrides[get_embedding_provider] = lambda: None
+    try:
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            response = await client.post("/api/knowledge/search", json={"query": "Leuchtturm"})
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == "embedding-not-configured"
+
+
+async def test_reembed_without_an_embedding_provider_is_a_named_409() -> None:
+    """Re-embedding has no model to re-embed through: the same named 409."""
+    app.dependency_overrides[get_embedding_provider] = lambda: None
+    try:
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            response = await client.post("/api/knowledge/reembed")
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == "embedding-not-configured"
+
+
 async def test_reembed_rebuilds_the_corpus_at_the_new_width() -> None:
     """The switch's fix: every stored chunk is re-embedded at the model's
     width, so the corpus answers again. The refusal is the document guard's;

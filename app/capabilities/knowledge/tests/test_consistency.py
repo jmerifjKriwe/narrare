@@ -355,7 +355,7 @@ async def test_a_malformed_answer_fails_the_job_and_writes_nothing(
     """Verify invalid provider output exhausts retries without findings or audit rows."""
     import app.capabilities.knowledge.jobs as jobs
 
-    monkeypatch.setattr(jobs, "resolve_provider", _resolving(_GarbageProvider()))
+    monkeypatch.setattr(jobs, "require_provider", _resolving(_GarbageProvider()))
 
     async with _client() as client:
         novel_id = await _novel_with_chapters(client, CONTRADICTING_BODIES)
@@ -600,7 +600,7 @@ async def test_a_novel_beyond_the_bound_is_checked_in_groups(
     import app.capabilities.knowledge.jobs as jobs
 
     provider = _ScriptedProvider((_findings_json("Mira altert"), _findings_json("Tom altert")))
-    monkeypatch.setattr(jobs, "resolve_provider", _resolving(provider))
+    monkeypatch.setattr(jobs, "require_provider", _resolving(provider))
 
     async with _client() as client:
         novel_id = await _novel_with_chapters(client, ("x" * 12_000, "y" * 12_000))
@@ -622,7 +622,7 @@ async def test_the_same_summary_from_two_groups_is_filed_once(
     import app.capabilities.knowledge.jobs as jobs
 
     provider = _ScriptedProvider((_findings_json("Mira altert"), _findings_json("Mira altert")))
-    monkeypatch.setattr(jobs, "resolve_provider", _resolving(provider))
+    monkeypatch.setattr(jobs, "require_provider", _resolving(provider))
 
     async with _client() as client:
         novel_id = await _novel_with_chapters(client, ("x" * 12_000, "y" * 12_000))
@@ -642,7 +642,7 @@ async def test_an_oversized_chapter_is_skipped_by_name(
     import app.capabilities.knowledge.jobs as jobs
 
     provider = _ScriptedProvider((_findings_json(),))
-    monkeypatch.setattr(jobs, "resolve_provider", _resolving(provider))
+    monkeypatch.setattr(jobs, "require_provider", _resolving(provider))
 
     async with _client() as client:
         novel_id = await _novel_with_chapters(client, ("x" * 20_001, "Mira ist 34."))
@@ -665,7 +665,7 @@ async def test_a_novel_of_only_oversized_chapters_makes_no_call(
     import app.capabilities.knowledge.jobs as jobs
 
     provider = _ScriptedProvider(())
-    monkeypatch.setattr(jobs, "resolve_provider", _resolving(provider))
+    monkeypatch.setattr(jobs, "require_provider", _resolving(provider))
 
     async with _client() as client:
         novel_id = await _novel_with_chapters(client, ("x" * 20_001, "y" * 20_001))
@@ -682,3 +682,47 @@ async def test_a_novel_of_only_oversized_chapters_makes_no_call(
             {"position": 1, "title": "Später"},
         ],
     }
+
+
+async def test_enqueueing_a_consistency_check_without_a_provider_answers_409(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The check's enqueue refuses before the lane, like the extraction's."""
+    import app.kernel.llm.resolution as resolution
+
+    async def missing(session: AsyncSession, user_id: UUID, task_key: str) -> None:
+        return None
+
+    monkeypatch.setattr(resolution, "resolve_provider", missing)
+    async with _client() as client:
+        novel_id = await _novel_with_chapters(client, AGREEING_BODIES)
+        response = await client.post(f"/api/knowledge/consistency/{novel_id}")
+
+    assert response.status_code == 409
+    assert response.json()["detail"] == {"code": "llm-not-configured"}
+    async with Session() as session:
+        assert await session.scalar(text("SELECT count(*) FROM jobs")) == 0
+
+
+async def test_a_consistency_runner_without_a_provider_fails_the_job_by_name(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The runner's own check is the race guard: a job whose provider vanished
+    ends failed, and its recorded failure carries the code the lane renders."""
+    import app.capabilities.knowledge.jobs as jobs
+    from app.kernel.errors import ErrorCode, NotConfiguredError
+
+    async def missing(session: AsyncSession, user_id: UUID, task_key: str) -> ResolvedProvider:
+        raise NotConfiguredError(ErrorCode.LLM_NOT_CONFIGURED)
+
+    async with _client() as client:
+        novel_id = await _novel_with_chapters(client, AGREEING_BODIES)
+        job_id = await _enqueue_check(client, novel_id)
+        monkeypatch.setattr(jobs, "require_provider", missing)
+        assert await _run_lane_once() is True
+        assert await _run_lane_once() is True
+        job = (await client.get(f"/api/jobs/{job_id}")).json()
+
+    assert job["status"] == "failed"
+    assert job["error"] == "llm-not-configured"
+    assert job["result"] is None

@@ -149,7 +149,9 @@ export interface paths {
          *     it — the running check already read the novel, so it could not cover edits
          *     saved since; retry after it settles.
          *
-         *     Raise HTTP 404 for an absent or unowned novel. Raise HTTP 409 if setup is
+         *     The provider refusal comes first: without a serving model the answer is
+         *     HTTP 409 ``llm-not-configured`` and no job lands. Once a provider serves,
+         *     HTTP 404 names an absent or unowned novel. Raise HTTP 409 if setup is
          *     required, or while the novel's check lane holds a running job.
          */
         post: operations["start_consistency_api_knowledge_consistency__novel_id__post"];
@@ -337,10 +339,11 @@ export interface paths {
          *     ``job-lane-busy`` detail naming that job: a running job already read its
          *     inputs, so it cannot cover the requested chapter's edits.
          *
-         *     Respond with HTTP 404 for an absent or unowned novel or chapter, including
-         *     a chapter from a different novel. Respond with HTTP 409 when setup is
-         *     required, or when the novel's extraction lane holds work this request
-         *     cannot reuse.
+         *     The provider refusal comes first: without a serving model the answer is
+         *     HTTP 409 ``llm-not-configured`` and no job lands. Once a provider serves,
+         *     HTTP 404 names an absent or unowned novel or chapter, including a chapter
+         *     from a different novel. Respond with HTTP 409 when setup is required, or
+         *     when the novel's extraction lane holds work this request cannot reuse.
          */
         post: operations["start_extraction_api_knowledge_extraction__novel_id__post"];
         delete?: never;
@@ -2120,7 +2123,7 @@ export interface components {
          *     serializes as itself.
          * @enum {string}
          */
-        ErrorCode: "archive_invalid" | "budget-refused" | "default-profile" | "document-empty" | "embedding-mismatch" | "entity-invalid" | "entity-type-required" | "entity-type-unknown" | "extraction-failed" | "job-lane-busy" | "key-unavailable" | "mode-unknown" | "model-not-found" | "no-context" | "not-found" | "order_mismatch" | "output-profile" | "prompt-refused" | "provider-auth" | "provider-error" | "provider-has-models" | "provider-unavailable" | "rate-limited" | "relation-duplicate" | "relation-limit" | "relation-target-invalid" | "scene_conflict" | "session-closed" | "suggestion-mismatch" | "target_not_empty" | "unknown";
+        ErrorCode: "archive_invalid" | "budget-refused" | "default-profile" | "document-empty" | "embedding-mismatch" | "embedding-not-configured" | "entity-invalid" | "entity-type-required" | "entity-type-unknown" | "extraction-failed" | "job-lane-busy" | "key-unavailable" | "llm-not-configured" | "mode-unknown" | "model-not-found" | "no-context" | "not-found" | "order_mismatch" | "output-profile" | "prompt-refused" | "provider-auth" | "provider-error" | "provider-has-models" | "provider-unavailable" | "rate-limited" | "relation-duplicate" | "relation-limit" | "relation-target-invalid" | "scene_conflict" | "session-closed" | "suggestion-mismatch" | "target_not_empty" | "unknown";
         /**
          * ExportDone
          * @description The receipt of a path export: where it went and how much.

@@ -23,6 +23,7 @@ from os import environ
 from app.kernel.embeddings.contract import EmbeddingProvider
 from app.kernel.embeddings.fake import FakeEmbeddingProvider
 from app.kernel.embeddings.openai_compat import OpenAICompatibleEmbeddingProvider
+from app.kernel.errors import ErrorCode, NotConfiguredError
 
 EMBEDDING_PROVIDERS: dict[str, Callable[[], EmbeddingProvider]] = {
     "fake": FakeEmbeddingProvider,
@@ -34,6 +35,7 @@ __all__ = [
     "EmbeddingProvider",
     "FakeEmbeddingProvider",
     "get_embedding_provider",
+    "require_embedding_provider",
 ]
 
 
@@ -63,3 +65,18 @@ def get_embedding_provider() -> EmbeddingProvider | None:
             "set NARRE_ALLOW_FAKE=1 to allow it"
         )
     return EMBEDDING_PROVIDERS[name]()
+
+
+def require_embedding_provider(provider: EmbeddingProvider | None) -> EmbeddingProvider:
+    """The provider, or the named refusal that no embedding model serves.
+
+    The consumers that embed text — ingest, search, re-embed, chat retrieval,
+    the prompts live test — cannot proceed without a boundary; each maps
+    :class:`app.kernel.errors.NotConfiguredError` carrying
+    :attr:`ErrorCode.EMBEDDING_NOT_CONFIGURED` to its 409 or SSE error frame.
+    A surface that never embeds (listing documents, entity CRUD) never calls
+    this, so a missing embedding boundary does not close it.
+    """
+    if provider is None:
+        raise NotConfiguredError(ErrorCode.EMBEDDING_NOT_CONFIGURED)
+    return provider

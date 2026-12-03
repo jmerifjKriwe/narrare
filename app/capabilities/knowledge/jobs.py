@@ -30,7 +30,7 @@ from app.capabilities.knowledge.repository import (
 )
 from app.kernel.contracts.models import ENTITY_TYPES, Chapter, Novel, Scene
 from app.kernel.llm.audit import record_call
-from app.kernel.llm.resolution import resolve_provider
+from app.kernel.llm.resolution import require_provider
 from app.kernel.llm.structured import AuditedCall, MalformedAnswerError, ask_structured
 from app.kernel.prompts import render
 
@@ -358,7 +358,7 @@ async def extract_entities(
         extraction_variables(chapter_title=chapter.title, body=body[:BODY_LIMIT]),
         novel_id=chapter.novel_id,
     )
-    resolved = await resolve_provider(session, job.user_id, "knowledge.extract-entities")
+    resolved = await require_provider(session, job.user_id, "knowledge.extract-entities")
 
     async def audit(call: AuditedCall) -> None:
         # The audit row rides the handler's terminal commit with the rows it
@@ -490,7 +490,7 @@ async def check_consistency(
     canon = [(entity.name, entity.type) for entity in entities]
     prose = await prose_by_chapter(session, job.user_id, [chapter.id for chapter in chapters])
     groups, skipped = chapter_groups(chapters, prose)
-    resolved = await resolve_provider(session, job.user_id, "knowledge.check-consistency")
+    resolved = await require_provider(session, job.user_id, "knowledge.check-consistency")
 
     async def audit(call: AuditedCall) -> None:
         # One row per pass, riding the terminal commit with the findings: a

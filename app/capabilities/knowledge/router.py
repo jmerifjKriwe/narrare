@@ -45,14 +45,14 @@ from app.capabilities.knowledge.service import (
 from app.kernel.auth import SetupRequiredError, current_user_id
 from app.kernel.db.session import get_session
 from app.kernel.embeddings import EmbeddingProvider, get_embedding_provider
-from app.kernel.errors import ErrorCode, coded, coded_detail
+from app.kernel.errors import ErrorCode, NotConfiguredError, coded, coded_detail
 from app.kernel.retrieval import EmbeddingMismatchError
 
 router = APIRouter(prefix="/api/knowledge", tags=["knowledge"])
 
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
 UserDep = Annotated[UUID, Depends(current_user_id)]
-EmbeddingsDep = Annotated[EmbeddingProvider, Depends(get_embedding_provider)]
+EmbeddingsDep = Annotated[EmbeddingProvider | None, Depends(get_embedding_provider)]
 
 
 def _service(session: SessionDep, user_id: UserDep, embeddings: EmbeddingsDep) -> KnowledgeService:
@@ -80,6 +80,9 @@ async def upload_document(
         raise HTTPException(status_code=422, detail="document needs a title or a filename")
     try:
         document = await service.ingest(resolved, text)
+    except NotConfiguredError as error:
+        # No embedding boundary serves ingest: the named 409, and no row.
+        raise HTTPException(status_code=409, detail=coded(error.code)) from None
     except EmptyDocumentError:
         raise HTTPException(
             status_code=422,
@@ -116,6 +119,8 @@ async def reembed(service: ServiceDep) -> ReembedResult:
     """Re-embed the corpus through the configured model: the mismatch fix."""
     try:
         return await service.reembed()
+    except NotConfiguredError as error:
+        raise HTTPException(status_code=409, detail=coded(error.code)) from None
     except SetupRequiredError:
         raise HTTPException(status_code=409, detail="setup required") from None
 
@@ -124,6 +129,8 @@ async def reembed(service: ServiceDep) -> ReembedResult:
 async def search(payload: SearchRequest, service: ServiceDep) -> list[SearchHit]:
     try:
         hits = await service.search(payload.query, payload.limit)
+    except NotConfiguredError as error:
+        raise HTTPException(status_code=409, detail=coded(error.code)) from None
     except EmbeddingMismatchError as error:
         raise HTTPException(
             status_code=409,
@@ -154,13 +161,17 @@ async def start_extraction(
     ``job-lane-busy`` detail naming that job: a running job already read its
     inputs, so it cannot cover the requested chapter's edits.
 
-    Respond with HTTP 404 for an absent or unowned novel or chapter, including
-    a chapter from a different novel. Respond with HTTP 409 when setup is
-    required, or when the novel's extraction lane holds work this request
-    cannot reuse.
+    The provider refusal comes first: without a serving model the answer is
+    HTTP 409 ``llm-not-configured`` and no job lands. Once a provider serves,
+    HTTP 404 names an absent or unowned novel or chapter, including a chapter
+    from a different novel. Respond with HTTP 409 when setup is required, or
+    when the novel's extraction lane holds work this request cannot reuse.
     """
     try:
         job = await service.enqueue_extraction(novel_id, payload.chapter_id)
+    except NotConfiguredError as error:
+        # No model serves the run: refuse before the lane, so no job lands.
+        raise HTTPException(status_code=409, detail=coded(error.code)) from None
     except NotFoundError:
         raise HTTPException(status_code=404, detail="novel or chapter not found") from None
     except JobLaneBusyError as busy:
@@ -266,11 +277,16 @@ async def start_consistency(novel_id: UUID, service: ServiceDep) -> ConsistencyA
     it — the running check already read the novel, so it could not cover edits
     saved since; retry after it settles.
 
-    Raise HTTP 404 for an absent or unowned novel. Raise HTTP 409 if setup is
+    The provider refusal comes first: without a serving model the answer is
+    HTTP 409 ``llm-not-configured`` and no job lands. Once a provider serves,
+    HTTP 404 names an absent or unowned novel. Raise HTTP 409 if setup is
     required, or while the novel's check lane holds a running job.
     """
     try:
         job = await service.enqueue_consistency(novel_id)
+    except NotConfiguredError as error:
+        # No model serves the run: refuse before the lane, so no job lands.
+        raise HTTPException(status_code=409, detail=coded(error.code)) from None
     except NotFoundError:
         raise HTTPException(status_code=404, detail="novel not found") from None
     except JobLaneBusyError as busy:

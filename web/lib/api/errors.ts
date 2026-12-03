@@ -94,12 +94,16 @@ export const CODE_KEY: Record<ErrorCode, MessageKey> = {
   "default-profile": "errors.defaultProfile",
   "document-empty": "errors.documentEmpty",
   "embedding-mismatch": "errors.embeddingMismatch",
+  // Task 3 names these in the catalogs; until then the generic refusal keeps
+  // the mapping exhaustive so the type gate can see the new wire codes.
+  "embedding-not-configured": "errors.refused",
   "entity-invalid": "errors.refused",
   "entity-type-required": "errors.refused",
   "entity-type-unknown": "errors.refused",
   "extraction-failed": "errors.answerUnreadable",
   "job-lane-busy": "errors.jobLaneBusy",
   "key-unavailable": "errors.keyUnavailable",
+  "llm-not-configured": "errors.refused",
   "mode-unknown": "errors.refused",
   "model-not-found": "errors.modelNotFound",
   "no-context": "errors.noContext",

@@ -24,6 +24,7 @@ from typing import Final
 
 from app.capabilities.chat.repository import EntityRosterRepository
 from app.kernel.contracts.models import Entity  # noqa: TC001
+from app.kernel.embeddings import require_embedding_provider
 from app.kernel.llm import (
     ASSISTANT_PREFIX,
     INTERVIEW_MARKERS,
@@ -385,7 +386,8 @@ async def _assemble_live(context: LiveTestContext) -> AssembledContext:
     (or the effective chain) is the source; the import-free assembly reads
     only the kernel, so the registry's import-time build never cycles.
     """
-    [vector] = await context.embeddings.embed([_SAMPLE_QUESTION])
+    embeddings = require_embedding_provider(context.embeddings)
+    [vector] = await embeddings.embed([_SAMPLE_QUESTION])
     passages = await PassageRepository(context.session, context.user_id).search(
         vector, RETRIEVAL_LIMIT
     )
