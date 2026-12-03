@@ -275,7 +275,13 @@ docker run -d --name narrare --restart unless-stopped -p 8000:8000 \
 ```
 
 Keep your existing database values. An upgrade needs no AI variable: an
-instance with no provider starts and says that no model is configured.
+instance with no provider starts and says that no model is configured. One
+exception needs your hand: an install that still carries `NARRE_LLM_PROVIDER=fake`
+or `NARRE_EMBEDDING_PROVIDER=fake` from an earlier release (the Unraid template
+used to ship the former as a default) must remove those values — or replace
+them with real providers — before the new image starts. The fake answers only
+under `NARRE_ALLOW_FAKE=1`, and the API refuses an explicit `fake` without the
+switch, naming both variables.
 
 Two things to know:
 

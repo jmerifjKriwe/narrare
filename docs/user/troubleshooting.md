@@ -50,6 +50,12 @@ log for the named cause:
   server may omit the key. The
   [environment tier section](install.md#chat-models-from-the-environment)
   covers the four values and why a LAN server needs its own base URL.
+- **An explicit `fake` provider without the development switch.** Narrare
+  refuses to start and names `NARRE_ALLOW_FAKE`. This is the leftover of an
+  install that upgraded with `NARRE_LLM_PROVIDER=fake` or
+  `NARRE_EMBEDDING_PROVIDER=fake` still set: remove those values to start
+  without AI, or set the switch for development. The
+  [upgrade section](install.md#upgrading) has the details.
 - **`NARRE_ALLOWED_ORIGINS` is invalid.** A malformed origin stops startup
   instead of turning every browser write into a 403. An origin is exactly
   `scheme://host[:port]`: no path, query, fragment, trailing slash or user
