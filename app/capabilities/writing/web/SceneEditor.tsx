@@ -40,13 +40,13 @@
  * the scene's own words until Tab accepts. Three faces: KACHEL 7's
  * streaming chrome (the pulsing „ARIA schreibt …" chip, the block cursor),
  * the light draft's pending preview (italic, the writing area's ink, the
- * [Tab] keycap pill at the seat, [Ctrl+Enter] when the caret is in a list) and
+ * [Tab] keycap pill at the seat, [Mod+Enter] when the caret is in a list) and
  * KACHEL 8's corrected error face (the Grund chip, the calm title, the
  * reassurance, Erneut versuchen / Verwerfen). The
  * keyboard contract is the ghost's own: Tab accepts at the prose's seat — the
  * empty selection at the end of the last top-level paragraph — Esc dismisses
- * in the CAPTURE phase while the prose has the floor; Ctrl+Enter
- * (Cmd+Enter on macOS) accepts from anywhere in the prose. A
+ * in the CAPTURE phase while the prose has the floor; Mod+Enter
+ * (Cmd+Enter on macOS, Ctrl+Enter elsewhere) accepts from anywhere in the prose. A
  * foreground dialog, drawer or guard stands that contract down (#1012):
  * its own keyboard owns the press, and the ghost waits for the next one.
  * The ghost's voice is a visually-hidden live region that stands empty at
@@ -357,9 +357,9 @@ function GhostStreaming({ text }: { text: string }) {
  *  draws the very structure acceptance inserts: paragraphs, hard breaks,
  *  emphasis, strong, thematic breaks and lists, never the raw markers. The
  *  pill is a real button (the dark face draws it as one): pointer users accept
- *  by click, the keyboard by Tab at the seat, Ctrl+Enter from anywhere, or
+ *  by click, the keyboard by Tab at the seat, Mod+Enter from anywhere, or
  *  Enter on the pill itself. Inside a list, Tab is the list's indent key, so
- *  the pill names Ctrl+Enter instead. The preview is NOT a live region — a
+ *  the pill names the platform's Mod+Enter instead. The preview is NOT a live region — a
  *  span mounted populated never speaks; the arrival is announced by the
  *  editor's hidden region at the transition instead. */
 function GhostPending({

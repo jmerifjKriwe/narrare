@@ -723,7 +723,13 @@ export function WorkspacePage() {
     const entry = activeEntryRef.current;
     if (entry === null) return "writing.workspace.split.failed";
     const flushed = await autosaveRef.current.flush();
-    if (flushed === "failed") return "writing.workspace.split.failed";
+    // Every non-success answer is fatal here: `failed` means the words never
+    // landed, and `stale` means the draft was retired mid-flight — the live
+    // document no longer matches the stamp the split would carry. Only a
+    // clean or landed flush may hand the split a guard.
+    if (flushed !== "clean" && flushed !== "saved") {
+      return "writing.workspace.split.failed";
+    }
     const expectedVersion = autosaveRef.current.documentVersion();
     try {
       const result = await splitScene.mutateAsync({

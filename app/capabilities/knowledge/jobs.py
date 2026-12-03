@@ -294,13 +294,14 @@ async def prose_by_chapter(
     projected to plain text and joined in position order with a blank line,
     the manuscript's paragraph seam. A chapter is a grouping shell now — its
     prose lives on its scenes — so the jobs read the scenes, never the retired
-    chapter body. The projection is spec §8's: the extraction and consistency
-    prompts receive words, never the storage's Markdown markers (``- ``,
-    ``---``, ``**``). The join is the one convention the interchange export
-    shares: a single-scene chapter reads back verbatim (the migration's wrap),
-    an empty chapter reads "". Scoped to the job's owner; chapters without
-    scenes have no entry and the caller's ``.get(..., "")`` answers the empty
-    prose.
+    chapter body. Each body is projected through the scene profile before the
+    join, so a single-scene chapter reads back as that scene's plain
+    projection (the migration's wrap included), not its stored Markdown bytes.
+    The projection is spec §8's: the extraction and consistency prompts
+    receive words, never the storage's Markdown markers (``- ``, ``---``,
+    ``**``). The join is the one convention the interchange export shares: an
+    empty chapter reads "". Scoped to the job's owner; chapters without scenes
+    have no entry and the caller's ``.get(..., "")`` answers the empty prose.
     """
     if not chapter_ids:
         return {}

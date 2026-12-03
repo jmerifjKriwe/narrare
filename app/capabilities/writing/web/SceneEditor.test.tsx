@@ -1758,8 +1758,17 @@ describe("the confirmed split — the draft at the caret, the panel, the shortcu
   });
 
   it("locks the toolbar and the ghost pill while the split panel stands", async () => {
+    const continuation: Continuation = {
+      phase: "pending",
+      text: "Der Vorschlag steht.",
+      errorCode: null,
+      start: () => {},
+      dismiss: () => {},
+      retry: () => {},
+    };
     const { editor } = await mount("Erster Absatz.\n\nZweiter Absatz.", {
       onSplit: async () => null,
+      continuation,
     });
     select(editor, "Zweiter Absatz.");
     fireEvent.keyDown(screen.getByRole("textbox"), {
@@ -1776,6 +1785,10 @@ describe("the confirmed split — the draft at the caret, the panel, the shortcu
       name: `${de["writing.workspace.editor.divider"]}: —`,
     }) as HTMLButtonElement;
     expect(divider.disabled).toBe(true);
+    // The ghost's acceptance would die with the same lock: its pill is a
+    // disabled affordance while the panel stands, not a button that looks live.
+    const pill = screen.getByRole("button", { name: /Vorschlag übernehmen/ }) as HTMLButtonElement;
+    expect(pill.disabled).toBe(true);
   });
 
   it("Escape does nothing while the confirm is on the wire", async () => {
