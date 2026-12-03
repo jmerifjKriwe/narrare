@@ -138,8 +138,9 @@ The formatting wave — italic and bold in scene text — has its design of
    brainstorm. Each is a prompt key, a slot list and a sink on the session
    substrate — which is why they come before the families that would otherwise
    each grow their own dialogue box.
-2. **Analysis** — readability and coreference first (deterministic, no model), then
-   beta reader, sentiment, POV, voice profiles and drift. The drafts exist for four
+2. **Analysis** — readability first (deterministic, no model); coreference follows
+   with a model provider, no rule stage (owner decision 2026-12-02), then beta
+   reader, sentiment, POV, voice profiles and drift. The drafts exist for four
    screens; seven families still need one.
 3. **Writing AI** — rewrite, new chapter, inline suggestions, unblock, co-author.
    Rides the proposal contract.

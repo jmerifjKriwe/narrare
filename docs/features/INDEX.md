@@ -137,7 +137,7 @@ roadmap's design-debt section.
 | Sentiment and emotional curve (ANAL-002) | The emotional arc made visible | `idea` | `3` |
 | Readability (ANAL-003) | Complexity measured, with suggestions | `idea` | `3` |
 | POV analysis (ANAL-004) | Head-hopping and knowledge leakage | `idea` | `3` |
-| Coreference (ANAL-005) | Ambiguous pronouns, found | `idea` | `3` |
+| Coreference (ANAL-005) | Ambiguous pronouns, found with a model provider | `idea` | `3` |
 | Author voice (ANAL-007) | A profile of how this author writes | `idea` | `3` |
 | Character voice (ANAL-008) | A profile per character | `idea` | `3` |
 | Voice drift (ANAL-009) | Where a voice changes across chapters | `idea` | `3` |
