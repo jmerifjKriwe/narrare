@@ -62,6 +62,7 @@ from app.capabilities.settings.schemas import (
 )
 from app.capabilities.settings.service import SettingsService
 from app.kernel.auth import SetupRequiredError, current_user_id
+from app.kernel.configuration import fakes_allowed
 from app.kernel.contracts.models import User
 from app.kernel.db.session import get_session
 from app.kernel.errors import ErrorCode, coded_detail
@@ -473,17 +474,18 @@ async def list_tasks(service: ModelServiceDep) -> list[TaskEffectiveRead]:
 
 @router.get("/driver", response_model=DriverRead)
 async def get_driver(service: ModelServiceDep) -> DriverRead:
-    """The instance's driver kind as one word: ``fake`` while every
-    assignable task's serving tier is the fake adapter, else
-    ``configured``.
+    """The instance's driver kind as one word, and whether fakes are allowed:
+    ``unconfigured`` while nothing serves, ``fake`` while every serving tier
+    is the fake adapter, else ``configured``.
 
     The offline card's one-word truth, the tasks read's own resolution
     reduced — so its failure is the tasks read's failure: a provider whose
     key its tier can no longer produce fails the read by name (502, the
-    same mapping as the tasks read), and the card claims nothing.
+    same mapping as the tasks read), and the card claims nothing. The
+    switch's own answer rides beside the word.
     """
     try:
         kind = await service.driver()
     except KeyUnavailableError as error:
         raise HTTPException(status_code=502, detail=str(error)) from None
-    return DriverRead(kind=kind)
+    return DriverRead(kind=kind, fakeAllowed=fakes_allowed())

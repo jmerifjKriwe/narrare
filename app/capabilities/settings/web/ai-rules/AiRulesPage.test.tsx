@@ -60,7 +60,7 @@ let models: unknown[];
 let tasks: unknown[];
 let assignments: unknown[];
 let novels: unknown[];
-let driverKind: "fake" | "configured" | { fail: true };
+let driverKind: "fake" | "configured" | "unconfigured" | { fail: true };
 
 function provider(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
@@ -170,9 +170,9 @@ function scriptReads() {
     if (path === "/api/settings/tasks") return { data: tasks, response: ok() };
     if (path === "/api/settings/driver") {
       if (typeof driverKind === "object") {
-        return { data: undefined, response: new Response(null, { status: 500 }) };
+        return { data: undefined, response: new Response(null, { status: 502 }) };
       }
-      return { data: { kind: driverKind }, response: ok() };
+      return { data: { kind: driverKind, fakeAllowed: driverKind !== "unconfigured" }, response: ok() };
     }
     if (path === "/api/writing/novels") return { data: novels, response: ok() };
     throw new Error(`unexpected GET: ${path}`);
@@ -314,7 +314,7 @@ describe("the honest gates — loading, outage, retry", () => {
       if (path === "/api/settings/presets") return { data: presets, response: ok() };
       if (path === "/api/settings/assignments") return { data: [], response: ok() };
       if (path === "/api/settings/tasks") return { data: tasks, response: ok() };
-      if (path === "/api/settings/driver") return { data: { kind: "fake" }, response: ok() };
+      if (path === "/api/settings/driver") return { data: { kind: "fake", fakeAllowed: true }, response: ok() };
       throw new Error(`unexpected GET: ${path}`);
     });
     renderPage();
@@ -326,7 +326,7 @@ describe("the honest gates — loading, outage, retry", () => {
       if (path === "/api/settings/presets") return { data: presets, response: ok() };
       if (path === "/api/settings/assignments") return { data: [], response: ok() };
       if (path === "/api/settings/tasks") return { data: tasks, response: ok() };
-      if (path === "/api/settings/driver") return { data: { kind: "fake" }, response: ok() };
+      if (path === "/api/settings/driver") return { data: { kind: "fake", fakeAllowed: true }, response: ok() };
       throw new Error(`unexpected GET: ${path}`);
     });
     fireEvent.click(screen.getByRole("button", { name: de["settings.retry"] }));
@@ -344,7 +344,7 @@ describe("the honest gates — loading, outage, retry", () => {
       }
       if (path === "/api/settings/assignments") return { data: assignments, response: ok() };
       if (path === "/api/settings/tasks") return { data: tasks, response: ok() };
-      if (path === "/api/settings/driver") return { data: { kind: driverKind }, response: ok() };
+      if (path === "/api/settings/driver") return { data: { kind: driverKind, fakeAllowed: true }, response: ok() };
       if (path === "/api/writing/novels") return { data: novels, response: ok() };
       throw new Error(`unexpected GET: ${path}`);
     });
@@ -927,7 +927,7 @@ describe("the modelle section — defaults, test faces, discovery, the delete", 
       if (path === "/api/settings/models") return { data: models, response: ok() };
       if (path === "/api/settings/assignments") return { data: assignments, response: ok() };
       if (path === "/api/settings/tasks") return { data: tasks, response: ok() };
-      if (path === "/api/settings/driver") return { data: { kind: "fake" }, response: ok() };
+      if (path === "/api/settings/driver") return { data: { kind: "fake", fakeAllowed: true }, response: ok() };
       if (path === "/api/writing/novels") return { data: novels, response: ok() };
       throw new Error(`unexpected GET: ${path}`);
     });
@@ -948,7 +948,7 @@ describe("the modelle section — defaults, test faces, discovery, the delete", 
       if (path === "/api/settings/models") return { data: models, response: ok() };
       if (path === "/api/settings/assignments") return { data: assignments, response: ok() };
       if (path === "/api/settings/tasks") return { data: tasks, response: ok() };
-      if (path === "/api/settings/driver") return { data: { kind: "fake" }, response: ok() };
+      if (path === "/api/settings/driver") return { data: { kind: "fake", fakeAllowed: true }, response: ok() };
       if (path === "/api/writing/novels") return { data: novels, response: ok() };
       throw new Error(`unexpected GET: ${path}`);
     });
@@ -966,7 +966,7 @@ describe("the modelle section — defaults, test faces, discovery, the delete", 
       if (path === "/api/settings/models") return { data: models, response: ok() };
       if (path === "/api/settings/assignments") return { data: assignments, response: ok() };
       if (path === "/api/settings/tasks") return { data: tasks, response: ok() };
-      if (path === "/api/settings/driver") return { data: { kind: "fake" }, response: ok() };
+      if (path === "/api/settings/driver") return { data: { kind: "fake", fakeAllowed: true }, response: ok() };
       if (path === "/api/writing/novels") return { data: novels, response: ok() };
       throw new Error(`unexpected GET: ${path}`);
     });
@@ -1721,6 +1721,59 @@ describe("the system diagnose — only what the reads answer", () => {
 
     cleanup();
     queryClient.clear();
+    driverKind = { fail: true };
+    scriptReads();
+    renderPage();
+    await screen.findAllByTestId("task-row");
+    await waitFor(() => expect(screen.queryByTestId("driver-card")).toBeNull());
+  });
+
+  it("unconfigured: the card says so and links to the providers; a task without a model reads not configured", async () => {
+    driverKind = "unconfigured";
+    const noTier = {
+      kind: "none",
+      profile_id: null,
+      profile_name: null,
+      output_profile: null,
+      resolved_output_tokens: null,
+    };
+    tasks = [
+      task(noTier),
+      task({ ...noTier, task_key: "chat.ask" }),
+      task({ ...noTier, task_key: "knowledge.extract-entities" }),
+      task({ ...noTier, task_key: "knowledge.check-consistency" }),
+      task({
+        task_key: "settings.test",
+        profile_id: null,
+        profile_name: null,
+        kind: "audit",
+        assignable: false,
+        output_profile: null,
+        resolved_output_tokens: null,
+      }),
+    ];
+    renderPage();
+    await screen.findAllByTestId("task-row");
+
+    const card = await screen.findByTestId("driver-card");
+    expect(card.getAttribute("data-driver-kind")).toBe("unconfigured");
+    expect(card.textContent).toContain(de["settings.ai.diag.unconfiguredTitle"]);
+    expect(within(card).getByRole("link").getAttribute("href")).toBe("#sektion-provider");
+
+    const row = taskRow("writing.continuation");
+    expect(row.textContent).toContain(de["settings.ai.task.notConfigured"]);
+    expect(row.textContent).toContain("—");
+    expect(row.textContent).not.toContain(de["settings.ai.task.fakeMark"]);
+
+    // The screen no longer promises an offline driver anywhere: the old
+    // guarantee sentence and the fake-driver wording are gone while the
+    // unconfigured card stands.
+    expect(screen.getByText(de["settings.ai.guarantee.body"])).toBeTruthy();
+    expect(document.body.textContent).not.toContain("Offline-Fake-Treiber");
+    expect(document.body.textContent).not.toContain("Offline-Treiber");
+  });
+
+  it("a lost key shows no card, unconfigured or otherwise", async () => {
     driverKind = { fail: true };
     scriptReads();
     renderPage();

@@ -17,7 +17,8 @@
  *   the editor's selection, so a pick in flight or refused can neither
  *   invent a cap nor hide one). The fake driver's mark rides the
  *   chip when the cascade's answer is the local fake — never the draft's
- *   „0 Tok. (Offline)“ invention.
+ *   „0 Tok. (Offline)“ invention — and a task nothing serves says
+ *   „not configured“ beside the dash, with no fake mark.
  *
  * The PUT is whole: a save carries the model AND the profile choice, because
  * the assignment's profile column has no two-state semantics — an omitted
@@ -238,6 +239,7 @@ export function TasksSection({
           }
 
           const fake = task.kind === "fake";
+          const none = task.kind === "none";
           // The cap note derives from the EFFECTIVE pair, never the editor's
           // selection: the tasks read names the stored choice beside the
           // number a call reserves, so a named profile compares against its
@@ -457,6 +459,14 @@ export function TasksSection({
 
                 <div className="flex min-w-[130px] flex-col items-end justify-end pt-1 sm:pt-4">
                   <div className="flex flex-col items-center">
+                    {none && (
+                      <span
+                        data-testid="task-not-configured"
+                        className="mb-1 rounded bg-surface px-2.5 py-0.5 text-center text-[9px] uppercase tracking-wider text-muted"
+                      >
+                        {t("settings.ai.task.notConfigured")}
+                      </span>
+                    )}
                     <span
                       title={
                         fake

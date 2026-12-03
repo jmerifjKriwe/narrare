@@ -35,7 +35,7 @@ from playwright.sync_api import Page, expect
 from app.kernel.db import testsupport
 from app.kernel.testing.db_rows import reset
 from app.kernel.testing.release_vendor import ReleaseVendor
-from app.kernel.testing.stack import API_URL, WEB_URL, Stack, acquire_stack
+from app.kernel.testing.stack import API_URL, ATTACH, WEB_URL, Stack, acquire_stack
 
 DATABASE = testsupport.test_database("narrare_v2_settings_e2e")
 
@@ -119,7 +119,8 @@ def dismiss_update(version: str) -> None:
 
 
 def read_driver() -> dict[str, Any]:
-    """The instance's driver kind as one word — the offline card's truth."""
+    """The instance's driver kind and whether fakes are allowed — the cards'
+    truth."""
     with _client() as client:
         response = client.get("/api/settings/driver")
     response.raise_for_status()
@@ -343,6 +344,33 @@ def stack(release_vendor: ReleaseVendor) -> Iterator[Stack]:
         env={
             "NARRE_UPDATE_CHECK_URL": release_vendor.base_url,
             "NARRE_UPDATE_CHECK_CACHE_SECONDS": "0",
+        },
+    )
+    yield running
+
+
+@pytest.fixture(scope="module")
+def bare_stack() -> Iterator[Stack]:
+    """The same stack with no AI configuration at all: no fake switch, no
+    LLM provider, no embedding provider. A distinct capability key makes
+    ``acquire_stack`` hand the one API port over instead of reusing the
+    configured stack, so only one stack is alive at a time.
+
+    An attached instance cannot serve this face: the container brought its
+    own environment and was already spawned with it, so a bare instance
+    cannot be produced here.
+    """
+    if ATTACH:
+        pytest.skip("a bare instance needs a spawned stack")
+    running = acquire_stack(
+        "settings-bare",
+        database=DATABASE,
+        seed_user=False,
+        env={
+            "NARRE_ALLOW_FAKE": "",
+            "NARRE_EMBEDDING_PROVIDER": "",
+            "NARRE_LLM_PROVIDER": "",
+            "NARRE_UPDATE_CHECK_URL": "off",
         },
     )
     yield running

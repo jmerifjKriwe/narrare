@@ -71,6 +71,26 @@ async def test_the_environment_tier_reports_the_fake_and_names_no_model(
     assert all(row["profile_id"] is None and row["profile_name"] is None for row in routed)
 
 
+async def test_a_task_without_any_tier_reads_none(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Nothing serves without the switch and the environment choice: every
+    routed key says so, names no model and reserves no number."""
+    monkeypatch.delenv("NARRE_LLM_PROVIDER", raising=False)
+    monkeypatch.delenv("NARRE_ALLOW_FAKE", raising=False)
+    async with _client() as client:
+        rows = (await client.get("/api/settings/tasks")).json()
+
+    routed = [row for row in rows if row["assignable"]]
+    assert routed
+    assert {row["kind"] for row in routed} == {"none"}
+    assert all(
+        row["profile_id"] is None
+        and row["profile_name"] is None
+        and row["output_profile"] is None
+        and row["resolved_output_tokens"] is None
+        for row in routed
+    )
+
+
 async def test_the_environment_tier_reports_its_adapter(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

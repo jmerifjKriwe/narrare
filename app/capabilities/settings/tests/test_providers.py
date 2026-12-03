@@ -847,6 +847,31 @@ async def test_a_patch_cannot_clear_the_name(client: AsyncClient) -> None:
     assert (await client.get("/api/settings/providers")).json()[0]["name"] == "Bleibt"
 
 
+async def test_a_fake_provider_is_refused_without_the_switch(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The fake is a development tool, not a provider kind for users.
+
+    The create's one gate names the switch; a 422 that silently accepted the
+    row would hand every later resolution a provider that can never serve.
+    """
+    monkeypatch.delenv("NARRE_ALLOW_FAKE", raising=False)
+    response = await client.post("/api/settings/providers", json={"name": "Lokal", "kind": "fake"})
+    assert response.status_code == 422
+    assert "NARRE_ALLOW_FAKE" in response.text
+    assert (await client.get("/api/settings/providers")).json() == []
+
+
+async def test_the_preset_list_offers_no_fake_without_the_switch(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The create form takes its kind from a preset, so the preset list must
+    not carry a kind the gate would refuse — with or without the switch."""
+    monkeypatch.delenv("NARRE_ALLOW_FAKE", raising=False)
+    presets = (await client.get("/api/settings/presets")).json()
+    assert not [preset for preset in presets if preset["kind"] == "fake"]
+
+
 async def test_a_fake_provider_needs_no_endpoint_and_discovery_is_refused(
     client: AsyncClient,
 ) -> None:

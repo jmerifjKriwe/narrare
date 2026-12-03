@@ -552,19 +552,25 @@
         "type": "object"
       },
       "DriverRead": {
-        "description": "The instance's driver kind as one word: what actually answers.\n\n``fake`` while every assignable task's serving tier is the local fake\nadapter — the cascade's floor or a stored fake row; ``configured`` once\nany provider adapter serves one. The offline card claims a local driver\nonly on ``fake``. The read is the tasks read's own resolution reduced to\nthis word, never a second derivation, so it can never disagree with the\ntask list's rows — and it fails as the tasks read fails: a provider\nwhose key its tier can no longer produce is the 502 the router maps.",
+        "description": "The instance's driver kind as one word: what actually answers.\n\n``unconfigured`` while no assignable task is served; ``fake`` while every\nserving tier is the local fake adapter — the cascade's floor or a stored\nfake row; ``configured`` once any provider adapter serves one.\n``fakeAllowed`` carries the development switch's own answer, so no face\nhas to guess whether a fake is a development choice or an absence. The\noffline card claims a local driver only on ``fake``, and a stored fake\nrow without the switch reads ``unconfigured``. The read is the tasks\nread's own resolution reduced to this word, never a second derivation,\nso it can never disagree with the task list's rows — and it fails as the\ntasks read fails: a provider whose key its tier can no longer produce is\nthe 502 the router maps.",
         "properties": {
+          "fakeAllowed": {
+            "title": "Fakeallowed",
+            "type": "boolean"
+          },
           "kind": {
             "enum": [
               "fake",
-              "configured"
+              "configured",
+              "unconfigured"
             ],
             "title": "Kind",
             "type": "string"
           }
         },
         "required": [
-          "kind"
+          "kind",
+          "fakeAllowed"
         ],
         "title": "DriverRead",
         "type": "object"
@@ -4661,7 +4667,7 @@
         "type": "object"
       },
       "TaskEffectiveRead": {
-        "description": "One known task key and the tier that actually serves it.\n\n``profile_id`` and ``profile_name`` are ``None`` exactly when no model\nserves — the environment tier answers. ``kind`` names the serving adapter\neither way (``fake``, ``openai-chat`` or ``anthropic``), so the page can\nsay what answers without claiming the cascade's stored choice. An\naudit-only key has no serving tier: ``kind`` is ``audit``, the model\nfields are ``None``, and ``assignable`` is ``False``.\n\nThe output profile is the honesty seam (W8): ``output_profile`` names the\nchoice the serving assignment carried (``balanced`` when none did) and\n``resolved_output_tokens`` is the number a call reserves — the target,\n``min``-ed with the model's stored ``max_output_tokens`` where one is\nstored, the target itself where none is (an unknown ceiling is never\ninvented). An audit-only key names no profile and reserves nothing:\nboth fields are ``None`` there.",
+        "description": "One known task key and the tier that actually serves it.\n\n``profile_id`` and ``profile_name`` are ``None`` exactly when no model\nserves — the environment tier answers, or nothing does. ``kind`` names\nthe serving adapter either way (``fake``, ``openai-chat`` or\n``anthropic``), so the page can say what answers without claiming the\ncascade's stored choice. ``none`` is the honest absence: no tier serves,\nthe model fields are ``None`` and the row reserves nothing. An\naudit-only key has no serving tier: ``kind`` is ``audit``, the model\nfields are ``None``, and ``assignable`` is ``False``.\n\nThe output profile is the honesty seam (W8): ``output_profile`` names the\nchoice the serving assignment carried (``balanced`` when none did) and\n``resolved_output_tokens`` is the number a call reserves — the target,\n``min``-ed with the model's stored ``max_output_tokens`` where one is\nstored, the target itself where none is (an unknown ceiling is never\ninvented). An audit-only key names no profile and reserves nothing:\nboth fields are ``None`` there.",
         "properties": {
           "assignable": {
             "title": "Assignable",
@@ -8269,7 +8275,7 @@
     },
     "/api/settings/driver": {
       "get": {
-        "description": "The instance's driver kind as one word: ``fake`` while every\nassignable task's serving tier is the fake adapter, else\n``configured``.\n\nThe offline card's one-word truth, the tasks read's own resolution\nreduced — so its failure is the tasks read's failure: a provider whose\nkey its tier can no longer produce fails the read by name (502, the\nsame mapping as the tasks read), and the card claims nothing.",
+        "description": "The instance's driver kind as one word, and whether fakes are allowed:\n``unconfigured`` while nothing serves, ``fake`` while every serving tier\nis the fake adapter, else ``configured``.\n\nThe offline card's one-word truth, the tasks read's own resolution\nreduced — so its failure is the tasks read's failure: a provider whose\nkey its tier can no longer produce fails the read by name (502, the\nsame mapping as the tasks read), and the card claims nothing. The\nswitch's own answer rides beside the word.",
         "operationId": "get_driver_api_settings_driver_get",
         "responses": {
           "200": {

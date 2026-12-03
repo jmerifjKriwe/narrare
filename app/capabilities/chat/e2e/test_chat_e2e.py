@@ -52,7 +52,10 @@ def test_the_image_shell_retrieves_and_streams_a_sourced_answer(
         assert openapi.status_code == 200
         assert openapi.headers["content-type"].startswith("application/json")
 
-        assert client.get("/api/settings/driver").json() == {"kind": "fake"}
+        assert client.get("/api/settings/driver").json() == {
+            "kind": "fake",
+            "fakeAllowed": True,
+        }
 
         upload = client.post(
             "/api/knowledge/documents",
