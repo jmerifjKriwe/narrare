@@ -27,6 +27,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession  # noqa: TC002
 
+from app.kernel.configuration import fakes_allowed
 from app.kernel.llm.audit import audited_stream
 from app.kernel.llm.catalog import ModelInfo, effective_info
 from app.kernel.llm.contract import CompletionRequest
@@ -181,8 +182,10 @@ class TaskEffective:
     ``output_profile`` and ``resolved_output_tokens`` carry the task's
     output choice (W8): the serving assignment's profile and the number a
     call reserves — the profile's target, capped by the assigned model's
-    stored ceiling where one is stored. ``None`` where no profile applies:
-    the audit-only key routes to no model and reserves nothing.
+    stored ceiling where one is stored. Both are ``None`` where no profile
+    applies: the audit-only key routes to no model and reserves nothing,
+    and an unconfigured row (``kind="none"``) has no serving tier to name
+    one.
     """
 
     task_key: str
@@ -436,6 +439,18 @@ class ModelService:
             raise ProfileNotFoundError(f"no profile {model_id}")
         provider = await self._paired(profile)
         started = monotonic()
+        if provider.kind == "fake" and not fakes_allowed():
+            # A legacy fake row the cascade refuses must not report a green
+            # connection: the probe is the model's own diagnostic, so it
+            # names the same missing switch the create gate and resolution
+            # name. No provider call ran, so no audit row is written.
+            return TestResult(
+                ok=False,
+                error=(
+                    "provider kind 'fake' is a development tool; set NARRE_ALLOW_FAKE=1 to use it"
+                ),
+                latency_ms=round((monotonic() - started) * 1000),
+            )
         try:
             resolved = from_profile(profile, provider)
             async for _ in audited_stream(
@@ -500,7 +515,9 @@ class ModelService:
         Each routable key is resolved on this request's read-only session,
         through the same cascade a generation uses, so the answer is what the
         next call will get: the exact assignment, a sibling's segment
-        assignment, the default model, or the environment tier.
+        assignment, the default model, or the environment tier. When no tier
+        serves — no assignment, no default model, no environment choice and
+        no fake without the switch — the row reads ``kind="none"``.
         ``profile_name`` is ``None`` exactly when no model serves. The row's
         ``resolved_output_tokens`` is the same number the next call reserves
         — one truth, never a second derivation. Audit-only keys
@@ -527,6 +544,23 @@ class ModelService:
                 )
                 continue
             resolved = await resolve_provider(self.session, self.user_id, task_key)
+            if resolved is None:
+                # No tier serves: no assignment, no default model, no
+                # environment choice and no fake without the switch. The
+                # row states the absence; it names no model and reserves no
+                # number.
+                rows.append(
+                    TaskEffective(
+                        task_key=task_key,
+                        profile_id=None,
+                        profile_name=None,
+                        kind="none",
+                        assignable=True,
+                        output_profile=None,
+                        resolved_output_tokens=None,
+                    )
+                )
+                continue
             rows.append(
                 TaskEffective(
                     task_key=task_key,
@@ -540,19 +574,22 @@ class ModelService:
             )
         return rows
 
-    async def driver(self) -> Literal["fake", "configured"]:
+    async def driver(self) -> Literal["fake", "configured", "unconfigured"]:
         """The instance's driver kind: the tasks read's own answer, reduced.
 
-        ``"fake"`` while every assignable task's serving tier is the fake
-        adapter — the cascade's floor or a stored fake row — else
-        ``"configured"``. The reduction runs over :meth:`tasks`, the one
-        resolution path: no second cascade exists to drift from it, and a
-        provider whose key its tier can no longer produce fails here as it
-        fails there, before the word is spoken. Audit-only keys name no
-        driver and are skipped, as there.
+        ``"unconfigured"`` while nothing serves any assignable task,
+        ``"fake"`` while every serving tier is the fake adapter — the
+        cascade's floor or a stored fake row — else ``"configured"``. The
+        reduction runs over :meth:`tasks`, the one resolution path: no
+        second cascade exists to drift from it, and a provider whose key its
+        tier can no longer produce fails here as it fails there, before the
+        word is spoken. Audit-only keys name no driver and are skipped, as
+        there.
         """
         kinds = {row.kind for row in await self.tasks() if row.assignable}
-        return "fake" if kinds <= {"fake"} else "configured"
+        if kinds <= {"none"}:
+            return "unconfigured"
+        return "fake" if kinds <= {"fake", "none"} else "configured"
 
     async def assign(
         self,

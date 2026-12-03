@@ -94,12 +94,14 @@ export const CODE_KEY: Record<ErrorCode, MessageKey> = {
   "default-profile": "errors.defaultProfile",
   "document-empty": "errors.documentEmpty",
   "embedding-mismatch": "errors.embeddingMismatch",
+  "embedding-not-configured": "errors.embeddingNotConfigured",
   "entity-invalid": "errors.refused",
   "entity-type-required": "errors.refused",
   "entity-type-unknown": "errors.refused",
   "extraction-failed": "errors.answerUnreadable",
   "job-lane-busy": "errors.jobLaneBusy",
   "key-unavailable": "errors.keyUnavailable",
+  "llm-not-configured": "errors.llmNotConfigured",
   "mode-unknown": "errors.refused",
   "model-not-found": "errors.modelNotFound",
   "no-context": "errors.noContext",
@@ -121,6 +123,15 @@ export const CODE_KEY: Record<ErrorCode, MessageKey> = {
   target_not_empty: "errors.refused",
   unknown: "errors.unexpected",
 };
+
+/** The path to the AI rules for the two codes a missing model raises. A
+ *  surface shows its notice with a link here; every other code has no setup
+ *  door of its own (`null`). */
+export function aiSetupPath(code: ErrorCode): string | null {
+  return code === "llm-not-configured" || code === "embedding-not-configured"
+    ? "/settings/ai-regeln"
+    : null;
+}
 
 /**
  * The catalog key that names a failure: its stable code first, then its

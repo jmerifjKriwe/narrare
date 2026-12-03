@@ -14,9 +14,10 @@ budget — is the [v2 architecture spec](../superpowers/specs/2026-10-21-narrare
    showcase tooling, a CI hook — has no user-reachable path: it owes unit or
    integration tests, never an E2E. The narrow exception is a change to
    `.github/workflows/` or `.github/actions/`, which owes the smoke suite
-   `settings` as proof the harness runs. The only permitted fake is the LLM
-   provider at its boundary: a provider row of kind `fake`, chosen by
-   configuration, never a test branch.
+   `settings` as proof the harness runs. The only permitted fakes are the two
+   providers at their boundaries — LLM and embeddings — of kind `fake`, chosen
+   by configuration under the development switch `NARRE_ALLOW_FAKE=1`, never a
+   test branch, never a default.
 3. **No side effect in the request path** beyond the request's own transaction.
 4. **Every user-owned row carries `user_id`**; data access goes through the scoped
    repository base.
@@ -40,6 +41,15 @@ budget — is the [v2 architecture spec](../superpowers/specs/2026-10-21-narrare
 The four rules of 2026-12-03 exceed the architecture spec's end-state target of
 at most five rules (spec §8). This is the deviation ADR-105 foresaw and records:
 deliberate, dated and recorded here rather than hidden.
+
+**NEEDS-APPROVAL** — rule 2, amended for the embedding fake (D1 of the
+[real-AI design](../superpowers/specs/2026-12-02-real-ai-without-fakes-design.md),
+2026-12-02). The failure it prevents is E2E and unit suites that cannot run
+offline: without an offline embedding, every ingesting stack needs a network
+model. The effort is none per change; the sentence changes once. The cheaper
+alternative weighed and not taken is deleting the embedding fake and starting
+the HTTP stand-in vendor (`app/kernel/testing/vendor.py`) from
+`app/conftest.py:39-40` and every ingesting stack.
 
 ## Flakes
 

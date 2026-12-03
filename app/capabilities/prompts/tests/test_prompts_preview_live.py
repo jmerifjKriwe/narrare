@@ -34,7 +34,7 @@ from app.kernel.auth import LOCAL_USER_ID
 from app.kernel.contracts.models import Chapter, Chunk, Document, Entity, Novel, Scene
 from app.kernel.db.session import Session
 from app.kernel.db.testsupport import seed_user
-from app.kernel.embeddings import FakeEmbeddingProvider
+from app.kernel.embeddings import FakeEmbeddingProvider, get_embedding_provider
 from app.kernel.llm.repositories import AssignmentRepository, ProfileRepository, ProviderRepository
 from app.kernel.llm.resolution import ResolvedProvider
 from app.kernel.llm.streaming import FinalizingStreamingResponse
@@ -886,6 +886,39 @@ async def test_a_rate_limited_request_never_reaches_the_embed(
         assert second.status_code == 429, second.text
         assert second.json()["detail"]["code"] == "rate-limited"
     assert calls == 0
+
+
+async def test_a_live_test_without_a_provider_is_a_named_409(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """No serving tier is the named missing language model, before any context
+    assembly and with no audit row claiming a call that never ran."""
+
+    async def missing(session: AsyncSession, user_id: UUID, task_key: str) -> None:
+        return None
+
+    monkeypatch.setattr(prompts_service, "resolve_provider", missing)
+    async with _client() as client:
+        response = await client.post(f"/api/prompts/{CONTINUATION}/live-test")
+
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == "llm-not-configured"
+    assert await _audit_rows() == []
+
+
+async def test_a_live_test_without_an_embedding_provider_is_a_named_409() -> None:
+    """Chat's live assembly embeds its sample question: a missing embedding
+    boundary is named as such, not as the missing language model."""
+    app.dependency_overrides[get_embedding_provider] = lambda: None
+    try:
+        async with _client() as client:
+            response = await client.post(f"/api/prompts/{CHAT}/live-test")
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == "embedding-not-configured"
+    assert await _audit_rows() == []
 
 
 async def test_the_live_test_404s_and_holds_the_scope_rules() -> None:

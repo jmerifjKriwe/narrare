@@ -21,6 +21,7 @@ from uuid import UUID  # noqa: TC003
 from pydantic import BaseModel, Field, field_validator
 
 from app.generated.locales import LOCALES
+from app.kernel.configuration import fakes_allowed
 from app.kernel.contracts.models import (
     AI_ROLES,
     AUTHOR_TYPOLOGIES,
@@ -271,7 +272,13 @@ class ProviderCreate(BaseModel):
     @classmethod
     def _kind_is_in_the_vocabulary(cls, value: str) -> str:
         # A closed vocabulary in code, like ENTITY_TYPES; a typo must fail at
-        # the gate, not at the first call that resolves the provider.
+        # the gate, not at the first call that resolves the provider. A fake
+        # is a development tool, not a provider kind for users: without the
+        # switch it is refused here, where every create passes.
+        if value == "fake" and not fakes_allowed():
+            raise ValueError(
+                "provider kind 'fake' is a development tool; set NARRE_ALLOW_FAKE=1 to use it"
+            )
         if value not in PROVIDER_KINDS:
             known = "|".join(PROVIDER_KINDS)
             raise ValueError(f"unknown provider kind {value!r}; known: {known}")
@@ -451,9 +458,11 @@ class TaskEffectiveRead(BaseModel):
     """One known task key and the tier that actually serves it.
 
     ``profile_id`` and ``profile_name`` are ``None`` exactly when no model
-    serves — the environment tier answers. ``kind`` names the serving adapter
-    either way (``fake``, ``openai-chat`` or ``anthropic``), so the page can
-    say what answers without claiming the cascade's stored choice. An
+    serves — the environment tier answers, or nothing does. ``kind`` names
+    the serving adapter either way (``fake``, ``openai-chat`` or
+    ``anthropic``), so the page can say what answers without claiming the
+    cascade's stored choice. ``none`` is the honest absence: no tier serves,
+    the model fields are ``None`` and the row reserves nothing. An
     audit-only key has no serving tier: ``kind`` is ``audit``, the model
     fields are ``None``, and ``assignable`` is ``False``.
 
@@ -478,13 +487,18 @@ class TaskEffectiveRead(BaseModel):
 class DriverRead(BaseModel):
     """The instance's driver kind as one word: what actually answers.
 
-    ``fake`` while every assignable task's serving tier is the local fake
-    adapter — the cascade's floor or a stored fake row; ``configured`` once
-    any provider adapter serves one. The offline card claims a local driver
-    only on ``fake``. The read is the tasks read's own resolution reduced to
-    this word, never a second derivation, so it can never disagree with the
-    task list's rows — and it fails as the tasks read fails: a provider
-    whose key its tier can no longer produce is the 502 the router maps.
+    ``unconfigured`` while no assignable task is served; ``fake`` while every
+    serving tier is the local fake adapter — the cascade's floor or a stored
+    fake row; ``configured`` once any provider adapter serves one.
+    ``fakeAllowed`` carries the development switch's own answer, so no face
+    has to guess whether a fake is a development choice or an absence. The
+    offline card claims a local driver only on ``fake``, and a stored fake
+    row without the switch reads ``unconfigured``. The read is the tasks
+    read's own resolution reduced to this word, never a second derivation,
+    so it can never disagree with the task list's rows — and it fails as the
+    tasks read fails: a provider whose key its tier can no longer produce is
+    the 502 the router maps.
     """
 
-    kind: Literal["fake", "configured"]
+    kind: Literal["fake", "configured", "unconfigured"]
+    fakeAllowed: bool  # noqa: N815 — the wire names this field in camelCase

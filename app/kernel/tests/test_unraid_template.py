@@ -8,14 +8,17 @@ the published contract (`docs/user/install.md`), not an import of the code that
 happens to agree with itself.
 """
 
+import re
 from pathlib import Path
 from typing import Any
 from xml.etree import ElementTree
 
 import yaml  # pyright: ignore[reportMissingTypeStubs]
 
-TEMPLATE = Path(__file__).resolve().parents[3] / "deploy/unraid/narrare.xml"
-COMPOSE = Path(__file__).resolve().parents[3] / "docker-compose.release.yml"
+ROOT = Path(__file__).resolve().parents[3]
+TEMPLATE = ROOT / "deploy/unraid/narrare.xml"
+COMPOSE = ROOT / "docker-compose.release.yml"
+ENV_EXAMPLE = ROOT / ".env.example"
 
 VARIABLES = frozenset(
     {
@@ -48,6 +51,16 @@ def _root() -> ElementTree.Element:
 
 def _configs() -> dict[str, ElementTree.Element]:
     return {element.get("Target", ""): element for element in _root().iter("Config")}
+
+
+def _compose_env() -> dict[str, str]:
+    compose: Any = yaml.safe_load(COMPOSE.read_text(encoding="utf-8"))
+    return compose["services"]["app"]["environment"]
+
+
+def _compose_services_env() -> dict[str, dict[str, str]]:
+    compose: Any = yaml.safe_load(COMPOSE.read_text(encoding="utf-8"))
+    return {name: service.get("environment") or {} for name, service in compose["services"].items()}
 
 
 def test_the_template_asks_for_every_variable_the_image_reads() -> None:
@@ -90,15 +103,30 @@ def test_secrets_are_masked() -> None:
         assert configs[name].get("Mask") == "true", f"{name} is visible in the template"
 
 
-def test_the_embedding_provider_has_no_silent_default() -> None:
-    """The fake matches words, not meaning, so the template makes the choice explicit."""
-    provider = _configs()["NARRE_EMBEDDING_PROVIDER"]
-    assert provider.get("Required") == "true"
-    assert provider.get("Default") == ""
-    description = provider.get("Description") or ""
-    assert "fake" in description
-    assert "openai-compatible" in description
-    assert "words, not meaning" in description
+def test_the_shipped_artifacts_never_set_the_switch() -> None:
+    for service, environment in _compose_services_env().items():
+        assert "NARRE_ALLOW_FAKE" not in environment, f"compose service {service} sets the switch"
+    assert "NARRE_ALLOW_FAKE" not in TEMPLATE.read_text(encoding="utf-8")
+    active_example = ENV_EXAMPLE.read_text(encoding="utf-8").split("# Development")[0]
+    assert "NARRE_ALLOW_FAKE" not in active_example
+    active_provider_lines = [
+        line.strip()
+        for line in active_example.splitlines()
+        if line.strip() and not line.lstrip().startswith("#")
+    ]
+    for line in active_provider_lines:
+        assert not re.match(r"NARRE_(?:LLM|EMBEDDING)_PROVIDER=fake\b", line), line
+
+
+def test_the_shipped_artifacts_forward_both_providers_without_a_default() -> None:
+    compose = _compose_env()
+    assert compose["NARRE_EMBEDDING_PROVIDER"] == "${NARRE_EMBEDDING_PROVIDER:-}"
+    assert compose["NARRE_LLM_PROVIDER"] == "${NARRE_LLM_PROVIDER:-}"
+    assert "NARRE_EMBEDDING_BATCH_SIZE" in compose  # the batching PR's passthrough stays
+    configs = _configs()
+    llm, embedding = configs["NARRE_LLM_PROVIDER"], configs["NARRE_EMBEDDING_PROVIDER"]
+    assert llm.get("Required") == "false" and llm.get("Default") == ""
+    assert embedding.get("Required") == "false" and embedding.get("Default") == ""
 
 
 def test_the_secret_key_is_required_and_explains_itself() -> None:
@@ -135,14 +163,6 @@ def test_the_compose_default_image_is_the_published_one() -> None:
     assert image == "${NARRE_IMAGE:-ghcr.io/jmerifjkriwe/narrare:latest}"
 
 
-def test_the_compose_install_requires_the_embedding_provider() -> None:
-    """No default here either: compose refuses to start until the file names one."""
-    compose: Any = yaml.safe_load(COMPOSE.read_text(encoding="utf-8"))
-    provider = compose["services"]["app"]["environment"]["NARRE_EMBEDDING_PROVIDER"]
-    assert "NARRE_EMBEDDING_PROVIDER" in provider
-    assert ":?" in provider
-
-
 def test_the_compose_forwards_every_openai_compatible_embedding_setting() -> None:
     """A dropped or mistyped forward silently strands a configured model.
 
@@ -164,28 +184,16 @@ def test_the_compose_forwards_every_openai_compatible_embedding_setting() -> Non
 def test_the_compose_forwards_every_environment_chat_model_setting() -> None:
     """The environment tier is the path to an http-only LAN model.
 
-    A dropped forward leaves ``NARRE_LLM_PROVIDER`` at its fake default no
-    matter what the install wrote, so the endpoint would never serve. The model
-    and the key default to empty, as they do for embeddings; ``fake`` and the
-    public base URL keep an install that sets none of them unchanged.
+    A dropped forward leaves ``NARRE_LLM_PROVIDER`` empty no matter what the
+    install wrote, so the endpoint would never serve. The provider, model and
+    key default to empty: an install that names none starts unconfigured.
     """
     compose: Any = yaml.safe_load(COMPOSE.read_text(encoding="utf-8"))
     environment = compose["services"]["app"]["environment"]
-    assert environment["NARRE_LLM_PROVIDER"] == "${NARRE_LLM_PROVIDER:-fake}"
+    assert environment["NARRE_LLM_PROVIDER"] == "${NARRE_LLM_PROVIDER:-}"
     assert environment["NARRE_LLM_BASE_URL"] == "${NARRE_LLM_BASE_URL:-https://api.openai.com/v1}"
     assert environment["NARRE_LLM_MODEL"] == "${NARRE_LLM_MODEL:-}"
     assert environment["NARRE_LLM_API_KEY"] == "${NARRE_LLM_API_KEY:-}"
-
-
-def test_the_template_keeps_the_offline_chat_default() -> None:
-    """The LLM tier has a working default, unlike embeddings, so it stays optional."""
-    configs = _configs()
-    provider = configs["NARRE_LLM_PROVIDER"]
-    assert provider.get("Required") == "false"
-    assert provider.get("Default") == "fake"
-    assert provider.text == "fake"
-    assert configs["NARRE_LLM_BASE_URL"].get("Default") == "https://api.openai.com/v1"
-    assert configs["NARRE_LLM_MODEL"].get("Default") == ""
 
 
 def test_the_overview_names_the_prerequisite() -> None:

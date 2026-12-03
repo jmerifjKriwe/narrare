@@ -885,10 +885,20 @@ def test_build_provider_requires_a_model_for_fastembed(
         build_provider()
 
 
+def test_build_provider_refuses_a_missing_embedding_provider(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("NARRE_EMBEDDING_PROVIDER", raising=False)
+    monkeypatch.delenv("NARRE_ALLOW_FAKE", raising=False)
+    with pytest.raises(RuntimeError, match="names no provider"):
+        build_provider()
+
+
 def test_build_provider_keeps_the_app_catalog_for_http_entries(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv("NARRE_EMBEDDING_PROVIDER", "fake")
+    monkeypatch.setenv("NARRE_ALLOW_FAKE", "1")
     assert type(build_provider()).__name__ == "FakeEmbeddingProvider"
 
 

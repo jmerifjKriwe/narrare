@@ -92,7 +92,7 @@ class LiveTestContext:
     novel_id: UUID | None
     source: str | None
     resolved: ResolvedProvider
-    embeddings: EmbeddingProvider
+    embeddings: EmbeddingProvider | None
 
 
 @dataclass(frozen=True)

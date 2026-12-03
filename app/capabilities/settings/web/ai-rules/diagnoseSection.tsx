@@ -4,9 +4,10 @@
  *
  * - The driver card speaks the driver read's one word. On `fake` it is the
  *   draft's offline card, true as written; on `configured` it states exactly
- *   what the word means — no endpoint is named, nothing claimed beyond the
- *   read. A pending or failed read shows no card at all (the offline card's
- *   own precedent: no answer, no claim).
+ *   what the word means; on `unconfigured` it says no model serves and links
+ *   to the provider section — no endpoint is named, nothing claimed beyond
+ *   the read. A pending or failed read shows no card at all (the offline
+ *   card's own precedent: no answer, no claim).
  * - One danger card per model whose newest audit failed: the stored
  *   `last_error_code`, the model's name, and „Erneut testen“ — the real
  *   re-ask, the same write the model card's test face runs. The draft's
@@ -30,6 +31,8 @@ export function DiagnoseSection({ models }: { models: Model[] }) {
 
   const failing = models.filter((model) => model.last_error_code !== null);
   const showDriverCard = driver.isSuccess;
+  const kind = driver.data?.kind;
+  const unconfigured = kind === "unconfigured";
 
   return (
     <section id="sektion-diagnose" aria-labelledby="ai-rules-diagnose-heading" className="space-y-4">
@@ -44,30 +47,48 @@ export function DiagnoseSection({ models }: { models: Model[] }) {
         {showDriverCard && (
           <article
             data-testid="driver-card"
-            data-driver-kind={driver.data.kind}
+            data-driver-kind={kind}
             className="flex flex-col justify-between space-y-3 rounded-lg border border-border bg-card p-4 shadow-sm"
           >
             <div className="space-y-2">
               <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2 text-success">
-                  <Icon name="checkCircle" size={18} />
+                <div
+                  className={`flex items-center gap-2 ${unconfigured ? "text-warning" : "text-success"}`}
+                >
+                  <Icon name={unconfigured ? "warning" : "checkCircle"} size={18} />
                   <span className="text-emph font-semibold">
-                    {driver.data.kind === "fake"
-                      ? t("settings.ai.diag.fakeTitle")
-                      : t("settings.ai.diag.configuredTitle")}
+                    {unconfigured
+                      ? t("settings.ai.diag.unconfiguredTitle")
+                      : kind === "fake"
+                        ? t("settings.ai.diag.fakeTitle")
+                        : t("settings.ai.diag.configuredTitle")}
                   </span>
                 </div>
-                <span aria-hidden="true" className="h-2 w-2 rounded-full bg-success" />
+                <span
+                  aria-hidden="true"
+                  className={`h-2 w-2 rounded-full ${unconfigured ? "bg-warning" : "bg-success"}`}
+                />
               </div>
               <p className="text-meta leading-relaxed text-muted">
-                {driver.data.kind === "fake"
-                  ? t("settings.ai.diag.fakeBody")
-                  : t("settings.ai.diag.configuredBody")}
+                {unconfigured
+                  ? t("settings.ai.diag.unconfiguredBody")
+                  : kind === "fake"
+                    ? t("settings.ai.diag.fakeBody")
+                    : t("settings.ai.diag.configuredBody")}
               </p>
             </div>
-            <div className="rounded bg-surface px-3 py-1.5 text-center text-meta font-medium text-success">
-              {t("settings.ai.diag.noAction")}
-            </div>
+            {unconfigured ? (
+              <a
+                href="#sektion-provider"
+                className={`rounded bg-surface px-3 py-1.5 text-center text-meta font-medium text-warning hover:underline ${FOCUS}`}
+              >
+                {t("settings.ai.section.providers")}
+              </a>
+            ) : (
+              <div className="rounded bg-surface px-3 py-1.5 text-center text-meta font-medium text-success">
+                {t("settings.ai.diag.noAction")}
+              </div>
+            )}
           </article>
         )}
 

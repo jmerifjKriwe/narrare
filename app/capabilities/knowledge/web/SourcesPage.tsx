@@ -43,7 +43,7 @@
 import { useNavigate, useParams } from "@tanstack/react-router";
 import { useMemo, useRef, useState } from "react";
 
-import { codeOf } from "@shell/lib/api/errors";
+import { aiSetupPath, codeOf } from "@shell/lib/api/errors";
 import { isModelChange, type KnowledgeDocument } from "@shell/lib/api/client";
 import { formatDate } from "@shell/lib/format";
 import { useTranslation, type MessageKey } from "@shell/lib/i18n";
@@ -67,13 +67,14 @@ const SERIF = "[font-family:var(--font-serif)]";
  *  size bound the picker mirrors). Only the generic failure offers a
  *  retry: the same file re-sent is the loss-free ask; a bound crossed or
  *  a model changed is not re-asked into a different answer. */
-type UploadRefusal = "tooLarge" | "wrongType" | "empty" | "mismatch" | "failed";
+type UploadRefusal = "tooLarge" | "wrongType" | "empty" | "mismatch" | "notConfigured" | "failed";
 
 const UPLOAD_MESSAGES: Record<UploadRefusal, MessageKey> = {
   tooLarge: "knowledge.sources.uploadTooLarge",
   wrongType: "knowledge.sources.uploadWrongType",
   empty: "knowledge.sources.uploadEmpty",
   mismatch: "knowledge.sources.mismatch",
+  notConfigured: "errors.embeddingNotConfigured",
   failed: "knowledge.sources.uploadFailed",
 };
 
@@ -82,6 +83,7 @@ function classifyUpload(error: unknown): UploadRefusal {
   if (status === 413) return "tooLarge";
   if (codeOf(error) === "document-empty") return "empty";
   if (isModelChange(error)) return "mismatch";
+  if (codeOf(error) === "embedding-not-configured") return "notConfigured";
   return "failed";
 }
 
@@ -154,6 +156,10 @@ export function SourcesPage() {
 
   const uploadBusy = upload.isPending;
   const searchBusy = search.isPending && submitted !== "";
+  // The two setup doors: an upload or a search that lacks its embedding model
+  // names the way to the AI rules instead of inviting a pointless retry.
+  const uploadSetupPath = aiSetupPath("embedding-not-configured");
+  const searchSetupPath = aiSetupPath("embedding-not-configured");
 
   return (
     <div id="sources-page" data-testid="sources-page" tabIndex={-1} className="flex h-full flex-col overflow-hidden focus:outline-none">
@@ -250,6 +256,14 @@ export function SourcesPage() {
               </span>
               <div className="flex-1">
                 <p className="text-meta leading-tight text-foreground">{t(UPLOAD_MESSAGES[uploadRefusal])}</p>
+                {uploadRefusal === "notConfigured" && uploadSetupPath !== null && (
+                  <a
+                    href={uploadSetupPath}
+                    className={`mt-1 inline-block text-meta font-medium text-primary underline underline-offset-2 transition-colors hover:text-foreground ${FOCUS}`}
+                  >
+                    {t("errors.aiSetup")}
+                  </a>
+                )}
                 {uploadRefusal === "failed" && (
                   <button
                     type="button"
@@ -342,8 +356,20 @@ export function SourcesPage() {
                       className="space-y-1.5 rounded-[var(--radius-surface)] border border-danger/40 bg-panel p-3 text-center"
                     >
                       <p className="text-meta text-danger">
-                        {isModelChange(search.error) ? t("knowledge.sources.mismatch") : t("knowledge.sources.searchFailed")}
+                        {codeOf(search.error) === "embedding-not-configured"
+                          ? t("errors.embeddingNotConfigured")
+                          : isModelChange(search.error)
+                            ? t("knowledge.sources.mismatch")
+                            : t("knowledge.sources.searchFailed")}
                       </p>
+                      {codeOf(search.error) === "embedding-not-configured" && searchSetupPath !== null && (
+                        <a
+                          href={searchSetupPath}
+                          className={`inline-block text-meta font-medium text-primary underline underline-offset-2 transition-colors hover:text-foreground ${FOCUS}`}
+                        >
+                          {t("errors.aiSetup")}
+                        </a>
+                      )}
                       <button
                         type="button"
                         onClick={() => void search.refetch()}

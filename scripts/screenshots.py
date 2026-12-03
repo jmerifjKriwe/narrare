@@ -1215,6 +1215,7 @@ def capture(out: Path) -> list[Path]:
                 database=DATABASE,
                 seed_user=False,
                 env={
+                    "NARRE_ALLOW_FAKE": "1",
                     "NARRE_LLM_PROVIDER": "fake",
                     "NARRE_EMBEDDING_PROVIDER": "fake",
                     # The capture contract: no update check and no banner, and

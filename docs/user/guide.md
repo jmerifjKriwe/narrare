@@ -27,9 +27,9 @@ away from the machine is a configured model provider; with a local endpoint the
 prose stays where it is.
 
 A fresh instance lands on the welcome screen. You do not have to configure a
-model first: the default driver is a deterministic offline stand-in, so the
-setup and the writing surfaces can be tried without a key. Configure a real
-provider in **Settings → AI rules** when you want the model to write with you;
+model first: Narrare starts without one, and every AI action then says that no
+model is configured and links to **Settings → AI rules**. Configure a real
+provider there when you want the model to write with you;
 that is described under [Providers, models, and output profiles](#providers-models-and-output-profiles).
 
 Some controls are visible but disabled and carry a "Not available yet" note.
@@ -227,9 +227,9 @@ diagnostics panel:
    **Extract entities**, and **Check consistency**. **Chat & research** is
    listed because the entity interview uses the chat task, but its own
    inspector dock is not available in this build. A task with no assignment
-   follows the cascade, ending at the default model and, when nothing is
-   configured, the offline driver. The audit row below them is the connection
-   test and is not assignable.
+   follows the cascade, ending at the default model; when nothing is configured,
+   the task reads as not configured and links to **Settings → AI rules**. The
+   audit row below them is the connection test and is not assignable.
 
 An **output profile** sets how many tokens the answer may reserve:
 
@@ -245,11 +245,11 @@ A custom value above the model's known output limit is refused rather than
 silently clamped. The row shows the effective number the next call will use.
 
 The **System diagnostics** panel reports which driver is active and whether the
-last model test passed. With no provider configured, the local offline driver
-answers every task; it is deterministic and free, and it is there so the
-application can be tried without a key. Configure a real provider when you want
-real model output. A remote provider receives the text it is asked to work on;
-a local endpoint keeps it on the machine.
+last model test passed. With no provider configured, every task reads as not
+configured and links to **Settings → AI rules**; the instance starts and the
+rest of the application works. Configure a real provider when you want real
+model output. A remote provider receives the text it is asked to work on; a
+local endpoint keeps it on the machine.
 
 ## Knowledge, planning, settings, and prompts
 

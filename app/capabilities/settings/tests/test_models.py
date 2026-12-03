@@ -821,6 +821,33 @@ async def test_a_model_whose_provider_key_is_lost_fails_the_test_by_name(
     assert str(provider["id"]) in body["error"]
 
 
+async def test_a_stored_fake_model_refuses_the_probe_without_the_switch(
+    client: AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A legacy fake row the cascade skips must not report a green probe."""
+    monkeypatch.setenv("NARRE_ALLOW_FAKE", "1")
+    provider = await client.post("/api/settings/providers", json={"name": "Alt", "kind": "fake"})
+    assert provider.status_code == 201, provider.text
+    model = await client.post(
+        "/api/settings/models",
+        json={"name": "Alt", "provider_id": provider.json()["id"], "model": "fake"},
+    )
+    assert model.status_code == 201, model.text
+
+    monkeypatch.delenv("NARRE_ALLOW_FAKE", raising=False)
+    result = await client.post(f"/api/settings/models/{model.json()['id']}/test")
+
+    assert result.status_code == 200
+    body = result.json()
+    assert body["ok"] is False
+    assert "NARRE_ALLOW_FAKE" in body["error"]
+
+    async with Session() as session:
+        calls = await session.scalar(text("SELECT count(*) FROM llm_calls"))
+    assert calls == 0
+
+
 async def test_assignments_accept_unknown_forward_compatible_task_keys(client: AsyncClient) -> None:
     """Any non-empty task key can be assigned and cleared, listed or not."""
     provider = await _create_provider(client)

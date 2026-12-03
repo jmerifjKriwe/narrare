@@ -2,14 +2,16 @@
 
 Five tiers, first hit wins: the task's own assignment, an assignment standing
 in for the task's capability segment, the user's default model, the
-environment (``NARRE_LLM_PROVIDER``, semantics unchanged), the fake. A model
-resolves through its provider: the model row names the provider and the model
-string, the provider row carries kind, endpoint, key and vendor. The resolved
-structure is also the audit's fact sheet — kind, model, profile id, and the
-numeric tunables the model stored or the catalog knows under the provider's
-vendor — so the per-call row names the configuration that served it, and a
-provider whose key its tier can no longer produce refuses by name before any
-call runs.
+environment (``NARRE_LLM_PROVIDER``), the fake. The fake serves only under the
+development switch ``NARRE_ALLOW_FAKE=1`` — whether it comes from the
+environment floor or from a stored row; without the switch and with no other
+tier, resolution returns ``None``. A model resolves through its provider: the
+model row names the provider and the model string, the provider row carries
+kind, endpoint, key and vendor. The resolved structure is also the audit's fact
+sheet — kind, model, profile id, and the numeric tunables the model stored or
+the catalog knows under the provider's vendor — so the per-call row names the
+configuration that served it, and a provider whose key its tier can no longer
+produce refuses by name before any call runs.
 """
 
 from collections.abc import AsyncIterator  # noqa: TC003
@@ -103,10 +105,39 @@ async def _fake_profile(
     )
 
 
+async def _real_profile(
+    session: AsyncSession,
+    user_id: UUID,
+    *,
+    name: str,
+    model: str = "acme/turbo-3",
+    is_default: bool = False,
+) -> ProviderProfile:
+    """One keyless local openai-chat model: a kind that serves without the switch.
+
+    The local endpoint needs no key, so building the adapter never touches the
+    secret store — the test only needs a candidate the cascade may honestly
+    choose after a skipped fake.
+    """
+    provider = await ProviderRepository(session, user_id).create(
+        name=name, kind="openai-chat", base_url=LOCAL
+    )
+    return await ProfileRepository(session, user_id).create(
+        name=name, provider_id=provider.id, model=model, is_default=is_default
+    )
+
+
 async def _resolve(user_id: UUID, task_key: str) -> ResolvedProvider:
-    """Resolve on a session of the test's own, the way every caller does."""
+    """Resolve on a session of the test's own, the way every caller does.
+
+    The suite's switch makes a provider available everywhere these tests ask
+    for one; the honest ``None`` outcome is asserted where it belongs, through
+    :func:`resolve_provider` itself.
+    """
     async with Session() as session:
-        return await resolve_provider(session, user_id, task_key)
+        resolved = await resolve_provider(session, user_id, task_key)
+    assert resolved is not None
+    return resolved
 
 
 def test_the_known_task_keys_are_the_five_capability_tasks() -> None:
@@ -241,23 +272,154 @@ async def test_without_models_the_environment_tier_serves(
 
 
 @pytest.mark.usefixtures("empty_tables")
-async def test_without_models_and_environment_the_fake_serves(
+@pytest.mark.parametrize("name", [None, ""])
+async def test_without_models_and_environment_nothing_serves(
+    monkeypatch: pytest.MonkeyPatch, name: str | None
+) -> None:
+    """No models, no environment name and no switch: no tier serves.
+
+    An unset and a blank name are one state — a cleared Unraid field arrives as
+    ``""`` — and neither is a request for the fake. The switch must be off for
+    this honest state; with it set the fake is the development floor.
+    """
+    monkeypatch.delenv("NARRE_ALLOW_FAKE", raising=False)
+    if name is None:
+        monkeypatch.delenv("NARRE_LLM_PROVIDER", raising=False)
+    else:
+        monkeypatch.setenv("NARRE_LLM_PROVIDER", name)
+    async with Session() as session:
+        assert await resolve_provider(session, OWNER, "writing.continuation") is None
+    assert environment_provider() is None
+
+
+@pytest.mark.usefixtures("two_users")
+async def test_a_stored_fake_row_serves_only_under_the_switch(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """No models and no NARRE_LLM_PROVIDER: the fake keeps a fresh clone answering."""
-    monkeypatch.delenv("NARRE_LLM_PROVIDER", raising=False)
+    """A stored fake row is never grandfathered: without the switch it serves nothing."""
+    async with Session() as session:
+        profile = await _fake_profile(session, OWNER, name="Stored fake", is_default=True)
+        await session.commit()
 
+    monkeypatch.delenv("NARRE_ALLOW_FAKE", raising=False)
+    async with Session() as session:
+        assert await resolve_provider(session, OWNER, "writing.continuation") is None
+
+    monkeypatch.setenv("NARRE_ALLOW_FAKE", "1")
     resolved = await _resolve(OWNER, "writing.continuation")
+    assert resolved is not None
+    assert isinstance(resolved.provider, FakeProvider) and resolved.kind == "fake"
+    # The stored row itself served, not merely the environment floor.
+    assert resolved.profile_id == profile.id
 
-    assert isinstance(resolved.provider, FakeProvider)
-    assert resolved.profile_id is None
-    assert (resolved.kind, resolved.model) == ("fake", "fake")
-    assert (resolved.context_window, resolved.max_output_tokens) == (None, None)
-    # No assignment anywhere: the default profile answers, uncapped.
-    assert (resolved.output_profile, resolved.resolved_output_tokens) == ("balanced", 4_096)
-    assert (resolved.temperature, resolved.request_timeout) == (None, None)
-    assert resolved.base_url is None
-    assert resolved.api_key is None
+
+@pytest.mark.usefixtures("two_users")
+async def test_a_stale_fake_exact_assignment_falls_through_to_the_real_default(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A fake exact tier the switch refuses is skipped, not the cascade's end."""
+    monkeypatch.delenv("NARRE_ALLOW_FAKE", raising=False)
+    async with Session() as session:
+        real = await _real_profile(session, OWNER, name="Real", is_default=True)
+        fake = await _fake_profile(session, OWNER, name="Stale", model="stale-model")
+        await AssignmentRepository(session, OWNER).set("chat.ask", fake.id)
+        await session.commit()
+        real_id = real.id
+
+    resolved = await _resolve(OWNER, "chat.ask")
+    assert (resolved.profile_id, resolved.kind) == (real_id, "openai-chat")
+
+
+@pytest.mark.usefixtures("two_users")
+async def test_a_stale_fake_segment_assignment_falls_through_to_the_real_default(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A fake segment stand-in is skipped too: the real default still serves."""
+    monkeypatch.delenv("NARRE_ALLOW_FAKE", raising=False)
+    async with Session() as session:
+        real = await _real_profile(session, OWNER, name="Real", is_default=True)
+        fake = await _fake_profile(session, OWNER, name="Stale", model="stale-model")
+        await AssignmentRepository(session, OWNER).set("chat.revision", fake.id)
+        await session.commit()
+        real_id = real.id
+
+    resolved = await _resolve(OWNER, "chat.ask")
+    assert (resolved.profile_id, resolved.kind) == (real_id, "openai-chat")
+
+
+@pytest.mark.usefixtures("two_users")
+async def test_a_stale_fake_exact_falls_through_to_a_real_segment_assignment(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The exact fake is skipped, and the real segment assignment serves before
+    the default is consulted."""
+    monkeypatch.delenv("NARRE_ALLOW_FAKE", raising=False)
+    async with Session() as session:
+        await _real_profile(session, OWNER, name="Fallback", is_default=True)
+        segment = await _real_profile(session, OWNER, name="Segment")
+        fake = await _fake_profile(session, OWNER, name="Stale", model="stale-model")
+        assignments = AssignmentRepository(session, OWNER)
+        await assignments.set("chat.ask", fake.id)
+        await assignments.set("chat.revision", segment.id)
+        await session.commit()
+        segment_id = segment.id
+
+    resolved = await _resolve(OWNER, "chat.ask")
+    assert (resolved.profile_id, resolved.kind) == (segment_id, "openai-chat")
+
+
+@pytest.mark.usefixtures("two_users")
+async def test_a_stale_fake_default_falls_through_to_the_environment(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A fake default the switch refuses does not shadow a real env tier."""
+    monkeypatch.delenv("NARRE_ALLOW_FAKE", raising=False)
+    monkeypatch.setenv("NARRE_LLM_PROVIDER", "openai-compatible")
+    monkeypatch.setenv("NARRE_LLM_MODEL", "acme/turbo-3")
+    monkeypatch.setenv("NARRE_LLM_BASE_URL", REMOTE)
+    monkeypatch.setenv("NARRE_LLM_API_KEY", "sk-env")
+    async with Session() as session:
+        await _fake_profile(session, OWNER, name="Stale default", is_default=True)
+        await session.commit()
+
+    resolved = await _resolve(OWNER, "chat.ask")
+    assert (resolved.profile_id, resolved.kind, resolved.model) == (
+        None,
+        "openai-chat",
+        "acme/turbo-3",
+    )
+
+
+@pytest.mark.usefixtures("two_users")
+async def test_fake_everywhere_and_no_environment_serves_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Every fake tier is skipped, and with no env name the honest answer is None."""
+    monkeypatch.delenv("NARRE_ALLOW_FAKE", raising=False)
+    monkeypatch.delenv("NARRE_LLM_PROVIDER", raising=False)
+    async with Session() as session:
+        await _fake_profile(session, OWNER, name="Stale default", is_default=True)
+        segment = await _fake_profile(session, OWNER, name="Stale segment", model="segment-model")
+        exact = await _fake_profile(session, OWNER, name="Stale exact", model="exact-model")
+        assignments = AssignmentRepository(session, OWNER)
+        await assignments.set("chat.revision", segment.id)
+        await assignments.set("chat.ask", exact.id)
+        await session.commit()
+
+    async with Session() as session:
+        assert await resolve_provider(session, OWNER, "chat.ask") is None
+
+
+def test_the_switch_restores_the_fake_floor(monkeypatch: pytest.MonkeyPatch) -> None:
+    """With the switch set, no language-model choice still answers with the fake."""
+    monkeypatch.setenv("NARRE_ALLOW_FAKE", "1")
+    monkeypatch.delenv("NARRE_LLM_PROVIDER", raising=False)
+    resolved = environment_provider()
+    assert resolved is not None
+    assert isinstance(resolved.provider, FakeProvider) and (resolved.kind, resolved.model) == (
+        "fake",
+        "fake",
+    )
 
 
 @pytest.mark.usefixtures("empty_tables")
@@ -268,23 +430,6 @@ def test_an_unknown_environment_name_refuses_loudly(
     monkeypatch.setenv("NARRE_LLM_PROVIDER", "nonsense")
     with pytest.raises(RuntimeError, match="unknown LLM provider"):
         environment_provider()
-
-
-def test_an_empty_environment_name_answers_with_the_fake(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """An empty value is how a cleared field arrives; it means unset, not a typo.
-
-    Unraid writes every configured variable, so a cleared provider field reaches
-    the process as ``""`` rather than as an absent name. That must keep the
-    fake serving instead of refusing startup over an empty string.
-    """
-    monkeypatch.setenv("NARRE_LLM_PROVIDER", "")
-
-    resolved = environment_provider()
-
-    assert isinstance(resolved.provider, FakeProvider)
-    assert (resolved.kind, resolved.model) == ("fake", "fake")
 
 
 @pytest.mark.usefixtures("two_users")

@@ -1315,6 +1315,46 @@ describe("the wire's refusals find their own face", () => {
     expect(screen.queryByTestId("entity-interview-prompt-door")).toBeNull();
   });
 
+  it("a turn refused for a missing model keeps its code and shows the notice", async () => {
+    api.POST.mockResolvedValueOnce({
+      data: undefined,
+      error: { detail: { code: "llm-not-configured" } },
+      response: new Response(null, { status: 409 }),
+    });
+    renderPanel();
+    await readySession();
+    fireEvent.change(composer(), { target: { value: "Noch eine Antwort." } });
+    fireEvent.click(screen.getByTestId("entity-interview-send"));
+
+    const failure = await screen.findByTestId("entity-interview-failure");
+    expect(within(failure).getByText(de["errors.llmNotConfigured"])).toBeTruthy();
+    // The code stayed `llm-not-configured` — not the generic provider face.
+    expect(within(failure).queryByText(de["knowledge.interview.failedProvider"])).toBeNull();
+    const link = within(failure).getByRole("link", { name: de["errors.aiSetup"] });
+    expect(link.getAttribute("href")).toBe("/settings/ai-regeln");
+    expect(screen.getByTestId("entity-interview-retry")).toBeTruthy();
+  });
+
+  it("a turn refused for a missing embedding model shows its own notice and link", async () => {
+    api.POST.mockResolvedValueOnce({
+      data: undefined,
+      error: { detail: { code: "embedding-not-configured" } },
+      response: new Response(null, { status: 409 }),
+    });
+    renderPanel();
+    await readySession();
+    fireEvent.change(composer(), { target: { value: "Noch eine Antwort." } });
+    fireEvent.click(screen.getByTestId("entity-interview-send"));
+
+    const failure = await screen.findByTestId("entity-interview-failure");
+    expect(within(failure).getByText(de["errors.embeddingNotConfigured"])).toBeTruthy();
+    // The code stayed `embedding-not-configured` — not the generic provider face.
+    expect(within(failure).queryByText(de["knowledge.interview.failedProvider"])).toBeNull();
+    const link = within(failure).getByRole("link", { name: de["errors.aiSetup"] });
+    expect(link.getAttribute("href")).toBe("/settings/ai-regeln");
+    expect(screen.getByTestId("entity-interview-retry")).toBeTruthy();
+  });
+
   it("a refused prompt opens the prompt editor and offers no retry", async () => {
     api.POST.mockResolvedValueOnce({
       data: undefined,

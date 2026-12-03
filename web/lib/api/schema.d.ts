@@ -149,7 +149,9 @@ export interface paths {
          *     it — the running check already read the novel, so it could not cover edits
          *     saved since; retry after it settles.
          *
-         *     Raise HTTP 404 for an absent or unowned novel. Raise HTTP 409 if setup is
+         *     The provider refusal comes first: without a serving model the answer is
+         *     HTTP 409 ``llm-not-configured`` and no job lands. Once a provider serves,
+         *     HTTP 404 names an absent or unowned novel. Raise HTTP 409 if setup is
          *     required, or while the novel's check lane holds a running job.
          */
         post: operations["start_consistency_api_knowledge_consistency__novel_id__post"];
@@ -337,10 +339,11 @@ export interface paths {
          *     ``job-lane-busy`` detail naming that job: a running job already read its
          *     inputs, so it cannot cover the requested chapter's edits.
          *
-         *     Respond with HTTP 404 for an absent or unowned novel or chapter, including
-         *     a chapter from a different novel. Respond with HTTP 409 when setup is
-         *     required, or when the novel's extraction lane holds work this request
-         *     cannot reuse.
+         *     The provider refusal comes first: without a serving model the answer is
+         *     HTTP 409 ``llm-not-configured`` and no job lands. Once a provider serves,
+         *     HTTP 404 names an absent or unowned novel or chapter, including a chapter
+         *     from a different novel. Respond with HTTP 409 when setup is required, or
+         *     when the novel's extraction lane holds work this request cannot reuse.
          */
         post: operations["start_extraction_api_knowledge_extraction__novel_id__post"];
         delete?: never;
@@ -977,14 +980,15 @@ export interface paths {
         };
         /**
          * Get Driver
-         * @description The instance's driver kind as one word: ``fake`` while every
-         *     assignable task's serving tier is the fake adapter, else
-         *     ``configured``.
+         * @description The instance's driver kind as one word, and whether fakes are allowed:
+         *     ``unconfigured`` while nothing serves, ``fake`` while every serving tier
+         *     is the fake adapter, else ``configured``.
          *
          *     The offline card's one-word truth, the tasks read's own resolution
          *     reduced — so its failure is the tasks read's failure: a provider whose
          *     key its tier can no longer produce fails the read by name (502, the
-         *     same mapping as the tasks read), and the card claims nothing.
+         *     same mapping as the tasks read), and the card claims nothing. The
+         *     switch's own answer rides beside the word.
          */
         get: operations["get_driver_api_settings_driver_get"];
         put?: never;
@@ -2029,20 +2033,26 @@ export interface components {
          * DriverRead
          * @description The instance's driver kind as one word: what actually answers.
          *
-         *     ``fake`` while every assignable task's serving tier is the local fake
-         *     adapter — the cascade's floor or a stored fake row; ``configured`` once
-         *     any provider adapter serves one. The offline card claims a local driver
-         *     only on ``fake``. The read is the tasks read's own resolution reduced to
-         *     this word, never a second derivation, so it can never disagree with the
-         *     task list's rows — and it fails as the tasks read fails: a provider
-         *     whose key its tier can no longer produce is the 502 the router maps.
+         *     ``unconfigured`` while no assignable task is served; ``fake`` while every
+         *     serving tier is the local fake adapter — the cascade's floor or a stored
+         *     fake row; ``configured`` once any provider adapter serves one.
+         *     ``fakeAllowed`` carries the development switch's own answer, so no face
+         *     has to guess whether a fake is a development choice or an absence. The
+         *     offline card claims a local driver only on ``fake``, and a stored fake
+         *     row without the switch reads ``unconfigured``. The read is the tasks
+         *     read's own resolution reduced to this word, never a second derivation,
+         *     so it can never disagree with the task list's rows — and it fails as the
+         *     tasks read fails: a provider whose key its tier can no longer produce is
+         *     the 502 the router maps.
          */
         DriverRead: {
+            /** Fakeallowed */
+            fakeAllowed: boolean;
             /**
              * Kind
              * @enum {string}
              */
-            kind: "fake" | "configured";
+            kind: "fake" | "configured" | "unconfigured";
         };
         /**
          * EmbeddingMismatchDetail
@@ -2173,7 +2183,7 @@ export interface components {
          *     serializes as itself.
          * @enum {string}
          */
-        ErrorCode: "archive_invalid" | "budget-refused" | "default-profile" | "document-empty" | "embedding-mismatch" | "entity-invalid" | "entity-type-required" | "entity-type-unknown" | "extraction-failed" | "job-lane-busy" | "key-unavailable" | "mode-unknown" | "model-not-found" | "no-context" | "not-found" | "order_mismatch" | "output-profile" | "prompt-refused" | "provider-auth" | "provider-error" | "provider-has-models" | "provider-unavailable" | "rate-limited" | "relation-duplicate" | "relation-limit" | "relation-target-invalid" | "scene_conflict" | "session-closed" | "suggestion-mismatch" | "target_not_empty" | "unknown";
+        ErrorCode: "archive_invalid" | "budget-refused" | "default-profile" | "document-empty" | "embedding-mismatch" | "embedding-not-configured" | "entity-invalid" | "entity-type-required" | "entity-type-unknown" | "extraction-failed" | "job-lane-busy" | "key-unavailable" | "llm-not-configured" | "mode-unknown" | "model-not-found" | "no-context" | "not-found" | "order_mismatch" | "output-profile" | "prompt-refused" | "provider-auth" | "provider-error" | "provider-has-models" | "provider-unavailable" | "rate-limited" | "relation-duplicate" | "relation-limit" | "relation-target-invalid" | "scene_conflict" | "session-closed" | "suggestion-mismatch" | "target_not_empty" | "unknown";
         /**
          * ExportDone
          * @description The receipt of a path export: where it went and how much.
@@ -3855,9 +3865,11 @@ export interface components {
          * @description One known task key and the tier that actually serves it.
          *
          *     ``profile_id`` and ``profile_name`` are ``None`` exactly when no model
-         *     serves — the environment tier answers. ``kind`` names the serving adapter
-         *     either way (``fake``, ``openai-chat`` or ``anthropic``), so the page can
-         *     say what answers without claiming the cascade's stored choice. An
+         *     serves — the environment tier answers, or nothing does. ``kind`` names
+         *     the serving adapter either way (``fake``, ``openai-chat`` or
+         *     ``anthropic``), so the page can say what answers without claiming the
+         *     cascade's stored choice. ``none`` is the honest absence: no tier serves,
+         *     the model fields are ``None`` and the row reserves nothing. An
          *     audit-only key has no serving tier: ``kind`` is ``audit``, the model
          *     fields are ``None``, and ``assignable`` is ``False``.
          *

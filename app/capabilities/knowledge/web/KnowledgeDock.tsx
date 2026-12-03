@@ -78,7 +78,8 @@ import {
   useJobQuery,
   usePendingSuggestionsQuery,
 } from "@shell/lib/query";
-import { codeOf } from "@shell/lib/api/errors";
+import { CODE_KEY, aiSetupPath, codeOf } from "@shell/lib/api/errors";
+import type { ErrorCode } from "@shell/lib/generated/errorCodes";
 import { CARD_EYEBROW, FOCUS } from "@shell/ui/card";
 import { Icon } from "@shell/ui/icons";
 
@@ -343,6 +344,26 @@ function SuggestionCard({
   );
 }
 
+/** The face a missing model wears: the shared notice and the one door to
+ *  the AI rules. The catalogue's own sentence names what is missing, so the
+ *  dock does not repeat it in capability copy. */
+function SetupNotice({ code }: { code: ErrorCode }) {
+  const t = useTranslation();
+  const path = aiSetupPath(code);
+  if (path === null) return null;
+  return (
+    <div role="alert" className="space-y-1 text-meta text-danger">
+      <p>{t(CODE_KEY[code])}</p>
+      <a
+        href={path}
+        className={`inline-block font-medium text-primary underline underline-offset-2 transition-colors hover:text-foreground ${FOCUS}`}
+      >
+        {t("errors.aiSetup")}
+      </a>
+    </div>
+  );
+}
+
 /** The outage face one read wears: the named failure and the retry that
  *  asks again — the findings queue's own geometry, shared by the entity
  *  list, the chapter list and the suggestion queue so every outage reads
@@ -410,6 +431,9 @@ export function KnowledgeDock() {
   // reopens instead of offering an idle trigger over running work.
   const [checkJobId, setCheckJobId] = useState<string | null>(() => laneJob(novelId, "check"));
   const [checkJobFailed, setCheckJobFailed] = useState(false);
+  // The failed row's own code, kept when the settle clears the lane id: the
+  // alert must still name a missing model after the poll's row is gone.
+  const [checkJobFailure, setCheckJobFailure] = useState<string | null>(null);
   const checkJob = useJobQuery(checkJobId);
   // The lane-busy refusal names another tab's job. Poll it separately — it
   // was not adopted — so its settle clears the alert that named the wait.
@@ -436,6 +460,8 @@ export function KnowledgeDock() {
   // A lane-busy refusal is not a failure: another tab's check is queued or
   // already reading the novel, so the honest face names that wait.
   const checkLaneBusy = codeOf(enqueue.error) === "job-lane-busy";
+  const checkNotConfigured =
+    codeOf(enqueue.error) === "llm-not-configured" || checkJobFailure === "llm-not-configured";
 
   // The wait's end: when the job the refusal named settles, its result is
   // reloaded into the queue it lands in (findings), then the alert leaves.
@@ -481,13 +507,14 @@ export function KnowledgeDock() {
       await queryClient.invalidateQueries({ queryKey: ["knowledge", "findings", novelId] });
       if (cancelled) return;
       setCheckJobFailed(status === "failed");
+      setCheckJobFailure(status === "failed" ? (checkJob.data?.error ?? null) : null);
       setLaneJob(novelId, "check", null);
       setCheckJobId(null);
     })();
     return () => {
       cancelled = true;
     };
-  }, [checkJobId, checkJob.data?.status, novelId]);
+  }, [checkJobId, checkJob.data?.status, checkJob.data?.error, novelId]);
 
   /** The trigger's one contract: while the lane holds a job whose poll
    *  failed, the click RESUMES the poll — the job may still be running
@@ -508,6 +535,7 @@ export function KnowledgeDock() {
       setCheckJobId(null);
     }
     setCheckJobFailed(false);
+    setCheckJobFailure(null);
     setCheckBlockedJobId(null);
     try {
       const accepted = await enqueue.mutateAsync();
@@ -574,6 +602,9 @@ export function KnowledgeDock() {
     laneJob(novelId, "extract"),
   );
   const [extractJobFailed, setExtractJobFailed] = useState(false);
+  // The failed row's own code, the check lane's carry: the alert outlives
+  // the id the settle clears.
+  const [extractJobFailure, setExtractJobFailure] = useState<string | null>(null);
   const extractJob = useJobQuery(extractJobId);
   // The extraction lane's own blocked wait, the check's discipline: the 409
   // names the job, and its settle lifts the alert without adopting it.
@@ -592,6 +623,9 @@ export function KnowledgeDock() {
   // The lane-busy 409 is the same wait the check trigger names: another tab
   // holds the novel's extraction lane; retry after it settles.
   const extractLaneBusy = codeOf(extractEnqueue.error) === "job-lane-busy";
+  const extractNotConfigured =
+    codeOf(extractEnqueue.error) === "llm-not-configured" ||
+    extractJobFailure === "llm-not-configured";
 
   useEffect(() => {
     if (extractBlockedJobId === null) return;
@@ -626,13 +660,14 @@ export function KnowledgeDock() {
       await queryClient.invalidateQueries({ queryKey: ["knowledge", "suggestions", novelId] });
       if (cancelled) return;
       setExtractJobFailed(status === "failed");
+      setExtractJobFailure(status === "failed" ? (extractJob.data?.error ?? null) : null);
       setLaneJob(novelId, "extract", null);
       setExtractJobId(null);
     })();
     return () => {
       cancelled = true;
     };
-  }, [extractJobId, extractJob.data?.status, novelId]);
+  }, [extractJobId, extractJob.data?.status, extractJob.data?.error, novelId]);
 
   /** The extraction trigger's contract, the check's own: while the lane
    *  holds a job whose poll failed, the click resumes the poll — never a
@@ -652,6 +687,7 @@ export function KnowledgeDock() {
     }
     if (chapterId === null) return;
     setExtractJobFailed(false);
+    setExtractJobFailure(null);
     setSkippedNote(null);
     setExtractBlockedJobId(null);
     try {
@@ -710,11 +746,18 @@ export function KnowledgeDock() {
           <Icon name="refresh" size={13} />
           <span>{checkBusy ? t("knowledge.dock.checkBusy") : t("knowledge.dock.check")}</span>
         </button>
-        {checkFailed && (
-          <p role="alert" className="text-meta text-danger">
-            {checkLaneBusy ? t("errors.jobLaneBusy") : t("knowledge.dock.checkFailed")}
-          </p>
-        )}
+        {checkFailed &&
+          (checkLaneBusy ? (
+            <p role="alert" className="text-meta text-danger">
+              {t("errors.jobLaneBusy")}
+            </p>
+          ) : checkNotConfigured ? (
+            <SetupNotice code="llm-not-configured" />
+          ) : (
+            <p role="alert" className="text-meta text-danger">
+              {t("knowledge.dock.checkFailed")}
+            </p>
+          ))}
         {checkPollFailed && !checkFailed && (
           <p role="alert" className="text-meta text-danger">
             {t("knowledge.dock.pollFailed")}
@@ -860,11 +903,18 @@ export function KnowledgeDock() {
             )}
           </>
         )}
-        {extractFailed && (
-          <p role="alert" className="text-meta text-danger">
-            {extractLaneBusy ? t("errors.jobLaneBusy") : t("knowledge.dock.extractFailed")}
-          </p>
-        )}
+        {extractFailed &&
+          (extractLaneBusy ? (
+            <p role="alert" className="text-meta text-danger">
+              {t("errors.jobLaneBusy")}
+            </p>
+          ) : extractNotConfigured ? (
+            <SetupNotice code="llm-not-configured" />
+          ) : (
+            <p role="alert" className="text-meta text-danger">
+              {t("knowledge.dock.extractFailed")}
+            </p>
+          ))}
         {extractPollFailed && !extractFailed && (
           <p role="alert" className="text-meta text-danger">
             {t("knowledge.dock.extractPollFailed")}

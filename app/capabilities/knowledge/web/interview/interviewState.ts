@@ -21,6 +21,8 @@ export const TURN_FAILURE_CODES = [
   "provider-unavailable",
   "provider-error",
   "prompt-refused",
+  "llm-not-configured",
+  "embedding-not-configured",
 ] as const;
 
 export interface InterviewFailure {

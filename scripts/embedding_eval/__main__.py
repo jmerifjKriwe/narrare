@@ -2,7 +2,8 @@
 
 One run embeds a fixed gold set through the app's own provider, ranks it with
 the app's own chunking and cut, and writes a record that later runs can be
-compared against.
+compared against. The ``fake`` baseline is the development stand-in and needs
+``NARRE_ALLOW_FAKE=1``; without the switch the app refuses it.
 """
 
 import argparse
@@ -445,7 +446,13 @@ def build_provider() -> EmbeddingProvider:
         if not model:
             raise RuntimeError("NARRE_EMBEDDING_MODEL is not set")
         return FastEmbedProvider(model, os.environ.get("FASTEMBED_CACHE_DIR") or None)
-    return get_embedding_provider()
+    provider = get_embedding_provider()
+    if provider is None:
+        raise RuntimeError(
+            "NARRE_EMBEDDING_PROVIDER names no provider; the bench needs one "
+            "(name fake together with NARRE_ALLOW_FAKE=1 for the baseline)"
+        )
+    return provider
 
 
 def _batch_size(value: str) -> int:

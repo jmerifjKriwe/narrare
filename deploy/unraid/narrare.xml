@@ -59,8 +59,8 @@
           Type="Variable" Display="always" Required="true" Mask="true"></Config>
 
   <Config Name="NARRE_EMBEDDING_PROVIDER" Target="NARRE_EMBEDDING_PROVIDER" Default="" Mode=""
-          Description="Required: fake (deterministic word hashing, no key — it matches words, not meaning, so it is for tests or a keyless demo) or openai-compatible (a real embedding model). There is no default: an install that names none refuses to start."
-          Type="Variable" Display="always" Required="true" Mask="false"></Config>
+          Description="Optional: openai-compatible (a real embedding model reached through the values below). Leave empty to start without embeddings; AI actions then say no model is configured."
+          Type="Variable" Display="always" Required="false" Mask="false"></Config>
   <Config Name="NARRE_EMBEDDING_BASE_URL" Target="NARRE_EMBEDDING_BASE_URL" Default="https://api.openai.com/v1" Mode=""
           Description="Only for openai-compatible: the endpoint that serves the OpenAI-shaped /embeddings API."
           Type="Variable" Display="advanced" Required="false" Mask="false">https://api.openai.com/v1</Config>
@@ -77,9 +77,9 @@
           Description="Optional for openai-compatible: how many texts one /embeddings request carries. 16 is a starting point; lower it if your model is slow. A whole number of at least 1."
           Type="Variable" Display="advanced" Required="false" Mask="false">16</Config>
 
-  <Config Name="NARRE_LLM_PROVIDER" Target="NARRE_LLM_PROVIDER" Default="fake" Mode=""
-          Description="Optional: fake (the offline driver, no model) or openai-compatible (a real chat model reached through the three values below). An empty field means fake, like leaving it unset. The environment tier accepts an http:// endpoint on the LAN; a provider profile in the app requires https for a non-loopback host."
-          Type="Variable" Display="advanced" Required="false" Mask="false">fake</Config>
+  <Config Name="NARRE_LLM_PROVIDER" Target="NARRE_LLM_PROVIDER" Default="" Mode=""
+          Description="Optional: openai-compatible (a real chat model reached through the three values below). Leave empty to start without a model; AI actions then say no model is configured. The environment tier accepts an http:// endpoint on the LAN; a provider profile in the app requires https for a non-loopback host."
+          Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
   <Config Name="NARRE_LLM_BASE_URL" Target="NARRE_LLM_BASE_URL" Default="https://api.openai.com/v1" Mode=""
           Description="Only for openai-compatible: the endpoint that serves the OpenAI-shaped chat completions API."
           Type="Variable" Display="advanced" Required="false" Mask="false">https://api.openai.com/v1</Config>

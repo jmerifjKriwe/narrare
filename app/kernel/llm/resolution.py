@@ -4,10 +4,12 @@ Five tiers, first hit wins: the task's own assignment, an assignment standing
 in for the task's capability segment (its first dot-separated name), the
 user's default model, the environment tier, and the fake. The environment
 tier reads the same ``NARRE_LLM_PROVIDER`` the process-wide choice always
-did — semantics unchanged, so a fresh clone and a headless CI run keep
-answering with zero setup — with ``openai-compatible`` as the accepted alias
-naming the ``openai-chat`` adapter. The floor is the fake: no configuration
-anywhere still answers.
+did, with ``openai-compatible`` as the accepted alias naming the
+``openai-chat`` adapter — but it has no fake floor: an unset or blank name
+serves nothing, and the cascade returns ``None``. The fake serves only under
+the development switch ``NARRE_ALLOW_FAKE=1``, whether the environment names
+it explicitly or the switch restores the old floor; with the switch set, a
+stored provider row of kind ``fake`` serves as before.
 
 A model resolves through its provider: the model row names the provider and
 the model string, the provider row carries kind, endpoint, key and vendor,
@@ -29,6 +31,7 @@ from uuid import UUID  # noqa: TC003
 
 from sqlalchemy.ext.asyncio import AsyncSession  # noqa: TC002
 
+from app.kernel.errors import ErrorCode, NotConfiguredError
 from app.kernel.llm.anthropic_messages import AnthropicMessagesProvider
 from app.kernel.llm.catalog import ModelInfo, effective_info
 from app.kernel.llm.contract import TextProvider  # noqa: TC001  the dataclass field names it
@@ -162,7 +165,9 @@ class ResolvedProvider:
     resolved_output_tokens: int = OUTPUT_PROFILES[DEFAULT_OUTPUT_PROFILE]
 
 
-async def resolve_provider(session: AsyncSession, user_id: UUID, task_key: str) -> ResolvedProvider:
+async def resolve_provider(
+    session: AsyncSession, user_id: UUID, task_key: str
+) -> ResolvedProvider | None:
     """Resolve the provider for one user's task, down the five-tier cascade.
 
     Reads only, on the caller's session: resolution never writes, so the
@@ -171,41 +176,93 @@ async def resolve_provider(session: AsyncSession, user_id: UUID, task_key: str) 
     the model with its provider) falls through to the next tier without a
     sound, and a provider whose key its tier can no longer produce raises
     :class:`app.kernel.secrets.KeyUnavailableError` — the message names the
-    row, never the key — before any call runs. The assignment that hit also
-    carries the task's output profile; the resolved structure states the
-    choice and the number it reserves (:meth:`OutputProfile.resolved`).
+    row, never the key — before any call runs. A stored provider of kind
+    ``fake`` serves only under the development switch; without it the candidate
+    is skipped and the next tier is tried — a stale fake assignment cannot
+    shadow a real segment, default or environment tier. The assignment that hit
+    also carries the task's output profile (the exact assignment's choice when
+    one exists, else the segment's); the resolved structure states the choice
+    and the number it reserves (:meth:`OutputProfile.resolved`). ``None`` means
+    no tier serves.
     """
+    # Imported here: configuration imports this module, so a module-level
+    # import would close the cycle.
+    from app.kernel.configuration import fakes_allowed
+
     assignments = AssignmentRepository(session, user_id)
-    assignment = await assignments.for_task(task_key)
-    if assignment is None:
-        assignment = await assignments.for_prefix(task_key.split(".")[0])
+    exact = await assignments.for_task(task_key)
+    segment = await assignments.for_prefix(task_key.split(".")[0], exclude=task_key)
+    output_profile = assignment_output_profile(exact if exact is not None else segment)
+
     profiles = ProfileRepository(session, user_id)
-    profile = await profiles.get(assignment.profile_id) if assignment is not None else None
-    if profile is None:
-        ordered = await profiles.ordered()  # the default first, then by name
-        profile = ordered[0] if ordered else None
-    if profile is not None:
-        provider = await ProviderRepository(session, user_id).get(profile.provider_id)
-        if provider is not None:
-            return from_profile(
-                profile, provider, output_profile=assignment_output_profile(assignment)
-            )
+    ordered = await profiles.ordered()  # the default first, then by name
+    candidates: list[UUID] = []
+    for candidate in (exact, segment):
+        if candidate is not None and candidate.profile_id not in candidates:
+            candidates.append(candidate.profile_id)
+    if ordered and ordered[0].id not in candidates:
+        candidates.append(ordered[0].id)
+
+    providers = ProviderRepository(session, user_id)
+    for profile_id in candidates:
+        profile = await profiles.get(profile_id)
+        if profile is None:
+            continue
+        provider = await providers.get(profile.provider_id)
+        if provider is None:
+            continue
+        if provider.kind == "fake" and not fakes_allowed():
+            continue
+        return from_profile(profile, provider, output_profile=output_profile)
     return environment_provider()
 
 
-def environment_provider() -> ResolvedProvider:
-    """The environment tier: ``NARRE_LLM_PROVIDER`` decides, semantics unchanged.
+async def require_provider(session: AsyncSession, user_id: UUID, task_key: str) -> ResolvedProvider:
+    """Resolve the provider, refusing by name when no tier serves.
 
-    ``openai-compatible`` names the ``openai-chat`` adapter reading
-    ``NARRE_LLM_BASE_URL``/``NARRE_LLM_MODEL``/``NARRE_LLM_API_KEY`` — the
-    audit's kind column records the adapter's name, which is the only change.
-    ``fake`` (and an unset variable) answer with the fake; anything else
-    refuses loudly, exactly as the process-wide choice always did.
+    The JSON faces' half of the cascade: they cannot answer anything when
+    :func:`resolve_provider` returns ``None``, so the missing model becomes
+    :class:`app.kernel.errors.NotConfiguredError` with
+    :attr:`ErrorCode.LLM_NOT_CONFIGURED` and each router maps it to its own
+    coded 409. The streaming faces keep the raw cascade because they answer
+    the same condition as an SSE error frame.
     """
-    name = environ.get("NARRE_LLM_PROVIDER") or "fake"
+    resolved = await resolve_provider(session, user_id, task_key)
+    if resolved is None:
+        raise NotConfiguredError(ErrorCode.LLM_NOT_CONFIGURED)
+    return resolved
+
+
+def environment_provider() -> ResolvedProvider | None:
+    """The environment tier: ``NARRE_LLM_PROVIDER`` decides.
+
+    An unset or blank name serves nothing. Under the development switch
+    ``NARRE_ALLOW_FAKE=1`` that same state restores the fake floor, so the
+    suites and E2E stacks keep answering as before; without the switch ``None``
+    is the honest answer. ``openai-compatible`` names the ``openai-chat``
+    adapter reading ``NARRE_LLM_BASE_URL``/``NARRE_LLM_MODEL``/
+    ``NARRE_LLM_API_KEY`` — the audit's kind column records the adapter's name,
+    which is the only change. An explicit ``fake`` without the switch refuses
+    by name, and anything else refuses loudly, exactly as the process-wide
+    choice always did.
+    """
+    # Imported here: configuration imports this module, so a module-level
+    # import would close the cycle.
+    from app.kernel.configuration import fakes_allowed
+
+    name = environ.get("NARRE_LLM_PROVIDER", "").strip()
+    if not name:
+        if not fakes_allowed():
+            return None
+        name = "fake"
     if name not in ENV_PROVIDERS:
         raise RuntimeError(
             f"unknown LLM provider {name!r}; known: {', '.join(sorted(ENV_PROVIDERS))}"
+        )
+    if name == "fake" and not fakes_allowed():
+        raise RuntimeError(
+            "NARRE_LLM_PROVIDER=fake is a development-only provider; "
+            "set NARRE_ALLOW_FAKE=1 to allow it"
         )
     if name == "openai-compatible":
         chat = OpenAIChatProvider.from_environment()

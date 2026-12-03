@@ -41,13 +41,6 @@ log for the named cause:
   `unaccent`; a plain `postgres:17` image does not ship pgvector. The
   [database section](install.md#your-own-database) has the check query and the
   requirement that the database user may create tables and extensions.
-- **`NARRE_EMBEDDING_PROVIDER` is not set.** Embeddings have no default,
-  because the fake matches words, not meaning. Name `fake` for a test or a
-  keyless demo, or `openai-compatible` with `NARRE_EMBEDDING_MODEL` (and, for a
-  remote endpoint, `NARRE_EMBEDDING_API_KEY`). The model with the best
-  first-hit rate in the embedding bench (R@1 0.833) is
-  `granite-embedding:278m`. The
-  [Embeddings section](install.md#embeddings) covers the settings.
 - **`NARRE_EMBEDDING_BATCH_SIZE` is not a whole number of at least 1.** The
   value is refused at startup instead of failing on the first upload. Leave it
   unset for the default of 16 texts per request.
@@ -57,6 +50,12 @@ log for the named cause:
   server may omit the key. The
   [environment tier section](install.md#chat-models-from-the-environment)
   covers the four values and why a LAN server needs its own base URL.
+- **An explicit `fake` provider without the development switch.** Narrare
+  refuses to start and names `NARRE_ALLOW_FAKE`. This is the leftover of an
+  install that upgraded with `NARRE_LLM_PROVIDER=fake` or
+  `NARRE_EMBEDDING_PROVIDER=fake` still set: remove those values to start
+  without AI, or set the switch for development. The
+  [upgrade section](install.md#upgrading) has the details.
 - **`NARRE_ALLOWED_ORIGINS` is invalid.** A malformed origin stops startup
   instead of turning every browser write into a 403. An origin is exactly
   `scheme://host[:port]`: no path, query, fragment, trailing slash or user
@@ -167,6 +166,9 @@ provider, not the manuscript.
 - **"No AI provider is configured for this task yet."** Assign a model to the
   task in **Settings → AI rules → Cascaded model assignment**, or configure a
   provider and model first.
+- **No embedding model is configured.** Uploading a source, searching and chat
+  citations say so and link to **Settings → AI rules**. The instance starts
+  anyway.
 - **"The AI model this task uses is no longer configured."** The model was
   deleted or its provider was removed. Register it again or point the task at
   another model. A task with no assignment follows the cascade.
@@ -175,9 +177,9 @@ provider, not the manuscript.
 - **"This is the default model."** Make another model the default before
   deleting this one.
 
-With no provider at all, the local offline driver answers. If the prose looks
-canned, that is the driver, not a provider failure; configure a real endpoint
-when you want real model output.
+With no provider at all, the start is valid and every AI action reads as not
+configured, with a link to **Settings → AI rules**. The non-AI surfaces keep
+working; configure a real endpoint when you want real model output.
 
 ## Rate limits
 

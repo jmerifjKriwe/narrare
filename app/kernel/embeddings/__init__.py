@@ -4,11 +4,13 @@ Same shape as the text boundary in ``app/kernel/llm/``. Adding an entry is one
 line here, plus one fetch strategy module when the vendor speaks a new API
 shape.
 
-``NARRE_EMBEDDING_PROVIDER`` must name the entry; there is no default. A fresh
-install that has not chosen one stops at startup, because the ``fake`` entry
-matches words, not meaning, while document search and chat citations present
-its cosine as similarity. Tests and a keyless demo name ``fake``; real
-retrieval names ``openai-compatible`` with its model and endpoint.
+``NARRE_EMBEDDING_PROVIDER`` names the entry; there is no default. An unset or
+blank value serves nothing — the app starts without an embedding boundary and
+every AI surface says so — because the ``fake`` entry matches words, not
+meaning, while document search and chat citations present its cosine as
+similarity. That fake serves only under the development switch
+``NARRE_ALLOW_FAKE=1``; tests and a keyless demo set both. Real retrieval names
+``openai-compatible`` with its model and endpoint.
 
 No width is fixed anywhere in the schema: which model a user picks is not
 knowable, so the column accepts any width and the corpus guard
@@ -21,6 +23,7 @@ from os import environ
 from app.kernel.embeddings.contract import EmbeddingProvider
 from app.kernel.embeddings.fake import FakeEmbeddingProvider
 from app.kernel.embeddings.openai_compat import OpenAICompatibleEmbeddingProvider
+from app.kernel.errors import ErrorCode, NotConfiguredError
 
 EMBEDDING_PROVIDERS: dict[str, Callable[[], EmbeddingProvider]] = {
     "fake": FakeEmbeddingProvider,
@@ -32,26 +35,48 @@ __all__ = [
     "EmbeddingProvider",
     "FakeEmbeddingProvider",
     "get_embedding_provider",
+    "require_embedding_provider",
 ]
 
 
-def get_embedding_provider() -> EmbeddingProvider:
+def get_embedding_provider() -> EmbeddingProvider | None:
     """FastAPI dependency: the embedding provider the environment names.
 
-    An unset variable is a configuration error, not a fallback: the fake's
-    word-hashing must never be the answer a fresh install never chose. The
-    error names the variable and the entries, so startup says what to write.
+    An unset or blank variable serves nothing: the app starts without an
+    embedding boundary, and every AI surface says so instead of inheriting the
+    fake's word-hashing. The fake is an explicit choice and only under the
+    development switch ``NARRE_ALLOW_FAKE=1``; without it the refusal names
+    both variables. An unknown name refuses by name as before.
     """
+    # Imported here: configuration imports this module, so a module-level
+    # import would close the cycle.
+    from app.kernel.configuration import fakes_allowed
+
     name = environ.get("NARRE_EMBEDDING_PROVIDER", "").strip()
     if not name:
-        raise RuntimeError(
-            "NARRE_EMBEDDING_PROVIDER is not set or blank; name an embedding provider "
-            "explicitly in .env (copy .env.example) or the process environment: "
-            f"{', '.join(sorted(EMBEDDING_PROVIDERS))} "
-            "(fake matches words, not meaning)"
-        )
+        return None
     if name not in EMBEDDING_PROVIDERS:
         raise RuntimeError(
             f"unknown embedding provider {name!r}; known: {', '.join(sorted(EMBEDDING_PROVIDERS))}"
         )
+    if name == "fake" and not fakes_allowed():
+        raise RuntimeError(
+            "NARRE_EMBEDDING_PROVIDER=fake is a development-only provider; "
+            "set NARRE_ALLOW_FAKE=1 to allow it"
+        )
     return EMBEDDING_PROVIDERS[name]()
+
+
+def require_embedding_provider(provider: EmbeddingProvider | None) -> EmbeddingProvider:
+    """The provider, or the named refusal that no embedding model serves.
+
+    The consumers that embed text — ingest, search, re-embed, chat retrieval,
+    the prompts live test — cannot proceed without a boundary; each maps
+    :class:`app.kernel.errors.NotConfiguredError` carrying
+    :attr:`ErrorCode.EMBEDDING_NOT_CONFIGURED` to its 409 or SSE error frame.
+    A surface that never embeds (listing documents, entity CRUD) never calls
+    this, so a missing embedding boundary does not close it.
+    """
+    if provider is None:
+        raise NotConfiguredError(ErrorCode.EMBEDDING_NOT_CONFIGURED)
+    return provider

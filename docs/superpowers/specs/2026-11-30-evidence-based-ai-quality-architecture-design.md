@@ -146,7 +146,8 @@ The existing base is sound, but not yet complete for high-quality AI work.
   vector search.
 - There is no ANN index; exact cosine distance in a database scan is used today.
 - Embeddings default to `fake` and are configured process-wide, not as a versioned
-  profile (`app/kernel/embeddings/__init__.py:33-40`).
+  profile (`app/kernel/embeddings/__init__.py:33-40`). Closed on 2026-12-02 by PR 1
+  of the real-AI design: the default is none, the fake a development switch.
 - `Document` has neither `novel_id` nor a content hash or source version
   (`app/kernel/contracts/knowledge.py:180-197`).
 - `Chunk` has no text offsets, evidence spans or source versions; `position` is

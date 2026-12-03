@@ -5,6 +5,8 @@
 > (Decision 8).
 > **Date:** 2026-11-30
 > **Amended:** 2026-12-02 — coreference is provider-only (Decision 6);
+> embeddings default to none and the fake serves only under
+> `NARRE_ALLOW_FAKE=1` (PR 1 of the real-AI design);
 > 2026-12-03 — the four rules are in force (Decision 8)
 > **Deciders:** Product owner
 > **Related:** [ADR-100](ADR-100-v2-greenfield-rebuild.md),

@@ -171,7 +171,7 @@ async def test_a_long_body_is_cut_at_the_limit_and_reported_truncated(
     import app.capabilities.knowledge.jobs as jobs
 
     provider = _RecordingProvider()
-    monkeypatch.setattr(jobs, "resolve_provider", _resolving(provider))
+    monkeypatch.setattr(jobs, "require_provider", _resolving(provider))
     async with _client() as client:
         novel_id, chapter_id = await _chapter(client)
         await _write_body(client, chapter_id, "x" * 20_001)
@@ -190,7 +190,7 @@ async def test_a_body_at_the_limit_is_sent_whole(monkeypatch: pytest.MonkeyPatch
     import app.capabilities.knowledge.jobs as jobs
 
     provider = _RecordingProvider()
-    monkeypatch.setattr(jobs, "resolve_provider", _resolving(provider))
+    monkeypatch.setattr(jobs, "require_provider", _resolving(provider))
     async with _client() as client:
         novel_id, chapter_id = await _chapter(client)
         await _write_body(client, chapter_id, "x" * 20_000)
@@ -207,7 +207,7 @@ async def test_the_limit_counts_characters_not_bytes(monkeypatch: pytest.MonkeyP
     import app.capabilities.knowledge.jobs as jobs
 
     provider = _RecordingProvider()
-    monkeypatch.setattr(jobs, "resolve_provider", _resolving(provider))
+    monkeypatch.setattr(jobs, "require_provider", _resolving(provider))
     async with _client() as client:
         novel_id, chapter_id = await _chapter(client)
         await _write_body(client, chapter_id, "é" * 20_000)
@@ -232,7 +232,7 @@ async def test_extraction_reads_a_chapters_scenes_joined_in_position_order(
     from app.kernel.llm import SOURCE_PREFIX
 
     provider = _RecordingProvider()
-    monkeypatch.setattr(jobs, "resolve_provider", _resolving(provider))
+    monkeypatch.setattr(jobs, "require_provider", _resolving(provider))
     async with _client() as client:
         novel_id, chapter_id = await _chapter(client)
         # Replace the wrap's one scene with two, inserted out of position order:
@@ -280,7 +280,7 @@ async def test_extraction_receives_the_plain_projection_not_storage_markers(
     import app.capabilities.knowledge.jobs as jobs
 
     provider = _RecordingProvider()
-    monkeypatch.setattr(jobs, "resolve_provider", _resolving(provider))
+    monkeypatch.setattr(jobs, "require_provider", _resolving(provider))
     async with _client() as client:
         novel_id, chapter_id = await _chapter(client)
         await _write_body(client, chapter_id, "- **eins**\n- zwei")
@@ -386,7 +386,7 @@ async def test_a_malformed_answer_fails_the_job_and_writes_nothing(
     """Verify invalid output exhausts retries without suggestions, entities, or audit rows."""
     import app.capabilities.knowledge.jobs as jobs
 
-    monkeypatch.setattr(jobs, "resolve_provider", _resolving(_GarbageProvider()))
+    monkeypatch.setattr(jobs, "require_provider", _resolving(_GarbageProvider()))
 
     async with _client() as client:
         novel_id, chapter_id = await _chapter(client)
@@ -420,7 +420,7 @@ async def test_an_empty_entity_array_is_a_valid_answer(
     # a done job with an honest zero, not a failure and not a silent skip.
     import app.capabilities.knowledge.jobs as jobs
 
-    monkeypatch.setattr(jobs, "resolve_provider", _resolving(_NoEntitiesProvider()))
+    monkeypatch.setattr(jobs, "require_provider", _resolving(_NoEntitiesProvider()))
 
     async with _client() as client:
         novel_id, chapter_id = await _chapter(client)
@@ -882,3 +882,91 @@ async def test_a_target_deleted_in_the_race_skips_with_its_note(
         assert [(edge["to_entity_id"], edge["relation_type"]) for edge in edges] == [
             (str(mira.id), "mag")
         ]
+
+
+async def test_enqueueing_an_extraction_without_a_provider_answers_409_and_creates_no_job(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The enqueue refuses before the lane: a job that cannot run never lands."""
+    import app.kernel.llm.resolution as resolution
+
+    async def missing(session: AsyncSession, user_id: UUID, task_key: str) -> None:
+        return None
+
+    monkeypatch.setattr(resolution, "resolve_provider", missing)
+    async with _client() as client:
+        novel_id, chapter_id = await _chapter(client)
+        response = await client.post(
+            f"/api/knowledge/extraction/{novel_id}", json={"chapter_id": chapter_id}
+        )
+
+    assert response.status_code == 409
+    assert response.json()["detail"] == {"code": "llm-not-configured"}
+    async with Session() as session:
+        assert await session.scalar(text("SELECT count(*) FROM jobs")) == 0
+
+
+async def test_an_extraction_runner_without_a_provider_fails_the_job_by_name(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A provider removed between enqueue and run is the race guard: the job
+    ends failed, and its recorded failure carries the code the lane renders."""
+    import app.capabilities.knowledge.jobs as jobs
+    from app.kernel.errors import ErrorCode, NotConfiguredError
+
+    async def missing(session: AsyncSession, user_id: UUID, task_key: str) -> ResolvedProvider:
+        raise NotConfiguredError(ErrorCode.LLM_NOT_CONFIGURED)
+
+    async with _client() as client:
+        novel_id, chapter_id = await _chapter(client)
+        job_id = await _enqueue_extraction(client, novel_id, chapter_id)
+        monkeypatch.setattr(jobs, "require_provider", missing)
+        # The failure earns one re-run (MAX_ATTEMPTS = 2), then fails.
+        assert await _run_lane_once() is True
+        assert await _run_lane_once() is True
+        job = (await client.get(f"/api/jobs/{job_id}")).json()
+
+    assert job["status"] == "failed"
+    assert job["error"] == "llm-not-configured"
+    assert job["result"] is None
+
+
+async def test_enqueueing_an_extraction_whose_key_is_lost_answers_503(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A row the cascade picks whose key tier cannot produce the key is the
+    named 503, not a 500 — and still no job lands."""
+    import app.kernel.llm.resolution as resolution
+    from app.kernel.llm.repositories import (
+        AssignmentRepository,
+        ProfileRepository,
+        ProviderRepository,
+    )
+    from app.kernel.secrets import KeyUnavailableError
+
+    async with Session() as session:
+        provider = await ProviderRepository(session, LOCAL_USER_ID).create(
+            name="Broken", kind="openai-chat", base_url="https://api.vendor.example/v1"
+        )
+        profile = await ProfileRepository(session, LOCAL_USER_ID).create(
+            name="Broken model", provider_id=provider.id, model="acme/turbo-3"
+        )
+        await AssignmentRepository(session, LOCAL_USER_ID).set(
+            "knowledge.extract-entities", profile.id
+        )
+        await session.commit()
+
+    def lost_key(profile_id: UUID, column: str) -> str:
+        raise KeyUnavailableError(f"the key of provider {profile_id}")
+
+    monkeypatch.setattr(resolution, "load_key", lost_key)
+    async with _client() as client:
+        novel_id, chapter_id = await _chapter(client)
+        response = await client.post(
+            f"/api/knowledge/extraction/{novel_id}", json={"chapter_id": chapter_id}
+        )
+
+    assert response.status_code == 503
+    assert response.json()["detail"]["code"] == "key-unavailable"
+    async with Session() as session:
+        assert await session.scalar(text("SELECT count(*) FROM jobs")) == 0

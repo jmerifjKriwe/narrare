@@ -37,12 +37,14 @@ runs:
         # and the key is the one the container will actually use.
         key=$(docker run --rm --entrypoint .venv/bin/python "$IMAGE" \
           -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())')
-        # Embeddings have no default: the fake is named here, explicitly, so
-        # the smoke proves the first boot and never inherits word hashing by
-        # accident.
+        # The fake is the development stand-in: naming it requires the switch,
+        # so the smoke proves the first boot with a configured AI tier and
+        # never inherits word hashing by accident.
         docker run -d --name smoke-app --network narrare-smoke -p "$PORT:8000" \
           -e NARRE_DB_HOST=smoke-pg -e NARRE_DB_NAME=narrare -e NARRE_DB_USER=narrare \
           -e NARRE_DB_PASSWORD=narrare -e NARRE_SECRET_KEY="$key" \
+          -e NARRE_ALLOW_FAKE=1 \
+          -e NARRE_LLM_PROVIDER=fake \
           -e NARRE_EMBEDDING_PROVIDER=fake \
           "$IMAGE"
         up=""
@@ -90,14 +92,53 @@ runs:
           "select count(*) from pg_extension where extname in ('vector','pg_trgm','unaccent')")
         grep -qx 3 <<<"$extensions"
 
+    - name: Prove a bare start with no AI configuration
+      shell: bash
+      env:
+        IMAGE: ${{ inputs.image }}
+        PORT: ${{ inputs.port }}
+      run: |
+        set -euo pipefail
+        bare_port="$((PORT + 1))"
+        # The image ships no fake floor: no provider and no switch is a valid
+        # start, and the driver must say so instead of guessing.
+        key=$(docker run --rm --entrypoint .venv/bin/python "$IMAGE" \
+          -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())')
+        docker run -d --name smoke-bare --network narrare-smoke -p "$bare_port:8000" \
+          -e NARRE_DB_HOST=smoke-pg -e NARRE_DB_NAME=narrare -e NARRE_DB_USER=narrare \
+          -e NARRE_DB_PASSWORD=narrare -e NARRE_SECRET_KEY="$key" \
+          "$IMAGE"
+        up=""
+        for _ in $(seq 1 90); do
+          if curl -sf -o /dev/null "http://127.0.0.1:$bare_port/"; then up=1; break; fi
+          sleep 1
+        done
+        if [ -z "$up" ]; then
+          echo "::error::the bare image never answered on :$bare_port"
+          docker logs smoke-bare
+          exit 1
+        fi
+        driver=$(curl -sf "http://127.0.0.1:$bare_port/api/settings/driver") || {
+          echo "::error::the bare image did not answer /api/settings/driver"
+          docker logs smoke-bare
+          exit 1
+        }
+        if [ "$driver" != '{"kind":"unconfigured","fakeAllowed":false}' ]; then
+          echo "::error::the bare driver reported: $driver"
+          docker logs smoke-bare
+          exit 1
+        fi
+
     - name: Log the container's output when something failed
       if: failure()
       shell: bash
-      run: docker logs smoke-app 2>&1 | tail -60 || true
+      run: |
+        docker logs smoke-app 2>&1 | tail -60 || true
+        docker logs smoke-bare 2>&1 | tail -60 || true
 
     - name: Clean up
       if: always()
       shell: bash
       run: |
-        docker rm -f smoke-app smoke-pg >/dev/null 2>&1 || true
+        docker rm -f smoke-app smoke-bare smoke-pg >/dev/null 2>&1 || true
         docker network rm narrare-smoke >/dev/null 2>&1 || true

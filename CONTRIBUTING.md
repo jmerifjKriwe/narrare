@@ -19,7 +19,7 @@ everything else up — the Python environment, web dependencies, git hooks, the
 Postgres services and the schema:
 
 ```bash
-cp .env.example .env   # names the deterministic provider stand-ins
+cp .env.example .env   # the example configures no AI; a start without one is valid
 just dev-setup
 just dev          # API on :8000, web on :3100
 ```

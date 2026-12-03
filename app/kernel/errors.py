@@ -24,12 +24,14 @@ class ErrorCode(StrEnum):
     DEFAULT_PROFILE = "default-profile"
     DOCUMENT_EMPTY = "document-empty"
     EMBEDDING_MISMATCH = "embedding-mismatch"
+    EMBEDDING_NOT_CONFIGURED = "embedding-not-configured"
     ENTITY_INVALID = "entity-invalid"
     ENTITY_TYPE_REQUIRED = "entity-type-required"
     ENTITY_TYPE_UNKNOWN = "entity-type-unknown"
     EXTRACTION_FAILED = "extraction-failed"
     JOB_LANE_BUSY = "job-lane-busy"
     KEY_UNAVAILABLE = "key-unavailable"
+    LLM_NOT_CONFIGURED = "llm-not-configured"
     MODE_UNKNOWN = "mode-unknown"
     MODEL_NOT_FOUND = "model-not-found"
     NO_CONTEXT = "no-context"
@@ -50,6 +52,25 @@ class ErrorCode(StrEnum):
     SUGGESTION_MISMATCH = "suggestion-mismatch"
     TARGET_NOT_EMPTY = "target_not_empty"
     UNKNOWN = "unknown"
+
+
+class NotConfiguredError(Exception):
+    """No provider serves this task's surface: the missing model, by name.
+
+    ``code`` is the wire code the surface answers with —
+    :attr:`ErrorCode.LLM_NOT_CONFIGURED` when no language model serves the
+    task, :attr:`ErrorCode.EMBEDDING_NOT_CONFIGURED` when no embedding model
+    serves retrieval. ``str(error)`` is the code itself, so a job lane that
+    records the handler's failure carries the name it renders, not a
+    traceback sentence.
+    """
+
+    def __init__(self, code: ErrorCode) -> None:
+        self.code = code
+        super().__init__(str(code))
+
+    def __str__(self) -> str:
+        return str(self.code)
 
 
 def coded(code: ErrorCode, **facts: object) -> dict[str, object]:

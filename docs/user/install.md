@@ -24,8 +24,10 @@ docker run --rm --entrypoint /app/.venv/bin/python \
   -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
 ```
 
-Every install also names its embedding provider; the
-[Embeddings](#embeddings) section explains the choice.
+AI is optional: Narrare starts without any model or embedding provider, and
+every AI action then says that no model is configured and links to
+**Settings → AI rules**. The [Embeddings](#embeddings) section explains how to
+give it one.
 
 ## The compose installation
 
@@ -35,12 +37,14 @@ directory, and write a `.env` beside it:
 
 ```dotenv
 NARRE_SECRET_KEY=<the key you generated above>
-# Required: fake (deterministic word hashing, no key — for tests or a keyless
-# demo) or openai-compatible (a real embedding model). See Embeddings below.
-NARRE_EMBEDDING_PROVIDER=fake
 # Optional: change the port, or the database credentials.
 # NARRE_PORT=8000
 # NARRE_DB_PASSWORD=narrare
+# AI is optional. Leave it unset and every AI action says that no model is
+# configured; configure a model in Settings → AI rules after the first start.
+# An embedding model can also be named here — see Embeddings below.
+# NARRE_EMBEDDING_PROVIDER=openai-compatible
+# NARRE_EMBEDDING_MODEL=...
 # A non-loopback hostname or LAN IP, or a reverse proxy, must also be named as a
 # browser origin (scheme://host[:port]; IPv6 in brackets):
 # NARRE_ALLOWED_ORIGINS=http://192.168.1.50:8000
@@ -105,7 +109,6 @@ docker run -d --name narrare --restart unless-stopped -p 8000:8000 \
   -e NARRE_DB_USER=narrare \
   -e NARRE_DB_PASSWORD='…' \
   -e NARRE_SECRET_KEY='…' \
-  -e NARRE_EMBEDDING_PROVIDER=fake \
   -v /srv/narrare/backups:/backups \
   ghcr.io/jmerifjkriwe/narrare:latest
 ```
@@ -133,13 +136,15 @@ and one hour as their defaults.
 
 ## Embeddings
 
-Document search and chat citations are ranked by an embedding model. It has no
-default: every install names `NARRE_EMBEDDING_PROVIDER`, and Narrare refuses to
-start until it does.
+Document search and chat citations are ranked by an embedding model. It is
+optional: without `NARRE_EMBEDDING_PROVIDER` Narrare starts, and search, upload
+and chat citations say that no embedding model is configured and link to
+**Settings → AI rules**. Name the variable to configure one from the
+environment.
 
-- `fake` needs no key and is deterministic, but it matches words, not meaning.
-  Use it for tests or a keyless demo, never for a corpus you expect to retrieve
-  by similarity.
+- `fake` is a development tool for tests and keyless demos. It needs no key and
+  is deterministic, but it matches words, not meaning; it serves only with
+  `NARRE_ALLOW_FAKE=1`, never in a normal install.
 - `openai-compatible` uses a real model through the OpenAI-shaped
   `/embeddings` API. It needs `NARRE_EMBEDDING_MODEL`; a remote endpoint also
   needs `NARRE_EMBEDDING_API_KEY`, while a server on this machine needs none.
@@ -167,9 +172,9 @@ NARRE_EMBEDDING_MODEL=granite-embedding:278m
 NARRE_EMBEDDING_API_KEY=local-model
 ```
 
-These are settings for an endpoint of your own; `fake` is the keyless option
-the example `.env` selects, and nothing here is a default — every install still
-names `NARRE_EMBEDDING_PROVIDER`.
+These are settings for an endpoint of your own; nothing here is a default.
+Without `NARRE_EMBEDDING_PROVIDER`, the instance starts unconfigured and the AI
+surfaces that embed say so.
 
 The compose installation forwards all six settings from `.env`; the single
 container takes them as `-e` flags. The vectors of one instance belong to one
@@ -186,11 +191,11 @@ upload outright.
 
 ## Chat models from the environment
 
-A model configured under **Settings → AI rules** is the normal path. Without
-one, Narrare falls back to the environment tier, which reads
-`NARRE_LLM_PROVIDER` and, when it names `openai-compatible`, the endpoint
-below it. `fake` is the default, so an install that sets none of these still
-answers offline.
+A model configured under **Settings → AI rules** is the normal path. The
+environment tier is an alternative for a headless install: it reads
+`NARRE_LLM_PROVIDER` and, when it names `openai-compatible`, the endpoint below
+it. With neither, the instance starts unconfigured and every AI action says that
+no model is configured and links to **Settings → AI rules**.
 
 ```dotenv
 NARRE_LLM_PROVIDER=openai-compatible
@@ -224,9 +229,10 @@ The template lives in the repository at `deploy/unraid/narrare.xml`. Add it
 through **Docker → Add Container**, or paste its address into the template
 field. It asks for the six database variables above, plus `NARRE_SECRET_KEY`, a
 host path for `/backups` (for example
-`/mnt/user/appdata/narrare/backups`), the required `NARRE_ALLOWED_ORIGINS`, and
-the required `NARRE_EMBEDDING_PROVIDER` (the optional `openai-compatible`
-fields for embeddings and the environment chat tier sit under **advanced**).
+`/mnt/user/appdata/narrare/backups`), and the required `NARRE_ALLOWED_ORIGINS`
+(the optional `openai-compatible` fields for embeddings and the environment chat
+tier sit under **advanced**). AI stays optional: an instance with no provider
+starts and says that no model is configured.
 
 Unraid's WebUI is normally a LAN address, which the loopback defaults do not
 cover. On a new install, enter the exact origin you browse, for example
@@ -252,10 +258,8 @@ docker compose -f docker-compose.release.yml up -d
 ```
 
 A single container is **recreated, not restarted**: `docker restart` keeps the
-old image and its environment, so it neither upgrades nor sets
-`NARRE_EMBEDDING_PROVIDER`. Recreating from the new image without the variable is
-what enters the crash-restart loop. Pull, remove and run it again with the flags
-it already had plus the new `-e`:
+old image and its environment, so it does not upgrade. Pull, remove and run it
+again with the flags it already had:
 
 ```bash
 docker pull ghcr.io/jmerifjkriwe/narrare:latest
@@ -266,24 +270,24 @@ docker run -d --name narrare --restart unless-stopped -p 8000:8000 \
   -e NARRE_DB_USER=narrare \
   -e NARRE_DB_PASSWORD='…' \
   -e NARRE_SECRET_KEY='…' \
-  -e NARRE_EMBEDDING_PROVIDER=... \
   -v /srv/narrare/backups:/backups \
   ghcr.io/jmerifjkriwe/narrare:latest
 ```
 
-Keep your existing database values. Replace the `...` with `fake`, or use
-`openai-compatible` with its `NARRE_EMBEDDING_MODEL` (and key) when the corpus
-uses a real model.
+Keep your existing database values. An upgrade needs no AI variable: an
+instance with no provider starts and says that no model is configured. One
+exception needs your hand: an install that still carries `NARRE_LLM_PROVIDER=fake`
+or `NARRE_EMBEDDING_PROVIDER=fake` from an earlier release (the Unraid template
+used to ship the former as a default) must remove those values — or replace
+them with real providers — before the new image starts. The fake answers only
+under `NARRE_ALLOW_FAKE=1`, and the API refuses an explicit `fake` without the
+switch, naming both variables.
 
-Three things to know:
+Two things to know:
 
 - **Take your own copy first.** The automatic dump runs only when there are
   pending revisions and the database already holds tables; it is a safety net,
   not a backup plan.
-- **Name the embedding provider first.** Embeddings have no default, so an
-  install upgraded from a release that inherited the fake must add
-  `NARRE_EMBEDDING_PROVIDER` (`fake`, or `openai-compatible` and its model)
-  before the new image starts. The startup error names the variable.
 - **A failed dump stops the upgrade.** If `pg_dump` cannot write (a wrong
   owner on `/backups`, a full disk), Narrare refuses to migrate and says which
   path failed. That is deliberate: an upgrade without a restorable copy is the

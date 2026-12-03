@@ -388,22 +388,22 @@ def test_the_doors_land_focused_on_the_addresses(page: Page, installed: Stack) -
 
 def test_the_offline_card_answers_the_driver_read(page: Page, installed: Stack) -> None:
     """The card stands only while the driver read answers ``fake`` — the
-    default instance's own answer — and hides once a provider with the
-    default model makes the instance configured; the driver read's word is
-    the card's truth, asked directly. No configured endpoint is contacted:
-    the read is pure resolution."""
+    switched instance's own answer (``NARRE_ALLOW_FAKE=1``) — and hides once
+    a provider with the default model makes the instance configured; the
+    driver read's word is the card's truth, asked directly. No configured
+    endpoint is contacted: the read is pure resolution."""
     goto_settings(page)
     expect(page.get_by_text(OFFLINE_TITLE)).to_be_visible()
     expect(page.get_by_text(OFFLINE_BODY)).to_be_visible()
 
-    assert read_driver() == {"kind": "fake"}
+    assert read_driver() == {"kind": "fake", "fakeAllowed": True}
 
     # A provider and its default model: the cascade's default leg answers
     # every routed key through it — the instance is configured, and the
     # card's claim is no longer true.
     provider_id = create_provider()
     create_default_model(provider_id)
-    assert read_driver() == {"kind": "configured"}
+    assert read_driver() == {"kind": "configured", "fakeAllowed": True}
 
     # The page asks again on a fresh load: the card is gone.
     page.reload()

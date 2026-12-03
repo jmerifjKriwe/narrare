@@ -169,8 +169,8 @@ const CH2 = chapterRow({
   updated_at: "2026-11-18T10:00:00Z",
 });
 
-function jobRow(status: string, kind = "consistency"): Job {
-  return { id: "j1", kind, status, progress: null, result: null, error: null };
+function jobRow(status: string, kind = "consistency", error: string | null = null): Job {
+  return { id: "j1", kind, status, progress: null, result: null, error };
 }
 
 /** The face under the workspace route's own param — the harness mirrors
@@ -227,6 +227,7 @@ let chapters: Chapter[];
 /** The job answer the mock serves; the tests advance it down the lane. */
 let jobStatus: string;
 let jobKind: string;
+let jobError: string | null;
 
 /** The base GET answer: every read the face makes, from the mutable
  *  state. A test driving one query by hand wraps this — the other faces
@@ -245,7 +246,7 @@ function baseGet(path: string): Promise<{ data: unknown; response: Response }> {
     return Promise.resolve({ data: chapters, response: ok() });
   }
   if (path === "/api/jobs/{job_id}") {
-    return Promise.resolve({ data: jobRow(jobStatus, jobKind), response: ok() });
+    return Promise.resolve({ data: jobRow(jobStatus, jobKind, jobError), response: ok() });
   }
   throw new Error(`unexpected GET: ${path}`);
 }
@@ -296,6 +297,7 @@ beforeEach(() => {
   chapters = [chapterRow(), CH2];
   jobStatus = "done";
   jobKind = "consistency";
+  jobError = null;
   jobSeq = 0;
   api.GET.mockImplementation(baseGet);
   api.POST.mockImplementation(basePost);
@@ -610,6 +612,28 @@ describe("the consistency trigger rides the job lane honestly", () => {
     expect(within(alert).getByText(de["knowledge.dock.checkFailed"])).toBeTruthy();
     expect((trigger as HTMLButtonElement).disabled).toBe(false);
     expect(screen.queryByText(de["knowledge.dock.checkBusy"])).toBeNull();
+  });
+
+  it("a refused enqueue for a missing model shows the notice and the way to the AI rules", async () => {
+    api.POST.mockImplementation(async (path: string) => {
+      if (path === "/api/knowledge/consistency/{novel_id}") {
+        return {
+          data: undefined,
+          error: { detail: { code: "llm-not-configured" } },
+          response: new Response(null, { status: 409 }),
+        };
+      }
+      throw new Error(`unexpected POST: ${path}`);
+    });
+    await renderDock();
+    const trigger = await screen.findByRole("button", { name: de["knowledge.dock.check"] });
+    fireEvent.click(trigger);
+    const alert = await screen.findByRole("alert");
+    expect(within(alert).getByText(de["errors.llmNotConfigured"])).toBeTruthy();
+    expect(within(alert).queryByText(de["knowledge.dock.checkFailed"])).toBeNull();
+    const link = within(alert).getByRole("link", { name: de["errors.aiSetup"] });
+    expect(link.getAttribute("href")).toBe("/settings/ai-regeln");
+    expect((trigger as HTMLButtonElement).disabled).toBe(false);
   });
 
   it("a lane-busy check explains the queued or running job", async () => {
@@ -1159,6 +1183,21 @@ describe("the extraction trigger rides the job lane honestly", () => {
     // The second job's settle lands: the suggestions read again (the
     // settle beat's own refetch) and the lane clears behind it.
     await waitFor(() => expect(suggestionsReads()).toBeGreaterThan(before), { timeout: 5000 });
+  });
+
+  it("a failed job that names a missing model shows the notice and the way to the AI rules", async () => {
+    jobKind = "extraction";
+    jobStatus = "failed";
+    jobError = "llm-not-configured";
+    await renderDock();
+    const trigger = await screen.findByRole("button", { name: de["knowledge.dock.extract"] });
+    fireEvent.click(trigger);
+    const alert = await screen.findByRole("alert");
+    expect(within(alert).getByText(de["errors.llmNotConfigured"])).toBeTruthy();
+    expect(within(alert).queryByText(de["knowledge.dock.extractFailed"])).toBeNull();
+    const link = within(alert).getByRole("link", { name: de["errors.aiSetup"] });
+    expect(link.getAttribute("href")).toBe("/settings/ai-regeln");
+    await waitFor(() => expect((trigger as HTMLButtonElement).disabled).toBe(false));
   });
 
   it("a dead poll unlocks the trigger and names itself apart — and the click resumes the lane", async () => {

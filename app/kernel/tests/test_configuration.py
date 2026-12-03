@@ -10,6 +10,7 @@ from app.kernel.configuration import (
     normalize_origin,
     validate_configuration,
 )
+from app.kernel.llm.resolution import environment_provider
 
 LOOPBACK_ORIGINS = frozenset(
     {
@@ -24,38 +25,59 @@ LOOPBACK_ORIGINS = frozenset(
 def test_the_active_providers_are_logged(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
+    monkeypatch.setenv("NARRE_LLM_PROVIDER", "fake")
     monkeypatch.setenv("NARRE_EMBEDDING_PROVIDER", "fake")
+    monkeypatch.setenv("NARRE_ALLOW_FAKE", "1")
     with caplog.at_level(logging.INFO, logger="narrare"):
         validate_configuration()
     assert "llm=fake" in caplog.text
     assert "embedding=fake" in caplog.text
 
 
-@pytest.mark.parametrize(
-    "value",
-    [pytest.param(None, id="unset"), pytest.param("  ", id="blank")],
-)
-def test_a_fresh_configuration_refuses_a_silent_embedding_fake(
-    monkeypatch: pytest.MonkeyPatch, value: str | None
+@pytest.mark.parametrize("value", ["", "true", "0", "yes", " 1 "])
+def test_only_the_exact_switch_value_admits_the_fake(
+    monkeypatch: pytest.MonkeyPatch, value: str
 ) -> None:
-    """An unset or blank provider stops startup, naming the choice.
-
-    The fake matches words, not meaning, and nothing in the retrieval surface
-    says so. A fresh install must therefore choose: ``fake`` when that is what
-    it wants, or a real model. It cannot inherit the fake from a default, and
-    whitespace is not a choice either.
-    """
-    if value is None:
-        monkeypatch.delenv("NARRE_EMBEDDING_PROVIDER", raising=False)
+    """Only the exact switch value admits the fake; every other spelling refuses."""
+    monkeypatch.setenv("NARRE_ALLOW_FAKE", value)
+    monkeypatch.setenv("NARRE_LLM_PROVIDER", "fake")
+    if value.strip() == "1":
+        resolved = environment_provider()
+        assert resolved is not None
+        assert resolved.kind == "fake"
     else:
-        monkeypatch.setenv("NARRE_EMBEDDING_PROVIDER", value)
-    with pytest.raises(
-        RuntimeError,
-        match=(
-            r"NARRE_EMBEDDING_PROVIDER.*\.env.*fake, openai-compatible"
-            r".*matches words, not meaning"
-        ),
-    ):
+        with pytest.raises(RuntimeError, match="NARRE_ALLOW_FAKE"):
+            environment_provider()
+
+
+def test_a_fresh_configuration_starts_without_providers(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """No AI configuration at all is a valid start: both boundaries report none."""
+    for name in ("NARRE_LLM_PROVIDER", "NARRE_EMBEDDING_PROVIDER", "NARRE_ALLOW_FAKE"):
+        monkeypatch.delenv(name, raising=False)
+    with caplog.at_level(logging.INFO, logger="narrare"):
+        validate_configuration()
+    assert "llm=none" in caplog.text and "embedding=none" in caplog.text
+
+
+def test_a_fake_without_the_switch_refuses_at_start_by_name(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An explicit LLM fake without the switch names both variables."""
+    monkeypatch.delenv("NARRE_ALLOW_FAKE", raising=False)
+    monkeypatch.setenv("NARRE_LLM_PROVIDER", "fake")
+    with pytest.raises(RuntimeError, match=r"NARRE_LLM_PROVIDER.*NARRE_ALLOW_FAKE"):
+        validate_configuration()
+
+
+def test_a_fake_embedding_without_the_switch_refuses_at_start_by_name(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An explicit embedding fake without the switch names both variables."""
+    monkeypatch.delenv("NARRE_ALLOW_FAKE", raising=False)
+    monkeypatch.setenv("NARRE_EMBEDDING_PROVIDER", "fake")
+    with pytest.raises(RuntimeError, match=r"NARRE_EMBEDDING_PROVIDER.*NARRE_ALLOW_FAKE"):
         validate_configuration()
 
 

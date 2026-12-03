@@ -51,9 +51,10 @@ from app.kernel.contracts.models import (
     User,
 )
 from app.kernel.db.sqlstate import FOREIGN_KEY_VIOLATION, UNIQUE_VIOLATION
-from app.kernel.embeddings import EmbeddingProvider  # noqa: TC001
+from app.kernel.embeddings import EmbeddingProvider, require_embedding_provider
 from app.kernel.jobs import Job, active_job, enqueue, lock_enqueue_lane
 from app.kernel.jobs.models import RUNNING
+from app.kernel.llm.resolution import require_provider
 from app.kernel.retrieval import EmbeddingMismatchError, Passage, PassageRepository
 
 MAX_UPLOAD_BYTES = 1_000_000
@@ -262,7 +263,9 @@ def job_lane(user_id: UUID, kind: str, novel_id: UUID) -> str:
 
 
 class KnowledgeService:
-    def __init__(self, session: AsyncSession, user_id: UUID, embeddings: EmbeddingProvider) -> None:
+    def __init__(
+        self, session: AsyncSession, user_id: UUID, embeddings: EmbeddingProvider | None
+    ) -> None:
         """Bind knowledge operations to this user's session and embedding provider."""
         self.session = session
         self.user_id = user_id
@@ -298,7 +301,8 @@ class KnowledgeService:
         chunks = chunk_text(text)
         if not chunks:
             raise EmptyDocumentError
-        vectors = await self.embeddings.embed(chunks)
+        embeddings = require_embedding_provider(self.embeddings)
+        vectors = await embeddings.embed(chunks)
         width = len(vectors[0])
         stored = await self.passages.stored_width()
         if stored is not None and stored != width:
@@ -325,7 +329,8 @@ class KnowledgeService:
         await self.session.commit()
 
     async def search(self, query: str, limit: int) -> Sequence[Passage]:
-        [vector] = await self.embeddings.embed([query])
+        embeddings = require_embedding_provider(self.embeddings)
+        [vector] = await embeddings.embed([query])
         return await self.passages.search(vector, limit)
 
     async def reembed(self) -> ReembedResult:
@@ -337,13 +342,14 @@ class KnowledgeService:
         """
         if await self.session.get(User, self.user_id) is None:
             raise SetupRequiredError
+        embeddings = require_embedding_provider(self.embeddings)
         documents = await self.documents.list()
         chunk_count = 0
         for document in documents:
             chunks = await self.chunks.of_document(document.id)
             if not chunks:
                 continue
-            vectors = await self.embeddings.embed([chunk.text for chunk in chunks])
+            vectors = await embeddings.embed([chunk.text for chunk in chunks])
             for chunk, vector in zip(chunks, vectors, strict=True):
                 chunk.embedding = list(vector)
             document.embedding_width = len(vectors[0])
@@ -390,6 +396,10 @@ class KnowledgeService:
         """
         if await self.session.get(User, self.user_id) is None:
             raise SetupRequiredError
+        # No model, no job: the enqueue refuses before the lane, so a run that
+        # cannot work never lands. The handler repeats the check as the race
+        # guard for a provider removed between enqueue and run.
+        await require_provider(self.session, self.user_id, "knowledge.extract-entities")
         await self._own_novel(novel_id)
         chapter = await self.session.scalar(
             select(Chapter).where(
@@ -742,6 +752,9 @@ class KnowledgeService:
         """
         if await self.session.get(User, self.user_id) is None:
             raise SetupRequiredError
+        # No model, no job: the enqueue refuses before the lane; the handler
+        # repeats the check as the race guard.
+        await require_provider(self.session, self.user_id, "knowledge.check-consistency")
         await self._own_novel(novel_id)
         return await self._enqueue_once(KIND_CHECK, novel_id, {})
 

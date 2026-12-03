@@ -47,7 +47,8 @@ entity through a guided interview.
 <img src="assets/screenshots/33-entity-interview.png" alt="An answered interview and the proposal it built" width="400">
 
 These are captures of the running application, not mock-ups. Some frames use
-deterministic stand-ins at the model boundary: the dossiers frame shows extraction
+deterministic stand-ins at the model boundary (the development
+fake, which now serves only under `NARRE_ALLOW_FAKE=1`): the dossiers frame shows extraction
 output from the fake extraction provider, the knowledge-dock frame shows a finding from
 the fake consistency provider and the extracted cast, the AI-rules frame shows the fake
 provider card, both interview frames show stand-in replies, both graph frames show the
@@ -164,18 +165,19 @@ bring back.
 ### Quick start
 
 ```bash
-cp .env.example .env   # names the deterministic provider stand-ins
+cp .env.example .env   # the example configures no AI; AI is optional
 just dev-setup         # python env, web deps, git hooks, Postgres, schema
 just dev               # API on :8000, web on :3100
 ```
 
 Open <http://localhost:3100>. A fresh database lands on the setup page, where a demo
-novel is one click away and a blank one is a title field. The copied `.env` names the
-deterministic stand-ins for both providers, so a first run needs no key.
+novel is one click away and a blank one is a title field. The copied `.env` sets
+no AI provider, so a first start is unconfigured: every AI action says that no
+model is configured and links to **Settings → AI rules**.
 
 To write with a real model, open **Settings → AI rules**, add an OpenAI-compatible
 endpoint as a provider profile, and point each task at the profile it should use. A
-local endpoint needs no key.
+local endpoint needs no key. Environment variables stay optional.
 
 ## Status
 
@@ -185,7 +187,8 @@ API but have no page yet. The only packaged form is the container image — no i
 no desktop app.
 
 Every live capability carries an end-to-end test that drives a real browser against the
-real API and a real Postgres; the model is the only fake, at its boundary.
+real API and a real Postgres; the model is the only external service the tests
+need, and the fakes that stand in for it serve only under a development switch.
 
 What is missing, in which order: [ROADMAP.md](ROADMAP.md).
 

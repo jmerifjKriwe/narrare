@@ -90,7 +90,7 @@ function scriptApi() {
   api.GET.mockImplementation(async (path: string) => {
     if (path === "/api/settings") return { data: { ...settingsRow }, response: ok() };
     if (path === "/api/setup/status") return { data: { complete: true }, response: ok() };
-    if (path === "/api/settings/driver") return { data: { kind: driverKind }, response: ok() };
+    if (path === "/api/settings/driver") return { data: { kind: driverKind, fakeAllowed: true }, response: ok() };
     throw new Error(`unexpected request: ${path}`);
   });
   api.PATCH.mockImplementation(async (path: string, init?: { body?: Record<string, unknown> }) => {
@@ -255,7 +255,7 @@ describe("the Allgemein surface — the draft's geometry", () => {
     let refuse = false;
     api.GET.mockImplementation(async (path: string) => {
       if (path === "/api/setup/status") return { data: { complete: true }, response: ok() };
-      if (path === "/api/settings/driver") return { data: { kind: driverKind }, response: ok() };
+      if (path === "/api/settings/driver") return { data: { kind: driverKind, fakeAllowed: true }, response: ok() };
       if (refuse) throw new Error("offline");
       if (path === "/api/settings") return { data: { ...settingsRow }, response: ok() };
       throw new Error(`unexpected request: ${path}`);
@@ -288,7 +288,7 @@ describe("the Allgemein surface — the draft's geometry", () => {
     let refuse = false;
     api.GET.mockImplementation(async (path: string) => {
       if (path === "/api/setup/status") return { data: { complete: true }, response: ok() };
-      if (path === "/api/settings/driver") return { data: { kind: driverKind }, response: ok() };
+      if (path === "/api/settings/driver") return { data: { kind: driverKind, fakeAllowed: true }, response: ok() };
       if (refuse) throw new Error("offline");
       if (path === "/api/settings") return { data: { ...settingsRow }, response: ok() };
       throw new Error(`unexpected request: ${path}`);
@@ -592,7 +592,7 @@ describe("the profile form — its own dirty form", () => {
         return { data: { ...settingsRow }, response: ok() };
       }
       if (path === "/api/setup/status") return { data: { complete: true }, response: ok() };
-      if (path === "/api/settings/driver") return { data: { kind: driverKind }, response: ok() };
+      if (path === "/api/settings/driver") return { data: { kind: driverKind, fakeAllowed: true }, response: ok() };
       throw new Error(`unexpected request: ${path}`);
     });
     await open();
@@ -636,7 +636,7 @@ describe("the profile form — its own dirty form", () => {
         return { data: { ...settingsRow }, response: ok() };
       }
       if (path === "/api/setup/status") return { data: { complete: true }, response: ok() };
-      if (path === "/api/settings/driver") return { data: { kind: driverKind }, response: ok() };
+      if (path === "/api/settings/driver") return { data: { kind: driverKind, fakeAllowed: true }, response: ok() };
       throw new Error(`unexpected request: ${path}`);
     });
     api.PATCH.mockImplementation(async (path: string, init?: { body?: Record<string, unknown> }) => {
