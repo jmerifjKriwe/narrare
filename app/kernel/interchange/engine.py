@@ -52,6 +52,8 @@ from uuid import UUID  # noqa: TC003  runtime: Task 4 serializes ImportReport vi
 
 from sqlalchemy import delete
 
+from app.kernel.content import Canonicalized, canonicalize
+from app.kernel.content.profiles import SCENE_PROFILE_ID
 from app.kernel.contracts.models import (
     ENTITY_TYPES,
     Chapter,
@@ -114,6 +116,21 @@ class Conflict:
 
 
 @dataclass
+class Normalization:
+    """One construct the profile changed on import, with what it became.
+
+    ``file`` names the archive side (``chapters/…``, ``kb/…``); ``surface``
+    is ``scene`` or ``entity``; ``construct`` and ``action`` are the content
+    pipeline's stable keys. It is a receipt, not a second content store.
+    """
+
+    file: str
+    surface: str
+    construct: str
+    action: str
+
+
+@dataclass
 class ImportReport:
     """What one import did, per class — the receipt, nothing silent.
 
@@ -121,7 +138,8 @@ class ImportReport:
     whether or not its body also changed; `entities_revised` counts content
     revisions (body, aliases, tags) without a rename. Every matched item
     increments exactly one of new / revised / renamed / already_current;
-    an item refused by a conflict increments nothing.
+    an item refused by a conflict increments nothing. ``normalizations``
+    carries every deterministic degradation the content profiles applied.
     """
 
     novel_id: UUID
@@ -136,6 +154,7 @@ class ImportReport:
     relations_already_current: int = 0
     conflicts: list[Conflict] = field(default_factory=list[Conflict])
     metadata_conflicts: list[str] = field(default_factory=list[str])
+    normalizations: list[Normalization] = field(default_factory=list[Normalization])
 
 
 # ---------------------------------------------------------------------------
@@ -259,40 +278,110 @@ class _Scenes(ScopedRepository[Scene]):
         )
         return result.all()
 
-    async def create(self, chapter_id: UUID, body: str) -> Scene:
-        """Flush the chapter's one scene at position 1 — the wrap's shape:
-        empty title (the localized placeholder's state), no setting or
+    async def create(
+        self, chapter_id: UUID, body: str, *, title: str = "", position: int = 1
+    ) -> Scene:
+        """Flush one scene at its sequence position — the archive's own shape:
+        an untitled scene is the localized placeholder's state, no setting or
         story_time. A landed chapter is brand new or freshly revised, so the
-        position needs no allocator's lock."""
-        scene = Scene(user_id=self.user_id, chapter_id=chapter_id, position=1, title="", body=body)
+        positions need no allocator's lock."""
+        scene = Scene(
+            user_id=self.user_id,
+            chapter_id=chapter_id,
+            position=position,
+            title=title,
+            body=body,
+        )
         self.session.add(scene)
         await self.session.flush()
         return scene
 
-    async def replace_for_chapter(self, chapter_id: UUID, body: str) -> None:
-        """A revision's prose write: the chapter's scenes go and ONE scene
-        carrying the file's body takes their place — the archive reconstructs
-        one scene per landed chapter. The delete and the insert ride the
+    async def create_sequence(self, chapter_id: UUID, sections: Sequence[tuple[str, str]]) -> None:
+        """One scene per archive section, positions 1..n in reading order."""
+        for index, (title, body) in enumerate(sections, start=1):
+            await self.create(chapter_id, body, title=title, position=index)
+
+    async def replace_for_chapter(
+        self, chapter_id: UUID, sections: Sequence[tuple[str, str]]
+    ) -> None:
+        """A revision's prose write: the chapter's scenes go and the file's
+        scene sequence takes their place. The delete and the inserts ride the
         caller's transaction; the deferrable position constraint checks the
         finished set at commit."""
         await self.session.execute(
             delete(Scene).where(Scene.chapter_id == chapter_id, Scene.user_id == self.user_id)
         )
-        await self.create(chapter_id, body)
+        await self.create_sequence(chapter_id, sections)
 
 
-def _prose_by_chapter(scenes: Sequence[Scene]) -> dict[UUID, str]:
-    """Each chapter's prose as its scenes carry it: the bodies joined in
-    position order with a blank line, the manuscript's paragraph seam. The
-    scenes arrive grouped by chapter in position order (``_Scenes``), so the
-    join walks reading order. A single-scene chapter reads back verbatim (the
-    migration's wrap); a chapter without scenes has no entry and the caller's
-    ``.get(..., "")`` answers the empty prose. The knowledge jobs share this
-    convention — one prose source, one seam."""
-    bodies: dict[UUID, list[str]] = {}
+def split_scene_sections(body: str) -> list[tuple[str, str]]:
+    """A chapter body as its scene sections.
+
+    A line starting ``## `` opens a scene and carries its title (the rest of
+    the line); a bare ``##`` opens an untitled one. Content before the first
+    heading is an untitled scene when non-empty. ``---`` stays inside the
+    current scene — it is a thematic break, never a delimiter.
+    """
+    sections: list[tuple[str, str]] = []
+    title = ""
+    lines: list[str] = []
+    opened = False
+    for line in body.splitlines():
+        if line == "##" or line.startswith("## "):
+            if opened or "".join(lines).strip():
+                sections.append((title, "\n".join(lines)))
+            title = line[3:].strip() if line.startswith("## ") else ""
+            lines = []
+            opened = True
+        else:
+            lines.append(line)
+    if opened or "".join(lines).strip():
+        sections.append((title, "\n".join(lines)))
+    return sections or [("", body)]
+
+
+def _canonical_sections(file: str, body: str, report: ImportReport) -> list[tuple[str, str]]:
+    """Each section through the scene profile; every degradation is reported."""
+    sections: list[tuple[str, str]] = []
+    for title, text in split_scene_sections(body):
+        result = canonicalize(text, SCENE_PROFILE_ID)
+        _record_normalizations(file, result, report)
+        sections.append((title, result.text))
+    return sections
+
+
+def _record_normalizations(file: str, result: Canonicalized, report: ImportReport) -> None:
+    for item in result.normalizations:
+        report.normalizations.append(Normalization(file, item.surface, item.construct, item.action))
+
+
+def join_scene_sequence(sections: Sequence[tuple[str, str]]) -> str:
+    """The scene sequence as the archive's Markdown form.
+
+    A single untitled scene stays its plain body (the old one-scene archive
+    shape, byte-compatible); a titled scene or a multi-scene chapter carries
+    ``## <title>`` headings, with a bare ``##`` for an untitled scene among
+    them.
+    """
+    if len(sections) == 1 and sections[0][0] == "":
+        return canonicalize(sections[0][1], SCENE_PROFILE_ID).text
+    parts: list[str] = []
+    for title, body in sections:
+        canonical = canonicalize(body, SCENE_PROFILE_ID).text
+        heading = f"## {title}" if title else "##"
+        parts.append(f"{heading}\n\n{canonical}" if canonical else heading)
+    return "\n\n".join(parts)
+
+
+def _export_body_by_chapter(scenes: Sequence[Scene]) -> dict[UUID, str]:
+    """Each chapter as its scene sequence, scenes in position order."""
+    grouped: dict[UUID, list[Scene]] = {}
     for scene in scenes:
-        bodies.setdefault(scene.chapter_id, []).append(scene.body)
-    return {chapter_id: "\n\n".join(parts) for chapter_id, parts in bodies.items()}
+        grouped.setdefault(scene.chapter_id, []).append(scene)
+    return {
+        chapter_id: join_scene_sequence([(scene.title, scene.body) for scene in items])
+        for chapter_id, items in grouped.items()
+    }
 
 
 class _Edges(ScopedRepository[EntityRelation]):
@@ -427,11 +516,11 @@ async def export_novel(
     if novel is None:
         raise NovelNotFoundError(f"novel {novel_id} does not exist for this user")
     chapters = await _Chapters(session, user_id).list_for_novel(novel_id)
-    # The prose lives on the scenes now (W4 §5): the archive stays chapter-shaped,
-    # so each chapter file carries its scenes' prose joined in position order —
-    # scene boundaries are workspace structure, not a manuscript export fact.
+    # The prose lives on the scenes: each chapter file carries its scene
+    # sequence, one `## <title>` section per scene in position order — the
+    # archive's scene boundaries are part of the export (design §6.1).
     scenes = await _Scenes(session, user_id).list_for_chapters([chapter.id for chapter in chapters])
-    prose = _prose_by_chapter(scenes)
+    prose = _export_body_by_chapter(scenes)
     entities = await _Entities(session, user_id).list_for_novel(novel_id)
     by_id = {entity.id: entity for entity in entities}
     edges = await _Edges(session, user_id).list_for_novel([entity.id for entity in entities])
@@ -559,11 +648,12 @@ async def _merge_chapters(
     position still imports (the frontmatter wins for placement) and the
     disagreement is a reported conflict; on matched chapters it is ignored.
 
-    The prose is the chapter's scenes (W4 §5): a landed chapter — new or
-    revised — is written as the chapter shell plus ONE scene carrying the
-    file's body, the archive's reconstruction of the migration's wrap. The
-    already-current check compares the file's prose against the stock's
-    scenes joined; a revision replaces the chapter's scenes with that one.
+    The prose is the chapter's scene sequence: the body splits at ``## ``
+    lines, each section is normalized through ``scene-prose/2`` and becomes
+    one scene with its title and position. ``---`` stays inside its scene.
+    The already-current check compares the file's sequence against the
+    stock's sequence joined; a revision replaces the chapter's scenes with
+    the file's own sequence.
     """
     chapters = _Chapters(session, user_id)
     scenes = _Scenes(session, user_id)
@@ -574,13 +664,17 @@ async def _merge_chapters(
     position = await next_chapter_position(session, user_id=user_id, novel_id=novel.id)
     stock = await chapters.list_for_novel(novel.id)
     by_id = {chapter.id: chapter for chapter in stock}
-    # The stock's prose is its scenes joined (W4 §5): the already-current
-    # check compares the file's chapter prose against that, never a chapter
-    # column. A landed chapter — new or revised — is written as chapter + one
-    # scene, the archive's reconstruction of the migration's wrap.
-    prose = _prose_by_chapter(await scenes.list_for_chapters([chapter.id for chapter in stock]))
+    # The stock's prose is its scene sequence joined: the already-current
+    # check compares the file's join against that, never a chapter column. A
+    # landed chapter is chapter shell + one scene per file section.
+    prose = _export_body_by_chapter(
+        await scenes.list_for_chapters([chapter.id for chapter in stock])
+    )
     for file_chapter in archive.chapters:
         row = by_id.get(file_chapter.id) if file_chapter.id is not None else None
+        # Canonical comparison text; normalizations are recorded only when
+        # the file is actually applied (new or revised), never for a refusal.
+        file_body = join_scene_sequence(split_scene_sections(file_chapter.body))
         if row is None:
             if (
                 file_chapter.indexed_position is not None
@@ -600,11 +694,18 @@ async def _merge_chapters(
                     )
                 )
             created = await chapters.create(novel.id, file_chapter.title, position)
-            await scenes.create(created.id, file_chapter.body)
+            await scenes.create_sequence(
+                created.id,
+                _canonical_sections(
+                    file_chapter.file or file_chapter.title or _ARCHIVE,
+                    file_chapter.body,
+                    report,
+                ),
+            )
             position += 1
             report.chapters_new += 1
             continue
-        if row.title == file_chapter.title and prose.get(row.id, "") == file_chapter.body:
+        if row.title == file_chapter.title and prose.get(row.id, "") == file_body:
             report.chapters_already_current += 1
             continue
         file_updated = _aware(file_chapter.updated)
@@ -615,10 +716,17 @@ async def _merge_chapters(
             # onupdate did — the export's `updated` frontmatter reads it, and
             # the revision guard compares against it.
             row.updated_at = datetime.now(UTC)
-            await scenes.replace_for_chapter(row.id, file_chapter.body)
+            await scenes.replace_for_chapter(
+                row.id,
+                _canonical_sections(
+                    file_chapter.file or file_chapter.title or _ARCHIVE,
+                    file_chapter.body,
+                    report,
+                ),
+            )
             # Keep the snapshot current the way the old in-place body write did:
             # a later file matching this same id compares against the revision.
-            prose[row.id] = file_chapter.body
+            prose[row.id] = file_body
             report.chapters_revised += 1
         else:
             report.conflicts.append(
@@ -666,6 +774,8 @@ async def _merge_entities(
     # then be overwritten by the later rename without a conflict (#346).
     for file_entity in sorted(archive.entities, key=lambda entity: entity.id is None):
         conflict_file = file_entity.file or file_entity.name
+        canonical = canonicalize(file_entity.body, "entity-dossier/1", file_entity.name)
+        body = canonical.text
         if file_entity.type not in ENTITY_TYPES:
             report.conflicts.append(
                 Conflict(
@@ -692,11 +802,12 @@ async def _merge_entities(
                 continue
             row = matches[0] if matches else None
         if row is None:
+            _record_normalizations(conflict_file, canonical, report)
             created = await entities.create(
                 novel.id,
                 file_entity.name,
                 file_entity.type,
-                file_entity.body,
+                body,
                 file_entity.aliases,
                 file_entity.tags,
             )
@@ -715,9 +826,13 @@ async def _merge_entities(
             )
             continue
         renamed = row.name != file_entity.name
+        # The comparison is canonical on both sides: a row stored before the
+        # profile landed is not churned just because its bytes are not
+        # canonical yet (the one-time normalizer owns that backfill).
+        stored_body = canonicalize(row.content, "entity-dossier/1", row.name).text
         changed = (
             renamed
-            or row.content != file_entity.body
+            or stored_body != body
             or list(row.aliases) != file_entity.aliases
             or list(row.tags) != file_entity.tags
         )
@@ -741,7 +856,8 @@ async def _merge_entities(
             )
             continue
         row.name = file_entity.name
-        row.content = file_entity.body
+        _record_normalizations(conflict_file, canonical, report)
+        row.content = body
         row.aliases = list(file_entity.aliases)
         row.tags = list(file_entity.tags)
         row.search_text = _search_text(row.name, row.aliases, row.tags)

@@ -1,4 +1,11 @@
-import { useEffect, useRef, useState, type ReactElement, type RefObject } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactElement,
+  type RefObject,
+} from "react";
 
 import { useTranslation } from "../lib/i18n";
 
@@ -89,7 +96,13 @@ export function useModalKeys(
     };
   }, []);
 
-  useEffect(() => {
+  // A layout effect, not a passive one (#1012): the dialog's heading is on
+  // screen before a passive effect runs, and an Escape in that window lands
+  // on the ghost's capture listener, which stands down because the overlay
+  // flag is already true — so the press goes nowhere and the dialog stays.
+  // Binding synchronously after the DOM mutation closes the gap: the panel's
+  // Escape door exists before paint, whatever the load.
+  useLayoutEffect(() => {
     if (!enabled) return;
 
     /** A repeated press must be a fresh change: assigning the sentence

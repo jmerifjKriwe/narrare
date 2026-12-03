@@ -28,6 +28,8 @@ from app.capabilities.knowledge.repository import (
     EntityRepository,
     EntitySuggestionRepository,
 )
+from app.kernel.content import project_text
+from app.kernel.content.profiles import SCENE_PROFILE_ID
 from app.kernel.contracts.models import ENTITY_TYPES, Chapter, Novel, Scene
 from app.kernel.llm.audit import record_call
 from app.kernel.llm.resolution import resolve_provider
@@ -289,13 +291,17 @@ async def prose_by_chapter(
     session: AsyncSession, user_id: UUID, chapter_ids: Sequence[UUID]
 ) -> dict[UUID, str]:
     """Each chapter's prose as its scenes carry it (W4 §5): the scene bodies
-    joined in position order with a blank line, the manuscript's paragraph
-    seam. A chapter is a grouping shell now — its prose lives on its scenes —
-    so the jobs read the scenes, never the retired chapter body. The join is
-    the one convention the interchange export shares: a single-scene chapter
-    reads back verbatim (the migration's wrap), an empty chapter reads "".
-    Scoped to the job's owner; chapters without scenes have no entry and the
-    caller's ``.get(..., "")`` answers the empty prose.
+    projected to plain text and joined in position order with a blank line,
+    the manuscript's paragraph seam. A chapter is a grouping shell now — its
+    prose lives on its scenes — so the jobs read the scenes, never the retired
+    chapter body. Each body is projected through the scene profile before the
+    join, so a single-scene chapter reads back as that scene's plain
+    projection (the migration's wrap included), not its stored Markdown bytes.
+    The projection is spec §8's: the extraction and consistency prompts
+    receive words, never the storage's Markdown markers (``- ``, ``---``,
+    ``**``). The join is the one convention the interchange export shares: an
+    empty chapter reads "". Scoped to the job's owner; chapters without scenes
+    have no entry and the caller's ``.get(..., "")`` answers the empty prose.
     """
     if not chapter_ids:
         return {}
@@ -308,7 +314,7 @@ async def prose_by_chapter(
     ).all()
     bodies: dict[UUID, list[str]] = {}
     for scene in scenes:
-        bodies.setdefault(scene.chapter_id, []).append(scene.body)
+        bodies.setdefault(scene.chapter_id, []).append(project_text(scene.body, SCENE_PROFILE_ID))
     return {chapter_id: "\n\n".join(parts) for chapter_id, parts in bodies.items()}
 
 

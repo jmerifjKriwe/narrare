@@ -278,12 +278,14 @@ async def test_import_zip_as_new_novel() -> None:
             "relations_already_current",
             "conflicts",
             "metadata_conflicts",
+            "normalizations",
         }
         novel_id = UUID(report["novel_id"])
         assert report["chapters_new"] == 1
         assert report["entities_new"] == 1
         assert report["conflicts"] == []
         assert report["metadata_conflicts"] == []
+        assert report["normalizations"] == []
 
         # Real state, through the API: the novel, its chapter, its entity exist.
         novel = await client.get(f"/api/writing/novels/{novel_id}")

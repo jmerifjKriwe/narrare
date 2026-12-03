@@ -470,6 +470,69 @@ body {
   margin-top: 1.5rem;
 }
 
+/* The live scene lists (scene-prose/2): preflight strips markers, and a
+ * manuscript's bullets and numbers are content. The markers sit outside the
+ * text, item paragraphs keep a tight internal rhythm, and the opening drop
+ * cap belongs to the prose's first paragraph, never to a list item's first
+ * line (its p matches :first-of-type inside the li). */
+.workspace-prose-live .ProseMirror ul,
+.workspace-prose-live .ProseMirror ol {
+  list-style-position: outside;
+  margin: 0.75rem 0;
+  padding-left: 1.5em;
+}
+.workspace-prose-live .ProseMirror ul {
+  list-style-type: disc;
+}
+.workspace-prose-live .ProseMirror ol {
+  list-style-type: decimal;
+}
+.workspace-prose-live .ProseMirror ul ul {
+  list-style-type: circle;
+}
+.workspace-prose-live .ProseMirror li + li {
+  margin-top: 0.25rem;
+}
+.workspace-prose-live .ProseMirror li > p + p {
+  margin-top: 0.5rem;
+}
+.workspace-prose-live .ProseMirror li > ul,
+.workspace-prose-live .ProseMirror li > ol {
+  margin: 0.25rem 0 0;
+}
+.workspace-prose-live .ProseMirror li p:first-of-type::first-letter {
+  float: none;
+  font-size: inherit;
+  line-height: inherit;
+  padding: 0;
+  color: inherit;
+  font-weight: inherit;
+}
+
+/* The ghost's pending preview draws the same list structure acceptance
+ * inserts (SceneProse), outside the editor's ProseMirror subtree. */
+.scene-prose-list {
+  list-style-position: outside;
+  margin: 0.5rem 0;
+  padding-left: 1.5em;
+}
+ul.scene-prose-list {
+  list-style-type: disc;
+}
+ol.scene-prose-list {
+  list-style-type: decimal;
+}
+.scene-prose-list ul.scene-prose-list {
+  list-style-type: circle;
+}
+.scene-prose-list li + li {
+  margin-top: 0.25rem;
+}
+.scene-prose-list li > ul.scene-prose-list,
+.scene-prose-list li > ol.scene-prose-list {
+  margin-top: 0.25rem;
+}
+
 /* The zen prose face (W4 Task 18, zen-focus-2): the draft's centered corpus
  * wears no drop cap — the first letter reads at the paragraph's own scale —
  * and the paragraphs carry the draft's 1.5em first-line indent. The active
@@ -485,6 +548,11 @@ body {
 }
 .zen-prose .workspace-prose-live .ProseMirror p {
   text-indent: 1.5em;
+}
+/* A list item is already indented by its marker; the zen first-line indent
+ * would push its words under the marker. */
+.zen-prose .workspace-prose-live .ProseMirror li p {
+  text-indent: 0;
 }
 /* The draft's zen measure is the article's own 36rem — the workspace's
  * 34rem prose cap (the global .ProseMirror rule) would sit the corpus

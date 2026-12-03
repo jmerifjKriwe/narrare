@@ -23,13 +23,13 @@ tracks skills installed outside this repository.
 | tailwind-design-system | [wshobson/agents](https://github.com/wshobson/agents) | MIT | [LICENSE](https://github.com/wshobson/agents/blob/main/LICENSE), upstream; the local copy carries no license file |
 | vercel-composition-patterns | [vercel-labs/agent-skills](https://github.com/vercel-labs/agent-skills) | MIT | declared in the skill's frontmatter; the source repository ships no license file |
 | vercel-react-best-practices | [vercel-labs/agent-skills](https://github.com/vercel-labs/agent-skills) | MIT | declared in the skill's frontmatter; the source repository ships no license file |
-| web-design-guidelines | [vercel-labs/agent-skills](https://github.com/vercel-labs/agent-skills) | none declared | **Open item:** no license statement in the skill and no license file in the source repository — clarify upstream or remove the skill |
+| web-design-guidelines | [vercel-labs/agent-skills](https://github.com/vercel-labs/agent-skills) | MIT | [README](https://github.com/vercel-labs/agent-skills#license) declares MIT; the source repository ships no LICENSE file and the skill frontmatter declares no license |
 
 `frontend-design` keeps its bundled Apache-2.0 `LICENSE.txt`; the Stitch-derived
 copies link the upstream Apache-2.0 license and carry no local license file. The
 MIT skills are used under the license each entry records — an upstream link
-where listed, or the skill's declared MIT where the source ships none — and
-their local copies carry no license file.
+where listed, or the source's README/frontmatter declaration where the source
+ships no license file — and their local copies carry no license file.
 
 ## Vendored model catalog (`app/kernel/llm/data/`)
 

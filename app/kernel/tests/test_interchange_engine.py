@@ -16,6 +16,8 @@ from uuid import UUID, uuid4
 import pytest
 from sqlalchemy import delete, func, select
 
+from app.kernel.content import canonicalize
+from app.kernel.content.profiles import SCENE_PROFILE_ID
 from app.kernel.contracts.models import Chapter, Entity, EntityRelation, Novel, Scene
 from app.kernel.db.session import Session
 from app.kernel.db.testsupport import seed_user
@@ -29,7 +31,13 @@ from app.kernel.interchange import (
     parse_archive,
     serialize_archive,
 )
-from app.kernel.interchange.engine import ImportReport, export_novel, import_archive
+from app.kernel.interchange.demos import demo_tree
+from app.kernel.interchange.engine import (
+    ImportReport,
+    export_novel,
+    import_archive,
+    split_scene_sections,
+)
 
 pytestmark = pytest.mark.usefixtures("schema", "empty_tables")
 
@@ -178,7 +186,10 @@ async def _prose(novel_id: UUID) -> dict[UUID, str]:
     bodies: dict[UUID, list[str]] = {}
     for scene in await _scenes(novel_id):
         bodies.setdefault(scene.chapter_id, []).append(scene.body)
-    return {chapter_id: "\n\n".join(parts) for chapter_id, parts in bodies.items()}
+    return {
+        chapter_id: "\n\n".join(canonicalize(body, SCENE_PROFILE_ID).text for body in parts)
+        for chapter_id, parts in bodies.items()
+    }
 
 
 async def _revise_ankunft(novel_id: UUID, body: str, updated: datetime | None) -> ImportReport:
@@ -259,7 +270,7 @@ async def test_export_then_import_as_new_is_identical(a_user: None) -> None:
         old_entity = old_by_name[name]
         assert (new_entity.type, new_entity.content, new_entity.aliases, new_entity.tags) == (
             old_entity.type,
-            old_entity.content,
+            canonicalize(old_entity.content, "entity-dossier/1", old_entity.name).text,
             old_entity.aliases,
             old_entity.tags,
         )
@@ -370,7 +381,7 @@ async def test_stale_revision_is_refused(a_user: None) -> None:
 
     fresh = await _chapters(novel_id)
     prose = await _prose(novel_id)
-    assert prose[fresh[0].id] == "Der Regen hörte auf.\n"  # byte-unchanged
+    assert prose[fresh[0].id] == "Der Regen hörte auf."  # canonical-unchanged
     assert fresh[0].title == "Ankunft"
 
 
@@ -398,12 +409,12 @@ async def test_newer_file_revision_applies(a_user: None) -> None:
     assert report.conflicts == []
     fresh = await _chapters(novel_id)
     prose = await _prose(novel_id)
-    assert prose[fresh[0].id] == "Umgeschrieben.\n"
+    assert prose[fresh[0].id] == "Umgeschrieben."
     assert fresh[0].title == "Ankunft"
     # A revision reconstructs the chapter as ONE scene carrying the file's prose.
     revised_scenes = [s for s in await _scenes(novel_id) if s.chapter_id == fresh[0].id]
     assert len(revised_scenes) == 1
-    assert revised_scenes[0].body == "Umgeschrieben.\n"
+    assert revised_scenes[0].body == "Umgeschrieben."
 
 
 async def test_a_revision_bumps_the_chapter_timestamp_and_ages_older_files(
@@ -435,7 +446,7 @@ async def test_a_revision_bumps_the_chapter_timestamp_and_ages_older_files(
     assert len(older.conflicts) == 1
     assert older.conflicts[0].code == "stale_revision"
     prose = await _prose(novel_id)
-    assert prose[ankunft.id] == "Erste Überarbeitung.\n"
+    assert prose[ankunft.id] == "Erste Überarbeitung."
 
 
 async def test_a_file_current_with_the_revision_still_applies(a_user: None) -> None:
@@ -457,7 +468,7 @@ async def test_a_file_current_with_the_revision_still_applies(a_user: None) -> N
     assert current.chapters_revised == 1
     assert current.conflicts == []
     prose = await _prose(novel_id)
-    assert prose[ankunft.id] == "Zweite Überarbeitung.\n"
+    assert prose[ankunft.id] == "Zweite Überarbeitung."
 
 
 async def test_bare_chapter_file_imports(a_user: None) -> None:
@@ -476,9 +487,9 @@ async def test_bare_chapter_file_imports(a_user: None) -> None:
     assert [c.position for c in fresh] == [0, 1, 2, 3]  # appended after the last stock position
     assert [c.title for c in fresh[2:]] == ["ein nachtstück", "epilog"]  # filename order, stems
     prose = await _prose(novel_id)
-    assert prose[fresh[2].id] == "Zwei Uhr nachts.\n"
+    assert prose[fresh[2].id] == "Zwei Uhr nachts."
     # Each hand-dropped chapter landed as one scene carrying its file's prose.
-    assert prose[fresh[3].id] == "Und war gut.\n"
+    assert prose[fresh[3].id] == "Und war gut."
     landed_scenes = [
         s for s in await _scenes(novel_id) if s.chapter_id in {fresh[2].id, fresh[3].id}
     ]
@@ -487,9 +498,9 @@ async def test_bare_chapter_file_imports(a_user: None) -> None:
 
 
 async def test_export_joins_a_chapters_scenes_in_position_order(a_user: None) -> None:
-    """The archive stays chapter-shaped: a chapter's scenes join into one prose
-    body in position order, the blank-line seam — scene boundaries are
-    workspace structure, not a manuscript export fact (W4 §5)."""
+    """A chapter's scenes reach the archive as a scene sequence: position
+    order, each scene under its ``##`` heading. ``---`` stays inside its
+    scene; a single untitled scene remains the plain-body archive shape."""
     novel_id = await _seed_novel()
     async with Session() as session:
         chapter = await session.scalar(
@@ -513,12 +524,116 @@ async def test_export_joins_a_chapters_scenes_in_position_order(a_user: None) ->
     _, files = await _export(novel_id)
     archive = parse_archive(ArchiveTree(files))
     ankunft = next(c for c in archive.chapters if c.title == "Ankunft")
-    assert ankunft.body == "Erste Szene.\n\nZweite Szene."
+    assert ankunft.body == "##\n\nErste Szene.\n\n##\n\nZweite Szene."
 
 
-async def test_a_revision_collapses_a_chapters_scenes_to_one(a_user: None) -> None:
-    """A landed chapter is chapter + ONE scene: revising a multi-scene chapter
-    replaces its scenes with the single scene the archive reconstructs."""
+async def test_a_chapter_body_splits_into_scenes_at_double_hash(a_user: None) -> None:
+    """`## <title>` opens a scene, a bare `##` an untitled one, and `---`
+    stays inside the scene as a thematic break."""
+    novel_id = await _seed_novel()
+    body = b"## Scene 1: Start\n\nErste.\n\n---\n\nZweite.\n\n## Scene 2\n\nDritte.\n"
+    await _import(ArchiveTree({"chapters/neu.md": body}), novel_id)
+
+    scenes = await _scenes(novel_id)
+    titled = sorted((s for s in scenes if s.title), key=lambda s: s.position)
+    assert [(s.position, s.title, s.body) for s in titled] == [
+        (1, "Scene 1: Start", "Erste.\n\n---\n\nZweite."),
+        (2, "Scene 2", "Dritte."),
+    ]
+
+
+async def test_content_before_the_first_heading_is_an_untitled_scene(a_user: None) -> None:
+    novel_id = await _seed_novel()
+    await _import(ArchiveTree({"chapters/neu.md": b"Vorwort.\n\n## Eins\n\nText.\n"}), novel_id)
+    chapter = next(c for c in await _chapters(novel_id) if c.title == "neu")
+    scenes = sorted(
+        (s for s in await _scenes(novel_id) if s.chapter_id == chapter.id),
+        key=lambda s: s.position,
+    )
+    assert [(s.title, s.body) for s in scenes] == [("", "Vorwort."), ("Eins", "Text.")]
+
+
+async def test_a_single_titled_scene_exports_with_its_heading(a_user: None) -> None:
+    novel_id = await _seed_novel()
+    await _import(ArchiveTree({"chapters/neu.md": b"## Eins\n\nText.\n"}), novel_id)
+    _, files = await _export(novel_id)
+    archive = parse_archive(ArchiveTree(files))
+    chapter = next(c for c in archive.chapters if c.title == "neu")
+    assert chapter.body == "## Eins\n\nText."
+
+
+async def test_a_split_scene_body_round_trips_lists_through_the_archive(
+    a_user: None,
+) -> None:
+    """A chapter body's nested list lands as one scene, exports the same
+    canonical sequence, and a re-import moves nothing."""
+    novel_id = await _seed_novel()
+    report = await _import(
+        ArchiveTree({"chapters/neu.md": b"## Szene\n\n- eins\n    - zwei"}),
+        novel_id,
+    )
+    assert report.conflicts == []
+    chapter = next(c for c in await _chapters(novel_id) if c.title == "neu")
+    scenes = sorted(
+        (scene for scene in await _scenes(novel_id) if scene.chapter_id == chapter.id),
+        key=lambda scene: scene.position,
+    )
+    # Tight input nests `- zwei` directly under `- eins`; the stored body is
+    # the serializer's canonical loose form. The blank line is the serializer's
+    # block separation between the item's paragraph and its nested list — the
+    # renderer still draws one nested list, not a data change.
+    assert [(scene.title, scene.body) for scene in scenes] == [("Szene", "- eins\n\n    - zwei")]
+
+    _, files = await _export(novel_id)
+    exported = next(c for c in parse_archive(ArchiveTree(files)).chapters if c.title == "neu")
+    assert exported.body == "## Szene\n\n- eins\n\n    - zwei"
+
+    again = await _import(ArchiveTree(files), novel_id)
+    assert (again.chapters_new, again.chapters_revised) == (0, 0)
+    assert again.chapters_already_current == len(await _chapters(novel_id))
+    _, files_again = await _export(novel_id)
+    assert files_again == files
+
+
+def test_the_dead_signal_demo_chapter_seven_is_two_scenes() -> None:
+    archive = parse_archive(demo_tree("dead-signal"))
+    chapter = next(c for c in archive.chapters if c.title == "Katharsis")
+    assert [title for title, _ in split_scene_sections(chapter.body)] == [
+        "Scene 1: Showdown Nevada-Array",
+        "Scene 2: Verdampfung des Hauptlabors",
+    ]
+
+
+async def test_import_reports_every_degraded_construct(a_user: None) -> None:
+    """A degradation is a normalization, never a conflict: the report names
+    the file, the surface and what the construct became."""
+    novel_id = await _seed_novel()
+    report = await _import(
+        ArchiveTree(
+            {
+                "chapters/neu.md": b"## Eins\n\n### Tief\n\n[Link](https://example.com)\n",
+                "kb/mira.md": (
+                    b"---\ntype: character\nname: Mira\n---\n\n# Mira\n\n![alt](x.png)\n"
+                ),
+            }
+        ),
+        novel_id,
+    )
+    assert report.conflicts == []
+    assert [(n.surface, n.construct, n.action) for n in report.normalizations] == [
+        ("scene", "heading", "paragraph"),
+        ("scene", "link", "link_text"),
+        ("entity", "image", "alt_text"),
+        ("entity", "heading", "dropped"),
+    ]
+    assert {n.file for n in report.normalizations} == {"chapters/neu.md", "kb/mira.md"}
+
+
+async def test_a_revision_replaces_the_scenes_with_the_file_sequence(
+    a_user: None,
+) -> None:
+    """A revised chapter takes the file's own scene sequence; a plain body
+    stays one untitled scene."""
     novel_id = await _seed_novel()
     async with Session() as session:
         chapter = await session.scalar(
@@ -548,7 +663,7 @@ async def test_a_revision_collapses_a_chapters_scenes_to_one(a_user: None) -> No
     scenes = [s for s in await _scenes(novel_id) if s.chapter_id == ankunft.id]
     assert len(scenes) == 1
     assert scenes[0].position == 1
-    assert scenes[0].body == "Neu geschrieben.\n"
+    assert scenes[0].body == "Neu geschrieben."
 
 
 async def test_entity_rename_is_applied_and_reported(a_user: None) -> None:
@@ -851,9 +966,9 @@ async def test_a_renamed_row_s_old_name_does_not_resurrect_it(a_user: None) -> N
     _, entities, _ = await _rows(novel_id)
     assert sorted(e.name for e in entities) == ["Mira", "Mira Winter", "Émile Zola"]
     winter = next(e for e in entities if e.name == "Mira Winter")
-    assert winter.content == "Jung.\n"  # the renamed row kept its own body
+    assert winter.content == "Jung."  # the renamed row kept its own body
     resurrected = next(e for e in entities if e.name == "Mira")
-    assert resurrected.content == "Die Alte.\n"  # the new row carries the second file
+    assert resurrected.content == "Die Alte."  # the new row carries the second file
     assert resurrected.id != winter.id
 
 
@@ -982,3 +1097,41 @@ async def test_id_bearing_entity_file_runs_before_id_less(a_user: None) -> None:
 
 
 # (uses the existing _entities helper above)
+
+
+async def test_the_dead_signal_demo_imports_canonical(a_user: None) -> None:
+    """The bundled demo through the real import path in an isolated database:
+    the scene sequence splits, every stored body is canonical, and the entity
+    duplicate H1s are reported and gone. This is the demo path's evidence; a
+    dev database re-seed is operational, not code."""
+    report = await _import(demo_tree("dead-signal"), None)
+    assert report.conflicts == []
+
+    chapters = await _chapters(report.novel_id)
+    katharsis = next(chapter for chapter in chapters if chapter.title == "Katharsis")
+    scenes = sorted(
+        (scene for scene in await _scenes(report.novel_id) if scene.chapter_id == katharsis.id),
+        key=lambda scene: scene.position,
+    )
+    assert [scene.title for scene in scenes] == [
+        "Scene 1: Showdown Nevada-Array",
+        "Scene 2: Verdampfung des Hauptlabors",
+    ]
+    for scene in scenes:
+        assert scene.body == canonicalize(scene.body, SCENE_PROFILE_ID).text
+        assert not any(line.startswith("## ") for line in scene.body.splitlines())
+    assert "The shuttle lifted off from Basin City at dawn." in scenes[0].body
+    assert "Horizon Station appeared on the sensors after three days." in scenes[1].body
+    assert "---" in scenes[1].body.splitlines()
+
+    entities = await _entities(report.novel_id)
+    assert len(entities) == 18
+    for entity in entities:
+        assert entity.content == canonicalize(entity.content, "entity-dossier/1", entity.name).text
+        assert not entity.content.startswith(f"# {entity.name}\n")
+    basin = next(entity for entity in entities if entity.name == "Basin City")
+    assert "A small mining town in Nevada" in basin.content
+    assert any(
+        normalization.construct == "heading" and normalization.action == "dropped"
+        for normalization in report.normalizations
+    )

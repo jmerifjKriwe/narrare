@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+
 import { afterEach, describe, expect, it } from "vitest";
 
 import { applyFormality } from "./formality";
@@ -48,6 +50,36 @@ describe("countWords", () => {
 
   it("counts an empty body as nothing", () => {
     expect(countWords("")).toBe(0);
+  });
+
+  it("never counts the profile's syntax as words", () => {
+    expect(countWords("**eins** *zwei*\n\ndrei\n\n---")).toBe(3);
+    expect(countWords("---")).toBe(0);
+    expect(countWords("- eins\n- zwei")).toBe(2);
+    expect(countWords("1. eins\n2. zwei")).toBe(2);
+  });
+
+  it("keeps escaped literal markers as prose", () => {
+    // The serializer guards a marker authored as prose with a backslash, so
+    // the projection keeps the marker text and it counts as a word.
+    expect(countWords("\\- keine Liste")).toBe(3);
+    expect(countWords("\\+ keine Liste")).toBe(3);
+    expect(countWords("1\\. keine Liste")).toBe(3);
+    expect(countWords("\\---")).toBe(1);
+    expect(countWords("\\## keine Ueberschrift")).toBe(3);
+    // Ten digits are past CommonMark's ordered-marker bound: still prose.
+    expect(countWords("1234567890. keine Liste")).toBe(3);
+  });
+
+  it("agrees with the shared corpus projection", () => {
+    const corpus = JSON.parse(
+      readFileSync(new URL("../../app/kernel/content/corpus/corpus.json", import.meta.url), "utf8"),
+    ) as { entries: { profile: string; canonical: string; plain: string; name: string }[] };
+    for (const entry of corpus.entries.filter((item) => item.profile.startsWith("scene-prose/"))) {
+      const expected =
+        entry.plain.trim() === "" ? 0 : entry.plain.trim().split(/\s+/).filter(Boolean).length;
+      expect(countWords(entry.canonical), entry.name).toBe(expected);
+    }
   });
 });
 

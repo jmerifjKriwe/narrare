@@ -40,6 +40,8 @@ from uuid import UUID  # noqa: TC003
 
 from sqlalchemy.ext.asyncio import AsyncSession  # noqa: TC002
 
+from app.kernel.content import project_text
+from app.kernel.content.profiles import SCENE_PROFILE_ID
 from app.kernel.context import BudgetImpossibleError, ContextBudgets
 from app.kernel.contracts.models import Entity  # noqa: TC001
 from app.kernel.prompts import (
@@ -309,7 +311,7 @@ def continuation_prompt(
         _fit_tail(
             bundled,
             budgets,
-            body,
+            project_text(body, SCENE_PROFILE_ID),
             _packed_variables(
                 budgets,
                 novel_title,
@@ -371,7 +373,7 @@ async def render_continuation(
     return await _fit_tail(
         chain,
         budgets,
-        body,
+        project_text(body, SCENE_PROFILE_ID),
         _packed_variables(
             budgets,
             novel_title,
@@ -393,7 +395,8 @@ def _entities_block(entities: Sequence[Entity], budget: int) -> str:
     used = len(heading) + _SECTION_OVERHEAD
     for entity in entities:
         line = f"{entity.name} ({entity.type})"
-        for entry in (f"### {line}\n{entity.content}", line):
+        body = project_text(entity.content, "entity-dossier/1", entity.name)
+        for entry in (f"### {line}\n{body}", line):
             join = 1 if entries else 0
             if used + join + len(entry) <= budget:
                 entries.append(entry)
@@ -422,7 +425,8 @@ def _predecessors_block(
     used = len(heading) + _SECTION_OVERHEAD
     current_chapter = active_chapter_id
     for scene in predecessors:
-        if not scene.body.strip():
+        body = project_text(scene.body, SCENE_PROFILE_ID)
+        if not body.strip():
             continue
         join = 1 if entries else 0
         separator = ""
@@ -434,7 +438,7 @@ def _predecessors_block(
             # The nearest scene did not fit; farther ones must not skip past
             # it, so stop packing here.
             break
-        entry = separator + scene.body[-tail_room:]
+        entry = separator + body[-tail_room:]
         entries.append(entry)
         used += join + len(entry)
     if not entries:

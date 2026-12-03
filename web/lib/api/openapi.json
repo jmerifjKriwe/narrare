@@ -1099,6 +1099,13 @@
             "title": "Metadata Conflicts",
             "type": "array"
           },
+          "normalizations": {
+            "items": {
+              "$ref": "#/components/schemas/NormalizationRead"
+            },
+            "title": "Normalizations",
+            "type": "array"
+          },
           "novel_id": {
             "format": "uuid",
             "title": "Novel Id",
@@ -1125,7 +1132,8 @@
           "relations_created",
           "relations_already_current",
           "conflicts",
-          "metadata_conflicts"
+          "metadata_conflicts",
+          "normalizations"
         ],
         "title": "ImportReportRead",
         "type": "object"
@@ -1547,6 +1555,35 @@
           }
         },
         "title": "ModelUpdate",
+        "type": "object"
+      },
+      "NormalizationRead": {
+        "description": "One construct the content profile changed on import, and what it became.\n\n`file` is the archive-side path, `surface` names the profile (`scene` or\n`entity`), and `construct`/`action` are the pipeline's stable keys.",
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "construct": {
+            "title": "Construct",
+            "type": "string"
+          },
+          "file": {
+            "title": "File",
+            "type": "string"
+          },
+          "surface": {
+            "title": "Surface",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file",
+          "surface",
+          "construct",
+          "action"
+        ],
+        "title": "NormalizationRead",
         "type": "object"
       },
       "NovelCreate": {
@@ -3358,6 +3395,102 @@
           "ids"
         ],
         "title": "SceneOrderUpdate",
+        "type": "object"
+      },
+      "SceneSplitCreate": {
+        "description": "The split body: the two prose slices and the new scene's title.\n\nThe client computes the slices from canonical text and the backend\ncanonicalizes each one again through the one scene profile, so a direct\ncaller cannot store raw markers. ``before`` stays on the old scene (which\nkeeps its title and labels); ``after`` becomes the new scene's body.\n``expected_version`` is the old scene's ``body_version`` the caller wrote\nfrom: carried, it makes the split a compare-and-swap against the body\nread under the book's lock; absent is the explicit overwrite.",
+        "properties": {
+          "after": {
+            "default": "",
+            "title": "After",
+            "type": "string"
+          },
+          "before": {
+            "default": "",
+            "title": "Before",
+            "type": "string"
+          },
+          "expected_version": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Version"
+          },
+          "title": {
+            "default": "",
+            "maxLength": 200,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "title": "SceneSplitCreate",
+        "type": "object"
+      },
+      "SceneSplitRead": {
+        "description": "Both halves of one split: the shortened scene and the new one after it.",
+        "properties": {
+          "created": {
+            "$ref": "#/components/schemas/app__capabilities__writing__schemas__SceneRead"
+          },
+          "scene": {
+            "$ref": "#/components/schemas/app__capabilities__writing__schemas__SceneRead"
+          }
+        },
+        "required": [
+          "scene",
+          "created"
+        ],
+        "title": "SceneSplitRead",
+        "type": "object"
+      },
+      "SceneSplitUndo": {
+        "description": "The undo body: the restored body, the row to remove and both stamps.\n\n``next_scene_id`` is the scene the split created; the service refuses\nunless it is the old scene's immediate successor in the chapter.\n``expected_version`` is the old scene's prose stamp and\n``next_expected_version`` the created scene's — carried, a mismatch is\nthe 409 that writes nothing; absent is the explicit overwrite.",
+        "properties": {
+          "body": {
+            "title": "Body",
+            "type": "string"
+          },
+          "expected_version": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Version"
+          },
+          "next_expected_version": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Expected Version"
+          },
+          "next_scene_id": {
+            "format": "uuid",
+            "title": "Next Scene Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "body",
+          "next_scene_id"
+        ],
+        "title": "SceneSplitUndo",
         "type": "object"
       },
       "SceneUpdate": {
@@ -10200,6 +10333,154 @@
           }
         },
         "summary": "Continue Scene",
+        "tags": [
+          "writing"
+        ]
+      }
+    },
+    "/api/writing/scenes/{scene_id}/split": {
+      "post": {
+        "description": "Split an owned scene into two at the writer's chosen line, atomically.\n\nThe old scene keeps its title and labels and takes ``before``; a new\nscene with the requested title and empty labels takes ``after`` and sits\ndirectly after it, the chapter renumbered in the same transaction.\nRespond with HTTP 404 when the scene is absent or unowned, or HTTP 409\nwith the stored scene (``detail.scene``) when a carried\n``expected_version`` moved — the stale split writes nothing.",
+        "operationId": "split_scene_api_writing_scenes__scene_id__split_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "scene_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Scene Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SceneSplitCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SceneSplitRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WritingErrorRead"
+                }
+              }
+            },
+            "description": "Scene not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SceneConflictRead"
+                }
+              }
+            },
+            "description": "A carried expected_version moved — another writer saved the prose first; detail.scene carries the stored copy"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Split Scene",
+        "tags": [
+          "writing"
+        ]
+      }
+    },
+    "/api/writing/scenes/{scene_id}/split/undo": {
+      "post": {
+        "description": "Undo one split: restore the original body and remove the new scene.\n\n``next_scene_id`` must still be the old scene's immediate successor; the\ndelete, the survivors' renumber and the activity delta are one\ntransaction. Respond with HTTP 404 when the scene is absent or unowned,\nor HTTP 409 with the stored scene (``detail.scene``) when either carried\nstamp moved or the next scene is no longer adjacent — nothing is written.",
+        "operationId": "undo_scene_split_api_writing_scenes__scene_id__split_undo_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "scene_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Scene Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SceneSplitUndo"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/app__capabilities__writing__schemas__SceneRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WritingErrorRead"
+                }
+              }
+            },
+            "description": "Scene not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SceneConflictRead"
+                }
+              }
+            },
+            "description": "A carried version moved, or the next scene is no longer the immediate successor; detail.scene carries the stored copy"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Undo Scene Split",
         "tags": [
           "writing"
         ]

@@ -54,6 +54,7 @@ import { FOCUSABLE } from "@shell/ui/modalKeys";
 import { useToast } from "@shell/ui/toast";
 
 import { EntityDossier } from "./EntityDossier";
+import { dossierSnippet } from "./DossierBody";
 import { CreateRelationDialog, MergeDialog } from "./crudDialogs";
 import { EntityCreateDialog } from "./entityCreate/EntityCreateDialog";
 import type { EntityPrefill } from "./entityCreate";
@@ -80,13 +81,6 @@ const EDGE_SPACING = 36;
 
 function clamp(value: number, lo: number, hi: number): number {
   return Math.min(hi, Math.max(lo, value));
-}
-
-/** The first line of the body, the node card's snippet — never an invented
- *  subtitle; an empty body simply shows none. */
-function snippet(content: string): string {
-  const line = content.trim().split("\n")[0] ?? "";
-  return line;
 }
 
 /** The pair's canonical first end: the layout's own name-first node order,
@@ -860,7 +854,7 @@ export function LoreGraphPage() {
                   if (point === undefined) return null;
                   const theme = typeTheme(entity.type);
                   const isSelected = selected?.id === entity.id;
-                  const line = snippet(entity.content);
+                  const line = dossierSnippet(entity.content, entity.name);
                   return (
                     <div
                       key={entity.id}

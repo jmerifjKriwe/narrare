@@ -186,6 +186,43 @@ async def test_the_same_text_added_then_removed_same_day_nets_zero() -> None:
         assert (await _activity(client))["today_words"] == 3
 
 
+async def test_split_then_undo_returns_todays_words_to_where_they_began() -> None:
+    """The split's honest delta, both halves non-empty: the new total body
+    words (2 + 3) exceed the old four by one, so the day gains a word; the
+    undo subtracts both halves (4 - 2 - 3) and today's row returns to its
+    start. The novel's total follows the same two steps."""
+    async with _client() as client:
+        novel_id = await _create_novel(client, "Der Nebel")
+        chapter_id = await _add_chapter(client, novel_id, "eins zwei drei vier")
+        scene_id = await _scene_id(client, chapter_id)
+        start = (await _activity(client))["today_words"]
+        assert start == 4
+
+        split = await client.post(
+            f"/api/writing/scenes/{scene_id}/split",
+            json={"title": "Hafen", "before": "eins zwei", "after": "drei vier fünf"},
+        )
+        assert split.status_code == 201
+        halves = split.json()
+        assert (await _activity(client))["today_words"] == 5
+        assert (await client.get(f"/api/writing/novels/{novel_id}")).json()["word_count"] == 5
+
+        undone = await client.post(
+            f"/api/writing/scenes/{scene_id}/split/undo",
+            json={
+                "body": "eins zwei drei vier",
+                "next_scene_id": halves["created"]["id"],
+                "expected_version": halves["scene"]["body_version"],
+                "next_expected_version": halves["created"]["body_version"],
+            },
+        )
+        assert undone.status_code == 200
+        body = await _activity(client)
+        assert body["today_words"] == start
+        assert undone.json()["word_count"] == 4
+        assert (await client.get(f"/api/writing/novels/{novel_id}")).json()["word_count"] == 4
+
+
 async def test_same_day_writes_accumulate_across_chapters_and_novels() -> None:
     async with _client() as client:
         first_id = await _create_novel(client, "Erstes")

@@ -1,0 +1,350 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "name": "scene-basic",
+      "profile": "scene-prose/1",
+      "source": "First line\nsecond line.\n\n**Bold** and *italic*.\n\n---\n\nAfter.",
+      "canonical": "First line\nsecond line.\n\n**Bold** and *italic*.\n\n---\n\nAfter.",
+      "plain": "First line\nsecond line.\n\nBold and italic.\n\nAfter.",
+      "normalizations": []
+    },
+    {
+      "name": "scene-literals",
+      "profile": "scene-prose/1",
+      "source": "A literal \\*star\\* and snake\\_case.\n\n\\## not a heading\n\n\\- not a list\n\n1\\. not a list\n\n\\---",
+      "canonical": "A literal \\*star\\* and snake\\_case.\n\n\\## not a heading\n\n\\- not a list\n\n1\\. not a list\n\n\\---",
+      "plain": "A literal *star* and snake_case.\n\n## not a heading\n\n- not a list\n\n1. not a list\n\n---",
+      "normalizations": []
+    },
+    {
+      "name": "scene-degradation",
+      "profile": "scene-prose/1",
+      "source": "## Heading\n\n[Link](https://example.com) and `code`.\n\n> quoted\n\n- item\n\n![alt](x.png)\n\n```\nblock\n```\n\n<div>html</div>",
+      "canonical": "Heading\n\nLink and code.\n\nquoted\n\nitem\n\nalt\n\nblock\n\n\\<div>html\\</div>",
+      "plain": "Heading\n\nLink and code.\n\nquoted\n\nitem\n\nalt\n\nblock\n\n<div>html</div>",
+      "normalizations": [
+        {
+          "surface": "scene",
+          "construct": "heading",
+          "action": "paragraph"
+        },
+        {
+          "surface": "scene",
+          "construct": "link",
+          "action": "link_text"
+        },
+        {
+          "surface": "scene",
+          "construct": "code",
+          "action": "text"
+        },
+        {
+          "surface": "scene",
+          "construct": "blockquote",
+          "action": "paragraph"
+        },
+        {
+          "surface": "scene",
+          "construct": "list",
+          "action": "paragraph"
+        },
+        {
+          "surface": "scene",
+          "construct": "image",
+          "action": "alt_text"
+        },
+        {
+          "surface": "scene",
+          "construct": "code_block",
+          "action": "text"
+        },
+        {
+          "surface": "scene",
+          "construct": "raw_html",
+          "action": "text"
+        }
+      ]
+    },
+    {
+      "name": "scene-structural-heading",
+      "profile": "scene-prose/1",
+      "source": "## Scene 1: Title\n\nBody.",
+      "canonical": "Scene 1: Title\n\nBody.",
+      "plain": "Scene 1: Title\n\nBody.",
+      "normalizations": [
+        {
+          "surface": "scene",
+          "construct": "heading",
+          "action": "paragraph"
+        }
+      ]
+    },
+    {
+      "name": "scene-nested-emphasis",
+      "profile": "scene-prose/1",
+      "source": "***both*** and **strong *em***",
+      "canonical": "_**both**_ and __strong *em*__",
+      "plain": "both and strong em",
+      "normalizations": []
+    },
+    {
+      "name": "entity-basic",
+      "profile": "entity-dossier/1",
+      "name_field": "Maya Chen",
+      "source": "# Maya Chen\n\nA short **bio** with *emphasis*.\n\n## Background\n\n- one\n- two\n\n1. first\n2. second\n\n> quoted\n\n[Site](https://example.com)\n\n---",
+      "canonical": "A short **bio** with *emphasis*.\n\n## Background\n\n- one\n- two\n\n1. first\n2. second\n\n> quoted\n\n[Site](https://example.com)\n\n---",
+      "plain": "A short bio with emphasis.\n\nBackground\n\none\ntwo\n\nfirst\nsecond\n\nquoted\n\nSite",
+      "normalizations": [
+        {
+          "surface": "entity",
+          "construct": "heading",
+          "action": "dropped"
+        }
+      ]
+    },
+    {
+      "name": "entity-unsafe-link",
+      "profile": "entity-dossier/1",
+      "source": "[bad](javascript:alert(1)) and [ok](mailto:a@b.c)",
+      "canonical": "bad and [ok](mailto:a@b.c)",
+      "plain": "bad and ok",
+      "normalizations": [
+        {
+          "surface": "entity",
+          "construct": "link",
+          "action": "link_text"
+        }
+      ]
+    },
+    {
+      "name": "entity-degradation",
+      "profile": "entity-dossier/1",
+      "source": "![alt text](x.png) and `code`\n\n> quote\n\n- item",
+      "canonical": "alt text and code\n\n> quote\n\n- item",
+      "plain": "alt text and code\n\nquote\n\nitem",
+      "normalizations": [
+        {
+          "surface": "entity",
+          "construct": "image",
+          "action": "alt_text"
+        },
+        {
+          "surface": "entity",
+          "construct": "code",
+          "action": "text"
+        }
+      ]
+    },
+    {
+      "name": "entity-protocol-relative",
+      "profile": "entity-dossier/1",
+      "source": "[bad](//evil.example/x) and [also](data:text/html,x)",
+      "canonical": "bad and also",
+      "plain": "bad and also",
+      "normalizations": [
+        {
+          "surface": "entity",
+          "construct": "link",
+          "action": "link_text"
+        },
+        {
+          "surface": "entity",
+          "construct": "link",
+          "action": "link_text"
+        }
+      ]
+    },
+    {
+      "name": "demo-chapter-7-scene-1",
+      "profile": "scene-prose/1",
+      "source": "The shuttle lifted off from Basin City at dawn.\n\nI watched the Nevada desert recede through the viewport—miles of empty scrubland, distant mountains, and the dark shape of the facility disappearing into the landscape. The Permafrost-Schleuse was sealed. The array chamber was locked. The entity was distributed across the Nevada Thrust, permanent and patient and contained.\n\nBut I wasn't finished.",
+      "canonical": "The shuttle lifted off from Basin City at dawn.\n\nI watched the Nevada desert recede through the viewport—miles of empty scrubland, distant mountains, and the dark shape of the facility disappearing into the landscape. The Permafrost-Schleuse was sealed. The array chamber was locked. The entity was distributed across the Nevada Thrust, permanent and patient and contained.\n\nBut I wasn't finished.",
+      "plain": "The shuttle lifted off from Basin City at dawn.\n\nI watched the Nevada desert recede through the viewport—miles of empty scrubland, distant mountains, and the dark shape of the facility disappearing into the landscape. The Permafrost-Schleuse was sealed. The array chamber was locked. The entity was distributed across the Nevada Thrust, permanent and patient and contained.\n\nBut I wasn't finished.",
+      "normalizations": []
+    },
+    {
+      "name": "demo-kb-basin-city",
+      "profile": "entity-dossier/1",
+      "name_field": "Basin City",
+      "source": "# Basin City\n\nA small mining town in Nevada, abandoned after the resonance experiment. The town sits on the Nevada Thrust geological formation, which creates a natural quantum lens that amplifies quantum energy.\n\n## Description\n\nBasin City was a thriving mining community before the resonance experiment.",
+      "canonical": "A small mining town in Nevada, abandoned after the resonance experiment. The town sits on the Nevada Thrust geological formation, which creates a natural quantum lens that amplifies quantum energy.\n\n## Description\n\nBasin City was a thriving mining community before the resonance experiment.",
+      "plain": "A small mining town in Nevada, abandoned after the resonance experiment. The town sits on the Nevada Thrust geological formation, which creates a natural quantum lens that amplifies quantum energy.\n\nDescription\n\nBasin City was a thriving mining community before the resonance experiment.",
+      "normalizations": [
+        {
+          "surface": "entity",
+          "construct": "heading",
+          "action": "dropped"
+        }
+      ]
+    },
+    {
+      "name": "scene-collapse-blanks",
+      "profile": "scene-prose/1",
+      "source": "A\n\n\n\nB",
+      "canonical": "A\n\nB",
+      "plain": "A\n\nB",
+      "normalizations": []
+    },
+    {
+      "name": "scene-interrupting-heading",
+      "profile": "scene-prose/1",
+      "source": "Text.\n# Heading",
+      "canonical": "Text.\n\nHeading",
+      "plain": "Text.\n\nHeading",
+      "normalizations": [
+        {
+          "surface": "scene",
+          "construct": "heading",
+          "action": "paragraph"
+        }
+      ]
+    },
+    {
+      "name": "scene-indented-code",
+      "profile": "scene-prose/1",
+      "source": "    code",
+      "canonical": "code",
+      "plain": "code",
+      "normalizations": [
+        {
+          "surface": "scene",
+          "construct": "code_block",
+          "action": "text"
+        }
+      ]
+    },
+    {
+      "name": "scene-thematic-variants",
+      "profile": "scene-prose/1",
+      "source": "***",
+      "canonical": "---",
+      "plain": "",
+      "normalizations": []
+    },
+    {
+      "name": "scene-hard-break-markers",
+      "profile": "scene-prose/1",
+      "source": "a\\\n\\# b\n\\---\n\\> b",
+      "canonical": "a\n\\# b\n\\---\n\\> b",
+      "plain": "a\n# b\n---\n> b",
+      "normalizations": []
+    },
+    {
+      "name": "scene-adjacent-emphasis",
+      "profile": "scene-prose/1",
+      "source": "_a_*b*",
+      "canonical": "*ab*",
+      "plain": "ab",
+      "normalizations": []
+    },
+    {
+      "name": "scene-break-in-emphasis",
+      "profile": "scene-prose/1",
+      "source": "*\\\nabc*",
+      "canonical": "*abc*",
+      "plain": "abc",
+      "normalizations": []
+    },
+    {
+      "name": "scene-adjacent-mixed",
+      "profile": "scene-prose/1",
+      "source": "x*y***z**",
+      "canonical": "x*y*__z__",
+      "plain": "xyz",
+      "normalizations": []
+    },
+    {
+      "name": "scene-literal-underscore",
+      "profile": "scene-prose/1",
+      "source": "a_b_c",
+      "canonical": "a\\_b\\_c",
+      "plain": "a_b_c",
+      "normalizations": []
+    },
+    {
+      "name": "entity-pipe-table-is-paragraph-text",
+      "profile": "entity-dossier/1",
+      "source": "| a | b |\n|---|---|\n| 1 | 2 |",
+      "canonical": "| a | b | |---|---| | 1 | 2 |",
+      "plain": "| a | b | |---|---| | 1 | 2 |",
+      "normalizations": []
+    },
+    {
+      "name": "entity-ordered-list-start",
+      "profile": "entity-dossier/1",
+      "source": "3. three\n4. four",
+      "canonical": "3. three\n4. four",
+      "plain": "three\nfour",
+      "normalizations": []
+    },
+    {
+      "name": "scene-fenced-code-spaces",
+      "profile": "scene-prose/1",
+      "source": "```\n  code  with\n\n  spaces\n```",
+      "canonical": "code with spaces",
+      "plain": "code with spaces",
+      "normalizations": [
+        {
+          "surface": "scene",
+          "construct": "code_block",
+          "action": "text"
+        }
+      ]
+    },
+    {
+      "name": "scene-v2-bullet-list",
+      "profile": "scene-prose/2",
+      "source": "- eins\n- zwei",
+      "canonical": "- eins\n- zwei",
+      "plain": "eins\nzwei",
+      "normalizations": []
+    },
+    {
+      "name": "scene-v2-nested-lists",
+      "profile": "scene-prose/2",
+      "source": "- eins\n    - zwei\n- drei",
+      "canonical": "- eins\n\n    - zwei\n- drei",
+      "plain": "eins\n\nzwei\ndrei",
+      "normalizations": []
+    },
+    {
+      "name": "scene-v2-ordered-list-start",
+      "profile": "scene-prose/2",
+      "source": "3. drei\n4. vier",
+      "canonical": "3. drei\n4. vier",
+      "plain": "drei\nvier",
+      "normalizations": []
+    },
+    {
+      "name": "scene-v2-literal-list-marker",
+      "profile": "scene-prose/2",
+      "source": "\\- keine Liste",
+      "canonical": "\\- keine Liste",
+      "plain": "- keine Liste",
+      "normalizations": []
+    },
+    {
+      "name": "scene-v2-escaped-markers",
+      "profile": "scene-prose/2",
+      "source": "\\- keine Liste\n\n\\+ keine Liste\n\n1\\. keine Liste\n\n\\---\n\n\\## keine Ueberschrift",
+      "canonical": "\\- keine Liste\n\n\\+ keine Liste\n\n1\\. keine Liste\n\n\\---\n\n\\## keine Ueberschrift",
+      "plain": "- keine Liste\n\n+ keine Liste\n\n1. keine Liste\n\n---\n\n## keine Ueberschrift",
+      "normalizations": []
+    },
+    {
+      "name": "scene-v2-heading-degrades",
+      "profile": "scene-prose/2",
+      "source": "## Ueberschrift\n\nText.",
+      "canonical": "Ueberschrift\n\nText.",
+      "plain": "Ueberschrift\n\nText.",
+      "normalizations": [
+        {
+          "surface": "scene",
+          "construct": "heading",
+          "action": "paragraph"
+        }
+      ]
+    }
+  ]
+}

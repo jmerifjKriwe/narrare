@@ -66,6 +66,7 @@ roadmap's design-debt section.
 | Zen focus | The draft alone, chrome and dock gone | `live` | `0` |
 | Book settings | Genre, target length, series link, per-book AI rules | `live` | `0` |
 | Daily goal and progress | A word target per day and its honest progress | `live` | `0` |
+| Emphasis in scene text | Italic and bold as em/strong markers, with a control in the editor | `idea` | `3` |
 | Rewrite selection (WRITE-004) | Rewrite a passage in a named tone, accept or discard | `idea` | `2` |
 | Draft variants (WRITE-008) | Two to five drafts of one passage, compared side by side | `later` | `later` |
 | Inline suggestions (WRITE-007) | Ghost text that completes the sentence as you type | `idea` | `3` |
@@ -136,7 +137,7 @@ roadmap's design-debt section.
 | Sentiment and emotional curve (ANAL-002) | The emotional arc made visible | `idea` | `3` |
 | Readability (ANAL-003) | Complexity measured, with suggestions | `idea` | `3` |
 | POV analysis (ANAL-004) | Head-hopping and knowledge leakage | `idea` | `3` |
-| Coreference (ANAL-005) | Ambiguous pronouns, found | `idea` | `3` |
+| Coreference (ANAL-005) | Ambiguous pronouns, found with a model provider | `idea` | `3` |
 | Author voice (ANAL-007) | A profile of how this author writes | `idea` | `3` |
 | Character voice (ANAL-008) | A profile per character | `idea` | `3` |
 | Voice drift (ANAL-009) | Where a voice changes across chapters | `idea` | `3` |
@@ -180,7 +181,7 @@ roadmap's design-debt section.
 | Settings screen (SET-001) | The hub the gear opens: Allgemein (Sprache & Aussehen, Autoren-Profil, Atelier-Standard — the four answers new books inherit, offline card) and AI-Regeln (providers, keys, models, per-task assignment with output profiles, System-Diagnose) under one hub chrome | `live` | `1` |
 | Provider profiles and presets | Several endpoints, keys in the OS keychain or encrypted | `live` | `1` |
 | Per-task model (SET-003) | Each task pointed at its own model, with its output profile | `live` | `1` |
-| Theme and language | Light, dark or system; three languages, du or Sie | `live` | `0` |
+| Theme and language | Light, dark or system; three languages | `live` | `0` |
 | Prompt overrides (PROMPT-001/002) | Every prompt editable, with a diff against the shipped one | `live` | `1` |
 | Prompt variables and preview (PROMPT-003) | See what a prompt renders before it runs; test the draft against the live wire | `live` | `1` |
 | Command palette (⌘K) | Every action by name, from anywhere | `designed` | `2` |

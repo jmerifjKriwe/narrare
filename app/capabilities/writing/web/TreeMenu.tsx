@@ -4,7 +4,8 @@
  * no rename/delete affordance on the tree, so the established pattern
  * applies (the brief's rule: no invented geometry): the „···" trigger
  * (`more_vert`, the shelf's own face at the row's scale) opens a labelled
- * non-modal dialog with the eyebrow and two rows — edit/rename and delete.
+ * non-modal dialog with the eyebrow and the rows — edit/rename, the scene's
+ * split command when the row offers one, and delete.
  * The actions hand off to the page's dialogs and close the menu; the
  * trigger's id rides along as the opener, so the dialog's close can return
  * focus to the row that asked.
@@ -42,6 +43,7 @@ export function TreeMenu({
   label,
   editLabel,
   onEdit,
+  onSplit,
   onDelete,
   onOpenChange,
 }: {
@@ -52,6 +54,10 @@ export function TreeMenu({
   /** Hands off to the page's edit dialog; the argument is the trigger's id
    *  (the dialog's focus return). */
   onEdit: (openerId: string) => void;
+  /** The scene-only split command (the scene-prose/2 change): the page
+   *  selects the row first when it is inactive, then opens the panel. A
+   *  chapter menu carries no split — a chapter is not a scene. */
+  onSplit?: () => void;
   /** Hands off to the page's delete confirm, the same carry. */
   onDelete: (openerId: string) => void;
   /** Reports the menu's open state to the page (#1012): the menu is a
@@ -180,6 +186,21 @@ export function TreeMenu({
               </span>
               {editLabel}
             </button>
+            {onSplit !== undefined && (
+              <button
+                type="button"
+                onClick={() => {
+                  setOpen(false);
+                  onSplit();
+                }}
+                className={`flex w-full items-center gap-2.5 rounded px-2.5 py-1.5 text-left text-label text-foreground transition-colors hover:bg-surface-container ${FOCUS}`}
+              >
+                <span className="text-muted">
+                  <Icon name="arrowRight" size={16} />
+                </span>
+                {t("writing.workspace.tree.splitScene")}
+              </button>
+            )}
             <button
               type="button"
               onClick={() => handoff(onDelete)}

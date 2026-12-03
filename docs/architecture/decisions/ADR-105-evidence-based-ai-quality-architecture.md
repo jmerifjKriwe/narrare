@@ -4,6 +4,7 @@
 > 2026-11-30. The four proposed rules under "Not decided" are not part of the
 > approval.
 > **Date:** 2026-11-30
+> **Amended:** 2026-12-02 — coreference is provider-only (Decision 6)
 > **Deciders:** Product owner
 > **Related:** [ADR-100](ADR-100-v2-greenfield-rebuild.md),
 > [ADR-101](ADR-101-local-service.md), spec §3, §6, §8, §9, §11, §13; the
@@ -28,7 +29,9 @@ golden/VRT machinery (spec §6) are not to return.
 
 The owner decided on 2026-11-26 that the manuscript text stays a separate
 analysis corpus, and on 2026-11-30 the scene storage form (Form 2: italic and bold
-markers in the stored scene text) and a staged coreference. The owner settled the
+markers in the stored scene text). On 2026-12-02 the owner decided that coreference
+is provider-only, amending the staged decision of 2026-11-30 and the 2026-12-01
+decision to widen stage 2 and re-spike the rule stage. The owner settled the
 operating model on 2026-11-30 — one user per instance — and amended ADR-101 on
 2026-12-01 to include a server the user operates; the design therefore says "the
 user's instance", not "local". The owner approved the overall direction on
@@ -94,7 +97,7 @@ evaluative fallback layer** if Ragas proves unsuitable.
 **We choose Option A.** Narrare's AI quality becomes a quality architecture on the
 existing platform, not a new AI stack.
 
-**Decided — in force since 2026-11-30:**
+**Decided — in force since 2026-11-30, coreference since 2026-12-02:**
 
 1. PostgreSQL and pgvector stay the only store; the LLM contract, the Postgres
    jobs and TipTap stay the foundation. No second store, no broker, no external
@@ -115,10 +118,17 @@ existing platform, not a new AI stack.
    text-search configuration) and the ANN triggers follow the existing plan: no
    ANN before a fixed dimension; about 100k chunks is the planning trigger,
    decided by recall, latency, memory and write load.
-6. Readability and coreference come before the other analyses. Coreference is
-   staged: stage 1 is rule-based on the spaCy parser for every user (German and
-   French), stage 2 an optional LLM job only with a provider. Every other
-   analysis surface passes the merit gate (spec §11).
+6. Readability comes before coreference, which comes before the other analyses.
+   Coreference is a provider-only feature (owner decision 2026-12-02, amending
+   2026-11-30 and 2026-12-01): with a model provider configured, one analysis job
+   runs on all third-person pronouns of a scene with the character list; users
+   without a provider get no coreference, and there is no rule-based stage. The
+   rule stage missed the 90 % candidate-hit and 70 % marking-precision bars; the
+   first spike's full-coverage LLM arm, with the gold character list as a stand-in,
+   one model, one prompt, one endpoint and an AI annotator, resolved
+   96.6/100/98.7 % correctly at 2.6 to 3.4 % wrong merges (design §11.4, §16).
+   Every analysis surface, coreference included, passes the merit gate
+   (spec §11).
 7. Evaluation is a small, optional, manual layer: two gold sets and Narrare's own
    metrics, with no mandatory CI run with paid judge models. Ragas is an optional
    complement for RAG answer quality (design §15).
@@ -138,10 +148,11 @@ Until a rule is approved it is a draft requirement: not in force, not in
 `docs/_shared/CONSTRAINTS.md`, enforced by nothing.
 
 **Lead decisions the owner confirms with the approval.** The marker-free normal
-form for the analyses of strand B (design D1, §9.1), the instance-neutral wording of
-the operating model (D4) and the spike as the merit and resource check of coreference
-stage 1 (design §11.4, §16) were set by the lead for the alignment. The owner
-confirms them with the approval; they are not this record's own decisions.
+form for the analyses of strand B (design D1, §9.1) and the instance-neutral wording
+of the operating model (D4) were set by the lead for the alignment. The owner
+confirms them with the approval; they are not this record's own decisions. The two
+coreference spikes are done: their results decided the surface, and on their
+evidence the owner dropped the rule stage (design §11.4, §16).
 
 **Not decided — left to the Lane-A designs.** The design's recommendations (design
 §19: the consistency check as the first transformation path, removal of
@@ -149,7 +160,7 @@ confirms them with the approval; they are not this record's own decisions.
 installation-wide embedding profile) and its open questions (the first real
 embedding profile, the judge endpoint, the first analysis surface after the
 consistency check, merge recovery, who curates the gold sets, the content hash and
-offset coordinates of scene prose, a third coreference language).
+offset coordinates of scene prose, the languages of the coreference LLM job).
 
 ---
 
@@ -220,17 +231,21 @@ Nothing is built by this record. The building blocks and their order are design
 2. The library retrieval baseline and the library gold set; hybrid retrieval on
    the basis of the measurement.
 3. The manuscript-analysis separation and the manuscript gold set.
-4. The deterministic analysis, beginning with readability; coreference stage 1
-   after it, with the spike as its merit and resource check; stage 2 only with a
-   provider.
+4. The deterministic analysis, beginning with readability; coreference after it
+   as one provider-only LLM job on all third-person pronouns with the character
+   list. The first spike supplies the LLM accuracy and resource evidence, the
+   second records the rejected rule stage; the Lane-A design still completes the
+   merit gate.
 5. LLM analyses with review and evidence; only then reranker, ANN and batch
    decisions; Ragas optionally and outside the normal CI.
 
 Dependencies the designs must honour:
 
 - The formatting wave's design doc of 2026-11-30 — marker syntax, marker-free
-  normal form, character spans, continuation and rewriting — finished outside the
-  repository and not yet in it; its §5.8 defines the normal form.
+  normal form, character spans, continuation and rewriting — now in the
+  repository as
+  [2026-11-30-formatting-wave-design.md](../../superpowers/specs/2026-11-30-formatting-wave-design.md);
+  its §5.8 defines the normal form.
 - The planned append-only scene versions with diffs (ROADMAP contract 2.4), which
   `SourceVersion` ties into for deduplication and retention.
 
@@ -257,10 +272,14 @@ four proposed rules are proposals under spec §8 until the owner decides each.
 - [ ] When the operating model of ADR-101 changes — more than one user per
       instance reopens the installation-wide embedding profile and the scope
       assumptions (design §10.3).
-- [ ] When the formatting wave's design doc lands — it fixes marker syntax, the
-      marker-free normal form (§5.8) and the character spans; the open questions on
-      the content hash, the offset coordinates and the gold set are then settled
-      with it (design §9.1, §9.2, §13, §15.1).
+- [x] The formatting wave's design doc landed on 2026-12-02 — it fixes marker
+      syntax, the marker-free normal form (§5.8) and the character spans, and
+      settles the offset coordinates. The content-hash question (design §9.1; the
+      formatting design recommends the stored text) and the gold-set marker
+      question (design §15.1) stay with the evidence foundation.
+- [ ] When a rule-based or local-model coreference stage becomes credible — the rule
+      stage reached a marking precision of 0 to 1.6 % in the two spikes; a new
+      measurement reopens it (design §11.4, §16).
 - [ ] When the owner decides the four proposed rules — this record is updated, and
       `docs/_shared/CONSTRAINTS.md` too if they become standing rules; that form
       exceeds the spec's target of at most five rules and is then recorded as a

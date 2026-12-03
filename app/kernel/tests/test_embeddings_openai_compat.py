@@ -13,6 +13,7 @@ import httpx
 import pytest
 
 from app.kernel.embeddings.openai_compat import (
+    DEFAULT_BATCH_SIZE,
     OpenAICompatibleEmbeddingProvider,
     OpenAIEmbeddingSettings,
 )
@@ -43,10 +44,15 @@ def _provider(
     model: str = "test-embedding-model",
     api_key: str = "test-key",
     dimensions: int | None = None,
+    batch_size: int = DEFAULT_BATCH_SIZE,
 ) -> OpenAICompatibleEmbeddingProvider:
     return OpenAICompatibleEmbeddingProvider(
         OpenAIEmbeddingSettings(
-            base_url=base_url, model=model, api_key=api_key, dimensions=dimensions
+            base_url=base_url,
+            model=model,
+            api_key=api_key,
+            dimensions=dimensions,
+            batch_size=batch_size,
         )
     )
 
@@ -94,6 +100,69 @@ async def test_the_request_carries_model_input_and_key() -> None:
     assert sent["body"]["model"] == "test-embedding-model"
     assert sent["body"]["input"] == TEXTS
     assert sent["headers"]["Authorization"] == "Bearer test-key"
+
+
+async def test_texts_go_out_in_batches_and_come_back_in_input_order() -> None:
+    # A document's chunks arrive as one list; a slow local model would outlast
+    # the read timeout if the whole list went in one request. Three requests
+    # here: 16, 16 and the last 3 — and the vectors still line up by position.
+    texts = [f"Absatz {index}" for index in range(35)]
+    bodies = [
+        _response([_vector(float(offset + index), 768) for index in range(size)])
+        for offset, size in ((0, 16), (16, 16), (32, 3))
+    ]
+    with vendor_server(bodies=bodies) as vendor:
+        vectors = await _provider(vendor.base_url, batch_size=16).embed(texts)
+
+    assert [request["body"]["input"] for request in vendor.received] == [
+        texts[0:16],
+        texts[16:32],
+        texts[32:35],
+    ]
+    assert [vector[0] for vector in vectors] == [float(index) for index in range(35)]
+
+
+async def test_a_batch_size_of_one_is_one_request_per_text() -> None:
+    texts = [*TEXTS, "Der Damm hielt."]
+    bodies = [_response([_vector(float(index), 384)]) for index in range(len(texts))]
+    with vendor_server(bodies=bodies) as vendor:
+        vectors = await _provider(vendor.base_url, batch_size=1).embed(texts)
+
+    assert [request["body"]["input"] for request in vendor.received] == [[text] for text in texts]
+    assert [vector[0] for vector in vectors] == [0.0, 1.0, 2.0]
+
+
+async def test_a_refusal_in_a_later_batch_stops_the_call() -> None:
+    # The loop is the only place with partial state: the first batch is
+    # accepted, the second is refused, and nothing reaches the caller.
+    texts = [f"Absatz {index}" for index in range(3)]
+    refusal = json.dumps({"error": {"message": "Incorrect API key provided"}})
+    with (
+        vendor_server(
+            bodies=[_response([_vector(1.0, 384), _vector(2.0, 384)])],
+            body=refusal,
+            statuses=[200, 401],
+        ) as vendor,
+        pytest.raises(httpx.HTTPStatusError),
+    ):
+        await _provider(vendor.base_url, batch_size=2).embed(texts)
+
+    assert len(vendor.received) == 2
+
+
+async def test_a_width_change_between_batches_raises() -> None:
+    # One width inside a batch is already a refusal; a vendor that switches
+    # width between batches would put both in one column, so that is too.
+    texts = [f"Absatz {index}" for index in range(3)]
+    bodies = [
+        _response([_vector(1.0, 384), _vector(2.0, 384)]),
+        _response([_vector(3.0, 768)]),
+    ]
+    with (
+        vendor_server(bodies=bodies) as vendor,
+        pytest.raises(RuntimeError, match="width"),
+    ):
+        await _provider(vendor.base_url, batch_size=2).embed(texts)
 
 
 async def test_a_response_of_mixed_widths_raises() -> None:
@@ -156,6 +225,35 @@ def test_a_local_provider_needs_no_key() -> None:
     assert settings.problems() == []
 
 
+@pytest.mark.parametrize("value", [None, "  "])
+def test_an_unset_or_blank_batch_size_keeps_the_default(
+    monkeypatch: pytest.MonkeyPatch, value: str | None
+) -> None:
+    if value is None:
+        monkeypatch.delenv("NARRE_EMBEDDING_BATCH_SIZE", raising=False)
+    else:
+        monkeypatch.setenv("NARRE_EMBEDDING_BATCH_SIZE", value)
+    assert OpenAIEmbeddingSettings.from_environment().batch_size == DEFAULT_BATCH_SIZE
+
+
+def test_a_configured_batch_size_is_read_from_the_environment(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("NARRE_EMBEDDING_BATCH_SIZE", "1")
+    assert OpenAIEmbeddingSettings.from_environment().batch_size == 1
+
+
+@pytest.mark.parametrize("value", ["0", "-4", "zwölf", "1.5"])
+def test_a_batch_size_that_is_not_a_whole_number_of_one_or_more_fails_fast(
+    monkeypatch: pytest.MonkeyPatch, value: str
+) -> None:
+    # Like the other settings here: a value that could only fail on the first
+    # upload refuses startup instead, naming the variable.
+    monkeypatch.setenv("NARRE_EMBEDDING_BATCH_SIZE", value)
+    with pytest.raises(RuntimeError, match="NARRE_EMBEDDING_BATCH_SIZE"):
+        OpenAIEmbeddingSettings.from_environment()
+
+
 def test_the_description_names_the_model_and_the_endpoint() -> None:
     # The whole line, not the pieces: `"api.openai.com" in described` is the
     # URL-substring shape a sanitizer would use, and static analysis reads it
@@ -164,6 +262,13 @@ def test_the_description_names_the_model_and_the_endpoint() -> None:
     assert described == (
         "openai-compatible model=text-embedding-3-small base_url=https://api.openai.com/v1"
     )
+
+
+def test_the_description_names_a_configured_batch_size() -> None:
+    # The startup line is the one place an operator sees the value that decides
+    # how much text one request carries.
+    described = _provider("https://api.openai.com/v1", batch_size=4).describe()
+    assert described.endswith(" batch_size=4")
 
 
 def test_the_description_names_a_configured_truncation_hint() -> None:

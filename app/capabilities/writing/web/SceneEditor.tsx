@@ -1,22 +1,31 @@
 /**
- * The scene editor (W4 Task 12) — the TipTap surface that replaces the
- * read-only prose. The scene body is PLAIN PROSE, not Markdown: paragraphs
- * joined by a blank line, hard breaks by a single newline — the same shape
- * the read-only port drew (`paragraphs` split on blank lines) and the
- * server's one whitespace rule counts. The demo corpus, the continuation
- * stream and the interchange import all write that shape; a Markdown
- * serializer would escape the prose's own dashes and quotes and drift from
- * the count, so the editor speaks plain text in both directions.
+ * The scene editor (W4 Task 12; scene-prose/2 from #1025) — the TipTap
+ * surface over the scene body. The body is canonical `scene-prose/2` text:
+ * paragraphs separated by a blank line, a single newline as a hard break,
+ * emphasis, strong emphasis, thematic breaks and bullet/ordered lists. The
+ * shared content module
+ * owns both directions — initialization parses canonical text into the
+ * editor document, and every update serializes that document with the same
+ * deterministic serializer the import, word count and prompt paths use. An
+ * unchanged document therefore emits identical bytes and schedules no
+ * phantom save.
  *
- * The extension set is the StarterKit pared to prose: document, paragraph,
- * text, hard break and undo/redo. No headings, lists, marks or code — the
- * scene-centric draft draws paragraphs only, and a formatting shortcut that
- * created a node the storage cannot carry would be a false affordance.
+ * The extension set is the StarterKit pared to the profile: document,
+ * paragraph, text, hard break, bold, italic, horizontal rule, lists
+ * (bullet, ordered and their list item) and undo/redo. Headings,
+ * blockquotes, links, code, images and tables stay disabled; a formatting
+ * shortcut that created a node the storage cannot carry would be a false
+ * affordance. The toolbar is that affordance's keyboard-reachable face.
  *
- * Content initializes once per scene (`bodyToHtml`); the page keys this
+ * Content initializes once per scene (`sceneDocFromText`); the page keys this
  * component by scene id, so a switch remounts with the new body and a save's
  * cache refetch never resets a live caret. Every edit emits the whole body
- * as plain text through `onChange` — the page's autosave owns the wire.
+ * as canonical text through `onChange` — the page's autosave owns the wire.
+ *
+ * Paste and drop run through the same profile (`sceneClipboard`): plain text
+ * is parsed as canonical Markdown, rich HTML whose only formatting the
+ * profile supports (marks and lists) keeps ProseMirror's slice, and anything
+ * else degrades deterministically with a visible, dismissible report.
  *
  * The editable element is a real labelled textbox: @tiptap/core injects
  * role="textbox" in createView, but the React binding re-props the view from
@@ -31,10 +40,13 @@
  * the scene's own words until Tab accepts. Three faces: KACHEL 7's
  * streaming chrome (the pulsing „ARIA schreibt …" chip, the block cursor),
  * the light draft's pending preview (italic, the writing area's ink, the
- * [Tab] keycap pill) and KACHEL 8's corrected error face (the Grund chip,
- * the calm title, the reassurance, Erneut versuchen / Verwerfen). The
- * keyboard contract is the ghost's own: Tab accepts from the prose, Esc
- * dismisses in the CAPTURE phase while the prose has the floor. A
+ * [Tab] keycap pill at the seat, [Mod+Enter] when the caret is in a list) and
+ * KACHEL 8's corrected error face (the Grund chip, the calm title, the
+ * reassurance, Erneut versuchen / Verwerfen). The
+ * keyboard contract is the ghost's own: Tab accepts at the prose's seat — the
+ * empty selection at the end of the last top-level paragraph — Esc dismisses
+ * in the CAPTURE phase while the prose has the floor; Mod+Enter
+ * (Cmd+Enter on macOS, Ctrl+Enter elsewhere) accepts from anywhere in the prose. A
  * foreground dialog, drawer or guard stands that contract down (#1012):
  * its own keyboard owns the press, and the ghost waits for the next one.
  * The ghost's voice is a visually-hidden live region that stands empty at
@@ -43,11 +55,12 @@
  * region announces changes, never its initial content, so the region
  * stands empty until a transition — neither the preview nor the streaming
  * chip wears a role.
- * Acceptance inserts the proposal as new paragraph(s) at the tail and emits
+ * Acceptance inserts the proposal's normalized text at the tail and emits
  * the joined body through onChange: the autosave chain owns the write (and
  * its invalidation family), exactly as a typed edit does. The pending
- * preview draws the SAME structure the insertion carries — the shared
- * proseBlocks split (bodyToHtml's own), paragraphs and hard breaks alike.
+ * preview draws the SAME parsed profile the insertion carries; the streaming
+ * preview is the tolerant plain projection, so a model that emits Markdown
+ * never leaks a raw marker into the prose.
  *
  * The draft's area-writing/70 ink fails the axe AA floor on both themes
  * (~3.2:1 light, ~3.9:1 dark on the paper); the ink rides full strength
@@ -68,20 +81,57 @@
  * `editable` prop — TipTap's setEditable, no update emission, no remount —
  * so keystrokes in the window cannot die with the unmount; the ghost's Tab
  * acceptance waits with the lock.
+ *
+ * The confirmed split (the scene-prose/2 change): `## ` at the start of an
+ * empty top-level paragraph, Mod-Shift-Enter, or the scene row's menu opens
+ * the non-modal panel under the prose. The accelerator is a
+ * `handleTextInput` prop, so a paste or drop can never open it; the panel's
+ * open state stands the ghost down on Esc, and the prose locks while it
+ * stands (the slices were cut at open). Nothing is written until confirm,
+ * and Cancel leaves the typed marker as literal text.
  */
-import { EditorContent, useEditor } from "@tiptap/react";
+import { EditorContent, useEditor, useEditorState } from "@tiptap/react";
 import { Extension, type Editor } from "@tiptap/core";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 import type { Node } from "@tiptap/pm/model";
-import type { Selection } from "@tiptap/pm/state";
+import type { EditorState, Selection } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import StarterKit from "@tiptap/starter-kit";
-import { Fragment, useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
+import { canonicalize, SCENE_PROFILE_ID } from "@shell/lib/content";
 import { type MessageKey, useTranslation } from "@shell/lib/i18n";
 import { Icon } from "@shell/ui/icons";
 
-import { activeSentence, type Continuation, type ZenFocusMode } from "./workspace";
+import { SceneProse } from "./SceneProse";
+import { sceneDocFromText, scenePlainText, sceneTextFromDoc } from "./sceneDoc";
+import { inspectClipboard, type ClipboardPayload } from "./sceneClipboard";
+import {
+  isSplitAcceleratorInput,
+  modShortcutKey,
+  SceneSplitPanel,
+  splitAfter,
+  splitDraftFromEditor,
+  splitShortcutLabel,
+  type SceneSplitDraft,
+  type SceneSplitRequest,
+  type SceneSplitSource,
+} from "./SceneSplit";
+import { activeSentence, takeEditorFocus, type Continuation, type ZenFocusMode } from "./workspace";
+
+/** The report's construct labels — every profile degradation the clipboard
+ *  can produce, in the reader's language. */
+const CONSTRUCT_LABELS: Readonly<Record<string, MessageKey>> = {
+  blockquote: "writing.workspace.editor.pasteConstruct.blockquote",
+  code: "writing.workspace.editor.pasteConstruct.code",
+  code_block: "writing.workspace.editor.pasteConstruct.code_block",
+  file: "writing.workspace.editor.pasteConstruct.file",
+  heading: "writing.workspace.editor.pasteConstruct.heading",
+  image: "writing.workspace.editor.pasteConstruct.image",
+  link: "writing.workspace.editor.pasteConstruct.link",
+  raw_html: "writing.workspace.editor.pasteConstruct.raw_html",
+  table: "writing.workspace.editor.pasteConstruct.table",
+};
 
 /** The brand serif, the BookCover pattern: one stack, read from the token. */
 const SERIF = "[font-family:var(--font-serif)]";
@@ -94,6 +144,17 @@ const FOCUS =
  *  italic voice the draft draws, the writing area's ink at full strength
  *  (the AA floor; the docblock above carries the measured reason). */
 const GHOST_PROSE = `${SERIF} text-[1.18rem] italic leading-[1.85] text-area-writing md:text-[1.22rem]`;
+
+/** The Tab seat: an empty selection at the end of the last top-level
+ *  paragraph. Anywhere else Tab keeps its own meaning — inside a list item it
+ *  is the list's indent key, so the ghost must not steal it. */
+export function ghostTabAccepts(state: EditorState): boolean {
+  const { selection } = state;
+  if (!selection.empty) return false;
+  const { $from } = selection;
+  if ($from.depth !== 1 || $from.parent.type.name !== "paragraph") return false;
+  return $from.index(0) === state.doc.childCount - 1 && $from.pos === $from.end();
+}
 
 // --- The zen focus dimming (W4 Task 18) -------------------------------------
 //
@@ -241,70 +302,29 @@ const zenFocusExtension = Extension.create({
   },
 });
 
-/** Prose only: the StarterKit with every non-prose node and mark disabled.
- *  One identity for the component's life — a fresh array per render would
- *  rebuild the editor. Document, paragraph, text, hardBreak and undoRedo
- *  stay; the draft draws no heading, list, quote, rule or formatting. The
- *  zen focus plugin rides along at rest (mode „normal", no decorations) —
- *  one extension set for the component's life, the mode arrives by meta
- *  transaction, never by a rebuild that would drop the caret. */
+/** The scene profile: the StarterKit pared to its nodes and marks.
+ *  Document, paragraph, text, hardBreak, bold, italic, horizontalRule, the
+ *  bullet/ordered list pair with its listItem, and undoRedo stay; headings,
+ *  quotes, links, code, images and tables are absent from the schema, so a
+ *  paste cannot smuggle them in. The zen focus plugin rides along at rest
+ *  (mode „normal", no decorations) — one extension set for the component's
+ *  life, the mode arrives by meta transaction, never by a rebuild that would
+ *  drop the caret. */
 const PROSE_EXTENSIONS = [
   StarterKit.configure({
     blockquote: false,
-    bold: false,
-    bulletList: false,
     code: false,
     codeBlock: false,
     dropcursor: false,
     gapcursor: false,
     heading: false,
-    horizontalRule: false,
-    italic: false,
-    listItem: false,
-    listKeymap: false,
     link: false,
-    orderedList: false,
     strike: false,
     trailingNode: false,
     underline: false,
   }),
   zenFocusExtension,
 ];
-
-function escapeHtml(text: string): string {
-  return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-}
-
-/**
- * The plain body's paragraph blocks — the ONE split the editor's
- * initialization HTML, the acceptance insertion and the ghost's preview
- * all draw from: blank lines separate paragraphs (the read-only port's own
- * rule), each block trimmed, empty blocks dropped. One home, so the
- * preview can never drift from the structure Tab inserts.
- */
-export function proseBlocks(body: string): string[] {
-  return body
-    .split(/\n[ \t]*\n/)
-    .map((block) => block.trim())
-    .filter((block) => block !== "");
-}
-
-/**
- * The plain body as the HTML the editor initializes from (and the
- * acceptance inserts): the shared blocks, single newlines as hard breaks,
- * the markup characters prose may carry escaped. An empty or
- * whitespace-only body is one empty paragraph — the paper stays honest,
- * never an invented sentence. Trimming each block mirrors the read-only
- * rendering, so the first non-empty paragraph wears the drop cap.
- */
-export function bodyToHtml(body: string): string {
-  const blocks = proseBlocks(body);
-  if (blocks.length === 0) return "<p></p>";
-  return blocks
-    // escapeHtml below escapes every block; concatenation (not an HTML template literal) keeps the "Avoid HTML in Template Strings" rule quiet.
-    .map((block) => "<p>" + block.split("\n").map(escapeHtml).join("<br>") + "</p>")
-    .join("");
-}
 
 /** KACHEL 7 — the streaming face: the pulsing ARIA chip over the growing
  *  preview, the block cursor at the wire's edge. The chip is visual chrome,
@@ -325,54 +345,59 @@ function GhostStreaming({ text }: { text: string }) {
         {t("writing.workspace.ghost.writing")}
       </div>
       <p className={GHOST_PROSE}>
-        {text}
+        {scenePlainText(text)}
         <span aria-hidden="true" className="ml-0.5 inline-block h-3.5 w-1.5 animate-pulse bg-area-writing align-middle" />
       </p>
     </div>
   );
 }
 
-/** The light draft's pending face — the italic preview at the tail with
- *  the [Tab] keycap pill inline after the LAST paragraph. The preview draws
- *  the very structure acceptance inserts: the acceptance path's own blocks
- *  (proseBlocks — bodyToHtml's split), paragraphs and hard breaks alike,
- *  the blank-line gap the live prose wears between paragraphs (p + p). The
- *  draft's single-block geometry stays: one preview block, the pill inline
- *  at its tail. The pill is a real button (the dark face draws it as one):
- *  pointer users accept by click, the keyboard by Tab from the prose or
- *  Enter on the pill itself. The preview is NOT a live region — a span
- *  mounted populated never speaks; the arrival is announced by the
+/** The light draft's pending face — the parsed `scene-prose/2` document at
+ *  the tail with the [Tab] keycap pill after the last block. The preview
+ *  draws the very structure acceptance inserts: paragraphs, hard breaks,
+ *  emphasis, strong, thematic breaks and lists, never the raw markers. The
+ *  pill is a real button (the dark face draws it as one): pointer users accept
+ *  by click, the keyboard by Tab at the seat, Mod+Enter from anywhere, or
+ *  Enter on the pill itself. Inside a list, Tab is the list's indent key, so
+ *  the pill names the platform's Mod+Enter instead. The preview is NOT a live region — a
+ *  span mounted populated never speaks; the arrival is announced by the
  *  editor's hidden region at the transition instead. */
-function GhostPending({ text, onAccept }: { text: string; onAccept: () => void }) {
+function GhostPending({
+  text,
+  onAccept,
+  tabAccepts,
+  locked,
+}: {
+  text: string;
+  onAccept: () => void;
+  tabAccepts: boolean;
+  /** The prose is locked (the split panel or the zen swap): the acceptance
+   *  would die with the lock, so the pill is a disabled affordance. */
+  locked: boolean;
+}) {
   const t = useTranslation();
-  const blocks = proseBlocks(text);
-  const paragraphs = blocks.length === 0 ? [""] : blocks;
+  const modifier = splitShortcutLabel();
+  const keys = modShortcutKey();
+  const { document } = canonicalize(text, SCENE_PROFILE_ID);
   return (
     <div data-testid="ghost-preview" className="mt-6">
       <div className={`${GHOST_PROSE} text-justify [&_p+p]:mt-6`}>
-        {paragraphs.map((block, at) => (
-          <p key={at}>
-            <span className="rounded bg-area-writing/5 px-1 py-0.5">
-              {block.split("\n").map((line, index) => (
-                <Fragment key={index}>
-                  {index > 0 && <br />}
-                  {line}
-                </Fragment>
-              ))}
-            </span>
-            {at === paragraphs.length - 1 && (
-              <button
-                type="button"
-                onClick={onAccept}
-                aria-keyshortcuts="Tab"
-                className={`ml-2 inline-flex items-center gap-1.5 rounded-full bg-primary px-2 py-0.5 align-middle font-sans text-[11px] font-medium not-italic text-primary-foreground shadow-sm transition-all hover:opacity-95 ${FOCUS}`}
-              >
-                <kbd className="rounded border border-primary-foreground/40 px-1 font-mono text-[10px]">Tab</kbd>
-                <span>{t("writing.workspace.ghost.accept")}</span>
-              </button>
-            )}
-          </p>
-        ))}
+        <div className="rounded bg-area-writing/5 px-1 py-0.5">
+          <SceneProse document={document} trailing={
+            <button
+              type="button"
+              onClick={onAccept}
+              disabled={locked}
+              aria-keyshortcuts={tabAccepts ? `Tab ${keys}+Enter` : `${keys}+Enter`}
+              className={`ml-2 inline-flex items-center gap-1.5 rounded-full bg-primary px-2 py-0.5 align-middle font-sans text-[11px] font-medium not-italic text-primary-foreground shadow-sm transition-all hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-60 ${FOCUS}`}
+            >
+              <kbd className="rounded border border-primary-foreground/40 px-1 font-mono text-[10px]">
+                {tabAccepts ? "Tab" : `${modifier}+Enter`}
+              </kbd>
+              <span>{t("writing.workspace.ghost.accept")}</span>
+            </button>
+          } />
+        </div>
       </div>
     </div>
   );
@@ -526,6 +551,8 @@ export function SceneEditor({
   autoFocus,
   editable = true,
   language = null,
+  onSplit,
+  splitRequest,
 }: {
   /** The scene's plain body — initializes the document once (mount-only). */
   body: string;
@@ -564,6 +591,16 @@ export function SceneEditor({
    *  `:lang()` rules pick the faces; absent or null, the prose keeps the
    *  interface's language. */
   language?: string | null;
+  /** The page's confirmed split (spec §6.2). The editor computes the
+   *  canonical slices and the title the caret yields; a `null` answer
+   *  closes the panel, a message key keeps it open with the localized
+   *  error. Absent, the command is not offered (the read-only faces). */
+  onSplit?: (request: SceneSplitRequest) => Promise<MessageKey | null>;
+  /** A menu-originated command for the page's active scene — the token
+   *  makes one request one open, even across the selection remount that a
+   *  row menu's inactive scene asks for. The `sceneId` lets the page hand
+   *  the request only to the editor that now owns it. */
+  splitRequest?: { token: number; sceneId: string };
 }) {
   const emit = useRef(onChange);
   emit.current = onChange;
@@ -576,22 +613,205 @@ export function SceneEditor({
   // must yield in that same turn, before a passive re-subscription exists
   // (#1135). The effect below subscribes once; this ref carries the live flag.
   const overlayOpenRef = useRef(overlayOpen);
-  overlayOpenRef.current = overlayOpen;
   const phase = continuation?.phase ?? "idle";
+  // The paste/drop report: construct keys, or null when there is nothing to
+  // say. The editor instance rides a ref so the handlers live in the
+  // editorProps object without rebuilding the editor.
+  const [pasteReport, setPasteReport] = useState<string[] | null>(null);
+  const editorRef = useRef<Editor | null>(null);
+  // The confirmed split (spec §6.2): the draft at the caret, the one
+  // request's busy/error faces, and the original body the failure path
+  // re-schedules. The open flag is read at event time (the accelerator, the
+  // shortcut, the ghost's Esc), like the overlay flag above.
+  const [splitDraft, setSplitDraft] = useState<SceneSplitDraft | null>(null);
+  const [splitBusy, setSplitBusy] = useState(false);
+  const [splitError, setSplitError] = useState<MessageKey | null>(null);
+  const splitOpenRef = useRef(false);
+  const originalBodyRef = useRef("");
+  const consumedSplitToken = useRef(0);
+  const onSplitRef = useRef(onSplit);
+  onSplitRef.current = onSplit;
+  // The panel's Escape and the ghost's capture listener must see the panel
+  // as foreground: an open command owns the press, and the ghost waits.
+  overlayOpenRef.current = overlayOpen || splitDraft !== null;
+
+  /** Open the panel at the draft this source asks for. Returns false when
+   *  the editor cannot take the command (locked, absent, or no page
+   *  handler) — a menu token stays pending until a real open succeeds. */
+  const openSplit = useCallback((source: SceneSplitSource): boolean => {
+    const instance = editorRef.current;
+    if (
+      instance === null ||
+      !instance.isEditable ||
+      splitOpenRef.current ||
+      onSplitRef.current === undefined
+    ) {
+      return false;
+    }
+    const draft = splitDraftFromEditor(instance, source);
+    if (draft === null) return false;
+    originalBodyRef.current = sceneTextFromDoc(instance.getJSON());
+    splitOpenRef.current = true;
+    setSplitError(null);
+    setSplitBusy(false);
+    setSplitDraft(draft);
+    return true;
+  }, []);
+
+  /** Close the panel; a cancel (or a landed confirm) returns the caret to
+   *  the prose. Cancel changes nothing — the typed `## ` stays literal. The
+   *  panel's open state is also the prose's lock, and React lifts it a
+   *  commit later; focusing while the editor is still non-editable can
+   *  leave the caret on `<body>`. So when the prop allows editing, lift the
+   *  lock on the live instance first, then focus. */
+  function closeSplit(returnFocus: boolean) {
+    splitOpenRef.current = false;
+    setSplitDraft(null);
+    setSplitError(null);
+    setSplitBusy(false);
+    if (!returnFocus) return;
+    const instance = editorRef.current;
+    if (instance === null) return;
+    if (editable) instance.setEditable(true, false);
+    instance.commands.focus();
+  }
+
+  /** One confirm, one answer: the page's request. A null result closes; a
+   *  message key keeps the panel open with its localized error. The
+   *  original body is read HERE, not at open: the accelerator's space lands
+   *  after the panel exists, and a failed request must re-schedule every
+   *  typed character. */
+  async function confirmSplit(title: string) {
+    const draft = splitDraft;
+    const handler = onSplitRef.current;
+    if (draft === null || handler === undefined || splitBusy) return;
+    setSplitBusy(true);
+    setSplitError(null);
+    try {
+      const instance = editorRef.current;
+      const message = await handler({
+        title: title.trim(),
+        before: draft.before,
+        after: splitAfter(draft, title),
+        originalBody:
+          instance === null ? originalBodyRef.current : sceneTextFromDoc(instance.getJSON()),
+      });
+      if (message === null) closeSplit(true);
+      else setSplitError(message);
+    } catch {
+      setSplitError("writing.workspace.split.failed");
+    } finally {
+      setSplitBusy(false);
+    }
+  }
+
+  const handleClipboard = useCallback(
+    (payload: ClipboardPayload, at?: number): boolean => {
+      const result = inspectClipboard(payload);
+      if (!result.handled) {
+        setPasteReport(null);
+        return false;
+      }
+      setPasteReport(result.constructs.length > 0 ? result.constructs : null);
+      // Whitespace alone canonicalizes to nothing; inserting the empty
+      // paragraph would replace the selection with whitespace.
+      if (result.insert !== null && result.insert.trim() !== "") {
+        const instance = editorRef.current;
+        if (instance === null) return false;
+        const document = sceneDocFromText(result.insert);
+        const content = document.content ?? [];
+        if (at === undefined) instance.chain().focus().insertContent(content).run();
+        else instance.chain().focus().insertContentAt(at, content).run();
+      }
+      return true;
+    },
+    [],
+  );
 
   const editor = useEditor({
     extensions: PROSE_EXTENSIONS,
-    content: bodyToHtml(body),
+    content: sceneDocFromText(body),
     immediatelyRender: false,
-    onUpdate: ({ editor: instance }) => emit.current(instance.getText()),
+    onUpdate: ({ editor: instance }) => emit.current(sceneTextFromDoc(instance.getJSON())),
     editorProps: {
       attributes: {
         role: "textbox",
         "aria-multiline": "true",
         "aria-label": label,
       },
+      handlePaste: (_view, event) => {
+        const data = event.clipboardData;
+        if (data === null) return false;
+        return handleClipboard({
+          text: data.getData("text/plain"),
+          html: data.getData("text/html"),
+          files: Array.from(data.files, (file) => file.type),
+        });
+      },
+      // The `## ` accelerator is real TYPING only: paste and drop run
+      // through handlePaste/handleDrop and never reach this prop, so they
+      // can never open the command (spec §6.2). The space is left to be
+      // inserted — cancel keeps the typed marker as literal text. The
+      // implicit undefined return is ProseMirror's "not handled".
+      handleTextInput: (view, from, to, text) => {
+        if (!overlayOpenRef.current && isSplitAcceleratorInput(view.state, from, to, text)) {
+          openSplit("accelerator");
+        }
+      },
+      handleDrop: (view, event, _slice, moved) => {
+        if (moved) return false;
+        const data = event.dataTransfer;
+        if (data === null) return false;
+        // ProseMirror computes the drop point but leaves the selection alone;
+        // insert at the point the writer actually dropped on.
+        const at = view.posAtCoords({
+          left: event.clientX,
+          top: event.clientY,
+        })?.pos;
+        return handleClipboard(
+          {
+            text: data.getData("text/plain"),
+            html: data.getData("text/html"),
+            files: Array.from(data.files, (file) => file.type),
+          },
+          at,
+        );
+      },
     },
   });
+  editorRef.current = editor;
+
+  // The toolbar's pressed state is editor state, not render state: TipTap 3
+  // does not re-render on every transaction, so `isActive` must be subscribed.
+  const t = useTranslation();
+  const shortcutKey = modShortcutKey();
+  const reportConstructs =
+    pasteReport
+      ?.map((construct) =>
+        t(
+          CONSTRUCT_LABELS[construct] ??
+            "writing.workspace.editor.pasteConstruct.raw_html",
+        ),
+      )
+      .join(", ") ?? "";
+  const reportMessage =
+    pasteReport === null
+      ? ""
+      : `${t("writing.workspace.editor.pasteReportTitle")} ${t(
+          "writing.workspace.editor.pasteReportBody",
+          { constructs: reportConstructs },
+        )}`;
+
+  const format = useEditorState({
+    editor,
+    selector: ({ editor: instance }) => ({
+      bold: instance?.isActive("bold") ?? false,
+      italic: instance?.isActive("italic") ?? false,
+      bulletList: instance?.isActive("bulletList") ?? false,
+      orderedList: instance?.isActive("orderedList") ?? false,
+      tabAccepts: instance === null || instance === undefined ? false : ghostTabAccepts(instance.state),
+    }),
+  }) ?? { bold: false, italic: false, bulletList: false, orderedList: false, tabAccepts: false };
 
   useEffect(() => {
     ready.current?.(editor ?? null);
@@ -617,11 +837,14 @@ export function SceneEditor({
   // a lock is not an edit, and a phantom onChange would schedule an autosave
   // of unchanged words. The effect runs on the live instance, so the lock
   // falls and lifts without a remount (a remount would re-initialize the
-  // body — the very loss the window exists to prevent).
+  // body — the very loss the window exists to prevent). An open split panel
+  // is the second lock: its preview was cut at open, so editing behind it
+  // would make the promised slices a lie.
+  const canEdit = editable && splitDraft === null;
   useEffect(() => {
     if (editor === null) return;
-    if (editor.isEditable !== editable) editor.setEditable(editable, false);
-  }, [editor, editable]);
+    if (editor.isEditable !== canEdit) editor.setEditable(canEdit, false);
+  }, [editor, canEdit]);
 
   // The manuscript's language rides the ProseMirror element itself, so the
   // prose's own faces resolve there (globals.css's :lang() rules) and a
@@ -634,13 +857,29 @@ export function SceneEditor({
   }, [editor, language]);
 
   // The zen entry's seat: the caret lands at the prose tail once the
-  // instance exists — the writer continues where the scene stands.
+  // instance exists — the writer continues where the scene stands. The
+  // page's split handoff rides the same seat: the created scene's editor
+  // asks for the focus through the module flag (the desk's zen-return
+  // pattern), consumed exactly once by the instance that mounts.
   useEffect(() => {
-    if (editor !== null && autoFocus) editor.commands.focus("end");
+    if (editor === null) return;
+    const owed = takeEditorFocus();
+    if (autoFocus || owed) editor.commands.focus("end");
   }, [editor, autoFocus]);
 
-  /** Tab's acceptance: the proposal joins the tail as new paragraph(s) —
-   *  the plain-prose format's own join (a blank line between blocks), an
+  // A menu-originated split: one request token opens one panel. The token
+  // is consumed only when the editor can actually take the command; a zen
+  // transition's lock leaves it pending, and the next editable render opens
+  // it. A later remount (a selection) cannot replay a consumed token.
+  const splitAvailable = onSplit !== undefined;
+  useEffect(() => {
+    if (editor === null || splitRequest === undefined || !splitAvailable) return;
+    if (splitRequest.token <= 0 || splitRequest.token === consumedSplitToken.current) return;
+    if (!canEdit) return;
+    if (openSplit("menu")) consumedSplitToken.current = splitRequest.token;
+  }, [editor, splitRequest, openSplit, canEdit, splitAvailable]);
+
+  /** Tab's acceptance: the proposal's normalized text joins the tail, an
    *  empty scene takes it alone. The insertion emits through onUpdate →
    *  onChange: the autosave chain owns the write, the one path every edit
    *  rides. The ghost dismisses FIRST, so the emission finds no standing
@@ -659,13 +898,14 @@ export function SceneEditor({
     ) {
       return;
     }
-    const html = bodyToHtml(proposal.text);
+    const normalized = sceneDocFromText(proposal.text);
     proposal.dismiss();
     const size = editor.state.doc.content.size;
-    if (editor.getText().trim() === "") {
-      editor.commands.insertContentAt({ from: 0, to: size }, html);
+    const content = normalized.content ?? [];
+    if (sceneTextFromDoc(editor.getJSON()).trim() === "") {
+      editor.commands.insertContentAt({ from: 0, to: size }, content);
     } else {
-      editor.commands.insertContentAt(size, html);
+      editor.commands.insertContentAt(size, content);
     }
     editor.commands.focus("end");
   }, [editor]);
@@ -677,10 +917,11 @@ export function SceneEditor({
   // never sees that press. A foreground modal, drawer or guard stands the
   // contract down entirely (#1012): its own Esc and focus trap answer
   // first, and the ghost keeps the proposal for the next press. Tab
-  // accepts only from the prose, the writer's seat; everywhere else it
-  // keeps its native meaning. The listener subscribes once and reads the
-  // overlay flag from its ref: a shell menu opening in the same commit must
-  // be honored by this listener before any passive re-subscription (#1135).
+  // accepts only at the prose's seat (`ghostTabAccepts`) — inside a list
+  // item Tab is the list's indent key; everywhere else it keeps its native
+  // meaning. The listener subscribes once and reads the overlay flag from
+  // its ref: a shell menu opening in the same commit must be honored by this
+  // listener before any passive re-subscription (#1135).
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
       if (overlayOpenRef.current) return;
@@ -695,6 +936,22 @@ export function SceneEditor({
       if (event.key === "Tab" && !event.shiftKey && proposal.phase === "pending") {
         const target = event.target;
         if (target instanceof HTMLElement && target.closest(".workspace-prose-live") !== null) {
+          const instance = editorRef.current;
+          if (instance === null || !ghostTabAccepts(instance.state)) return;
+          event.preventDefault();
+          event.stopPropagation();
+          acceptRef.current();
+        }
+        return;
+      }
+      if (
+        event.key === "Enter" &&
+        (event.ctrlKey || event.metaKey) &&
+        !event.shiftKey &&
+        proposal.phase === "pending"
+      ) {
+        const target = event.target;
+        if (target instanceof HTMLElement && target.closest(".workspace-prose-live") !== null) {
           event.preventDefault();
           event.stopPropagation();
           acceptRef.current();
@@ -704,6 +961,25 @@ export function SceneEditor({
     document.addEventListener("keydown", onKey, true);
     return () => document.removeEventListener("keydown", onKey, true);
   }, []);
+
+  // The split command's keyboard door: Mod-Shift-Enter in the prose opens
+  // the same confirmation the `## ` accelerator and the scene menu do. A
+  // foreground overlay owns the keyboard first; the panel itself is covered
+  // by the overlay ref (an open command never opens a second one).
+  useEffect(() => {
+    function onKey(event: KeyboardEvent) {
+      if (event.repeat) return;
+      if (!(event.key === "Enter" && event.shiftKey && (event.ctrlKey || event.metaKey))) return;
+      if (overlayOpenRef.current) return;
+      const target = event.target;
+      if (!(target instanceof HTMLElement) || target.closest(".workspace-prose-live") === null) return;
+      event.preventDefault();
+      event.stopPropagation();
+      openSplit("shortcut");
+    }
+    document.addEventListener("keydown", onKey, true);
+    return () => document.removeEventListener("keydown", onKey, true);
+  }, [openSplit]);
 
   // The streaming start moves the caret to the prose tail — the ghost
   // appears where the writer now sits, and Tab's seat is ready. The focus
@@ -729,7 +1005,6 @@ export function SceneEditor({
   // writing voice (#900); the streaming→pending handoff speaks the arrival.
   // Leaving the ghost clears the words: the next proposal's identical text
   // is a change again, not a silence. No other phase transition speaks.
-  const t = useTranslation();
   const [arrival, setArrival] = useState("");
   const prevPhase = useRef(phase);
   useEffect(() => {
@@ -746,6 +1021,117 @@ export function SceneEditor({
 
   return (
     <>
+      {/* The formatting affordance: the profile's marks and block, keyboard
+          reachable and named, mirroring the input rules. Buttons are real
+          pressables with `aria-pressed`; the divider is a block command. */}
+      {editor !== null && (
+        <div
+          role="toolbar"
+          aria-label={t("writing.workspace.editor.formatting")}
+          className="mb-2 flex items-center gap-1 font-sans"
+        >
+          <button
+            type="button"
+            aria-label={`${t("writing.workspace.editor.bold")}: B`}
+            aria-keyshortcuts={`${shortcutKey}+B`}
+            aria-pressed={format.bold}
+            disabled={!canEdit}
+            onClick={() => {
+              if (editor.isEditable) editor.chain().focus().toggleBold().run();
+            }}
+            className={`flex h-7 w-7 items-center justify-center rounded text-sm text-muted transition-colors hover:bg-surface-container hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS}`}
+          >
+            <span aria-hidden="true" className="font-bold">
+              B
+            </span>
+          </button>
+          <button
+            type="button"
+            aria-label={`${t("writing.workspace.editor.italic")}: I`}
+            aria-keyshortcuts={`${shortcutKey}+I`}
+            aria-pressed={format.italic}
+            disabled={!canEdit}
+            onClick={() => {
+              if (editor.isEditable) editor.chain().focus().toggleItalic().run();
+            }}
+            className={`flex h-7 w-7 items-center justify-center rounded text-sm text-muted transition-colors hover:bg-surface-container hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS}`}
+          >
+            <span aria-hidden="true" className="italic">
+              I
+            </span>
+          </button>
+          <button
+            type="button"
+            aria-label={`${t("writing.workspace.editor.bulletList")}: •`}
+            aria-keyshortcuts={`${shortcutKey}+Shift+8`}
+            aria-pressed={format.bulletList}
+            disabled={!canEdit}
+            onClick={() => {
+              if (editor.isEditable) editor.chain().focus().toggleBulletList().run();
+            }}
+            className={`flex h-7 w-7 items-center justify-center rounded text-sm text-muted transition-colors hover:bg-surface-container hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS}`}
+          >
+            <span aria-hidden="true">•</span>
+          </button>
+          <button
+            type="button"
+            aria-label={`${t("writing.workspace.editor.orderedList")}: 1.`}
+            aria-keyshortcuts={`${shortcutKey}+Shift+7`}
+            aria-pressed={format.orderedList}
+            disabled={!canEdit}
+            onClick={() => {
+              if (editor.isEditable) editor.chain().focus().toggleOrderedList().run();
+            }}
+            className={`flex h-7 w-7 items-center justify-center rounded text-sm text-muted transition-colors hover:bg-surface-container hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS}`}
+          >
+            <span aria-hidden="true">1.</span>
+          </button>
+          <button
+            type="button"
+            aria-label={`${t("writing.workspace.editor.divider")}: —`}
+            disabled={!canEdit}
+            onClick={() => {
+              if (editor.isEditable) editor.chain().focus().setHorizontalRule().run();
+            }}
+            className={`flex h-7 w-7 items-center justify-center rounded text-sm text-muted transition-colors hover:bg-surface-container hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS}`}
+          >
+            <span aria-hidden="true">—</span>
+          </button>
+        </div>
+      )}
+      {/* A live region speaks changes only; it mounts empty and the report
+          text changes at each paste. The visible box carries no role. */}
+      <p
+        aria-live="polite"
+        aria-atomic="true"
+        data-testid="paste-announcement"
+        className="sr-only"
+      >
+        {reportMessage}
+      </p>
+      {pasteReport !== null && pasteReport.length > 0 && (
+        <div
+          data-testid="paste-report"
+          className="mb-2 flex items-start justify-between gap-2 rounded border border-border bg-panel px-3 py-2 font-sans text-meta text-foreground"
+        >
+          <p>
+            <span className="font-semibold">
+              {t("writing.workspace.editor.pasteReportTitle")}
+            </span>{" "}
+            {t("writing.workspace.editor.pasteReportBody", {
+              constructs: reportConstructs,
+            })}
+          </p>
+          <button
+            type="button"
+            aria-label={t("writing.workspace.editor.pasteReportDismiss")}
+            onClick={() => setPasteReport(null)}
+            className={`flex h-6 w-6 shrink-0 items-center justify-center rounded text-muted transition-colors hover:bg-surface-container hover:text-foreground ${FOCUS}`}
+          >
+            <Icon name="cross" size={12} />
+          </button>
+        </div>
+      )}
       <EditorContent
         editor={editor}
         // The editorial face the read-only port drew, inherited: the serif,
@@ -755,6 +1141,18 @@ export function SceneEditor({
         // inside, gone when it leaves (the MarkdownEditor's F18 pattern).
         className={`workspace-prose-live ${SERIF} rounded text-[1.18rem] leading-[1.85] text-foreground/95 focus-within:ring-2 focus-within:ring-focus md:text-[1.22rem]`}
       />
+      {/* The confirmed split — non-modal, under the prose it would cut.
+          Nothing is written until its confirm; Cancel leaves the typed
+          marker exactly where it stands. */}
+      {splitDraft !== null && (
+        <SceneSplitPanel
+          draft={splitDraft}
+          busy={splitBusy}
+          error={splitError}
+          onConfirm={(title) => void confirmSplit(title)}
+          onCancel={() => closeSplit(true)}
+        />
+      )}
       {/* The ghost's voice — visually hidden, mounted empty, filled at each
           phase transition (the effect above: the stream's start and the
           arrival). It stands whenever the ghost layer does, so the words
@@ -767,7 +1165,14 @@ export function SceneEditor({
       {/* The ghost stands at the tail, outside the document — the scene's
           own words are the textbox's alone until Tab accepts. */}
       {phase === "streaming" && <GhostStreaming text={continuation?.text ?? ""} />}
-      {phase === "pending" && <GhostPending text={continuation?.text ?? ""} onAccept={accept} />}
+      {phase === "pending" && (
+        <GhostPending
+          text={continuation?.text ?? ""}
+          onAccept={accept}
+          tabAccepts={format.tabAccepts}
+          locked={!canEdit}
+        />
+      )}
       {phase === "error" && (
         <GhostError
           errorCode={continuation?.errorCode ?? null}

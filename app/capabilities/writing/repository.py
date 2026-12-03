@@ -32,14 +32,38 @@ def apply_changes(row: Any, changes: dict[str, Any]) -> None:
 _WS = "[" + r"\s" + chr(0x00A0) + chr(0x2007) + chr(0x202F) + "]"
 _TRIM_PATTERN = f"^{_WS}+|{_WS}+$"
 _SPLIT_PATTERN = _WS + "+"
+# Canonical scene text carries two block-level syntax forms that are not
+# words — a thematic-break line and a list marker — plus one inline mark, the
+# emphasis asterisk. The client's countWords reads the parser's projection;
+# this strip is the one allowed duplicate and the corpus parity test pins it.
+# A marker is a line-leading bullet (``-``/``+``) or ordered (``1.``/``1)``)
+# marker, indented for nesting, followed by whitespace or the line's end. The
+# parser bounds an ordered marker to 1-9 digits (CommonMark), so a longer
+# number line stays prose and is never stripped. The parser never leaves an
+# unescaped marker at the start of prose, so a match is always list structure.
+_RULE_LINE = r"^[ \t]*---+[ \t]*$"
+_LIST_MARKER = r"^[ \t]*(?:[-+]|[0-9]{1,9}[.)])(?:[ \t]+|$)"
+_ASTERISK = "\\" + chr(42)
+
+
+def _scene_projection(body: Any) -> Any:
+    """Canonical scene text with its non-word syntax removed: a thematic-break
+    line disappears whole, a list marker disappears with its line's leading
+    indentation, an emphasis asterisk disappears in place. The frontend's
+    ``projectText`` is the authority; this strip is its corpus-pinned SQL
+    twin. Backslash escapes left behind never change a whitespace token's
+    count."""
+    without_rules = func.regexp_replace(body, _RULE_LINE, "", "gn")
+    without_markers = func.regexp_replace(without_rules, _LIST_MARKER, "", "gn")
+    return func.regexp_replace(without_markers, _ASTERISK, "", "g")
 
 
 def _word_count_expression(body: Any) -> Any:
     """The one whitespace rule as a SQL expression over any body value:
-    tokens of the trimmed body, zero when the trim is empty. The shelf's
+    tokens of the trimmed projection, zero when the trim is empty. The shelf's
     grouped sum and the activity's write-path diff count through this one
     expression, so the two cannot drift."""
-    trimmed = func.regexp_replace(body, _TRIM_PATTERN, "", "g")
+    trimmed = func.regexp_replace(_scene_projection(body), _TRIM_PATTERN, "", "g")
     return case(
         (
             trimmed != "",
@@ -476,6 +500,8 @@ class SceneRepository(ScopedRepository[Scene]):
         body: str,
         setting: str | None,
         story_time: str | None,
+        *,
+        position: int | None = None,
     ) -> Scene:
         """Append a scene at the next position and update its novel's timestamp.
 
@@ -484,6 +510,13 @@ class SceneRepository(ScopedRepository[Scene]):
         number comes from the one allocator every scene append uses, which
         also takes the book's row lock that keeps two writers off one
         number (#521, one level down).
+
+        A caller that already holds the book's lock and knows the row's seat
+        — the split, which inserts directly after its source — passes
+        ``position`` instead: no allocator runs, because its ``max`` read
+        would answer the number the renumber is about to rewrite. The
+        deferrable unique constraint judges the finished set at commit
+        (#521), so the colliding intermediate value is harmless.
         """
         scene = Scene(
             user_id=self.user_id,
@@ -492,7 +525,9 @@ class SceneRepository(ScopedRepository[Scene]):
             body=body,
             setting=setting,
             story_time=story_time,
-            position=await next_scene_position(
+            position=position
+            if position is not None
+            else await next_scene_position(
                 self.session, user_id=self.user_id, novel_id=novel_id, chapter_id=chapter_id
             ),
         )

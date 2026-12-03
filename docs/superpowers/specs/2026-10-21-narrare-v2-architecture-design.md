@@ -464,20 +464,26 @@ Each returns only after the kernel works, one area at a time, on the criterion: 
 this feature earn the effort it permanently creates?** That question is asked in the
 same form for every candidate, and a "later" answer is a decision, not a backlog item.
 
-**Analysis surfaces and the merit gate (2026-11-30,
+**Analysis surfaces and the merit gate (2026-11-30, amended 2026-12-02,
 [ADR-105](../../architecture/decisions/ADR-105-evidence-based-ai-quality-architecture.md)).**
 For an analysis surface the question above takes a fixed form, the merit gate: the
 benefit over a cheaper deterministic alternative; model and update cost; RAM and
 latency; review effort; language coverage; reproducibility; the cost of a later
 correction. The order is decided: deterministic readability first, then
-coreference stage 1 — rules on the spaCy parser, for every user, in German and
-French — then the LLM analyses (beta reader, sentiment, POV, voice, drift), each
-through its own gate; coreference stage 1's merit and resource check is the spike
-(§16), and stage 2 — an optional job for users with a model provider — passes the
-gate. Deterministic analysis and LLM interpretation are separated but versioned
-together, never pressed into one opaque overall score. Manuscript analysis reads
-the prose and the canon directly, separate from library retrieval, each with its
-own gold set.
+coreference — one provider-only LLM job on all third-person pronouns of a scene
+with the character list, no rule stage; users without a provider get none — then
+the LLM analyses (beta reader, sentiment, POV, voice, drift), each through its own
+gate. The first coreference spike measured Python 3.14, RAM and latency; the second
+re-measured the rule variants on Python 3.14 and recorded their duration. The rule
+stage was rejected against the 90 % candidate-hit and 70 % marking-precision bars:
+candidate hits 28.8/58.3/37.8 %, at best 59.3/86.1/68.9 % with the gold list, at a
+marking precision of 0 to 1.6 %. The first spike's full-coverage LLM arm, with the
+gold character list as a stand-in, one model, one prompt, one endpoint and an AI
+annotator, resolved 96.6/100/98.7 % correctly at 2.6 to 3.4 % wrong merges; the
+second spike measured no LLM (owner decision 2026-12-02, design §11.4, §16).
+Deterministic analysis and LLM interpretation are separated but versioned together,
+never pressed into one opaque overall score. Manuscript analysis reads the prose and
+the canon directly, separate from library retrieval, each with its own gold set.
 
 Also deleted outright, not deferred: the second typechecker, VRT/golden machinery,
 and every gate listed in §6. Tests are not ported (D15) — each capability brings its

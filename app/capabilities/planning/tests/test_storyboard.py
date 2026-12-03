@@ -467,3 +467,17 @@ async def test_writes_before_setup_are_409_and_reads_are_404() -> None:
     async with Session() as session:
         assert await session.scalar(select(func.count()).select_from(ChapterStage)) == 0
         assert await session.scalar(select(func.count()).select_from(PlanningNovelSettings)) == 0
+
+
+async def test_the_storyboard_counts_the_scene_projection() -> None:
+    """The planning count is the writing count: emphasis, a thematic break and
+    list markers are not words, so the storyboard cannot disagree with the
+    editor."""
+    async with _client() as client:
+        novel_id = await _novel(client, "Profil")
+        await _chapter(client, novel_id, "Prosa", "**eins** *zwei*\n\ndrei\n\n---")
+        await _chapter(client, novel_id, "Liste", "- eins\n- zwei\n\n1. drei")
+        body = (await client.get(_storyboard(novel_id))).json()
+        chapters = _chapters_by_title(body)
+        assert chapters["Prosa"]["word_count"] == 3
+        assert chapters["Liste"]["word_count"] == 3
