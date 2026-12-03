@@ -1,8 +1,8 @@
 # Narrare v2. One backend under app/, one web app under web/.
 # Public recipes; private helpers start with `_`.
 # .env is the whole configuration surface: copy .env.example to .env before
-# `just dev`. The API refuses to start without NARRE_EMBEDDING_PROVIDER, from
-# .env or the process environment.
+# `just dev`. A start without AI configuration is valid; AI actions then say no
+# model is configured.
 set dotenv-load := true
 
 # Start the Postgres services the app and the tests need.

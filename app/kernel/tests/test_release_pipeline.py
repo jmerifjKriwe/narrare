@@ -401,14 +401,15 @@ def test_every_gate_pulls_the_one_candidate_and_the_tag() -> None:
     assert "pull_request" not in PUBLISH.read_text(encoding="utf-8")
 
 
-# A gate starts the app image to prove the release boots, so every detached
-# app container it starts must name these variables. `kernel/embeddings` has no
-# fallback: v0.7.0's gates went red because the upgrade and external gates
-# started the candidate without it (run 46870197700). A new mandatory startup
-# variable joins this tuple, and the test then names every gate that forgot it.
-# The DB parts (NARRE_DB_*) are excluded on purpose: `ext-incomplete` omits
-# them to prove the app refuses an incomplete database configuration.
-REQUIRED_APP_ENV = ("NARRE_EMBEDDING_PROVIDER",)
+# A gate starts the app image to prove the release boots. A run that names the
+# ``fake`` provider is the development stand-in, so it must carry the switch
+# that allows it; a separate run names no provider at all and proves the bare
+# start. The DB parts (NARRE_DB_*) are left out of ``ext-incomplete`` on
+# purpose: it proves the app refuses an incomplete database configuration.
+FAKE_PROVIDER = re.compile(r"(?:-e|--env)\s+NARRE_(?:LLM|EMBEDDING)_PROVIDER=fake\b")
+ALLOW_FAKE = re.compile(r"(?:-e|--env)\s+NARRE_ALLOW_FAKE=1\b")
+BARE_RUN = "smoke-bare"
+PROVIDER_ENV = ("NARRE_ALLOW_FAKE", "NARRE_LLM_PROVIDER", "NARRE_EMBEDDING_PROVIDER")
 
 # The database containers are the other `docker run -d` in these gate jobs.
 DATABASE_IMAGES = ("postgres:", "pgvector/")
@@ -443,7 +444,7 @@ def _detached_app_runs(path: Path) -> list[tuple[str, str]]:
     [PUBLISH, RELEASE_GATES, CONTAINER_SMOKE],
     ids=["publish", "release-gates", "container-smoke"],
 )
-def test_every_detached_app_container_names_the_required_environment(workflow: Path) -> None:
+def test_every_fake_app_container_carries_the_development_switch(workflow: Path) -> None:
     app_runs = _detached_app_runs(workflow)
     assert app_runs, f"{workflow.name}: no detached app containers found"
 
@@ -453,21 +454,58 @@ def test_every_detached_app_container_names_the_required_environment(workflow: P
     expected = {
         PUBLISH.name: {"e2e-app", "upgrade-app", "ext-app", "ext-user", "ext-incomplete"},
         RELEASE_GATES.name: {"e2e-app", "upgrade-app", "ext-app", "ext-user", "ext-incomplete"},
-        CONTAINER_SMOKE.name: {"smoke-app"},
+        CONTAINER_SMOKE.name: {"smoke-app", BARE_RUN},
     }[workflow.name]
     assert expected <= names, (
         f"{workflow.name}: detached app containers changed; "
         f"update the guard if intentional: {names}"
     )
 
+    fake_runs = [(job, command) for job, command in app_runs if FAKE_PROVIDER.search(command)]
+    assert fake_runs, f"{workflow.name}: no fake-provider run found"
+
     missing = [
         f"{workflow.name} {job}: {command.strip()}"
-        for job, command in app_runs
-        for name in REQUIRED_APP_ENV
-        if not re.search(rf"-e\s+{re.escape(name)}=\S+", command)
+        for job, command in fake_runs
+        if not ALLOW_FAKE.search(command)
     ]
+    assert not missing, "these fake app containers would refuse to start:\n" + "\n".join(missing)
 
-    assert not missing, "these app containers would refuse to start:\n" + "\n".join(missing)
+
+def test_the_smoke_starts_a_bare_container_without_a_provider_or_switch() -> None:
+    bare = [command for _, command in _detached_app_runs(CONTAINER_SMOKE) if BARE_RUN in command]
+    assert len(bare) == 1, f"expected one {BARE_RUN} run, found {len(bare)}"
+    command = bare[0]
+    for name in PROVIDER_ENV:
+        assert not re.search(rf"(?:-e|--env)\s+{name}=", command), (
+            f"{BARE_RUN} names {name}, so it does not prove a bare start: {command.strip()}"
+        )
+
+
+def test_the_smoke_configures_both_fake_providers() -> None:
+    smoke = [
+        command for _, command in _detached_app_runs(CONTAINER_SMOKE) if "smoke-app" in command
+    ]
+    assert len(smoke) == 1, f"expected one smoke-app run, found {len(smoke)}"
+    command = smoke[0]
+    for name in ("NARRE_LLM_PROVIDER", "NARRE_EMBEDDING_PROVIDER"):
+        assert re.search(rf"(?:-e|--env)\s+{name}=fake\b", command), (
+            f"the configured smoke does not name {name}=fake: {command.strip()}"
+        )
+
+
+def test_the_bare_start_step_asserts_the_driver_response() -> None:
+    action = _load_yaml(CONTAINER_SMOKE)
+    bare_steps = [
+        step
+        for step in _steps(action["runs"])
+        if "docker run -d --name smoke-bare" in str(step.get("run", ""))
+    ]
+    assert len(bare_steps) == 1, f"expected one {BARE_RUN} start step, found {len(bare_steps)}"
+    run = str(bare_steps[0]["run"])
+    assert 'driver=$(curl -sf "http://127.0.0.1:$bare_port/api/settings/driver")' in run
+    assert 'if [ "$driver" != \'{"kind":"unconfigured","fakeAllowed":false}\' ]; then' in run
+    assert "exit 1" in run
 
 
 def test_release_notes_are_read_before_they_are_edited() -> None:

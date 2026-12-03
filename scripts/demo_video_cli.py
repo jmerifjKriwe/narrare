@@ -340,6 +340,7 @@ def capture(recipe: Recipe, staging: Path) -> tuple[Clip, ...]:
             database=database,
             seed_user=False,
             env={
+                "NARRE_ALLOW_FAKE": "1",
                 "NARRE_LLM_PROVIDER": "fake",
                 "NARRE_EMBEDDING_PROVIDER": "fake",
                 "NARRE_UPDATE_CHECK_URL": "off",

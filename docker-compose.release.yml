@@ -4,8 +4,8 @@
 #
 # Configuration lives in `.env` beside this file. NARRE_SECRET_KEY is required
 # and must not change: it is how a stored provider key is decrypted, and a new
-# one makes the old keys unreadable. NARRE_EMBEDDING_PROVIDER is required too:
-# embeddings have no default, because the fake matches words, not meaning.
+# one makes the old keys unreadable. Both AI providers are optional: an install
+# that names none starts unconfigured, and AI actions say no model is configured.
 
 name: narrare
 
@@ -26,26 +26,26 @@ services:
       # No default on purpose: a generated key would decrypt nothing next
       # restart, and an empty one refuses to store provider keys at all.
       NARRE_SECRET_KEY: ${NARRE_SECRET_KEY:?set NARRE_SECRET_KEY in .env}
-      # No default on purpose: the fake matches words, not meaning, so the
-      # install names it explicitly or names a real embedding model. The
-      # values below the provider matter only for openai-compatible, which
-      # reaches a model through an endpoint you run or rent (Ollama, llama.cpp,
-      # vLLM, a cloud API); a non-loopback endpoint needs
-      # NARRE_EMBEDDING_API_KEY even when the server ignores it.
+      # Both providers are optional: an install that names none starts
+      # unconfigured, and AI actions say no model is configured. The values
+      # below the provider matter only for openai-compatible, which reaches a
+      # model through an endpoint you run or rent (Ollama, llama.cpp, vLLM, a
+      # cloud API); a non-loopback endpoint needs NARRE_EMBEDDING_API_KEY even
+      # when the server ignores it.
       # granite-embedding:278m measured best in the embedding bench (R@1 0.833
       # on corpus v2). NARRE_EMBEDDING_PROVIDER still decides.
-      NARRE_EMBEDDING_PROVIDER: "${NARRE_EMBEDDING_PROVIDER:?set NARRE_EMBEDDING_PROVIDER in .env (fake or openai-compatible)}"
+      NARRE_EMBEDDING_PROVIDER: ${NARRE_EMBEDDING_PROVIDER:-}
       NARRE_EMBEDDING_BASE_URL: ${NARRE_EMBEDDING_BASE_URL:-https://api.openai.com/v1}
       NARRE_EMBEDDING_MODEL: ${NARRE_EMBEDDING_MODEL:-}
       NARRE_EMBEDDING_API_KEY: ${NARRE_EMBEDDING_API_KEY:-}
       NARRE_EMBEDDING_DIMENSIONS: ${NARRE_EMBEDDING_DIMENSIONS:-}
       NARRE_EMBEDDING_BATCH_SIZE: ${NARRE_EMBEDDING_BATCH_SIZE:-16}
       # The chat model can also come from the environment instead of a provider
-      # profile in the app. `fake` is the default, so an install that sets none
-      # of these still answers offline. The environment tier does not demand
-      # TLS: an http:// model on the LAN works here, while a provider profile
-      # in the app refuses a non-loopback http:// endpoint.
-      NARRE_LLM_PROVIDER: ${NARRE_LLM_PROVIDER:-fake}
+      # profile in the app. Optional like embeddings: an install that sets none
+      # of these starts unconfigured. The environment tier does not demand TLS:
+      # an http:// model on the LAN works here, while a provider profile in the
+      # app refuses a non-loopback http:// endpoint.
+      NARRE_LLM_PROVIDER: ${NARRE_LLM_PROVIDER:-}
       NARRE_LLM_BASE_URL: ${NARRE_LLM_BASE_URL:-https://api.openai.com/v1}
       NARRE_LLM_MODEL: ${NARRE_LLM_MODEL:-}
       NARRE_LLM_API_KEY: ${NARRE_LLM_API_KEY:-}

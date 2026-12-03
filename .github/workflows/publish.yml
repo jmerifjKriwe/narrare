@@ -211,6 +211,7 @@ jobs:
             -e NARRE_DB_HOST=e2e-pg -e NARRE_DB_NAME=narrare -e NARRE_DB_USER=narrare \
             -e NARRE_DB_PASSWORD=narrare -e NARRE_SECRET_KEY="$key" \
             -e NARRE_UPDATE_CHECK_URL=off \
+            -e NARRE_ALLOW_FAKE=1 \
             -e NARRE_LLM_PROVIDER=fake \
             -e NARRE_EMBEDDING_PROVIDER=fake \
             -e NARRE_ALLOWED_ORIGINS=http://127.0.0.1:8080 \
@@ -318,12 +319,12 @@ jobs:
           start() {
             key=$(docker run --rm --entrypoint .venv/bin/python "$1" \
               -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())')
-            # The app refuses to boot without an embedding provider; this gate
-            # only needs the server to start and keep its database.
+            # This gate boots with a configured embedding tier; the fake is the
+            # development stand-in, so it carries NARRE_ALLOW_FAKE=1.
             docker run -d --name upgrade-app --network upgrade -p 8080:8000 \
               -e NARRE_DB_HOST=upgrade-pg -e NARRE_DB_NAME=narrare -e NARRE_DB_USER=narrare \
               -e NARRE_DB_PASSWORD=narrare -e NARRE_SECRET_KEY="$key" \
-              -e NARRE_EMBEDDING_PROVIDER=fake "$1"
+              -e NARRE_ALLOW_FAKE=1 -e NARRE_EMBEDDING_PROVIDER=fake "$1"
             for _ in $(seq 1 90); do
               curl -sf -o /dev/null "$base/" && return 0
               sleep 1
@@ -424,7 +425,7 @@ jobs:
           docker run -d --name ext-app --network ext \
             -e NARRE_DB_HOST=ext-plain -e NARRE_DB_NAME=narrare -e NARRE_DB_USER=narrare \
             -e NARRE_DB_PASSWORD=narrare -e NARRE_SECRET_KEY="$key" \
-            -e NARRE_EMBEDDING_PROVIDER=fake narrare:candidate
+            -e NARRE_ALLOW_FAKE=1 -e NARRE_EMBEDDING_PROVIDER=fake narrare:candidate
           code=$(docker wait ext-app)
           logs=$(docker logs ext-app 2>&1)
           echo "$logs" | tail -5
@@ -456,7 +457,7 @@ jobs:
           docker run -d --name ext-user --network ext -p 8091:8000 \
             -e NARRE_DB_HOST=ext-pg -e NARRE_DB_NAME=narrare -e NARRE_DB_USER=app \
             -e NARRE_DB_PASSWORD=app -e NARRE_SECRET_KEY="$key" \
-            -e NARRE_EMBEDDING_PROVIDER=fake narrare:candidate
+            -e NARRE_ALLOW_FAKE=1 -e NARRE_EMBEDDING_PROVIDER=fake narrare:candidate
           for _ in $(seq 1 90); do
             curl -sf -o /dev/null http://127.0.0.1:8091/ && break
             sleep 1
@@ -466,7 +467,7 @@ jobs:
         run: |
           set -euo pipefail
           docker run -d --name ext-incomplete --network ext \
-            -e NARRE_DB_HOST=ext-plain -e NARRE_EMBEDDING_PROVIDER=fake narrare:candidate
+            -e NARRE_ALLOW_FAKE=1 -e NARRE_DB_HOST=ext-plain -e NARRE_EMBEDDING_PROVIDER=fake narrare:candidate
           code=$(docker wait ext-incomplete)
           logs=$(docker logs ext-incomplete 2>&1)
           echo "$logs" | tail -3

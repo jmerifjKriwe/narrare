@@ -2,7 +2,8 @@
 
 One run embeds a fixed gold set through the app's own provider, ranks it with
 the app's own chunking and cut, and writes a record that later runs can be
-compared against.
+compared against. The ``fake`` baseline is the development stand-in and needs
+``NARRE_ALLOW_FAKE=1``; without the switch the app refuses it.
 """
 
 import argparse
