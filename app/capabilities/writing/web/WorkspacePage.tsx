@@ -792,9 +792,16 @@ export function WorkspacePage() {
         expectedVersion: offer.sceneVersion,
         nextExpectedVersion: offer.createdVersion,
       });
+      // The split's confirm invalidated this scene key to reconcile, and that
+      // read may still be in flight carrying the split rows. Cancel it before
+      // the undo removes the created row, or its late answer would put the
+      // created scene back and re-seed the editor with the split head. The
+      // fresh invalidation below reconciles from the server's undo state.
+      await queryClient.cancelQueries({ queryKey: ["scenes", offer.chapterId] });
       queryClient.setQueryData<Scene[]>(["scenes", offer.chapterId], (rows) =>
         rows === undefined ? rows : undoSplitScenesInCache(rows, restored, offer.createdId),
       );
+      void queryClient.invalidateQueries({ queryKey: ["scenes", offer.chapterId] });
       // The undo put a new body and stamp into the row the user may ALREADY
       // be looking at. The selection id does not change, so only the epoch
       // can remount the live editor and re-capture the autosave stamp; without

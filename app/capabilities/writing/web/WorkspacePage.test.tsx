@@ -2453,6 +2453,85 @@ describe("the confirmed scene split — menu, atomic request, focus and one undo
     expect(screen.getByTestId("tree-scene-s12-split")).toBeTruthy();
   }, 25000);
 
+  it("a late post-split refetch cannot put the undone scene back", async () => {
+    splitWorld();
+    const splitRow: Scene = { ...S12, body: "Erster Absatz.", body_version: "v-split-old" };
+    const createdRow: Scene = {
+      ...S12,
+      id: "s12-split",
+      position: S12.position + 1,
+      title: "",
+      body: "Zweiter Absatz.\n\nDritter Absatz.",
+      word_count: 3,
+      body_version: "v-split-new",
+    };
+    const undoneRow: Scene = { ...S12, body: ORIGINAL, body_version: "v-undone" };
+    let currentRows: Scene[] = [S11, { ...S12, body: ORIGINAL }];
+    splitSceneAnswer = async () => {
+      currentRows = [S11, splitRow, createdRow];
+      return {
+        data: { scene: splitRow, created: createdRow },
+        response: new Response(null, { status: 201 }),
+      };
+    };
+    undoSplitAnswer = async () => {
+      currentRows = [S11, undoneRow];
+      return { data: undoneRow, response: ok() };
+    };
+
+    let c1Reads = 0;
+    let releaseStale!: () => void;
+    let staleResolved = false;
+    const staleGate = new Promise<void>((resolve) => {
+      releaseStale = resolve;
+    });
+    scenesAnswer = async (chapterId) => {
+      if (chapterId === "c2") return { data: [S21], response: ok() };
+      if (chapterId !== "c1") return { data: [], response: ok() };
+      c1Reads += 1;
+      if (c1Reads === 1) return { data: currentRows, response: ok() };
+      if (c1Reads === 2) {
+        // The split's reconciliation read carries the split rows and lands
+        // only after the undo has answered.
+        await staleGate;
+        staleResolved = true;
+        return { data: [S11, splitRow, createdRow], response: ok() };
+      }
+      return { data: currentRows, response: ok() };
+    };
+
+    await renderWorkspace();
+    await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
+    await waitFor(() => expect(editorProps.instance).not.toBeNull());
+
+    await openSceneMenu(/Szene 2 · Das Signal im Permafrost/);
+    fireEvent.click(screen.getByRole("button", { name: SPLIT }));
+    fireEvent.click(await screen.findByRole("button", { name: CONFIRM }));
+    await screen.findByTestId("split-undo");
+    // The split's reconciliation read is open across the undo.
+    await waitFor(() => expect(c1Reads).toBe(2));
+
+    fireEvent.click(screen.getByRole("button", { name: UNDO }));
+    await waitFor(() => {
+      const rows = queryClient.getQueryData<Scene[]>(["scenes", "c1"]) ?? [];
+      expect(rows.some((row) => row.id === "s12-split")).toBe(false);
+      expect(rows.find((row) => row.id === "s12")?.body).toBe(ORIGINAL);
+    });
+
+    // The held read lands after the undo: it must not resurrect the split.
+    await act(async () => {
+      releaseStale();
+      await staleGate;
+    });
+    await waitFor(() => expect(staleResolved).toBe(true));
+    await waitFor(() => {
+      const rows = queryClient.getQueryData<Scene[]>(["scenes", "c1"]) ?? [];
+      expect(rows.some((row) => row.id === "s12-split")).toBe(false);
+      expect(rows.find((row) => row.id === "s12")?.body).toBe(ORIGINAL);
+    });
+    expect(screen.queryByTestId("tree-scene-s12-split")).toBeNull();
+  }, 25000);
+
   it("undo of the already-active scene restores the tail and the stamp", async () => {
     splitWorld();
     // A caret split moves the tail: the original keeps only the head and the
