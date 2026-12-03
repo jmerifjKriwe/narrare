@@ -80,10 +80,6 @@ node.
 provider's model id. One model is the atelier default; tasks may point at their
 own.
 
-**Offline driver** — the deterministic local stand-in that answers when no
-provider is configured. It needs no key and sends nothing over the network; it
-exists so the application can be tried before a real model is set up.
-
 **Output profile** — the token budget assigned to a task's answers: Quick,
 Balanced, Long texts, Comprehensive, or a custom whole number. The effective
 number is shown beside the task.
@@ -139,6 +135,10 @@ Events without a position stand at the end as unordered drafts.
 **Typology** — the author posture chosen during setup: the Explorer (pantser),
 the Hybrid (plantser) or the Architect (plotter). It is a project setting, not a
 writing mode.
+
+**Unconfigured instance** — an instance with no model or embedding provider
+configured. It starts and the non-AI surfaces work; every AI action says that no
+model is configured and links to **Settings → AI rules**.
 
 **Workspace** — the three-column writing surface: manuscript explorer, editor
 and inspector. It is where scenes are written and where continuation and Zen
