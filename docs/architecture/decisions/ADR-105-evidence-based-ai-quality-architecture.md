@@ -4,7 +4,9 @@
 > 2026-11-30. The four proposed rules under "Not decided" are not part of the
 > approval.
 > **Date:** 2026-11-30
-> **Amended:** 2026-12-02 — coreference is provider-only (Decision 6)
+> **Amended:** 2026-12-02 — coreference is provider-only (Decision 6);
+> embeddings default to none and the fake serves only under
+> `NARRE_ALLOW_FAKE=1` (PR 1 of the real-AI design)
 > **Deciders:** Product owner
 > **Related:** [ADR-100](ADR-100-v2-greenfield-rebuild.md),
 > [ADR-101](ADR-101-local-service.md), spec §3, §6, §8, §9, §11, §13; the

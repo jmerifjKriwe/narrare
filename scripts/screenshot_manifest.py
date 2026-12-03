@@ -92,7 +92,10 @@ STAND_INS: tuple[StandIn, ...] = (
 )
 """Every surface whose frame reaches a model through the deterministic stand-in."""
 
-_STAND_IN_LEAD = "Some frames use deterministic stand-ins at the model boundary: "
+_STAND_IN_LEAD = (
+    "Some frames use deterministic stand-ins at the model boundary "
+    "(the development fake, which now serves only under `NARRE_ALLOW_FAKE=1`): "
+)
 
 
 def render_stand_in_disclosure(stand_ins: Sequence[StandIn], *, frames: bool) -> str:

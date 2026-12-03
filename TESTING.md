@@ -106,7 +106,10 @@ runs every suite, covering direct pushes too, when `main` moved.
 `planning`, `prompts`, `settings`, `setup` and `writing`. Chat's suite is not a
 chat screen; it proves the built shell, API, database, retrieval and SSE
 contract. The zero-suite interim answer remains only for a checkout that holds
-no capability E2E suite at all.
+no capability E2E suite at all. The suites choose both fake providers under the
+development switch `NARRE_ALLOW_FAKE=1` (`app/conftest.py`); a stack without the
+switch is the honest-state leg, where every AI surface reports that no model is
+configured.
 
 All of them must pass. No new gate or
 tool is introduced by this document — it states expectations, not mechanisms.
@@ -153,6 +156,8 @@ When reviewing a change, check:
 - [ ] No E2E was added for a maintainer- or developer-only tool; its proof is a
       unit or integration test.
 - [ ] A CI-harness change ran the smoke suite, not every capability suite.
+- [ ] A suite that serves a fake sets `NARRE_ALLOW_FAKE=1`; a stack without
+      the switch is the honest-state leg.
 
 ## Related
 

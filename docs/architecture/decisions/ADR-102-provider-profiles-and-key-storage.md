@@ -2,6 +2,8 @@
 
 > **Status:** ✅ Accepted
 > **Date:** 2026-10-28
+> **Amended:** 2026-12-02 — the fake serves only under `NARRE_ALLOW_FAKE=1`
+> (PR 1 of the real-AI design); without it the cascade ends at none
 > **Deciders:** Product owner
 > **Supersedes:** none — amends the provider model in the v2 architecture spec
 > (§4, §12.2), which stays the authority
