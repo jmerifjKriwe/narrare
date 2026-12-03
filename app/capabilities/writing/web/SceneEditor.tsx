@@ -108,9 +108,11 @@ import { sceneDocFromText, scenePlainText, sceneTextFromDoc } from "./sceneDoc";
 import { inspectClipboard, type ClipboardPayload } from "./sceneClipboard";
 import {
   isSplitAcceleratorInput,
+  modShortcutKey,
   SceneSplitPanel,
   splitAfter,
   splitDraftFromEditor,
+  splitShortcutLabel,
   type SceneSplitDraft,
   type SceneSplitRequest,
   type SceneSplitSource,
@@ -364,12 +366,18 @@ function GhostPending({
   text,
   onAccept,
   tabAccepts,
+  locked,
 }: {
   text: string;
   onAccept: () => void;
   tabAccepts: boolean;
+  /** The prose is locked (the split panel or the zen swap): the acceptance
+   *  would die with the lock, so the pill is a disabled affordance. */
+  locked: boolean;
 }) {
   const t = useTranslation();
+  const modifier = splitShortcutLabel();
+  const keys = modShortcutKey();
   const { document } = canonicalize(text, SCENE_PROFILE_ID);
   return (
     <div data-testid="ghost-preview" className="mt-6">
@@ -379,11 +387,12 @@ function GhostPending({
             <button
               type="button"
               onClick={onAccept}
-              aria-keyshortcuts={tabAccepts ? "Tab Control+Enter" : "Control+Enter"}
-              className={`ml-2 inline-flex items-center gap-1.5 rounded-full bg-primary px-2 py-0.5 align-middle font-sans text-[11px] font-medium not-italic text-primary-foreground shadow-sm transition-all hover:opacity-95 ${FOCUS}`}
+              disabled={locked}
+              aria-keyshortcuts={tabAccepts ? `Tab ${keys}+Enter` : `${keys}+Enter`}
+              className={`ml-2 inline-flex items-center gap-1.5 rounded-full bg-primary px-2 py-0.5 align-middle font-sans text-[11px] font-medium not-italic text-primary-foreground shadow-sm transition-all hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-60 ${FOCUS}`}
             >
               <kbd className="rounded border border-primary-foreground/40 px-1 font-mono text-[10px]">
-                {tabAccepts ? "Tab" : "Ctrl+Enter"}
+                {tabAccepts ? "Tab" : `${modifier}+Enter`}
               </kbd>
               <span>{t("writing.workspace.ghost.accept")}</span>
             </button>
@@ -650,13 +659,21 @@ export function SceneEditor({
   }, []);
 
   /** Close the panel; a cancel (or a landed confirm) returns the caret to
-   *  the prose. Cancel changes nothing — the typed `## ` stays literal. */
+   *  the prose. Cancel changes nothing — the typed `## ` stays literal. The
+   *  panel's open state is also the prose's lock, and React lifts it a
+   *  commit later; focusing while the editor is still non-editable can
+   *  leave the caret on `<body>`. So when the prop allows editing, lift the
+   *  lock on the live instance first, then focus. */
   function closeSplit(returnFocus: boolean) {
     splitOpenRef.current = false;
     setSplitDraft(null);
     setSplitError(null);
     setSplitBusy(false);
-    if (returnFocus) editorRef.current?.commands.focus();
+    if (!returnFocus) return;
+    const instance = editorRef.current;
+    if (instance === null) return;
+    if (editable) instance.setEditable(true, false);
+    instance.commands.focus();
   }
 
   /** One confirm, one answer: the page's request. A null result closes; a
@@ -768,6 +785,7 @@ export function SceneEditor({
   // The toolbar's pressed state is editor state, not render state: TipTap 3
   // does not re-render on every transaction, so `isActive` must be subscribed.
   const t = useTranslation();
+  const shortcutKey = modShortcutKey();
   const reportConstructs =
     pasteReport
       ?.map((construct) =>
@@ -1016,9 +1034,9 @@ export function SceneEditor({
           <button
             type="button"
             aria-label={`${t("writing.workspace.editor.bold")}: B`}
-            aria-keyshortcuts="Control+B"
+            aria-keyshortcuts={`${shortcutKey}+B`}
             aria-pressed={format.bold}
-            disabled={!editable}
+            disabled={!canEdit}
             onClick={() => {
               if (editor.isEditable) editor.chain().focus().toggleBold().run();
             }}
@@ -1031,9 +1049,9 @@ export function SceneEditor({
           <button
             type="button"
             aria-label={`${t("writing.workspace.editor.italic")}: I`}
-            aria-keyshortcuts="Control+I"
+            aria-keyshortcuts={`${shortcutKey}+I`}
             aria-pressed={format.italic}
-            disabled={!editable}
+            disabled={!canEdit}
             onClick={() => {
               if (editor.isEditable) editor.chain().focus().toggleItalic().run();
             }}
@@ -1046,9 +1064,9 @@ export function SceneEditor({
           <button
             type="button"
             aria-label={`${t("writing.workspace.editor.bulletList")}: •`}
-            aria-keyshortcuts="Control+Shift+8"
+            aria-keyshortcuts={`${shortcutKey}+Shift+8`}
             aria-pressed={format.bulletList}
-            disabled={!editable}
+            disabled={!canEdit}
             onClick={() => {
               if (editor.isEditable) editor.chain().focus().toggleBulletList().run();
             }}
@@ -1059,9 +1077,9 @@ export function SceneEditor({
           <button
             type="button"
             aria-label={`${t("writing.workspace.editor.orderedList")}: 1.`}
-            aria-keyshortcuts="Control+Shift+7"
+            aria-keyshortcuts={`${shortcutKey}+Shift+7`}
             aria-pressed={format.orderedList}
-            disabled={!editable}
+            disabled={!canEdit}
             onClick={() => {
               if (editor.isEditable) editor.chain().focus().toggleOrderedList().run();
             }}
@@ -1072,7 +1090,7 @@ export function SceneEditor({
           <button
             type="button"
             aria-label={`${t("writing.workspace.editor.divider")}: —`}
-            disabled={!editable}
+            disabled={!canEdit}
             onClick={() => {
               if (editor.isEditable) editor.chain().focus().setHorizontalRule().run();
             }}
@@ -1153,6 +1171,7 @@ export function SceneEditor({
           text={continuation?.text ?? ""}
           onAccept={accept}
           tabAccepts={format.tabAccepts}
+          locked={!canEdit}
         />
       )}
       {phase === "error" && (

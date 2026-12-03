@@ -94,6 +94,7 @@ export function ZenMode({
   todayWords,
   continuation,
   overlayOpen = false,
+  documentEpoch = 0,
   onBodyChange,
   onExit,
   zenBusy,
@@ -114,6 +115,9 @@ export function ZenMode({
   /** A foreground dialog/drawer owns the keyboard (the page's overlay
    *  state): the ghost stands down on Esc so the overlay answers first. */
   overlayOpen?: boolean;
+  /** The page's document-reset epoch: an undo of the active scene bumps it,
+   *  so the room's editor re-initializes on the restored body. */
+  documentEpoch?: number;
   /** Every prose edit, handed to the page's autosave (the one write path). */
   onBodyChange: (body: string) => void;
   /** The exit chip's leave — the page flushes first (the leave guard's rule). */
@@ -360,7 +364,7 @@ export function ZenMode({
               indent) and the dimming ride globals.css's .zen-prose rules. */}
           <div className="zen-prose" data-testid="zen-prose">
             <SceneEditor
-              key={entry.scene.id}
+              key={`${entry.scene.id}:${documentEpoch}`}
               body={entry.scene.body}
               label={t("writing.workspace.editor.proseLabel")}
               continuation={continuation}

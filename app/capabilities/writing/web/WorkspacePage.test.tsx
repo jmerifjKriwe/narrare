@@ -2284,13 +2284,164 @@ describe("the confirmed scene split — menu, atomic request, focus and one undo
     expect(screen.getByRole("textbox", { name: de["writing.workspace.editor.proseLabel"] }).textContent).toContain(
       "Dritter Absatz.",
     );
-    // The original body is re-scheduled: the failure is not a lost draft.
-    await waitFor(
-      () => expect(api.PUT).toHaveBeenCalledTimes(1),
-      { timeout: 3000 },
-    );
-    expect(api.PUT.mock.calls[0][1].body.body).toBe(ORIGINAL);
+    // The source was flushed BEFORE the request, so there is no draft to
+    // re-schedule and no second PUT on the failure path.
+    expect(api.PUT).not.toHaveBeenCalled();
   }, 15000);
+
+  it("the confirm flushes the pending draft first and splits with the flushed stamp", async () => {
+    splitWorld();
+    // The flush advances the stamp; the split must carry the landed one, not
+    // the document's pre-flush version.
+    putSceneAnswer = async (sceneId, body) => ({
+      data: { ...S12, id: sceneId, body: (body as { body: string }).body, body_version: "v-flushed" },
+      response: ok(),
+    });
+    await renderWorkspace();
+    await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
+    await waitFor(() => expect(editorProps.instance).not.toBeNull());
+    await typeIntoProse(" Mehr.");
+
+    await openSceneMenu(/Szene 2 · Das Signal im Permafrost/);
+    fireEvent.click(screen.getByRole("button", { name: SPLIT }));
+    fireEvent.click(await screen.findByRole("button", { name: CONFIRM }));
+
+    await waitFor(() =>
+      expect(api.POST).toHaveBeenCalledWith(
+        "/api/writing/scenes/{scene_id}/split",
+        expect.objectContaining({
+          body: expect.objectContaining({ expected_version: "v-flushed" }),
+        }),
+      ),
+    );
+    expect(api.PUT).toHaveBeenCalledTimes(1);
+    expect(
+      api.PUT.mock.invocationCallOrder[0] < api.POST.mock.invocationCallOrder[0],
+    ).toBe(true);
+  }, 20000);
+
+  it("a failed flush keeps the panel open and cuts nothing", async () => {
+    splitWorld();
+    putSceneAnswer = async () => ({
+      data: undefined,
+      response: new Response(null, { status: 500 }),
+    });
+    await renderWorkspace();
+    await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
+    await waitFor(() => expect(editorProps.instance).not.toBeNull());
+    await typeIntoProse(" Mehr.");
+
+    await openSceneMenu(/Szene 2 · Das Signal im Permafrost/);
+    fireEvent.click(screen.getByRole("button", { name: SPLIT }));
+    fireEvent.click(await screen.findByRole("button", { name: CONFIRM }));
+
+    const error = await screen.findByTestId("scene-split-error");
+    expect(error.textContent).toBe(de["writing.workspace.split.failed"]);
+    // Nothing was cut: no split request went out and the editor keeps the
+    // words whose save failed.
+    expect(api.POST).not.toHaveBeenCalled();
+    expect(
+      screen.getByRole("textbox", { name: de["writing.workspace.editor.proseLabel"] }).textContent,
+    ).toContain("Mehr.");
+    expect(screen.getByTestId("scene-split-panel")).toBeTruthy();
+  }, 20000);
+
+  it("undo of the already-active scene restores the tail and the stamp", async () => {
+    splitWorld();
+    // A caret split moves the tail: the original keeps only the head and the
+    // new scene carries the rest. Undo restores the full body on the SAME
+    // scene row the editor is already showing. The read mock follows the
+    // phase, because the mutations invalidate the scene family.
+    let phase: "initial" | "split" | "undone" = "initial";
+    const splitRow: Scene = {
+      ...S12,
+      body: "Erster Absatz.",
+      body_version: "v-split-old",
+    };
+    const createdRow: Scene = {
+      ...S12,
+      id: "s12-split",
+      position: 3,
+      title: "",
+      body: "Zweiter Absatz.\n\nDritter Absatz.",
+      word_count: 3,
+      body_version: "v-split-new",
+    };
+    scenesAnswer = async (chapterId) => {
+      if (chapterId !== "c1") return { data: chapterId === "c2" ? [S21] : [], response: ok() };
+      const rows =
+        phase === "split"
+          ? [S11, splitRow, createdRow]
+          : phase === "undone"
+            ? [S11, { ...S12, body: ORIGINAL, body_version: "v-undone" }]
+            : [S11, { ...S12, body: ORIGINAL }];
+      return { data: rows, response: ok() };
+    };
+    splitSceneAnswer = async () => {
+      phase = "split";
+      return {
+        data: { scene: splitRow, created: createdRow },
+        response: new Response(null, { status: 201 }),
+      };
+    };
+    await renderWorkspace();
+    await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
+    await waitFor(() => expect(editorProps.instance).not.toBeNull());
+
+    await openSceneMenu(/Szene 2 · Das Signal im Permafrost/);
+    fireEvent.click(screen.getByRole("button", { name: SPLIT }));
+    fireEvent.click(await screen.findByRole("button", { name: CONFIRM }));
+    await screen.findByTestId("split-undo");
+
+    // Back to the original row — the selection the undo will restore.
+    fireEvent.click(screen.getByRole("button", { name: /Szene 2 · Das Signal im Permafrost/ }));
+    // The selection change remounts the editor; read the fresh node, not the
+    // created scene's detached one.
+    await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
+    await waitFor(() =>
+      expect(
+        screen.getByRole("textbox", { name: de["writing.workspace.editor.proseLabel"] }).textContent,
+      ).toContain("Erster Absatz."),
+    );
+    expect(
+      screen.getByRole("textbox", { name: de["writing.workspace.editor.proseLabel"] }).textContent,
+    ).not.toContain("Dritter Absatz.");
+
+    undoSplitAnswer = async () => {
+      phase = "undone";
+      return {
+        data: { ...S12, body: ORIGINAL, body_version: "v-undone" },
+        response: ok(),
+      };
+    };
+    fireEvent.click(screen.getByRole("button", { name: UNDO }));
+    await waitFor(() =>
+      expect(
+        screen.getByRole("textbox", { name: de["writing.workspace.editor.proseLabel"] }).textContent,
+      ).toContain("Dritter Absatz."),
+    );
+
+    // The restored row's stamp is the live guard: a save with the pre-undo
+    // version would be refused, so the mock answers 409 for anything else.
+    putSceneAnswer = async (_sceneId, body) => {
+      const expected = (body as { expected_version?: string }).expected_version;
+      if (expected !== "v-undone") {
+        return { data: undefined, response: new Response(null, { status: 409 }) };
+      }
+      return { data: { body_version: "v-after-undo" }, response: ok() };
+    };
+    await typeIntoProse(" Mehr.");
+    await waitFor(() =>
+      expect(api.PUT).toHaveBeenCalledWith(
+        "/api/writing/scenes/{scene_id}",
+        expect.objectContaining({
+          params: { path: { scene_id: "s12" } },
+          body: expect.objectContaining({ expected_version: "v-undone" }),
+        }),
+      ),
+    );
+    expect(screen.queryByTestId("save-conflict")).toBeNull();
+  }, 25000);
 
   it("the first prose edit dismisses the undo offer", async () => {
     splitWorld();

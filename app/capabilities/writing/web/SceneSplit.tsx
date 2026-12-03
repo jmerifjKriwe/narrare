@@ -42,10 +42,19 @@ export interface SceneSplitRequest {
   originalBody: string;
 }
 
-/** The draft the caret yields: the title the panel starts with, the two
+/** The draft the caret yields: the door it came from, the title the panel
+ *  starts with, the serialized paragraph a cleared title restores, the two
  *  canonical slices, and whether the paragraph was the `## ` command. */
 export interface SceneSplitDraft {
+  source: SceneSplitSource;
   defaultTitle: string;
+  /** The block that became the title, serialized as canonical text (marks
+   *  and hard breaks kept). When the title is cleared it is restored
+   *  verbatim, not rebuilt from `defaultTitle`'s plain text — otherwise a
+   *  bold run would flatten and a leading `-`/`---` would turn into a list
+   *  or divider. Empty when no block left the body (marker, list, over-long
+   *  paragraph, menu). */
+  restoreBody: string;
   before: string;
   after: string;
   marker: boolean;
@@ -67,9 +76,20 @@ function clampTitle(value: string): string {
 /** The modifier the panel's shortcut hint names — Cmd on Apple platforms,
  *  Ctrl elsewhere. The shortcut itself is ProseMirror/Mod, so the hint must
  *  not hardcode one platform's key. */
+export function isApplePlatform(): boolean {
+  if (typeof navigator === "undefined") return false;
+  return /Mac|iPhone|iPad|iPod/.test(navigator.userAgent);
+}
+
+/** The ARIA modifier token for `aria-keyshortcuts` — `Meta` is the standard
+ *  name for Apple's Command key, `Control` for everywhere else. */
+export function modShortcutKey(): "Meta" | "Control" {
+  return isApplePlatform() ? "Meta" : "Control";
+}
+
+/** The human label for the panel's hint: Cmd on Apple, Ctrl elsewhere. */
 export function splitShortcutLabel(): string {
-  if (typeof navigator === "undefined") return "Ctrl";
-  return /Mac|iPhone|iPad|iPod/.test(navigator.userAgent) ? "Cmd" : "Ctrl";
+  return isApplePlatform() ? "Cmd" : "Ctrl";
 }
 
 /** The shell's focus ring on every control the panel offers. */
@@ -95,7 +115,9 @@ export function splitDraftFromEditor(
   // title from the panel. Only the shortcut keeps the caret's line.
   if (source === "menu") {
     return {
+      source,
       defaultTitle: "",
+      restoreBody: "",
       before: sceneTextFromDoc(editor.getJSON()),
       after: "",
       marker: false,
@@ -128,14 +150,18 @@ export function splitDraftFromEditor(
     // is the input. Nothing is truncated, nothing is lost.
     if (!marker && [...title].length > TITLE_MAX_LENGTH) {
       return {
+        source,
         defaultTitle: "",
+        restoreBody: "",
         before: serializeBlocks(before),
         after: serializeBlocks([block.toJSON(), ...after]),
         marker: false,
       };
     }
     return {
+      source,
       defaultTitle: clampTitle(title),
+      restoreBody: marker ? "" : serializeBlocks([block.toJSON()]),
       before: serializeBlocks(before),
       after: serializeBlocks(after),
       marker,
@@ -144,7 +170,9 @@ export function splitDraftFromEditor(
   // A list (or any other top-level block) splits BEFORE itself: the block
   // and everything after it belong to the new scene.
   return {
+    source,
     defaultTitle: "",
+    restoreBody: "",
     before: serializeBlocks(before),
     after: serializeBlocks([block.toJSON(), ...after]),
     marker: false,
@@ -178,12 +206,13 @@ function normalizedTitle(title: string): string {
   return clampTitle(title.trim());
 }
 
-/** The new scene's body: a cleared paragraph title restores the paragraph
- *  (no text is lost); a marker and a non-paragraph draft never restore. */
+/** The new scene's body: a cleared paragraph title restores the serialized
+ *  block (its marks, hard breaks and escaping intact); a marker and a
+ *  non-paragraph draft never restore. */
 export function splitAfter(draft: SceneSplitDraft, title: string): string {
   const trimmed = normalizedTitle(title);
-  if (draft.marker || trimmed !== "" || draft.defaultTitle === "") return draft.after;
-  return draft.after === "" ? draft.defaultTitle : `${draft.defaultTitle}\n\n${draft.after}`;
+  if (draft.marker || trimmed !== "" || draft.restoreBody === "") return draft.after;
+  return draft.after === "" ? draft.restoreBody : `${draft.restoreBody}\n\n${draft.after}`;
 }
 
 /**
@@ -210,7 +239,17 @@ export function SceneSplitPanel({
   const [title, setTitle] = useState(() => clampTitle(draft.defaultTitle));
   const inputRef = useRef<HTMLInputElement | null>(null);
   const modifier = splitShortcutLabel();
-  const previewTitle = title.trim() !== "" ? title.trim() : t("writing.workspace.split.titlePlaceholder");
+  const trimmedTitle = title.trim();
+  const previewTitle = trimmedTitle !== "" ? trimmedTitle : t("writing.workspace.split.titlePlaceholder");
+  // The preview tells the truth of THIS door: the menu appends an empty
+  // scene after the current one, a cleared paragraph title keeps the
+  // paragraph as prose, and only the caret split moves the tail.
+  const previewKey =
+    draft.source === "menu"
+      ? "writing.workspace.split.previewMenu"
+      : trimmedTitle === "" && draft.restoreBody !== ""
+        ? "writing.workspace.split.previewEmptyTitle"
+        : "writing.workspace.split.preview";
 
   // A fresh draft (a new command) starts from its own title and takes the
   // caret at the title field — the reader types the new scene's name.
@@ -271,7 +310,7 @@ export function SceneSplitPanel({
           className={`w-full rounded border border-border bg-background px-2.5 py-1.5 text-meta text-foreground placeholder:text-muted ${FOCUS}`}
         />
         <p data-testid="scene-split-preview" className="text-[11px] leading-snug text-muted">
-          {t("writing.workspace.split.preview", { title: previewTitle })}
+          {t(previewKey, { title: previewTitle })}
         </p>
         {error !== null && (
           <p role="alert" data-testid="scene-split-error" className="text-[11px] font-medium text-danger">

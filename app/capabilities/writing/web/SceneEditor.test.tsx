@@ -1581,7 +1581,9 @@ describe("the confirmed split — the draft at the caret, the panel, the shortcu
     const { editor } = await mount("Erster Absatz.\n\nTitel der Szene.\n\nDritter Absatz.");
     select(editor, "Titel der Szene");
     expect(splitDraftFromEditor(editor, "shortcut")).toEqual({
+      source: "shortcut",
       defaultTitle: "Titel der Szene.",
+      restoreBody: "Titel der Szene.",
       before: "Erster Absatz.",
       after: "Dritter Absatz.",
       marker: false,
@@ -1592,7 +1594,9 @@ describe("the confirmed split — the draft at the caret, the panel, the shortcu
     const { editor } = await mount("Vorher.\n\n\\##\n\nNachher.");
     select(editor, "##");
     expect(splitDraftFromEditor(editor, "accelerator")).toEqual({
+      source: "accelerator",
       defaultTitle: "",
+      restoreBody: "",
       before: "Vorher.",
       after: "Nachher.",
       marker: true,
@@ -1603,7 +1607,9 @@ describe("the confirmed split — the draft at the caret, the panel, the shortcu
     const { editor } = await mount("- eins\n- zwei\n\nDanach.");
     select(editor, "zwei");
     expect(splitDraftFromEditor(editor, "shortcut")).toEqual({
+      source: "shortcut",
       defaultTitle: "",
+      restoreBody: "",
       before: "",
       after: "- eins\n- zwei\n\nDanach.",
       marker: false,
@@ -1643,7 +1649,7 @@ describe("the confirmed split — the draft at the caret, the panel, the shortcu
       name: de["writing.workspace.split.title"],
     });
     expect(within(panel).getByTestId("scene-split-preview").textContent).toBe(
-      de["writing.workspace.split.preview"].replace(
+      de["writing.workspace.split.previewMenu"].replace(
         "{title}",
         de["writing.workspace.split.titlePlaceholder"],
       ),
@@ -1722,12 +1728,9 @@ describe("the confirmed split — the draft at the caret, the panel, the shortcu
       de["writing.workspace.split.preview"].replace("{title}", "Neu"),
     );
     fireEvent.change(input, { target: { value: "" } });
-    expect(preview.textContent).toBe(
-      de["writing.workspace.split.preview"].replace(
-        "{title}",
-        de["writing.workspace.split.titlePlaceholder"],
-      ),
-    );
+    // A cleared title restores the paragraph as prose — the preview says so
+    // instead of promising a title the new scene will not have.
+    expect(preview.textContent).toBe(de["writing.workspace.split.previewEmptyTitle"]);
   });
 
   it("Escape cancels and returns focus to the prose", async () => {
@@ -1744,11 +1747,35 @@ describe("the confirmed split — the draft at the caret, the panel, the shortcu
     expect(document.activeElement).toBe(input);
     fireEvent.keyDown(input, { key: "Escape" });
     await waitFor(() => expect(screen.queryByTestId("scene-split-panel")).toBeNull());
+    // The panel's lock lifted on the live instance before the focus return:
+    // the prose is editable again, not a locked editor with a stolen caret.
+    expect(editor.isEditable).toBe(true);
     await waitFor(() =>
       expect(document.activeElement).toBe(
         screen.getByRole("textbox", { name: "Prosa" }),
       ),
     );
+  });
+
+  it("locks the toolbar and the ghost pill while the split panel stands", async () => {
+    const { editor } = await mount("Erster Absatz.\n\nZweiter Absatz.", {
+      onSplit: async () => null,
+    });
+    select(editor, "Zweiter Absatz.");
+    fireEvent.keyDown(screen.getByRole("textbox"), {
+      key: "Enter",
+      ctrlKey: true,
+      shiftKey: true,
+    });
+    await screen.findByTestId("scene-split-panel");
+    expect(editor.isEditable).toBe(false);
+    for (const name of [toolName("bold"), toolName("italic"), toolName("bulletList"), toolName("orderedList")]) {
+      expect((screen.getByRole("button", { name }) as HTMLButtonElement).disabled).toBe(true);
+    }
+    const divider = screen.getByRole("button", {
+      name: `${de["writing.workspace.editor.divider"]}: —`,
+    }) as HTMLButtonElement;
+    expect(divider.disabled).toBe(true);
   });
 
   it("Escape does nothing while the confirm is on the wire", async () => {

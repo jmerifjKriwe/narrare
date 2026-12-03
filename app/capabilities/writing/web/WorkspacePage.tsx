@@ -59,11 +59,15 @@
  *
  * The confirmed split (the scene-prose/2 change): the scene row's menu asks
  * for the command on the active editor — an inactive row is selected first,
- * then the request token opens the panel. Confirm DISCARDS the pending
- * draft, makes one atomic split request, writes both returned scenes into
- * the chapter's cache, selects and focuses the new scene, and offers one
- * undo until the next prose edit. A refusal re-schedules the original body;
- * the editor keeps every word.
+ * then the request token opens the panel. Confirm FLUSHES the pending draft
+ * first (the leave guard's own rule), then makes one atomic split request
+ * with the flushed document's stamp, writes both returned scenes into the
+ * chapter's cache, selects and focuses the new scene, and offers one undo
+ * until the next prose edit. A failed flush keeps the panel open with its
+ * error and cuts nothing; a refusal after the flush leaves every word in the
+ * editor. An undo that restores the already-active scene bumps the scene
+ * epoch, so both the live editor and the autosave stamp reset to the
+ * restored body.
  *
  * The leave guard (WP0b's rule, the states sheet's Kachel 10): a leave —
  * a scene/chapter switch, any route navigation (the router blocker, which
@@ -240,6 +244,11 @@ export function WorkspacePage() {
   const splitTokenRef = useRef(0);
   const [splitUndo, setSplitUndo] = useState<SplitUndoOffer | null>(null);
   const [splitUndoError, setSplitUndoError] = useState(false);
+  // The document-reset epoch: bumped when an undo restores the ACTIVE scene,
+  // so the live editor remounts on the restored body and the autosave
+  // re-captures the restored stamp. A selection that already names the
+  // restored scene does not change the id, so the id alone cannot carry it.
+  const [sceneEpoch, setSceneEpoch] = useState(0);
   // A menu split whose flush failed: the target waits with pendingSelect,
   // and the token opens once the guard's discard has selected the scene.
   const [pendingSplitSceneId, setPendingSplitSceneId] = useState<string | null>(null);
@@ -329,6 +338,7 @@ export function WorkspacePage() {
     setSplitUndo(null);
     setSplitUndoError(false);
     setPendingSplitSceneId(null);
+    setSceneEpoch(0);
     clearEditorFocus();
   }, [novelId]);
 
@@ -380,9 +390,11 @@ export function WorkspacePage() {
     activeEntry?.chapter.id ?? null,
     novelId,
     activeEntry?.scene.body_version ?? null,
-    // The editor re-initializes on a scene change and on the zen swap's
-    // fresh read; only then may a newer stamp be adopted (#896).
-    zen ? "zen" : "desk",
+    // The editor re-initializes on a scene change, the zen swap's fresh read
+    // and an undo that restored the active scene; only then may a newer
+    // stamp be adopted (#896). The undo's epoch is what lets the same scene
+    // id re-initialize without a selection change.
+    `${zen ? "zen" : "desk"}:${sceneEpoch}`,
   );
   // The continuation lives beside the autosave (Task 16): one ghost for the
   // active scene, retired on a switch. The ghost is never an unsaved edit —
@@ -698,17 +710,21 @@ export function WorkspacePage() {
     });
   }
 
-  /** The editor's confirm — one atomic split. The pending autosave draft is
-   *  DISCARDED first (it would resurrect pre-split words after the split),
-   *  then the one POST carries the slices and the old scene's stamp. The
+  /** The editor's confirm — one atomic split. The source body is FLUSHED
+   *  first (the leave guard's own rule): the split's compare-and-swap stamp
+   *  is the live document's after that flush, and a failed save keeps the
+   *  panel open with its error — nothing is cut over an unsaved tail. Only
+   *  then does the one POST carry the slices and the flushed stamp. The
    *  answer's two rows are written into the scene cache, the created scene
-   *  is selected and focused, and the session gets one undo offer. A
-   *  refusal re-schedules the original body: the writer's words stay in the
-   *  editor and the next save has a body to carry. */
+   *  is selected and focused, and the session gets one undo offer. A refused
+   *  split leaves the editor's words exactly where they stand (they were
+   *  already flushed) and names the failure in the open panel. */
   async function handleSplit(request: SceneSplitRequest): Promise<MessageKey | null> {
     const entry = activeEntryRef.current;
     if (entry === null) return "writing.workspace.split.failed";
-    autosaveRef.current.discard();
+    const flushed = await autosaveRef.current.flush();
+    if (flushed === "failed") return "writing.workspace.split.failed";
+    const expectedVersion = autosaveRef.current.documentVersion();
     try {
       const result = await splitScene.mutateAsync({
         sceneId: entry.scene.id,
@@ -716,7 +732,7 @@ export function WorkspacePage() {
         title: request.title,
         before: request.before,
         after: request.after,
-        expectedVersion: autosaveRef.current.documentVersion(),
+        expectedVersion,
       });
       queryClient.setQueryData<Scene[]>(["scenes", entry.chapter.id], (rows) =>
         rows === undefined ? rows : splitScenesInCache(rows, result.scene, result.created),
@@ -735,7 +751,8 @@ export function WorkspacePage() {
       setSelection({ kind: "scene", id: result.created.id });
       return null;
     } catch (error) {
-      autosaveRef.current.schedule(request.originalBody);
+      // The source body was flushed before the request, so there is nothing
+      // to re-schedule; the editor keeps every word it held. Name the truth.
       const status = (error as { status?: number }).status;
       return status === 409
         ? "writing.workspace.split.conflict"
@@ -761,6 +778,13 @@ export function WorkspacePage() {
       queryClient.setQueryData<Scene[]>(["scenes", offer.chapterId], (rows) =>
         rows === undefined ? rows : undoSplitScenesInCache(rows, restored, offer.createdId),
       );
+      // The undo put a new body and stamp into the row the user may ALREADY
+      // be looking at. The selection id does not change, so only the epoch
+      // can remount the live editor and re-capture the autosave stamp; without
+      // it the next save would carry the pre-undo version over the tail.
+      if (restored.id === (activeEntryRef.current?.scene.id ?? null)) {
+        setSceneEpoch((epoch) => epoch + 1);
+      }
       setSplitUndo(null);
       setSplitUndoError(false);
       requestEditorFocus();
@@ -938,6 +962,7 @@ export function WorkspacePage() {
           todayWords={activity.data?.today_words ?? null}
           continuation={continuation}
           overlayOpen={overlayOpen}
+          documentEpoch={sceneEpoch}
           onBodyChange={handleBodyChange}
           onExit={requestZenExit}
           zenBusy={zenTransition}
@@ -1078,6 +1103,7 @@ export function WorkspacePage() {
               novel={novel.data}
               entry={activeEntry}
               emptyChapter={chapterList.length > 0 && activeEntry === null}
+              documentEpoch={sceneEpoch}
               status={autosave.status}
               conflict={autosave.conflict}
               onRetry={() => void autosave.flush()}

@@ -98,7 +98,9 @@ describe("the draft each door asks for", () => {
     // Put the caret in the first paragraph: the menu still ignores it.
     editor.commands.setTextSelection(textPosition(editor, "Vorher."));
     expect(splitDraftFromEditor(editor, "menu")).toEqual({
+      source: "menu",
       defaultTitle: "",
+      restoreBody: "",
       before: "Vorher.\n\nNachher.",
       after: "",
       marker: false,
@@ -109,7 +111,9 @@ describe("the draft each door asks for", () => {
     const editor = await mount("Vorher.\n\nTitel der Szene.\n\nNachher.");
     editor.commands.setTextSelection(textPosition(editor, "Titel der Szene."));
     expect(splitDraftFromEditor(editor, "shortcut")).toEqual({
+      source: "shortcut",
       defaultTitle: "Titel der Szene.",
+      restoreBody: "Titel der Szene.",
       before: "Vorher.",
       after: "Nachher.",
       marker: false,
@@ -122,7 +126,9 @@ describe("the draft each door asks for", () => {
     editor.commands.setTextSelection(textPosition(editor, "xxx"));
     const draft = splitDraftFromEditor(editor, "shortcut");
     expect(draft).toEqual({
+      source: "shortcut",
       defaultTitle: "",
+      restoreBody: "",
       before: "",
       after: long,
       marker: false,
@@ -134,16 +140,59 @@ describe("the draft each door asks for", () => {
   it("an empty title restores a paragraph draft, never a marker or a block", () => {
     expect(
       splitAfter(
-        { defaultTitle: "Titel.", before: "Vorher.", after: "Nachher.", marker: false },
+        {
+          source: "shortcut",
+          defaultTitle: "Titel.",
+          restoreBody: "Titel.",
+          before: "Vorher.",
+          after: "Nachher.",
+          marker: false,
+        },
         "",
       ),
     ).toBe("Titel.\n\nNachher.");
     expect(
-      splitAfter({ defaultTitle: "", before: "", after: "Nachher.", marker: true }, ""),
+      splitAfter(
+        {
+          source: "accelerator",
+          defaultTitle: "",
+          restoreBody: "",
+          before: "",
+          after: "Nachher.",
+          marker: true,
+        },
+        "",
+      ),
     ).toBe("Nachher.");
     expect(
-      splitAfter({ defaultTitle: "", before: "", after: "- eins", marker: false }, ""),
+      splitAfter(
+        {
+          source: "shortcut",
+          defaultTitle: "",
+          restoreBody: "",
+          before: "",
+          after: "- eins",
+          marker: false,
+        },
+        "",
+      ),
     ).toBe("- eins");
+  });
+
+  it("a cleared title restores the serialized block, not its plain text", async () => {
+    // A bold/italic paragraph would flatten if the draft rebuilt it from
+    // textContent; the serialized block keeps its marks.
+    const styled = await mount("**Fett** und *kursiv*.");
+    const styledDraft = splitDraftFromEditor(styled, "shortcut");
+    expect(styledDraft?.restoreBody).toBe("**Fett** und *kursiv*.");
+    expect(splitAfter(styledDraft!, "")).toBe("**Fett** und *kursiv*.");
+
+    // A paragraph that starts with `- ` is escaped in canonical text; the
+    // restored block must keep the escape or the reload would read a list.
+    const leading = await mount("\\- eins");
+    const leadingDraft = splitDraftFromEditor(leading, "shortcut");
+    expect(leadingDraft?.restoreBody).toBe("\\- eins");
+    expect(splitAfter(leadingDraft!, "")).toBe("\\- eins");
   });
 });
 

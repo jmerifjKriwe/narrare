@@ -295,6 +295,23 @@ describe("the stale body (two tabs, one scene)", () => {
     });
   });
 
+  it("an undo that restores the same scene re-captures the stamp on its epoch", async () => {
+    // The scene id does not change when an undo restores the row the user is
+    // already editing; only the document epoch marks the re-initialization.
+    const { result, rerender } = renderHook(
+      (props: { version: string; epoch: string }) =>
+        useAutosave(SCENE, CHAPTER, NOVEL, props.version, props.epoch),
+      { initialProps: { version: "v-split", epoch: "desk:0" } },
+    );
+    rerender({ version: "v-restored", epoch: "desk:1" });
+    act(() => result.current.schedule("Der wiederhergestellte Text."));
+    await tick(AUTOSAVE_DELAY_MS);
+    expect(api.PUT.mock.calls[0][1].body).toEqual({
+      body: "Der wiederhergestellte Text.",
+      expected_version: "v-restored",
+    });
+  });
+
   it("the overwrite is the explicit unconditional write and adopts the landed stamp", async () => {
     api.PUT.mockResolvedValueOnce(conflict());
     const { result } = mount("v1");

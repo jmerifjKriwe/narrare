@@ -653,6 +653,27 @@ def test_the_hash_accelerator_previews_and_creates_nothing_until_confirmed(
     assert_accessible(page)
 
 
+def test_escape_cancels_the_split_and_returns_focus_to_the_prose(
+    page: Page, installed: Stack
+) -> None:
+    """Escape is the cancel: the panel closes, nothing is cut, and the caret
+    is back in the prose — not stranded on `<body>` behind the lifted lock."""
+    novel_id, scene_id = _seed_scene(body="Vorher.\n\nNachher.")
+    _open(page, novel_id)
+    panel = _start_hash_split(page)
+    expect(panel.get_by_label("Titel der neuen Szene")).to_be_focused()
+
+    page.keyboard.press("Escape")
+    expect(panel).to_have_count(0)
+    box = page.get_by_role("textbox", name=PROSE)
+    expect(box).to_be_focused()
+    # Cancel changed nothing but the typed marker, which stays literal prose.
+    expect(_scene_rows(page)).to_have_count(1)
+    await_stored_body(scene_id, "Vorher.\n\n\\##\n\nNachher.")
+    assert _stored_scene_count(novel_id) == 1
+    assert_accessible(page)
+
+
 def test_confirming_the_split_moves_the_tail_and_focuses_the_new_scene(
     page: Page, installed: Stack
 ) -> None:

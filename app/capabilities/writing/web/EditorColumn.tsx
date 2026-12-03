@@ -415,6 +415,7 @@ export function EditorColumn({
   novel,
   entry,
   emptyChapter,
+  documentEpoch = 0,
   status,
   conflict = false,
   onRetry,
@@ -433,6 +434,10 @@ export function EditorColumn({
   novel: Novel;
   /** The active scene — null on the empty faces. */
   entry: SceneEntry | null;
+  /** The page's document-reset epoch: a restored undo of the ACTIVE scene
+   *  bumps it, so the paper (and its live editor) remounts on the restored
+   *  body even though the scene id did not change. */
+  documentEpoch?: number;
   /** Chapters stand but the active one holds no scene (D16's real state). */
   emptyChapter: boolean;
   /** The one save-status owner's state (the page's autosave). */
@@ -496,7 +501,7 @@ export function EditorColumn({
       >
         {entry !== null ? (
           <ScenePaper
-            key={entry.scene.id}
+            key={`${entry.scene.id}:${documentEpoch}`}
             novel={novel}
             entry={entry}
             status={status}
