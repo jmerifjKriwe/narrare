@@ -280,7 +280,7 @@ async def test_extraction_receives_the_plain_projection_not_storage_markers(
     import app.capabilities.knowledge.jobs as jobs
 
     provider = _RecordingProvider()
-    monkeypatch.setattr(jobs, "resolve_provider", _resolving(provider))
+    monkeypatch.setattr(jobs, "require_provider", _resolving(provider))
     async with _client() as client:
         novel_id, chapter_id = await _chapter(client)
         await _write_body(client, chapter_id, "- **eins**\n- zwei")
