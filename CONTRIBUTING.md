@@ -307,7 +307,7 @@ respectful and constructive.
 
 ## Need Help?
 
-- **The five standing rules:** [`docs/_shared/CONSTRAINTS.md`](docs/_shared/CONSTRAINTS.md)
+- **The nine standing rules:** [`docs/_shared/CONSTRAINTS.md`](docs/_shared/CONSTRAINTS.md)
 - **Structure and boundaries:** the
   [v2 architecture spec](docs/superpowers/specs/2026-10-21-narrare-v2-architecture-design.md)
   — §14 records where the built system is simpler than it describes
