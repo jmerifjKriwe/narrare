@@ -18,8 +18,9 @@ diff.
 - `web/` and `app/capabilities/*/web/` — a new surface ships without its E2E leg;
   a generated file is edited by hand; text or a locale list is hardcoded.
 - `e2e/` and `tests/` — a failing or flaky test is skipped, `xit`, marked skip,
-  re-rolled, or given a higher timeout instead of a root cause; a fake other than
-  the LLM provider at its boundary.
+  re-rolled, or given a higher timeout instead of a root cause; a fake other
+  than the two providers at their boundaries (LLM and embeddings) chosen by
+  configuration under `NARRE_ALLOW_FAKE=1`.
 - `i18n/` and capability `web/i18n/` — keys unsorted, catalogs with different key
   sets, a language outside `i18n/registry/locales.json`, or a plural message that
   skips a category its language requires (a lone `many` excepted).
@@ -29,7 +30,7 @@ diff.
 
 ## Important
 
-- A violation of the five standing rules in `CONSTRAINTS.md`. That is a review
+- A violation of the standing rules in `CONSTRAINTS.md`. That is a review
   finding, not a style question.
 - A new route, API endpoint, schema change or user-visible surface without its
   E2E leg — the leg lands with the surface, never as a cleanup task at the end.
