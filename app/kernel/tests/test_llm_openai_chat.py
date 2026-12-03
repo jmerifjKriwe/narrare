@@ -111,6 +111,7 @@ async def test_the_stored_request_timeout_reaches_the_socket_through_resolution(
             await session.commit()
         async with Session() as session:
             resolved = await resolve_provider(session, owner, "writing.continuation")
+            assert resolved is not None
             assert resolved.request_timeout == 0.2
             with pytest.raises(APITimeoutError):
                 [event async for event in resolved.provider.stream(CompletionRequest.user("Hi"))]

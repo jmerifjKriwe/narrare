@@ -3,11 +3,12 @@
 Called once from the app's lifespan. The silent failure it refuses: a fallback
 to a fake provider that looks like a configured one, or a real provider that is
 half configured — that one would otherwise fail with the user's first prompt
-instead. The embedding boundary has no fallback at all: an unset
-``NARRE_EMBEDDING_PROVIDER`` refuses startup by name, because the fake matches
-words, not meaning. The vector width is not validated here because nothing fixes it: the
-column accepts any width, and the corpus guard refuses a model switch at the
-moment it happens.
+instead. No AI configuration at all is valid: both boundaries report ``none``
+and every AI surface says so. The fake providers serve only under the
+development switch ``NARRE_ALLOW_FAKE=1``; an explicit ``fake`` without it is
+refused at start by name. The vector width is not validated here because
+nothing fixes it: the column accepts any width, and the corpus guard refuses a
+model switch at the moment it happens.
 
 The allowed-origins setting is validated here too: a malformed entry must stop
 the process at startup, not turn every browser write into a 403 nobody can
@@ -111,11 +112,24 @@ def allowed_origins(env: Mapping[str, str] | None = None) -> frozenset[str]:
     return DEFAULT_ALLOWED_ORIGINS | configured
 
 
+def fakes_allowed() -> bool:
+    """Whether the development switch permits the fake providers.
+
+    Only the exact value ``1`` counts, after stripping surrounding whitespace.
+    ``true``, ``yes`` and ``0`` are refusals, not a silent admission: a user who
+    types one into a field gets a named error instead of a fake answer.
+    """
+    return environ.get("NARRE_ALLOW_FAKE", "").strip() == "1"
+
+
 def validate_configuration() -> None:
     origins = allowed_origins()
-    text = environment_provider().provider
+    resolved = environment_provider()
+    text = resolved.provider if resolved is not None else None
     embeddings = get_embedding_provider()
     for boundary, provider in (("llm", text), ("embedding", embeddings)):
+        if provider is None:
+            continue
         problems = provider.configuration_problems()
         if problems:
             raise RuntimeError(
@@ -123,7 +137,7 @@ def validate_configuration() -> None:
             )
     getLogger("narrare").info(
         "providers llm=%s embedding=%s",
-        text.describe(),
-        embeddings.describe(),
+        text.describe() if text is not None else "none",
+        embeddings.describe() if embeddings is not None else "none",
     )
     getLogger("narrare").info("allowed origins %s", ", ".join(sorted(origins)))
