@@ -27,6 +27,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession  # noqa: TC002
 
+from app.kernel.configuration import fakes_allowed
 from app.kernel.llm.audit import audited_stream
 from app.kernel.llm.catalog import ModelInfo, effective_info
 from app.kernel.llm.contract import CompletionRequest
@@ -438,6 +439,18 @@ class ModelService:
             raise ProfileNotFoundError(f"no profile {model_id}")
         provider = await self._paired(profile)
         started = monotonic()
+        if provider.kind == "fake" and not fakes_allowed():
+            # A legacy fake row the cascade refuses must not report a green
+            # connection: the probe is the model's own diagnostic, so it
+            # names the same missing switch the create gate and resolution
+            # name. No provider call ran, so no audit row is written.
+            return TestResult(
+                ok=False,
+                error=(
+                    "provider kind 'fake' is a development tool; set NARRE_ALLOW_FAKE=1 to use it"
+                ),
+                latency_ms=round((monotonic() - started) * 1000),
+            )
         try:
             resolved = from_profile(profile, provider)
             async for _ in audited_stream(
