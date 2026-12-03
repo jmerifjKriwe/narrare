@@ -331,23 +331,28 @@ def _plant_contradiction(
     what the consistency contract reports, and the same-chapter edit keeps
     both readings in the group the map-reduce sends to the provider. The prose
     lives on scenes now (W4 §5) — the chapter is the grouping shell, so the
-    edit finds the scene carrying the mention (the list is in position order)
-    and renumbers it there, the same one-mention edit a writer makes. The
-    default needle is the demo's label form, which no consistency check runs
-    on; the writing project passes a claim form (``Facility was 7``) so the
-    kernel fake's verb-bound detection reports it.
+    edit finds the first scene carrying the mention (the list is in position
+    order) and renumbers it there, the same one-mention edit a writer makes.
+    A chapter split at a scene boundary keeps its second mention in another
+    scene and still groups both readings. The default needle is the demo's
+    label form, which no consistency check runs on; the writing project passes
+    a claim form (``Facility was 7``) so the kernel fake's verb-bound detection
+    reports it.
     """
     listed = api.get(f"/api/writing/chapters/{chapter['id']}/scenes")
     listed.raise_for_status()
-    for scene in listed.json():
+    scenes = list(listed.json())
+    mentions = sum(str(scene["body"]).count(needle) for scene in scenes)
+    if mentions < 2:
+        raise SystemExit(f"the seed no longer names {needle!r} twice in one chapter")
+    for scene in scenes:
         original = str(scene["body"])
-        if original.count(needle) < 2:
+        if needle not in original:
             continue
         body = original.replace(needle, replacement, 1)
         updated = api.put(f"/api/writing/scenes/{scene['id']}", json={"body": body})
         updated.raise_for_status()
         return
-    raise SystemExit(f"the seed no longer names {needle!r} twice in one chapter")
 
 
 def _run_check(api: httpx.Client, novel_id: str) -> None:
