@@ -29,7 +29,7 @@ import pytest
 from app.kernel.db import testsupport
 from app.kernel.llm.fake import STREAM_CHUNK_DELAY_ENV
 from app.kernel.testing.db_rows import reset
-from app.kernel.testing.stack import API_URL, Stack, acquire_stack
+from app.kernel.testing.stack import API_URL, ATTACH, Stack, acquire_stack
 
 DATABASE = testsupport.test_database("narrare_v2_writing_e2e")
 
@@ -272,6 +272,32 @@ def stack() -> Iterator[Stack]:
         database=DATABASE,
         seed_user=False,
         env={STREAM_CHUNK_DELAY_ENV: "1500"},
+    )
+    yield running
+
+
+@pytest.fixture(scope="module")
+def bare_stack() -> Iterator[Stack]:
+    """The same stack with no AI configuration at all: no fake switch, no
+    LLM provider, no embedding provider. A distinct capability key makes
+    ``acquire_stack`` hand the one API port over instead of reusing the
+    configured stack, so only one stack is alive at a time.
+
+    An attached instance cannot serve this face: the container brought its
+    own environment and was already spawned with it, so a bare instance
+    cannot be produced here.
+    """
+    if ATTACH:
+        pytest.skip("a bare instance needs a spawned stack")
+    running = acquire_stack(
+        "writing-bare",
+        database=DATABASE,
+        seed_user=False,
+        env={
+            "NARRE_ALLOW_FAKE": "",
+            "NARRE_EMBEDDING_PROVIDER": "",
+            "NARRE_LLM_PROVIDER": "",
+        },
     )
     yield running
 

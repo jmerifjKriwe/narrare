@@ -13,7 +13,15 @@ import { describe, expect, it } from "vitest";
 
 import type { AssistantSession, AssistantTurnRead, Proposal } from "@shell/lib/api/client";
 
-import { interviewFace, ENTITY_TYPE_ORDER, OPENING_KEYS, openingQuestionKey, pendingSuggestion, readyToSave } from "./interviewState";
+import {
+  interviewFace,
+  ENTITY_TYPE_ORDER,
+  OPENING_KEYS,
+  isTurnFailure,
+  openingQuestionKey,
+  pendingSuggestion,
+  readyToSave,
+} from "./interviewState";
 
 function turn(overrides: Partial<AssistantTurnRead> & { seq: number }): AssistantTurnRead {
   return {
@@ -88,6 +96,12 @@ describe("the face follows the session", () => {
     expect(
       interviewFace({ session: open, turns: [], pending: false, failure: { code: "prompt-refused" } }),
     ).toBe("failed");
+  });
+
+  it("keeps the two not-configured codes as named turn failures", () => {
+    expect(isTurnFailure("llm-not-configured")).toBe(true);
+    expect(isTurnFailure("embedding-not-configured")).toBe(true);
+    expect(isTurnFailure("not-a-code")).toBe(false);
   });
 
   it("is read-only once the session is closed, whatever else stands", () => {

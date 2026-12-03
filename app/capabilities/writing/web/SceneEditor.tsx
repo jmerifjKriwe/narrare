@@ -88,7 +88,9 @@ import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import StarterKit from "@tiptap/starter-kit";
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { aiSetupPath } from "@shell/lib/api/errors";
 import { canonicalize } from "@shell/lib/content";
+import { isErrorCode } from "@shell/lib/generated/errorCodes";
 import { type MessageKey, useTranslation } from "@shell/lib/i18n";
 import { Icon } from "@shell/ui/icons";
 
@@ -405,6 +407,12 @@ function ghostErrorFace(errorCode: string | null): {
     // named model is gone — carry the same remedy, so they share the face.
     // `unknown` stays neutral: it also covers malformed answers, so it cannot
     // imply a broken configuration.
+    case "llm-not-configured":
+      return {
+        chip: "writing.workspace.ghost.errorKeyChip",
+        title: "writing.workspace.ghost.errorKeyTitle",
+        body: "errors.llmNotConfigured",
+      };
     case "key-unavailable":
     case "provider-auth":
     case "model-not-found":
@@ -455,6 +463,7 @@ function GhostError({
 }) {
   const t = useTranslation();
   const { chip, title, body } = ghostErrorFace(errorCode);
+  const setupPath = isErrorCode(errorCode) ? aiSetupPath(errorCode) : null;
   return (
     <div
       role="alert"
@@ -472,6 +481,14 @@ function GhostError({
       <p className="text-[11px] leading-relaxed text-muted">
         {t(body)}
       </p>
+      {setupPath !== null && (
+        <a
+          href={setupPath}
+          className={`inline-block text-[11px] font-medium text-primary underline underline-offset-2 transition-colors hover:text-foreground ${FOCUS}`}
+        >
+          {t("errors.aiSetup")}
+        </a>
+      )}
       <div className="flex items-center gap-2 pt-1 font-sans">
         <button
           type="button"

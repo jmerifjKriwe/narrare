@@ -9,6 +9,7 @@ import {
   ApiError,
   CODE_KEY,
   TransportError,
+  aiSetupPath,
   codeOf,
   failureKey,
   isNetworkFailure,
@@ -67,6 +68,14 @@ describe("the one failure shape", () => {
       "writing.shelf.error.title",
     );
     expect(failureKey(new ApiError("no job to poll"))).toBe("errors.unexpected");
+  });
+
+  it("the wire code maps to the notice and the setup path", () => {
+    expect(CODE_KEY["llm-not-configured"]).toBe("errors.llmNotConfigured");
+    expect(CODE_KEY["embedding-not-configured"]).toBe("errors.embeddingNotConfigured");
+    expect(aiSetupPath("llm-not-configured")).toBe("/settings/ai-regeln");
+    expect(aiSetupPath("embedding-not-configured")).toBe("/settings/ai-regeln");
+    expect(aiSetupPath("provider-unavailable")).toBeNull();
   });
 
   it("gives every code a sentence in every language", () => {

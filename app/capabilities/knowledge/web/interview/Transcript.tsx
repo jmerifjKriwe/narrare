@@ -10,6 +10,7 @@
  * field, was the body — promises no text.
  */
 import type { AssistantTurnRead } from "@shell/lib/api/client";
+import { aiSetupPath } from "@shell/lib/api/errors";
 import { formatDate } from "@shell/lib/format";
 import { useTranslation } from "@shell/lib/i18n";
 import { FOCUS } from "@shell/ui/card";
@@ -37,16 +38,24 @@ function FailureFace({
   // A chip sent its label; the composer held no such text. The two sentences
   // that speak of the field have a second, shorter key for that turn.
   const chip = failure.chip === true;
+  const setupPath =
+    failure.code === "llm-not-configured" || failure.code === "embedding-not-configured"
+      ? aiSetupPath(failure.code)
+      : null;
   const copy =
     failure.code === "extraction-failed"
       ? t(chip ? "knowledge.interview.failedExtractionChip" : "knowledge.interview.failedExtraction")
-      : failure.code === "provider-unavailable"
-        ? t("knowledge.interview.failedUnavailable")
-        : failure.code === "prompt-refused"
-          ? t("knowledge.interview.failedPrompt")
-          : failure.code === "suggestion-mismatch"
-            ? t("knowledge.interview.failure.suggestion-mismatch")
-            : t(chip ? "knowledge.interview.failedProviderChip" : "knowledge.interview.failedProvider");
+      : failure.code === "llm-not-configured"
+        ? t("errors.llmNotConfigured")
+        : failure.code === "embedding-not-configured"
+          ? t("errors.embeddingNotConfigured")
+          : failure.code === "provider-unavailable"
+            ? t("knowledge.interview.failedUnavailable")
+            : failure.code === "prompt-refused"
+              ? t("knowledge.interview.failedPrompt")
+              : failure.code === "suggestion-mismatch"
+                ? t("knowledge.interview.failure.suggestion-mismatch")
+                : t(chip ? "knowledge.interview.failedProviderChip" : "knowledge.interview.failedProvider");
   // A stale suggestion is settled by reading the current one, not by sending
   // the same body again; a refused prompt needs its editor.
   const canRetry = failure.code !== "prompt-refused" && failure.code !== "suggestion-mismatch";
@@ -69,6 +78,15 @@ function FailureFace({
         </div>
       </div>
       <div className="flex flex-wrap justify-end gap-1.5">
+        {setupPath !== null && (
+          <a
+            href={setupPath}
+            data-testid="entity-interview-ai-setup"
+            className={`rounded border border-rule bg-card px-2 py-1 text-[10px] text-primary transition-colors hover:bg-surface-container-low ${FOCUS}`}
+          >
+            {t("errors.aiSetup")}
+          </a>
+        )}
         {failure.code === "provider-unavailable" && (
           <a
             href="/settings/ai-regeln"

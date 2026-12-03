@@ -371,6 +371,30 @@ describe("the upload fires the real multipart", () => {
     expect(within(alert).getByText(de["knowledge.sources.mismatch"])).toBeTruthy();
   });
 
+  it("a missing embedding model classifies as not configured — the notice, the link, no retry", async () => {
+    api.POST.mockImplementation((path: string) => {
+      if (path === "/api/knowledge/documents") {
+        return Promise.resolve({
+          data: undefined,
+          error: { detail: { code: "embedding-not-configured" } },
+          response: ok(409),
+        });
+      }
+      return basePost(path);
+    });
+    await renderSources();
+    await screen.findAllByTestId("sources-document");
+    pickFile(textFile());
+    const alert = await screen.findByTestId("sources-upload-error");
+    // The notConfigured class reads the shared notice, not the generic
+    // upload failure — and the same-file retry is not offered.
+    expect(within(alert).getByText(de["errors.embeddingNotConfigured"])).toBeTruthy();
+    expect(within(alert).queryByText(de["knowledge.sources.uploadFailed"])).toBeNull();
+    expect(within(alert).queryByRole("button", { name: de["knowledge.graph.retry"] })).toBeNull();
+    const link = within(alert).getByRole("link", { name: de["errors.aiSetup"] });
+    expect(link.getAttribute("href")).toBe("/settings/ai-regeln");
+  });
+
   it("a failed upload names itself and the retry re-fires the same file", async () => {
     let uploads = 0;
     api.POST.mockImplementation((path: string) => {
@@ -556,6 +580,19 @@ describe("the semantic search round-trips the real query", () => {
     fireEvent.click(screen.getByTestId("sources-search-button"));
     const alert = await screen.findByTestId("sources-search-error");
     expect(within(alert).getByText(de["knowledge.sources.mismatch"])).toBeTruthy();
+  });
+
+  it("a search without an embedding model shows the notice and the way to the AI rules", async () => {
+    searchStatus = 409;
+    searchDetail = { code: "embedding-not-configured" };
+    await renderSources();
+    await screen.findAllByTestId("sources-document");
+    fireEvent.change(screen.getByTestId("sources-search"), { target: { value: "Echo" } });
+    fireEvent.click(screen.getByTestId("sources-search-button"));
+    const alert = await screen.findByTestId("sources-search-error");
+    expect(within(alert).getByText(de["errors.embeddingNotConfigured"])).toBeTruthy();
+    const link = within(alert).getByRole("link", { name: de["errors.aiSetup"] });
+    expect(link.getAttribute("href")).toBe("/settings/ai-regeln");
   });
 
   it("the busy face stands while the ask is in flight", async () => {

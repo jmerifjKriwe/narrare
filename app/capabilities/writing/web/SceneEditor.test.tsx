@@ -853,6 +853,15 @@ describe("the ghost's error face — KACHEL 8, the corrected copy", () => {
     }
   });
 
+  it("a continuation refused for a missing model shows the notice and the way to the AI rules", async () => {
+    render(<GhostHarness initialPhase="error" errorCode="llm-not-configured" />);
+    await screen.findByRole("textbox");
+    const face = screen.getByRole("alert");
+    expect(face.textContent).toContain(de["errors.llmNotConfigured"]);
+    const link = within(face).getByRole("link", { name: de["errors.aiSetup"] });
+    expect(link.getAttribute("href")).toBe("/settings/ai-regeln");
+  });
+
   it("an unlisted code falls back neutrally, never claiming a lost connection", async () => {
     // `http-500` is an app-side failure; `unknown` also covers malformed
     // answers, so neither may imply a broken connection or a broken config.
