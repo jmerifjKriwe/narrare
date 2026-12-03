@@ -62,6 +62,7 @@ from scripts.screenshot_manifest import SHOTS, render_index, validate_shots
 from scripts.screenshots_publish import publish
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
     from typing import Literal
 
     from playwright.sync_api import Page
@@ -317,6 +318,26 @@ def _seed(api: httpx.Client) -> tuple[str, list[dict[str, object]]]:
     return novel_id, list(chapters.json())
 
 
+def _renumber_one_mention(
+    scenes: Sequence[dict[str, object]],
+    *,
+    needle: str = "Research Facility 7",
+    replacement: str = "Research Facility 9",
+) -> tuple[dict[str, object], str]:
+    """Pick the first scene carrying the needle and renumber one mention.
+
+    The chapter is the grouping shell (W4 §5), so the mentions are counted
+    across all its scenes: a chapter split at a scene boundary keeps its
+    second mention in another scene and still plants the contradiction. Fewer
+    than two mentions means the seed drifted, and that fails before any write.
+    """
+    mentions = sum(str(scene["body"]).count(needle) for scene in scenes)
+    if mentions < 2:
+        raise SystemExit(f"the seed no longer names {needle!r} twice in one chapter")
+    scene = next(scene for scene in scenes if needle in str(scene["body"]))
+    return scene, str(scene["body"]).replace(needle, replacement, 1)
+
+
 def _plant_contradiction(
     api: httpx.Client,
     chapter: dict[str, object],
@@ -341,18 +362,9 @@ def _plant_contradiction(
     """
     listed = api.get(f"/api/writing/chapters/{chapter['id']}/scenes")
     listed.raise_for_status()
-    scenes = list(listed.json())
-    mentions = sum(str(scene["body"]).count(needle) for scene in scenes)
-    if mentions < 2:
-        raise SystemExit(f"the seed no longer names {needle!r} twice in one chapter")
-    for scene in scenes:
-        original = str(scene["body"])
-        if needle not in original:
-            continue
-        body = original.replace(needle, replacement, 1)
-        updated = api.put(f"/api/writing/scenes/{scene['id']}", json={"body": body})
-        updated.raise_for_status()
-        return
+    scene, body = _renumber_one_mention(listed.json(), needle=needle, replacement=replacement)
+    updated = api.put(f"/api/writing/scenes/{scene['id']}", json={"body": body})
+    updated.raise_for_status()
 
 
 def _run_check(api: httpx.Client, novel_id: str) -> None:
