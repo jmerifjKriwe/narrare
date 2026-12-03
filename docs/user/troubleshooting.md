@@ -42,8 +42,13 @@ log for the named cause:
   [database section](install.md#your-own-database) has the check query and the
   requirement that the database user may create tables and extensions.
 - **`NARRE_EMBEDDING_BATCH_SIZE` is not a whole number of at least 1.** The
-  value is refused at startup instead of failing on the first upload. Leave it
-  unset for the default of 16 texts per request.
+  value is refused at startup with the variable named — instead of a bare
+  traceback, or, for a number below 1, a vendor refusal on the first upload.
+  Leave it unset for the default of 16 texts per request.
+- **`NARRE_EMBEDDING_DIMENSIONS` is not a whole number of at least 1.** The
+  value is refused at startup with the variable named — instead of a bare
+  traceback, or, for a number below 1, a vendor refusal on the first upload.
+  Leave it unset to keep the model's native width.
 - **`NARRE_LLM_PROVIDER=openai-compatible` is half configured.** The
   environment tier refuses startup when `NARRE_LLM_MODEL` is missing, and when
   `NARRE_LLM_API_KEY` is missing for an endpoint on another machine. A local
