@@ -70,9 +70,8 @@ The round's six checkpoint points are settled; they are not gaps:
 interim the wave commits to (the port is §14 commit 3). „Trigger" is the
 surface, decision or corrected draft that must exist before the interim can
 become the drafted value. „Wave/issue" names the owner of the trigger and
-the row's issue proposal under
-`.superpowers/sdd/formatting-wave-design/issues/` — a placeholder until the
-owner files it; rows without one carry their trigger here.
+the row's child issue under the wave's epic #1194 (#1195–#1202); rows
+without one carry their trigger here.
 
 | Nr | Element | Drafted | Shipped in the wave | Trigger | Wave/issue |
 |---|---|---|---|---|---|
