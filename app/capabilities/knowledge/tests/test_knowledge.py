@@ -1,6 +1,7 @@
 """Knowledge base against the real database: ingest, chunk, embed, search."""
 
 from collections.abc import AsyncIterator, Sequence  # noqa: TC003
+from pathlib import Path
 from uuid import UUID
 
 import pytest
@@ -235,6 +236,32 @@ async def test_reembed_without_an_embedding_provider_is_a_named_409() -> None:
 
     assert response.status_code == 409
     assert response.json()["detail"]["code"] == "embedding-not-configured"
+
+
+@pytest.fixture
+def onnx_env_entry(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The env tier's one simulated piece for the onnx upload test (Task 3 ruling of
+    2026-12-04): the map registration stands in until Task 6 lands it. The helper
+    lives beside the adapter's tests and moves into production unchanged there."""
+    from app.kernel.tests.test_onnx_embeddings import install_onnx_env_entry
+
+    install_onnx_env_entry(monkeypatch)
+
+
+async def test_an_upload_with_a_missing_model_file_answers_409_with_the_file_name(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, onnx_env_entry: None
+) -> None:
+    catalog = Path(__file__).resolve().parents[3] / "kernel/testing/assets/test-catalog.json"
+    monkeypatch.setenv("NARRE_EMBEDDING_CATALOG", str(catalog))
+    monkeypatch.setenv("NARRE_EMBEDDING_PROVIDER", "onnx")
+    monkeypatch.setenv("NARRE_EMBEDDING_MODEL", "tiny-embedder-test")
+    monkeypatch.setenv("NARRE_MODEL_DIR", str(tmp_path))  # no file, no manifest
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.post(
+            "/api/knowledge/documents", files={"file": ("Notiz.md", b"Text", "text/plain")}
+        )
+    assert response.status_code == 409
+    assert "model.onnx" in response.json()["detail"]["detail"]
 
 
 async def test_reembed_rebuilds_the_corpus_at_the_new_width() -> None:
