@@ -11,15 +11,25 @@ The table is kernel-internal machinery, so it lives in this package's
 :mod:`models` and not in contracts.
 """
 
-from app.kernel.jobs.models import Job, active_job, enqueue, lock_enqueue_lane
-from app.kernel.jobs.worker import JobHandler, ProgressReport, Worker
+from app.kernel.jobs.models import (
+    Job,
+    JobLaneBusyError,
+    active_job,
+    enqueue,
+    enqueue_once,
+    lock_enqueue_lane,
+)
+from app.kernel.jobs.worker import JobFailed, JobHandler, ProgressReport, Worker
 
 __all__ = [
     "Job",
+    "JobFailed",
     "JobHandler",
+    "JobLaneBusyError",
     "ProgressReport",
     "Worker",
     "active_job",
     "enqueue",
+    "enqueue_once",
     "lock_enqueue_lane",
 ]

@@ -999,6 +999,59 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/settings/embedding-catalog": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Embedding Catalog
+         * @description The shipped embedding models, in catalog order, each with its state on
+         *     this instance's disk.
+         *
+         *     Reads only: the catalog file and the model directory answer, no user row
+         *     is read and nothing is written (D14). A damaged catalog or a manifest
+         *     that cannot be read surfaces as a 500, the same loud failure every other
+         *     catalog reader owes.
+         */
+        get: operations["list_embedding_catalog_api_settings_embedding_catalog_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/settings/embedding-catalog/{entry_id}/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Download Embedding Model
+         * @description Enqueue the download of one catalog entry and answer 202 with its job.
+         *
+         *     The request only enqueues (D14): the download runs in the job lane, its
+         *     progress on the job the UI polls. The service's refusals map without a
+         *     new wire code: an unknown entry is the 404, an unaccepted licence and an
+         *     unpinned entry are 422s carrying the refusal's own sentence, and a lane
+         *     already held by an active download of the same entry is the coded 409
+         *     naming that job.
+         */
+        post: operations["download_embedding_model_api_settings_embedding_catalog__entry_id__download_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/settings/models": {
         parameters: {
             query?: never;
@@ -1900,6 +1953,41 @@ export interface components {
             /** Title */
             title?: string | null;
         };
+        /**
+         * CatalogEntryRead
+         * @description One catalog entry as the settings listing shows it: the catalog's row
+         *     beside its state on this instance's disk.
+         *
+         *     ``bytes`` is the pinned download size; ``downloaded_bytes`` is what is
+         *     actually on disk — the partial's size while a download runs, the landed
+         *     file's once it completed, ``None`` when nothing of the entry is there.
+         *     ``state`` is ``unavailable`` for an entry whose pins are blank (the
+         *     catalog cannot be verified against it and no download may be asked for),
+         *     else ``absent``, ``partial`` or ``ready``.
+         */
+        CatalogEntryRead: {
+            /** Batch Size */
+            batch_size: number;
+            /** Bytes */
+            bytes: number;
+            /** Dimensions */
+            dimensions: number;
+            /** Downloaded Bytes */
+            downloaded_bytes: number | null;
+            /** Id */
+            id: string;
+            /** Languages */
+            languages: string[];
+            /** License Id */
+            license_id: string;
+            /** License Requires Acceptance */
+            license_requires_acceptance: boolean;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "absent" | "partial" | "ready" | "unavailable";
+        };
         /** ChapterCreate */
         ChapterCreate: {
             /**
@@ -2028,6 +2116,28 @@ export interface components {
             id: string;
             /** Title */
             title: string;
+        };
+        /**
+         * DownloadAccepted
+         * @description The 202's answer: the job the UI polls for progress.
+         */
+        DownloadAccepted: {
+            /**
+             * Job Id
+             * Format: uuid
+             */
+            job_id: string;
+        };
+        /**
+         * DownloadRequest
+         * @description The download ask: the licence acceptance, for the entries that need one.
+         */
+        DownloadRequest: {
+            /**
+             * Accept License
+             * @default false
+             */
+            accept_license: boolean;
         };
         /**
          * DriverRead
@@ -6092,6 +6202,61 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DriverRead"];
+                };
+            };
+        };
+    };
+    list_embedding_catalog_api_settings_embedding_catalog_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogEntryRead"][];
+                };
+            };
+        };
+    };
+    download_embedding_model_api_settings_embedding_catalog__entry_id__download_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                entry_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DownloadRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DownloadAccepted"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

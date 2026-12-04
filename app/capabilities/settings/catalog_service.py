@@ -1,0 +1,121 @@
+"""Settings' catalog service: what the shipped entries read as on this disk.
+
+The router only translates; the unit of work lives here. The catalog is read
+on every call — :func:`load_catalog` honours ``NARRE_EMBEDDING_CATALOG`` — so
+a per-environment catalog is honoured on the very next request, and the
+settings capability imports no other capability: the enqueue rides the
+kernel's :func:`~app.kernel.jobs.enqueue_once` and the download itself is the
+job lane's work (D14). This request only refuses by name, enqueues, commits.
+"""
+
+from collections.abc import Sequence  # noqa: TC003
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Literal
+from uuid import UUID  # noqa: TC003
+
+from app.capabilities.settings.jobs import KIND
+from app.kernel.embeddings.catalog import (
+    CatalogEntry,
+    catalog_entry,
+    entry_state,
+    load_catalog,
+    model_dir,
+)
+from app.kernel.embeddings.download import DownloadRefusedError
+from app.kernel.jobs import Job, enqueue_once
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+
+@dataclass(frozen=True)
+class CatalogEntryState:
+    """One entry as the listing answers it: the catalog's row plus this disk."""
+
+    entry: CatalogEntry
+    state: Literal["absent", "partial", "ready", "unavailable"]
+    downloaded_bytes: int | None
+
+
+def _downloaded_bytes(entry: CatalogEntry, directory: Path) -> int | None:
+    """The model bytes on disk: the partial's size while a download runs, the
+    moved file's once it landed, ``None`` when nothing of this entry is there."""
+    landed = directory / entry.id / entry.file
+    if landed.is_file():
+        return landed.stat().st_size
+    partial = directory / entry.id / ".partial" / f"{entry.id}.{entry.file}"
+    if partial.is_file():
+        return partial.stat().st_size
+    return None
+
+
+class CatalogService:
+    """The shipped embedding catalog as this instance's settings screen sees it."""
+
+    def __init__(self, session: AsyncSession, user_id: UUID) -> None:
+        """Bind catalog operations to this user's session."""
+        self.session = session
+        self.user_id = user_id
+
+    async def list_entries(self) -> Sequence[CatalogEntryState]:
+        """The shipped entries in catalog order, each with its state on this disk.
+
+        An entry whose pins are blank — no ``sha256`` or no ``bytes`` — is
+        ``unavailable``: it exists in the listing, but nothing can be verified
+        against it yet and no download may be asked for. Every other entry
+        answers :func:`entry_state` over the model directory. A damaged
+        catalog or an unreadable manifest raises, the loud failure every
+        catalog reader owes.
+        """
+        directory = model_dir()
+        return [
+            CatalogEntryState(
+                entry=entry,
+                state=(
+                    "unavailable"
+                    if not entry.sha256 or entry.bytes <= 0
+                    else entry_state(entry, directory)
+                ),
+                downloaded_bytes=_downloaded_bytes(entry, directory),
+            )
+            for entry in load_catalog().entries
+        ]
+
+    async def enqueue_download(self, entry_id: str, accept_license: bool) -> Job:
+        """Refuse by name, then enqueue the download job — nothing more.
+
+        The refusal order is the one a caller can act on: an unknown entry is
+        the 404; a licence that needs acceptance is refused before the pin is
+        read, because accepting it is the caller's own fix; an unpinned entry
+        is the operator's catalog to repair; and only then does the lane look
+        run — under the kernel's lane lock, so a second ask for the same
+        entry answers 409 naming the active job instead of stacking a second
+        download. The request only enqueues (D14): the download runs in the
+        job, and :func:`enqueue_once` commits either way.
+        """
+        entry = catalog_entry(entry_id)
+        if entry is None:
+            raise DownloadRefusedError(
+                f"the catalog carries no entry named {entry_id}", reason="unknown"
+            )
+        if entry.license_requires_acceptance and not accept_license:
+            raise DownloadRefusedError(
+                f"entry {entry.id} is licensed under {entry.license_id};"
+                " the download needs the licence accepted",
+                reason="licence",
+            )
+        if not entry.sha256 or entry.bytes <= 0:
+            raise DownloadRefusedError(
+                f"entry {entry.id} is not pinned; NARRE_EMBEDDING_CATALOG names an unpinned row",
+                reason="unpinned",
+            )
+        return await enqueue_once(
+            self.session,
+            self.user_id,
+            KIND,
+            {"entry_id": entry.id},
+            lane=f"{KIND}:{self.user_id}:{entry.id}",
+            subjects={"entry_id": entry.id},
+        )

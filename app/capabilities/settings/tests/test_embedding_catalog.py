@@ -1,0 +1,334 @@
+"""The embedding catalog surface: the shipped entries and the download job.
+
+The catalog is read per call, so a per-test ``NARRE_EMBEDDING_CATALOG`` is
+honoured on the very next request. The download is the lane's work: the
+endpoint only enqueues and answers 202 with the job id, and the test runs the
+row through the real worker against the files vendor — a real socket speaking
+the Hub's file shape — so ``ready`` on the listing is a verified install,
+never a claimed one. The lane's refusals are pinned at the surface: an
+unknown entry is the 404, an unaccepted licence and an unpinned entry are
+422s naming their condition, and a second download of the same entry is the
+coded 409. The terminal/transient boundary is pinned where it lives: the
+unset source and a vanished entry end the job on the first attempt, a
+damaged catalog earns the lane's one re-run first.
+"""
+
+import json
+import shutil
+from pathlib import Path
+from typing import TYPE_CHECKING
+from uuid import UUID
+
+import pytest
+from httpx import ASGITransport, AsyncClient
+
+from app.api.main import app
+from app.capabilities.settings.jobs import KIND, handlers
+from app.kernel.auth import LOCAL_USER_ID
+from app.kernel.db.session import Session
+from app.kernel.embeddings.catalog import load_catalog
+from app.kernel.jobs import Job, enqueue
+from app.kernel.jobs.models import FAILED, QUEUED
+from app.kernel.jobs.worker import Worker
+from app.kernel.testing.vendor import FilesVendor, files_vendor
+
+if TYPE_CHECKING:
+    from collections.abc import AsyncIterator, Generator
+
+TEST_CATALOG = (
+    Path(__file__).resolve().parents[3] / "kernel" / "testing" / "assets" / "test-catalog.json"
+)
+TINY_ASSETS = (
+    Path(__file__).resolve().parents[3] / "kernel" / "testing" / "assets" / "tiny-embedder"
+)
+HUB_ROOT = "hub"
+REPO = "test/tiny-embedder"
+ENTRY_ID = "tiny-embedder-test"
+
+# The committed pinned entry: id, repo, both files' checksums and sizes.
+_PINNED: dict[str, object] = json.loads(TEST_CATALOG.read_text(encoding="utf-8"))["entries"][0]
+
+pytestmark = pytest.mark.timeout(30)
+
+
+def _catalog_file(
+    tmp_path: Path, entries: list[dict[str, object]], name: str = "catalog.json"
+) -> Path:
+    """A catalog file carrying these entries, for the per-test override."""
+    path = tmp_path / name
+    path.write_text(json.dumps({"catalog_version": 1, "entries": entries}), encoding="utf-8")
+    return path
+
+
+async def _row(job_id: UUID) -> Job:
+    """The job row fresh from the table: the retry counter lives there, not
+    on the polled read (the jobs endpoint carries no retry_count)."""
+    async with Session() as session:
+        job = await session.get(Job, job_id)
+    assert job is not None
+    return job
+
+
+@pytest.fixture
+async def client() -> AsyncIterator[AsyncClient]:
+    """An HTTP client that drives the real application through ASGI."""
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        yield client
+
+
+@pytest.fixture
+def tmp_model_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """The model directory this test's reads and downloads fill."""
+    directory = tmp_path / "models"
+    monkeypatch.setenv("NARRE_MODEL_DIR", str(directory))
+    return directory
+
+
+@pytest.fixture
+def test_catalog(tmp_model_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A catalog carrying the pinned tiny entry, named per test.
+
+    Depends on ``tmp_model_dir`` so the state reads never look into the real
+    user cache: a leftover install there would answer ``ready`` for an entry
+    this test never downloaded.
+    """
+    monkeypatch.setenv("NARRE_EMBEDDING_CATALOG", str(_catalog_file(tmp_path, [_PINNED])))
+
+
+@pytest.fixture
+def licence_catalog(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A catalog whose one entry is pinned and needs the licence accepted."""
+    gated = {
+        **_PINNED,
+        "id": "gated-test",
+        "license_id": "gated",
+        "license_requires_acceptance": True,
+    }
+    monkeypatch.setenv("NARRE_EMBEDDING_CATALOG", str(_catalog_file(tmp_path, [gated])))
+
+
+@pytest.fixture
+def unpinned_catalog(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A catalog whose one entry declares no checksum and no size."""
+    unpinned = {**_PINNED, "id": "unpinned-test", "sha256": "", "bytes": 0}
+    monkeypatch.setenv("NARRE_EMBEDDING_CATALOG", str(_catalog_file(tmp_path, [unpinned])))
+
+
+@pytest.fixture
+def gated_unpinned_catalog(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A catalog whose one entry both needs the licence accepted and carries
+    no pins: the refusal order's both halves in one entry."""
+    gated_unpinned = {
+        **_PINNED,
+        "id": "gated-unpinned-test",
+        "sha256": "",
+        "bytes": 0,
+        "license_requires_acceptance": True,
+    }
+    monkeypatch.setenv("NARRE_EMBEDDING_CATALOG", str(_catalog_file(tmp_path, [gated_unpinned])))
+
+
+@pytest.fixture
+def vendor(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Generator[FilesVendor]:
+    """The files vendor serving the tiny assets under the entry's repo, named
+    as this test's download source."""
+    target = tmp_path / HUB_ROOT / REPO
+    target.mkdir(parents=True)
+    shutil.copy(TINY_ASSETS / "model.onnx", target / "model.onnx")
+    shutil.copy(TINY_ASSETS / "tokenizer.json", target / "tokenizer.json")
+    with files_vendor(tmp_path / HUB_ROOT) as vendor:
+        monkeypatch.setenv("NARRE_EMBEDDING_MODEL_SOURCE", vendor.base_url)
+        yield vendor
+
+
+@pytest.fixture
+async def queued_download() -> None:
+    """One embedding-download row for the test entry, queued through
+    ``enqueue``: the lane is busy before the request runs."""
+    async with Session() as session:
+        await enqueue(session, LOCAL_USER_ID, KIND, {"entry_id": ENTRY_ID})
+        await session.commit()
+
+
+async def test_the_catalog_lists_the_shipped_entries(client: AsyncClient) -> None:
+    """The listing answers the shipped catalog's entries, in file order."""
+    shipped = [entry.id for entry in load_catalog().entries]
+    entries = (await client.get("/api/settings/embedding-catalog")).json()
+    assert [e["id"] for e in entries] == shipped
+
+
+async def test_a_pinned_entry_reads_absent_before_its_download(
+    client: AsyncClient, test_catalog: None
+) -> None:
+    """A pinned entry with nothing under the model directory reads ``absent``,
+    with no bytes on disk."""
+    entries = (await client.get("/api/settings/embedding-catalog")).json()
+    assert entries[0]["state"] == "absent"
+    assert entries[0]["downloaded_bytes"] is None
+
+
+async def test_an_unknown_entry_answers_404(client: AsyncClient) -> None:
+    """A download ask for an entry no catalog carries is the scoped absence:
+    the body names the entry, so a vanished route or lookup fails here."""
+    response = await client.post("/api/settings/embedding-catalog/nope/download", json={})
+    assert response.status_code == 404 and "nope" in response.text
+
+
+async def test_a_licence_that_needs_acceptance_is_refused_without_it(
+    client: AsyncClient, licence_catalog: None
+) -> None:
+    """The gated entry refuses until the ask carries the acceptance."""
+    response = await client.post(
+        "/api/settings/embedding-catalog/gated-test/download", json={"accept_license": False}
+    )
+    assert response.status_code == 422 and "licence" in response.text
+
+
+async def test_an_unpinned_entry_is_listed_unavailable_and_refused(
+    client: AsyncClient, unpinned_catalog: None
+) -> None:
+    """A blank pin is ``unavailable`` on the listing and refuses the download
+    by naming the catalog the operator has to repair."""
+    assert (await client.get("/api/settings/embedding-catalog")).json()[0]["state"] == "unavailable"
+    response = await client.post(
+        "/api/settings/embedding-catalog/unpinned-test/download", json={"accept_license": True}
+    )
+    assert response.status_code == 422 and "NARRE_EMBEDDING_CATALOG" in response.text
+
+
+async def test_the_licence_refusal_comes_before_the_pin(
+    client: AsyncClient, gated_unpinned_catalog: None
+) -> None:
+    """An entry that is both gated and unpinned answers the licence: the
+    condition a caller can fix is named before the operator's catalog fault."""
+    response = await client.post(
+        "/api/settings/embedding-catalog/gated-unpinned-test/download",
+        json={"accept_license": False},
+    )
+    assert response.status_code == 422 and "licence" in response.text
+    assert "NARRE_EMBEDDING_CATALOG" not in response.text
+
+
+async def test_a_download_runs_to_done_with_progress(
+    test_catalog: None, vendor: FilesVendor, tmp_model_dir: Path, client: AsyncClient
+) -> None:
+    """The enqueued download, run by the real worker against the files vendor,
+    ends done at 100 and turns the listing's entry ``ready`` — with the
+    landed model's byte count on the read."""
+    response = await client.post(
+        f"/api/settings/embedding-catalog/{ENTRY_ID}/download", json={"accept_license": True}
+    )
+    assert response.status_code == 202
+    job_id = response.json()["job_id"]
+    await Worker(Session, handlers).run_once()
+    job = (await client.get(f"/api/jobs/{job_id}")).json()
+    assert (job["status"], job["progress"], job["error"]) == ("done", 100, None)
+    entries = (await client.get("/api/settings/embedding-catalog")).json()
+    assert entries[0]["state"] == "ready"
+    assert entries[0]["downloaded_bytes"] == _PINNED["bytes"]
+
+
+async def test_a_partial_download_reads_its_bytes_on_the_listing(
+    test_catalog: None, vendor: FilesVendor, tmp_model_dir: Path, client: AsyncClient
+) -> None:
+    """A run cut mid-stream leaves the entry ``partial`` and the listing
+    carries the partial's own byte count — what landed, not the pin."""
+    cut = load_catalog(TEST_CATALOG).entries[0].bytes // 2
+    vendor.truncate, vendor.truncate_path = cut, "model.onnx"  # the tokenizer completes
+    response = await client.post(
+        f"/api/settings/embedding-catalog/{ENTRY_ID}/download", json={"accept_license": True}
+    )
+    assert response.status_code == 202
+    await Worker(Session, handlers).run_once()  # the run dies mid-stream; the lane requeues
+    entries = (await client.get("/api/settings/embedding-catalog")).json()
+    assert entries[0]["state"] == "partial"
+    assert entries[0]["downloaded_bytes"] == cut
+
+
+async def test_a_download_without_a_source_ends_failed_without_a_second_attempt(
+    test_catalog: None, tmp_model_dir: Path, monkeypatch: pytest.MonkeyPatch, client: AsyncClient
+) -> None:
+    """The unset source is configuration, not a transient condition: the job
+    ends FAILED on the first attempt, naming the variable, and the lane
+    spends no re-run on it."""
+    monkeypatch.delenv("NARRE_EMBEDDING_MODEL_SOURCE", raising=False)
+    response = await client.post(
+        f"/api/settings/embedding-catalog/{ENTRY_ID}/download", json={"accept_license": True}
+    )
+    assert response.status_code == 202
+    job_id = UUID(str(response.json()["job_id"]))
+    worker = Worker(Session, handlers)
+    assert await worker.run_once() is True
+    row = await _row(job_id)
+    assert row.status == FAILED
+    assert row.retry_count == 1  # the first attempt, and only it
+    assert row.error is not None and "NARRE_EMBEDDING_MODEL_SOURCE" in row.error
+    assert await worker.run_once() is False  # nothing queued: no second attempt
+    assert (await _row(job_id)).retry_count == 1
+
+
+async def test_an_entry_removed_from_the_catalog_ends_failed_named(
+    test_catalog: None,
+    tmp_model_dir: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    client: AsyncClient,
+) -> None:
+    """A catalog that lost the entry between enqueue and run ends the job
+    terminally, naming the entry — no download of a row that is gone."""
+    response = await client.post(
+        f"/api/settings/embedding-catalog/{ENTRY_ID}/download", json={"accept_license": True}
+    )
+    assert response.status_code == 202
+    job_id = UUID(str(response.json()["job_id"]))
+    monkeypatch.setenv(
+        "NARRE_EMBEDDING_CATALOG",
+        str(_catalog_file(tmp_path, [{**_PINNED, "id": "another-model"}])),
+    )
+    worker = Worker(Session, handlers)
+    assert await worker.run_once() is True
+    row = await _row(job_id)
+    assert row.status == FAILED
+    assert row.retry_count == 1
+    assert row.error is not None and ENTRY_ID in row.error
+    assert await worker.run_once() is False  # terminal: no re-run to find
+
+
+async def test_a_damaged_catalog_is_retried_before_it_ends_failed(
+    test_catalog: None,
+    vendor: FilesVendor,
+    tmp_model_dir: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    client: AsyncClient,
+) -> None:
+    """A damaged catalog is the transient shape: the first run is requeued
+    with the counter moved, and only the second, equally damaged run ends
+    the job — the refusal is the load's, named on the row."""
+    response = await client.post(
+        f"/api/settings/embedding-catalog/{ENTRY_ID}/download", json={"accept_license": True}
+    )
+    assert response.status_code == 202
+    job_id = UUID(str(response.json()["job_id"]))
+    damaged = tmp_path / "damaged-catalog.json"
+    damaged.write_text("[]", encoding="utf-8")  # not a catalog object
+    monkeypatch.setenv("NARRE_EMBEDDING_CATALOG", str(damaged))
+    worker = Worker(Session, handlers)
+    assert await worker.run_once() is True  # ran, failed, back in line
+    first = await _row(job_id)
+    assert (first.status, first.retry_count) == (QUEUED, 1)
+    assert await worker.run_once() is True  # the re-run, still damaged
+    second = await _row(job_id)
+    assert second.status == FAILED
+    assert second.retry_count == 2
+    assert second.error is not None and "JSON object" in second.error
+
+
+async def test_a_second_download_of_the_same_entry_is_busy(
+    client: AsyncClient, test_catalog: None, queued_download: None
+) -> None:
+    """One download per entry and user: the second ask is the coded 409."""
+    response = await client.post(
+        f"/api/settings/embedding-catalog/{ENTRY_ID}/download", json={"accept_license": True}
+    )
+    assert response.status_code == 409 and "job-lane-busy" in response.text

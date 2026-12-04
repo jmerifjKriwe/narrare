@@ -502,3 +502,38 @@ class DriverRead(BaseModel):
 
     kind: Literal["fake", "configured", "unconfigured"]
     fakeAllowed: bool  # noqa: N815 — the wire names this field in camelCase
+
+
+class CatalogEntryRead(BaseModel):
+    """One catalog entry as the settings listing shows it: the catalog's row
+    beside its state on this instance's disk.
+
+    ``bytes`` is the pinned download size; ``downloaded_bytes`` is what is
+    actually on disk — the partial's size while a download runs, the landed
+    file's once it completed, ``None`` when nothing of the entry is there.
+    ``state`` is ``unavailable`` for an entry whose pins are blank (the
+    catalog cannot be verified against it and no download may be asked for),
+    else ``absent``, ``partial`` or ``ready``.
+    """
+
+    id: str
+    dimensions: int
+    bytes: int
+    languages: list[str]
+    license_id: str
+    license_requires_acceptance: bool
+    batch_size: int
+    state: Literal["absent", "partial", "ready", "unavailable"]
+    downloaded_bytes: int | None
+
+
+class DownloadRequest(BaseModel):
+    """The download ask: the licence acceptance, for the entries that need one."""
+
+    accept_license: bool = False
+
+
+class DownloadAccepted(BaseModel):
+    """The 202's answer: the job the UI polls for progress."""
+
+    job_id: UUID

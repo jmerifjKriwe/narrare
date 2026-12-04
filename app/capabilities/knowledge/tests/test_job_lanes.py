@@ -21,12 +21,12 @@ from sqlalchemy import select, text
 from app.api.main import app
 from app.capabilities.knowledge import service as knowledge_service
 from app.capabilities.knowledge.jobs import KIND, KIND_CHECK
-from app.capabilities.knowledge.service import JobLaneBusyError, KnowledgeService, job_lane
+from app.capabilities.knowledge.service import KnowledgeService, job_lane
 from app.kernel.auth import LOCAL_USER_ID
 from app.kernel.contracts.models import Chapter, Novel
 from app.kernel.db.session import Session
 from app.kernel.embeddings import FakeEmbeddingProvider
-from app.kernel.jobs import Job
+from app.kernel.jobs import Job, JobLaneBusyError
 from app.kernel.jobs.models import DONE, FAILED, QUEUED, RUNNING
 
 if TYPE_CHECKING:

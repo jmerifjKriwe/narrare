@@ -34,7 +34,6 @@ from app.capabilities.knowledge.service import (
     FindingAlreadyReviewedError,
     InvalidEntityUpdateError,
     InvalidRelationError,
-    JobLaneBusyError,
     KnowledgeService,
     NotFoundError,
     RelationExistsError,
@@ -46,6 +45,7 @@ from app.kernel.auth import SetupRequiredError, current_user_id
 from app.kernel.db.session import get_session
 from app.kernel.embeddings import EmbeddingProvider, get_embedding_provider
 from app.kernel.errors import ErrorCode, NotConfiguredError, coded, coded_detail
+from app.kernel.jobs import JobLaneBusyError
 from app.kernel.retrieval import EmbeddingMismatchError
 from app.kernel.secrets import KeyUnavailableError
 
