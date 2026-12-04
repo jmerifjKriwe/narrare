@@ -2598,7 +2598,10 @@ async def test_bad_backup_timeout_is_a_named_refusal(
     real_open = Path.open
 
     def _recording_open(self: Path, *args: Any, **kwargs: Any) -> Any:
-        opened.append(self.name)
+        # Scoped to tmp_path: Path.open is process-global, so unrelated
+        # pytest/importlib reads make an unscoped recorder seed-dependent (#1193).
+        if self.is_relative_to(tmp_path):
+            opened.append(self.name)
         return cast("IO[bytes]", real_open(self, *args, **kwargs))
 
     monkeypatch.setattr(Path, "open", _recording_open)
@@ -2755,7 +2758,7 @@ def test_retention_helper_clamps_keep_to_one(tmp_path: Path) -> None:
 async def test_dump_reads_never_block_the_event_loop(
     url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """No synchronous ``Path.open`` runs on the loop thread while a dump is taken (S7493).
+    """No synchronous ``Path.open`` under the dump directory runs on the loop thread (S7493).
 
     ``_accept_dump`` read the artifact's magic with a synchronous
     ``Path.open`` on the event-loop thread; the write and the acceptance
@@ -2774,7 +2777,10 @@ async def test_dump_reads_never_block_the_event_loop(
     real_open = Path.open
 
     def _recording_open(self: Path, *args: Any, **kwargs: Any) -> Any:
-        opens.append((self.name, threading.get_ident()))
+        # Scoped to tmp_path: Path.open is process-global, so unrelated
+        # pytest/importlib reads make an unscoped recorder seed-dependent (#1193).
+        if self.is_relative_to(tmp_path):
+            opens.append((self.name, threading.get_ident()))
         return cast("IO[bytes]", real_open(self, *args, **kwargs))
 
     monkeypatch.setattr(Path, "open", _recording_open)
