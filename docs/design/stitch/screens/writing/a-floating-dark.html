@@ -1,0 +1,463 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="de"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Narrare — Dead Signal · Szene 2</title>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=EB+Garamond:ital,wght@0,400;0,500;0,600;1,400&amp;family=Plus+Jakarta+Sans:wght@400;500;600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "surface-container-low": "#1e1b16",
+            "on-secondary-fixed": "#251a00",
+            "on-tertiary-container": "#895542",
+            "tertiary-fixed-dim": "#fab7a0",
+            "primary-fixed-dim": "#cfc6b0",
+            "primary-fixed": "#ece2cc",
+            "on-tertiary": "#4e2515",
+            "background": "#16130e",
+            "surface-tint": "#cfc6b0",
+            "secondary": "#ecc15a",
+            "primary": "#fffaf9",
+            "secondary-fixed": "#ffdf99",
+            "on-background": "#e9e1d9",
+            "on-tertiary-fixed": "#341104",
+            "on-surface-variant": "#ccc6ba",
+            "error": "#ffb4ab",
+            "error-container": "#93000a",
+            "tertiary-container": "#ffd6c8",
+            "surface-variant": "#38342e",
+            "surface-container-high": "#2d2924",
+            "secondary-fixed-dim": "#ecc15a",
+            "surface-container": "#221f1a",
+            "on-primary-fixed-variant": "#4c4636",
+            "surface-dim": "#16130e",
+            "secondary-container": "#8c6b01",
+            "surface": "#16130e",
+            "outline": "#959086",
+            "on-error-container": "#ffdad6",
+            "tertiary-fixed": "#ffdbcf",
+            "tertiary": "#fffaf9",
+            "on-surface": "#e9e1d9",
+            "on-secondary-fixed-variant": "#5a4300",
+            "surface-bright": "#3c3933",
+            "surface-container-lowest": "#100e09",
+            "on-secondary": "#3f2e00",
+            "outline-variant": "#4a463e",
+            "on-primary-fixed": "#201b0e",
+            "inverse-surface": "#e9e1d9",
+            "on-primary-container": "#686250",
+            "on-tertiary-fixed-variant": "#693b29",
+            "on-secondary-container": "#fff3df",
+            "primary-container": "#e8dec8",
+            "on-error": "#690005",
+            "inverse-on-surface": "#34302a",
+            "inverse-primary": "#655e4d",
+            "surface-container-highest": "#38342e",
+            "on-primary": "#353021"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.125rem",
+            "lg": "0.25rem",
+            "xl": "0.5rem",
+            "full": "0.75rem"
+          },
+          "spacing": {
+            "margin": "3rem",
+            "space-sm": "0.5rem",
+            "space-xs": "0.25rem",
+            "margin-tablet": "2rem",
+            "margin-mobile": "1.25rem",
+            "space-xl": "2.5rem",
+            "space-md": "1rem",
+            "space-lg": "1.5rem",
+            "gutter": "1.5rem",
+            "gutter-mobile": "1rem"
+          },
+          "fontFamily": {
+            "headline-md": ["EB Garamond"],
+            "body-md": ["EB Garamond"],
+            "display-lg": ["EB Garamond"],
+            "headline-lg": ["EB Garamond"],
+            "headline-sm": ["EB Garamond"],
+            "ui-label-md": ["Plus Jakarta Sans"],
+            "body-lg": ["EB Garamond"],
+            "ui-label-sm": ["Plus Jakarta Sans"],
+            "display-lg-mobile": ["EB Garamond"],
+            "ui-label-lg": ["Plus Jakarta Sans"]
+          },
+          "fontSize": {
+            "headline-md": ["26px", { "lineHeight": "34px", "fontWeight": "500" }],
+            "body-md": ["17px", { "lineHeight": "28px", "fontWeight": "400" }],
+            "display-lg": ["48px", { "lineHeight": "56px", "letterSpacing": "-0.02em", "fontWeight": "400" }],
+            "headline-lg": ["32px", { "lineHeight": "40px", "letterSpacing": "-0.01em", "fontWeight": "500" }],
+            "headline-sm": ["20px", { "lineHeight": "28px", "fontWeight": "600" }],
+            "ui-label-md": ["12px", { "lineHeight": "16px", "letterSpacing": "0.02em", "fontWeight": "500" }],
+            "body-lg": ["20px", { "lineHeight": "32px", "fontWeight": "400" }],
+            "ui-label-sm": ["11px", { "lineHeight": "14px", "letterSpacing": "0.04em", "fontWeight": "600" }],
+            "display-lg-mobile": ["36px", { "lineHeight": "44px", "letterSpacing": "-0.01em", "fontWeight": "400" }],
+            "ui-label-lg": ["14px", { "lineHeight": "20px", "letterSpacing": "0.01em", "fontWeight": "600" }]
+          }
+        }
+      }
+    }
+  </script>
+<style>
+    .material-symbols-outlined {
+      font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 20;
+    }
+    .drop-cap::first-letter {
+      float: left;
+      font-family: 'EB Garamond', serif;
+      font-size: 3.75rem;
+      line-height: 0.82;
+      padding-top: 0.25rem;
+      padding-right: 0.625rem;
+      color: #ecc15a;
+      font-weight: 500;
+    }
+    /* Custom subtle scrollbars */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #38342e;
+      border-radius: 3px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #4a463e;
+    }
+  </style>
+</head>
+<body class="bg-background text-on-background font-ui-label-md antialiased h-screen overflow-hidden flex selection:bg-secondary/20 selection:text-on-surface">
+<!-- 1. LEFT SIDEBAR (SideNavBar) -->
+<aside class="w-72 shrink-0 h-full bg-surface-container-low border-r border-outline-variant flex flex-col justify-between select-none">
+<div class="flex flex-col overflow-y-auto p-space-md gap-space-md">
+<!-- Brand / Book Card -->
+<div class="bg-surface-container border border-outline-variant rounded-xl p-space-md">
+<div class="flex items-start justify-between gap-2">
+<div>
+<p class="font-ui-label-sm text-ui-label-sm text-secondary uppercase tracking-wider">Narrare · Manuskript</p>
+<h1 class="font-ui-label-lg text-ui-label-lg text-primary mt-1">Dead Signal</h1>
+<p class="font-ui-label-md text-ui-label-md text-on-surface-variant">H. Calder</p>
+</div>
+<span class="material-symbols-outlined text-on-surface-variant text-lg">menu_book</span>
+</div>
+<div class="mt-3 pt-2.5 border-t border-outline-variant/60 flex items-center gap-2">
+<span class="w-1.5 h-1.5 rounded-full bg-secondary"></span>
+<span class="font-ui-label-sm text-ui-label-sm text-on-surface-variant">Hard Sci-Fi / Mystery</span>
+</div>
+</div>
+<!-- Day-goal card -->
+<div class="bg-surface-container border border-outline-variant rounded-xl p-space-md">
+<div class="flex items-center justify-between">
+<div>
+<p class="font-ui-label-sm text-ui-label-sm text-on-surface-variant">TAGESZIEL</p>
+<p class="font-ui-label-lg text-ui-label-lg text-primary mt-1">412 / 500 W.</p>
+</div>
+<!-- Progress Ring 82% -->
+<div class="relative w-12 h-12 flex items-center justify-center">
+<svg class="w-12 h-12 -rotate-90" viewbox="0 0 44 44">
+<circle cx="22" cy="22" fill="none" r="18" stroke="#2d2924" stroke-width="3.5"></circle>
+<circle cx="22" cy="22" fill="none" r="18" stroke="#ecc15a" stroke-dasharray="113.1" stroke-dashoffset="20.36" stroke-linecap="round" stroke-width="3.5"></circle>
+</svg>
+<span class="absolute font-ui-label-sm text-ui-label-sm text-secondary">82 %</span>
+</div>
+</div>
+<p class="font-ui-label-md text-ui-label-md text-on-surface-variant mt-2.5">Noch 88 Wörter bis zum Etappenziel</p>
+</div>
+<!-- Dramaturgy card -->
+<div class="bg-surface-container border border-outline-variant rounded-xl p-space-md">
+<div class="flex items-center justify-between">
+<p class="font-ui-label-sm text-ui-label-sm text-on-surface-variant">DRAMATURGIE</p>
+<span class="material-symbols-outlined text-on-surface-variant text-base">theater_comedy</span>
+</div>
+<p class="font-ui-label-lg text-ui-label-lg text-primary mt-1">Akt I · Höhepunkt</p>
+<div class="mt-3 pt-1">
+<svg class="w-full h-10 overflow-visible" fill="none" viewbox="0 0 200 40">
+<path d="M2 34 C 35 34, 55 24, 80 18 C 102 13, 118 8, 134 10 C 155 12, 175 26, 198 30" stroke="#4a463e" stroke-linecap="round" stroke-width="1.5"></path>
+<path d="M2 34 C 35 34, 55 24, 80 18 C 102 13, 118 8, 134 10" stroke="#ecc15a" stroke-linecap="round" stroke-width="2"></path>
+<circle cx="134" cy="10" fill="#ecc15a" r="3.5" stroke="#1e1b16" stroke-width="1.5"></circle>
+</svg>
+</div>
+</div>
+<!-- Manuscript tree -->
+<div class="flex flex-col gap-2">
+<div class="flex items-center justify-between px-1">
+<p class="font-ui-label-sm text-ui-label-sm text-on-surface-variant">MANUSKRIPT-STRUKTUR</p>
+<span class="font-ui-label-sm text-ui-label-sm text-on-surface-variant">Gesamt: 1.855 W.</span>
+</div>
+<!-- Kapitel 1 -->
+<div class="flex flex-col gap-1 mt-1">
+<div class="flex items-center justify-between px-2 py-1.5 rounded-lg text-on-surface hover:bg-surface-container transition-colors duration-150 cursor-pointer">
+<span class="font-ui-label-md text-ui-label-md font-semibold truncate">Kapitel 1 — Ghost in the Machine</span>
+<span class="font-ui-label-sm text-ui-label-sm text-on-surface-variant shrink-0 ml-2">765 W.</span>
+</div>
+<div class="flex flex-col gap-0.5 pl-2">
+<button class="flex items-center justify-between text-left py-1.5 pr-2 rounded-lg text-on-surface-variant pl-2 hover:text-on-surface hover:bg-surface-container transition-colors duration-150" type="button">
+<span class="font-ui-label-md text-ui-label-md truncate">Szene 1 · An Bord der Vang…</span>
+<span class="font-ui-label-sm text-ui-label-sm text-on-surface-variant shrink-0 ml-2">342 W.</span>
+</button>
+<button class="flex items-center justify-between text-left py-1.5 pr-2 rounded-r-lg text-secondary font-semibold border-l-2 border-secondary pl-2 bg-surface-container/60 transition-colors duration-150" type="button">
+<span class="font-ui-label-md text-ui-label-md truncate">Szene 2 · Das Signal im Permafrost</span>
+<span class="font-ui-label-sm text-ui-label-sm text-secondary shrink-0 ml-2">423 W.</span>
+</button>
+</div>
+</div>
+<!-- Kapitel 2 -->
+<div class="flex flex-col gap-1 mt-1">
+<div class="flex items-center justify-between px-2 py-1.5 rounded-lg text-on-surface hover:bg-surface-container transition-colors duration-150 cursor-pointer">
+<span class="font-ui-label-md text-ui-label-md font-semibold truncate">Kapitel 2 — Nevada Echoes</span>
+<span class="font-ui-label-sm text-ui-label-sm text-on-surface-variant shrink-0 ml-2">1.054 W.</span>
+</div>
+<div class="flex flex-col gap-0.5 pl-2">
+<button class="flex items-center justify-between text-left py-1.5 pr-2 rounded-lg text-on-surface-variant pl-2 hover:text-on-surface hover:bg-surface-container transition-colors duration-150" type="button">
+<span class="font-ui-label-md text-ui-label-md truncate">Szene 1 · Sub-Basement</span>
+<span class="font-ui-label-sm text-ui-label-sm text-on-surface-variant shrink-0 ml-2">512 W.</span>
+</button>
+<button class="flex items-center justify-between text-left py-1.5 pr-2 rounded-lg text-on-surface-variant pl-2 hover:text-on-surface hover:bg-surface-container transition-colors duration-150" type="button">
+<span class="font-ui-label-md text-ui-label-md truncate">Szene 2 · Nevada Echoes</span>
+<span class="font-ui-label-sm text-ui-label-sm text-on-surface-variant shrink-0 ml-2">289 W.</span>
+</button>
+</div>
+</div>
+<!-- Quiet action buttons -->
+<div class="flex items-center gap-2 mt-2 pt-2 border-t border-outline-variant/60">
+<button class="flex-1 py-1.5 px-2 rounded-lg font-ui-label-sm text-ui-label-sm text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors duration-150 text-center" type="button">
+            + Neues Kapitel
+          </button>
+<button class="flex-1 py-1.5 px-2 rounded-lg font-ui-label-sm text-ui-label-sm text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors duration-150 text-center" type="button">
+            + Neue Szene
+          </button>
+</div>
+</div>
+</div>
+<!-- Bottom left footer -->
+<div class="p-space-md border-t border-outline-variant bg-surface-container-low">
+<button class="w-full flex items-center gap-2.5 px-2 py-1.5 rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors duration-150 text-left" type="button">
+<span class="material-symbols-outlined text-base shrink-0">arrow_back</span>
+<span class="font-ui-label-md text-ui-label-md leading-snug">Zurück zum Bücherregal — Atelier-Übersicht &amp; Manuskripte</span>
+</button>
+</div>
+</aside>
+<!-- CENTER WORKSPACE COLUMN -->
+<main class="flex-1 flex flex-col h-full min-w-0 bg-background relative">
+<!-- 2. TOP RIBBON (TopNavBar) -->
+<header class="h-14 shrink-0 bg-surface-container-low border-b border-outline-variant px-6 flex items-center justify-between gap-4 select-none">
+<!-- Left: Breadcrumbs + Scene Chip -->
+<div class="flex items-center gap-3 min-w-0">
+<nav aria-label="Breadcrumb" class="font-ui-label-md text-ui-label-md text-on-surface-variant whitespace-nowrap truncate">
+<span>Dead Signal</span>
+<span class="mx-1.5 text-outline">/</span>
+<span>Kapitel</span>
+<span class="mx-1.5 text-outline">/</span>
+<span class="text-on-surface font-semibold">Szene 2</span>
+</nav>
+<span class="px-2 py-0.5 rounded-full bg-surface-container border border-outline-variant font-ui-label-sm text-ui-label-sm text-secondary shrink-0">
+          K1 · S2
+        </span>
+</div>
+<!-- Center: Chapter-goal pill -->
+<div class="flex items-center gap-3 px-3 py-1.5 rounded-full bg-surface-container border border-outline-variant shrink-0">
+<span class="font-ui-label-md text-ui-label-md text-on-surface-variant whitespace-nowrap">Kapitel-Ziel: <strong class="text-on-surface font-semibold">765 / 1.000 Wörter</strong></span>
+<div class="w-20 h-1.5 bg-surface-container-highest rounded-full overflow-hidden">
+<div class="h-full bg-secondary rounded-full" style="width: 76.5%;"></div>
+</div>
+<button aria-label="Kapitel-Ziel bearbeiten" class="text-on-surface-variant hover:text-on-surface transition-colors flex items-center" type="button">
+<span class="material-symbols-outlined text-sm">edit</span>
+</button>
+</div>
+<!-- Right: Three doors -->
+<div class="flex items-center gap-2 shrink-0">
+<button class="px-3 py-1.5 rounded-lg bg-surface-container border border-outline-variant font-ui-label-md text-ui-label-md text-on-surface hover:bg-surface-container-high transition-colors duration-150" type="button">
+          Fokus (F9)
+        </button>
+<button aria-disabled="true" class="px-3 py-1.5 rounded-lg font-ui-label-md text-ui-label-md text-on-surface-variant opacity-40 cursor-not-allowed" disabled="" type="button">
+          Verlauf
+        </button>
+<button aria-disabled="true" class="px-3 py-1.5 rounded-lg font-ui-label-md text-ui-label-md text-on-surface-variant opacity-40 cursor-not-allowed" disabled="" type="button">
+          Export
+        </button>
+</div>
+</header>
+<!-- 3. CENTER PAPER CARD & 4. FLOATING FORMATTING TOOLBAR -->
+<div class="flex-1 overflow-y-auto px-8 pt-8 pb-44 flex justify-center">
+<article class="w-full max-w-[680px] bg-surface-container border border-outline-variant rounded-xl px-12 py-12 h-fit shadow-none">
+<!-- Running head (no page number, no folio) -->
+<div class="mb-10">
+<p class="font-ui-label-sm text-ui-label-sm text-on-surface-variant/70 tracking-wider">Dead Signal — H. Calder</p>
+</div>
+<!-- Chapter Eyebrow, Title & Dateline -->
+<header class="mb-10">
+<p class="font-ui-label-sm text-ui-label-sm text-secondary tracking-widest uppercase">KAPITEL EINS</p>
+<h2 class="font-headline-lg text-headline-lg text-primary mt-2">Das Signal im Permafrost</h2>
+<p class="font-ui-label-md text-ui-label-md text-on-surface-variant mt-2">Forschungsstation 7 · 27. Oktober 2094, 03:14 UTC</p>
+</header>
+<!-- Manuscript Prose (EB Garamond, weight 400) -->
+<div class="font-body-lg text-body-lg text-on-surface space-y-6">
+<p class="drop-cap">
+            Ich war gerade dabei, die Quantensensoren neu zu kalibrieren – schon wieder –, als ARIAs Stimme durch das tiefe, metallische Brummen des Maschinendecks schnitt. Irgendwo hinter der verkleideten Konsole klickte
+            <span class="relative inline-block italic font-normal bg-secondary/15 ring-1 ring-secondary/50 rounded px-1 -mx-0.5 text-on-surface" id="selected-phrase">
+              ein Schutzrelais
+              <!-- 4. FLOATING FORMATTING TOOLBAR ('AUSWAHL-LEISTE') -->
+<span aria-label="Formatierung" class="not-italic font-ui-label-md text-ui-label-md absolute left-1/2 -translate-x-1/2 bottom-[calc(100%+10px)] z-30 flex items-center gap-1 p-1 rounded-xl bg-surface-container-high border border-outline-variant shadow-[0_12px_32px_-4px_rgba(10,8,6,0.65)] whitespace-nowrap select-none" id="selection-toolbar" role="toolbar">
+<button aria-pressed="true" class="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-secondary text-on-secondary font-semibold transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary focus-visible:ring-offset-1 focus-visible:ring-offset-surface-container-high" id="btn-italic" type="button">
+<span class="material-symbols-outlined text-base">format_italic</span>
+<span>Kursiv</span>
+<kbd class="ml-0.5 px-1 py-0.5 rounded bg-on-secondary/15 text-[10px] font-semibold tracking-normal">Strg + I</kbd>
+</button>
+<button aria-pressed="false" class="flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-on-surface hover:bg-surface-container-highest transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary focus-visible:ring-offset-1 focus-visible:ring-offset-surface-container-high" id="btn-bold" type="button">
+<span class="material-symbols-outlined text-base">format_bold</span>
+<span>Fett</span>
+<kbd class="ml-0.5 px-1 py-0.5 rounded bg-surface-container text-on-surface-variant text-[10px] font-semibold tracking-normal">Strg + B</kbd>
+</button>
+<!-- Caret pointing down -->
+<span aria-hidden="true" class="absolute left-1/2 -translate-x-1/2 -bottom-1.5 w-3 h-3 rotate-45 bg-surface-container-high border-r border-b border-outline-variant"></span>
+</span>
+</span>,
+            einmal, trocken und endgültig, und das Dröhnen der Kühlmittelleitungen verebbte zu einem lautlosen Zittern. Es war dieses ganz spezifische Geräusch eines Systems, das nicht rechnete, sondern zögerte.
+          </p>
+<p>
+            »Quelle triangulieren«, befahl ich leise und wischte mir den schmierigen Rückstand von Graphitstaub an der Hosennacht ab. Die Spectrogramme auf dem Hauptschirm flackerten nicht; sie zitterten synchron im Takt einer Dämpfungswelle, die nach allen physikalischen Gesetzen unseres Sektors gar nicht existieren durfte.
+          </p>
+</div>
+</article>
+</div>
+<!-- 6. BOTTOM OF EDITOR COLUMN: FLOATING PROMPT BAR -->
+<div class="absolute bottom-5 left-1/2 -translate-x-1/2 w-full max-w-[680px] px-4 pointer-events-none">
+<div class="pointer-events-auto bg-surface-container-high/95 backdrop-blur-md border border-outline-variant rounded-xl p-3 shadow-[0_12px_32px_-4px_rgba(10,8,6,0.65)]">
+<div class="flex items-center gap-2">
+<span class="px-2.5 py-1.5 rounded-lg bg-surface-container border border-outline-variant font-ui-label-sm text-ui-label-sm text-on-surface-variant shrink-0">
+            Stil: —
+          </span>
+<input class="flex-1 bg-background border border-outline-variant rounded-lg px-3 py-1.5 font-ui-label-lg text-ui-label-lg text-on-surface placeholder:text-on-surface-variant/60 focus:outline-none focus:border-secondary focus:ring-0" id="prompt-input" placeholder="Anweisung oder Szene fortsetzen …" type="text"/>
+<button class="px-3.5 py-1.5 rounded-lg bg-primary-container text-on-primary-fixed font-ui-label-lg text-ui-label-lg hover:bg-primary transition-colors duration-150 shrink-0" type="button">
+            ⌘K Weiterschreiben
+          </button>
+</div>
+<div class="flex flex-wrap items-center gap-1.5 mt-2.5">
+<button class="prompt-chip px-2.5 py-1 rounded-full bg-surface-container border border-outline-variant font-ui-label-sm text-ui-label-sm text-on-surface-variant hover:text-on-surface hover:border-secondary/60 transition-colors duration-150" type="button">
+            Spannungsspitze einbauen
+          </button>
+<button class="prompt-chip px-2.5 py-1 rounded-full bg-surface-container border border-outline-variant font-ui-label-sm text-ui-label-sm text-on-surface-variant hover:text-on-surface hover:border-secondary/60 transition-colors duration-150" type="button">
+            Dialog mit ARIA vertiefen
+          </button>
+<button class="prompt-chip px-2.5 py-1 rounded-full bg-surface-container border border-outline-variant font-ui-label-sm text-ui-label-sm text-on-surface-variant hover:text-on-surface hover:border-secondary/60 transition-colors duration-150" type="button">
+            Sensor-Details ausschmücken
+          </button>
+</div>
+</div>
+</div>
+</main>
+<!-- 5. RIGHT INSPECTOR DOCK -->
+<aside class="w-80 shrink-0 h-full bg-surface-container-low border-l border-outline-variant flex flex-col overflow-y-auto p-space-md gap-space-md select-none">
+<div class="flex items-center justify-between px-1">
+<h2 class="font-ui-label-lg text-ui-label-lg text-primary">Konsistenz-Prüfer</h2>
+<span class="w-2 h-2 rounded-full bg-secondary/80"></span>
+</div>
+<!-- Card 1: AKTUELLER KAUSALITÄTS-FUND -->
+<div class="bg-surface-container border border-outline-variant rounded-xl p-space-md">
+<p class="font-ui-label-sm text-ui-label-sm text-on-surface-variant">AKTUELLER KAUSALITÄTS-FUND</p>
+<p class="font-ui-label-lg text-ui-label-lg text-primary mt-2">Keine offenen Brüche</p>
+<p class="font-ui-label-md text-ui-label-md text-on-surface-variant mt-1">Wird mit der Wissens-Welle aktiv</p>
+</div>
+<!-- Card 2: FOKUSSIERTE ENTITÄT -->
+<div class="bg-surface-container border border-outline-variant rounded-xl p-space-md">
+<p class="font-ui-label-sm text-ui-label-sm text-on-surface-variant">FOKUSSIERTE ENTITÄT</p>
+<dl class="mt-2.5 space-y-1.5 font-ui-label-md text-ui-label-md">
+<div class="flex justify-between">
+<dt class="text-on-surface-variant">Name &amp; Typ:</dt>
+<dd class="text-on-surface">—</dd>
+</div>
+<div class="flex justify-between">
+<dt class="text-on-surface-variant">Erstes Vorkommen:</dt>
+<dd class="text-on-surface">—</dd>
+</div>
+<div class="flex justify-between">
+<dt class="text-on-surface-variant">Kanonische Bindung:</dt>
+<dd class="text-on-surface">—</dd>
+</div>
+</dl>
+<button class="mt-3 w-full py-1.5 px-3 rounded-lg bg-surface-container-high border border-outline-variant font-ui-label-md text-ui-label-md text-on-surface hover:bg-surface-variant transition-colors duration-150" type="button">
+        Wiki öffnen
+      </button>
+</div>
+<!-- Card 3: SZENEN-ATMOSPHÄRE -->
+<div class="bg-surface-container border border-outline-variant rounded-xl p-space-md">
+<p class="font-ui-label-sm text-ui-label-sm text-on-surface-variant">SZENEN-ATMOSPHÄRE</p>
+<div class="mt-2.5 space-y-2">
+<div class="flex items-center justify-between font-ui-label-md text-ui-label-md">
+<span class="text-on-surface-variant">LICHT &amp; RAUM</span>
+<span class="text-on-surface">—</span>
+</div>
+<div class="flex items-center justify-between font-ui-label-md text-ui-label-md">
+<span class="text-on-surface-variant">AKUSTIK</span>
+<span class="text-on-surface">—</span>
+</div>
+</div>
+</div>
+<!-- Card 4: ROMAN-METADATEN -->
+<div class="bg-surface-container border border-outline-variant rounded-xl p-space-md">
+<div class="flex items-center justify-between">
+<p class="font-ui-label-sm text-ui-label-sm text-on-surface-variant">ROMAN-METADATEN</p>
+<span class="font-ui-label-sm text-ui-label-sm text-secondary">4 % Gesamt</span>
+</div>
+<p class="font-ui-label-lg text-ui-label-lg text-primary mt-2">Dead Signal</p>
+<div class="mt-2 space-y-1 font-ui-label-md text-ui-label-md text-on-surface-variant">
+<p>Geplante Länge: <span class="text-on-surface">85.000 W.</span></p>
+<p>Erfasst: <span class="text-on-surface">3.384 Wörter</span></p>
+</div>
+</div>
+</aside>
+<script>
+    (function () {
+      const btnItalic = document.getElementById('btn-italic');
+      const btnBold = document.getElementById('btn-bold');
+      const selectedPhrase = document.getElementById('selected-phrase');
+
+      function updateButtonStyle(btn, pressed) {
+        btn.setAttribute('aria-pressed', pressed ? 'true' : 'false');
+        if (pressed) {
+          btn.classList.remove('text-on-surface', 'hover:bg-surface-container-highest');
+          btn.classList.add('bg-secondary', 'text-on-secondary', 'font-semibold');
+        } else {
+          btn.classList.remove('bg-secondary', 'text-on-secondary', 'font-semibold');
+          btn.classList.add('text-on-surface', 'hover:bg-surface-container-highest');
+        }
+      }
+
+      btnItalic.addEventListener('click', () => {
+        const next = btnItalic.getAttribute('aria-pressed') !== 'true';
+        updateButtonStyle(btnItalic, next);
+        selectedPhrase.classList.toggle('italic', next);
+      });
+
+      btnBold.addEventListener('click', () => {
+        const next = btnBold.getAttribute('aria-pressed') !== 'true';
+        updateButtonStyle(btnBold, next);
+        selectedPhrase.classList.toggle('font-semibold', next);
+        selectedPhrase.classList.toggle('font-normal', !next);
+      });
+
+      const promptInput = document.getElementById('prompt-input');
+      document.querySelectorAll('.prompt-chip').forEach((chip) => {
+        chip.addEventListener('click', () => {
+          promptInput.value = chip.textContent.trim();
+          promptInput.focus();
+        });
+      });
+    })();
+  </script>
+</body></html>
