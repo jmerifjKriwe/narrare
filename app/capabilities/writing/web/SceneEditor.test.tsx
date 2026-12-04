@@ -540,6 +540,62 @@ describe("the floating formatting control — the drafting round's port", () => 
     expect(screen.getByRole("group", { name: rowName })).toBeTruthy();
   });
 
+  it("the bar hides when the selection leaves the prose scroll region — scroll-back restores it", async () => {
+    // HeyDeer finding 3's fix: the seat is viewport geometry, but the bar
+    // must never leave the region that owns the selection — a selection
+    // scrolled out of the stage's visible bounds hides the bar instead of
+    // letting it linger over the ribbon and intercept clicks. The seat
+    // listener rides the standing selection (not the anchor): the scroll
+    // that hides the bar must not retire the listener that scrolling back
+    // needs — both transitions ride dispatched scroll events, no editor
+    // transaction in sight.
+    let instance: Editor | null = null;
+    render(
+      <SceneEditor
+        body="Ein Satz."
+        onChange={() => {}}
+        label="Prosa"
+        onReady={(editor) => {
+          instance = editor;
+        }}
+      />,
+    );
+    const box = await screen.findByRole("textbox");
+    const editor = await editorOf(() => instance);
+    const barName = de["writing.workspace.editor.formatting"];
+    act(() => {
+      editor.commands.setTextSelection({ from: 1, to: 4 });
+    });
+    // In region (jsdom's zero rects put the seat inside the prose's own
+    // bounds, the region fallback): the bar stands.
+    expect(screen.getByRole("toolbar", { name: barName })).toBeTruthy();
+    // Mock the region's rect below the selection's viewport position, then
+    // scroll: the seat reads outside the visible bounds, the bar hides.
+    const regionSpy = vi.spyOn(box, "getBoundingClientRect").mockReturnValue({
+      top: 500,
+      bottom: 600,
+      left: 0,
+      right: 400,
+      width: 400,
+      height: 100,
+      x: 0,
+      y: 500,
+      toJSON: () => ({}),
+    } as DOMRect);
+    act(() => {
+      window.dispatchEvent(new Event("scroll"));
+    });
+    await waitFor(() => expect(screen.queryByRole("toolbar", { name: barName })).toBeNull());
+    // Scroll back into the region: the listener still rides the standing
+    // selection, so the seat re-reads in range and the bar returns — no
+    // editor transaction fired.
+    regionSpy.mockRestore();
+    act(() => {
+      window.dispatchEvent(new Event("scroll"));
+    });
+    await waitFor(() => expect(screen.getByRole("toolbar", { name: barName })).toBeTruthy());
+  });
+
   it("the toggles carry names, keycaps and pressed state", async () => {
     const onChange = vi.fn();
     let instance: Editor | null = null;
@@ -721,20 +777,30 @@ describe("the floating formatting control — the drafting round's port", () => 
     expect(prose?.querySelector("em")?.textContent).toBe("Still");
     expect(prose?.querySelector("strong")?.textContent).toBe("Signal");
     // The drafted faces themselves: em upright inside the italic voice,
-    // strong the heavier italic (600) — both nest orders named, like the
-    // accepted prose's pair. jsdom computes no stylesheet, so the pin reads
-    // the shell's stylesheet — the one home of the faces (the browser-side
-    // pin is the continuation leg's computed styles).
+    // strong the heavier italic (600) — and the combined span 600 italic in
+    // both nest orders. The honest cascade facts: the reset's selector
+    // names the bare em only (it must not claim the strong-outer inner em),
+    // and the combined rule outranks the reset on specificity (0,1,2 over
+    // 0,1,1) — that, not source order, is what keeps the inner em at 600
+    // italic. jsdom computes no stylesheet, so the pin reads the shell's
+    // stylesheet — the one home of the faces (the browser-side pin is the
+    // continuation leg's computed styles).
     const css = FACES_CSS;
-    expect(css).toMatch(
-      /\.scene-ghost-prose em,\s*\.scene-ghost-prose strong em\s*\{[^}]*font-style:\s*normal/,
-    );
-    expect(css).toMatch(
-      /\.scene-ghost-prose strong,\s*\.scene-ghost-prose em strong\s*\{[^}]*font-weight:\s*600/,
-    );
-    expect(css).toMatch(
-      /\.scene-ghost-prose strong,\s*\.scene-ghost-prose em strong\s*\{[^}]*font-style:\s*italic/,
-    );
+    const emReset = css.search(/\.scene-ghost-prose em\s*\{[^}]*font-style:\s*normal/);
+    expect(emReset).toBeGreaterThan(-1);
+    const resetBlock = css.slice(emReset, css.indexOf("}", emReset) + 1);
+    expect(resetBlock.startsWith(".scene-ghost-prose em {")).toBe(true);
+    expect(resetBlock).not.toContain("strong em");
+    expect(
+      css.search(
+        /\.scene-ghost-prose strong\s*\{[^}]*font-style:\s*italic[^}]*font-weight:\s*600/,
+      ),
+    ).toBeGreaterThan(-1);
+    expect(
+      css.search(
+        /\.scene-ghost-prose strong em,\s*\.scene-ghost-prose em strong\s*\{[^}]*font-style:\s*italic[^}]*font-weight:\s*600/,
+      ),
+    ).toBeGreaterThan(-1);
   });
 
   it("the streaming ghost keeps the tolerant literal-asterisk projection", async () => {

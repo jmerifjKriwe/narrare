@@ -1139,16 +1139,23 @@ p.zen-dim-block:hover {
 /* The ghost's pending faces (D4, ghost-light/-dark): inside the italic
  * voice of the pending preview the marks answer the draft — em turns
  * upright so the stress reads inside the slanted proposal, strong wears the
- * heavier italic (600). Both nest orders are named, like the accepted
- * prose's pair above, so either nesting renders the drafted faces. The
- * rules scope under the preview's own class, so after Tab the accepted
- * prose keeps the normal faces. */
-.scene-ghost-prose em,
-.scene-ghost-prose strong em {
+ * heavier italic (600). The rules scope under the preview's own class, so
+ * after Tab the accepted prose keeps the normal faces. */
+.scene-ghost-prose em {
   font-style: normal;
   font-weight: 400;
 }
-.scene-ghost-prose strong,
+.scene-ghost-prose strong {
+  font-style: italic;
+  font-weight: 600;
+}
+/* The combined span wears the drafted 600 italic in both nest orders. The
+ * inner-em selector outranks the reset on specificity (0,1,2 over 0,1,1),
+ * so the strong-outer inner em (`__*word*__` renders strong-outer) keeps
+ * the 600 italic where the reset would give a bare em the upright 400 —
+ * the pending face must not hide the bold the acceptance shows.
+ * Emphasis-only pending text stays upright. */
+.scene-ghost-prose strong em,
 .scene-ghost-prose em strong {
   font-style: italic;
   font-weight: 600;

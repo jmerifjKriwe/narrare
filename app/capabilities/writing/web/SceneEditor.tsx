@@ -173,17 +173,36 @@ export function ghostTabAccepts(state: EditorState): boolean {
   return $from.index(0) === state.doc.childCount - 1 && $from.pos === $from.end();
 }
 
+/** The prose's scroll region: the nearest ancestor that scrolls — the
+ *  workspace stage's overflow-y-auto column — falling back to the prose
+ *  element itself when nothing up the tree scrolls. */
+function proseScrollRegion(dom: HTMLElement): HTMLElement {
+  let node: HTMLElement | null = dom;
+  while (node !== null) {
+    const overflowY = getComputedStyle(node).overflowY;
+    if (overflowY === "auto" || overflowY === "scroll") return node;
+    node = node.parentElement;
+  }
+  return dom;
+}
+
 /** The floating control's seat (D1 — placement A): the selection's viewport
  *  rectangle read from the live view, the bar's anchor above it. Null when
- *  the selection is empty (the bar hides) or the view cannot answer yet —
- *  the caller hides the bar rather than guessing a position. */
+ *  the selection is empty (the bar hides), when the view cannot answer yet,
+ *  or when the selection has left the prose's scroll region — a seat
+ *  scrolled out of the region's visible bounds would let the bar linger
+ *  over the chrome above the prose and intercept its clicks. */
 function selectionAnchor(instance: Editor): { top: number; midX: number } | null {
   const { from, to } = instance.state.selection;
   if (from === to) return null;
   try {
     const start = instance.view.coordsAtPos(from);
     const end = instance.view.coordsAtPos(to);
-    return { top: Math.min(start.top, end.top), midX: (start.left + end.right) / 2 };
+    const top = Math.min(start.top, end.top);
+    const region = proseScrollRegion(instance.view.dom);
+    const bounds = region.getBoundingClientRect();
+    if (top < bounds.top || top > bounds.bottom) return null;
+    return { top, midX: (start.left + end.right) / 2 };
   } catch {
     return null;
   }
@@ -867,6 +886,11 @@ export function SceneEditor({
       bulletList: instance?.isActive("bulletList") ?? false,
       orderedList: instance?.isActive("orderedList") ?? false,
       tabAccepts: instance === null || instance === undefined ? false : ghostTabAccepts(instance.state),
+      // The bar's eligibility: a standing non-empty selection while the
+      // chrome may show — independent of the seat below, so a selection
+      // that scrolled out of the region nulls the anchor without retiring
+      // the seat listener that must restore the bar on scrolling back.
+      selectionStands: showControl && instance != null && !instance.state.selection.empty,
       // The floating control's seat: the selection's viewport rectangle,
       // re-read on every selection move (the result's shape drives the
       // re-render, exactly as the pressed state already does).
@@ -881,25 +905,9 @@ export function SceneEditor({
     bulletList: false,
     orderedList: false,
     tabAccepts: false,
+    selectionStands: false,
     anchor: null,
   };
-
-  // The seat is viewport geometry: scrolling or resizing with a standing
-  // selection moves it under a bar that drew no transaction of its own. The
-  // bump re-renders, the selector re-runs, the anchor follows. The
-  // subscription rides the bar: an idle editor must not re-render on every
-  // scroll anywhere on the page.
-  const [, bumpViewport] = useReducer((tick: number) => tick + 1, 0);
-  const barAnchored = format.anchor !== null;
-  useEffect(() => {
-    if (!barAnchored) return;
-    window.addEventListener("scroll", bumpViewport, { capture: true, passive: true });
-    window.addEventListener("resize", bumpViewport);
-    return () => {
-      window.removeEventListener("scroll", bumpViewport, { capture: true });
-      window.removeEventListener("resize", bumpViewport);
-    };
-  }, [barAnchored]);
 
   useEffect(() => {
     ready.current?.(editor ?? null);
@@ -933,6 +941,25 @@ export function SceneEditor({
     if (editor === null) return;
     if (editor.isEditable !== canEdit) editor.setEditable(canEdit, false);
   }, [editor, canEdit]);
+
+  // The seat is viewport geometry: scrolling or resizing with a standing
+  // selection moves it under a bar that drew no transaction of its own. The
+  // bump re-renders, the selector re-runs, the anchor follows. The
+  // subscription rides the bar's ELIGIBILITY — the standing selection, not
+  // the anchor: a selection scrolled out of the region nulls the anchor,
+  // and only the still-live listener can re-show the bar on scrolling back.
+  // An idle editor (no standing selection) subscribes nothing.
+  const [, bumpViewport] = useReducer((tick: number) => tick + 1, 0);
+  const barEligible = format.selectionStands && canEdit;
+  useEffect(() => {
+    if (!barEligible) return;
+    window.addEventListener("scroll", bumpViewport, { capture: true, passive: true });
+    window.addEventListener("resize", bumpViewport);
+    return () => {
+      window.removeEventListener("scroll", bumpViewport, { capture: true });
+      window.removeEventListener("resize", bumpViewport);
+    };
+  }, [barEligible]);
 
   // The manuscript's language rides the ProseMirror element itself, so the
   // prose's own faces resolve there (globals.css's :lang() rules) and a

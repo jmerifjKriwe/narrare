@@ -619,6 +619,31 @@ def test_a_marked_ask_streams_stars_and_accepts_marks(page: Page, installed: Sta
     assert faces is not None, "the pending preview's scoped em/strong did not render"
     assert faces["em"] == {"style": "normal", "weight": "400"}, faces
     assert faces["strong"] == {"style": "italic", "weight": "600"}, faces
+    # The combined span's face (HeyDeer finding 2): the fake's fixed text
+    # pairs the marks separately, so the combined order is pinned by probing
+    # the pending container with the exact DOM shape the renderer builds for
+    # a combined span (strong-outer, the schema's own order) — same scope,
+    # same stylesheet, same selectors the real span will hit. The reset rule
+    # must lose here: 600 italic, never the upright 400.
+    combined = page.evaluate(
+        """() => {
+            const scope = document.querySelector(
+                '[data-testid="ghost-preview"] .scene-ghost-prose',
+            );
+            if (!scope) return null;
+            const probe = document.createElement('strong');
+            const inner = document.createElement('em');
+            inner.textContent = 'Beides';
+            probe.appendChild(inner);
+            scope.appendChild(probe);
+            const style = getComputedStyle(inner);
+            const face = { style: style.fontStyle, weight: style.fontWeight };
+            probe.remove();
+            return face;
+        }"""
+    )
+    assert combined is not None, "the pending preview's scoped container did not render"
+    assert combined == {"style": "italic", "weight": "600"}, combined
 
     # Tab accepts; the autosave carries the markers byte for byte.
     with page.expect_response(
