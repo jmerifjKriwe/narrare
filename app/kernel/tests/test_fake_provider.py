@@ -27,6 +27,9 @@ from app.kernel.llm.contract import (
     single_line,
 )
 from app.kernel.llm.fake import (
+    _MARKED_CONTINUATION_TEXT,  # pyright: ignore[reportPrivateUsage]  the exact answer is the contract
+    DEMO_CONTINUATION_INSTRUCTION,
+    MARKED_CONTINUATION_INSTRUCTION,
     STREAM_CHUNK_DELAY_ENV,
     FakeProvider,
     _last_user_text,  # pyright: ignore[reportPrivateUsage]  the body read is the unit under test
@@ -931,6 +934,38 @@ async def test_demo_continuation_contract_does_not_depend_on_editable_template_h
         "I held my breath, waiting for Lila to answer. "
         "Her voice came through a heartbeat later, thin with static."
     )
+
+
+async def test_the_marked_contract_answers_its_exact_text() -> None:
+    """The marked contract: its exact instruction line answers the marked text.
+
+    The answer carries `*` and `**` pairs; its first piece ends mid-pair — the
+    opener is on the wire while the closer is not yet, what the tolerant
+    streaming face must show as a literal star. The plain demo instruction
+    keeps its own answer, and a near miss keeps the default continuation.
+    """
+    prompt = f"A marked continuation frame.\n{MARKED_CONTINUATION_INSTRUCTION}"
+
+    assert await _answer(prompt) == _MARKED_CONTINUATION_TEXT
+    assert "".join(FakeProvider.MARKED_CHUNKS) == _MARKED_CONTINUATION_TEXT
+    # The first boundary falls inside the first pair: the opener is on the
+    # wire, and nothing in the piece closes it.
+    first = FakeProvider.MARKED_CHUNKS[0]
+    assert first.startswith("*")
+    assert "*" not in first[1:]
+    # Both pair shapes ride the answer: one `*…*` opener, one `**…**` pair.
+    assert _MARKED_CONTINUATION_TEXT.startswith("*Mira")
+    assert "**" in _MARKED_CONTINUATION_TEXT
+
+    # The plain demo contract keeps its own answer — the two lines never blur.
+    assert await _answer(f"Frame.\n{DEMO_CONTINUATION_INSTRUCTION}") == (
+        "Somewhere behind the console a relay clicked, once. "
+        "I held my breath, waiting for Lila to answer. "
+        "Her voice came through a heartbeat later, thin with static."
+    )
+    # No other prompt matches: a near miss keeps the default continuation.
+    near_miss = f"Frame.\n{MARKED_CONTINUATION_INSTRUCTION} Bitte."
+    assert await _answer(near_miss) == "".join(FakeProvider.CHUNKS)
 
 
 async def test_an_unmarked_prompt_with_many_sources_quotes_the_first() -> None:

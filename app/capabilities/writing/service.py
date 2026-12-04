@@ -42,7 +42,7 @@ from app.capabilities.writing.schemas import (
     SceneUpdate,
 )
 from app.kernel.auth import SetupRequiredError
-from app.kernel.content import canonicalize
+from app.kernel.content import canonicalize, project_text
 from app.kernel.content.profiles import SCENE_PROFILE_ID
 from app.kernel.context import allocate
 from app.kernel.contracts.models import (
@@ -566,7 +566,9 @@ class WritingService:
             novel.title if novel else "", chapter.title, prompt
         )
         tail = scene.body[-scan_window:] if scan_window > 0 else ""
-        folded = tail.casefold()
+        # The scan reads the projection: emphasis markers in the stored tail
+        # never split a name the writer marked whole (`**Captain** Mira`).
+        folded = project_text(tail, SCENE_PROFILE_ID).casefold()
         ranked: list[tuple[int, Entity]] = []
         for entity in await self.entities.list_for_novel(chapter.novel_id):
             positions = [

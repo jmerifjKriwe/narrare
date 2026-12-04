@@ -10,8 +10,10 @@ from app.kernel.content.normalize import normalize_document
 from app.kernel.content.parse import parse_document
 from app.kernel.content.project import project_document
 from app.kernel.content.serialize import serialize_document
+from app.kernel.content.whitespace import WHITESPACE
 
 __all__ = [
+    "WHITESPACE",
     "canonicalize",
     "normalize_document",
     "parse_document",

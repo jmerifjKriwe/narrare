@@ -28,6 +28,7 @@ import { useEffect, useState } from "react";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { client } from "@shell/lib/api/client";
+import { canonicalize, SCENE_PROFILE_ID } from "@shell/lib/content";
 import type { MessageKey } from "@shell/lib/i18n";
 import { applyLocale } from "@shell/lib/locale";
 import { de } from "@shell/lib/test/catalogs";
@@ -1552,6 +1553,139 @@ describe("paste and drop go through the scene profile", () => {
     );
     await waitFor(() => expect(box.textContent).toContain("Kapitel"));
     expect(box.textContent).not.toContain("#");
+  });
+});
+
+describe("typing converts — Q1", () => {
+  /** The editor at the empty paragraph's start, the writer's seat focused. */
+  async function mountTyping(onChange = vi.fn()) {
+    let instance: Editor | null = null;
+    const utils = render(
+      <SceneEditor
+        body=""
+        onChange={onChange}
+        label="Prosa"
+        onReady={(editor) => {
+          instance = editor;
+        }}
+      />,
+    );
+    const editor = await editorOf(() => instance);
+    const box = screen.getByRole("textbox", { name: "Prosa" });
+    box.focus();
+    return { editor, box, onChange, ...utils };
+  }
+
+  it("a typed *pair* converts at the space — italic at a paragraph start", async () => {
+    const { editor, onChange } = await mountTyping();
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    await user.keyboard("*wort* ");
+    await waitFor(() => expect(onChange).toHaveBeenCalled());
+    const emitted = sceneTextFromDoc(editor.getJSON());
+    expect(emitted).toBe("*wort*");
+    // The mark is real: the paragraph carries an italic text node, not stars.
+    expect(editor.state.doc.textContent).not.toContain("*");
+  });
+
+  it("a typed **pair** converts at the space — bold at a paragraph start", async () => {
+    const { editor, onChange } = await mountTyping();
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    await user.keyboard("**wort** ");
+    await waitFor(() => expect(onChange).toHaveBeenCalled());
+    expect(sceneTextFromDoc(editor.getJSON())).toBe("**wort**");
+    expect(editor.state.doc.textContent).not.toContain("*");
+  });
+
+  it("(*x*) stays literal — stored escaped, and a reload shows the characters", async () => {
+    const { editor, onChange } = await mountTyping();
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    await user.keyboard("(*x*)");
+    await waitFor(() => expect(onChange).toHaveBeenCalled());
+    // The rule never fired: the stars are letters, and the serializer escapes
+    // them so the row cannot become syntax on read-back.
+    expect(editor.state.doc.textContent).toBe("(*x*)");
+    expect(onChange).toHaveBeenLastCalledWith("(\\*x\\*)");
+
+    // The reload side of the same promise: the escaped row parses back to
+    // the literal characters the writer typed.
+    render(<SceneEditor body={"(\\*x\\*)"} onChange={() => {}} label="Prosa" />);
+    const reloaded = await screen.findAllByRole("textbox", { name: "Prosa" });
+    expect(reloaded[reloaded.length - 1].textContent).toBe("(*x*)");
+  });
+
+  it("un*glaublich* stays literal — a star glued to word characters pairs with nothing", async () => {
+    const { editor, onChange } = await mountTyping();
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    await user.keyboard("un*glaublich*");
+    await waitFor(() => expect(onChange).toHaveBeenCalled());
+    expect(editor.state.doc.textContent).toBe("un*glaublich*");
+    expect(onChange).toHaveBeenLastCalledWith("un\\*glaublich\\*");
+  });
+
+  it("undo restores the typed stars — the conversion is its own history event", async () => {
+    const { editor, onChange } = await mountTyping();
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    await user.keyboard("*wort* ");
+    await waitFor(() => expect(onChange).toHaveBeenCalled());
+    expect(editor.state.doc.textContent).not.toContain("*");
+
+    // The stock history holds one event per step: the trailing space, the
+    // conversion, the typing. Undo walks them back one at a time, never a
+    // jump to empty.
+    const italicTextNodes = () => {
+      let count = 0;
+      editor.state.doc.descendants((node) => {
+        if (node.isText && node.marks.some((mark) => mark.type.name === "italic")) count += 1;
+        return true;
+      });
+      return count;
+    };
+
+    // The space's event lifts first: the converted state minus the space —
+    // the mark still stands, so the conversion was separable from typing.
+    expect(editor.commands.undo()).toBe(true);
+    expect(editor.state.doc.textContent).toBe("wort");
+    expect(italicTextNodes()).toBe(1);
+
+    // The conversion's own event: the typed stars are literal text again,
+    // the mark gone.
+    expect(editor.commands.undo()).toBe(true);
+    expect(editor.state.doc.textContent).toBe("*wort*");
+    expect(italicTextNodes()).toBe(0);
+  });
+
+  it("a whole-run both-marks span emits the underscore-safe wrap __*…*__", async () => {
+    const { editor, onChange } = await mountTyping();
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    await user.keyboard("Wort zwei");
+    await waitFor(() => expect(onChange).toHaveBeenCalled());
+    act(() => {
+      editor.commands.selectAll();
+    });
+    await user.keyboard("{Control>}i{/Control}");
+    await user.keyboard("{Control>}b{/Control}");
+    await waitFor(() =>
+      expect(onChange).toHaveBeenLastCalledWith("__*Wort zwei*__"),
+    );
+    // The parse-side canonical of the glued form is the em-outer wrap; the
+    // select-all emission is the serializer's own strong-outer choice.
+    expect(canonicalize("***beide***", SCENE_PROFILE_ID).text).toBe("_**beide**_");
+  });
+
+  it("a span glued to word characters emits ***…*** — the canonical fixed point", async () => {
+    const { editor, onChange } = await mountTyping();
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    await user.keyboard("abcdef");
+    await waitFor(() => expect(onChange).toHaveBeenCalled());
+    // Select the run bcd: marked, and glued to word characters on both sides.
+    act(() => {
+      editor.commands.setTextSelection({ from: 2, to: 5 });
+    });
+    await user.keyboard("{Control>}i{/Control}");
+    await user.keyboard("{Control>}b{/Control}");
+    await waitFor(() => expect(onChange).toHaveBeenLastCalledWith("a***bcd***ef"));
+    // The emission round-trips: the glued form is a fixed point of the read.
+    expect(canonicalize("a***bcd***ef", SCENE_PROFILE_ID).text).toBe("a***bcd***ef");
   });
 });
 

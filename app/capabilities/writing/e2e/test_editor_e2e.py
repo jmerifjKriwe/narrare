@@ -13,9 +13,10 @@ unload prompt. Every face clears the axe WCAG A/AA floor, light and dark.
 """
 
 import re
+import tempfile
 import time
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import httpx
 import pytest
@@ -71,6 +72,33 @@ def _stored_scene_count(novel_id: str) -> int:
             scenes.raise_for_status()
             total += len(scenes.json())
     return total
+
+
+def _scene_by_title(novel_id: str, title: str) -> dict[str, Any]:
+    """The novel's scene row with the given title — the server's own fields."""
+    with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+        chapters = client.get(f"/api/writing/novels/{novel_id}/chapters")
+        chapters.raise_for_status()
+        for chapter in chapters.json():
+            scenes = client.get(f"/api/writing/chapters/{chapter['id']}/scenes")
+            scenes.raise_for_status()
+            for scene in scenes.json():
+                if scene["title"] == title:
+                    return scene
+    raise AssertionError(f"no scene titled {title!r} in novel {novel_id}")
+
+
+def _scene_ids(novel_id: str) -> list[str]:
+    """The novel's scene ids in book reading order."""
+    ids: list[str] = []
+    with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+        chapters = client.get(f"/api/writing/novels/{novel_id}/chapters")
+        chapters.raise_for_status()
+        for chapter in chapters.json():
+            scenes = client.get(f"/api/writing/chapters/{chapter['id']}/scenes")
+            scenes.raise_for_status()
+            ids.extend(str(scene["id"]) for scene in scenes.json())
+    return ids
 
 
 def _open(page: Page, novel_id: str) -> None:
@@ -511,6 +539,185 @@ def test_the_dead_signal_chapter_seven_imports_as_two_scenes(page: Page, install
     expect(box.locator("em").first).to_be_visible()
     expect(box).not_to_contain_text("##")
     expect(box).not_to_contain_text("---")
+    assert_accessible(page)
+
+    # The reload keeps the marks on the reopened scene: the page reopens the
+    # last-edited scene, and a click does not move updated_at, so the
+    # reloaded selection is not necessarily scene 2 — click it again. The
+    # foot's word figure is the server's own count of the scene's projection.
+    page.reload()
+    expect(page.get_by_role("textbox", name=PROSE)).to_be_visible()
+    _scene_rows(page).filter(has_text="Scene 2: Verdampfung des Hauptlabors").click()
+    box = page.get_by_role("textbox", name=PROSE)
+    expect(box.locator("em").first).to_be_visible()
+    scene_two = _scene_by_title(novel_id, "Scene 2: Verdampfung des Hauptlabors")
+    expect(page.get_by_text(f"{scene_two['word_count']} Wörter im Gesamtabschnitt")).to_be_visible()
+
+
+FORMS_CHAPTER = """## Die Formen
+
+*Wort* ist kursiv, **Wort** ist stark.
+
+***Beides*** auf einem Spann.
+
+Ein \\* Stern und 2 * 3 * 4 bleiben literal.
+
+---
+
+Und nach dem Strich geht es weiter.
+"""
+
+
+def test_an_archive_with_every_form_imports_reloads_and_exports_byte_identical(
+    page: Page, installed: Stack
+) -> None:
+    """One small archive carrying every §8 form: emphasis, strong, both marks
+    on one span, an escaped star, the inline literal multiplication and the
+    mid-prose divider. Import canonicalizes (`***…***` lands as `_**…**_`, the
+    probed import form), the editor shows every mark, the reload keeps them,
+    and the export's scene body is byte-identical to the stored one."""
+    novel = create_novel("Das Formen-Buch")
+    novel_id = str(novel["id"])
+    with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+        response = client.post(
+            "/api/writing/novels/import",
+            files={
+                "archive": (
+                    "archiv.zip",
+                    _archive_zip({"chapters/01-formen.md": FORMS_CHAPTER.encode("utf-8")}),
+                )
+            },
+            data={"novel_id": novel_id},
+        )
+    response.raise_for_status()
+    scene_id = _scene_ids(novel_id)[0]
+    stored = _stored_body(scene_id)
+    # The import form, probed: the both-marks span re-laid-out, the literal
+    # stars escaped, the divider canonical.
+    assert "_**Beides**_" in stored
+    assert "2 \\* 3 \\* 4" in stored
+
+    page.goto(f"{BASE}/novels/{novel_id}")
+    box = page.get_by_role("textbox", name=PROSE)
+    expect(box).to_be_visible()
+    expect(box.locator("em").first).to_be_visible()
+    expect(box.locator("strong").first).to_be_visible()
+    # Both marks on one span: the canonical `_**` form's span renders
+    # strong-outer (ProseMirror nests by schema order), never literal
+    # underscores.
+    both = box.locator("strong:has(em)")
+    expect(both).to_have_count(1)
+    expect(both.first).to_contain_text("Beides")
+    expect(box).to_contain_text("Ein * Stern")
+    expect(box).to_contain_text("2 * 3 * 4")
+    expect(box).not_to_contain_text("\\*")
+    expect(box.locator("hr")).to_have_count(1)
+    scene = _scene_by_title(novel_id, "Die Formen")
+    expect(page.get_by_text(f"{scene['word_count']} Wörter im Gesamtabschnitt")).to_be_visible()
+    assert_accessible(page)
+
+    # The reload reads the same stored bytes back into the same marks.
+    page.reload()
+    box = page.get_by_role("textbox", name=PROSE)
+    expect(box.locator("strong:has(em)").first).to_contain_text("Beides")
+    expect(box).to_contain_text("2 * 3 * 4")
+    expect(box.locator("hr")).to_have_count(1)
+    expect(page.get_by_text(f"{scene['word_count']} Wörter im Gesamtabschnitt")).to_be_visible()
+    assert_accessible(page)
+
+    # The export writes the stored bodies, not a re-layout: the chapter's
+    # scene section is byte-identical to the stored body.
+    with tempfile.TemporaryDirectory() as target:
+        with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+            receipt = client.post(
+                f"/api/writing/novels/{novel_id}/export",
+                json={"mode": "path", "path": target},
+            )
+        receipt.raise_for_status()
+        chapter_files = sorted((Path(target) / "chapters").glob("*.md"))
+        assert len(chapter_files) == 1
+        exported = chapter_files[0].read_text(encoding="utf-8")
+    _, _, section = exported.partition("---\n\n")
+    assert section == f"## Die Formen\n\n{stored}"
+
+
+def test_keyboard_toggles_save_marks_and_survive_a_reload(page: Page, installed: Stack) -> None:
+    """Type two words, select all, Ctrl+I then Ctrl+B: the stored body carries
+    the both-marks span in the serializer's canonical select-all form
+    (`__*…*__`, never `***…***`), the reload shows both marks on the span,
+    and neither word figure moves."""
+    novel_id, scene_id = _seed_scene()
+    _open(page, novel_id)
+    with page.expect_response(
+        lambda r: f"/api/writing/scenes/{scene_id}" in r.url and r.request.method == "PUT"
+    ) as saved:
+        _type(page, "Wort zwei")
+    assert saved.value.ok
+    expect(page.get_by_text("2 Wörter im Gesamtabschnitt")).to_be_visible()
+
+    page.keyboard.press("Control+a")
+    page.keyboard.press("Control+i")
+    page.keyboard.press("Control+b")
+    await_stored_body(scene_id, "__*Wort zwei*__")
+
+    page.reload()
+    box = page.get_by_role("textbox", name=PROSE)
+    # `__*…*__` renders strong-outer: the span is a strong carrying the em.
+    expect(box.locator("strong:has(em)")).to_have_text("Wort zwei")
+    expect(page.get_by_text("2 Wörter im Gesamtabschnitt")).to_be_visible()
+    with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+        response = client.get(f"/api/writing/scenes/{scene_id}")
+    response.raise_for_status()
+    assert response.json()["word_count"] == 2
+    assert_accessible(page)
+
+
+def test_typed_stars_stay_literal_through_a_reload(page: Page, installed: Stack) -> None:
+    """`* * *` typed into the prose fires no mark rule — the lookaheads block
+    every whitespace-adjacent run — so the autosave lands the serializer's
+    escaped stars and a reload shows three literal asterisks, never a divider.
+    (The stars are typed mid-prose: at a block start `* ` is the bullet
+    list's own input rule, a different rule the mark lookaheads do not
+    govern.)"""
+    novel_id, scene_id = _seed_scene(body="Vorher.")
+    _open(page, novel_id)
+    box = page.get_by_role("textbox", name=PROSE)
+    box.get_by_text("Vorher.", exact=True).click()
+    page.keyboard.press("End")
+    with page.expect_response(
+        lambda r: f"/api/writing/scenes/{scene_id}" in r.url and r.request.method == "PUT"
+    ) as saved:
+        page.keyboard.type(" * * *")
+    assert saved.value.ok
+    await_stored_body(scene_id, "Vorher. \\* \\* \\*")
+    expect(box.locator("hr")).to_have_count(0)
+
+    page.reload()
+    box = page.get_by_role("textbox", name=PROSE)
+    expect(box).to_contain_text("Vorher. * * *")
+    expect(box.locator("hr")).to_have_count(0)
+    assert_accessible(page)
+
+
+def test_an_escape_stays_literal_through_a_reload(page: Page, installed: Stack) -> None:
+    """A body seeded with an escape shows the literal star; a typed word and
+    the landed autosave keep the escape in the stored body, and a reload
+    reads it back as the character."""
+    novel_id, scene_id = _seed_scene(body="Ein \\* Stern.")
+    _open(page, novel_id)
+    box = page.get_by_role("textbox", name=PROSE)
+    expect(box).to_contain_text("Ein * Stern.")
+    expect(box).not_to_contain_text("\\*")
+
+    with page.expect_response(
+        lambda r: f"/api/writing/scenes/{scene_id}" in r.url and r.request.method == "PUT"
+    ) as saved:
+        _type(page, " Endewort")
+    assert saved.value.ok
+    await_stored_body(scene_id, "Ein \\* Stern. Endewort")
+
+    page.reload()
+    expect(page.get_by_role("textbox", name=PROSE)).to_contain_text("Ein * Stern. Endewort")
     assert_accessible(page)
 
 

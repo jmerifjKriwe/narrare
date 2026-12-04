@@ -55,6 +55,11 @@ FLOW_PROSE = "Mira ist 34. Mira trifft Kavic. Mira ist 35. Kavic wartet."
 FINDING_SUMMARY = "Mira: 34 vs. 35"
 FINDING_DETAIL = '"Mira ist 34" vs. "Mira ist 35"'
 
+# §11.3a: the marked scene. The stored bytes stay 32; the join reads the
+# 26-character normal form, so the fake's two names arrive from marked prose.
+MARKED_PROSE = "*Mira* ist 34. **Kavic** wartet."
+assert len(MARKED_PROSE) == 32
+
 # The job lane's settle: the worker's idle sleep is 0.5 s, the dock's poll
 # 1 s, and the settle refetches the queue before the busy face lifts. The
 # ceiling bounds the whole chain under load — it waits on the async contract,
@@ -69,6 +74,20 @@ def _seed_flow_novel() -> tuple[str, str]:
     chapter = create_chapter(novel_id, "Ankunft")
     chapter_id = str(chapter["id"])
     write_scene(chapter_id, FLOW_PROSE)
+    return novel_id, chapter_id
+
+
+def _seed_marked_novel() -> tuple[str, str]:
+    """One book, one chapter, exactly one marked scene — the §11.3 fixture.
+
+    One scene per chapter keeps the extraction's joined prose unambiguous:
+    the `chars` fact is the join's length (the normal form, 26), never the
+    stored bytes (32)."""
+    novel = create_novel("Das Malbuch")
+    novel_id = str(novel["id"])
+    chapter = create_chapter(novel_id, "Ankunft")
+    chapter_id = str(chapter["id"])
+    write_scene(chapter_id, MARKED_PROSE)
     return novel_id, chapter_id
 
 
@@ -203,6 +222,27 @@ def test_the_knowledge_flow_runs_end_to_end(page: Page, installed: Stack) -> Non
         ("knowledge.extract-entities", "fake", "ok", 0.0),
         ("knowledge.check-consistency", "fake", "ok", 0.0),
     ]
+
+
+def test_an_extraction_survives_a_marked_scene(page: Page, installed: Stack) -> None:
+    """§11.3a: the job reads the normal form, so a marked scene feeds it —
+    both suggestions arrive, and the marked bytes stay stored untouched."""
+    novel_id, _chapter_id = _seed_marked_novel()
+    page.goto(f"{BASE}/novels/{novel_id}/knowledge")
+    expect(page.get_by_test_id("knowledge-dock")).to_be_visible()
+    # The settled empty dock face clears the floor with the marked scene
+    # seeded (the cards face stays the flow leg's convention: its type badge
+    # chip is measured nowhere in this file).
+    assert_accessible(page)
+    page.get_by_role("button", name="Kapitel extrahieren").click()
+    cards = page.get_by_test_id("knowledge-suggestion")
+    expect(cards).to_have_count(2, timeout=SETTLE_TIMEOUT)
+    mira = cards.filter(has=page.get_by_role("heading", name="Mira", exact=True, level=3))
+    kavic = cards.filter(has=page.get_by_role("heading", name="Kavic", exact=True, level=3))
+    expect(mira).to_contain_text("Vorschlag")
+    expect(kavic).to_contain_text("Vorschlag")
+    # The job's reading never touched the stored bytes: both pairs stay.
+    assert rows(DATABASE, "SELECT body FROM scenes") == [(MARKED_PROSE,)]
 
 
 def test_a_discarded_suggestion_creates_nothing(page: Page, installed: Stack) -> None:
