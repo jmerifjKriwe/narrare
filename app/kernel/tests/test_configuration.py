@@ -1,6 +1,7 @@
 """Startup configuration is observable and fails fast on a mismatch."""
 
 import logging
+from typing import TYPE_CHECKING
 
 import pytest
 
@@ -11,6 +12,9 @@ from app.kernel.configuration import (
     validate_configuration,
 )
 from app.kernel.llm.resolution import environment_provider
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 LOOPBACK_ORIGINS = frozenset(
     {
@@ -111,6 +115,24 @@ def test_a_malformed_embedding_batch_size_fails_fast(monkeypatch: pytest.MonkeyP
     monkeypatch.setenv("NARRE_EMBEDDING_API_KEY", "test-key")
     monkeypatch.setenv("NARRE_EMBEDDING_BATCH_SIZE", "0")
     with pytest.raises(RuntimeError, match="NARRE_EMBEDDING_BATCH_SIZE"):
+        validate_configuration()
+
+
+def test_a_malformed_source_refuses_at_start_by_name(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The download source is fetched long after the start; the bad scheme refuses now."""
+    monkeypatch.setenv("NARRE_EMBEDDING_MODEL_SOURCE", "ftp://example.invalid")
+    with pytest.raises(RuntimeError, match="NARRE_EMBEDDING_MODEL_SOURCE"):
+        validate_configuration()
+
+
+def test_a_missing_catalog_path_refuses_at_start_by_name(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A catalog file that does not exist would surface as an empty listing later."""
+    monkeypatch.setenv("NARRE_EMBEDDING_CATALOG", str(tmp_path / "absent.json"))
+    with pytest.raises(RuntimeError, match="NARRE_EMBEDDING_CATALOG"):
         validate_configuration()
 
 

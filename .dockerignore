@@ -8,6 +8,8 @@ _scratch
 backups
 coverage.xml
 data
+# The testing helpers and their assets (the tiny test model) stay out of the image.
+app/kernel/testing
 **/__pycache__
 **/*.py[cod]
 **/tests

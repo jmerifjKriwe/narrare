@@ -1,0 +1,67 @@
+{
+  "catalog_version": 1,
+  "entries": [
+    {
+      "id": "granite-embedding-278m",
+      "repo": "ibm-granite/granite-embedding-278m-multilingual",
+      "file": "model.onnx",
+      "tokenizer_file": "tokenizer.json",
+      "tokenizer_sha256": "",
+      "tokenizer_bytes": 0,
+      "sha256": "",
+      "bytes": 0,
+      "dimensions": 768,
+      "pooling": "cls",
+      "normalize": true,
+      "role_rules": {},
+      "max_tokens": 512,
+      "batch_size": 8,
+      "license_id": "Apache-2.0",
+      "license_requires_acceptance": false,
+      "languages": ["de", "en", "es", "fr", "it", "ja", "ko", "nl", "pt", "zh", "ar", "cs"]
+    },
+    {
+      "id": "embeddinggemma-300m",
+      "repo": "onnx-community/embeddinggemma-300m-ONNX",
+      "file": "onnx/model.onnx",
+      "tokenizer_file": "tokenizer.json",
+      "tokenizer_sha256": "",
+      "tokenizer_bytes": 0,
+      "sha256": "",
+      "bytes": 0,
+      "dimensions": 768,
+      "pooling": "mean",
+      "normalize": true,
+      "role_rules": {
+        "passage": "title: none | text: ",
+        "query": "task: search result | query: "
+      },
+      "max_tokens": 2048,
+      "batch_size": 8,
+      "license_id": "Gemma Terms of Use",
+      "license_requires_acceptance": true,
+      "languages": []
+    },
+    {
+      "id": "qwen3-embedding-0.6b",
+      "repo": "onnx-community/Qwen3-Embedding-0.6B-ONNX",
+      "file": "onnx/model.onnx",
+      "tokenizer_file": "tokenizer.json",
+      "tokenizer_sha256": "",
+      "tokenizer_bytes": 0,
+      "sha256": "",
+      "bytes": 0,
+      "dimensions": 1024,
+      "pooling": "last",
+      "normalize": true,
+      "role_rules": {
+        "query": "Instruct: Retrieve passages that answer the query\nQuery: "
+      },
+      "max_tokens": 8192,
+      "batch_size": 8,
+      "license_id": "Apache-2.0",
+      "license_requires_acceptance": false,
+      "languages": []
+    }
+  ]
+}

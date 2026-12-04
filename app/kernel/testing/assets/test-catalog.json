@@ -1,0 +1,24 @@
+{
+  "catalog_version": 1,
+  "entries": [
+    {
+      "id": "tiny-embedder-test",
+      "repo": "test/tiny-embedder",
+      "file": "model.onnx",
+      "tokenizer_file": "tokenizer.json",
+      "tokenizer_sha256": "",
+      "tokenizer_bytes": 0,
+      "sha256": "",
+      "bytes": 0,
+      "dimensions": 8,
+      "pooling": "mean",
+      "normalize": true,
+      "role_rules": {},
+      "max_tokens": 16,
+      "batch_size": 4,
+      "license_id": "test",
+      "license_requires_acceptance": false,
+      "languages": ["de"]
+    }
+  ]
+}

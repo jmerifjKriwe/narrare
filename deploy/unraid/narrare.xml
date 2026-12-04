@@ -97,4 +97,8 @@
   <Config Name="Backups" Target="/backups" Default="/mnt/user/appdata/narrare/backups" Mode="rw"
           Description="Where the dump taken before every schema upgrade lands. It must outlive the container."
           Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/narrare/backups</Config>
+
+  <Config Name="Models" Target="/var/lib/narrare/models" Default="/mnt/user/appdata/narrare/models" Mode="rw"
+          Description="Where the embedding models downloaded in the settings live. The app fills it; emptying the folder is how a download starts over."
+          Type="Path" Display="always" Required="false" Mask="false">/mnt/user/appdata/narrare/models</Config>
 </Container>

@@ -65,6 +65,9 @@ services:
       # The pre-migration dump of every upgrade lands here, and it has to
       # outlive the container that took it.
       - backups:/backups
+      # The embedding models downloaded in the settings screen land here; a
+      # lost volume means downloading them again, not a broken install.
+      - models:/var/lib/narrare/models
     depends_on:
       postgres:
         condition: service_healthy
@@ -94,3 +97,4 @@ services:
 volumes:
   pgdata:
   backups:
+  models:

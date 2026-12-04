@@ -1,0 +1,221 @@
+"""The app-owned catalog of local embedding models and the directory they fill.
+
+``catalog.json`` is the single list of what the settings screen offers for
+download: repository, files, checksums once they are pinned, dimensions,
+pooling, and the licence a download must be accepted under. It is app-owned —
+no vendor SDK reads or writes it — and ships with the app, so an install knows
+what it may download before anything is downloaded. A per-test override names
+another file through ``NARRE_EMBEDDING_CATALOG``; the shipped one is read when
+no override does.
+
+An entry with a blank ``sha256`` or ``bytes`` still loads: it exists in the
+listing, but nothing can be verified against it yet, so it is ``unavailable``
+— a state the settings service derives when it lists the entries, not one
+this module returns. :func:`entry_state` answers only what is physically
+under the model directory.
+
+The directory holds one subdirectory per entry id: the model file and the
+tokenizer the entry names, plus a ``manifest.json`` the downloader writes with
+the assets' checksums (at least ``{"sha256": ...}`` for the model file). A
+download in progress lives under ``.partial/`` inside that subdirectory and is
+moved into place when it completes; the directory itself is
+``NARRE_MODEL_DIR``, defaulting to ``~/.cache/narrare/models`` (honouring
+``XDG_CACHE_HOME``) — in the shipped image it is ``/var/lib/narrare/models``.
+"""
+
+import json
+from collections.abc import Sequence  # noqa: TC003
+from dataclasses import dataclass
+from os import environ
+from pathlib import Path
+from typing import Any, Literal, cast
+
+DEFAULT_CATALOG_PATH = Path(__file__).parent / "catalog.json"
+"""The shipped catalog, read when neither an argument nor the environment names one."""
+
+POOLINGS = ("cls", "mean", "last")
+"""How a model reduces its token states to the one vector a text embeds into."""
+
+
+def _entry_text(raw: dict[str, Any], field: str, entry_id: str) -> str:
+    """``raw[field]`` as text, or the refusal that it is blank."""
+    value = raw.get(field)
+    if not isinstance(value, str) or not value.strip():
+        raise RuntimeError(f"entry {entry_id!r}: {field} must be a non-empty string")
+    return value
+
+
+def _entry_checksum(raw: dict[str, Any], field: str) -> str:
+    """``raw[field]`` as text; blank is allowed, the entry is then unpinned."""
+    value = raw.get(field, "")
+    return value if isinstance(value, str) else ""
+
+
+def _entry_int(raw: dict[str, Any], field: str, entry_id: str, minimum: int) -> int:
+    """``raw[field]`` as a whole number of at least ``minimum``, by name."""
+    value = raw.get(field)
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise RuntimeError(f"entry {entry_id!r}: {field} must be a whole number")
+    if value < minimum:
+        raise RuntimeError(f"entry {entry_id!r}: {field} must be at least {minimum}, not {value}")
+    return value
+
+
+@dataclass(frozen=True)
+class CatalogEntry:
+    """One downloadable model, exactly as the catalog file carries it."""
+
+    id: str
+    repo: str
+    file: str
+    tokenizer_file: str
+    tokenizer_sha256: str
+    tokenizer_bytes: int
+    sha256: str
+    bytes: int
+    dimensions: int
+    pooling: Literal["cls", "mean", "last"]
+    normalize: bool
+    role_rules: dict[str, str]
+    max_tokens: int
+    batch_size: int
+    license_id: str
+    license_requires_acceptance: bool
+    languages: tuple[str, ...]
+
+    @classmethod
+    def from_mapping(cls, raw: dict[str, Any]) -> CatalogEntry:
+        """The entry that mapping carries, or the refusal naming what is wrong.
+
+        Every fault is refused by the field's own name and the entry's id: a
+        catalog that cannot be trusted must not be half-read, and whoever
+        broke it should not have to guess which line it was.
+        """
+        raw_id = raw.get("id")
+        entry_id = raw_id if isinstance(raw_id, str) else ""
+        if not entry_id.strip():
+            raise RuntimeError(f"entry {entry_id!r}: id must be a non-empty string")
+        pooling = raw.get("pooling")
+        if pooling not in POOLINGS:
+            raise RuntimeError(
+                f"entry {entry_id!r}: pooling must be one of {', '.join(POOLINGS)}, not {pooling!r}"
+            )
+        rules_value = raw.get("role_rules", {})
+        languages_value = raw.get("languages", [])
+        return cls(
+            id=entry_id,
+            repo=_entry_text(raw, "repo", entry_id),
+            file=_entry_text(raw, "file", entry_id),
+            tokenizer_file=_entry_text(raw, "tokenizer_file", entry_id),
+            tokenizer_sha256=_entry_checksum(raw, "tokenizer_sha256"),
+            tokenizer_bytes=_entry_int(raw, "tokenizer_bytes", entry_id, minimum=0),
+            sha256=_entry_checksum(raw, "sha256"),
+            bytes=_entry_int(raw, "bytes", entry_id, minimum=0),
+            dimensions=_entry_int(raw, "dimensions", entry_id, minimum=1),
+            pooling=pooling,
+            normalize=bool(raw.get("normalize", True)),
+            role_rules=(
+                {
+                    str(role): str(prefix)
+                    for role, prefix in cast("dict[Any, Any]", rules_value).items()
+                }
+                if isinstance(rules_value, dict)
+                else {}
+            ),
+            max_tokens=_entry_int(raw, "max_tokens", entry_id, minimum=1),
+            batch_size=_entry_int(raw, "batch_size", entry_id, minimum=1),
+            license_id=_entry_text(raw, "license_id", entry_id),
+            license_requires_acceptance=bool(raw.get("license_requires_acceptance", False)),
+            languages=(
+                tuple(str(code) for code in cast("list[Any]", languages_value))
+                if isinstance(languages_value, list)
+                else ()
+            ),
+        )
+
+
+@dataclass(frozen=True)
+class Catalog:
+    """The catalog file's content: a version and the entries in file order."""
+
+    version: int
+    entries: tuple[CatalogEntry, ...]
+
+
+def load_catalog(path: Path | None = None) -> Catalog:
+    """The catalog from an explicit path, ``NARRE_EMBEDDING_CATALOG`` or the shipped file.
+
+    The file is read on every call: a per-test override of the environment
+    variable must be honoured on the very next call, and a cache would hide
+    it. A file that cannot be trusted — wrong version shape, no entries, a
+    duplicate or malformed entry — refuses by name instead of listing less.
+    """
+    if path is None:
+        configured = environ.get("NARRE_EMBEDDING_CATALOG", "").strip()
+        path = Path(configured) if configured else DEFAULT_CATALOG_PATH
+    data = json.loads(path.read_text(encoding="utf-8"))
+    version = data.get("catalog_version")
+    if isinstance(version, bool) or not isinstance(version, int) or version < 1:
+        raise RuntimeError(f"{path}: catalog_version must be a positive whole number")
+    raw_entries = data.get("entries")
+    if not isinstance(raw_entries, list) or not raw_entries:
+        raise RuntimeError(f"{path}: the catalog carries no entries")
+    entries: list[CatalogEntry] = []
+    seen: set[str] = set()
+    for raw_entry in cast("list[Any]", raw_entries):
+        entry = CatalogEntry.from_mapping(raw_entry)
+        if entry.id in seen:
+            raise RuntimeError(f"{path}: duplicate entry id {entry.id!r}")
+        seen.add(entry.id)
+        entries.append(entry)
+    return Catalog(version=version, entries=tuple(entries))
+
+
+def catalog_entry(
+    entry_id: str, catalog: Sequence[CatalogEntry] | None = None
+) -> CatalogEntry | None:
+    """The entry with that id, or ``None`` when the catalog does not carry it.
+
+    Without an explicit catalog the shipped one is read (through
+    :func:`load_catalog`, so ``NARRE_EMBEDDING_CATALOG`` is honoured there).
+    """
+    entries = catalog if catalog is not None else load_catalog().entries
+    return next((entry for entry in entries if entry.id == entry_id), None)
+
+
+def model_dir() -> Path:
+    """The directory the downloader fills: ``NARRE_MODEL_DIR``, else the user cache.
+
+    The default is ``~/.cache/narrare/models``, under ``$XDG_CACHE_HOME`` when
+    that is set; the shipped image bakes ``/var/lib/narrare/models`` in as the
+    environment value, which lands here unchanged.
+    """
+    configured = environ.get("NARRE_MODEL_DIR", "").strip()
+    if configured:
+        return Path(configured)
+    cache_root = environ.get("XDG_CACHE_HOME", "").strip() or Path.home() / ".cache"
+    return Path(cache_root) / "narrare" / "models"
+
+
+def entry_state(entry: CatalogEntry, directory: Path) -> Literal["absent", "partial", "ready"]:
+    """Whether the entry's model is on disk: absent, mid-download, or verified.
+
+    ``ready`` needs the model file the entry names and a ``manifest.json``
+    whose ``sha256`` equals the entry's pin; ``partial`` means something is
+    under ``.partial/`` for this id — a download the downloader will either
+    move into place or clean up; anything else is ``absent``. A manifest that
+    cannot be read is not a ready model, whatever wrote it.
+    """
+    entry_dir = directory / entry.id
+    manifest_path = entry_dir / "manifest.json"
+    if manifest_path.is_file():
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except OSError, json.JSONDecodeError:
+            return "absent"
+        if manifest.get("sha256") == entry.sha256 and (entry_dir / entry.file).is_file():
+            return "ready"
+    partial = entry_dir / ".partial"
+    if partial.is_dir() and any(partial.iterdir()):
+        return "partial"
+    return "absent"
