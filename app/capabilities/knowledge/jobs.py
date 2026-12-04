@@ -42,7 +42,7 @@ from app.kernel.contracts.models import ENTITY_TYPES, Chapter, Novel, Scene
 from app.kernel.llm.audit import record_call
 from app.kernel.llm.resolution import require_provider
 from app.kernel.llm.structured import AuditedCall, MalformedAnswerError, ask_structured
-from app.kernel.prompts import prompt_fingerprint, render
+from app.kernel.prompts import prompt_fingerprint, prompt_sources, render
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -567,13 +567,20 @@ async def check_consistency(
     # Only the chapters a pass will carry are referenced: a skipped chapter
     # was never read, so it leaves no version behind.
     sent = [chapter for group in groups for chapter in group]
-    sources = [source for chapter in sent for source in sources_by_chapter.get(chapter.id, [])]
-    versions = await materialise_scenes(session, job.user_id, sources)
+    scene_sources = [
+        source for chapter in sent for source in sources_by_chapter.get(chapter.id, [])
+    ]
+    versions = await materialise_scenes(session, job.user_id, scene_sources)
 
     resolved = await require_provider(session, job.user_id, "knowledge.check-consistency")
+    # One snapshot for the fingerprint and every group's render: an override
+    # saved between groups cannot move the provider prompt away from the
+    # recorded ``prompt_version`` (READ COMMITTED — the re-read would land on
+    # the newer row). The hash is computed over the same map the renders use.
+    sources = await prompt_sources(session, job.user_id, CONSISTENCY_KEY, novel_id)
     identity = PromptIdentity(
         CONSISTENCY_KEY,
-        await prompt_fingerprint(session, job.user_id, CONSISTENCY_KEY, novel_id),
+        await prompt_fingerprint(session, job.user_id, CONSISTENCY_KEY, novel_id, sources=sources),
     )
     run = await start_run(
         session,
@@ -622,8 +629,10 @@ async def check_consistency(
         # A re-run must not inherit the previous run's percentage.
         await report(0)
     for group in groups:
-        # Render through the effective chain so a saved override that includes
-        # another registered key resolves instead of being refused include-missing.
+        # Render through the snapshot: the entry source and every include
+        # come from the map the run recorded, so each group renders exactly
+        # what the fingerprint hashed. (Without the snapshot the chain would
+        # re-read the effective rows and could drift mid-run.)
         rendered = await render(
             session,
             job.user_id,
@@ -633,6 +642,8 @@ async def check_consistency(
                 chapters=[(chapter.title, prose.get(chapter.id, "")) for chapter in group],
             ),
             novel_id=novel_id,
+            source=sources[CONSISTENCY_KEY],
+            sources=sources,
         )
         found = await ask_structured(
             resolved.provider,

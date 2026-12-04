@@ -32,7 +32,7 @@ from app.kernel.jobs.models import Job
 from app.kernel.llm.audit import record_call
 from app.kernel.llm.fake import FakeProvider
 from app.kernel.llm.resolution import ResolvedProvider
-from app.kernel.prompts import prompt_fingerprint
+from app.kernel.prompts import prompt_fingerprint, prompt_sources
 from app.kernel.prompts.models import PromptTemplateRepository
 
 
@@ -344,6 +344,180 @@ async def test_an_unknown_include_is_the_refusal_the_render_names() -> None:
             await _check_fingerprint(session, novel.id)
     assert refused.value.reason == "include-missing"
     assert refused.value.name == "knowledge.no-such-prompt"
+
+
+async def test_an_extends_override_changes_the_version_with_its_parent() -> None:
+    """``{% extends %}`` names a load the renderer's loader serves: the parent's
+    source is inside the closure, and moving it moves the fingerprint."""
+    async with Session() as session:
+        novel = await _seed_novel(session)
+        repository = PromptTemplateRepository(session, LOCAL_USER_ID)
+        before = await _check_fingerprint(session, novel.id)
+        await repository.save(CONSISTENCY_KEY, "{% extends 'knowledge.extract-entities' %}", None)
+        with_extends = await _check_fingerprint(session, novel.id)
+        await repository.save(EXTRACTION_KEY, "Override {{ purpose_line }}", None)
+        after = await _check_fingerprint(session, novel.id)
+        await session.commit()
+    assert with_extends != before
+    assert after != with_extends
+
+
+async def test_an_import_override_changes_the_version_with_its_module() -> None:
+    """``{% import %}`` names a module the loader serves: its source is in the
+    closure (``{% from %}`` reaches the same node), and moving it moves the
+    fingerprint."""
+    async with Session() as session:
+        novel = await _seed_novel(session)
+        repository = PromptTemplateRepository(session, LOCAL_USER_ID)
+        before = await _check_fingerprint(session, novel.id)
+        await repository.save(
+            CONSISTENCY_KEY, "{% import 'knowledge.extract-entities' as helpers %}", None
+        )
+        with_import = await _check_fingerprint(session, novel.id)
+        await repository.save(EXTRACTION_KEY, "Override {{ purpose_line }}", None)
+        after = await _check_fingerprint(session, novel.id)
+        await session.commit()
+    assert with_import != before
+    assert after != with_import
+
+
+async def test_a_list_include_changes_the_version_with_its_winner() -> None:
+    """A list-form include puts its FIRST member in the closure — the loader's
+    only candidate: ``select_template`` never falls through past our loader's
+    refusal, so only the winner's source moving moves the fingerprint."""
+    async with Session() as session:
+        novel = await _seed_novel(session)
+        repository = PromptTemplateRepository(session, LOCAL_USER_ID)
+        before = await _check_fingerprint(session, novel.id)
+        await repository.save(
+            CONSISTENCY_KEY,
+            "{% include ['knowledge.extract-entities', 'knowledge.check-consistency'] %}",
+            None,
+        )
+        with_list = await _check_fingerprint(session, novel.id)
+        await repository.save(EXTRACTION_KEY, "Override {{ purpose_line }}", None)
+        after = await _check_fingerprint(session, novel.id)
+        await session.commit()
+    assert with_list != before
+    assert after != with_list
+
+
+async def test_a_list_refuses_an_unresolvable_first_member_like_the_loader() -> None:
+    """The loader-exact list rule: only ``group[0]`` can load. An unknown
+    first member is the named refusal — ``select_template`` never falls
+    through to the second member, because our loader raises
+    ``PromptRenderError``, not ``TemplateNotFound``, and that is exactly what
+    the render does with the same template."""
+    from app.kernel.prompts import PromptRenderError
+
+    async with Session() as session:
+        novel = await _seed_novel(session)
+        await PromptTemplateRepository(session, LOCAL_USER_ID).save(
+            CONSISTENCY_KEY,
+            "{% include ['knowledge.no-such-prompt', 'knowledge.extract-entities'] %}",
+            None,
+        )
+        with pytest.raises(PromptRenderError) as refused:
+            await _check_fingerprint(session, novel.id)
+    assert refused.value.reason == "include-missing"
+    assert refused.value.name == "knowledge.no-such-prompt"
+    # The construction mirrors rendering._IncludeLoader.get_source exactly:
+    # same sentence, the KeyError's own repr in the parentheses.
+    assert refused.value.detail == (
+        "the include chain has no source for 'knowledge.no-such-prompt' "
+        "(\"unknown prompt key: 'knowledge.no-such-prompt'\")"
+    )
+
+
+async def test_a_list_tail_change_does_not_move_the_version() -> None:
+    """Only ``group[0]`` is in the closure: the winner-first list's tail — a
+    resolvable key the loader would never serve — can change its source
+    without moving ``prompt_version``. The winner's own source moving does."""
+    async with Session() as session:
+        novel = await _seed_novel(session)
+        repository = PromptTemplateRepository(session, LOCAL_USER_ID)
+        await repository.save(
+            CONSISTENCY_KEY,
+            "{% include ['knowledge.extract-entities', 'writing.continuation'] %}",
+            None,
+        )
+        before = await _check_fingerprint(session, novel.id)
+        # The tail's source moves — a member the loader can never serve.
+        await repository.save("writing.continuation", "Tail override {{ purpose_line }}", None)
+        tail_moved = await _check_fingerprint(session, novel.id)
+        # The winner's source moves — the member the closure holds.
+        await repository.save(EXTRACTION_KEY, "Override {{ purpose_line }}", None)
+        winner_moved = await _check_fingerprint(session, novel.id)
+        await session.commit()
+    assert tail_moved == before  # the tail is not in the closure
+    assert winner_moved != tail_moved  # the winner is
+
+
+async def test_a_list_stops_at_its_winner_and_never_refuses_its_tail() -> None:
+    """The re-review's exact scenario: the winner is the first member and an
+    unknown member trails — the loader stops at the winner, the tail is never
+    loaded, so the fingerprint must not refuse what the renderer renders."""
+    async with Session() as session:
+        novel = await _seed_novel(session)
+        repository = PromptTemplateRepository(session, LOCAL_USER_ID)
+        await repository.save(
+            CONSISTENCY_KEY,
+            "{% include ['knowledge.extract-entities', 'knowledge.no-such-prompt'] %}",
+            None,
+        )
+        with_list = await _check_fingerprint(session, novel.id)
+        await repository.save(EXTRACTION_KEY, "Override {{ purpose_line }}", None)
+        after = await _check_fingerprint(session, novel.id)
+        await session.commit()
+    assert with_list is not None  # no refusal where the render has none
+    assert after != with_list
+
+
+async def test_a_list_where_nothing_resolves_is_the_named_refusal() -> None:
+    """A group whose every member fails to resolve is the render's own
+    ``include-missing``, named for the group's first member — what the
+    loader's refusal names for a list that loads nothing."""
+    from app.kernel.prompts import PromptRenderError
+
+    async with Session() as session:
+        novel = await _seed_novel(session)
+        await PromptTemplateRepository(session, LOCAL_USER_ID).save(
+            CONSISTENCY_KEY,
+            "{% include ['knowledge.nope-a', 'knowledge.nope-b'] %}",
+            None,
+        )
+        with pytest.raises(PromptRenderError) as refused:
+            await _check_fingerprint(session, novel.id)
+    assert refused.value.reason == "include-missing"
+    assert refused.value.name == "knowledge.nope-a"
+    # The construction mirrors rendering._IncludeLoader.get_source exactly.
+    assert refused.value.detail == (
+        "the include chain has no source for 'knowledge.nope-a' "
+        "(\"unknown prompt key: 'knowledge.nope-a'\")"
+    )
+
+
+async def test_the_fingerprint_hashes_the_snapshot_it_is_given() -> None:
+    """The recorded identity covers the snapshot, not a re-read: `prompt_sources`'s
+    map in, same hash out — even after the chain moved on."""
+    async with Session() as session:
+        novel = await _seed_novel(session)
+        repository = PromptTemplateRepository(session, LOCAL_USER_ID)
+        await repository.save(CONSISTENCY_KEY, "First {{ purpose_line }}", None)
+        snapshot = await prompt_sources(session, LOCAL_USER_ID, CONSISTENCY_KEY, novel.id)
+        before = await prompt_fingerprint(
+            session, LOCAL_USER_ID, CONSISTENCY_KEY, novel.id, sources=snapshot
+        )
+        # The database moves on; the given snapshot decides the hash, and a
+        # fresh walk answers differently — the divergence the snapshot seals.
+        await repository.save(CONSISTENCY_KEY, "Second {{ purpose_line }}", None)
+        after = await prompt_fingerprint(
+            session, LOCAL_USER_ID, CONSISTENCY_KEY, novel.id, sources=snapshot
+        )
+        re_read = await prompt_fingerprint(session, LOCAL_USER_ID, CONSISTENCY_KEY, novel.id)
+        await session.commit()
+    assert after == before
+    assert re_read != before
 
 
 async def test_another_users_version_is_the_scoped_absence() -> None:

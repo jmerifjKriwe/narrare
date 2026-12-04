@@ -19,6 +19,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession  # noqa: TC002
 
 from app.api.main import app
+from app.capabilities.knowledge.prompts import CONSISTENCY_KEY
 from app.capabilities.knowledge.tests.conftest import DATABASE
 from app.kernel.contracts.models import Novel
 from app.kernel.db.session import Session
@@ -736,6 +737,46 @@ def _findings_json(*summaries: str) -> str:
     )
 
 
+class _MidrunSaveProvider:
+    """A provider whose first answer saves a novel-scope override first.
+
+    The save rides its own session and its own transaction — exactly what a
+    concurrent tab saving an override looks like to the lane: it lands
+    between the first group's render and the second's."""
+
+    def __init__(self, answers: tuple[str, ...], novel_id: UUID) -> None:
+        self.answers = list(answers)
+        self.novel_id = novel_id
+        self.requests: list[CompletionRequest] = []
+        self.saved = False
+
+    def describe(self) -> str:
+        """Identify the provider that saves an override mid-run."""
+        return "scripted"
+
+    def configuration_problems(self) -> list[str]:
+        """Report that this deterministic provider needs no configuration."""
+        return []
+
+    async def stream(self, request: CompletionRequest) -> AsyncIterator[CompletionEvent]:
+        """Record the request; before the first answer, save the override."""
+        from app.kernel.auth import LOCAL_USER_ID
+        from app.kernel.prompts.models import PromptTemplateRepository
+
+        self.requests.append(request)
+        if not self.saved:
+            self.saved = True
+            async with Session() as session:
+                await PromptTemplateRepository(session, LOCAL_USER_ID).save(
+                    CONSISTENCY_KEY,
+                    "Midrun override {{ purpose_line }} {{ grounding }} {{ chapters }}",
+                    self.novel_id,
+                )
+                await session.commit()
+        yield Delta(text=self.answers.pop(0))
+        yield DONE
+
+
 async def test_a_novel_beyond_the_bound_is_checked_in_groups(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -856,6 +897,68 @@ async def test_a_novel_of_only_skipped_chapters_still_leaves_one_run(
     assert rows("SELECT count(*) FROM analysis_runs") == [(1,)]
     assert rows("SELECT count(*) FROM run_sources") == [(0,)]
     assert rows("SELECT count(*) FROM llm_calls") == [(0,)]
+
+
+async def test_an_override_saved_midrun_moves_neither_the_prompts_nor_the_version(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """One run, one prompt snapshot: the override a concurrent save lands
+    between the groups moves neither the sent prompts nor the recorded
+    ``prompt_version``. Two identical chapters pack into two groups whose
+    renders differ by nothing but the snapshot's source — so byte-identical
+    prompts are the pin (design §9.3: the fingerprint is the recorded
+    prompt's identity, and the renders read the same snapshot it hashed)."""
+    import app.capabilities.knowledge.jobs as jobs
+    from app.kernel.auth import LOCAL_USER_ID
+    from app.kernel.prompts import prompt_fingerprint, prompt_sources
+
+    async with _client() as client:
+        novel = await client.post("/api/writing/novels", json={"title": "Zwei gleiche"})
+        novel_id = novel.json()["id"]
+        # Two chapters over half the bound: two groups, and — same title, same
+        # body — two renders that differ by nothing but the prompt source.
+        for _ in range(2):
+            chapter = await client.post(
+                f"/api/writing/novels/{novel_id}/chapters", json={"title": "Gleich"}
+            )
+            await client.post(
+                f"/api/writing/chapters/{chapter.json()['id']}/scenes",
+                json={"body": "x" * 12_000},
+            )
+
+    # The chain before the run: the handler must fingerprint and render
+    # exactly these sources, whatever lands mid-run.
+    async with Session() as session:
+        snapshot = await prompt_sources(session, LOCAL_USER_ID, CONSISTENCY_KEY, UUID(novel_id))
+        pre_version = await prompt_fingerprint(
+            session, LOCAL_USER_ID, CONSISTENCY_KEY, UUID(novel_id), sources=snapshot
+        )
+
+    provider = _MidrunSaveProvider(
+        (_findings_json("Mira altert"), _findings_json("Tom altert")), UUID(novel_id)
+    )
+    monkeypatch.setattr(jobs, "require_provider", _resolving(provider))
+    async with _client() as client:
+        job_id = await _enqueue_check(client, novel_id)
+        assert await _run_lane_once() is True
+        done = (await client.get(f"/api/jobs/{job_id}")).json()
+
+    assert done["status"] == "done"
+    assert len(provider.requests) == 2
+    first = provider.requests[0].messages[0].content
+    second = provider.requests[1].messages[0].content
+    # (a) Both groups rendered the snapshot's source: byte-identical prompts,
+    # the override's ink in neither.
+    assert first == second
+    assert "Midrun override" not in first
+    assert "Midrun override" not in second
+    # (b) The recorded version is the pre-save snapshot's fingerprint — it did
+    # not move, although the chain under it did.
+    [(stored_version,)] = rows("SELECT prompt_version FROM analysis_runs")
+    assert stored_version == pre_version
+    async with Session() as session:
+        current = await prompt_fingerprint(session, LOCAL_USER_ID, CONSISTENCY_KEY, UUID(novel_id))
+    assert current != pre_version  # the chain moved; the snapshot held the version
 
 
 async def test_enqueueing_a_consistency_check_without_a_provider_answers_409(
