@@ -2,27 +2,31 @@
 
 The tiny model is a committed test asset (``app/kernel/testing/assets/tiny-embedder``):
 an 8-dimensional gather graph and a WordLevel tokenizer, generated once. The env
-tier's ``onnx`` map entry is Task 6's; until it lands, the targeted
-``onnx_env_entry`` fixture registers the stand-in builder for the tests that ride
-the environment — the map registration is the only simulated piece (controller
-ruling on this task's NEEDS_CONTEXT, 2026-12-04).
+tier's ``onnx`` map entry is production (Task 6): ``_from_catalog`` in
+``app/kernel/embeddings/__init__.py`` resolves ``NARRE_EMBEDDING_MODEL``, so
+every env-riding test here runs against the real map. The test catalog stands in
+for the shipped one because its entries carry no ``tiny-embedder-test`` — an
+environment override, not a simulated piece of the app.
 """
 
 import dataclasses
 import json
 import math
 import shutil
-from collections.abc import Iterator  # noqa: TC003
-from os import environ
+from collections.abc import Generator, Iterator  # noqa: TC003
 from pathlib import Path
 
 import pytest
 
 from app.kernel.configuration import validate_configuration
+from app.kernel.embeddings import get_embedding_provider
 from app.kernel.embeddings import onnx as onnx_embeddings
-from app.kernel.embeddings.catalog import CatalogEntry, catalog_entry, load_catalog, model_dir
+from app.kernel.embeddings.catalog import CatalogEntry, load_catalog
 from app.kernel.embeddings.onnx import OnnxEmbeddingProvider
+from app.kernel.embeddings.openai_compat import OpenAICompatibleEmbeddingProvider
 from app.kernel.errors import ErrorCode, NotConfiguredError
+from app.kernel.testing.vendor import EmbeddingsVendor
+from app.kernel.testing.vendor import embeddings_vendor as vendor_embeddings
 
 TEST_CATALOG = Path(__file__).resolve().parents[1] / "testing" / "assets" / "test-catalog.json"
 TINY_ASSETS = Path(__file__).resolve().parents[1] / "testing" / "assets" / "tiny-embedder"
@@ -44,41 +48,36 @@ def _install_tiny(entry: CatalogEntry, directory: Path) -> CatalogEntry:
     return entry
 
 
-def _from_catalog() -> OnnxEmbeddingProvider:
-    """The env tier's builder, exactly as task-6-brief.md defines ``_from_catalog``.
+@pytest.fixture
+def env_catalog(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The test catalog as the one the environment names.
 
-    Task 6 moves this body into ``app/kernel/embeddings/__init__.py`` unchanged
-    (controller ruling of 2026-12-04): read ``NARRE_EMBEDDING_MODEL``, refuse by
-    name when it is empty or unknown, else build the provider against the model
-    directory. Until that landing this test-side stand-in is the registration
-    the env-riding tests use — deliberately targeted, not autouse, so Task 6's
-    own tests still meet the real map and its RED ("unknown to the map") survives.
+    The production map entry resolves ``NARRE_EMBEDDING_MODEL`` through the
+    catalog, and the shipped one carries no ``tiny-embedder-test`` — this
+    override is the test environment, not a simulated piece of the app.
     """
-    entry_id = environ.get("NARRE_EMBEDDING_MODEL", "").strip()
-    entry = catalog_entry(entry_id) if entry_id else None
-    if entry is None:
-        known = ", ".join(known.id for known in load_catalog().entries)
-        raise RuntimeError(f"NARRE_EMBEDDING_MODEL must name a catalog entry; known: {known}")
-    return OnnxEmbeddingProvider(entry, model_dir())
-
-
-def install_onnx_env_entry(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The env tier's one simulated piece: the map registration.
-
-    Everything downstream — ``_from_catalog``'s shape, the provider, the start
-    validation, the request path — is production. The test catalog rides along
-    because the shipped one does not carry ``tiny-embedder-test``.
-    """
-    from app.kernel.embeddings import EMBEDDING_PROVIDERS
-
     monkeypatch.setenv("NARRE_EMBEDDING_CATALOG", str(TEST_CATALOG))
-    monkeypatch.setitem(EMBEDDING_PROVIDERS, "onnx", _from_catalog)
 
 
 @pytest.fixture
-def onnx_env_entry(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The targeted env-tier stand-in, only for the tests that ride the environment."""
-    install_onnx_env_entry(monkeypatch)
+def tmp_model_dir(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, env_catalog: None) -> Path:
+    """The model directory the env tier reads: ``NARRE_MODEL_DIR`` at a tmp path."""
+    directory = tmp_path / "models"
+    monkeypatch.setenv("NARRE_MODEL_DIR", str(directory))
+    return directory
+
+
+@pytest.fixture
+def tiny_installed(entry: CatalogEntry, tmp_model_dir: Path) -> CatalogEntry:
+    """The tiny entry's files under the model directory: a completed download."""
+    return _install_tiny(entry, tmp_model_dir)
+
+
+@pytest.fixture
+def embeddings_vendor() -> Generator[EmbeddingsVendor]:
+    """The embeddings stand-in as a fixture, the way the env-tier test names it."""
+    with vendor_embeddings() as vendor:
+        yield vendor
 
 
 @pytest.fixture(autouse=True)
@@ -242,7 +241,7 @@ def test_a_missing_model_file_without_a_manifest_is_a_problem(
 
 
 def test_a_named_model_without_a_download_refuses_at_start(
-    entry: CatalogEntry, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, onnx_env_entry: None
+    entry: CatalogEntry, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, env_catalog: None
 ) -> None:
     monkeypatch.setenv("NARRE_EMBEDDING_PROVIDER", "onnx")
     monkeypatch.setenv("NARRE_EMBEDDING_MODEL", entry.id)
@@ -287,7 +286,7 @@ async def test_two_providers_share_one_tokenizer(entry: CatalogEntry, tmp_path: 
 
 
 def test_validate_configuration_does_not_load_the_model(
-    entry: CatalogEntry, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, onnx_env_entry: None
+    entry: CatalogEntry, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, env_catalog: None
 ) -> None:
     _install_tiny(entry, tmp_path)
     monkeypatch.setenv("NARRE_EMBEDDING_PROVIDER", "onnx")
@@ -295,3 +294,60 @@ def test_validate_configuration_does_not_load_the_model(
     monkeypatch.setenv("NARRE_MODEL_DIR", str(tmp_path))
     validate_configuration()
     assert onnx_embeddings._SESSIONS == {}  # pyright: ignore[reportPrivateUsage]  not loading is the pin
+
+
+def test_a_downloaded_entry_alone_serves_nothing(
+    monkeypatch: pytest.MonkeyPatch, tmp_model_dir: Path, tiny_installed: CatalogEntry
+) -> None:
+    monkeypatch.delenv("NARRE_EMBEDDING_PROVIDER", raising=False)
+    monkeypatch.delenv("NARRE_EMBEDDING_MODEL", raising=False)
+    assert get_embedding_provider() is None
+
+
+def test_the_env_entry_onnx_serves_the_named_catalog_entry(
+    monkeypatch: pytest.MonkeyPatch, tmp_model_dir: Path, tiny_installed: CatalogEntry
+) -> None:
+    monkeypatch.setenv("NARRE_EMBEDDING_PROVIDER", "onnx")
+    monkeypatch.setenv("NARRE_EMBEDDING_MODEL", "tiny-embedder-test")
+    provider = get_embedding_provider()
+    assert isinstance(provider, OnnxEmbeddingProvider) and provider.describe() == (
+        "onnx model=tiny-embedder-test"
+    )
+
+
+def test_onnx_without_a_model_name_refuses_by_name(
+    monkeypatch: pytest.MonkeyPatch, tmp_model_dir: Path
+) -> None:
+    monkeypatch.setenv("NARRE_EMBEDDING_PROVIDER", "onnx")
+    monkeypatch.delenv("NARRE_EMBEDDING_MODEL", raising=False)
+    with pytest.raises(RuntimeError, match="NARRE_EMBEDDING_MODEL"):
+        get_embedding_provider()
+
+
+def test_the_unknown_model_refusal_names_exactly_the_catalogs_ids(
+    monkeypatch: pytest.MonkeyPatch, tmp_model_dir: Path, env_catalog: None
+) -> None:
+    """The refusal's known list is the active catalog's own ids, never a copy.
+
+    The catalog churns — Task 9 adds and retires entries — so a hardcoded list
+    would go stale and the refusal would lie about what is known.
+    """
+    monkeypatch.setenv("NARRE_EMBEDDING_PROVIDER", "onnx")
+    monkeypatch.setenv("NARRE_EMBEDDING_MODEL", "no-such-entry")
+    with pytest.raises(RuntimeError) as raised:
+        get_embedding_provider()
+    known = str(raised.value).split("; known: ", 1)[1].split(", ")
+    assert known == [entry.id for entry in load_catalog().entries]
+
+
+def test_the_env_entry_wins_over_a_downloaded_entry(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_model_dir: Path,
+    tiny_installed: CatalogEntry,
+    embeddings_vendor: EmbeddingsVendor,
+) -> None:
+    monkeypatch.setenv("NARRE_EMBEDDING_PROVIDER", "openai-compatible")
+    monkeypatch.setenv("NARRE_EMBEDDING_BASE_URL", embeddings_vendor.base_url)
+    monkeypatch.setenv("NARRE_EMBEDDING_MODEL", "vendor")
+    provider = get_embedding_provider()
+    assert isinstance(provider, OpenAICompatibleEmbeddingProvider)

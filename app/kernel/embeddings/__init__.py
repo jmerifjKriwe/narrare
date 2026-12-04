@@ -10,7 +10,11 @@ every AI surface says so — because the ``fake`` entry matches words, not
 meaning, while document search and chat citations present its cosine as
 similarity. That fake serves only under the development switch
 ``NARRE_ALLOW_FAKE=1``; tests and a keyless demo set both. Real retrieval names
-``openai-compatible`` with its model and endpoint.
+``openai-compatible`` with its model and endpoint. A downloaded local model is
+the ``onnx`` entry: the environment names a catalog entry in
+``NARRE_EMBEDDING_MODEL`` and the adapter runs it in-process. A download alone
+serves nothing — no entry is served that the environment does not name — so a
+finished download changes no surface until then.
 
 No width is fixed anywhere in the schema: which model a user picks is not
 knowable, so the column accepts any width and the corpus guard
@@ -20,14 +24,34 @@ knowable, so the column accepts any width and the corpus guard
 from collections.abc import Callable  # noqa: TC003
 from os import environ
 
+from app.kernel.embeddings.catalog import catalog_entry, load_catalog, model_dir
 from app.kernel.embeddings.contract import EmbeddingProvider
 from app.kernel.embeddings.fake import FakeEmbeddingProvider
+from app.kernel.embeddings.onnx import OnnxEmbeddingProvider
 from app.kernel.embeddings.openai_compat import OpenAICompatibleEmbeddingProvider
 from app.kernel.errors import ErrorCode, NotConfiguredError
+
+
+def _from_catalog() -> OnnxEmbeddingProvider:
+    """The onnx entry's builder: the catalog entry ``NARRE_EMBEDDING_MODEL`` names.
+
+    An empty or unknown name refuses with the catalog's known ids. Only the
+    provider is built — no session loads at construction; the process caches
+    fill on the first ``embed``, and a download that is missing or unverified
+    is what ``configuration_problems`` reports at the start.
+    """
+    entry_id = environ.get("NARRE_EMBEDDING_MODEL", "").strip()
+    entry = catalog_entry(entry_id) if entry_id else None
+    if entry is None:
+        known = ", ".join(known.id for known in load_catalog().entries)
+        raise RuntimeError(f"NARRE_EMBEDDING_MODEL must name a catalog entry; known: {known}")
+    return OnnxEmbeddingProvider(entry, model_dir())
+
 
 EMBEDDING_PROVIDERS: dict[str, Callable[[], EmbeddingProvider]] = {
     "fake": FakeEmbeddingProvider,
     "openai-compatible": OpenAICompatibleEmbeddingProvider.from_environment,
+    "onnx": _from_catalog,
 }
 
 __all__ = [

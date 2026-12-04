@@ -1,7 +1,7 @@
 """Startup configuration is observable and fails fast on a mismatch."""
 
 import logging
-from typing import TYPE_CHECKING
+from pathlib import Path
 
 import pytest
 
@@ -12,9 +12,6 @@ from app.kernel.configuration import (
     validate_configuration,
 )
 from app.kernel.llm.resolution import environment_provider
-
-if TYPE_CHECKING:
-    from pathlib import Path
 
 LOOPBACK_ORIGINS = frozenset(
     {
@@ -210,7 +207,9 @@ def test_startup_validation_refuses_malformed_origins(
         validate_configuration()
 
 
-def test_the_catalog_builds_every_entry_it_advertises() -> None:
+def test_the_catalog_builds_every_entry_it_advertises(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     from app.kernel.embeddings import EMBEDDING_PROVIDERS
     from app.kernel.llm.resolution import ENV_PROVIDERS
 
@@ -219,7 +218,18 @@ def test_the_catalog_builds_every_entry_it_advertises() -> None:
         assert isinstance(provider.describe(), str), name
         assert isinstance(provider.configuration_problems(), list), name
 
+    # The onnx entry builds only what the environment names: the test catalog's
+    # tiny entry and a model directory of its own. The model name rides the onnx
+    # build alone — no other entry understands it — so every advertised entry
+    # builds and answers in its own honest environment, with no download on disk.
+    test_catalog = Path(__file__).resolve().parents[1] / "testing" / "assets" / "test-catalog.json"
+    monkeypatch.setenv("NARRE_EMBEDDING_CATALOG", str(test_catalog))
+    monkeypatch.setenv("NARRE_MODEL_DIR", str(tmp_path))
     for name, build in EMBEDDING_PROVIDERS.items():
+        if name == "onnx":
+            monkeypatch.setenv("NARRE_EMBEDDING_MODEL", "tiny-embedder-test")
+        else:
+            monkeypatch.delenv("NARRE_EMBEDDING_MODEL", raising=False)
         embeddings = build()
         assert isinstance(embeddings.describe(), str), name
         assert isinstance(embeddings.configuration_problems(), list), name

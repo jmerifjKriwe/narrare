@@ -238,19 +238,11 @@ async def test_reembed_without_an_embedding_provider_is_a_named_409() -> None:
     assert response.json()["detail"]["code"] == "embedding-not-configured"
 
 
-@pytest.fixture
-def onnx_env_entry(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The env tier's one simulated piece for the onnx upload test (Task 3 ruling of
-    2026-12-04): the map registration stands in until Task 6 lands it. The helper
-    lives beside the adapter's tests and moves into production unchanged there."""
-    from app.kernel.tests.test_onnx_embeddings import install_onnx_env_entry
-
-    install_onnx_env_entry(monkeypatch)
-
-
 async def test_an_upload_with_a_missing_model_file_answers_409_with_the_file_name(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, onnx_env_entry: None
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
+    """The upload rides the production ``onnx`` map entry: the missing download
+    is the named refusal, the file's own name, and no row is written."""
     catalog = Path(__file__).resolve().parents[3] / "kernel/testing/assets/test-catalog.json"
     monkeypatch.setenv("NARRE_EMBEDDING_CATALOG", str(catalog))
     monkeypatch.setenv("NARRE_EMBEDDING_PROVIDER", "onnx")
