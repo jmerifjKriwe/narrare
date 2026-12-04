@@ -596,6 +596,29 @@ def test_a_marked_ask_streams_stars_and_accepts_marks(page: Page, installed: Sta
     expect(page.get_by_role("button", name=PILL)).to_be_visible(timeout=10_000)
     expect(ghost.locator("em").first).to_have_text("Mira flüstert.")
     expect(ghost.locator("strong").first).to_have_text("Kavic")
+    # The drafted pending faces (D4), pinned as the browser computes them —
+    # inside the preview's own scope, so the accepted prose's rules are not
+    # the witness: em upright in the slanted voice, strong the heavier
+    # italic (600).
+    faces = page.evaluate(
+        """() => {
+            const scope = document.querySelector(
+                '[data-testid="ghost-preview"] .scene-ghost-prose',
+            );
+            const em = scope && scope.querySelector('em');
+            const strong = scope && scope.querySelector('strong');
+            if (!em || !strong) return null;
+            const emStyle = getComputedStyle(em);
+            const strongStyle = getComputedStyle(strong);
+            return {
+                em: { style: emStyle.fontStyle, weight: emStyle.fontWeight },
+                strong: { style: strongStyle.fontStyle, weight: strongStyle.fontWeight },
+            };
+        }"""
+    )
+    assert faces is not None, "the pending preview's scoped em/strong did not render"
+    assert faces["em"] == {"style": "normal", "weight": "400"}, faces
+    assert faces["strong"] == {"style": "italic", "weight": "600"}, faces
 
     # Tab accepts; the autosave carries the markers byte for byte.
     with page.expect_response(

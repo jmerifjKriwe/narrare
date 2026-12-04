@@ -39,6 +39,10 @@ pytestmark = [pytest.mark.e2e, pytest.mark.timeout(240)]
 
 BASE = WEB_URL
 PROSE = "Szenenprosa"  # the textbox's accessible name (editor.proseLabel)
+# The E2E checkout drives Linux/Windows chromium: the platform modifier label
+# the toggles draw is splitShortcutLabel's non-Apple branch ("Ctrl"), like the
+# German UI strings above assume the default locale.
+MODIFIER = "Ctrl"
 
 
 def _seed_scene(title: str = "Die Szene", body: str = "") -> tuple[str, str]:
@@ -1006,3 +1010,165 @@ def test_pasting_a_hash_line_never_opens_the_split(page: Page, installed: Stack)
     expect(_scene_rows(page)).to_have_count(1)
     assert _stored_scene_count(novel_id) == 1
     assert_accessible(page)
+
+
+def test_the_floating_control_toggles_presses_and_clears_axe_in_both_themes(
+    page: Page, installed: Stack
+) -> None:
+    """The drafting round's control (leg 5): the bar floats above a keyboard
+    selection — its bottom at or above the selection's top, near it
+    horizontally — queried by its own catalog name (the static row answers to
+    Blockformatierung, never by role alone). Ctrl+I and a pointer click on
+    Fett join both marks over the span (stored `__*…*__`, the form Task 1's
+    unit test pins), the pressed faces follow the caret onto unmarked words
+    and release, keyboard focus shows the drafted tooltip, axe holds with bar
+    and tooltip visible in light and dark. A locked scene (the split panel)
+    shows the read-only note instead of any chrome; zen draws none of it in
+    all three presets while the shortcuts still save marks."""
+    novel_id, scene_id = _seed_scene()
+    _open(page, novel_id)
+    box = page.get_by_role("textbox", name=PROSE)
+    bar = page.get_by_role("toolbar", name="Textformatierung")
+    block_row = page.get_by_role("group", name="Blockformatierung")
+    note = page.get_by_test_id("editor-read-only-note")
+
+    # The sentence, caret at its end: an empty selection floats no bar, and
+    # the static list/divider row stands under its own name.
+    with page.expect_response(
+        lambda r: f"/api/writing/scenes/{scene_id}" in r.url and r.request.method == "PUT"
+    ):
+        _type(page, "Der späte Nebel kam vom See.")
+    expect(bar).to_have_count(0)
+    expect(block_row).to_be_visible()
+    expect(note).to_have_count(0)
+
+    # Select the middle words by keyboard, so the bar's geometry is real —
+    # character steps only (word-jumps stop at word ends, one short of the
+    # word start): nine lefts put the caret after „kam", nine shifted lefts
+    # select the span „Nebel kam", bounded by spaces.
+    for _ in range(9):
+        box.press("ArrowLeft")
+    for _ in range(9):
+        box.press("Shift+ArrowLeft")
+    expect(bar).to_be_visible()
+
+    # Placement A: the bar's bottom sits at or above the selection's top (a
+    # few pixels' tolerance) and nears it horizontally — the bar is centred
+    # on the selection's own midpoint.
+    selection = page.evaluate(
+        """() => {
+            const rect = window.getSelection().getRangeAt(0).getBoundingClientRect();
+            return { top: rect.top, left: rect.left, right: rect.right };
+        }"""
+    )
+    bar_box = bar.bounding_box()
+    assert bar_box is not None
+    bar_bottom = bar_box["y"] + bar_box["height"]
+    # The anchor sits the bar's bottom 10px above the selection's top: the
+    # upper bound fails a bar pinned to the viewport's top edge, the lower
+    # one a bar dipping into the selection.
+    assert bar_bottom <= selection["top"] + 4, (bar_box, selection)
+    assert selection["top"] - bar_bottom <= 20, (bar_box, selection)
+    selection_mid = (selection["left"] + selection["right"]) / 2
+    bar_mid = bar_box["x"] + bar_box["width"] / 2
+    assert abs(bar_mid - selection_mid) < 60, (bar_box, selection)
+
+    # Ctrl+I presses the drafted face; the pointer click on Fett joins bold
+    # without dropping the selection (the bar takes the mousedown, the prose
+    # keeps it). The stored span is the underscore-safe both-marks form.
+    italic_button = bar.get_by_role("button", name="Kursiv")
+    bold_button = bar.get_by_role("button", name="Fett")
+    page.keyboard.press("Control+i")
+    expect(italic_button).to_have_attribute("aria-pressed", "true")
+    bold_button.click()
+    expect(bold_button).to_have_attribute("aria-pressed", "true")
+    await_stored_body(scene_id, "Der späte __*Nebel kam*__ vom See.")
+
+    # The pressed state follows the caret: the selection collapses to its
+    # right end and steps onto the plain word „vom" (caret 19 → 20, three
+    # shifted rights select v-o-m) — both toggles release.
+    box.press("ArrowRight")
+    box.press("ArrowRight")
+    for _ in range(3):
+        box.press("Shift+ArrowRight")
+    expect(bar).to_be_visible()
+    expect(bold_button).to_have_attribute("aria-pressed", "false")
+    expect(italic_button).to_have_attribute("aria-pressed", "false")
+
+    # Keyboard focus on a toggle shows the drafted tooltip (row 7): Tab
+    # reaches the bar from the prose, the arrow walk (page-level keys — the
+    # focus stays on the bar, locator presses would re-seat the prose and
+    # collapse the selection) moves it between the toggles, and each tooltip
+    # names its own label and keycap.
+    box.press("Tab")
+    expect(bold_button).to_be_focused()
+    expect(page.get_by_role("tooltip", name=f"Fett ({MODIFIER} + B)")).to_be_visible()
+    page.keyboard.press("ArrowRight")
+    expect(italic_button).to_be_focused()
+    expect(page.get_by_role("tooltip", name=f"Kursiv ({MODIFIER} + I)")).to_be_visible()
+    expect(page.get_by_role("tooltip", name=f"Fett ({MODIFIER} + B)")).not_to_be_visible()
+    # The axe floor holds with the bar and the tooltip standing (light face).
+    assert_accessible(page)
+
+    # The dark face: the shell adopts the theme at boot, so the flip rides a
+    # reload; the same selection, tooltip and axe floor hold on the tokens'
+    # dark halves (the pressed face is the massive amber pair there, D3).
+    set_theme("dark")
+    page.reload()
+    expect(page.locator("html")).to_have_attribute("data-theme", "dark")
+    box = page.get_by_role("textbox", name=PROSE)
+    bar = page.get_by_role("toolbar", name="Textformatierung")
+    italic_button = bar.get_by_role("button", name="Kursiv")
+    bold_button = bar.get_by_role("button", name="Fett")
+    # The reloaded document reads the marks back; the same span takes the
+    # same character steps from the caret's fresh start.
+    for _ in range(10):
+        box.press("ArrowRight")
+    for _ in range(9):
+        box.press("Shift+ArrowRight")
+    expect(bar).to_be_visible()
+    box.press("Tab")
+    expect(bold_button).to_be_focused()
+    expect(page.get_by_role("tooltip", name=f"Fett ({MODIFIER} + B)")).to_be_visible()
+    assert_accessible(page)
+
+    # A locked scene shows the note, never the chrome (D6): the split panel's
+    # lock takes the prose, the note stands where the bars would, and neither
+    # bar answers in any theme.
+    box = page.get_by_role("textbox", name=PROSE)
+    box.click()
+    page.keyboard.press("Control+End")
+    page.keyboard.press("Enter")
+    page.keyboard.type("## ")
+    panel = _split_panel(page)
+    expect(panel).to_be_visible()
+    expect(note).to_be_visible()
+    expect(note).to_have_text("Nur lesen — diese Szene ist gesperrt")
+    expect(bar).to_have_count(0)
+    expect(block_row).to_have_count(0)
+    panel.get_by_role("button", name="Abbrechen").click()
+    expect(panel).to_have_count(0)
+
+    # Zen draws no formatting chrome in all three presets — no toolbar role
+    # and no static row — and the shortcuts still save marks (the owner's
+    # shortcuts-only decision for the room).
+    page.keyboard.press("F9")
+    room = page.get_by_test_id("zen-mode")
+    expect(room).to_be_visible()
+    for preset in ("Absatz-Fokus", "Satz-Fokus", "Normal"):
+        room.get_by_role("button", name=preset, exact=True).click()
+        expect(page.get_by_role("toolbar", name="Textformatierung")).to_have_count(0)
+        expect(page.get_by_role("group", name="Blockformatierung")).to_have_count(0)
+    zen_box = room.get_by_role("textbox", name=PROSE)
+    zen_box.click()
+    page.keyboard.press("Control+End")
+    page.keyboard.press("Enter")
+    page.keyboard.type("Zwei Wörter")
+    page.keyboard.press("Home")
+    page.keyboard.press("Shift+End")
+    page.keyboard.press("Control+i")
+    page.keyboard.press("Control+b")
+    await_stored_body(
+        scene_id,
+        "Der späte __*Nebel kam*__ vom See.\n\n\\##\n\n__*Zwei Wörter*__",
+    )

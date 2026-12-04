@@ -16,6 +16,7 @@ publicHoistPattern:
   - "@tanstack/*"
   - "@tiptap/*"
   - "@testing-library/*"
+  - react-aria-components
   - vitest
 
 allowBuilds:
