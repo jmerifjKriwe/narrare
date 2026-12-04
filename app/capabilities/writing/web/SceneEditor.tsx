@@ -112,7 +112,7 @@ import type { EditorState, Selection } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import StarterKit from "@tiptap/starter-kit";
 import { Toolbar } from "react-aria-components";
-import { useCallback, useEffect, useReducer, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState } from "react";
 
 import { aiSetupPath } from "@shell/lib/api/errors";
 import { canonicalize, SCENE_PROFILE_ID } from "@shell/lib/content";
@@ -173,6 +173,10 @@ export function ghostTabAccepts(state: EditorState): boolean {
   return $from.index(0) === state.doc.childCount - 1 && $from.pos === $from.end();
 }
 
+/** The bar's gap under the seat — the one number the seat's style and the
+ *  seat's guard share, so neither can drift. */
+const BAR_GAP = 10;
+
 /** The prose's scroll region: the nearest ancestor that scrolls — the
  *  workspace stage's overflow-y-auto column — falling back to the prose
  *  element itself when nothing up the tree scrolls. */
@@ -189,10 +193,16 @@ function proseScrollRegion(dom: HTMLElement): HTMLElement {
 /** The floating control's seat (D1 — placement A): the selection's viewport
  *  rectangle read from the live view, the bar's anchor above it. Null when
  *  the selection is empty (the bar hides), when the view cannot answer yet,
- *  or when the selection has left the prose's scroll region — a seat
- *  scrolled out of the region's visible bounds would let the bar linger
- *  over the chrome above the prose and intercept its clicks. */
-function selectionAnchor(instance: Editor): { top: number; midX: number } | null {
+ *  when the selection has left the prose's scroll region, or when the bar's
+ *  full rendered face (seat − gap − measured height) would sit above the
+ *  region's top — a seat 5px below the bounds passes the top check alone
+ *  while the whole toolbar renders over the chrome above the prose. A
+ *  not-yet-measured height lets the seat check stand in; the mounted bar
+ *  measures itself and the next seat run carries the real face. */
+function selectionAnchor(
+  instance: Editor,
+  barHeight: number | null,
+): { top: number; midX: number } | null {
   const { from, to } = instance.state.selection;
   if (from === to) return null;
   try {
@@ -202,6 +212,7 @@ function selectionAnchor(instance: Editor): { top: number; midX: number } | null
     const region = proseScrollRegion(instance.view.dom);
     const bounds = region.getBoundingClientRect();
     if (top < bounds.top || top > bounds.bottom) return null;
+    if (barHeight !== null && top - BAR_GAP - barHeight < bounds.top) return null;
     return { top, midX: (start.left + end.right) / 2 };
   } catch {
     return null;
@@ -801,6 +812,10 @@ export function SceneEditor({
     [],
   );
 
+  // The bar's measured height: the seat guard can only reject a boundary
+  // seat once a real face has been measured. Null until then (jsdom's
+  // zero-height mounts never write it).
+  const barHeightRef = useRef<number | null>(null);
   const editor = useEditor({
     extensions: PROSE_EXTENSIONS,
     content: sceneDocFromText(body),
@@ -896,7 +911,7 @@ export function SceneEditor({
       // re-render, exactly as the pressed state already does).
       anchor:
         showControl && instance != null && instance.view !== undefined
-          ? selectionAnchor(instance)
+          ? selectionAnchor(instance, barHeightRef.current)
           : null,
     }),
   }) ?? {
@@ -960,6 +975,24 @@ export function SceneEditor({
       window.removeEventListener("resize", bumpViewport);
     };
   }, [barEligible]);
+
+  // The bar's rendered bounds join the seat: the guard above can only use a
+  // MEASURED height, so the mounted bar measures itself on every seat
+  // re-render (layout effect — the correction lands before the paint). A
+  // rendered top above the region's top hides the bar through the same bump
+  // the scrolls ride; once hidden, nothing measures again — only the seat
+  // logic (scroll or selection change) can re-set the anchor. No loop: the
+  // unmounted bar measures nothing, and an in-region face bumps nothing.
+  const barRef = useRef<HTMLDivElement | null>(null);
+  useLayoutEffect(() => {
+    const node = barRef.current;
+    if (node === null || editor === null) return;
+    const rect = node.getBoundingClientRect();
+    if (rect.height <= 0) return;
+    barHeightRef.current = rect.height;
+    const bounds = proseScrollRegion(editor.view.dom).getBoundingClientRect();
+    if (rect.top < bounds.top) bumpViewport();
+  });
 
   // The manuscript's language rides the ProseMirror element itself, so the
   // prose's own faces resolve there (globals.css's :lang() rules) and a
@@ -1251,11 +1284,12 @@ export function SceneEditor({
           taken so the pointer click cannot drop the selection it edits. */}
       {editor !== null && showControl && canEdit && format.anchor !== null && (
         <div
+          ref={barRef}
           data-testid="floating-format-bar"
           className="pointer-events-none fixed z-30"
           style={{
             left: format.anchor.midX,
-            top: format.anchor.top - 10,
+            top: format.anchor.top - BAR_GAP,
             transform: "translate(-50%, -100%)",
           }}
         >

@@ -596,6 +596,87 @@ describe("the floating formatting control — the drafting round's port", () => 
     await waitFor(() => expect(screen.getByRole("toolbar", { name: barName })).toBeTruthy());
   });
 
+  it("the bar's rendered top stays inside the region — a boundary seat hides it", async () => {
+    // HeyDeer second review (Low): the seat check alone passes a selection
+    // 5px below the region's top while the bar renders at seat − gap −
+    // height — its whole face above the region, over the ribbon. The
+    // mounted bar's own bounds belong to the seat: a rendered top above the
+    // region's top hides the bar, and scrolling back re-runs the seat logic
+    // under the standing-eligibility listener.
+    let instance: Editor | null = null;
+    render(
+      <SceneEditor
+        body="Ein Satz."
+        onChange={() => {}}
+        label="Prosa"
+        onReady={(editor) => {
+          instance = editor;
+        }}
+      />,
+    );
+    const box = await screen.findByRole("textbox");
+    const editor = await editorOf(() => instance);
+    const barName = de["writing.workspace.editor.formatting"];
+    const viewportRect = (top: number, height: number): DOMRect =>
+      ({
+        top,
+        bottom: top + height,
+        left: 0,
+        right: 400,
+        width: 400,
+        height,
+        x: 0,
+        y: top,
+        toJSON: () => ({}),
+      }) as DOMRect;
+    // Region top 0; the seat 5px below it — the boundary the seat check
+    // alone cannot judge. ProseMirror reads the seat through a Range, so
+    // both Range rects carry the mock.
+    const regionSpy = vi
+      .spyOn(box, "getBoundingClientRect")
+      .mockReturnValue(viewportRect(0, 600));
+    const rangeRectSpy = vi
+      .spyOn(Range.prototype, "getBoundingClientRect")
+      .mockReturnValue(viewportRect(5, 15));
+    const rangeRectsSpy = vi
+      .spyOn(Range.prototype, "getClientRects")
+      .mockReturnValue([viewportRect(5, 15)] as unknown as DOMRectList);
+    act(() => {
+      editor.commands.setTextSelection({ from: 1, to: 4 });
+    });
+    // First appearance: no measured height yet, the seat check stands in —
+    // the bar mounts and measures itself.
+    await waitFor(() => expect(screen.getByRole("toolbar", { name: barName })).toBeTruthy());
+    const barSpy = vi
+      .spyOn(screen.getByTestId("floating-format-bar"), "getBoundingClientRect")
+      .mockReturnValue(viewportRect(-43, 38));
+    try {
+      act(() => {
+        window.dispatchEvent(new Event("scroll"));
+      });
+      // The measured rendered top sits above the region: the bar hides.
+      await waitFor(() => expect(screen.queryByRole("toolbar", { name: barName })).toBeNull());
+      // The same boundary geometry keeps it hidden — no measurement loop.
+      act(() => {
+        window.dispatchEvent(new Event("scroll"));
+      });
+      expect(screen.queryByRole("toolbar", { name: barName })).toBeNull();
+      // The seat moves comfortably inside: the scroll re-seat restores the
+      // bar — with room for its full rendered face.
+      rangeRectSpy.mockReturnValue(viewportRect(60, 15));
+      rangeRectsSpy.mockReturnValue([viewportRect(60, 15)] as unknown as DOMRectList);
+      act(() => {
+        window.dispatchEvent(new Event("scroll"));
+      });
+      await waitFor(() => expect(screen.getByRole("toolbar", { name: barName })).toBeTruthy());
+    } finally {
+      regionSpy.mockRestore();
+      rangeRectSpy.mockRestore();
+      rangeRectsSpy.mockRestore();
+      barSpy.mockRestore();
+    }
+  });
+
   it("the toggles carry names, keycaps and pressed state", async () => {
     const onChange = vi.fn();
     let instance: Editor | null = null;
