@@ -172,9 +172,9 @@ async def test_unknown_key_is_a_key_error() -> None:
 
 @pytest.mark.usefixtures("two_users", "toy_registry")
 async def test_a_snapshot_serves_the_saved_chain_and_refuses_the_unknown() -> None:
-    """With ``sources`` the chain is frozen to the map: every include is
-    served from it, and a name the map does not hold is the loader's named
-    refusal — the snapshot is a closed world, never a fresh fetch."""
+    """With ``sources`` the map serves the constant closure it holds, and a
+    name outside it resolves through the live chain as always — so an
+    unregistered key still earns the loader's named ``include-missing``."""
     async with Session() as session:
         repo = PromptTemplateRepository(session, OWNER)
         await repo.save("toy.ask", "A[{% include 'toy.frame' %}]", None)
@@ -223,6 +223,32 @@ async def test_a_dependency_saved_after_the_snapshot_does_not_change_the_render(
     assert frozen == "A[OLD]"
     assert fresh == "A[NEW]"  # without the snapshot, the override lands
     assert still == "A[OLD]"  # with it, the render stays the recorded chain
+
+
+@pytest.mark.usefixtures("two_users", "toy_registry")
+async def test_a_computed_include_resolves_through_the_live_chain() -> None:
+    """The snapshot freezes the constant closure, not every name a template
+    can compute: an override the save gate accepts — one that sets the
+    include target in a statement — renders under ``sources=`` through the
+    live chain, byte-identically to the un-frozen render. A frozen map that
+    refused such a name would break a previously-working override."""
+    async with Session() as session:
+        repo = PromptTemplateRepository(session, OWNER)
+        await repo.save(
+            "toy.ask",
+            "A[{% set target = 'toy.frame' %}{% include target %}]",
+            None,
+        )
+        await repo.save("toy.frame", "FRAME-OVERRIDE", None)
+        await session.commit()
+        snapshot = await prompt_sources(session, OWNER, "toy.ask", None)
+        frozen = await render(
+            session, OWNER, "toy.ask", {}, source=snapshot["toy.ask"], sources=snapshot
+        )
+        plain = await render(session, OWNER, "toy.ask", {})
+    assert snapshot.keys() == {"toy.ask"}  # the computed name is not in the closure
+    assert frozen == "A[FRAME-OVERRIDE]"  # the live chain serves the computed name
+    assert plain == frozen  # byte-identical to the un-frozen render
 
 
 @pytest.mark.usefixtures("two_users", "toy_registry")
