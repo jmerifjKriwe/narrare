@@ -27,6 +27,7 @@ from scripts.embedding_eval.__main__ import (
     build_provider,
     default_fingerprint,
     embed_in_batches,
+    embed_texts,
     main,
     render_report,
     run_bench,
@@ -168,7 +169,7 @@ class _StubProvider:
     def configuration_problems(self) -> list[str]:
         return []
 
-    async def embed(self, texts: Sequence[str]) -> list[list[float]]:
+    async def embed(self, texts: Sequence[str], role: str = "passage") -> list[list[float]]:
         base = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]
         return [base[i % 3][: self.width] for i in range(len(texts) - self.drop)]
 
@@ -436,7 +437,7 @@ class _WidthProvider:
     def configuration_problems(self) -> list[str]:
         return []
 
-    async def embed(self, texts: Sequence[str]) -> list[list[float]]:
+    async def embed(self, texts: Sequence[str], role: str = "passage") -> list[list[float]]:
         self.calls += 1
         width = self.chunk_width if self.calls == 1 else self.query_width
         return [[1.0] * width for _ in texts]
@@ -703,7 +704,7 @@ class _ZeroProvider:
     def configuration_problems(self) -> list[str]:
         return []
 
-    async def embed(self, texts: Sequence[str]) -> list[list[float]]:
+    async def embed(self, texts: Sequence[str], role: str = "passage") -> list[list[float]]:
         return [[0.0, 0.0, 0.0] for _ in texts]
 
 
@@ -779,7 +780,7 @@ class _LeakyProvider:
     def configuration_problems(self) -> list[str]:
         return []
 
-    async def embed(self, texts: Sequence[str]) -> list[list[float]]:
+    async def embed(self, texts: Sequence[str], role: str = "passage") -> list[list[float]]:
         return [[1.0, 0.0] for _ in texts]
 
 
@@ -1098,6 +1099,27 @@ def test_default_fingerprint_is_the_default_corpus() -> None:
     assert default_fingerprint() == fingerprint(corpus, 800, 5)
 
 
+async def test_embed_texts_passes_the_role_to_every_provider() -> None:
+    class _RoleProvider:
+        def __init__(self) -> None:
+            self.roles: list[str] = []
+
+        def describe(self) -> str:
+            return "stub"
+
+        def configuration_problems(self) -> list[str]:
+            return []
+
+        async def embed(self, texts: Sequence[str], role: str = "passage") -> list[list[float]]:
+            self.roles.append(role)
+            return [[1.0, 0.0] for _ in texts]
+
+    provider = _RoleProvider()
+    await embed_texts(provider, ["a"], "query")
+    await embed_texts(provider, ["b"], "passage")
+    assert provider.roles == ["query", "passage"]
+
+
 async def test_embed_in_batches_splits_and_keeps_order() -> None:
     class _BatchedEmbedder:
         def __init__(self) -> None:
@@ -1124,7 +1146,7 @@ async def test_run_bench_embeds_in_batches(tmp_path: Path) -> None:
         def configuration_problems(self) -> list[str]:
             return []
 
-        async def embed(self, texts: Sequence[str]) -> list[list[float]]:
+        async def embed(self, texts: Sequence[str], role: str = "passage") -> list[list[float]]:
             self.calls += 1
             return [[1.0, 0.0] for _ in texts]
 

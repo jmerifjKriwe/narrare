@@ -486,7 +486,7 @@ class _ExplodingEmbedding:
     def configuration_problems(self) -> list[str]:
         return []
 
-    async def embed(self, texts: Sequence[str]) -> list[list[float]]:
+    async def embed(self, texts: Sequence[str], role: str = "passage") -> list[list[float]]:
         raise AssertionError(f"an entity write must not embed: {texts!r}")
 
 

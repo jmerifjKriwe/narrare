@@ -1,6 +1,6 @@
 """Knowledge base against the real database: ingest, chunk, embed, search."""
 
-from collections.abc import Sequence  # noqa: TC003
+from collections.abc import AsyncIterator, Sequence  # noqa: TC003
 from uuid import UUID
 
 import pytest
@@ -15,6 +15,7 @@ from app.kernel.db.session import Session
 from app.kernel.db.testsupport import seed_user
 from app.kernel.embeddings import FakeEmbeddingProvider, get_embedding_provider
 from app.kernel.retrieval import EmbeddingMismatchError
+from app.kernel.testing.streams import RecordingEmbeddings
 
 pytestmark = pytest.mark.timeout(60)
 
@@ -64,6 +65,41 @@ async def test_search_returns_the_passage_with_the_term() -> None:
         assert hits[0]["document_title"] == "Notizen"
 
 
+@pytest.fixture
+async def recording_embeddings() -> RecordingEmbeddings:
+    return RecordingEmbeddings()
+
+
+@pytest.fixture
+async def service(
+    recording_embeddings: RecordingEmbeddings,
+) -> AsyncIterator[KnowledgeService]:
+    async with Session() as session:
+        yield KnowledgeService(session, LOCAL_USER_ID, recording_embeddings)
+
+
+async def test_search_embeds_the_question_as_a_query(
+    service: KnowledgeService, recording_embeddings: RecordingEmbeddings
+) -> None:
+    await service.search("wer erwarb das Haus", limit=5)
+    assert recording_embeddings.roles == ["query"]
+
+
+async def test_ingest_embeds_the_chunks_as_passages(
+    service: KnowledgeService, recording_embeddings: RecordingEmbeddings
+) -> None:
+    await service.ingest("Notizen", "Ein einzelner Absatz.")
+    assert recording_embeddings.roles == ["passage"]
+
+
+async def test_reembed_embeds_the_chunks_as_passages(
+    service: KnowledgeService, recording_embeddings: RecordingEmbeddings
+) -> None:
+    await _ingest("Leuchtturm am Horizont.")
+    await service.reembed()
+    assert recording_embeddings.roles == ["passage"]
+
+
 async def test_another_users_document_is_not_searchable() -> None:
     await seed_user(OTHER_USER)
     async with Session() as session:
@@ -100,7 +136,7 @@ def test_chunking_keeps_paragraphs_whole() -> None:
 class _OtherModel:
     """A second model at another width: same contract, other answer."""
 
-    async def embed(self, texts: Sequence[str]) -> list[list[float]]:
+    async def embed(self, texts: Sequence[str], role: str = "passage") -> list[list[float]]:
         return [[0.25] * 768 for _ in texts]
 
     def describe(self) -> str:

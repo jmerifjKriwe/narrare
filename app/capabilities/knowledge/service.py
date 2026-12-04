@@ -330,7 +330,7 @@ class KnowledgeService:
 
     async def search(self, query: str, limit: int) -> Sequence[Passage]:
         embeddings = require_embedding_provider(self.embeddings)
-        [vector] = await embeddings.embed([query])
+        [vector] = await embeddings.embed([query], role="query")
         return await self.passages.search(vector, limit)
 
     async def reembed(self) -> ReembedResult:

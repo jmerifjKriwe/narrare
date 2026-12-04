@@ -276,3 +276,11 @@ def test_the_description_names_a_configured_truncation_hint() -> None:
         "https://api.openai.com/v1", model="text-embedding-3-small", dimensions=384
     ).describe()
     assert "dimensions=384" in described
+
+
+async def test_the_http_adapter_accepts_a_role_and_ignores_it() -> None:
+    with vendor_server(body=_response([_vector(1.0, 768)])) as vendor:
+        provider = _provider(vendor.base_url)
+        plain = await provider.embed(["ein Text"])
+        queried = await provider.embed(["ein Text"], role="query")
+    assert plain == queried

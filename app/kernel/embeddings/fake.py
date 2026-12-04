@@ -31,5 +31,6 @@ class FakeEmbeddingProvider:
     def configuration_problems(self) -> list[str]:
         return []
 
-    async def embed(self, texts: Sequence[str]) -> list[list[float]]:
+    async def embed(self, texts: Sequence[str], role: str = "passage") -> list[list[float]]:
+        """One vector per text; the role is ignored — the fake keeps one space."""
         return [_embed(text) for text in texts]

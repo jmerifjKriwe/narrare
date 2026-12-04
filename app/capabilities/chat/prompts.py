@@ -387,7 +387,7 @@ async def _assemble_live(context: LiveTestContext) -> AssembledContext:
     only the kernel, so the registry's import-time build never cycles.
     """
     embeddings = require_embedding_provider(context.embeddings)
-    [vector] = await embeddings.embed([_SAMPLE_QUESTION])
+    [vector] = await embeddings.embed([_SAMPLE_QUESTION], role="query")
     passages = await PassageRepository(context.session, context.user_id).search(
         vector, RETRIEVAL_LIMIT
     )

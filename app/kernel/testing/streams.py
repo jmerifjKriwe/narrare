@@ -2,13 +2,14 @@
 audits; ``event_names`` parses an SSE body into its frames' names, so a
 test counts frames, not substrings."""
 
-from collections.abc import AsyncIterator  # noqa: TC003
+from collections.abc import AsyncIterator, Sequence  # noqa: TC003
 from typing import TYPE_CHECKING
 
 import pytest
 from anyio import Event, sleep_forever
 from starlette.requests import ClientDisconnect
 
+from app.kernel.embeddings.fake import FakeEmbeddingProvider
 from app.kernel.llm.contract import DONE, CompletionEvent, CompletionRequest, Delta, Usage
 from app.kernel.llm.fake import FakeProvider
 
@@ -35,6 +36,22 @@ class StreamProbeProvider(FakeProvider):
             self.waiting.set()
             await sleep_forever()
         yield DONE
+
+
+class RecordingEmbeddings(FakeEmbeddingProvider):
+    """The embedding fake with the role of every call recorded, for assertions.
+
+    The vectors are the fake's own, so retrieval behaves as it does against
+    the catalog fake; ``roles`` is what the contract now carries and the
+    tests assert on.
+    """
+
+    def __init__(self) -> None:
+        self.roles: list[str] = []
+
+    async def embed(self, texts: Sequence[str], role: str = "passage") -> list[list[float]]:
+        self.roles.append(role)
+        return await super().embed(texts)
 
 
 async def interrupt_response(

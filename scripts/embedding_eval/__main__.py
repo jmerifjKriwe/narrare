@@ -30,6 +30,7 @@ from scripts.embedding_eval.metrics import mrr_at, rank_chunks, recall_at
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
+    from typing import Literal
 
 SCHEMA = 1
 DEFAULT_CHUNK_SIZE = 800
@@ -128,7 +129,10 @@ def build_chunks(corpus: Corpus, chunk_size: int) -> list[tuple[str, str]]:
 
 
 async def embed_in_batches(
-    provider: EmbeddingProvider, texts: list[str], role: str, batch_size: int
+    provider: EmbeddingProvider,
+    texts: list[str],
+    role: Literal["passage", "query"],
+    batch_size: int,
 ) -> list[list[float]]:
     """Embed in slices so one slow model cannot exceed a provider timeout."""
     vectors: list[list[float]] = []
@@ -138,12 +142,10 @@ async def embed_in_batches(
 
 
 async def embed_texts(
-    provider: EmbeddingProvider, texts: list[str], role: str
+    provider: EmbeddingProvider, texts: list[str], role: Literal["passage", "query"]
 ) -> list[list[float]]:
-    """Pass the role when the provider understands it; HTTP entries ignore it."""
-    if isinstance(provider, FastEmbedProvider):
-        return await provider.embed(texts, role=role)
-    return await provider.embed(texts)
+    """Every provider takes the role: FastEmbed templates it, the rest ignore it."""
+    return await provider.embed(texts, role=role)
 
 
 def _require_shape(vectors: list[list[float]], expected: int, what: str) -> None:
