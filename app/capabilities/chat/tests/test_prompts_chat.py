@@ -11,10 +11,19 @@ from uuid import uuid4
 
 import pytest
 
-from app.capabilities.chat.prompts import chat_prompt
+from app.capabilities.chat.prompts import CHAT_KEY, chat_prompt
 from app.kernel.auth import LOCAL_USER_ID
+from app.kernel.db.session import Session
 from app.kernel.llm import SOURCE_PREFIX
-from app.kernel.prompts import get_registry, no_includes, render, render_source
+from app.kernel.llm.fake import FakeProvider
+from app.kernel.llm.resolution import ResolvedProvider
+from app.kernel.prompts import (
+    LiveTestContext,
+    get_registry,
+    no_includes,
+    render,
+    render_source,
+)
 from app.kernel.retrieval import Passage
 from app.kernel.testing.streams import RecordingEmbeddings
 
@@ -37,7 +46,7 @@ PASSAGES = [_passage(FIRST_PASSAGE), _passage(SECOND_PASSAGE)]
 
 
 @pytest.fixture
-async def recording_embeddings() -> RecordingEmbeddings:
+def recording_embeddings() -> RecordingEmbeddings:
     return RecordingEmbeddings()
 
 
@@ -45,12 +54,6 @@ async def test_the_live_test_embeds_the_sample_question_as_a_query(
     recording_embeddings: RecordingEmbeddings,
 ) -> None:
     """The chat live test's retrieval rides the query half: role ``query``."""
-    from app.capabilities.chat.prompts import CHAT_KEY
-    from app.kernel.db.session import Session
-    from app.kernel.llm.fake import FakeProvider
-    from app.kernel.llm.resolution import ResolvedProvider
-    from app.kernel.prompts import LiveTestContext
-
     resolved = ResolvedProvider(
         provider=FakeProvider(),
         profile_id=None,

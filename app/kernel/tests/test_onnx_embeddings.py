@@ -98,8 +98,15 @@ def entry() -> CatalogEntry:
 
 @pytest.fixture
 def entry_with_rules(entry: CatalogEntry) -> CatalogEntry:
-    """The entry with both role prefixes and no normalization: the prefix test's."""
-    return dataclasses.replace(entry, role_rules={"query": "q ", "passage": ""}, normalize=False)
+    """The entry with both role prefixes and no normalization: the prefix test's.
+
+    The query prefix carries ``t0``, a word the tiny vocab knows: an empty
+    query then rides prefix + ``[UNK]`` to two tokens whose mean differs from
+    the bare ``[UNK]`` vector, so a dropped prefix fails the witness — a
+    prefix outside the vocab would tokenize both sides to the same
+    ``[UNK]``s and hide the drop.
+    """
+    return dataclasses.replace(entry, role_rules={"query": "t0 ", "passage": ""}, normalize=False)
 
 
 @pytest.fixture
@@ -166,6 +173,16 @@ async def test_the_three_pooling_rules_differ_on_a_padded_batch(
     # The padded row carries one real token: last stays on the non-pad position and
     # mean's count is the mask's — so all three rules land on the same vector.
     assert vectors["cls"][1] == vectors["mean"][1] == vectors["last"][1]
+    # The mask-count denominator, unpinned: normalize=True would rescale both
+    # shapes to unit length and hide a sequence-length denominator, so the raw
+    # mean must already agree across the two batch shapes — a denominator that
+    # counts pads would divide the padded row by five and this one by one.
+    raw_mean = OnnxEmbeddingProvider(
+        dataclasses.replace(entry, pooling="mean", normalize=False), tmp_path
+    )
+    padded_short_row = (await raw_mean.embed(batch))[1]
+    unpadded_single = (await raw_mean.embed([batch[1]]))[0]
+    assert padded_short_row == unpadded_single
 
 
 async def test_batches_follow_the_entry_and_keep_the_order(
@@ -182,7 +199,7 @@ async def test_the_role_prefix_is_applied_once_per_role(
     provider = OnnxEmbeddingProvider(entry_with_rules, tmp_path)
     query = (await provider.embed(["t1"], role="query"))[0]
     passage = (await provider.embed(["t1"], role="passage"))[0]
-    double_prefix = (await provider.embed(["q t1"], role="passage"))[0]
+    double_prefix = (await provider.embed(["t0 t1"], role="passage"))[0]
     assert query != passage and query == double_prefix
 
 
@@ -192,9 +209,11 @@ async def test_an_empty_query_rides_its_prefix_and_one_unknown_token(
     _install_tiny(entry_with_rules, tmp_path)
     provider = OnnxEmbeddingProvider(entry_with_rules, tmp_path)
     empty_query = (await provider.embed([""], role="query"))[0]
-    explicit = (await provider.embed(["q [UNK]"], role="passage"))[0]
+    explicit = (await provider.embed(["t0 [UNK]"], role="passage"))[0]
     # Two tokens by design: the prefix rides once, and the [UNK] substitution
     # is what keeps the zero-length sequence from pooling to the zero vector.
+    # ``t0`` is in the vocab, so the prefixed side pools t0 and [UNK] — a
+    # dropped prefix would pool [UNK] alone and fail the equality.
     assert empty_query == explicit
 
 

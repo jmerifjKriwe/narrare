@@ -67,7 +67,7 @@ async def test_search_returns_the_passage_with_the_term() -> None:
 
 
 @pytest.fixture
-async def recording_embeddings() -> RecordingEmbeddings:
+def recording_embeddings() -> RecordingEmbeddings:
     return RecordingEmbeddings()
 
 

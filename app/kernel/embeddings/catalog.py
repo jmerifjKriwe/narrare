@@ -8,6 +8,15 @@ what it may download before anything is downloaded. A per-test override names
 another file through ``NARRE_EMBEDDING_CATALOG``; the shipped one is read when
 no override does.
 
+``role_rules`` is keyed by the contract's role literals ``"passage"`` and
+``"query"`` — the two roles :class:`app.kernel.embeddings.contract.EmbeddingProvider`
+takes — and carries the prefix an adapter prepends to that role's texts. The
+EmbeddingGemma prefixes are provenance-pinned: the model card at
+https://huggingface.co/onnx-community/embeddinggemma-300m-ONNX (accessed
+2026-12-04) prepends ``task: search result | query: `` to queries and
+``title: none | text: `` to documents — the shipped ``role_rules``, read at
+implementation and confirmed by D4's cosine.
+
 An entry with a blank ``sha256`` or ``bytes`` still loads: it exists in the
 listing, but nothing can be verified against it yet, so it is ``unavailable``
 — a state the settings service derives when it lists the entries, not one
@@ -45,10 +54,12 @@ def _entry_text(raw: dict[str, Any], field: str, entry_id: str) -> str:
     return value
 
 
-def _entry_checksum(raw: dict[str, Any], field: str) -> str:
+def _entry_checksum(raw: dict[str, Any], field: str, entry_id: str) -> str:
     """``raw[field]`` as text; blank is allowed, the entry is then unpinned."""
     value = raw.get(field, "")
-    return value if isinstance(value, str) else ""
+    if not isinstance(value, str):
+        raise RuntimeError(f"entry {entry_id!r}: {field} must be a string")
+    return value
 
 
 def _entry_int(raw: dict[str, Any], field: str, entry_id: str, minimum: int) -> int:
@@ -89,7 +100,9 @@ class CatalogEntry:
 
         Every fault is refused by the field's own name and the entry's id: a
         catalog that cannot be trusted must not be half-read, and whoever
-        broke it should not have to guess which line it was.
+        broke it should not have to guess which line it was. Only wrong-typed
+        values refuse; a missing optional field keeps its default, and a
+        blank checksum string stays the unpinned entry it declares.
         """
         raw_id = raw.get("id")
         entry_id = raw_id if isinstance(raw_id, str) else ""
@@ -100,37 +113,38 @@ class CatalogEntry:
             raise RuntimeError(
                 f"entry {entry_id!r}: pooling must be one of {', '.join(POOLINGS)}, not {pooling!r}"
             )
+        normalize = raw.get("normalize", True)
+        if not isinstance(normalize, bool):
+            raise RuntimeError(f"entry {entry_id!r}: normalize must be true or false")
         rules_value = raw.get("role_rules", {})
+        if not isinstance(rules_value, dict) or not all(
+            isinstance(role, str) and isinstance(prefix, str)
+            for role, prefix in cast("dict[Any, Any]", rules_value).items()
+        ):
+            raise RuntimeError(f"entry {entry_id!r}: role_rules must be an object of strings")
         languages_value = raw.get("languages", [])
+        if not isinstance(languages_value, list) or not all(
+            isinstance(code, str) for code in cast("list[Any]", languages_value)
+        ):
+            raise RuntimeError(f"entry {entry_id!r}: languages must be a list of strings")
         return cls(
             id=entry_id,
             repo=_entry_text(raw, "repo", entry_id),
             file=_entry_text(raw, "file", entry_id),
             tokenizer_file=_entry_text(raw, "tokenizer_file", entry_id),
-            tokenizer_sha256=_entry_checksum(raw, "tokenizer_sha256"),
+            tokenizer_sha256=_entry_checksum(raw, "tokenizer_sha256", entry_id),
             tokenizer_bytes=_entry_int(raw, "tokenizer_bytes", entry_id, minimum=0),
-            sha256=_entry_checksum(raw, "sha256"),
+            sha256=_entry_checksum(raw, "sha256", entry_id),
             bytes=_entry_int(raw, "bytes", entry_id, minimum=0),
             dimensions=_entry_int(raw, "dimensions", entry_id, minimum=1),
             pooling=pooling,
-            normalize=bool(raw.get("normalize", True)),
-            role_rules=(
-                {
-                    str(role): str(prefix)
-                    for role, prefix in cast("dict[Any, Any]", rules_value).items()
-                }
-                if isinstance(rules_value, dict)
-                else {}
-            ),
+            normalize=normalize,
+            role_rules=cast("dict[str, str]", rules_value),
             max_tokens=_entry_int(raw, "max_tokens", entry_id, minimum=1),
             batch_size=_entry_int(raw, "batch_size", entry_id, minimum=1),
             license_id=_entry_text(raw, "license_id", entry_id),
             license_requires_acceptance=bool(raw.get("license_requires_acceptance", False)),
-            languages=(
-                tuple(str(code) for code in cast("list[Any]", languages_value))
-                if isinstance(languages_value, list)
-                else ()
-            ),
+            languages=tuple(cast("list[str]", languages_value)),
         )
 
 
@@ -147,18 +161,24 @@ def load_catalog(path: Path | None = None) -> Catalog:
 
     The file is read on every call: a per-test override of the environment
     variable must be honoured on the very next call, and a cache would hide
-    it. A file that cannot be trusted — wrong version shape, no entries, a
-    duplicate or malformed entry — refuses by name instead of listing less.
+    it. A file that cannot be trusted — not a JSON object, wrong version
+    shape, no entries or a wrong-typed ``entries``, a duplicate or malformed
+    entry — refuses by name instead of listing less.
     """
     if path is None:
         configured = environ.get("NARRE_EMBEDDING_CATALOG", "").strip()
         path = Path(configured) if configured else DEFAULT_CATALOG_PATH
     data = json.loads(path.read_text(encoding="utf-8"))
-    version = data.get("catalog_version")
+    if not isinstance(data, dict):
+        raise RuntimeError(f"{path}: the catalog must be a JSON object")
+    catalog_map = cast("dict[Any, Any]", data)
+    version = catalog_map.get("catalog_version")
     if isinstance(version, bool) or not isinstance(version, int) or version < 1:
         raise RuntimeError(f"{path}: catalog_version must be a positive whole number")
-    raw_entries = data.get("entries")
-    if not isinstance(raw_entries, list) or not raw_entries:
+    raw_entries = catalog_map.get("entries")
+    if not isinstance(raw_entries, list):
+        raise RuntimeError(f"{path}: entries must be a JSON list")
+    if not raw_entries:
         raise RuntimeError(f"{path}: the catalog carries no entries")
     entries: list[CatalogEntry] = []
     seen: set[str] = set()
@@ -197,25 +217,41 @@ def model_dir() -> Path:
     return Path(cache_root) / "narrare" / "models"
 
 
-def entry_state(entry: CatalogEntry, directory: Path) -> Literal["absent", "partial", "ready"]:
+def entry_state(entry: CatalogEntry, model_dir: Path) -> Literal["absent", "partial", "ready"]:
     """Whether the entry's model is on disk: absent, mid-download, or verified.
 
-    ``ready`` needs the model file the entry names and a ``manifest.json``
-    whose ``sha256`` equals the entry's pin; ``partial`` means something is
-    under ``.partial/`` for this id — a download the downloader will either
-    move into place or clean up; anything else is ``absent``. A manifest that
-    cannot be read is not a ready model, whatever wrote it.
+    ``ready`` is answered first: the model file the entry names plus a
+    ``manifest.json`` whose ``sha256`` equals the entry's pin is a completed
+    install, whatever a leftover ``.partial/`` says. ``partial`` — anything
+    under ``.partial/`` for this id, a download the downloader will either
+    move into place or clean up — is answered next, and a manifest that
+    cannot be read as a JSON object rides that answer while a download is in
+    progress and is the named fault of the file once it is not. Anything else
+    is ``absent``.
     """
-    entry_dir = directory / entry.id
+    entry_dir = model_dir / entry.id
+    partial = entry_dir / ".partial"
     manifest_path = entry_dir / "manifest.json"
+    ready = False
+    refused = False
     if manifest_path.is_file():
         try:
             manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-        except OSError, json.JSONDecodeError:
-            return "absent"
-        if manifest.get("sha256") == entry.sha256 and (entry_dir / entry.file).is_file():
-            return "ready"
-    partial = entry_dir / ".partial"
+        except OSError, ValueError:
+            refused = True
+        else:
+            if not isinstance(manifest, dict):
+                refused = True
+            else:
+                manifest_map = cast("dict[Any, Any]", manifest)
+                ready = (
+                    manifest_map.get("sha256") == entry.sha256
+                    and (entry_dir / entry.file).is_file()
+                )
+    if ready:
+        return "ready"
     if partial.is_dir() and any(partial.iterdir()):
         return "partial"
+    if refused:
+        raise RuntimeError(f"{manifest_path}: manifest.json must be a JSON object")
     return "absent"

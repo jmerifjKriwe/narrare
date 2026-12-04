@@ -1,9 +1,10 @@
 """ASGI disconnect probes for the real streaming response and database
-audits; ``event_names`` parses an SSE body into its frames' names, so a
-test counts frames, not substrings."""
+audits, plus the embedding recorder (``RecordingEmbeddings``) that the
+role-aware retrieval tests assert on; ``event_names`` parses an SSE body into
+its frames' names, so a test counts frames, not substrings."""
 
 from collections.abc import AsyncIterator, Sequence  # noqa: TC003
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal, cast
 
 import pytest
 from anyio import Event, sleep_forever
@@ -43,14 +44,15 @@ class RecordingEmbeddings(FakeEmbeddingProvider):
 
     The vectors are the fake's own, so retrieval behaves as it does against
     the catalog fake; ``roles`` is what the contract now carries and the
-    tests assert on.
+    tests assert on. The list is pinned to the contract's two role literals
+    even though the fake's ``embed`` widens the parameter to ``str``.
     """
 
     def __init__(self) -> None:
-        self.roles: list[str] = []
+        self.roles: list[Literal["passage", "query"]] = []
 
     async def embed(self, texts: Sequence[str], role: str = "passage") -> list[list[float]]:
-        self.roles.append(role)
+        self.roles.append(cast('Literal["passage", "query"]', role))
         return await super().embed(texts)
 
 

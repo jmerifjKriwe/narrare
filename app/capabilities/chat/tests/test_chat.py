@@ -289,7 +289,7 @@ async def test_prompt_carries_the_question_and_the_passage() -> None:
 
 
 @pytest.fixture
-async def recording_embeddings() -> RecordingEmbeddings:
+def recording_embeddings() -> RecordingEmbeddings:
     return RecordingEmbeddings()
 
 
