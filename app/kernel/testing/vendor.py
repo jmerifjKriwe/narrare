@@ -28,6 +28,14 @@ off a list served elsewhere points its ``models_url`` here and asserts on
 what arrived (nothing), while the catalog it answers with arrives unsorted
 and with one duplicate, pinning the parse's sort and dedupe against what
 actually went out.
+
+The files vendor is the Hub's file shape, served from a mirror directory:
+``GET /<repo>/resolve/main/<file>`` reads ``<repo>/<file>`` off disk, with
+``Content-Length``, ``Range`` answers and every request recorded. Its
+``truncate`` switch closes a matching response after so many bytes while
+``Content-Length`` still names the whole file — the wire shape of a
+connection dying mid-stream, and the only way the download tests can
+interrupt a resumable download deterministically.
 """
 
 import hashlib
@@ -36,9 +44,11 @@ import math
 import re
 import threading
 import time
-from collections.abc import Generator  # noqa: TC003
+from collections.abc import Generator, Iterator, Mapping
 from contextlib import contextmanager
+from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from typing import Any
 
 from app.kernel.llm.anthropic_messages import ANTHROPIC_VERSION
@@ -718,6 +728,218 @@ def list_vendor() -> Generator[ListVendor]:
     try:
         yield ListVendor(
             base_url=f"http://localhost:{server.server_port}", server=server, thread=thread
+        )
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
+
+
+@dataclass(frozen=True)
+class FileRequest:
+    """One request the files vendor received: its path and its headers.
+
+    ``headers`` reads by any spelling of a header's name — the tests spell
+    ``Range``, httpx sends ``range`` on the wire — so the record carries the
+    request, not the client's habit. The older vendors keep plain dicts with
+    folded lowercase names; this one is new, so its reads are typed.
+    """
+
+    path: str
+    headers: Mapping[str, str]
+
+
+class _FoldedHeaders(Mapping[str, str]):
+    """A request's headers behind a case-insensitive read, ``FileRequest.headers``."""
+
+    def __init__(self, headers: Mapping[str, str]) -> None:
+        self._by_name = {name.lower(): value for name, value in headers.items()}
+
+    def __getitem__(self, name: str) -> str:
+        return self._by_name[name.lower()]
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(self._by_name)
+
+    def __len__(self) -> int:
+        return len(self._by_name)
+
+    def __repr__(self) -> str:
+        return repr(self._by_name)
+
+
+class FilesVendor:
+    """The Hub-shaped stand-in: its origin, its switches, every file request.
+
+    ``base_url`` is the bare origin, no ``/v1`` — the Hub's file URLs hang
+    off the host root, ``{source}/{repo}/resolve/main/{file}``, and the
+    downloader builds its URLs from exactly that shape.
+    """
+
+    def __init__(self, base_url: str, server: Any, thread: threading.Thread) -> None:
+        self.base_url = base_url
+        self._server = server
+        self._thread = thread
+
+    @property
+    def requests(self) -> list[FileRequest]:
+        """Every request the vendor saw, in arrival order, misses included."""
+        return self._server.requests
+
+    @property
+    def truncate(self) -> int | None:
+        """Close every matching response after this many body bytes."""
+        return self._server.truncate
+
+    @truncate.setter
+    def truncate(self, value: int | None) -> None:
+        self._server.truncate = value
+
+    @property
+    def truncate_path(self) -> str | None:
+        """Which request paths truncate matches: every path when ``None``."""
+        return self._server.truncate_path
+
+    @truncate_path.setter
+    def truncate_path(self, value: str | None) -> None:
+        self._server.truncate_path = value
+
+    @property
+    def ignore_ranges(self) -> bool:
+        """Whether ``Range`` headers are ignored, like a plain static mirror."""
+        return self._server.ignore_ranges
+
+    @ignore_ranges.setter
+    def ignore_ranges(self, value: bool) -> None:
+        self._server.ignore_ranges = value
+
+    def close(self) -> None:
+        self._server.shutdown()
+        self._server.server_close()
+        self._thread.join(timeout=5)
+
+
+class _FilesHandler(BaseHTTPRequestHandler):
+    """Answers the Hub file shape ``/<repo>/resolve/main/<file>`` from a mirror.
+
+    The mirror directory carries ``<repo>/<file>``; the ``/resolve/main/``
+    segment the Hub puts between them is stripped to find the file.
+    ``Range: bytes=N-`` answers 206 with ``Content-Range`` and the requested
+    slice — the whole resume protocol the downloader needs, no more. When
+    ``truncate`` is set, a response whose path matches ``truncate_path``
+    (every path when it is ``None``) declares the full ``Content-Length``
+    but closes the connection after so many body bytes: the client's read
+    fails mid-stream, which is the point.
+    """
+
+    protocol_version = "HTTP/1.1"
+
+    # A keep-alive connection whose client went away without closing it must
+    # not park its handler thread forever: the socket timeout ends the idle
+    # wait, so teardown never depends on the client's manners.
+    timeout = 10
+
+    def do_GET(self) -> None:
+        server: Any = self.server
+        folded = {name.lower(): value for name, value in self.headers.items()}
+        server.requests.append(FileRequest(path=self.path, headers=_FoldedHeaders(folded)))
+        relative = self.path.lstrip("/").replace("/resolve/main/", "/", 1)
+        file_path = Path(server.repo_root) / relative
+        if not file_path.is_file():
+            self._reply(404, "application/json", b'{"error": "not found"}')
+            return
+        data = file_path.read_bytes()
+        start = self._range_start(server)
+        if start >= len(data):
+            # A range past the end: the wire's own refusal, size as ``*/``.
+            self.send_response(416)
+            self.send_header("Content-Range", f"bytes */{len(data)}")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        body = data[start:]
+        self.send_response(206 if start else 200)
+        self.send_header("Content-Type", "application/octet-stream")
+        self.send_header("Accept-Ranges", "bytes")
+        if start:
+            self.send_header("Content-Range", f"bytes {start}-{len(data) - 1}/{len(data)}")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        cut = server.truncate
+        if cut is not None and (server.truncate_path is None or server.truncate_path in self.path):
+            body = body[:cut]
+            # The declared Content-Length still names the whole file: the client
+            # must see the connection die mid-body, that is the point.
+            self.close_connection = True
+        try:
+            self.wfile.write(body)
+        except BrokenPipeError, ConnectionResetError:
+            # The client hung up mid-answer — a truncation test's own raise is
+            # not a traceback for the handler thread's stderr (#649's rule).
+            return
+
+    def _range_start(self, server: Any) -> int:
+        """The ``bytes=N-`` start the request asked for, 0 without a usable one."""
+        if server.ignore_ranges:
+            return 0
+        header = self.headers.get("Range") or ""
+        spec = header.removeprefix("bytes=")
+        if not header.startswith("bytes=") or not spec.endswith("-"):
+            return 0
+        try:
+            return int(spec[:-1])
+        except ValueError:
+            return 0
+
+    def _reply(self, status: int, content_type: str, payload: bytes) -> None:
+        """Headers and body on the socket; a client gone mid-answer is not one."""
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(payload)))
+        self.end_headers()
+        try:
+            self.wfile.write(payload)
+        except BrokenPipeError, ConnectionResetError:
+            return
+
+    def log_message(self, format: str, *args: Any) -> None:  # pyright: ignore[reportIncompatibleMethodOverride]
+        """Silence the request log; the record is what tests assert on."""
+
+
+class _FilesServer(_VendorServer):
+    """The files vendor's server: teardown never waits on a leaked client.
+
+    ``_VendorServer`` joins its handler threads on close (#619) — right for a
+    request mid-write, wrong here, where a keep-alive socket held by a client
+    that never closed parked the whole suite in ``server_close``. Daemon
+    threads are skipped by that join (socketserver's ``_Threads`` tracks
+    non-daemon threads only), and the handler's socket ``timeout`` retires an
+    idle thread on its own; close is bounded again.
+    """
+
+    daemon_threads = True
+
+
+@contextmanager
+def files_vendor(directory: Path) -> Generator[FilesVendor]:
+    """A real HTTP server on a free port, serving ``directory`` in the Hub shape.
+
+    ``directory`` mirrors ``<repo>/<file>``: the download tests and the E2E
+    copy the assets they want served under their repository path and point
+    ``NARRE_EMBEDDING_MODEL_SOURCE`` at the vendor's ``base_url`` — the bare
+    origin, exactly the shape the downloader builds its URLs from.
+    """
+    server: Any = _FilesServer(("127.0.0.1", 0), _FilesHandler)
+    server.repo_root = directory
+    server.truncate = None
+    server.truncate_path = None
+    server.ignore_ranges = False
+    server.requests = []
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield FilesVendor(
+            base_url=f"http://127.0.0.1:{server.server_port}", server=server, thread=thread
         )
     finally:
         server.shutdown()
