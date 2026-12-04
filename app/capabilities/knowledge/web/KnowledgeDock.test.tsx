@@ -95,6 +95,7 @@ function findingRow(overrides: Partial<Finding> = {}): Finding {
     summary: "Stationsbezeichnung uneinheitlich",
     detail: "Die Bezeichnung schwankt zwischen „Forschungsstation 7“ und „Station 9“.",
     status: "pending",
+    run_id: null,
     created_at: "2026-11-18T10:00:00Z",
     ...overrides,
   };

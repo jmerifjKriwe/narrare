@@ -33,6 +33,7 @@ from app.kernel.prompts import (
     PromptRegistry,
     PromptRenderError,
     no_includes,
+    prompt_sources,
     referenced_names,
     render,
     render_source,
@@ -167,6 +168,100 @@ async def test_unknown_key_is_a_key_error() -> None:
     async with Session() as session:
         with pytest.raises(KeyError, match=r"toy\.nope"):
             await render(session, OWNER, "toy.nope", {})
+
+
+@pytest.mark.usefixtures("two_users", "toy_registry")
+async def test_a_snapshot_serves_the_saved_chain_and_refuses_the_unknown() -> None:
+    """With ``sources`` the map serves the constant closure it holds, and a
+    name outside it resolves through the live chain as always — so an
+    unregistered key still earns the loader's named ``include-missing``."""
+    async with Session() as session:
+        repo = PromptTemplateRepository(session, OWNER)
+        await repo.save("toy.ask", "A[{% include 'toy.frame' %}]", None)
+        await repo.save("toy.frame", "SNAPSHOT-FRAME", None)
+        await session.commit()
+        snapshot = await prompt_sources(session, OWNER, "toy.ask", None)
+        text = await render(
+            session, OWNER, "toy.ask", {}, source=snapshot["toy.ask"], sources=snapshot
+        )
+    assert text == "A[SNAPSHOT-FRAME]"
+
+    async with Session() as session:
+        with pytest.raises(PromptRenderError) as refused:
+            await render(
+                session,
+                OWNER,
+                "toy.ask",
+                {},
+                source="draft [{% include 'toy.nope' %}]",
+                sources=snapshot,
+            )
+    assert refused.value.reason == "include-missing"
+    assert refused.value.name == "toy.nope"
+
+
+@pytest.mark.usefixtures("two_users", "toy_registry")
+async def test_a_dependency_saved_after_the_snapshot_does_not_change_the_render() -> None:
+    """The whole point of the snapshot: an override saved after it was built
+    moves a fresh render, never a snapshot render — the recorded chain stands."""
+    async with Session() as session:
+        repo = PromptTemplateRepository(session, OWNER)
+        await repo.save("toy.ask", "A[{% include 'toy.frame' %}]", None)
+        await repo.save("toy.frame", "OLD", None)
+        await session.commit()
+        snapshot = await prompt_sources(session, OWNER, "toy.ask", None)
+        frozen = await render(
+            session, OWNER, "toy.ask", {}, source=snapshot["toy.ask"], sources=snapshot
+        )
+        # The dependency's override moves after the snapshot was built.
+        await repo.save("toy.frame", "NEW", None)
+        await session.commit()
+        fresh = await render(session, OWNER, "toy.ask", {})
+        still = await render(
+            session, OWNER, "toy.ask", {}, source=snapshot["toy.ask"], sources=snapshot
+        )
+    assert frozen == "A[OLD]"
+    assert fresh == "A[NEW]"  # without the snapshot, the override lands
+    assert still == "A[OLD]"  # with it, the render stays the recorded chain
+
+
+@pytest.mark.usefixtures("two_users", "toy_registry")
+async def test_a_computed_include_resolves_through_the_live_chain() -> None:
+    """The snapshot freezes the constant closure, not every name a template
+    can compute: an override the save gate accepts — one that sets the
+    include target in a statement — renders under ``sources=`` through the
+    live chain, byte-identically to the un-frozen render. A frozen map that
+    refused such a name would break a previously-working override."""
+    async with Session() as session:
+        repo = PromptTemplateRepository(session, OWNER)
+        await repo.save(
+            "toy.ask",
+            "A[{% set target = 'toy.frame' %}{% include target %}]",
+            None,
+        )
+        await repo.save("toy.frame", "FRAME-OVERRIDE", None)
+        await session.commit()
+        snapshot = await prompt_sources(session, OWNER, "toy.ask", None)
+        frozen = await render(
+            session, OWNER, "toy.ask", {}, source=snapshot["toy.ask"], sources=snapshot
+        )
+        plain = await render(session, OWNER, "toy.ask", {})
+    assert snapshot.keys() == {"toy.ask"}  # the computed name is not in the closure
+    assert frozen == "A[FRAME-OVERRIDE]"  # the live chain serves the computed name
+    assert plain == frozen  # byte-identical to the un-frozen render
+
+
+@pytest.mark.usefixtures("two_users", "toy_registry")
+async def test_render_without_sources_is_yesterdays_chain_byte_for_byte() -> None:
+    """No ``sources`` given: the include still resolves the effective chain —
+    every other caller's behavior is untouched."""
+    async with Session() as session:
+        repo = PromptTemplateRepository(session, OWNER)
+        await repo.save("toy.ask", "A[{% include 'toy.frame' %}]", None)
+        await repo.save("toy.frame", "FRAME-OVERRIDE", None)
+        await session.commit()
+        text = await render(session, OWNER, "toy.ask", {})
+    assert text == "A[FRAME-OVERRIDE]"
 
 
 @pytest.mark.usefixtures("two_users", "toy_registry")

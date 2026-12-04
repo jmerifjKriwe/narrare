@@ -2270,6 +2270,8 @@ export interface components {
              * Format: uuid
              */
             novel_id: string;
+            /** Run Id */
+            run_id: string | null;
             /** Status */
             status: string;
             /** Summary */

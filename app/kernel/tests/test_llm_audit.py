@@ -36,6 +36,10 @@ LLM_CALL_COLUMNS = {
     "user_id",
     "novel_id",
     "profile_id",
+    # The run record's links: the job the lane drove and the run row the call
+    # rode — values, no FK, the novel_id pattern (the evidence foundation).
+    "job_id",
+    "run_id",
     "task_key",
     "prompt_key",
     "provider_kind",
