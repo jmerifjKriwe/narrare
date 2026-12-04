@@ -26,4 +26,11 @@ regexes = [
   # Plan doc "pydantic-ai 2.52 upgrade" leak-probe example code: fake marker
   # constants (SECRET_INSTRUCTION/SECRET_USER_PROMPT/SECRET_OUTPUT), not credentials.
   '''SECRET-(INSTRUCTION|USER-PROMPT|OUTPUT)-MARKER-[0-9a-f]+''',
+  # Checksum pins of the committed tiny test model (Task 3's test catalog):
+  # gitleaks 8.30.1 tests allowlist regexes against the SECRET itself, so key
+  # names cannot express this — these two values are the sha256 digests of
+  # app/kernel/testing/assets/tiny-embedder/{model.onnx,tokenizer.json}, never
+  # credentials. Task 9's real-model pins follow this pattern.
+  '''5c1ab9576e04783b33634f70e530a8c855010964a35c2e84a1b432df138af3d4''',
+  '''5402555cb30d0db0f12a42a2b0c56677e7b6ecb84111b04c81083b6c6252b323''',
 ]
