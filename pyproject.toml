@@ -15,11 +15,13 @@ dependencies = [
   "json-repair>=0.64.2",
   "keyring>=25.7.0",
   "openai>=3.39.0",
+  "onnxruntime>=1.32.0",
   "pgvector>=0.5.0",
   "pydantic>=2.13.5",
   "pyyaml>=6.0.3",
   "python-multipart>=0.0.32",
   "sqlalchemy[asyncio]>=2.1.1",
+  "tokenizers>=0.23.3",
   "uvicorn[standard]>=0.54.0",
   "markdown-it-py>=4.2.0",
 ]

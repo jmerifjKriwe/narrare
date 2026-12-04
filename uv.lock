@@ -1265,12 +1265,14 @@ dependencies = [
     { name = "json-repair" },
     { name = "keyring" },
     { name = "markdown-it-py" },
+    { name = "onnxruntime" },
     { name = "openai" },
     { name = "pgvector" },
     { name = "pydantic" },
     { name = "python-multipart" },
     { name = "pyyaml" },
     { name = "sqlalchemy", extra = ["asyncio"] },
+    { name = "tokenizers" },
     { name = "uvicorn", extra = ["standard"] },
 ]
 
@@ -1312,12 +1314,14 @@ requires-dist = [
     { name = "json-repair", specifier = ">=0.64.2" },
     { name = "keyring", specifier = ">=25.7.0" },
     { name = "markdown-it-py", specifier = ">=4.2.0" },
+    { name = "onnxruntime", specifier = ">=1.32.0" },
     { name = "openai", specifier = ">=3.39.0" },
     { name = "pgvector", specifier = ">=0.5.0" },
     { name = "pydantic", specifier = ">=2.13.5" },
     { name = "python-multipart", specifier = ">=0.0.32" },
     { name = "pyyaml", specifier = ">=6.0.3" },
     { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2.1.1" },
+    { name = "tokenizers", specifier = ">=0.23.3" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.54.0" },
 ]
 provides-extras = ["bench"]
