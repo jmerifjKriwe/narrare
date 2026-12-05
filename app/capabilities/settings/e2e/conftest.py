@@ -24,8 +24,10 @@ vendor's default tag is the running version — every other test sees no banner.
 from this module.
 """
 
+import shutil
 import time
 from collections.abc import Iterator  # noqa: TC003
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -36,8 +38,20 @@ from app.kernel.db import testsupport
 from app.kernel.testing.db_rows import reset
 from app.kernel.testing.release_vendor import ReleaseVendor
 from app.kernel.testing.stack import API_URL, ATTACH, WEB_URL, Stack, acquire_stack
+from app.kernel.testing.vendor import FilesVendor, files_vendor
 
 DATABASE = testsupport.test_database("narrare_v2_settings_e2e")
+
+# The catalog leg's material: the pinned tiny entry's catalog and the two
+# committed files the download serves through a real HTTP server in the Hub
+# shape (the unit suite's vendor fixture shape, on the E2E stack's scale).
+TEST_CATALOG = (
+    Path(__file__).resolve().parents[3] / "kernel" / "testing" / "assets" / "test-catalog.json"
+)
+TINY_ASSETS = (
+    Path(__file__).resolve().parents[3] / "kernel" / "testing" / "assets" / "tiny-embedder"
+)
+CATALOG_REPO = "test/tiny-embedder"
 
 # The blank path's known answers — the wizard's step-1 defaults and one of
 # each settings vocabulary, so the installed instance is a real, complete one.
@@ -52,14 +66,14 @@ SETUP_ANSWERS: dict[str, Any] = {
 }
 
 
-def _client() -> httpx.Client:
+def api_client() -> httpx.Client:
     """One client per call against this worker's stack — nothing to leak."""
     return httpx.Client(base_url=API_URL, timeout=30.0)
 
 
 def complete_setup() -> dict[str, Any]:
     """The one POST that installs the instance; return the provisioning facts."""
-    with _client() as client:
+    with api_client() as client:
         response = client.post("/api/setup", json=SETUP_ANSWERS)
     response.raise_for_status()
     result: dict[str, Any] = response.json()
@@ -68,7 +82,7 @@ def complete_setup() -> dict[str, Any]:
 
 
 def delete_novel(novel_id: str) -> None:
-    with _client() as client:
+    with api_client() as client:
         response = client.delete(f"/api/writing/novels/{novel_id}")
     response.raise_for_status()
 
@@ -76,7 +90,7 @@ def delete_novel(novel_id: str) -> None:
 def read_settings() -> dict[str, Any]:
     """The preference row as the server keeps it — the browser's read, asked
     directly."""
-    with _client() as client:
+    with api_client() as client:
         response = client.get("/api/settings")
     response.raise_for_status()
     row: dict[str, Any] = response.json()
@@ -85,7 +99,7 @@ def read_settings() -> dict[str, Any]:
 
 def patch_settings(payload: dict[str, Any]) -> httpx.Response:
     """The raw PATCH — the refusal legs read the status, the seed legs the row."""
-    with _client() as client:
+    with api_client() as client:
         return client.patch("/api/settings", json=payload)
 
 
@@ -102,7 +116,7 @@ def seed_settings(**fields: Any) -> dict[str, Any]:
 
 def set_theme(theme: str | None) -> None:
     """The settings row's theme — the shell adopts it at boot (dark face)."""
-    with _client() as client:
+    with api_client() as client:
         response = client.patch("/api/settings/theme", json={"theme": theme})
     response.raise_for_status()
 
@@ -113,7 +127,7 @@ def dismiss_update(version: str) -> None:
     The update leg's cleanup uses this: the suite shares one settings database,
     and a later module must start on a row that announces nothing.
     """
-    with _client() as client:
+    with api_client() as client:
         response = client.post("/api/updates/dismiss", json={"version": version})
     response.raise_for_status()
 
@@ -121,7 +135,7 @@ def dismiss_update(version: str) -> None:
 def read_driver() -> dict[str, Any]:
     """The instance's driver kind and whether fakes are allowed — the cards'
     truth."""
-    with _client() as client:
+    with api_client() as client:
         response = client.get("/api/settings/driver")
     response.raise_for_status()
     driver: dict[str, Any] = response.json()
@@ -130,7 +144,7 @@ def read_driver() -> dict[str, Any]:
 
 def create_provider(name: str = "Cloud", api_key: str = "sk-e2e-hide-key") -> str:
     """One provider endpoint through the create door; return its id."""
-    with _client() as client:
+    with api_client() as client:
         response = client.post(
             "/api/settings/providers",
             json={
@@ -148,7 +162,7 @@ def create_provider(name: str = "Cloud", api_key: str = "sk-e2e-hide-key") -> st
 def create_default_model(provider_id: str, name: str = "Cloud-Schreiber") -> str:
     """One model under the provider; the first is the default, so the whole
     cascade answers through it — no assignment needed."""
-    with _client() as client:
+    with api_client() as client:
         response = client.post(
             "/api/settings/models",
             json={"name": name, "provider_id": provider_id, "model": "test-model"},
@@ -161,7 +175,7 @@ def create_default_model(provider_id: str, name: str = "Cloud-Schreiber") -> str
 def create_fake_provider(name: str = "Lokal-E2E") -> str:
     """One fake-kind provider: no endpoint, no key — the gate passes it, and
     its models answer locally (the honest 100%-lokal tile's own fact)."""
-    with _client() as client:
+    with api_client() as client:
         response = client.post("/api/settings/providers", json={"name": name, "kind": "fake"})
     assert response.status_code == 201, response.text
     provider: dict[str, Any] = response.json()
@@ -177,7 +191,7 @@ def create_model(
 ) -> str:
     """One model with stored tunables (``max_output_tokens`` and friends) —
     the stored ceiling is the only one resolution caps a profile at."""
-    with _client() as client:
+    with api_client() as client:
         response = client.post(
             "/api/settings/models",
             json={"name": name, "provider_id": provider_id, "model": model_id, **tunables},
@@ -189,7 +203,7 @@ def create_model(
 
 def read_providers() -> list[dict[str, Any]]:
     """The provider rows as every read shows them — the mask, never a key."""
-    with _client() as client:
+    with api_client() as client:
         response = client.get("/api/settings/providers")
     response.raise_for_status()
     providers: list[dict[str, Any]] = response.json()
@@ -198,7 +212,7 @@ def read_providers() -> list[dict[str, Any]]:
 
 def read_tasks() -> list[dict[str, Any]]:
     """The effective view: one row per known task key, the cascade's answer."""
-    with _client() as client:
+    with api_client() as client:
         response = client.get("/api/settings/tasks")
     response.raise_for_status()
     tasks: list[dict[str, Any]] = response.json()
@@ -208,7 +222,7 @@ def read_tasks() -> list[dict[str, Any]]:
 def read_models() -> list[dict[str, Any]]:
     """The model rows as every read shows them — the catalog's output limit
     rides along, so a test asserts the number the UI actually received."""
-    with _client() as client:
+    with api_client() as client:
         response = client.get("/api/settings/models")
     response.raise_for_status()
     models: list[dict[str, Any]] = response.json()
@@ -217,7 +231,7 @@ def read_models() -> list[dict[str, Any]]:
 
 def read_assignments() -> list[dict[str, Any]]:
     """The stored assignment rows: the model and the profile choice."""
-    with _client() as client:
+    with api_client() as client:
         response = client.get("/api/settings/assignments")
     response.raise_for_status()
     assignments: list[dict[str, Any]] = response.json()
@@ -263,7 +277,7 @@ def await_tasks(task_key: str, **fields: Any) -> dict[str, Any]:
 
 def create_novel(title: str = "Das Atelier-Buch") -> str:
     """One book through the writing API — the pointer door's target."""
-    with _client() as client:
+    with api_client() as client:
         response = client.post("/api/writing/novels", json={"title": title})
     assert response.status_code == 201, response.text
     novel: dict[str, Any] = response.json()
@@ -388,3 +402,82 @@ def installed(stack: Stack) -> Stack:
     result = complete_setup()
     delete_novel(str(result["novel_id"]))
     return stack
+
+
+@pytest.fixture(scope="session")
+def catalog_model_dir(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """The model directory this run's catalog stack downloads into.
+
+    One stable path per run, not a per-test one: the API process reads
+    ``NARRE_MODEL_DIR`` from the environment it was spawned with, so a path
+    that moved per test could not reach a stack the cache keeps alive. The
+    module fixture empties and recreates it, so the download's start state is
+    the catalog's own word: ``absent``.
+    """
+    return tmp_path_factory.mktemp("catalog-models")
+
+
+@pytest.fixture(scope="session")
+def catalog_vendor(tmp_path_factory: pytest.TempPathFactory) -> Iterator[FilesVendor]:
+    """The Hub-shaped file server serving the tiny entry's two committed files.
+
+    The unit suite's vendor fixture shape, lifted to the E2E's scale: the
+    assets are copied under the entry's repository path and the vendor's bare
+    origin is what ``NARRE_EMBEDDING_MODEL_SOURCE`` names — the exact shape
+    the downloader builds its URLs from. Session scope: the process tears the
+    server down with itself, the download job's whole lifetime included.
+    """
+    root = tmp_path_factory.mktemp("catalog-hub")
+    repo = root / CATALOG_REPO
+    repo.mkdir(parents=True)
+    shutil.copy(TINY_ASSETS / "model.onnx", repo / "model.onnx")
+    shutil.copy(TINY_ASSETS / "tokenizer.json", repo / "tokenizer.json")
+    with files_vendor(root) as vendor:
+        yield vendor
+
+
+@pytest.fixture(scope="module")
+def catalog_stack(catalog_vendor: FilesVendor, catalog_model_dir: Path) -> Iterator[Stack]:
+    """The settings stack for the catalog leg: a distinct capability key, no
+    embedding provider.
+
+    ``acquire_stack`` caches per key and ignores ``env`` on reuse, so the
+    distinct ``"settings-catalog"`` key is what keeps this stack from
+    inheriting the settings stack's environment. It starts provider-less —
+    ``NARRE_EMBEDDING_PROVIDER=""``, no model — plus the test catalog, the
+    files vendor as the download source and the stable model directory: PR 1
+    refuses a named ``onnx`` whose file is absent, so the instance must start
+    provider-less and the test names the entry only after the download, on its
+    own restart. The model directory is emptied and recreated here, so
+    ``absent`` is the guaranteed start state and no ``ready`` leaks between
+    runs. The seeded user row is the installed state the sources page's gate
+    and the novel create both stand on.
+    """
+    if ATTACH:
+        pytest.skip("the catalog leg restarts the API; it needs a spawned stack")
+    shutil.rmtree(catalog_model_dir, ignore_errors=True)
+    catalog_model_dir.mkdir(parents=True, exist_ok=True)
+    running = acquire_stack(
+        "settings-catalog",
+        database=DATABASE,
+        seed_user=True,
+        env={
+            "NARRE_EMBEDDING_PROVIDER": "",
+            "NARRE_EMBEDDING_MODEL": "",
+            "NARRE_EMBEDDING_CATALOG": str(TEST_CATALOG),
+            "NARRE_EMBEDDING_MODEL_SOURCE": catalog_vendor.base_url,
+            "NARRE_MODEL_DIR": str(catalog_model_dir),
+        },
+    )
+    # ``acquire_stack`` ignores ``env`` on a cached stack, and the leg's own
+    # restart mutates this very environment dict: a second module on this key
+    # would inherit the named entry and lose the provider-less start. A
+    # deviation from the baseline is normalized before the module's first test;
+    # a fresh acquisition already carries it, so this stays a no-op there.
+    baseline = {"NARRE_EMBEDDING_PROVIDER": "", "NARRE_EMBEDDING_MODEL": ""}
+    if any(running.environment.get(key) != value for key, value in baseline.items()):
+        if running.api is not None:
+            running.stop_api()
+        running.environment.update(baseline)
+        running.start_api()
+    yield running
