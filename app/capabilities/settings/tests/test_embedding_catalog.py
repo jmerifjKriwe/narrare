@@ -142,6 +142,26 @@ def vendor(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Generator[FilesVe
 
 
 @pytest.fixture
+def nested_catalog(tmp_model_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A catalog whose entry keeps the tokenizer at the repo root but the
+    model under ``onnx/`` — the layout the onnx-community repos serve."""
+    nested = {**_PINNED, "file": "onnx/model.onnx"}
+    monkeypatch.setenv("NARRE_EMBEDDING_CATALOG", str(_catalog_file(tmp_path, [nested])))
+
+
+@pytest.fixture
+def nested_vendor(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Generator[FilesVendor]:
+    """The files vendor mirroring the nested model path: ``<repo>/onnx/model.onnx``."""
+    nested = tmp_path / HUB_ROOT / REPO / "onnx"
+    nested.mkdir(parents=True)
+    shutil.copy(TINY_ASSETS / "model.onnx", nested / "model.onnx")
+    shutil.copy(TINY_ASSETS / "tokenizer.json", nested.parent / "tokenizer.json")
+    with files_vendor(tmp_path / HUB_ROOT) as vendor:
+        monkeypatch.setenv("NARRE_EMBEDDING_MODEL_SOURCE", vendor.base_url)
+        yield vendor
+
+
+@pytest.fixture
 async def queued_download() -> None:
     """One embedding-download row for the test entry, queued through
     ``enqueue``: the lane is busy before the request runs."""
@@ -235,6 +255,38 @@ async def test_a_partial_download_reads_its_bytes_on_the_listing(
     carries the partial's own byte count — what landed, not the pin."""
     cut = load_catalog(TEST_CATALOG).entries[0].bytes // 2
     vendor.truncate, vendor.truncate_path = cut, "model.onnx"  # the tokenizer completes
+    response = await client.post(
+        f"/api/settings/embedding-catalog/{ENTRY_ID}/download", json={"accept_license": True}
+    )
+    assert response.status_code == 202
+    await Worker(Session, handlers).run_once()  # the run dies mid-stream; the lane requeues
+    entries = (await client.get("/api/settings/embedding-catalog")).json()
+    assert entries[0]["state"] == "partial"
+    assert entries[0]["downloaded_bytes"] == cut
+
+
+async def test_a_nested_model_path_reads_ready_with_its_bytes(
+    nested_catalog: None, nested_vendor: FilesVendor, tmp_model_dir: Path, client: AsyncClient
+) -> None:
+    """The landed branch under a nested path: ``onnx/model.onnx`` lands in the
+    entry's ``onnx/`` folder and the listing answers ``ready`` with the pin."""
+    response = await client.post(
+        f"/api/settings/embedding-catalog/{ENTRY_ID}/download", json={"accept_license": True}
+    )
+    assert response.status_code == 202
+    await Worker(Session, handlers).run_once()
+    entries = (await client.get("/api/settings/embedding-catalog")).json()
+    assert entries[0]["state"] == "ready"
+    assert entries[0]["downloaded_bytes"] == _PINNED["bytes"]
+
+
+async def test_a_nested_partial_download_reads_its_bytes(
+    nested_catalog: None, nested_vendor: FilesVendor, tmp_model_dir: Path, client: AsyncClient
+) -> None:
+    """The partial branch under a nested path: the listing carries the nested
+    partial's own byte count — the file at ``.partial/<id>.onnx/model.onnx``."""
+    cut = load_catalog(TEST_CATALOG).entries[0].bytes // 2
+    nested_vendor.truncate, nested_vendor.truncate_path = cut, "model.onnx"
     response = await client.post(
         f"/api/settings/embedding-catalog/{ENTRY_ID}/download", json={"accept_license": True}
     )

@@ -278,6 +278,49 @@ def test_a_duplicate_id_refuses_by_name(tmp_path: Path, monkeypatch: pytest.Monk
         load_catalog()
 
 
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("file", "../model.onnx"),
+        ("file", "/etc/model.onnx"),
+        ("file", ".."),
+        ("file", "a/../b"),
+        ("file", "onnx/../../model.onnx"),
+        ("tokenizer_file", "../tokenizer.json"),
+        ("tokenizer_file", "/etc/tokenizer.json"),
+    ],
+)
+def test_a_path_that_leaves_the_entry_directory_refuses_by_name(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, field: str, value: Any
+) -> None:
+    """An absolute path or a ``..`` segment would write outside the entry.
+
+    The downloader joins ``file`` and ``tokenizer_file`` onto
+    ``<model_dir>/<entry_id>/``; a row that escapes it must refuse at load,
+    by field and entry id, before any download can be pointed elsewhere.
+    """
+    write_catalog(tmp_path, **{field: value})
+    monkeypatch.setenv("NARRE_EMBEDDING_CATALOG", str(tmp_path / "catalog.json"))
+    with pytest.raises(RuntimeError, match=f"entry 'tiny-embedder-test': {field}"):
+        load_catalog()
+
+
+def test_a_plain_subfolder_path_stays_valid(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The nested paths the onnx-community repos serve keep loading.
+
+    ``onnx/model.onnx`` is a subfolder, not an escape: the guard refuses only
+    absolute paths and ``..`` segments, never the layout the catalog ships.
+    """
+    write_catalog(tmp_path, file="onnx/model.onnx", tokenizer_file="onnx/tokenizer.json")
+    monkeypatch.setenv("NARRE_EMBEDDING_CATALOG", str(tmp_path / "catalog.json"))
+    entry = catalog_entry("tiny-embedder-test", load_catalog().entries)
+    assert entry is not None
+    assert entry.file == "onnx/model.onnx"
+    assert entry.tokenizer_file == "onnx/tokenizer.json"
+
+
 def test_the_model_directory_defaults_to_the_user_cache(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -322,6 +365,20 @@ def test_a_download_in_progress_is_partial(tmp_path: Path) -> None:
     partial.mkdir(parents=True)
     (partial / "model.onnx").write_bytes(b"")
     assert entry_state(entry_for_state(), tmp_path) == "partial"
+
+
+def test_a_nested_download_in_progress_is_partial(tmp_path: Path) -> None:
+    """The nested partial layout reads ``partial`` like the flat one.
+
+    A nested file's partial sits in ``.partial/<id>.<dir>/``; the state
+    machine answers on the ``.partial`` subtree, so a download of
+    ``onnx/model.onnx`` reads in-progress, never ``absent``.
+    """
+    entry = entry_for_state(file="onnx/model.onnx")
+    nested = tmp_path / "tiny-embedder-test" / ".partial" / "tiny-embedder-test.onnx"
+    nested.mkdir(parents=True)
+    (nested / "model.onnx").write_bytes(b"")
+    assert entry_state(entry, tmp_path) == "partial"
 
 
 def test_a_corrupt_manifest_besides_a_partial_download_is_partial(tmp_path: Path) -> None:

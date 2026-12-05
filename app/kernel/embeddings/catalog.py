@@ -36,7 +36,7 @@ import json
 from collections.abc import Sequence  # noqa: TC003
 from dataclasses import dataclass
 from os import environ
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any, Literal, cast
 
 DEFAULT_CATALOG_PATH = Path(__file__).parent / "catalog.json"
@@ -69,6 +69,25 @@ def _entry_int(raw: dict[str, Any], field: str, entry_id: str, minimum: int) -> 
         raise RuntimeError(f"entry {entry_id!r}: {field} must be a whole number")
     if value < minimum:
         raise RuntimeError(f"entry {entry_id!r}: {field} must be at least {minimum}, not {value}")
+    return value
+
+
+def _entry_relative_path(raw: dict[str, Any], field: str, entry_id: str) -> str:
+    """``raw[field]`` as a path that stays inside the entry's own directory.
+
+    The downloader joins the value onto ``<model_dir>/<entry_id>/`` — an
+    absolute path or a ``..`` segment would write outside it, so the row
+    refuses by field and entry id before any download sees it. A plain
+    subfolder (``onnx/model.onnx``, the onnx-community layout) is valid.
+    """
+    value = _entry_text(raw, field, entry_id)
+    relative = PurePosixPath(value)
+    # POSIX containment only: the image is linux/amd64-only, so a Windows-style
+    # drive prefix is a legal POSIX filename and stays inside the entry directory.
+    if relative.is_absolute() or ".." in relative.parts:
+        raise RuntimeError(
+            f"entry {entry_id!r}: {field} must stay inside the entry's directory, not {value!r}"
+        )
     return value
 
 
@@ -130,8 +149,8 @@ class CatalogEntry:
         return cls(
             id=entry_id,
             repo=_entry_text(raw, "repo", entry_id),
-            file=_entry_text(raw, "file", entry_id),
-            tokenizer_file=_entry_text(raw, "tokenizer_file", entry_id),
+            file=_entry_relative_path(raw, "file", entry_id),
+            tokenizer_file=_entry_relative_path(raw, "tokenizer_file", entry_id),
             tokenizer_sha256=_entry_checksum(raw, "tokenizer_sha256", entry_id),
             tokenizer_bytes=_entry_int(raw, "tokenizer_bytes", entry_id, minimum=0),
             sha256=_entry_checksum(raw, "sha256", entry_id),

@@ -62,6 +62,39 @@ def vendor(tiny_entry: CatalogEntry, tmp_path: Path) -> Generator[FilesVendor]:
         yield vendor
 
 
+@pytest.fixture
+def nested_entry(tiny_entry: CatalogEntry) -> CatalogEntry:
+    """The tiny entry re-filed under ``onnx/`` — the onnx-community layout.
+
+    Both files nested keeps the parent-directory requirement in the test for
+    each of them: a hub file may sit in a subfolder of its repository, and
+    the partial and the landed copy then live under one too.
+    """
+    return dataclasses.replace(
+        tiny_entry, file="onnx/model.onnx", tokenizer_file="onnx/tokenizer.json"
+    )
+
+
+@pytest.fixture
+def nested_vendor(nested_entry: CatalogEntry, tmp_path: Path) -> Generator[FilesVendor]:
+    """A files vendor mirroring the nested paths: ``<repo>/onnx/<file>``.
+
+    The vendor maps ``GET /<repo>/resolve/main/<file>`` onto ``<repo>/<file>``
+    on disk, so serving a nested file means nesting the fixture asset the
+    same way — the shape the onnx-community repos actually serve.
+    """
+    target = tmp_path / HUB_ROOT / nested_entry.repo
+    for flat, nested in (
+        ("model.onnx", nested_entry.file),
+        ("tokenizer.json", nested_entry.tokenizer_file),
+    ):
+        destination = target / nested
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(TINY_ASSETS / flat, destination)
+    with files_vendor(tmp_path / HUB_ROOT) as vendor:
+        yield vendor
+
+
 async def test_a_full_download_verifies_and_lands_readymade(
     tiny_entry: CatalogEntry, vendor: FilesVendor, tmp_path: Path
 ) -> None:
@@ -79,6 +112,32 @@ async def test_a_full_download_verifies_and_lands_readymade(
     assert manifest["catalog_version"] == 1
     assert manifest["tokenizer_sha256"] == tiny_entry.tokenizer_sha256
     assert result.sha256 == tiny_entry.sha256
+
+
+async def test_a_nested_file_path_downloads_and_lands_readymade(
+    nested_entry: CatalogEntry, nested_vendor: FilesVendor, tmp_path: Path
+) -> None:
+    """A file under a subfolder — ``onnx/model.onnx`` — lands and reads ready.
+
+    The nested partial and the nested landed copy each live under a directory
+    that must exist before a byte is written or ``os.replace`` fires into it;
+    the entry ends ``ready`` with both files at their nested paths and no
+    ``.partial`` left behind.
+    """
+    async with httpx.AsyncClient() as client:
+        result = await download_entry(
+            nested_entry,
+            tmp_path,
+            _noop_report,
+            client,
+            catalog_version=1,
+            source=nested_vendor.base_url,
+        )
+    assert result.sha256 == nested_entry.sha256
+    assert entry_state(nested_entry, tmp_path) == "ready"
+    assert (tmp_path / nested_entry.id / nested_entry.file).is_file()
+    assert (tmp_path / nested_entry.id / nested_entry.tokenizer_file).is_file()
+    assert not (tmp_path / nested_entry.id / ".partial").exists()
 
 
 async def test_an_interrupted_download_resumes_and_verifies(
@@ -115,6 +174,46 @@ async def test_an_interrupted_download_resumes_and_verifies(
     assert result.sha256 == tiny_entry.sha256 and entry_state(tiny_entry, tmp_path) == "ready"
 
 
+async def test_a_nested_partial_survives_the_cut_and_resumes(
+    nested_entry: CatalogEntry, nested_vendor: FilesVendor, tmp_path: Path
+) -> None:
+    """A mid-stream cut under a nested path leaves ``partial`` — and resumes.
+
+    The nested partial sits at ``.partial/<id>.<dir>/<file>``; the resume run
+    hashes exactly that file, appends the rest, and moves it into the nested
+    landing spot without any missing-directory failure along the way.
+    """
+    cut = nested_entry.bytes // 2
+    nested_vendor.truncate, nested_vendor.truncate_path = cut, "model.onnx"
+    with pytest.raises(httpx.RemoteProtocolError):
+        async with httpx.AsyncClient() as client:
+            await download_entry(
+                nested_entry,
+                tmp_path,
+                _noop_report,
+                client,
+                catalog_version=1,
+                source=nested_vendor.base_url,
+            )
+    assert entry_state(nested_entry, tmp_path) == "partial"
+    nested_partial = (
+        tmp_path / nested_entry.id / ".partial" / f"{nested_entry.id}.{nested_entry.file}"
+    )
+    assert nested_partial.is_file()
+    nested_vendor.truncate, nested_vendor.truncate_path = None, None
+    async with httpx.AsyncClient() as client:
+        result = await download_entry(
+            nested_entry,
+            tmp_path,
+            _noop_report,
+            client,
+            catalog_version=1,
+            source=nested_vendor.base_url,
+        )
+    assert result.sha256 == nested_entry.sha256
+    assert entry_state(nested_entry, tmp_path) == "ready"
+
+
 async def test_a_wrong_checksum_leaves_nothing_behind(
     tiny_entry: CatalogEntry, vendor: FilesVendor, tmp_path: Path
 ) -> None:
@@ -137,6 +236,31 @@ async def test_a_wrong_checksum_leaves_nothing_behind(
     # be vacuous forever.
     assert not (tmp_path / entry.id).exists()
     assert not list((tmp_path / entry.id / ".partial").glob("*"))
+
+
+async def test_a_nested_wrong_checksum_leaves_nothing_behind(
+    nested_entry: CatalogEntry, nested_vendor: FilesVendor, tmp_path: Path
+) -> None:
+    """A checksum refusal with a nested partial tree cleans the whole depth.
+
+    ``.partial/<id>.onnx/`` holds the nested partials; the refusal removes the
+    partial directory with its subfolders and the entry directory with it, so
+    ``entry_state`` reads ``absent`` and the retry starts from nothing.
+    """
+    entry = dataclasses.replace(nested_entry, sha256="0" * 64)
+    with pytest.raises(DownloadRefusedError) as raised:
+        async with httpx.AsyncClient() as client:
+            await download_entry(
+                entry,
+                tmp_path,
+                _noop_report,
+                client,
+                catalog_version=1,
+                source=nested_vendor.base_url,
+            )
+    assert raised.value.reason == "checksum" and "sha256" in str(raised.value)
+    assert entry_state(entry, tmp_path) == "absent"
+    assert not (tmp_path / entry.id).exists()
 
 
 async def test_an_unpinned_entry_is_refused_before_the_network(

@@ -11,7 +11,8 @@ partial from zero instead of appending behind bytes that were never fetched.
 *Checked*: both files' byte counts and sha256 digests are compared against the
 catalog's pins before either file moves — the pins are the only trust anchor a
 download has. *Atomic*: ``os.replace`` moves both files into
-``<directory>/<entry.id>/`` and the manifest is written last, so
+``<directory>/<entry.id>/`` (into the subfolder a nested file names, created
+on demand) and the manifest is written last, so
 :func:`~app.kernel.embeddings.catalog.entry_state` reports ``absent``,
 ``partial`` or a fully verified ``ready``, never a half-installed model.
 
@@ -164,11 +165,22 @@ async def download_entry(
 
     result = DownloadResult(entry_id=entry.id, bytes=model_size, sha256=model_sha256, source=source)
     entry_dir.mkdir(parents=True, exist_ok=True)
-    os.replace(partial_dir / f"{entry.id}.{entry.file}", entry_dir / entry.file)
-    os.replace(partial_dir / f"{entry.id}.{entry.tokenizer_file}", entry_dir / entry.tokenizer_file)
+    model_destination = entry_dir / entry.file
+    model_destination.parent.mkdir(parents=True, exist_ok=True)
+    os.replace(partial_dir / f"{entry.id}.{entry.file}", model_destination)
+    tokenizer_destination = entry_dir / entry.tokenizer_file
+    tokenizer_destination.parent.mkdir(parents=True, exist_ok=True)
+    os.replace(partial_dir / f"{entry.id}.{entry.tokenizer_file}", tokenizer_destination)
     write_manifest(directory, entry, result, catalog_version)  # last: it is the ready marker
-    with suppress(OSError):
-        partial_dir.rmdir()  # empty after the moves; a refusal left it for a reason
+    # The moves emptied ``.partial`` of files; a nested file leaves its empty
+    # subfolder behind, so the directory goes as a tree, best effort — a stuck
+    # removal is logged, the way the refusal path's cleanup is.
+    try:
+        shutil.rmtree(partial_dir)
+    except OSError as removal_failure:
+        getLogger("narrare").warning(
+            "could not remove the partials at %s: %s", partial_dir, removal_failure
+        )
     return result
 
 
@@ -212,9 +224,12 @@ async def _fetch_asset(
     never resumable, so it is dropped and the download starts clean. The
     digest runs over the whole file (the partial's bytes seed it), so the
     returned hash always names every byte under ``partial``, resumed or not.
+    The partial's parent is created first: a nested file keeps its subfolder
+    under ``.partial/``, and no byte is written into a missing directory.
     """
     digest = hashlib.sha256()
     position = 0
+    partial.parent.mkdir(parents=True, exist_ok=True)
     if partial.is_file():
         size = partial.stat().st_size
         with partial.open("rb") as existing:
