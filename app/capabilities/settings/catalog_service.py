@@ -17,6 +17,7 @@ from app.capabilities.settings.jobs import KIND
 from app.kernel.embeddings.catalog import (
     CatalogEntry,
     catalog_entry,
+    entry_is_unpinned,
     entry_state,
     load_catalog,
     model_dir,
@@ -40,15 +41,26 @@ class CatalogEntryState:
 
 
 def _downloaded_bytes(entry: CatalogEntry, directory: Path) -> int | None:
-    """The model bytes on disk: the partial's size while a download runs, the
-    moved file's once it landed, ``None`` when nothing of this entry is there."""
-    landed = directory / entry.id / entry.file
-    if landed.is_file():
-        return landed.stat().st_size
-    partial = directory / entry.id / ".partial" / f"{entry.id}.{entry.file}"
-    if partial.is_file():
-        return partial.stat().st_size
-    return None
+    """The bytes on disk over the entry's files: landed or partial, summed.
+
+    Each file counts once — the moved file's size once it landed, the
+    partial's while the download still runs. ``None`` when nothing of this
+    entry is there at all; the listing never hashes, so a hand-placed set
+    counts by size alone until a run verifies it.
+    """
+    total = 0
+    present = False
+    for file in entry.files:
+        landed = directory / entry.id / file.path
+        if landed.is_file():
+            total += landed.stat().st_size
+            present = True
+            continue
+        partial = directory / entry.id / ".partial" / file.path
+        if partial.is_file():
+            total += partial.stat().st_size
+            present = True
+    return total if present else None
 
 
 class CatalogService:
@@ -62,21 +74,20 @@ class CatalogService:
     async def list_entries(self) -> Sequence[CatalogEntryState]:
         """The shipped entries in catalog order, each with its state on this disk.
 
-        An entry whose pins are blank — no ``sha256`` or no ``bytes`` — is
-        ``unavailable``: it exists in the listing, but nothing can be verified
-        against it yet and no download may be asked for. Every other entry
-        answers :func:`entry_state` over the model directory. A damaged
-        catalog or an unreadable manifest raises, the loud failure every
-        catalog reader owes.
+        An entry with a blank pin or ``bytes == 0`` on any one of its files
+        is ``unavailable``: it exists in the listing, but nothing can be
+        verified against it yet and no download may be asked for — the same
+        predicate :meth:`enqueue_download` refuses on, one rule, two callers.
+        Every other entry answers :func:`entry_state` over the model
+        directory, which reads pins and manifest only and never hashes. A
+        damaged catalog raises, the loud failure every catalog reader owes.
         """
         directory = model_dir()
         return [
             CatalogEntryState(
                 entry=entry,
                 state=(
-                    "unavailable"
-                    if not entry.sha256 or entry.bytes <= 0
-                    else entry_state(entry, directory)
+                    "unavailable" if entry_is_unpinned(entry) else entry_state(entry, directory)
                 ),
                 downloaded_bytes=_downloaded_bytes(entry, directory),
             )
@@ -106,7 +117,7 @@ class CatalogService:
                 " the download needs the licence accepted",
                 reason="licence",
             )
-        if not entry.sha256 or entry.bytes <= 0:
+        if entry_is_unpinned(entry):
             raise DownloadRefusedError(
                 f"entry {entry.id} is not pinned; NARRE_EMBEDDING_CATALOG names an unpinned row",
                 reason="unpinned",

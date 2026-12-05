@@ -4,10 +4,12 @@ The download tests run against the files vendor — a real socket speaking the
 Hub's ``{source}/{repo}/resolve/main/{file}`` shape from the committed tiny
 assets — so the HTTP framing, the truncation and the resume are the real wire,
 not a mocked client. The pinned flow: a full download lands ``ready`` with its
-manifest; a mid-stream cut leaves ``partial`` and the next run hashes what is
-there and asks for the rest with ``Range``; a wrong checksum deletes both
-partials and leaves no entry directory behind; the deterministic refusals
-(unpinned, out of space) fire before the first byte is requested.
+per-file manifest; a mid-stream cut leaves ``partial`` and the next run hashes
+what is there and asks for the rest with ``Range``, per file; a wrong checksum
+discards the partials, names the file and leaves nothing moved; a complete
+hand-placed set is adopted offline without a single request; the
+deterministic refusals (unpinned, no source when a fetch is needed, out of
+space) fire before the first byte is requested.
 """
 
 import dataclasses
@@ -20,7 +22,7 @@ from typing import NamedTuple
 import httpx
 import pytest
 
-from app.kernel.embeddings.catalog import CatalogEntry, entry_state, load_catalog
+from app.kernel.embeddings.catalog import CatalogEntry, CatalogFile, entry_state, load_catalog
 from app.kernel.embeddings.download import (
     HEADROOM_BYTES,
     DownloadRefusedError,
@@ -30,6 +32,9 @@ from app.kernel.testing.vendor import FilesVendor, files_vendor
 
 TEST_CATALOG = Path(__file__).resolve().parents[1] / "testing" / "assets" / "test-catalog.json"
 TINY_ASSETS = Path(__file__).resolve().parents[1] / "testing" / "assets" / "tiny-embedder"
+MULTIFILE_ASSETS = (
+    Path(__file__).resolve().parents[1] / "testing" / "assets" / "tiny-multifile-embedder"
+)
 HUB_ROOT = "hub"
 
 
@@ -45,9 +50,24 @@ async def _noop_report(value: int) -> None:
     """Most tests need the download's progress to go nowhere."""
 
 
+def _pinned(entry: CatalogEntry, path: str) -> CatalogFile:
+    """The entry's pin record for one of its own file paths."""
+    return next(file for file in entry.files if file.path == path)
+
+
+def _with_pin(entry: CatalogEntry, path: str, **pins: object) -> CatalogEntry:
+    """The entry with one file's pin replaced — a broken or blanked single file."""
+    return dataclasses.replace(
+        entry,
+        files=tuple(
+            dataclasses.replace(file, **pins) if file.path == path else file for file in entry.files
+        ),
+    )
+
+
 @pytest.fixture
 def tiny_entry() -> CatalogEntry:
-    """The test catalog's one entry, pinned with the committed tiny model's hashes."""
+    """The test catalog's one-file-plus-tokenizer entry, pinned as committed."""
     return load_catalog(TEST_CATALOG).entries[0]
 
 
@@ -56,8 +76,8 @@ def vendor(tiny_entry: CatalogEntry, tmp_path: Path) -> Generator[FilesVendor]:
     """A files vendor serving the committed tiny assets under the entry's repo."""
     target = tmp_path / HUB_ROOT / tiny_entry.repo
     target.mkdir(parents=True)
-    shutil.copy(TINY_ASSETS / tiny_entry.file, target / tiny_entry.file)
-    shutil.copy(TINY_ASSETS / tiny_entry.tokenizer_file, target / tiny_entry.tokenizer_file)
+    for file in tiny_entry.files:
+        shutil.copy(TINY_ASSETS / file.path, target / file.path)
     with files_vendor(tmp_path / HUB_ROOT) as vendor:
         yield vendor
 
@@ -71,7 +91,13 @@ def nested_entry(tiny_entry: CatalogEntry) -> CatalogEntry:
     the partial and the landed copy then live under one too.
     """
     return dataclasses.replace(
-        tiny_entry, file="onnx/model.onnx", tokenizer_file="onnx/tokenizer.json"
+        tiny_entry,
+        model_file="onnx/model.onnx",
+        tokenizer_file="onnx/tokenizer.json",
+        files=tuple(
+            CatalogFile(path=f"onnx/{file.path}", sha256=file.sha256, bytes=file.bytes)
+            for file in tiny_entry.files
+        ),
     )
 
 
@@ -84,13 +110,28 @@ def nested_vendor(nested_entry: CatalogEntry, tmp_path: Path) -> Generator[Files
     same way — the shape the onnx-community repos actually serve.
     """
     target = tmp_path / HUB_ROOT / nested_entry.repo
-    for flat, nested in (
-        ("model.onnx", nested_entry.file),
-        ("tokenizer.json", nested_entry.tokenizer_file),
-    ):
-        destination = target / nested
+    for file in nested_entry.files:
+        destination = target / file.path
         destination.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy(TINY_ASSETS / flat, destination)
+        shutil.copy(TINY_ASSETS / Path(file.path).name, destination)
+    with files_vendor(tmp_path / HUB_ROOT) as vendor:
+        yield vendor
+
+
+@pytest.fixture
+def tiny_multifile_entry() -> CatalogEntry:
+    """The three-file entry: the graph loads only with its data file beside it."""
+    entries = load_catalog(TEST_CATALOG).entries
+    return next(candidate for candidate in entries if candidate.id == "tiny-multifile-test")
+
+
+@pytest.fixture
+def multifile_vendor(tiny_multifile_entry: CatalogEntry, tmp_path: Path) -> Generator[FilesVendor]:
+    """A files vendor serving the multi-file assets under the entry's repo."""
+    target = tmp_path / HUB_ROOT / tiny_multifile_entry.repo
+    target.mkdir(parents=True)
+    for file in tiny_multifile_entry.files:
+        shutil.copy(MULTIFILE_ASSETS / file.path, target / file.path)
     with files_vendor(tmp_path / HUB_ROOT) as vendor:
         yield vendor
 
@@ -104,14 +145,19 @@ async def test_a_full_download_verifies_and_lands_readymade(
             tmp_path,
             _noop_report,
             client,
-            catalog_version=1,
+            catalog_version=2,
             source=vendor.base_url,
         )
     assert entry_state(tiny_entry, tmp_path) == "ready"
     manifest = json.loads((tmp_path / tiny_entry.id / "manifest.json").read_text())
-    assert manifest["catalog_version"] == 1
-    assert manifest["tokenizer_sha256"] == tiny_entry.tokenizer_sha256
-    assert result.sha256 == tiny_entry.sha256
+    assert manifest["catalog_version"] == 2
+    assert [file["path"] for file in manifest["files"]] == [file.path for file in tiny_entry.files]
+    assert [file["sha256"] for file in manifest["files"]] == [
+        file.sha256 for file in tiny_entry.files
+    ]
+    assert [(file.path, file.bytes, file.sha256) for file in result.files] == [
+        (file.path, file.bytes, file.sha256) for file in tiny_entry.files
+    ]
 
 
 async def test_a_nested_file_path_downloads_and_lands_readymade(
@@ -130,20 +176,23 @@ async def test_a_nested_file_path_downloads_and_lands_readymade(
             tmp_path,
             _noop_report,
             client,
-            catalog_version=1,
+            catalog_version=2,
             source=nested_vendor.base_url,
         )
-    assert result.sha256 == nested_entry.sha256
+    assert [(file.path, file.bytes, file.sha256) for file in result.files] == [
+        (file.path, file.bytes, file.sha256) for file in nested_entry.files
+    ]
     assert entry_state(nested_entry, tmp_path) == "ready"
-    assert (tmp_path / nested_entry.id / nested_entry.file).is_file()
-    assert (tmp_path / nested_entry.id / nested_entry.tokenizer_file).is_file()
+    for file in nested_entry.files:
+        assert (tmp_path / nested_entry.id / file.path).is_file()
     assert not (tmp_path / nested_entry.id / ".partial").exists()
 
 
 async def test_an_interrupted_download_resumes_and_verifies(
     tiny_entry: CatalogEntry, vendor: FilesVendor, tmp_path: Path
 ) -> None:
-    cut = tiny_entry.bytes // 2
+    model = _pinned(tiny_entry, tiny_entry.model_file)
+    cut = model.bytes // 2
     vendor.truncate, vendor.truncate_path = cut, "model.onnx"  # the tokenizer completes
     with pytest.raises(httpx.RemoteProtocolError):
         async with httpx.AsyncClient() as client:
@@ -152,7 +201,7 @@ async def test_an_interrupted_download_resumes_and_verifies(
                 tmp_path,
                 _noop_report,
                 client,
-                catalog_version=1,
+                catalog_version=2,
                 source=vendor.base_url,
             )
     assert entry_state(tiny_entry, tmp_path) == "partial"
@@ -164,14 +213,17 @@ async def test_an_interrupted_download_resumes_and_verifies(
             tmp_path,
             _noop_report,
             client,
-            catalog_version=1,
+            catalog_version=2,
             source=vendor.base_url,
         )
     model_request = next(
         request for request in vendor.requests[sent:] if request.path.endswith("model.onnx")
     )
     assert model_request.headers["Range"] == f"bytes={cut}-"
-    assert result.sha256 == tiny_entry.sha256 and entry_state(tiny_entry, tmp_path) == "ready"
+    assert [(file.path, file.bytes, file.sha256) for file in result.files] == [
+        (file.path, file.bytes, file.sha256) for file in tiny_entry.files
+    ]
+    assert entry_state(tiny_entry, tmp_path) == "ready"
 
 
 async def test_a_nested_partial_survives_the_cut_and_resumes(
@@ -179,11 +231,11 @@ async def test_a_nested_partial_survives_the_cut_and_resumes(
 ) -> None:
     """A mid-stream cut under a nested path leaves ``partial`` — and resumes.
 
-    The nested partial sits at ``.partial/<id>.<dir>/<file>``; the resume run
-    hashes exactly that file, appends the rest, and moves it into the nested
-    landing spot without any missing-directory failure along the way.
+    The nested partial sits at its own relative path under ``.partial/``; the
+    resume run hashes exactly that file, appends the rest, and moves it into
+    the nested landing spot without any missing-directory failure along the way.
     """
-    cut = nested_entry.bytes // 2
+    cut = _pinned(nested_entry, nested_entry.model_file).bytes // 2
     nested_vendor.truncate, nested_vendor.truncate_path = cut, "model.onnx"
     with pytest.raises(httpx.RemoteProtocolError):
         async with httpx.AsyncClient() as client:
@@ -192,13 +244,11 @@ async def test_a_nested_partial_survives_the_cut_and_resumes(
                 tmp_path,
                 _noop_report,
                 client,
-                catalog_version=1,
+                catalog_version=2,
                 source=nested_vendor.base_url,
             )
     assert entry_state(nested_entry, tmp_path) == "partial"
-    nested_partial = (
-        tmp_path / nested_entry.id / ".partial" / f"{nested_entry.id}.{nested_entry.file}"
-    )
+    nested_partial = tmp_path / nested_entry.id / ".partial" / nested_entry.model_file
     assert nested_partial.is_file()
     nested_vendor.truncate, nested_vendor.truncate_path = None, None
     async with httpx.AsyncClient() as client:
@@ -207,17 +257,19 @@ async def test_a_nested_partial_survives_the_cut_and_resumes(
             tmp_path,
             _noop_report,
             client,
-            catalog_version=1,
+            catalog_version=2,
             source=nested_vendor.base_url,
         )
-    assert result.sha256 == nested_entry.sha256
+    assert [(file.path, file.bytes, file.sha256) for file in result.files] == [
+        (file.path, file.bytes, file.sha256) for file in nested_entry.files
+    ]
     assert entry_state(nested_entry, tmp_path) == "ready"
 
 
 async def test_a_wrong_checksum_leaves_nothing_behind(
     tiny_entry: CatalogEntry, vendor: FilesVendor, tmp_path: Path
 ) -> None:
-    entry = dataclasses.replace(tiny_entry, sha256="0" * 64)
+    entry = _with_pin(tiny_entry, tiny_entry.model_file, sha256="0" * 64)
     with pytest.raises(DownloadRefusedError) as raised:
         async with httpx.AsyncClient() as client:
             await download_entry(
@@ -225,10 +277,10 @@ async def test_a_wrong_checksum_leaves_nothing_behind(
                 tmp_path,
                 _noop_report,
                 client,
-                catalog_version=1,
+                catalog_version=2,
                 source=vendor.base_url,
             )
-    assert raised.value.reason == "checksum" and "sha256" in str(raised.value)
+    assert raised.value.reason == "checksum" and tiny_entry.model_file in str(raised.value)
     assert entry_state(entry, tmp_path) == "absent"
     # The shipped partial location is the entry's own ``.partial/`` directory
     # (catalog.py's ``entry_state`` reads exactly there), so the cleanup is
@@ -243,11 +295,11 @@ async def test_a_nested_wrong_checksum_leaves_nothing_behind(
 ) -> None:
     """A checksum refusal with a nested partial tree cleans the whole depth.
 
-    ``.partial/<id>.onnx/`` holds the nested partials; the refusal removes the
+    ``.partial/onnx/`` holds the nested partials; the refusal removes the
     partial directory with its subfolders and the entry directory with it, so
     ``entry_state`` reads ``absent`` and the retry starts from nothing.
     """
-    entry = dataclasses.replace(nested_entry, sha256="0" * 64)
+    entry = _with_pin(nested_entry, nested_entry.model_file, sha256="0" * 64)
     with pytest.raises(DownloadRefusedError) as raised:
         async with httpx.AsyncClient() as client:
             await download_entry(
@@ -255,7 +307,7 @@ async def test_a_nested_wrong_checksum_leaves_nothing_behind(
                 tmp_path,
                 _noop_report,
                 client,
-                catalog_version=1,
+                catalog_version=2,
                 source=nested_vendor.base_url,
             )
     assert raised.value.reason == "checksum" and "sha256" in str(raised.value)
@@ -266,7 +318,7 @@ async def test_a_nested_wrong_checksum_leaves_nothing_behind(
 async def test_an_unpinned_entry_is_refused_before_the_network(
     tiny_entry: CatalogEntry, vendor: FilesVendor, tmp_path: Path
 ) -> None:
-    entry = dataclasses.replace(tiny_entry, sha256="", bytes=0)
+    entry = _with_pin(tiny_entry, tiny_entry.model_file, sha256="", bytes=0)
     vendor.requests.clear()
     with pytest.raises(DownloadRefusedError) as raised:
         async with httpx.AsyncClient() as client:
@@ -275,7 +327,7 @@ async def test_an_unpinned_entry_is_refused_before_the_network(
                 tmp_path,
                 _noop_report,
                 client,
-                catalog_version=1,
+                catalog_version=2,
                 source=vendor.base_url,
             )
     assert raised.value.reason == "unpinned" and "pinned" in str(raised.value)
@@ -299,7 +351,7 @@ async def test_a_full_disk_refuses_before_the_first_byte(
                 tmp_path,
                 _noop_report,
                 client,
-                catalog_version=1,
+                catalog_version=2,
                 source=vendor.base_url,
             )
     assert raised.value.reason == "space"
@@ -322,7 +374,7 @@ async def test_progress_runs_to_hundred_by_bytes(
             tmp_path,
             report,
             client,
-            catalog_version=1,
+            catalog_version=2,
             source=vendor.base_url,
         )
     assert seen == sorted(seen) and seen[-1] == 100 and seen[0] > 0
@@ -342,31 +394,41 @@ async def test_the_environ_source_downloads_when_the_argument_is_left_to_the_def
             tmp_path,
             _noop_report,
             client,
-            catalog_version=1,
+            catalog_version=2,
         )
-    assert result.sha256 == tiny_entry.sha256
+    assert [(file.path, file.sha256) for file in result.files] == [
+        (file.path, file.sha256) for file in tiny_entry.files
+    ]
     assert entry_state(tiny_entry, tmp_path) == "ready"
     assert any(request.path.endswith("model.onnx") for request in vendor.requests)
 
 
-async def test_a_download_without_any_source_refuses_by_the_variable_s_name(
+async def test_a_download_without_any_source_refuses_when_a_fetch_is_needed(
     tiny_entry: CatalogEntry,
     vendor: FilesVendor,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """No source argument and no environment: a named configuration refusal."""
+    """No source argument, no environment, files missing: a named terminal refusal.
+
+    The refusal carries the variable's name — the condition only the
+    operator can fix — and fires before any request. A run with every file
+    already in place is the other half: it needs no source at all (the
+    adoption test below).
+    """
     monkeypatch.delenv("NARRE_EMBEDDING_MODEL_SOURCE", raising=False)
     vendor.requests.clear()
-    with pytest.raises(RuntimeError, match="NARRE_EMBEDDING_MODEL_SOURCE"):
+    with pytest.raises(DownloadRefusedError) as raised:
         async with httpx.AsyncClient() as client:
             await download_entry(
                 tiny_entry,
                 tmp_path,
                 _noop_report,
                 client,
-                catalog_version=1,
+                catalog_version=2,
             )
+    assert raised.value.reason == "source"
+    assert "NARRE_EMBEDDING_MODEL_SOURCE" in str(raised.value)
     assert vendor.requests == []
 
 
@@ -380,7 +442,7 @@ async def test_the_manifest_records_the_source_the_download_used(
             tmp_path,
             _noop_report,
             client,
-            catalog_version=1,
+            catalog_version=2,
             source=vendor.base_url,
         )
     manifest = json.loads((tmp_path / tiny_entry.id / "manifest.json").read_text())
@@ -395,7 +457,7 @@ async def test_a_missing_model_file_propagates_and_keeps_the_tokenizer_partial(
     The tokenizer's partial survives the raise: the retry resumes instead of
     paying the bytes again.
     """
-    (tmp_path / HUB_ROOT / tiny_entry.repo / tiny_entry.file).unlink()
+    (tmp_path / HUB_ROOT / tiny_entry.repo / tiny_entry.model_file).unlink()
     with pytest.raises(httpx.HTTPStatusError):
         async with httpx.AsyncClient() as client:
             await download_entry(
@@ -403,13 +465,11 @@ async def test_a_missing_model_file_propagates_and_keeps_the_tokenizer_partial(
                 tmp_path,
                 _noop_report,
                 client,
-                catalog_version=1,
+                catalog_version=2,
                 source=vendor.base_url,
             )
     assert entry_state(tiny_entry, tmp_path) == "partial"
-    assert (
-        tmp_path / tiny_entry.id / ".partial" / f"{tiny_entry.id}.{tiny_entry.tokenizer_file}"
-    ).is_file()
+    assert (tmp_path / tiny_entry.id / ".partial" / tiny_entry.tokenizer_file).is_file()
 
 
 async def test_a_resume_without_range_support_restarts_from_zero(
@@ -420,7 +480,7 @@ async def test_a_resume_without_range_support_restarts_from_zero(
     Appending that answer behind the partial would build a corrupt file twice
     the pin's size: the run rewrites the partial from zero instead.
     """
-    cut = tiny_entry.bytes // 2
+    cut = _pinned(tiny_entry, tiny_entry.model_file).bytes // 2
     vendor.truncate, vendor.truncate_path, vendor.ignore_ranges = cut, "model.onnx", True
     with pytest.raises(httpx.RemoteProtocolError):
         async with httpx.AsyncClient() as client:
@@ -429,7 +489,7 @@ async def test_a_resume_without_range_support_restarts_from_zero(
                 tmp_path,
                 _noop_report,
                 client,
-                catalog_version=1,
+                catalog_version=2,
                 source=vendor.base_url,
             )
     vendor.truncate, vendor.truncate_path = None, None  # keep ignoring ranges
@@ -439,10 +499,244 @@ async def test_a_resume_without_range_support_restarts_from_zero(
             tmp_path,
             _noop_report,
             client,
-            catalog_version=1,
+            catalog_version=2,
             source=vendor.base_url,
         )
-    assert result.sha256 == tiny_entry.sha256
+    assert [(file.path, file.sha256) for file in result.files] == [
+        (file.path, file.sha256) for file in tiny_entry.files
+    ]
     assert entry_state(tiny_entry, tmp_path) == "ready"
-    landed = (tmp_path / tiny_entry.id / tiny_entry.file).read_bytes()
-    assert len(landed) == tiny_entry.bytes
+    landed = (tmp_path / tiny_entry.id / tiny_entry.model_file).read_bytes()
+    assert len(landed) == _pinned(tiny_entry, tiny_entry.model_file).bytes
+
+
+async def test_a_full_multifile_download_lands_all_three(
+    tiny_multifile_entry: CatalogEntry, multifile_vendor: FilesVendor, tmp_path: Path
+) -> None:
+    """The external-data row lands every file it pins, in catalog order.
+
+    ``result.files`` and the manifest's ``files`` records carry each file's
+    own pin; the entry reads ``ready`` only with the whole set verified.
+    """
+    entry = tiny_multifile_entry
+    async with httpx.AsyncClient() as client:
+        result = await download_entry(
+            entry,
+            tmp_path,
+            _noop_report,
+            client,
+            catalog_version=2,
+            source=multifile_vendor.base_url,
+        )
+    assert [file.path for file in result.files] == [
+        "model.onnx",
+        "model.onnx_data",
+        "tokenizer.json",
+    ]
+    manifest = json.loads((tmp_path / entry.id / "manifest.json").read_text())
+    assert {file["path"] for file in manifest["files"]} == {file.path for file in entry.files}
+    for record in manifest["files"]:
+        pin = _pinned(entry, record["path"])
+        assert record["sha256"] == pin.sha256 and record["bytes"] == pin.bytes
+    assert entry_state(entry, tmp_path) == "ready"
+
+
+async def test_a_wrong_checksum_on_the_data_file_leaves_nothing(
+    tiny_multifile_entry: CatalogEntry, multifile_vendor: FilesVendor, tmp_path: Path
+) -> None:
+    """One wrong pin refuses the run and names the file — nothing moves.
+
+    Every file verifies before the first ``os.replace``: the graph's bytes
+    sit in ``.partial/`` when the data file's digest disagrees, and the
+    refusal discards them, so no half-installed graph stays behind.
+    """
+    entry = _with_pin(tiny_multifile_entry, "model.onnx_data", sha256="0" * 64)
+    with pytest.raises(DownloadRefusedError) as raised:
+        async with httpx.AsyncClient() as client:
+            await download_entry(
+                entry,
+                tmp_path,
+                _noop_report,
+                client,
+                catalog_version=2,
+                source=multifile_vendor.base_url,
+            )
+    assert raised.value.reason == "checksum" and "model.onnx_data" in str(raised.value)
+    assert not (tmp_path / entry.id / "model.onnx").exists()
+    assert entry_state(entry, tmp_path) != "ready"
+
+
+async def test_an_interrupted_data_file_resumes_alone(
+    tiny_multifile_entry: CatalogEntry, multifile_vendor: FilesVendor, tmp_path: Path
+) -> None:
+    """Resuming is per file: only the cut data file carries ``Range``.
+
+    The graph's partial already matches its pin, so the resume run asks for
+    nothing there; the truncated data file continues from its own size; the
+    tokenizer has no partial and fetches whole.
+    """
+    entry = tiny_multifile_entry
+    cut = _pinned(entry, "model.onnx_data").bytes // 2
+    multifile_vendor.truncate, multifile_vendor.truncate_path = cut, "model.onnx_data"
+    with pytest.raises(httpx.RemoteProtocolError):
+        async with httpx.AsyncClient() as client:
+            await download_entry(
+                entry,
+                tmp_path,
+                _noop_report,
+                client,
+                catalog_version=2,
+                source=multifile_vendor.base_url,
+            )
+    multifile_vendor.truncate, multifile_vendor.truncate_path = None, None
+    sent = len(multifile_vendor.requests)
+    async with httpx.AsyncClient() as client:
+        await download_entry(
+            entry,
+            tmp_path,
+            _noop_report,
+            client,
+            catalog_version=2,
+            source=multifile_vendor.base_url,
+        )
+    resumed = multifile_vendor.requests[sent:]
+    ranged = [request for request in resumed if "range" in request.headers]
+    assert len(ranged) == 1 and ranged[0].headers["range"] == f"bytes={cut}-"
+    assert ranged[0].path.endswith("model.onnx_data")
+    assert not any(request.path.endswith("/model.onnx") for request in resumed)
+    assert entry_state(entry, tmp_path) == "ready"
+
+
+async def test_a_file_already_in_place_is_reused(
+    tiny_multifile_entry: CatalogEntry, multifile_vendor: FilesVendor, tmp_path: Path
+) -> None:
+    """A landed file that matches its pin is reused without a request.
+
+    After a complete download, the manifest goes and the partials with it;
+    the rerun hashes every landed file against its pins, finds them all,
+    makes zero requests, and writes the manifest again — the install is
+    rebuilt from what the disk already proved.
+    """
+    entry = tiny_multifile_entry
+    async with httpx.AsyncClient() as client:
+        await download_entry(
+            entry,
+            tmp_path,
+            _noop_report,
+            client,
+            catalog_version=2,
+            source=multifile_vendor.base_url,
+        )
+    (tmp_path / entry.id / "manifest.json").unlink()
+    shutil.rmtree(tmp_path / entry.id / ".partial", ignore_errors=True)
+    multifile_vendor.requests.clear()
+    async with httpx.AsyncClient() as client:
+        await download_entry(
+            entry,
+            tmp_path,
+            _noop_report,
+            client,
+            catalog_version=2,
+            source=multifile_vendor.base_url,
+        )
+    assert multifile_vendor.requests == []
+    assert entry_state(entry, tmp_path) == "ready"
+    assert (tmp_path / entry.id / "manifest.json").is_file()
+
+
+async def test_a_hand_placed_set_is_adopted_without_a_request(
+    tiny_multifile_entry: CatalogEntry, multifile_vendor: FilesVendor, tmp_path: Path
+) -> None:
+    """A complete hand-placed set is adopted offline: hashed, then manifested.
+
+    The user who cannot reach the Hub places the files by hand and runs the
+    download once — the pins in the catalog are the anchor, the source is
+    never consulted because no byte is fetched, and the manifest the run
+    writes is what turns the set ``ready``.
+    """
+    entry = tiny_multifile_entry
+    entry_dir = tmp_path / entry.id
+    entry_dir.mkdir(parents=True)
+    for file in entry.files:
+        shutil.copy(MULTIFILE_ASSETS / file.path, entry_dir / file.path)
+    assert entry_state(entry, tmp_path) == "partial"  # the listing never hashes
+    async with httpx.AsyncClient() as client:
+        await download_entry(
+            entry,
+            tmp_path,
+            _noop_report,
+            client,
+            catalog_version=2,
+            source=None,
+        )
+    assert entry_state(entry, tmp_path) == "ready"
+    assert multifile_vendor.requests == []
+    manifest = json.loads((entry_dir / "manifest.json").read_text())
+    assert manifest["source"] is None
+
+
+async def test_a_hand_placed_file_that_disagrees_is_named(
+    tiny_multifile_entry: CatalogEntry, multifile_vendor: FilesVendor, tmp_path: Path
+) -> None:
+    """A hand-placed file that fails its pin refuses the run by its path.
+
+    The adoption pass hashes before anything else, so a wrong data file is
+    named on its own, nothing is moved, no manifest is written, and the set
+    stays ``partial`` for the user to fix — the pins are the anchor, not the
+    files' presence.
+    """
+    entry = tiny_multifile_entry
+    entry_dir = tmp_path / entry.id
+    entry_dir.mkdir(parents=True)
+    for file in entry.files:
+        shutil.copy(MULTIFILE_ASSETS / file.path, entry_dir / file.path)
+    (entry_dir / "model.onnx_data").write_bytes(b"corrupted external weights")
+    with pytest.raises(DownloadRefusedError) as raised:
+        async with httpx.AsyncClient() as client:
+            await download_entry(
+                entry,
+                tmp_path,
+                _noop_report,
+                client,
+                catalog_version=2,
+                source=None,
+            )
+    assert raised.value.reason == "checksum" and "model.onnx_data" in str(raised.value)
+    assert entry_state(entry, tmp_path) == "partial"
+    assert not (entry_dir / "manifest.json").exists()
+
+
+async def test_a_full_disk_does_not_block_adoption(
+    tiny_multifile_entry: CatalogEntry,
+    multifile_vendor: FilesVendor,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The disk check covers only the still-missing bytes: adoption needs none.
+
+    Every file is already in place and correct, and the disk is forced empty —
+    a check over the entry's whole sum would refuse a run that writes not one
+    byte. The run adopts, writes the manifest, and stays silent on the wire.
+    """
+
+    def full_disk(_path: object) -> _Usage:
+        return _Usage(free=0)
+
+    monkeypatch.setattr(shutil, "disk_usage", full_disk)
+    entry = tiny_multifile_entry
+    entry_dir = tmp_path / entry.id
+    entry_dir.mkdir(parents=True)
+    for file in entry.files:
+        shutil.copy(MULTIFILE_ASSETS / file.path, entry_dir / file.path)
+    multifile_vendor.requests.clear()
+    async with httpx.AsyncClient() as client:
+        await download_entry(
+            entry,
+            tmp_path,
+            _noop_report,
+            client,
+            catalog_version=2,
+            source=multifile_vendor.base_url,
+        )
+    assert multifile_vendor.requests == []
+    assert entry_state(entry, tmp_path) == "ready"

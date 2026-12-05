@@ -1,12 +1,20 @@
 """The app-owned catalog of local embedding models and the directory they fill.
 
 ``catalog.json`` is the single list of what the settings screen offers for
-download: repository, files, checksums once they are pinned, dimensions,
-pooling, and the licence a download must be accepted under. It is app-owned —
-no vendor SDK reads or writes it — and ships with the app, so an install knows
-what it may download before anything is downloaded. A per-test override names
-another file through ``NARRE_EMBEDDING_CATALOG``; the shipped one is read when
-no override does.
+download: repository, the files each entry installs with their pinned
+checksums, dimensions, pooling, and the licence a download must be accepted
+under. It is app-owned — no vendor SDK reads or writes it — and ships with
+the app, so an install knows what it may download before anything is
+downloaded. A per-test override names another file through
+``NARRE_EMBEDDING_CATALOG``; the shipped one is read when no override does.
+
+A row pins **every file it installs** — for each file its path inside the
+entry's directory, its sha256 and its bytes — and names which file is the
+graph (``model_file``) and which is the tokenizer (``tokenizer_file``). The
+graph's external weight file is one of those files, not a second thought:
+``onnx/model.onnx`` carries EmbeddingGemma's graph and ``onnx/model.onnx_data``
+its weights. The entry's ``bytes`` is the sum of its files' pins, and the
+download, the disk check and progress all use that sum.
 
 ``role_rules`` is keyed by the contract's role literals ``"passage"`` and
 ``"query"`` — the two roles :class:`app.kernel.embeddings.contract.EmbeddingProvider`
@@ -23,19 +31,20 @@ the entry's ``dimensions`` and returns it unchanged. A row without a
 declaration — the field absent, empty, or naming nothing — stays token-level:
 pooling and normalisation per the row's own rule.
 
-An entry with a blank ``sha256`` or ``bytes`` still loads: it exists in the
-listing, but nothing can be verified against it yet, so it is ``unavailable``
-— a state the settings service derives when it lists the entries, not one
-this module returns. :func:`entry_state` answers only what is physically
-under the model directory.
+An entry with a blank ``sha256`` or ``bytes == 0`` on any one of its files
+still loads: it exists in the listing, but nothing can be verified against it
+yet, so it is ``unavailable`` — a state the settings service derives when it
+lists the entries, not one this module returns. :func:`entry_state` answers
+only what is physically under the model directory.
 
-The directory holds one subdirectory per entry id: the model file and the
-tokenizer the entry names, plus a ``manifest.json`` the downloader writes with
-the assets' checksums (at least ``{"sha256": ...}`` for the model file). A
-download in progress lives under ``.partial/`` inside that subdirectory and is
-moved into place when it completes; the directory itself is
-``NARRE_MODEL_DIR``, defaulting to ``~/.cache/narrare/models`` (honouring
-``XDG_CACHE_HOME``) — in the shipped image it is ``/var/lib/narrare/models``.
+The directory holds one subdirectory per entry id: the files the entry pins,
+plus a ``manifest.json`` the downloader writes last with one record per file
+— path, sha256 and bytes — the job's record of what it verified. A download
+in progress lives under ``.partial/`` inside that subdirectory, at the same
+relative path the file will land at, and is moved into place when it
+completes; the directory itself is ``NARRE_MODEL_DIR``, defaulting to
+``~/.cache/narrare/models`` (honouring ``XDG_CACHE_HOME``) — in the shipped
+image it is ``/var/lib/narrare/models``.
 """
 
 import json
@@ -51,6 +60,9 @@ DEFAULT_CATALOG_PATH = Path(__file__).parent / "catalog.json"
 POOLINGS = ("cls", "mean", "last")
 """How a model reduces its token states to the one vector a text embeds into."""
 
+CATALOG_VERSION = 2
+"""The one catalog shape this module reads: every row carries ``files``."""
+
 
 def _entry_text(raw: dict[str, Any], field: str, entry_id: str) -> str:
     """``raw[field]`` as text, or the refusal that it is blank."""
@@ -60,41 +72,28 @@ def _entry_text(raw: dict[str, Any], field: str, entry_id: str) -> str:
     return value
 
 
-def _entry_checksum(raw: dict[str, Any], field: str, entry_id: str) -> str:
-    """``raw[field]`` as text; blank is allowed, the entry is then unpinned."""
-    value = raw.get(field, "")
-    if not isinstance(value, str):
-        raise RuntimeError(f"entry {entry_id!r}: {field} must be a string")
-    return value
+def _relative_path(value: Any, label: str, entry_id: str) -> str:
+    """``value`` as a path that stays inside the entry's own directory.
 
-
-def _entry_int(raw: dict[str, Any], field: str, entry_id: str, minimum: int) -> int:
-    """``raw[field]`` as a whole number of at least ``minimum``, by name."""
-    value = raw.get(field)
-    if isinstance(value, bool) or not isinstance(value, int):
-        raise RuntimeError(f"entry {entry_id!r}: {field} must be a whole number")
-    if value < minimum:
-        raise RuntimeError(f"entry {entry_id!r}: {field} must be at least {minimum}, not {value}")
+    The downloader joins the value onto ``<model_dir>/<entry_id>/`` — an
+    absolute path or a ``..`` segment would write outside it, so the row
+    refuses by field (``label``) and entry id before any download sees it. A
+    plain subfolder (``onnx/model.onnx``, the onnx-community layout) is valid.
+    """
+    if not isinstance(value, str) or not value.strip():
+        raise RuntimeError(f"entry {entry_id!r}: {label} must be a non-empty string")
+    # POSIX containment only: the image is linux/amd64-only, so a Windows-style
+    # drive prefix is a legal POSIX filename and stays inside the entry directory.
+    if PurePosixPath(value).is_absolute() or ".." in PurePosixPath(value).parts:
+        raise RuntimeError(
+            f"entry {entry_id!r}: {label} must stay inside the entry's directory, not {value!r}"
+        )
     return value
 
 
 def _entry_relative_path(raw: dict[str, Any], field: str, entry_id: str) -> str:
-    """``raw[field]`` as a path that stays inside the entry's own directory.
-
-    The downloader joins the value onto ``<model_dir>/<entry_id>/`` — an
-    absolute path or a ``..`` segment would write outside it, so the row
-    refuses by field and entry id before any download sees it. A plain
-    subfolder (``onnx/model.onnx``, the onnx-community layout) is valid.
-    """
-    value = _entry_text(raw, field, entry_id)
-    relative = PurePosixPath(value)
-    # POSIX containment only: the image is linux/amd64-only, so a Windows-style
-    # drive prefix is a legal POSIX filename and stays inside the entry directory.
-    if relative.is_absolute() or ".." in relative.parts:
-        raise RuntimeError(
-            f"entry {entry_id!r}: {field} must stay inside the entry's directory, not {value!r}"
-        )
-    return value
+    """``raw[field]`` through :func:`_relative_path`, named by the field itself."""
+    return _relative_path(raw.get(field), field, entry_id)
 
 
 def _entry_sentence_output(raw: dict[str, Any], entry_id: str) -> str | None:
@@ -110,17 +109,36 @@ def _entry_sentence_output(raw: dict[str, Any], entry_id: str) -> str | None:
 
 
 @dataclass(frozen=True)
+class CatalogFile:
+    """One file a row installs, exactly as the catalog file pins it.
+
+    A blank ``sha256`` or ``bytes == 0`` is a provisional pin: the row loads,
+    but nothing can be verified against it and the entry reads ``unavailable``
+    until the pins land.
+    """
+
+    path: str
+    """The file's path inside the entry's own directory (``onnx/model.onnx``)."""
+
+    sha256: str
+    """The digest a download or an adoption verifies this file against."""
+
+    bytes: int
+    """The byte count the file must have for its digest to count as verified."""
+
+
+@dataclass(frozen=True)
 class CatalogEntry:
     """One downloadable model, exactly as the catalog file carries it."""
 
     id: str
     repo: str
-    file: str
+    model_file: str
+    """Which pinned file is the graph the adapter runs."""
     tokenizer_file: str
-    tokenizer_sha256: str
-    tokenizer_bytes: int
-    sha256: str
-    bytes: int
+    """Which pinned file is the tokenizer the adapter parses."""
+    files: tuple[CatalogFile, ...]
+    """Every file the entry installs, in catalog order — the download's order."""
     dimensions: int
     pooling: Literal["cls", "mean", "last"]
     normalize: bool
@@ -134,6 +152,11 @@ class CatalogEntry:
     """The graph output that already is the sentence vector, checked by shape
     and returned unchanged; ``None`` keeps the token path (§5.7)."""
 
+    @property
+    def bytes(self) -> int:
+        """The total the download, the disk check and progress all use: the sum."""
+        return sum(file.bytes for file in self.files)
+
     @classmethod
     def from_mapping(cls, raw: dict[str, Any]) -> CatalogEntry:
         """The entry that mapping carries, or the refusal naming what is wrong.
@@ -143,6 +166,8 @@ class CatalogEntry:
         broke it should not have to guess which line it was. Only wrong-typed
         values refuse; a missing optional field keeps its default, and a
         blank checksum string stays the unpinned entry it declares.
+        ``model_file`` and ``tokenizer_file`` must name members of ``files``,
+        and no path may name a file twice.
         """
         raw_id = raw.get("id")
         entry_id = raw_id if isinstance(raw_id, str) else ""
@@ -167,26 +192,88 @@ class CatalogEntry:
             isinstance(code, str) for code in cast("list[Any]", languages_value)
         ):
             raise RuntimeError(f"entry {entry_id!r}: languages must be a list of strings")
+        # The scalar paths refuse before ``files`` parses: a bad ``model_file``
+        # is named as the model_file fault even when ``files`` carries an
+        # escape too, so the field a reader fixes is the field that is named.
+        model_file = _entry_relative_path(raw, "model_file", entry_id)
+        tokenizer_file = _entry_relative_path(raw, "tokenizer_file", entry_id)
+        files = _entry_files(raw, entry_id)
+        paths = {file.path for file in files}
+        if model_file not in paths:
+            raise RuntimeError(
+                f"entry {entry_id!r}: model_file must name a file in files, not {model_file!r}"
+            )
+        if tokenizer_file not in paths:
+            raise RuntimeError(
+                f"entry {entry_id!r}: tokenizer_file must name a file in files,"
+                f" not {tokenizer_file!r}"
+            )
         return cls(
             id=entry_id,
             repo=_entry_text(raw, "repo", entry_id),
-            file=_entry_relative_path(raw, "file", entry_id),
-            tokenizer_file=_entry_relative_path(raw, "tokenizer_file", entry_id),
-            tokenizer_sha256=_entry_checksum(raw, "tokenizer_sha256", entry_id),
-            tokenizer_bytes=_entry_int(raw, "tokenizer_bytes", entry_id, minimum=0),
-            sha256=_entry_checksum(raw, "sha256", entry_id),
-            bytes=_entry_int(raw, "bytes", entry_id, minimum=0),
-            dimensions=_entry_int(raw, "dimensions", entry_id, minimum=1),
+            model_file=model_file,
+            tokenizer_file=tokenizer_file,
+            files=files,
+            dimensions=_whole_number(raw.get("dimensions"), "dimensions", entry_id, minimum=1),
             pooling=pooling,
             normalize=normalize,
             role_rules=cast("dict[str, str]", rules_value),
-            max_tokens=_entry_int(raw, "max_tokens", entry_id, minimum=1),
-            batch_size=_entry_int(raw, "batch_size", entry_id, minimum=1),
+            max_tokens=_whole_number(raw.get("max_tokens"), "max_tokens", entry_id, minimum=1),
+            batch_size=_whole_number(raw.get("batch_size"), "batch_size", entry_id, minimum=1),
             license_id=_entry_text(raw, "license_id", entry_id),
             license_requires_acceptance=bool(raw.get("license_requires_acceptance", False)),
             languages=tuple(cast("list[str]", languages_value)),
             sentence_output=_entry_sentence_output(raw, entry_id),
         )
+
+
+def _whole_number(value: Any, label: str, entry_id: str, minimum: int) -> int:
+    """``value`` as a whole number of at least ``minimum``, named by ``label``."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise RuntimeError(f"entry {entry_id!r}: {label} must be a whole number")
+    if value < minimum:
+        raise RuntimeError(f"entry {entry_id!r}: {label} must be at least {minimum}, not {value}")
+    return value
+
+
+def _entry_files(raw: dict[str, Any], entry_id: str) -> tuple[CatalogFile, ...]:
+    """The row's ``files`` list as pinned records, or the refusal naming the fault.
+
+    Every path runs through the same containment rule the scalar fields use,
+    named ``files[<index>].path`` so the refusal points into the list; a
+    repeated path refuses by name, and each pin keeps the blank-is-provisional
+    reading of the scalar fields it replaces.
+    """
+    files_value = raw.get("files")
+    if not isinstance(files_value, list) or not files_value:
+        raise RuntimeError(f"entry {entry_id!r}: files must be a non-empty JSON list")
+    files: list[CatalogFile] = []
+    seen: set[str] = set()
+    for index, item in enumerate(cast("list[Any]", files_value)):
+        label = f"files[{index}]"
+        if not isinstance(item, dict):
+            raise RuntimeError(f"entry {entry_id!r}: {label} must be an object")
+        file_map = cast("dict[Any, Any]", item)
+        path = _relative_path(file_map.get("path"), f"{label}.path", entry_id)
+        sha256 = file_map.get("sha256", "")
+        if not isinstance(sha256, str):
+            raise RuntimeError(f"entry {entry_id!r}: {label}.sha256 must be a string")
+        size = _whole_number(file_map.get("bytes"), f"{label}.bytes", entry_id, minimum=0)
+        if path in seen:
+            raise RuntimeError(f"entry {entry_id!r}: files names {path!r} twice")
+        seen.add(path)
+        files.append(CatalogFile(path=path, sha256=sha256, bytes=size))
+    return tuple(files)
+
+
+def entry_is_unpinned(entry: CatalogEntry) -> bool:
+    """Whether any one of the entry's files carries a blank or zero pin.
+
+    One rule for every caller: the listing's ``unavailable``, the enqueue
+    refusal and the download's own refusal all read this predicate — a row a
+    download may not fetch is exactly a row the listing cannot offer.
+    """
+    return any(not file.sha256 or file.bytes <= 0 for file in entry.files)
 
 
 @dataclass(frozen=True)
@@ -216,6 +303,8 @@ def load_catalog(path: Path | None = None) -> Catalog:
     version = catalog_map.get("catalog_version")
     if isinstance(version, bool) or not isinstance(version, int) or version < 1:
         raise RuntimeError(f"{path}: catalog_version must be a positive whole number")
+    if version != CATALOG_VERSION:
+        raise RuntimeError(f"{path}: catalog_version must be {CATALOG_VERSION}, not {version}")
     raw_entries = catalog_map.get("entries")
     if not isinstance(raw_entries, list):
         raise RuntimeError(f"{path}: entries must be a JSON list")
@@ -258,41 +347,86 @@ def model_dir() -> Path:
     return Path(cache_root) / "narrare" / "models"
 
 
-def entry_state(entry: CatalogEntry, model_dir: Path) -> Literal["absent", "partial", "ready"]:
-    """Whether the entry's model is on disk: absent, mid-download, or verified.
+def manifest_pins(path: Path) -> dict[str, tuple[str, int]] | None:
+    """The manifest's per-file records as ``path -> (sha256, bytes)``, or ``None``.
 
-    ``ready`` is answered first: the model file the entry names plus a
-    ``manifest.json`` whose ``sha256`` equals the entry's pin is a completed
-    install, whatever a leftover ``.partial/`` says. ``partial`` — anything
-    under ``.partial/`` for this id, a download the downloader will either
-    move into place or clean up — is answered next, and a manifest that
-    cannot be read as a JSON object rides that answer while a download is in
-    progress and is the named fault of the file once it is not. Anything else
-    is ``absent``.
+    ``None`` covers everything a manifest can be wrong about as a document:
+    unreadable JSON, a non-object, a missing or non-list ``files``, a record
+    that is not an object or lacks a text path, a text sha256 or a whole
+    byte count. The readers — :func:`entry_state` and the provider's
+    configuration check — treat ``None`` as "does not verify", never as
+    "absent": the file exists, so the install it cannot prove is ``partial``.
+    """
+    try:
+        manifest = json.loads(path.read_text(encoding="utf-8"))
+    except OSError, ValueError:
+        return None
+    if not isinstance(manifest, dict):
+        return None
+    files = cast("dict[Any, Any]", manifest).get("files")
+    if not isinstance(files, list):
+        return None
+    pins: dict[str, tuple[str, int]] = {}
+    for record in cast("list[Any]", files):
+        if not isinstance(record, dict):
+            return None
+        record_map = cast("dict[Any, Any]", record)
+        entry_path, sha256, size = (
+            record_map.get("path"),
+            record_map.get("sha256"),
+            record_map.get("bytes"),
+        )
+        if (
+            not isinstance(entry_path, str)
+            or not isinstance(sha256, str)
+            or isinstance(size, bool)
+            or not isinstance(size, int)
+        ):
+            return None
+        pins[entry_path] = (sha256, size)
+    if len(cast("list[Any]", files)) != len(pins):
+        # One record per file is what ``ready`` means: a repeated path would
+        # collapse in the dict and a hand-forged manifest could read ``ready``
+        # without carrying the whole set — treat it as disagreeing instead.
+        return None
+    return pins
+
+
+def entry_state(entry: CatalogEntry, model_dir: Path) -> Literal["absent", "partial", "ready"]:
+    """Whether the entry's install is on disk: absent, mid-download, or verified.
+
+    ``ready`` is answered first, and only from the catalog's pins: every
+    pinned file exists **and** ``manifest.json`` is a readable object whose
+    ``files`` list carries exactly the entry's path set, each with the pinned
+    sha256 and bytes. ``partial`` — the install exists but does not verify:
+    a missing pinned file beside present ones, anything under ``.partial/``
+    (a download the downloader will either move into place or clean up), a
+    manifest missing beside present files, or a manifest that disagrees with
+    the pins or cannot be read. The listing never hashes; a hand-placed,
+    manifestless set reads ``partial`` until a download run adopts it by
+    hashing it against the pins. ``absent`` — neither a pinned file nor a
+    manifest is there.
     """
     entry_dir = model_dir / entry.id
     partial = entry_dir / ".partial"
     manifest_path = entry_dir / "manifest.json"
-    ready = False
-    refused = False
-    if manifest_path.is_file():
-        try:
-            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-        except OSError, ValueError:
-            refused = True
-        else:
-            if not isinstance(manifest, dict):
-                refused = True
-            else:
-                manifest_map = cast("dict[Any, Any]", manifest)
-                ready = (
-                    manifest_map.get("sha256") == entry.sha256
-                    and (entry_dir / entry.file).is_file()
-                )
+    verified = manifest_pins(manifest_path) if manifest_path.is_file() else None
+    paths = {file.path for file in entry.files}
+    ready = (
+        verified is not None
+        and set(verified) == paths
+        and all(
+            (entry_dir / file.path).is_file() and verified[file.path] == (file.sha256, file.bytes)
+            for file in entry.files
+        )
+    )
     if ready:
         return "ready"
+    exists = manifest_path.is_file() or any(
+        (entry_dir / file.path).is_file() for file in entry.files
+    )
+    if exists:
+        return "partial"
     if partial.is_dir() and any(partial.iterdir()):
         return "partial"
-    if refused:
-        raise RuntimeError(f"{manifest_path}: manifest.json must be a JSON object")
     return "absent"

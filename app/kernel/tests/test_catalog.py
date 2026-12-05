@@ -7,6 +7,7 @@ downloader can only be as honest as the file they read.
 """
 
 import json
+import shutil
 from pathlib import Path
 from typing import Any
 
@@ -14,6 +15,7 @@ import pytest
 
 from app.kernel.embeddings.catalog import (
     CatalogEntry,
+    CatalogFile,
     catalog_entry,
     entry_state,
     load_catalog,
@@ -21,6 +23,15 @@ from app.kernel.embeddings.catalog import (
 )
 
 TEST_CATALOG = Path(__file__).resolve().parents[1] / "testing" / "assets" / "test-catalog.json"
+MULTIFILE_ASSETS = (
+    Path(__file__).resolve().parents[1] / "testing" / "assets" / "tiny-multifile-embedder"
+)
+
+
+def tiny_multifile_entry() -> CatalogEntry:
+    """The test catalog's three-file entry: the external-data graph."""
+    entries = load_catalog(TEST_CATALOG).entries
+    return next(candidate for candidate in entries if candidate.id == "tiny-multifile-test")
 
 
 def write_catalog(
@@ -34,12 +45,12 @@ def write_catalog(
     entry: dict[str, object] = {
         "id": "tiny-embedder-test",
         "repo": "test/tiny-embedder",
-        "file": "model.onnx",
+        "model_file": "model.onnx",
         "tokenizer_file": "tokenizer.json",
-        "tokenizer_sha256": "",
-        "tokenizer_bytes": 0,
-        "sha256": "",
-        "bytes": 0,
+        "files": [
+            {"path": "tokenizer.json", "sha256": "", "bytes": 0},
+            {"path": "model.onnx", "sha256": "", "bytes": 0},
+        ],
         "dimensions": 8,
         "pooling": "mean",
         "normalize": True,
@@ -58,7 +69,7 @@ def write_catalog(
     if duplicate:
         entries.append(dict(entry))
     path = tmp_path / "catalog.json"
-    path.write_text(json.dumps({"catalog_version": 1, "entries": entries}), encoding="utf-8")
+    path.write_text(json.dumps({"catalog_version": 2, "entries": entries}), encoding="utf-8")
     return path
 
 
@@ -67,7 +78,7 @@ def test_the_shipped_catalog_names_exactly_three_entries_in_order(
 ) -> None:
     monkeypatch.delenv("NARRE_EMBEDDING_CATALOG", raising=False)
     catalog = load_catalog()
-    assert catalog.version == 1
+    assert catalog.version == 2
     assert [entry.id for entry in catalog.entries] == [
         "granite-embedding-278m",
         "embeddinggemma-300m",
@@ -79,25 +90,27 @@ def test_the_shipped_catalog_pins_every_field_value(monkeypatch: pytest.MonkeyPa
     """Each entry whole, not only its id: a silent edit fails this pin.
 
     The dimensions, pooling, context window, licence and acceptance flag are
-    what the settings screen offers and the adapters obey; the checksums and
-    byte counts are the provisional pins (blank and 0 — nothing is verifiable
-    until a download pins them). The Gemma role rules have their own test;
-    they ride here too, so the entry is pinned as one value. The declared
-    sentence output rides here as well: Gemma names ``sentence_embedding``
-    (the graph's own masked mean, dense head and L2), Granite and Qwen3 leave
-    the field unset and stay on the token path.
+    what the settings screen offers and the adapters obey; the per-file pins
+    are the provisional ones (blank and 0 — nothing is verifiable until a
+    download pins them). The Gemma role rules have their own test; they ride
+    here too, so the entry is pinned as one value. The declared sentence
+    output rides here as well: Gemma names ``sentence_embedding`` (the graph's
+    own masked mean, dense head and L2), Granite and Qwen3 leave the field
+    unset and stay on the token path. Each row's ``bytes`` is its files' sum,
+    and ``model_file``/``tokenizer_file`` name members of ``files`` — Gemma's
+    graph carries its weights in the external ``onnx/model.onnx_data`` file.
     """
     monkeypatch.delenv("NARRE_EMBEDDING_CATALOG", raising=False)
     granite, gemma, qwen3 = load_catalog().entries
     assert granite == CatalogEntry(
         id="granite-embedding-278m",
         repo="ibm-granite/granite-embedding-278m-multilingual",
-        file="model.onnx",
+        model_file="model.onnx",
         tokenizer_file="tokenizer.json",
-        tokenizer_sha256="",
-        tokenizer_bytes=0,
-        sha256="",
-        bytes=0,
+        files=(
+            CatalogFile(path="model.onnx", sha256="", bytes=0),
+            CatalogFile(path="tokenizer.json", sha256="", bytes=0),
+        ),
         dimensions=768,
         pooling="cls",
         normalize=True,
@@ -111,12 +124,13 @@ def test_the_shipped_catalog_pins_every_field_value(monkeypatch: pytest.MonkeyPa
     assert gemma == CatalogEntry(
         id="embeddinggemma-300m",
         repo="onnx-community/embeddinggemma-300m-ONNX",
-        file="onnx/model.onnx",
+        model_file="onnx/model.onnx",
         tokenizer_file="tokenizer.json",
-        tokenizer_sha256="",
-        tokenizer_bytes=0,
-        sha256="",
-        bytes=0,
+        files=(
+            CatalogFile(path="onnx/model.onnx", sha256="", bytes=0),
+            CatalogFile(path="onnx/model.onnx_data", sha256="", bytes=0),
+            CatalogFile(path="tokenizer.json", sha256="", bytes=0),
+        ),
         dimensions=768,
         pooling="mean",
         normalize=True,
@@ -134,12 +148,12 @@ def test_the_shipped_catalog_pins_every_field_value(monkeypatch: pytest.MonkeyPa
     assert qwen3 == CatalogEntry(
         id="qwen3-embedding-0.6b",
         repo="onnx-community/Qwen3-Embedding-0.6B-ONNX",
-        file="onnx/model.onnx",
+        model_file="onnx/model.onnx",
         tokenizer_file="tokenizer.json",
-        tokenizer_sha256="",
-        tokenizer_bytes=0,
-        sha256="",
-        bytes=0,
+        files=(
+            CatalogFile(path="onnx/model.onnx", sha256="", bytes=0),
+            CatalogFile(path="tokenizer.json", sha256="", bytes=0),
+        ),
         dimensions=1024,
         pooling="last",
         normalize=True,
@@ -150,6 +164,33 @@ def test_the_shipped_catalog_pins_every_field_value(monkeypatch: pytest.MonkeyPa
         license_requires_acceptance=False,
         languages=(),
     )
+    for entry in (granite, gemma, qwen3):
+        assert entry.bytes == sum(file.bytes for file in entry.files)
+        assert entry.model_file in {file.path for file in entry.files}
+        assert entry.tokenizer_file in {file.path for file in entry.files}
+
+
+def test_a_row_pins_every_file_and_sums_its_bytes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The multi-file row names every file it installs, pins included.
+
+    The external-data graph is the shape the real onnx-community rows serve:
+    ``model.onnx`` carries the graph, ``model.onnx_data`` the weights, and a
+    row that pinned only the graph would install a model that cannot load.
+    ``bytes`` is the sum of the pins — the number the listing, the disk check
+    and the progress all answer.
+    """
+    monkeypatch.setenv("NARRE_EMBEDDING_CATALOG", str(TEST_CATALOG))
+    entry = catalog_entry("tiny-multifile-test")
+    assert entry is not None
+    assert [file.path for file in entry.files] == [
+        "model.onnx",
+        "model.onnx_data",
+        "tokenizer.json",
+    ]
+    assert entry.bytes == sum(file.bytes for file in entry.files) > 0
+    assert all(file.sha256 and file.bytes > 0 for file in entry.files)
 
 
 def test_the_gemma_role_rules_are_the_model_cards_prefixes(
@@ -198,8 +239,11 @@ def test_a_broken_catalog_refuses_by_name(
 @pytest.mark.parametrize(
     ("field", "value"),
     [
-        ("sha256", 5),
-        ("tokenizer_sha256", None),
+        ("files", [{"path": "model.onnx", "sha256": 5, "bytes": 1}]),
+        ("files", [{"path": "model.onnx", "sha256": "ab", "bytes": "2"}]),
+        ("files", [{"path": "model.onnx", "sha256": "ab", "bytes": -1}]),
+        ("files", "model.onnx"),
+        ("files", [{"path": "model.onnx", "sha256": "ab", "bytes": 1}, "not-an-object"]),
         ("normalize", "yes"),
         ("role_rules", []),
         ("role_rules", {"query": 3}),
@@ -217,11 +261,50 @@ def test_a_wrong_typed_field_refuses_by_name(
     """No silent coercion: a wrong-typed value refuses by field and entry id.
 
     Only wrong types refuse — a blank checksum string stays the unpinned
-    entry it declares, and a missing optional field keeps its default.
+    entry it declares, and a missing optional field keeps its default. The
+    per-file pins refuse under their ``files[<index>]`` names, so the
+    refusal points into the list.
     """
     write_catalog(tmp_path, **{field: value})
     monkeypatch.setenv("NARRE_EMBEDDING_CATALOG", str(tmp_path / "catalog.json"))
     with pytest.raises(RuntimeError, match=f"entry 'tiny-embedder-test': {field}"):
+        load_catalog()
+
+
+def test_a_repeated_file_path_refuses_by_name(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A path named twice would be verified twice and moved twice: refused."""
+    write_catalog(
+        tmp_path,
+        files=[
+            {"path": "model.onnx", "sha256": "ab", "bytes": 2},
+            {"path": "model.onnx", "sha256": "cd", "bytes": 3},
+        ],
+    )
+    monkeypatch.setenv("NARRE_EMBEDDING_CATALOG", str(tmp_path / "catalog.json"))
+    with pytest.raises(RuntimeError, match=r"model\.onnx"):
+        load_catalog()
+
+
+def test_model_file_and_tokenizer_must_be_pinned_in_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A row whose graph or tokenizer is not among its files refuses by name.
+
+    ``model_file`` and ``tokenizer_file`` are indexes into ``files``, not
+    independent pins: a name outside the list would download files the
+    adapter never looks at and look for files no download fetched.
+    """
+    pinned = [{"path": "other.onnx", "sha256": "ab", "bytes": 2}]
+    write_catalog(tmp_path, model_file="model.onnx", files=pinned)
+    monkeypatch.setenv("NARRE_EMBEDDING_CATALOG", str(tmp_path / "catalog.json"))
+    with pytest.raises(RuntimeError, match="model_file"):
+        load_catalog()
+    model_pinned = [{"path": "model.onnx", "sha256": "ab", "bytes": 2}]
+    write_catalog(tmp_path, tokenizer_file="tokenizer.json", files=model_pinned)
+    monkeypatch.setenv("NARRE_EMBEDDING_CATALOG", str(tmp_path / "catalog.json"))
+    with pytest.raises(RuntimeError, match="tokenizer_file"):
         load_catalog()
 
 
@@ -280,7 +363,7 @@ def test_an_entries_field_that_is_not_a_list_refuses_by_name(
     the field and the shape, so whoever broke the file knows which line.
     """
     (tmp_path / "catalog.json").write_text(
-        '{"catalog_version": 1, "entries": {"granite": {}}}', encoding="utf-8"
+        '{"catalog_version": 2, "entries": {"granite": {}}}', encoding="utf-8"
     )
     monkeypatch.setenv("NARRE_EMBEDDING_CATALOG", str(tmp_path / "catalog.json"))
     with pytest.raises(RuntimeError, match="entries must be"):
@@ -290,9 +373,26 @@ def test_an_entries_field_that_is_not_a_list_refuses_by_name(
 def test_a_catalog_without_entries_refuses_by_name(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    (tmp_path / "catalog.json").write_text('{"catalog_version": 1}', encoding="utf-8")
+    (tmp_path / "catalog.json").write_text('{"catalog_version": 2}', encoding="utf-8")
     monkeypatch.setenv("NARRE_EMBEDDING_CATALOG", str(tmp_path / "catalog.json"))
     with pytest.raises(RuntimeError, match="entries"):
+        load_catalog()
+
+
+def test_a_catalog_at_another_version_refuses_by_name(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The loader reads one shape: a catalog at another version is not half-read.
+
+    A version-1 file (no ``files`` on any row) would fail the rows anyway;
+    refusing by version names the real fault — the file's shape, not one
+    row's field.
+    """
+    (tmp_path / "catalog.json").write_text(
+        '{"catalog_version": 1, "entries": []}', encoding="utf-8"
+    )
+    monkeypatch.setenv("NARRE_EMBEDDING_CATALOG", str(tmp_path / "catalog.json"))
+    with pytest.raises(RuntimeError, match="catalog_version"):
         load_catalog()
 
 
@@ -303,14 +403,38 @@ def test_a_duplicate_id_refuses_by_name(tmp_path: Path, monkeypatch: pytest.Monk
         load_catalog()
 
 
+def _escape_into(field: str, value: str) -> dict[str, Any]:
+    """The overrides that carry ``value`` as the named field's path.
+
+    For the scalar fields the escape rides the field **and** ``files`` — the
+    scalar path refuses first, so the fault is named by the field a reader
+    fixes; for ``files`` it rides the list's own entry.
+    """
+    if field == "files":
+        return {"files": [{"path": value, "sha256": "", "bytes": 0}]}
+    return {
+        field: value,
+        "files": [{"path": value, "sha256": "", "bytes": 0}],
+    }
+
+
+@pytest.mark.parametrize("field", ["model_file", "tokenizer_file", "files"])
+def test_a_path_that_escapes_the_entry_dir_refuses_by_field(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, field: str
+) -> None:
+    write_catalog(tmp_path, **_escape_into(field, "../escape"))
+    monkeypatch.setenv("NARRE_EMBEDDING_CATALOG", str(tmp_path / "catalog.json"))
+    with pytest.raises(RuntimeError, match=field):
+        load_catalog()
+
+
 @pytest.mark.parametrize(
     ("field", "value"),
     [
-        ("file", "../model.onnx"),
-        ("file", "/etc/model.onnx"),
-        ("file", ".."),
-        ("file", "a/../b"),
-        ("file", "onnx/../../model.onnx"),
+        ("model_file", "/etc/model.onnx"),
+        ("model_file", ".."),
+        ("model_file", "a/../b"),
+        ("model_file", "onnx/../../model.onnx"),
         ("tokenizer_file", "../tokenizer.json"),
         ("tokenizer_file", "/etc/tokenizer.json"),
     ],
@@ -320,11 +444,12 @@ def test_a_path_that_leaves_the_entry_directory_refuses_by_name(
 ) -> None:
     """An absolute path or a ``..`` segment would write outside the entry.
 
-    The downloader joins ``file`` and ``tokenizer_file`` onto
-    ``<model_dir>/<entry_id>/``; a row that escapes it must refuse at load,
-    by field and entry id, before any download can be pointed elsewhere.
+    The downloader joins ``model_file``, ``tokenizer_file`` and every
+    ``files`` path onto ``<model_dir>/<entry_id>/``; a row that escapes it
+    must refuse at load, by field and entry id, before any download can be
+    pointed elsewhere.
     """
-    write_catalog(tmp_path, **{field: value})
+    write_catalog(tmp_path, **_escape_into(field, value))
     monkeypatch.setenv("NARRE_EMBEDDING_CATALOG", str(tmp_path / "catalog.json"))
     with pytest.raises(RuntimeError, match=f"entry 'tiny-embedder-test': {field}"):
         load_catalog()
@@ -336,14 +461,29 @@ def test_a_plain_subfolder_path_stays_valid(
     """The nested paths the onnx-community repos serve keep loading.
 
     ``onnx/model.onnx`` is a subfolder, not an escape: the guard refuses only
-    absolute paths and ``..`` segments, never the layout the catalog ships.
+    absolute paths and ``..`` segments, never the layout the catalog ships —
+    and the external-data row names its weight file in ``files`` beside it.
     """
-    write_catalog(tmp_path, file="onnx/model.onnx", tokenizer_file="onnx/tokenizer.json")
+    write_catalog(
+        tmp_path,
+        model_file="onnx/model.onnx",
+        tokenizer_file="onnx/tokenizer.json",
+        files=[
+            {"path": "onnx/model.onnx", "sha256": "ab", "bytes": 2},
+            {"path": "onnx/model.onnx_data", "sha256": "cd", "bytes": 4},
+            {"path": "onnx/tokenizer.json", "sha256": "ef", "bytes": 1},
+        ],
+    )
     monkeypatch.setenv("NARRE_EMBEDDING_CATALOG", str(tmp_path / "catalog.json"))
     entry = catalog_entry("tiny-embedder-test", load_catalog().entries)
     assert entry is not None
-    assert entry.file == "onnx/model.onnx"
+    assert entry.model_file == "onnx/model.onnx"
     assert entry.tokenizer_file == "onnx/tokenizer.json"
+    assert [file.path for file in entry.files] == [
+        "onnx/model.onnx",
+        "onnx/model.onnx_data",
+        "onnx/tokenizer.json",
+    ]
 
 
 def test_the_model_directory_defaults_to_the_user_cache(
@@ -357,16 +497,20 @@ def test_the_model_directory_defaults_to_the_user_cache(
 
 
 def entry_for_state(**overrides: Any) -> CatalogEntry:
-    """The test entry with a pinned checksum, for state checks."""
+    """The test entry with pinned per-file checksums, for state checks.
+
+    The tokenizer's pin rides first in ``files`` — the catalog's own order,
+    which is also the download's order and so the partial tree's.
+    """
     base: dict[str, object] = {
         "id": "tiny-embedder-test",
         "repo": "test/tiny-embedder",
-        "file": "model.onnx",
+        "model_file": "model.onnx",
         "tokenizer_file": "tokenizer.json",
-        "tokenizer_sha256": "",
-        "tokenizer_bytes": 0,
-        "sha256": "aa11",
-        "bytes": 2,
+        "files": [
+            {"path": "tokenizer.json", "sha256": "bb22", "bytes": 1},
+            {"path": "model.onnx", "sha256": "aa11", "bytes": 2},
+        ],
         "dimensions": 8,
         "pooling": "mean",
         "normalize": True,
@@ -379,6 +523,17 @@ def entry_for_state(**overrides: Any) -> CatalogEntry:
     }
     base.update(overrides)
     return CatalogEntry.from_mapping(base)
+
+
+def state_manifest(files: list[CatalogFile]) -> str:
+    """The manifest the downloader writes: one record per pinned file."""
+    return json.dumps(
+        {
+            "files": [
+                {"path": file.path, "sha256": file.sha256, "bytes": file.bytes} for file in files
+            ]
+        }
+    )
 
 
 def test_an_entry_without_a_download_is_absent(tmp_path: Path) -> None:
@@ -395,12 +550,18 @@ def test_a_download_in_progress_is_partial(tmp_path: Path) -> None:
 def test_a_nested_download_in_progress_is_partial(tmp_path: Path) -> None:
     """The nested partial layout reads ``partial`` like the flat one.
 
-    A nested file's partial sits in ``.partial/<id>.<dir>/``; the state
-    machine answers on the ``.partial`` subtree, so a download of
-    ``onnx/model.onnx`` reads in-progress, never ``absent``.
+    A nested file's partial sits at its own relative path under
+    ``.partial/``; the state machine answers on the ``.partial`` subtree, so
+    a download of ``onnx/model.onnx`` reads in-progress, never ``absent``.
     """
-    entry = entry_for_state(file="onnx/model.onnx")
-    nested = tmp_path / "tiny-embedder-test" / ".partial" / "tiny-embedder-test.onnx"
+    entry = entry_for_state(
+        model_file="onnx/model.onnx",
+        files=[
+            {"path": "tokenizer.json", "sha256": "bb22", "bytes": 1},
+            {"path": "onnx/model.onnx", "sha256": "aa11", "bytes": 2},
+        ],
+    )
+    nested = tmp_path / "tiny-embedder-test" / ".partial" / "onnx"
     nested.mkdir(parents=True)
     (nested / "model.onnx").write_bytes(b"")
     assert entry_state(entry, tmp_path) == "partial"
@@ -421,29 +582,41 @@ def test_a_corrupt_manifest_besides_a_partial_download_is_partial(tmp_path: Path
     assert entry_state(entry_for_state(), tmp_path) == "partial"
 
 
-def test_file_and_manifest_matching_the_pin_are_ready(tmp_path: Path) -> None:
-    entry = entry_for_state(file="onnx/model.onnx")
+def test_file_and_manifest_matching_the_pins_are_ready(tmp_path: Path) -> None:
+    entry = entry_for_state(
+        model_file="onnx/model.onnx",
+        files=[
+            {"path": "tokenizer.json", "sha256": "bb22", "bytes": 1},
+            {"path": "onnx/model.onnx", "sha256": "aa11", "bytes": 2},
+        ],
+    )
     entry_dir = tmp_path / "tiny-embedder-test"
     (entry_dir / "onnx").mkdir(parents=True)
+    (entry_dir / "tokenizer.json").write_bytes(b"t")
     (entry_dir / "onnx" / "model.onnx").write_bytes(b"ab")
-    (entry_dir / "manifest.json").write_text(
-        json.dumps({"sha256": "aa11", "tokenizer_sha256": "bb22"}), encoding="utf-8"
-    )
+    (entry_dir / "manifest.json").write_text(state_manifest(list(entry.files)), encoding="utf-8")
     assert entry_state(entry, tmp_path) == "ready"
 
 
 def test_a_leftover_partial_beside_a_completed_install_is_ready(tmp_path: Path) -> None:
-    """The ready marker wins: matching manifest + model file, leftover or not.
+    """The ready marker wins: matching manifest + every file, leftover or not.
 
     A stale ``.partial/`` beside a finished install must not read as an
     in-progress download — the answer for this directory is ``ready``, as it
     was before the partial check moved ahead of the manifest's.
     """
-    entry = entry_for_state(file="onnx/model.onnx")
+    entry = entry_for_state(
+        model_file="onnx/model.onnx",
+        files=[
+            {"path": "tokenizer.json", "sha256": "bb22", "bytes": 1},
+            {"path": "onnx/model.onnx", "sha256": "aa11", "bytes": 2},
+        ],
+    )
     entry_dir = tmp_path / "tiny-embedder-test"
     (entry_dir / "onnx").mkdir(parents=True)
+    (entry_dir / "tokenizer.json").write_bytes(b"t")
     (entry_dir / "onnx" / "model.onnx").write_bytes(b"ab")
-    (entry_dir / "manifest.json").write_text(json.dumps({"sha256": "aa11"}), encoding="utf-8")
+    (entry_dir / "manifest.json").write_text(state_manifest(list(entry.files)), encoding="utf-8")
     partial = entry_dir / ".partial"
     partial.mkdir()
     (partial / "model.onnx").write_bytes(b"")
@@ -451,25 +624,108 @@ def test_a_leftover_partial_beside_a_completed_install_is_ready(tmp_path: Path) 
 
 
 def test_a_manifest_that_disagrees_with_the_pin_is_not_ready(tmp_path: Path) -> None:
-    entry_dir = tmp_path / "tiny-embedder-test"
-    entry_dir.mkdir()
-    (entry_dir / "model.onnx").write_bytes(b"ab")
-    (entry_dir / "manifest.json").write_text(json.dumps({"sha256": "other"}), encoding="utf-8")
-    assert entry_state(entry_for_state(), tmp_path) == "absent"
+    """Files on disk, manifest on disk, pins disagreeing: ``partial``.
 
-
-def test_a_manifest_that_is_not_an_object_refuses_by_name(tmp_path: Path) -> None:
-    """A manifest whose JSON is not an object is a named fault, not a crash.
-
-    ``[]`` would crash the ``get`` for the manifest's ``sha256``; the module's
-    contract refuses by the file's name instead of raising through.
+    The install exists but does not verify — exactly the state a hand-placed
+    or damaged set is in until a download run adopts or replaces it.
     """
+    entry = entry_for_state()
     entry_dir = tmp_path / "tiny-embedder-test"
     entry_dir.mkdir()
+    (entry_dir / "tokenizer.json").write_bytes(b"t")
+    (entry_dir / "model.onnx").write_bytes(b"ab")
+    (entry_dir / "manifest.json").write_text(
+        state_manifest(
+            [
+                CatalogFile(path="tokenizer.json", sha256="bb22", bytes=1),
+                CatalogFile(path="model.onnx", sha256="other", bytes=2),
+            ]
+        ),
+        encoding="utf-8",
+    )
+    assert entry_state(entry, tmp_path) == "partial"
+
+
+def test_a_manifest_that_is_not_an_object_is_partial(tmp_path: Path) -> None:
+    """A manifest whose JSON is not an object does not verify: ``partial``.
+
+    ``[]`` cannot carry the pin records ``ready`` is answered from; the
+    install it sits beside exists, so the answer is the one an unverified
+    install earns — never a crash, never ``ready``.
+    """
+    entry = entry_for_state()
+    entry_dir = tmp_path / "tiny-embedder-test"
+    entry_dir.mkdir()
+    (entry_dir / "tokenizer.json").write_bytes(b"t")
     (entry_dir / "model.onnx").write_bytes(b"ab")
     (entry_dir / "manifest.json").write_text("[]", encoding="utf-8")
-    with pytest.raises(RuntimeError, match=r"manifest\.json"):
-        entry_state(entry_for_state(), tmp_path)
+    assert entry_state(entry, tmp_path) == "partial"
+    # The manifest's mere presence keeps the state out of ``absent`` even with
+    # no file beside it: something is there, and it is not proven to be the
+    # install the pins describe.
+    empty = tmp_path / "tiny-embedder-test-2"
+    empty.mkdir()
+    (empty / "manifest.json").write_text("[]", encoding="utf-8")
+    assert entry_state(entry_for_state(id="tiny-embedder-test-2"), tmp_path) == "partial"
+
+
+def test_a_manifest_that_names_a_path_twice_is_partial(tmp_path: Path) -> None:
+    """One record per file is what ``ready`` means: a repeated path never verifies.
+
+    A hand-forged manifest listing the same file twice (with correct pins)
+    would collapse in the pin dict and read ``ready`` without carrying the
+    whole set — the duplicate makes the manifest disagreeing, and the
+    install stays ``partial``.
+    """
+    entry = entry_for_state()
+    entry_dir = tmp_path / "tiny-embedder-test"
+    entry_dir.mkdir()
+    (entry_dir / "tokenizer.json").write_bytes(b"t")
+    (entry_dir / "model.onnx").write_bytes(b"ab")
+    (entry_dir / "manifest.json").write_text(
+        json.dumps(
+            {
+                "files": [
+                    {"path": "model.onnx", "sha256": "aa11", "bytes": 2},
+                    {"path": "model.onnx", "sha256": "aa11", "bytes": 2},
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    assert entry_state(entry, tmp_path) == "partial"
+
+
+def test_ready_requires_every_manifest_pin(tmp_path: Path) -> None:
+    """A manifest listing fewer than the row's files never reads ``ready``.
+
+    All three files are present, but the manifest records only the model —
+    the exact pin set is what ``ready`` means, so the answer is ``partial``:
+    a manifest the downloader did not write is not one to trust.
+    """
+    entry = tiny_multifile_entry()
+    entry_dir = tmp_path / entry.id
+    entry_dir.mkdir()
+    for file in entry.files:
+        shutil.copy(MULTIFILE_ASSETS / file.path, entry_dir / file.path)
+    model = next(file for file in entry.files if file.path == entry.model_file)
+    (entry_dir / "manifest.json").write_text(state_manifest([model]), encoding="utf-8")
+    assert entry_state(entry, tmp_path) == "partial"
+
+
+def test_a_complete_file_set_without_a_manifest_is_partial(tmp_path: Path) -> None:
+    """The listing never hashes: a hand-placed, manifestless set stays ``partial``.
+
+    The state answers from what is physically there — every file present but
+    nothing that proves them against the pins. A download run is what adopts
+    the set; until then the listing shows the work, never a claim.
+    """
+    entry = tiny_multifile_entry()
+    entry_dir = tmp_path / entry.id
+    entry_dir.mkdir()
+    for file in entry.files:
+        shutil.copy(MULTIFILE_ASSETS / file.path, entry_dir / file.path)
+    assert entry_state(entry, tmp_path) == "partial"
 
 
 def test_the_image_declares_the_model_directory() -> None:

@@ -1,15 +1,15 @@
 {
-  "catalog_version": 1,
+  "catalog_version": 2,
   "entries": [
     {
       "id": "tiny-embedder-test",
       "repo": "test/tiny-embedder",
-      "file": "model.onnx",
+      "model_file": "model.onnx",
       "tokenizer_file": "tokenizer.json",
-      "tokenizer_sha256": "5402555cb30d0db0f12a42a2b0c56677e7b6ecb84111b04c81083b6c6252b323",
-      "tokenizer_bytes": 820,
-      "sha256": "5c1ab9576e04783b33634f70e530a8c855010964a35c2e84a1b432df138af3d4",
-      "bytes": 1388,
+      "files": [
+        {"path": "tokenizer.json", "sha256": "5402555cb30d0db0f12a42a2b0c56677e7b6ecb84111b04c81083b6c6252b323", "bytes": 820},
+        {"path": "model.onnx", "sha256": "5c1ab9576e04783b33634f70e530a8c855010964a35c2e84a1b432df138af3d4", "bytes": 1388}
+      ],
       "dimensions": 8,
       "pooling": "mean",
       "normalize": true,
@@ -23,16 +23,36 @@
     {
       "id": "tiny-sentence-test",
       "repo": "test/tiny-sentence-embedder",
-      "file": "model.onnx",
+      "model_file": "model.onnx",
       "tokenizer_file": "tokenizer.json",
-      "tokenizer_sha256": "5402555cb30d0db0f12a42a2b0c56677e7b6ecb84111b04c81083b6c6252b323",
-      "tokenizer_bytes": 820,
-      "sha256": "54bd53fa38a509996a8e4e8600857f6f5360062dd7fd4bfd35c25937395a802a",
-      "bytes": 1562,
+      "files": [
+        {"path": "tokenizer.json", "sha256": "5402555cb30d0db0f12a42a2b0c56677e7b6ecb84111b04c81083b6c6252b323", "bytes": 820},
+        {"path": "model.onnx", "sha256": "54bd53fa38a509996a8e4e8600857f6f5360062dd7fd4bfd35c25937395a802a", "bytes": 1562}
+      ],
       "dimensions": 8,
       "pooling": "mean",
       "normalize": true,
       "sentence_output": "sentence_embedding",
+      "role_rules": {},
+      "max_tokens": 16,
+      "batch_size": 4,
+      "license_id": "test",
+      "license_requires_acceptance": false,
+      "languages": ["de"]
+    },
+    {
+      "id": "tiny-multifile-test",
+      "repo": "test/tiny-multifile-embedder",
+      "model_file": "model.onnx",
+      "tokenizer_file": "tokenizer.json",
+      "files": [
+        {"path": "model.onnx", "sha256": "4e2f5a8fdb90a9206f7cc35faecabbd8f7e52401356a916db9557df1ce40f267", "bytes": 430},
+        {"path": "model.onnx_data", "sha256": "9fc2bc290509aed8694c647a4835117fcac431572258472e4e29567ba8a24b45", "bytes": 1024},
+        {"path": "tokenizer.json", "sha256": "5402555cb30d0db0f12a42a2b0c56677e7b6ecb84111b04c81083b6c6252b323", "bytes": 820}
+      ],
+      "dimensions": 8,
+      "pooling": "mean",
+      "normalize": true,
       "role_rules": {},
       "max_tokens": 16,
       "batch_size": 4,

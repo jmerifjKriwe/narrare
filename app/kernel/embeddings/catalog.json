@@ -1,15 +1,15 @@
 {
-  "catalog_version": 1,
+  "catalog_version": 2,
   "entries": [
     {
       "id": "granite-embedding-278m",
       "repo": "ibm-granite/granite-embedding-278m-multilingual",
-      "file": "model.onnx",
+      "model_file": "model.onnx",
       "tokenizer_file": "tokenizer.json",
-      "tokenizer_sha256": "",
-      "tokenizer_bytes": 0,
-      "sha256": "",
-      "bytes": 0,
+      "files": [
+        {"path": "model.onnx", "sha256": "", "bytes": 0},
+        {"path": "tokenizer.json", "sha256": "", "bytes": 0}
+      ],
       "dimensions": 768,
       "pooling": "cls",
       "normalize": true,
@@ -23,12 +23,13 @@
     {
       "id": "embeddinggemma-300m",
       "repo": "onnx-community/embeddinggemma-300m-ONNX",
-      "file": "onnx/model.onnx",
+      "model_file": "onnx/model.onnx",
       "tokenizer_file": "tokenizer.json",
-      "tokenizer_sha256": "",
-      "tokenizer_bytes": 0,
-      "sha256": "",
-      "bytes": 0,
+      "files": [
+        {"path": "onnx/model.onnx", "sha256": "", "bytes": 0},
+        {"path": "onnx/model.onnx_data", "sha256": "", "bytes": 0},
+        {"path": "tokenizer.json", "sha256": "", "bytes": 0}
+      ],
       "dimensions": 768,
       "pooling": "mean",
       "normalize": true,
@@ -46,12 +47,12 @@
     {
       "id": "qwen3-embedding-0.6b",
       "repo": "onnx-community/Qwen3-Embedding-0.6B-ONNX",
-      "file": "onnx/model.onnx",
+      "model_file": "onnx/model.onnx",
       "tokenizer_file": "tokenizer.json",
-      "tokenizer_sha256": "",
-      "tokenizer_bytes": 0,
-      "sha256": "",
-      "bytes": 0,
+      "files": [
+        {"path": "onnx/model.onnx", "sha256": "", "bytes": 0},
+        {"path": "tokenizer.json", "sha256": "", "bytes": 0}
+      ],
       "dimensions": 1024,
       "pooling": "last",
       "normalize": true,

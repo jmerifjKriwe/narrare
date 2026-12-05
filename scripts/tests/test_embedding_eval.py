@@ -1210,9 +1210,19 @@ def _install_tiny_entry(entry: CatalogEntry, model_directory: Path) -> None:
     """The tiny model's files under ``<model_directory>/<entry.id>/``, manifest included."""
     entry_dir = model_directory / entry.id
     entry_dir.mkdir(parents=True)
-    shutil.copy(TINY_ONNX_ASSETS / entry.file, entry_dir / entry.file)
-    shutil.copy(TINY_ONNX_ASSETS / entry.tokenizer_file, entry_dir / entry.tokenizer_file)
-    (entry_dir / "manifest.json").write_text(json.dumps({"sha256": entry.sha256}), encoding="utf-8")
+    for file in entry.files:
+        shutil.copy(TINY_ONNX_ASSETS / file.path, entry_dir / file.path)
+    (entry_dir / "manifest.json").write_text(
+        json.dumps(
+            {
+                "files": [
+                    {"path": file.path, "sha256": file.sha256, "bytes": file.bytes}
+                    for file in entry.files
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
 
 
 def _run_and_load(tmp_path: Path, **overrides: Any) -> dict[str, Any]:

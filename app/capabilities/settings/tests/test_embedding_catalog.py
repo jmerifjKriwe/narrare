@@ -16,7 +16,7 @@ damaged catalog earns the lane's one re-run first.
 import json
 import shutil
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
 import pytest
@@ -41,22 +41,46 @@ TEST_CATALOG = (
 TINY_ASSETS = (
     Path(__file__).resolve().parents[3] / "kernel" / "testing" / "assets" / "tiny-embedder"
 )
+MULTIFILE_ASSETS = (
+    Path(__file__).resolve().parents[3]
+    / "kernel"
+    / "testing"
+    / "assets"
+    / "tiny-multifile-embedder"
+)
 HUB_ROOT = "hub"
 REPO = "test/tiny-embedder"
 ENTRY_ID = "tiny-embedder-test"
+MULTIFILE_REPO = "test/tiny-multifile-embedder"
+MULTIFILE_ENTRY_ID = "tiny-multifile-test"
 
-# The committed pinned entry: id, repo, both files' checksums and sizes.
-_PINNED: dict[str, object] = json.loads(TEST_CATALOG.read_text(encoding="utf-8"))["entries"][0]
+# The committed pinned entry and the three-file row: files, model file, per-file pins.
+_PINNED: dict[str, Any] = json.loads(TEST_CATALOG.read_text(encoding="utf-8"))["entries"][0]
+_MULTIFILE_PINNED: dict[str, Any] = json.loads(TEST_CATALOG.read_text(encoding="utf-8"))["entries"][
+    2
+]
+_TOTAL_BYTES: int = sum(file["bytes"] for file in _PINNED["files"])
+
+
+def _file_pin(row: dict[str, Any], path: str) -> dict[str, Any]:
+    """One file's pin record out of a catalog row's ``files`` list."""
+    return next(file for file in row["files"] if file["path"] == path)
+
+
+def _blank_pins(row: dict[str, Any]) -> dict[str, Any]:
+    """The row with every file's pin blanked: unpinned under the one-file rule."""
+    return {**row, "files": [{**file, "sha256": "", "bytes": 0} for file in row["files"]]}
+
 
 pytestmark = pytest.mark.timeout(30)
 
 
 def _catalog_file(
-    tmp_path: Path, entries: list[dict[str, object]], name: str = "catalog.json"
+    tmp_path: Path, entries: list[dict[str, Any]], name: str = "catalog.json"
 ) -> Path:
-    """A catalog file carrying these entries, for the per-test override."""
+    """A version-2 catalog file carrying these entries, for the per-test override."""
     path = tmp_path / name
-    path.write_text(json.dumps({"catalog_version": 1, "entries": entries}), encoding="utf-8")
+    path.write_text(json.dumps({"catalog_version": 2, "entries": entries}), encoding="utf-8")
     return path
 
 
@@ -109,8 +133,8 @@ def licence_catalog(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture
 def unpinned_catalog(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """A catalog whose one entry declares no checksum and no size."""
-    unpinned = {**_PINNED, "id": "unpinned-test", "sha256": "", "bytes": 0}
+    """A catalog whose one entry declares no checksum and no size on any file."""
+    unpinned = _blank_pins({**_PINNED, "id": "unpinned-test"})
     monkeypatch.setenv("NARRE_EMBEDDING_CATALOG", str(_catalog_file(tmp_path, [unpinned])))
 
 
@@ -119,13 +143,49 @@ def gated_unpinned_catalog(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> N
     """A catalog whose one entry both needs the licence accepted and carries
     no pins: the refusal order's both halves in one entry."""
     gated_unpinned = {
-        **_PINNED,
-        "id": "gated-unpinned-test",
-        "sha256": "",
-        "bytes": 0,
+        **_blank_pins({**_PINNED, "id": "gated-unpinned-test"}),
         "license_requires_acceptance": True,
     }
     monkeypatch.setenv("NARRE_EMBEDDING_CATALOG", str(_catalog_file(tmp_path, [gated_unpinned])))
+
+
+@pytest.fixture
+def half_pinned_catalog(
+    tmp_model_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The multi-file row with one file's pin blanked — the data file's.
+
+    The listing and the enqueue answer from the same predicate: one unpinned
+    file makes the whole row ``unavailable``, the pinned files notwithstanding.
+    """
+    files: list[dict[str, Any]] = [dict(file) for file in _MULTIFILE_PINNED["files"]]
+    files[1] = {**files[1], "sha256": "", "bytes": 0}
+    row = {**_MULTIFILE_PINNED, "files": files}
+    monkeypatch.setenv(
+        "NARRE_EMBEDDING_CATALOG",
+        str(_catalog_file(tmp_path, [row], name="half-pinned-catalog.json")),
+    )
+
+
+@pytest.fixture
+def multifile_catalog(tmp_model_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A catalog carrying the pinned three-file row, named per test."""
+    monkeypatch.setenv(
+        "NARRE_EMBEDDING_CATALOG",
+        str(_catalog_file(tmp_path, [_MULTIFILE_PINNED], name="multifile-catalog.json")),
+    )
+
+
+@pytest.fixture
+def multifile_vendor(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Generator[FilesVendor]:
+    """The files vendor serving the three multi-file assets under their repo."""
+    target = tmp_path / HUB_ROOT / MULTIFILE_REPO
+    target.mkdir(parents=True)
+    for file in _MULTIFILE_PINNED["files"]:
+        shutil.copy(MULTIFILE_ASSETS / file["path"], target / file["path"])
+    with files_vendor(tmp_path / HUB_ROOT) as vendor:
+        monkeypatch.setenv("NARRE_EMBEDDING_MODEL_SOURCE", vendor.base_url)
+        yield vendor
 
 
 @pytest.fixture
@@ -145,7 +205,16 @@ def vendor(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Generator[FilesVe
 def nested_catalog(tmp_model_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """A catalog whose entry keeps the tokenizer at the repo root but the
     model under ``onnx/`` — the layout the onnx-community repos serve."""
-    nested = {**_PINNED, "file": "onnx/model.onnx"}
+    model = _file_pin(_PINNED, "model.onnx")
+    tokenizer = _file_pin(_PINNED, "tokenizer.json")
+    nested = {
+        **_PINNED,
+        "model_file": "onnx/model.onnx",
+        "files": [
+            {"path": "tokenizer.json", "sha256": tokenizer["sha256"], "bytes": tokenizer["bytes"]},
+            {"path": "onnx/model.onnx", "sha256": model["sha256"], "bytes": model["bytes"]},
+        ],
+    }
     monkeypatch.setenv("NARRE_EMBEDDING_CATALOG", str(_catalog_file(tmp_path, [nested])))
 
 
@@ -245,15 +314,17 @@ async def test_a_download_runs_to_done_with_progress(
     assert (job["status"], job["progress"], job["error"]) == ("done", 100, None)
     entries = (await client.get("/api/settings/embedding-catalog")).json()
     assert entries[0]["state"] == "ready"
-    assert entries[0]["downloaded_bytes"] == _PINNED["bytes"]
+    assert entries[0]["downloaded_bytes"] == _TOTAL_BYTES
+    assert entries[0]["bytes"] == _TOTAL_BYTES
 
 
 async def test_a_partial_download_reads_its_bytes_on_the_listing(
     test_catalog: None, vendor: FilesVendor, tmp_model_dir: Path, client: AsyncClient
 ) -> None:
     """A run cut mid-stream leaves the entry ``partial`` and the listing
-    carries the partial's own byte count — what landed, not the pin."""
-    cut = load_catalog(TEST_CATALOG).entries[0].bytes // 2
+    carries the sum of what is on disk — the finished tokenizer plus the
+    model's partial, not the pin."""
+    cut = _file_pin(_PINNED, "model.onnx")["bytes"] // 2
     vendor.truncate, vendor.truncate_path = cut, "model.onnx"  # the tokenizer completes
     response = await client.post(
         f"/api/settings/embedding-catalog/{ENTRY_ID}/download", json={"accept_license": True}
@@ -262,7 +333,7 @@ async def test_a_partial_download_reads_its_bytes_on_the_listing(
     await Worker(Session, handlers).run_once()  # the run dies mid-stream; the lane requeues
     entries = (await client.get("/api/settings/embedding-catalog")).json()
     assert entries[0]["state"] == "partial"
-    assert entries[0]["downloaded_bytes"] == cut
+    assert entries[0]["downloaded_bytes"] == _file_pin(_PINNED, "tokenizer.json")["bytes"] + cut
 
 
 async def test_a_nested_model_path_reads_ready_with_its_bytes(
@@ -277,15 +348,15 @@ async def test_a_nested_model_path_reads_ready_with_its_bytes(
     await Worker(Session, handlers).run_once()
     entries = (await client.get("/api/settings/embedding-catalog")).json()
     assert entries[0]["state"] == "ready"
-    assert entries[0]["downloaded_bytes"] == _PINNED["bytes"]
+    assert entries[0]["downloaded_bytes"] == _TOTAL_BYTES
 
 
 async def test_a_nested_partial_download_reads_its_bytes(
     nested_catalog: None, nested_vendor: FilesVendor, tmp_model_dir: Path, client: AsyncClient
 ) -> None:
     """The partial branch under a nested path: the listing carries the nested
-    partial's own byte count — the file at ``.partial/<id>.onnx/model.onnx``."""
-    cut = load_catalog(TEST_CATALOG).entries[0].bytes // 2
+    partial's own bytes — the file at ``.partial/onnx/model.onnx``."""
+    cut = _file_pin(_PINNED, "model.onnx")["bytes"] // 2
     nested_vendor.truncate, nested_vendor.truncate_path = cut, "model.onnx"
     response = await client.post(
         f"/api/settings/embedding-catalog/{ENTRY_ID}/download", json={"accept_license": True}
@@ -294,7 +365,58 @@ async def test_a_nested_partial_download_reads_its_bytes(
     await Worker(Session, handlers).run_once()  # the run dies mid-stream; the lane requeues
     entries = (await client.get("/api/settings/embedding-catalog")).json()
     assert entries[0]["state"] == "partial"
-    assert entries[0]["downloaded_bytes"] == cut
+    assert entries[0]["downloaded_bytes"] == _file_pin(_PINNED, "tokenizer.json")["bytes"] + cut
+
+
+async def test_a_partial_data_file_grows_the_downloaded_bytes(
+    multifile_catalog: None,
+    multifile_vendor: FilesVendor,
+    tmp_model_dir: Path,
+    client: AsyncClient,
+) -> None:
+    """The three-file row's listing sums what is on disk, file by file.
+
+    The graph lands whole, the data file is cut mid-stream: the listing's
+    ``downloaded_bytes`` is the graph's pin plus the data file's partial —
+    the growth a user watches during an external-data download.
+    """
+    cut = _file_pin(_MULTIFILE_PINNED, "model.onnx_data")["bytes"] // 2
+    multifile_vendor.truncate, multifile_vendor.truncate_path = cut, "model.onnx_data"
+    response = await client.post(
+        f"/api/settings/embedding-catalog/{MULTIFILE_ENTRY_ID}/download",
+        json={"accept_license": True},
+    )
+    assert response.status_code == 202
+    await Worker(Session, handlers).run_once()  # the run dies mid-stream; the lane requeues
+    entries = (await client.get("/api/settings/embedding-catalog")).json()
+    multifile = next(entry for entry in entries if entry["id"] == MULTIFILE_ENTRY_ID)
+    assert multifile["state"] == "partial"
+    assert (
+        multifile["downloaded_bytes"] == _file_pin(_MULTIFILE_PINNED, "model.onnx")["bytes"] + cut
+    )
+    assert multifile["bytes"] == sum(
+        file["bytes"]
+        for file in _MULTIFILE_PINNED["files"]  # type: ignore[arg-type]
+    )
+
+
+async def test_one_unpinned_file_lists_unavailable_and_refuses_the_download(
+    client: AsyncClient, half_pinned_catalog: None
+) -> None:
+    """One blank pin unpins the whole row — for the listing and the enqueue alike.
+
+    The multi-file row's other files carry real pins; the blank data file
+    makes the row ``unavailable`` (nothing can be verified against it) and
+    the download ask refuses with the same predicate, so the listing and the
+    refusal can never disagree.
+    """
+    entries = (await client.get("/api/settings/embedding-catalog")).json()
+    assert entries[0]["state"] == "unavailable"
+    response = await client.post(
+        f"/api/settings/embedding-catalog/{MULTIFILE_ENTRY_ID}/download",
+        json={"accept_license": True},
+    )
+    assert response.status_code == 422 and "NARRE_EMBEDDING_CATALOG" in response.text
 
 
 async def test_a_download_without_a_source_ends_failed_without_a_second_attempt(

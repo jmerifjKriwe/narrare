@@ -21,7 +21,6 @@ crash and never a silent fallback.
 """
 
 import asyncio
-import json
 import os
 from collections.abc import Sequence  # noqa: TC003
 from dataclasses import dataclass
@@ -31,7 +30,7 @@ import numpy as np
 import onnxruntime as ort  # pyright: ignore[reportMissingTypeStubs]  the wheel ships no stubs
 from tokenizers import Tokenizer
 
-from app.kernel.embeddings.catalog import CatalogEntry
+from app.kernel.embeddings.catalog import CatalogEntry, CatalogFile, manifest_pins
 from app.kernel.embeddings.catalog import model_dir as model_directory
 from app.kernel.errors import ErrorCode, NotConfiguredError
 
@@ -48,10 +47,10 @@ _ORT: Any = ort
 """The untyped runtime module, as Any: its API is Unknown to the typechecker."""
 
 _SESSIONS: dict[tuple[str, str], InferenceSession] = {}
-"""Loaded sessions, keyed ``(entry.id, entry.sha256)``: one graph per entry in the process."""
+"""Loaded sessions, keyed ``(entry.id, model file's pin)``: one graph per entry."""
 
 _TOKENIZERS: dict[tuple[str, str], Tokenizer] = {}
-"""Parsed tokenizers, keyed ``(entry.id, entry.tokenizer_sha256)``: one parse per entry
+"""Parsed tokenizers, keyed ``(entry.id, tokenizer file's pin)``: one parse per entry
 in the process — a request-scoped provider must not re-read the tokenizer file either."""
 
 _CACHE_LOCK = asyncio.Lock()
@@ -78,17 +77,13 @@ def _build_tokenizer(path: Path, max_tokens: int) -> Tokenizer:
     return tokenizer
 
 
-def _manifest_sha256(path: Path) -> str | None:
-    """The manifest's recorded ``sha256``, or ``None`` when it cannot be read as one.
+def _pinned_file(entry: CatalogEntry, path: str) -> CatalogFile:
+    """The entry's pin record for one of its own file paths.
 
-    A manifest that is not a mapping cannot be read as one either: the
-    ``get`` on a JSON list or scalar raises, and the refusal is ``None``.
+    ``from_mapping`` guarantees ``model_file`` and ``tokenizer_file`` name
+    members of ``files``, so the lookup cannot miss on a loaded entry.
     """
-    try:
-        sha256 = json.loads(path.read_text(encoding="utf-8")).get("sha256")
-    except OSError, ValueError, AttributeError:
-        return None
-    return sha256 if isinstance(sha256, str) else None
+    return next(file for file in entry.files if file.path == path)
 
 
 def _pool(
@@ -219,21 +214,43 @@ class OnnxEmbeddingProvider:
     def configuration_problems(self) -> list[str]:
         """What this entry needs but does not have; empty when it is ready.
 
-        The model file's absence is a problem whether or not a manifest exists
-        — a named entry without its download is a start refusal — and a
-        manifest whose ``sha256`` differs from the entry's pin is one too.
+        One problem per missing pinned file, named by its path — a named
+        entry without its download is a start refusal whether or not a
+        manifest exists. A manifest missing beside present files is one too:
+        the pins are the catalog's, so a download run — offline adoption
+        included — is the named fix. And each manifest record that disagrees
+        with its pin is named with the path, so a damaged install says which
+        file to replace.
         """
         entry_dir = self._directory / self._entry.id
         problems: list[str] = []
-        if not (entry_dir / self._entry.file).is_file():
-            problems.append(f"{self._entry.file} is missing under {entry_dir}")
-        if not (entry_dir / self._entry.tokenizer_file).is_file():
-            problems.append(f"{self._entry.tokenizer_file} is missing under {entry_dir}")
+        present: list[bool] = []
+        for file in self._entry.files:
+            here = (entry_dir / file.path).is_file()
+            present.append(here)
+            if not here:
+                problems.append(f"{file.path} is missing under {entry_dir}")
         manifest_path = entry_dir / "manifest.json"
-        if manifest_path.is_file() and _manifest_sha256(manifest_path) != self._entry.sha256:
-            problems.append(
-                f"the manifest's sha256 does not match the catalog's pin for {self._entry.file}"
-            )
+        if not manifest_path.is_file():
+            if any(present):
+                problems.append(
+                    f"manifest.json is missing under {entry_dir};"
+                    " a download run writes it (offline adoption works)"
+                )
+            return problems
+        recorded = manifest_pins(manifest_path)
+        if recorded is None:
+            problems.append(f"manifest.json under {entry_dir} cannot be read as a manifest")
+            return problems
+        for file in self._entry.files:
+            if file.path not in recorded:
+                problems.append(f"the manifest does not record {file.path}")
+            elif recorded[file.path] != (file.sha256, file.bytes):
+                sha256, size = recorded[file.path]
+                problems.append(
+                    f"the manifest pins {file.path} at sha256 {sha256}, {size} bytes;"
+                    f" the catalog pins sha256 {file.sha256}, {file.bytes} bytes"
+                )
         return problems
 
     async def embed(
@@ -253,13 +270,13 @@ class OnnxEmbeddingProvider:
 
     async def _session_for_embedding(self) -> InferenceSession:
         """The entry's session, from the process-wide cache or built once under the lock."""
-        key = (self._entry.id, self._entry.sha256)
+        key = (self._entry.id, _pinned_file(self._entry, self._entry.model_file).sha256)
         session = _SESSIONS.get(key)
         if session is None:
             async with _CACHE_LOCK:
                 session = _SESSIONS.get(key)
                 if session is None:
-                    path = self._directory / self._entry.id / self._entry.file
+                    path = self._directory / self._entry.id / self._entry.model_file
                     session = await asyncio.to_thread(_build_session, path)
                     _SESSIONS[key] = session
         self._session = session
@@ -267,7 +284,7 @@ class OnnxEmbeddingProvider:
 
     async def _tokenizer_for_embedding(self) -> Tokenizer:
         """The entry's tokenizer, from the process-wide cache or built once under the lock."""
-        key = (self._entry.id, self._entry.tokenizer_sha256)
+        key = (self._entry.id, _pinned_file(self._entry, self._entry.tokenizer_file).sha256)
         tokenizer = _TOKENIZERS.get(key)
         if tokenizer is None:
             async with _CACHE_LOCK:

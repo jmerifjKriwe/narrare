@@ -3,9 +3,10 @@
 One job kind, one function. The handler re-reads the catalog — it is read per
 call, so a catalog changed between enqueue and run is honoured — and ends
 terminally what no retry can fix: an entry that has left the catalog, a
-checksum the source does not serve, a full disk, an unset download source.
-A transient ``httpx`` error propagates as itself and earns the lane's one
-retry, whose partial the downloader resumes.
+checksum the source does not serve, a full disk, an unset download source
+(the download refuses it only when a byte would actually be fetched — an
+offline adoption needs no source). A transient ``httpx`` error propagates as
+itself and earns the lane's one retry, whose partials the downloader resumes.
 """
 
 from os import environ
@@ -34,30 +35,26 @@ async def download_model(
     ``job.payload['entry_id']`` names the entry. The enqueue side already
     refused unknown, unlicensed and unpinned entries, but the catalog is read
     again here: a job enqueued before a catalog refresh re-refuses by name
-    instead of downloading a row that no longer exists. The source is
-    resolved before any request is made — a missing
-    ``NARRE_EMBEDDING_MODEL_SOURCE`` is configuration, and the job ends
-    terminally on it. The client follows redirects — the real Hub answers
-    ``/resolve/main/`` links with a 302.
+    instead of downloading a row that no longer exists. The source is passed
+    through as the environment carries it — ``None`` rides too, and the
+    download itself refuses only when a fetch is actually needed, so an
+    offline adoption run works without any source configured. The client
+    follows redirects — the real Hub answers ``/resolve/main/`` links with a
+    302.
 
     A :class:`DownloadRefusedError` becomes :class:`JobFailed`: a checksum
-    the source does not serve or a full disk is deterministic, and no retry
-    can heal it — the job ends FAILED without spending the lane's re-run, so
-    no attempt pays another gigabyte for the same refusal. Everything else,
-    a dropped connection included, propagates as the error it is and earns
-    the lane's one retry.
+    the source does not serve, a full disk or an unset source is
+    deterministic, and no retry can heal it — the job ends FAILED without
+    spending the lane's re-run, so no attempt pays another gigabyte for the
+    same refusal. Everything else, a dropped connection included, propagates
+    as the error it is and earns the lane's one retry.
     """
     entry_id = str(job.payload["entry_id"])
     catalog = load_catalog()
     entry = catalog_entry(entry_id, catalog.entries)
     if entry is None:
         raise JobFailed(f"entry {entry_id} is no longer in the catalog")
-    source = environ.get("NARRE_EMBEDDING_MODEL_SOURCE") or None
-    if source is None:
-        # Named here, before any request: the downloader would refuse the
-        # same way mid-call, and a missing environment variable is
-        # deterministic — the lane's retry cannot set it.
-        raise JobFailed("NARRE_EMBEDDING_MODEL_SOURCE is not set: no download source is configured")
+    source = (environ.get("NARRE_EMBEDDING_MODEL_SOURCE") or "").strip() or None
     try:
         async with httpx.AsyncClient(follow_redirects=True) as client:
             result = await download_entry(
@@ -70,7 +67,12 @@ async def download_model(
             )
     except DownloadRefusedError as refusal:
         raise JobFailed(str(refusal)) from refusal
-    return {"entry_id": result.entry_id, "bytes": result.bytes, "sha256": result.sha256}
+    return {
+        "entry_id": result.entry_id,
+        "files": [
+            {"path": file.path, "bytes": file.bytes, "sha256": file.sha256} for file in result.files
+        ],
+    }
 
 
 # The annotation is the convention the api app reads (``jobs.py`` exporting

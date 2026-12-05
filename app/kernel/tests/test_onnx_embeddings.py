@@ -33,20 +33,33 @@ TINY_ASSETS = Path(__file__).resolve().parents[1] / "testing" / "assets" / "tiny
 SENTENCE_ASSETS = (
     Path(__file__).resolve().parents[1] / "testing" / "assets" / "tiny-sentence-embedder"
 )
+MULTIFILE_ASSETS = (
+    Path(__file__).resolve().parents[1] / "testing" / "assets" / "tiny-multifile-embedder"
+)
 
 
 def write_manifest(entry_dir: Path, entry: CatalogEntry) -> None:
     """The downloader's manifest, exactly what ``entry_state`` verifies against."""
     entry_dir.mkdir(parents=True, exist_ok=True)
-    (entry_dir / "manifest.json").write_text(json.dumps({"sha256": entry.sha256}), encoding="utf-8")
+    (entry_dir / "manifest.json").write_text(
+        json.dumps(
+            {
+                "files": [
+                    {"path": file.path, "sha256": file.sha256, "bytes": file.bytes}
+                    for file in entry.files
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
 
 
 def _install_tiny(entry: CatalogEntry, directory: Path, assets: Path = TINY_ASSETS) -> CatalogEntry:
     """The committed tiny assets under ``<directory>/<entry.id>/``, manifest included."""
     entry_dir = directory / entry.id
     entry_dir.mkdir(parents=True, exist_ok=True)
-    shutil.copy(assets / entry.file, entry_dir / entry.file)
-    shutil.copy(assets / entry.tokenizer_file, entry_dir / entry.tokenizer_file)
+    for file in entry.files:
+        shutil.copy(assets / file.path, entry_dir / file.path)
     write_manifest(entry_dir, entry)
     return entry
 
@@ -96,6 +109,13 @@ def clear_sessions() -> Iterator[None]:
 @pytest.fixture
 def entry() -> CatalogEntry:
     return load_catalog(TEST_CATALOG).entries[0]
+
+
+@pytest.fixture
+def multifile_entry() -> CatalogEntry:
+    """The test catalog's external-data row: the graph plus its weight file."""
+    entries = load_catalog(TEST_CATALOG).entries
+    return next(candidate for candidate in entries if candidate.id == "tiny-multifile-test")
 
 
 @pytest.fixture
@@ -327,11 +347,18 @@ async def test_a_ready_manifest_over_missing_files_is_a_named_problem(
     assert any("model.onnx" in problem for problem in provider.configuration_problems())
 
 
-def test_a_manifest_whose_sha256_differs_from_the_pin_is_a_named_problem(
+def test_a_manifest_pin_that_differs_from_the_files_is_a_named_problem(
     entry: CatalogEntry, tmp_path: Path
 ) -> None:
     _install_tiny(entry, tmp_path)
-    write_manifest(tmp_path / entry.id, dataclasses.replace(entry, sha256="0" * 64))
+    wrong = dataclasses.replace(
+        entry,
+        files=tuple(
+            dataclasses.replace(file, sha256="0" * 64) if file.path == entry.model_file else file
+            for file in entry.files
+        ),
+    )
+    write_manifest(tmp_path / entry.id, wrong)
     provider = OnnxEmbeddingProvider(entry, tmp_path)
     assert any("sha256" in problem for problem in provider.configuration_problems())
 
@@ -341,6 +368,59 @@ def test_a_missing_model_file_without_a_manifest_is_a_problem(
 ) -> None:
     provider = OnnxEmbeddingProvider(entry, tmp_path)  # no manifest, no file
     assert any("model.onnx" in problem for problem in provider.configuration_problems())
+
+
+def test_every_missing_file_is_named(multifile_entry: CatalogEntry, tmp_path: Path) -> None:
+    """The external-data row names every file it is missing, path by path.
+
+    A graph whose weights sit in ``model.onnx_data`` is not configured by the
+    graph file alone: the refusal carries the whole set, so a half-copied
+    hand placement is named for what it lacks.
+    """
+    provider = OnnxEmbeddingProvider(multifile_entry, tmp_path)
+    problems = provider.configuration_problems()
+    assert {"model.onnx", "model.onnx_data", "tokenizer.json"} <= {
+        word for problem in problems for word in problem.split()
+    }
+
+
+def test_a_missing_manifest_beside_present_files_is_named(
+    multifile_entry: CatalogEntry, tmp_path: Path
+) -> None:
+    """Files present, manifest gone: the problem names ``manifest.json``.
+
+    The named fix is a download run — it needs no source, because the run
+    adopts the present files by hashing them against the catalog's pins.
+    """
+    entry_dir = tmp_path / multifile_entry.id
+    entry_dir.mkdir()
+    for file in multifile_entry.files:
+        shutil.copy(MULTIFILE_ASSETS / file.path, entry_dir / file.path)
+    provider = OnnxEmbeddingProvider(multifile_entry, tmp_path)
+    problems = provider.configuration_problems()
+    assert any("manifest.json" in problem for problem in problems)
+
+
+async def test_the_multifile_graph_loads_only_with_its_data_file_beside_it(
+    multifile_entry: CatalogEntry, tmp_path: Path
+) -> None:
+    """The external-data proof: the graph runs with its weight file, and only then.
+
+    The tiny multi-file graph keeps its weights in ``model.onnx_data``; the
+    session loads and embeds only when that file sits beside the graph at its
+    pinned path — the shape every onnx-community external-data row installs.
+    With the data file gone, the provider refuses at start, naming it.
+    """
+    provider = OnnxEmbeddingProvider(
+        _install_tiny(multifile_entry, tmp_path, assets=MULTIFILE_ASSETS), tmp_path
+    )
+    vectors = await provider.embed(["t1"])
+    assert len(vectors[0]) == 8 and any(value != 0.0 for value in vectors[0])
+    (tmp_path / multifile_entry.id / "model.onnx_data").unlink()
+    with pytest.raises(NotConfiguredError) as raised:
+        await OnnxEmbeddingProvider(multifile_entry, tmp_path).embed(["t1"])
+    assert raised.value.code is ErrorCode.EMBEDDING_NOT_CONFIGURED
+    assert "model.onnx_data" in str(raised.value)
 
 
 def test_a_named_model_without_a_download_refuses_at_start(
@@ -357,7 +437,7 @@ async def test_a_deleted_model_file_is_a_named_request_error(
     entry: CatalogEntry, tmp_path: Path
 ) -> None:
     provider = OnnxEmbeddingProvider(_install_tiny(entry, tmp_path), tmp_path)
-    (tmp_path / entry.id / entry.file).unlink()
+    (tmp_path / entry.id / entry.model_file).unlink()
     with pytest.raises(NotConfiguredError) as raised:
         await provider.embed(["t1"])
     assert raised.value.code is ErrorCode.EMBEDDING_NOT_CONFIGURED

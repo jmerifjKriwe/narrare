@@ -1,27 +1,33 @@
 """The catalog download: resumable, checked, atomic, and refused by name.
 
 The settings screen offers what the catalog lists and downloads what the user
-picks straight from the Hub's file shape, ``{source}/{repo}/resolve/main/{file}``
+picks straight from the Hub's file shape, ``{source}/{repo}/resolve/main/{path}``
 — no vendor SDK, no token: a repository that needs one is not in the catalog.
-Three properties the gigabytes depend on. *Resumable*: a download interrupted
-mid-stream leaves its bytes under the entry's ``.partial/`` directory, and the
-next run hashes what is there and asks for the rest with ``Range`` — a server
-without Range support answers the whole file at 200, and the run rewrites the
-partial from zero instead of appending behind bytes that were never fetched.
-*Checked*: both files' byte counts and sha256 digests are compared against the
-catalog's pins before either file moves — the pins are the only trust anchor a
-download has. *Atomic*: ``os.replace`` moves both files into
-``<directory>/<entry.id>/`` (into the subfolder a nested file names, created
-on demand) and the manifest is written last, so
-:func:`~app.kernel.embeddings.catalog.entry_state` reports ``absent``,
-``partial`` or a fully verified ``ready``, never a half-installed model.
+The run is per file, and the order of its three moves is the order its
+properties depend on. *Adoption first*: every landed file under
+``<entry_dir>/<path>`` whose size and digest match its pin is a reuse
+candidate — it needs neither source nor headroom, and a run that adopts every
+file makes zero requests and still writes the manifest, so a user who cannot
+reach the Hub places the files by hand and runs the download once. *Checked*:
+the disk check covers only the still-missing bytes plus headroom; only the
+missing files are fetched, with resumable ``Range`` requests into the entry's
+``.partial/`` tree; and every file, reused and fetched, verifies against its
+pin before the first ``os.replace`` — the pins are the only trust anchor a
+download has, and a failed check discards the partials and names the file.
+*Atomic*: ``os.replace`` moves each verified file into
+``<directory>/<entry.id>/<path>`` (into the subfolder a nested path names,
+created on demand) in catalog order, and the manifest — one record per file —
+is written last, so :func:`~app.kernel.embeddings.catalog.entry_state`
+reports ``absent``, ``partial`` or a fully verified ``ready``, never a
+half-installed model.
 
-What goes wrong divides in two. A refusal — unpinned, out of space, a
-checksum that disagrees, an unknown entry, a licence — is deterministic and
-terminal: it raises :class:`DownloadRefusedError` with a ``reason`` the job
-maps to a terminal failure, so no retry spends another gigabyte on a
-condition no retry can fix. A dropped connection is transient: it propagates
-as the ``httpx`` error it is, and the lane's one retry earns its keep.
+What goes wrong divides in two. A refusal — unpinned, no source when a byte
+would actually be fetched, out of space, a checksum that disagrees, an
+unknown entry, a licence — is deterministic and terminal: it raises
+:class:`DownloadRefusedError` with a ``reason`` the job maps to a terminal
+failure, so no retry spends another gigabyte on a condition no retry can fix.
+A dropped connection is transient: it propagates as the ``httpx`` error it
+is, and the lane's one retry earns its keep.
 
 The caller owns the ``httpx.AsyncClient`` and closes it (``async with``);
 the job does.
@@ -38,38 +44,49 @@ from logging import getLogger
 from os import environ
 from typing import TYPE_CHECKING, Literal
 
+from app.kernel.embeddings.catalog import CatalogEntry, CatalogFile, entry_is_unpinned
+
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
     from pathlib import Path
 
     import httpx
 
-    from app.kernel.embeddings.catalog import CatalogEntry
     from app.kernel.jobs.worker import ProgressReport
 
 HEADROOM_BYTES = 256 * 1024 * 1024
-"""Free space a download demands beyond the entry's own bytes, before byte one."""
+"""Free space a download demands beyond the bytes it still has to fetch."""
 
 READ_CHUNK = 1024 * 1024
 """The partial's read granularity, for hashing and for resuming."""
 
-type DownloadReason = Literal["unknown", "licence", "unpinned", "checksum", "space"]
+type DownloadReason = Literal["unknown", "licence", "unpinned", "checksum", "space", "source"]
 """The closed set the router and the job map; a refusal always carries one."""
+
+
+@dataclass(frozen=True)
+class DownloadedFile:
+    """One verified file of a completed download: path, bytes, digest."""
+
+    path: str
+    bytes: int
+    sha256: str
 
 
 @dataclass(frozen=True)
 class DownloadResult:
     """What a completed download landed, for the manifest and the job's result.
 
-    ``source`` rides along because the manifest must record where the bytes
-    came from, and only the download knows the source it actually used — the
-    environment's default is resolved here, not echoed.
+    ``files`` carries every file the entry pins, in catalog order, each with
+    the exact bytes and digest it verified against. ``source`` rides along
+    because the manifest must record where the bytes came from — ``None``
+    when the run adopted every file from disk and fetched nothing, which is
+    the offline adoption's own record.
     """
 
     entry_id: str
-    bytes: int
-    sha256: str
-    source: str
+    files: tuple[DownloadedFile, ...]
+    source: str | None
 
 
 class DownloadRefusedError(Exception):
@@ -96,65 +113,101 @@ async def download_entry(
     catalog_version: int,
     source: str | None = None,
 ) -> DownloadResult:
-    """Download the entry's tokenizer and model into ``directory``, verified.
+    """Download every file the entry pins into ``directory``, verified.
 
-    The tokenizer lands first (a resume test can cut the model mid-stream
-    while the small file completes), the model second; both stream into the
-    entry's ``.partial/`` directory and only move after both have verified.
-    ``source`` defaults to ``NARRE_EMBEDDING_MODEL_SOURCE``; ``report`` is
-    the job lane's progress callback, reading the model's bytes as percent.
+    Adoption runs before anything else: every landed file whose size and
+    digest match its pin is reused as it lies, and only the still-missing
+    files make the run consult ``source`` at all — so an offline user with a
+    complete hand-placed set adopts it, and an unset source is refused only
+    when a byte would actually be fetched. The disk check covers the
+    still-missing bytes plus headroom; the missing files stream into the
+    entry's ``.partial/`` tree with resumable ranges; every file verifies
+    against its pin before the first ``os.replace``; the files move in
+    catalog order and the manifest is written last. ``report`` reads the
+    entry's total bytes as percent, adoption included.
     """
-    if not entry.sha256 or entry.bytes <= 0:
+    if entry_is_unpinned(entry):
         raise DownloadRefusedError(
             f"entry {entry.id} is not pinned; NARRE_EMBEDDING_CATALOG names an unpinned row",
             reason="unpinned",
         )
-    if source is None:
-        source = environ.get("NARRE_EMBEDDING_MODEL_SOURCE", "").strip()
-    if not source:
-        raise RuntimeError(
-            "NARRE_EMBEDDING_MODEL_SOURCE is not set: no download source is configured"
-        )
     directory.mkdir(parents=True, exist_ok=True)  # model_dir() need not exist on the first run
-    required = entry.bytes + HEADROOM_BYTES
-    free = shutil.disk_usage(directory).free
-    if free < required:
-        raise DownloadRefusedError(
-            f"{directory} has {free} bytes free;"
-            f" the download needs {required} (model {entry.bytes} + {HEADROOM_BYTES} headroom)",
-            reason="space",
-        )
-    base = f"{source.rstrip('/')}/{entry.repo}/resolve/main"
     entry_dir = directory / entry.id
     partial_dir = entry_dir / ".partial"
-    partial_dir.mkdir(parents=True, exist_ok=True)
 
-    async def tokenizer_progress(_position: int) -> None:
-        await report(1)  # the model's own progress is still zero; the floor shows a start
+    # Adoption: hash every landed file against its pin before anything else.
+    # A match is a reuse candidate — no source, no headroom, no request. A
+    # landed file that misses its pin refuses by name before the source is
+    # even resolved: the pins are the anchor, so overwriting the user's
+    # hand-placed bytes silently is never the run's move — removing or fixing
+    # the named file is, and the fix can happen offline.
+    verified: dict[str, tuple[int, str]] = {}
+    done = 0
+    for file in entry.files:
+        landed = entry_dir / file.path
+        if not landed.is_file():
+            continue
+        size, digest = _hash_file(landed)
+        if size != file.bytes or digest != file.sha256:
+            _discard_partials(entry_dir)
+            raise DownloadRefusedError(
+                f"entry {entry.id}: the file at {file.path} does not match the"
+                f" catalog's pins: {size} bytes, sha256 {digest}, the catalog"
+                f" pins {file.bytes} bytes, sha256 {file.sha256}",
+                reason="checksum",
+            )
+        verified[file.path] = (size, digest)
+        done += size
+        await report(max(1, int(100 * done / entry.bytes)))
+    missing = [file for file in entry.files if file.path not in verified]
 
-    async def model_progress(position: int) -> None:
-        await report(max(1, int(100 * position / entry.bytes)))
+    fetched: dict[str, tuple[int, str]] = {}
+    if missing:
+        # The source is consulted only when a byte would actually be fetched:
+        # adoption needs none, and the refusal names the variable so the
+        # operator knows which configuration is missing.
+        if source is None:
+            source = environ.get("NARRE_EMBEDDING_MODEL_SOURCE", "").strip() or None
+        if not source:
+            raise DownloadRefusedError(
+                "NARRE_EMBEDDING_MODEL_SOURCE is not set: no download source is configured",
+                reason="source",
+            )
+        still_missing = sum(_outstanding(entry_dir, file) for file in missing)
+        required = still_missing + HEADROOM_BYTES
+        free = shutil.disk_usage(directory).free
+        if free < required:
+            raise DownloadRefusedError(
+                f"{directory} has {free} bytes free;"
+                f" the download needs {required} ({still_missing} still to fetch"
+                f" + {HEADROOM_BYTES} headroom)",
+                reason="space",
+            )
+        base = f"{source.rstrip('/')}/{entry.repo}/resolve/main"
+        partial_dir.mkdir(parents=True, exist_ok=True)
+        for file in missing:
+            size, digest = await _fetch_asset(
+                client,
+                f"{base}/{file.path}",
+                partial_dir / file.path,
+                file.sha256,
+                file.bytes,
+                _progress_for(report, done, entry.bytes),
+            )
+            fetched[file.path] = (size, digest)
+            done += size
 
-    tokenizer_size, tokenizer_sha256 = await _fetch_asset(
-        client,
-        f"{base}/{entry.tokenizer_file}",
-        partial_dir / f"{entry.id}.{entry.tokenizer_file}",
-        entry.tokenizer_sha256,
-        entry.tokenizer_bytes,
-        tokenizer_progress,
-    )
-    model_size, model_sha256 = await _fetch_asset(
-        client,
-        f"{base}/{entry.file}",
-        partial_dir / f"{entry.id}.{entry.file}",
-        entry.sha256,
-        entry.bytes,
-        model_progress,
-    )
-
-    failures = _verification_failures(
-        entry, model_size, model_sha256, tokenizer_size, tokenizer_sha256
-    )
+    # Every file, reused and fetched, is verified before the first move: the
+    # reused ones carry the adoption pass's own hashes, the fetched ones the
+    # digest over exactly the bytes their partial holds.
+    measured = {**verified, **fetched}
+    failures: list[str] = []
+    for file in entry.files:
+        size, digest = measured[file.path]
+        if size != file.bytes:
+            failures.append(f"{file.path}: {size} bytes, the catalog pins {file.bytes}")
+        if digest != file.sha256:
+            failures.append(f"{file.path}: sha256 {digest}, the catalog pins {file.sha256}")
     if failures:
         _discard_partials(entry_dir)
         raise DownloadRefusedError(
@@ -163,49 +216,104 @@ async def download_entry(
             reason="checksum",
         )
 
-    result = DownloadResult(entry_id=entry.id, bytes=model_size, sha256=model_sha256, source=source)
+    result = DownloadResult(
+        entry_id=entry.id,
+        files=tuple(
+            DownloadedFile(
+                path=file.path, bytes=measured[file.path][0], sha256=measured[file.path][1]
+            )
+            for file in entry.files
+        ),
+        source=source,
+    )
     entry_dir.mkdir(parents=True, exist_ok=True)
-    model_destination = entry_dir / entry.file
-    model_destination.parent.mkdir(parents=True, exist_ok=True)
-    os.replace(partial_dir / f"{entry.id}.{entry.file}", model_destination)
-    tokenizer_destination = entry_dir / entry.tokenizer_file
-    tokenizer_destination.parent.mkdir(parents=True, exist_ok=True)
-    os.replace(partial_dir / f"{entry.id}.{entry.tokenizer_file}", tokenizer_destination)
+    for file in entry.files:  # catalog order; reused files are already in place
+        if file.path in verified:
+            continue
+        destination = entry_dir / file.path
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        os.replace(partial_dir / file.path, destination)
     write_manifest(directory, entry, result, catalog_version)  # last: it is the ready marker
     # The moves emptied ``.partial`` of files; a nested file leaves its empty
     # subfolder behind, so the directory goes as a tree, best effort — a stuck
-    # removal is logged, the way the refusal path's cleanup is.
-    try:
-        shutil.rmtree(partial_dir)
-    except OSError as removal_failure:
-        getLogger("narrare").warning(
-            "could not remove the partials at %s: %s", partial_dir, removal_failure
-        )
+    # removal is logged, the way the refusal path's cleanup is. A run that
+    # adopted everything never created it.
+    if partial_dir.exists():
+        try:
+            shutil.rmtree(partial_dir)
+        except OSError as removal_failure:
+            getLogger("narrare").warning(
+                "could not remove the partials at %s: %s", partial_dir, removal_failure
+            )
     return result
 
 
 def write_manifest(
     directory: Path, entry: CatalogEntry, result: DownloadResult, catalog_version: int
 ) -> Path:
-    """The manifest that makes the entry ``ready``: written last, after both files.
+    """The manifest that makes the entry ``ready``: written last, after every file.
 
-    ``entry_state`` trusts this file's ``sha256`` against the entry's pin, so
-    it is the install's final write — a crash before it leaves ``partial``,
-    never a ``ready`` the bytes never earned.
+    ``entry_state`` verifies this file's ``files`` records against the entry's
+    pins exactly — every path, each with its pinned sha256 and bytes — so it
+    is the install's final write: a crash before it leaves ``partial``, never
+    a ``ready`` the bytes never earned.
     """
     manifest = {
         "entry_id": result.entry_id,
-        "sha256": result.sha256,
-        "bytes": result.bytes,
-        "tokenizer_sha256": entry.tokenizer_sha256,
-        "tokenizer_bytes": entry.tokenizer_bytes,
+        "catalog_version": catalog_version,
         "source": result.source,
         "downloaded_at": datetime.now(UTC).isoformat(),
-        "catalog_version": catalog_version,
+        "files": [
+            {"path": file.path, "sha256": file.sha256, "bytes": file.bytes} for file in result.files
+        ],
     }
     path = directory / entry.id / "manifest.json"
     path.write_text(json.dumps(manifest), encoding="utf-8")
     return path
+
+
+def _progress_for(
+    report: ProgressReport, done: int, total: int
+) -> Callable[[int], Awaitable[None]]:
+    """The per-file progress callback: its position rides on the finished bytes.
+
+    Bound per file before the fetch starts, so the cumulative percent stays
+    monotonic across the catalog order no matter what the loop variable does.
+    """
+
+    async def progress(position: int) -> None:
+        await report(max(1, int(100 * (done + position) / total)))
+
+    return progress
+
+
+def _hash_file(path: Path) -> tuple[int, str]:
+    """A file's size and sha256, streamed in chunks — the adoption pass's evidence.
+
+    The listing never hashes; a download run does, because adopting a
+    hand-placed set means proving it against the pins, byte for byte.
+    """
+    digest = hashlib.sha256()
+    with path.open("rb") as existing:
+        while chunk := existing.read(READ_CHUNK):
+            digest.update(chunk)
+    return path.stat().st_size, digest.hexdigest()
+
+
+def _outstanding(entry_dir: Path, file: CatalogFile) -> int:
+    """The bytes a still-missing file still needs: what its partial lacks.
+
+    A partial smaller than the pin resumes, so only the difference is
+    outstanding; one as big as or bigger without matching its digest is
+    content the source changed — :func:`_fetch_asset` drops it, so the whole
+    pin counts again.
+    """
+    partial = entry_dir / ".partial" / file.path
+    if partial.is_file():
+        size = partial.stat().st_size
+        if size < file.bytes:
+            return file.bytes - size
+    return file.bytes
 
 
 async def _fetch_asset(
@@ -263,32 +371,6 @@ async def _fetch_asset(
     return position, digest.hexdigest()
 
 
-def _verification_failures(
-    entry: CatalogEntry,
-    model_size: int,
-    model_sha256: str,
-    tokenizer_size: int,
-    tokenizer_sha256: str,
-) -> list[str]:
-    """Every way the downloaded assets disagree with the catalog's pins."""
-    failures: list[str] = []
-    if model_size != entry.bytes:
-        failures.append(f"{entry.file}: {model_size} bytes, the catalog pins {entry.bytes}")
-    if model_sha256 != entry.sha256:
-        failures.append(f"{entry.file}: sha256 {model_sha256}, the catalog pins {entry.sha256}")
-    if tokenizer_size != entry.tokenizer_bytes:
-        failures.append(
-            f"{entry.tokenizer_file}: {tokenizer_size} bytes, the catalog pins"
-            f" {entry.tokenizer_bytes}"
-        )
-    if tokenizer_sha256 != entry.tokenizer_sha256:
-        failures.append(
-            f"{entry.tokenizer_file}: sha256 {tokenizer_sha256}, the catalog pins"
-            f" {entry.tokenizer_sha256}"
-        )
-    return failures
-
-
 def _discard_partials(entry_dir: Path) -> None:
     """Remove the partials and prune the directories they left empty.
 
@@ -297,9 +379,13 @@ def _discard_partials(entry_dir: Path) -> None:
     partial directory that cannot be removed is logged: a stuck ``partial``
     state stays explainable instead of silently permanent. The entry
     directory's prune stays silent — it fails whenever a previously installed
-    model shares the directory, which is no failure at all.
+    model shares the directory, which is no failure at all. Files a hand-placed
+    set landed are never touched: the refusal names them, and the user fixes
+    them.
     """
     partial_dir = entry_dir / ".partial"
+    if not partial_dir.exists():
+        return
     try:
         shutil.rmtree(partial_dir)
     except OSError as removal_failure:
