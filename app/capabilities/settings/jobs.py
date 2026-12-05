@@ -3,10 +3,11 @@
 One job kind, one function. The handler re-reads the catalog — it is read per
 call, so a catalog changed between enqueue and run is honoured — and ends
 terminally what no retry can fix: an entry that has left the catalog, a
-checksum the source does not serve, a full disk, an unset download source
-(the download refuses it only when a byte would actually be fetched — an
-offline adoption needs no source). A transient ``httpx`` error propagates as
-itself and earns the lane's one retry, whose partials the downloader resumes.
+checksum the source does not serve, a full disk. An unset source never fails
+the job: the download falls back to the documented default, Hugging Face
+(``NARRE_EMBEDDING_MODEL_SOURCE`` overrides it), and an offline adoption
+consults no source at all. A transient ``httpx`` error propagates as itself
+and earns the lane's one retry, whose partials the downloader resumes.
 """
 
 from os import environ
@@ -37,17 +38,18 @@ async def download_model(
     again here: a job enqueued before a catalog refresh re-refuses by name
     instead of downloading a row that no longer exists. The source is passed
     through as the environment carries it — ``None`` rides too, and the
-    download itself refuses only when a fetch is actually needed, so an
-    offline adoption run works without any source configured. The client
-    follows redirects — the real Hub answers ``/resolve/main/`` links with a
-    302.
+    download falls back to the documented default (Hugging Face) when neither
+    the argument nor the environment names one, so no download dies for want
+    of a source; an offline adoption run consults no source at all. The
+    client follows redirects — the real Hub answers ``/resolve/main/`` links
+    with a 302.
 
     A :class:`DownloadRefusedError` becomes :class:`JobFailed`: a checksum
-    the source does not serve, a full disk or an unset source is
-    deterministic, and no retry can heal it — the job ends FAILED without
-    spending the lane's re-run, so no attempt pays another gigabyte for the
-    same refusal. Everything else, a dropped connection included, propagates
-    as the error it is and earns the lane's one retry.
+    the source does not serve or a full disk is deterministic, and no retry
+    can heal it — the job ends FAILED without spending the lane's re-run, so
+    no attempt pays another gigabyte for the same refusal. Everything else,
+    a dropped connection included, propagates as the error it is and earns
+    the lane's one retry.
     """
     entry_id = str(job.payload["entry_id"])
     catalog = load_catalog()

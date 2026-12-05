@@ -21,18 +21,18 @@ is written last, so :func:`~app.kernel.embeddings.catalog.entry_state`
 reports ``absent``, ``partial`` or a fully verified ``ready``, never a
 half-installed model.
 
-What goes wrong divides in two. A refusal — unpinned, no source when a byte
-would actually be fetched, out of space, a checksum that disagrees, an
-unknown entry, a licence — is deterministic and terminal: it raises
-:class:`DownloadRefusedError` with a ``reason`` the job maps to a terminal
-failure, so no retry spends another gigabyte on a condition no retry can fix.
-A dropped connection is transient: it propagates as the ``httpx`` error it
-is, and the lane's one retry earns its keep.
+What goes wrong divides in two. A refusal — unpinned, out of space, a
+checksum that disagrees, an unknown entry, a licence — is deterministic and
+terminal: it raises :class:`DownloadRefusedError` with a ``reason`` the job
+maps to a terminal failure, so no retry spends another gigabyte on a
+condition no retry can fix. A dropped connection is transient: it propagates
+as the ``httpx`` error it is, and the lane's one retry earns its keep.
 
 The caller owns the ``httpx.AsyncClient`` and closes it (``async with``);
 the job does.
 """
 
+import asyncio
 import hashlib
 import json
 import os
@@ -42,9 +42,14 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from logging import getLogger
 from os import environ
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
-from app.kernel.embeddings.catalog import CatalogEntry, CatalogFile, entry_is_unpinned
+from app.kernel.embeddings.catalog import (
+    CatalogEntry,
+    CatalogFile,
+    entry_is_unpinned,
+    manifest_pins,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -56,6 +61,10 @@ if TYPE_CHECKING:
 
 HEADROOM_BYTES = 256 * 1024 * 1024
 """Free space a download demands beyond the bytes it still has to fetch."""
+
+DEFAULT_SOURCE = "https://huggingface.co"
+"""The documented default (``.env.example``): where bytes come from when neither
+the argument nor ``NARRE_EMBEDDING_MODEL_SOURCE`` names a source."""
 
 READ_CHUNK = 1024 * 1024
 """The partial's read granularity, for hashing and for resuming."""
@@ -117,14 +126,19 @@ async def download_entry(
 
     Adoption runs before anything else: every landed file whose size and
     digest match its pin is reused as it lies, and only the still-missing
-    files make the run consult ``source`` at all — so an offline user with a
-    complete hand-placed set adopts it, and an unset source is refused only
-    when a byte would actually be fetched. The disk check covers the
-    still-missing bytes plus headroom; the missing files stream into the
-    entry's ``.partial/`` tree with resumable ranges; every file verifies
-    against its pin before the first ``os.replace``; the files move in
-    catalog order and the manifest is written last. ``report`` reads the
-    entry's total bytes as percent, adoption included.
+    files make the run consult a source at all — so an offline user with a
+    complete hand-placed set adopts it, and the source — the argument, the
+    environment, or the documented default (:data:`DEFAULT_SOURCE`, Hugging
+    Face) in that order — is only named when a byte would actually be
+    fetched. A landed file that misses its pin refuses by name, unless its
+    own manifest record matches the actual bytes: that is a previously
+    verified artifact under earlier pins, and the run replaces it. The disk
+    check covers the still-missing bytes plus headroom; the missing files
+    stream into the entry's ``.partial/`` tree with resumable ranges; every
+    file verifies against its pin before the first ``os.replace``; the files
+    move in catalog order and the manifest is written last. ``report`` reads
+    the entry's total bytes as percent, adoption included, one report per
+    percentage point plus the final position.
     """
     if entry_is_unpinned(entry):
         raise DownloadRefusedError(
@@ -135,44 +149,51 @@ async def download_entry(
     entry_dir = directory / entry.id
     partial_dir = entry_dir / ".partial"
 
-    # Adoption: hash every landed file against its pin before anything else.
-    # A match is a reuse candidate — no source, no headroom, no request. A
-    # landed file that misses its pin refuses by name before the source is
-    # even resolved: the pins are the anchor, so overwriting the user's
-    # hand-placed bytes silently is never the run's move — removing or fixing
-    # the named file is, and the fix can happen offline.
+    # Adoption: hash every landed file against its pin before anything else
+    # (in a worker thread — the event loop never blocks on the file). A match
+    # is a reuse candidate — no source, no headroom, no request. A landed
+    # file that misses its pin refuses by name before the source is even
+    # resolved, unless its OWN manifest record matches the actual bytes: then
+    # it is a previously job-verified artifact under earlier pins, and the
+    # run replaces it. Without such a record the pins are the anchor — the
+    # user's hand-placed bytes are never overwritten silently; removing or
+    # fixing the named file is, and the fix can happen offline.
     verified: dict[str, tuple[int, str]] = {}
     done = 0
+    progress_state: list[int] = [-1]
+    adoption_progress = _progress_for(report, 0, entry.bytes, progress_state)
     for file in entry.files:
         landed = entry_dir / file.path
         if not landed.is_file():
             continue
-        size, digest = _hash_file(landed)
+        size, digest = await asyncio.to_thread(_hash_file, landed)
         if size != file.bytes or digest != file.sha256:
-            _discard_partials(entry_dir)
-            raise DownloadRefusedError(
-                f"entry {entry.id}: the file at {file.path} does not match the"
-                f" catalog's pins: {size} bytes, sha256 {digest}, the catalog"
-                f" pins {file.bytes} bytes, sha256 {file.sha256}",
-                reason="checksum",
-            )
+            records = await asyncio.to_thread(_manifest_records, entry_dir)
+            if records is None or records.get(file.path) != (digest, size):
+                _discard_partials(entry_dir)
+                raise DownloadRefusedError(
+                    f"entry {entry.id}: the file at {file.path} does not match the"
+                    f" catalog's pins: {size} bytes, sha256 {digest}, the catalog"
+                    f" pins {file.bytes} bytes, sha256 {file.sha256}",
+                    reason="checksum",
+                )
+            await asyncio.to_thread(landed.unlink)
+            continue  # previously verified under earlier pins: fetch it fresh
         verified[file.path] = (size, digest)
         done += size
-        await report(max(1, int(100 * done / entry.bytes)))
+        await adoption_progress(done)
     missing = [file for file in entry.files if file.path not in verified]
 
     fetched: dict[str, tuple[int, str]] = {}
     if missing:
         # The source is consulted only when a byte would actually be fetched:
-        # adoption needs none, and the refusal names the variable so the
-        # operator knows which configuration is missing.
+        # adoption needs none. The argument wins, the environment next, and
+        # the documented default (Hugging Face) carries an operator who set
+        # neither — so no download dies for want of a source name.
         if source is None:
             source = environ.get("NARRE_EMBEDDING_MODEL_SOURCE", "").strip() or None
-        if not source:
-            raise DownloadRefusedError(
-                "NARRE_EMBEDDING_MODEL_SOURCE is not set: no download source is configured",
-                reason="source",
-            )
+        effective_source = source or DEFAULT_SOURCE
+        source = effective_source  # the manifest records where the bytes came from
         still_missing = sum(_outstanding(entry_dir, file) for file in missing)
         required = still_missing + HEADROOM_BYTES
         free = shutil.disk_usage(directory).free
@@ -183,7 +204,7 @@ async def download_entry(
                 f" + {HEADROOM_BYTES} headroom)",
                 reason="space",
             )
-        base = f"{source.rstrip('/')}/{entry.repo}/resolve/main"
+        base = f"{effective_source.rstrip('/')}/{entry.repo}/resolve/main"
         partial_dir.mkdir(parents=True, exist_ok=True)
         for file in missing:
             size, digest = await _fetch_asset(
@@ -192,7 +213,7 @@ async def download_entry(
                 partial_dir / file.path,
                 file.sha256,
                 file.bytes,
-                _progress_for(report, done, entry.bytes),
+                _progress_for(report, done, entry.bytes, progress_state),
             )
             fetched[file.path] = (size, digest)
             done += size
@@ -272,17 +293,31 @@ def write_manifest(
     return path
 
 
+def _manifest_records(entry_dir: Path) -> dict[str, tuple[str, int]] | None:
+    """The entry manifest's per-file records, read off the loop; ``None`` without one."""
+    path = entry_dir / "manifest.json"
+    return manifest_pins(path) if path.is_file() else None
+
+
 def _progress_for(
-    report: ProgressReport, done: int, total: int
+    report: ProgressReport, done: int, total: int, last_reported: list[int] | None = None
 ) -> Callable[[int], Awaitable[None]]:
-    """The per-file progress callback: its position rides on the finished bytes.
+    """The progress callback: one report per percentage point, plus the final.
 
     Bound per file before the fetch starts, so the cumulative percent stays
-    monotonic across the catalog order no matter what the loop variable does.
+    monotonic across the catalog order. ``last_reported`` is the run's shared
+    cell — a fresh one when none is passed — and a report goes out only when
+    the computed percentage changes, or at the total (the final position):
+    the job lane then pays one DB transaction per point, not per chunk.
     """
+    last = [-1] if last_reported is None else last_reported
 
     async def progress(position: int) -> None:
-        await report(max(1, int(100 * (done + position) / total)))
+        percentage = max(1, int(100 * (done + position) / total))
+        if percentage == last[0] and done + position != total:
+            return
+        last[0] = percentage
+        await report(percentage)
 
     return progress
 
@@ -316,6 +351,22 @@ def _outstanding(entry_dir: Path, file: CatalogFile) -> int:
     return file.bytes
 
 
+def _seed_digest(partial: Path) -> tuple[int, Any]:
+    """A partial's byte count and its seeded sha256 state, read off the loop.
+
+    The blocking read is the resume digest's seed: the returned hash object
+    already carries every existing byte, so the fetch continues it with the
+    incoming chunks — never re-reading the partial, and the event loop never
+    blocks on the file. The hash object is typed ``Any``: typeshed's
+    ``hashlib._Hash`` is private and the repo refuses private names.
+    """
+    digest = hashlib.sha256()
+    with partial.open("rb") as existing:
+        while chunk := existing.read(READ_CHUNK):
+            digest.update(chunk)
+    return partial.stat().st_size, digest
+
+
 async def _fetch_asset(
     client: httpx.AsyncClient,
     url: str,
@@ -330,19 +381,17 @@ async def _fetch_asset(
     at all. One smaller than the pin resumes from its size. One as big as or
     bigger than the pin without matching it is content the source changed —
     never resumable, so it is dropped and the download starts clean. The
-    digest runs over the whole file (the partial's bytes seed it), so the
-    returned hash always names every byte under ``partial``, resumed or not.
-    The partial's parent is created first: a nested file keeps its subfolder
-    under ``.partial/``, and no byte is written into a missing directory.
+    digest runs over the whole file (the partial's bytes seed it, read in a
+    worker thread), so the returned hash always names every byte under
+    ``partial``, resumed or not. The partial's parent is created first: a
+    nested file keeps its subfolder under ``.partial/``, and no byte is
+    written into a missing directory.
     """
     digest = hashlib.sha256()
     position = 0
     partial.parent.mkdir(parents=True, exist_ok=True)
     if partial.is_file():
-        size = partial.stat().st_size
-        with partial.open("rb") as existing:
-            while chunk := existing.read(READ_CHUNK):
-                digest.update(chunk)
+        size, digest = await asyncio.to_thread(_seed_digest, partial)
         if size == expected_bytes and digest.hexdigest() == expected_sha256:
             await on_progress(size)
             return size, digest.hexdigest()
@@ -362,12 +411,15 @@ async def _fetch_asset(
             digest = hashlib.sha256()
         if position:
             await on_progress(position)
-        with partial.open("wb" if position == 0 else "ab") as sink:
+        sink = await asyncio.to_thread(partial.open, "wb" if position == 0 else "ab")
+        try:
             async for chunk in response.aiter_bytes():
                 sink.write(chunk)
                 digest.update(chunk)
                 position += len(chunk)
                 await on_progress(position)
+        finally:
+            sink.close()
     return position, digest.hexdigest()
 
 

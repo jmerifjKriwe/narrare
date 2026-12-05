@@ -8,13 +8,16 @@ per-file manifest; a mid-stream cut leaves ``partial`` and the next run hashes
 what is there and asks for the rest with ``Range``, per file; a wrong checksum
 discards the partials, names the file and leaves nothing moved; a complete
 hand-placed set is adopted offline without a single request; the
-deterministic refusals (unpinned, no source when a fetch is needed, out of
+deterministic refusals (unpinned, out of
 space) fire before the first byte is requested.
 """
 
+import asyncio
 import dataclasses
+import hashlib
 import json
 import shutil
+import threading
 from collections.abc import Generator  # noqa: TC003
 from pathlib import Path
 from typing import NamedTuple
@@ -22,6 +25,7 @@ from typing import NamedTuple
 import httpx
 import pytest
 
+from app.kernel.embeddings import download as download_module
 from app.kernel.embeddings.catalog import CatalogEntry, CatalogFile, entry_state, load_catalog
 from app.kernel.embeddings.download import (
     HEADROOM_BYTES,
@@ -53,6 +57,22 @@ async def _noop_report(value: int) -> None:
 def _pinned(entry: CatalogEntry, path: str) -> CatalogFile:
     """The entry's pin record for one of its own file paths."""
     return next(file for file in entry.files if file.path == path)
+
+
+def write_manifest_records(entry_dir: Path, entry: CatalogEntry) -> None:
+    """The downloader's per-file manifest — the record a previous job wrote."""
+    entry_dir.mkdir(parents=True, exist_ok=True)
+    (entry_dir / "manifest.json").write_text(
+        json.dumps(
+            {
+                "files": [
+                    {"path": file.path, "sha256": file.sha256, "bytes": file.bytes}
+                    for file in entry.files
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
 
 
 def _with_pin(entry: CatalogEntry, path: str, **pins: object) -> CatalogEntry:
@@ -386,8 +406,14 @@ async def test_the_environ_source_downloads_when_the_argument_is_left_to_the_def
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """``source=None`` resolves ``NARRE_EMBEDDING_MODEL_SOURCE`` — the job's shape."""
+    """``source=None`` resolves ``NARRE_EMBEDDING_MODEL_SOURCE`` — the job's shape.
+
+    The environment wins over the documented default: the constant is pinned
+    to a dead address here, so a download that succeeded must have read the
+    variable, not fallen back.
+    """
     monkeypatch.setenv("NARRE_EMBEDDING_MODEL_SOURCE", vendor.base_url)
+    monkeypatch.setattr(download_module, "DEFAULT_SOURCE", "http://127.0.0.1:1")
     async with httpx.AsyncClient() as client:
         result = await download_entry(
             tiny_entry,
@@ -403,33 +429,37 @@ async def test_the_environ_source_downloads_when_the_argument_is_left_to_the_def
     assert any(request.path.endswith("model.onnx") for request in vendor.requests)
 
 
-async def test_a_download_without_any_source_refuses_when_a_fetch_is_needed(
+async def test_an_unset_source_falls_back_to_the_documented_default(
     tiny_entry: CatalogEntry,
     vendor: FilesVendor,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """No source argument, no environment, files missing: a named terminal refusal.
+    """No argument, no environment: the documented default serves.
 
-    The refusal carries the variable's name — the condition only the
-    operator can fix — and fires before any request. A run with every file
-    already in place is the other half: it needs no source at all (the
-    adoption test below).
+    ``.env.example`` documents ``NARRE_EMBEDDING_MODEL_SOURCE`` with Hugging
+    Face as the default, so an operator who never set the variable still
+    downloads. The test pins the default constant to the files vendor — this
+    suite never leaves the machine — and proves the bytes came from it and
+    the manifest records it.
     """
     monkeypatch.delenv("NARRE_EMBEDDING_MODEL_SOURCE", raising=False)
-    vendor.requests.clear()
-    with pytest.raises(DownloadRefusedError) as raised:
-        async with httpx.AsyncClient() as client:
-            await download_entry(
-                tiny_entry,
-                tmp_path,
-                _noop_report,
-                client,
-                catalog_version=2,
-            )
-    assert raised.value.reason == "source"
-    assert "NARRE_EMBEDDING_MODEL_SOURCE" in str(raised.value)
-    assert vendor.requests == []
+    monkeypatch.setattr(download_module, "DEFAULT_SOURCE", vendor.base_url)
+    async with httpx.AsyncClient() as client:
+        result = await download_entry(
+            tiny_entry,
+            tmp_path,
+            _noop_report,
+            client,
+            catalog_version=2,
+        )
+    assert [(file.path, file.sha256) for file in result.files] == [
+        (file.path, file.sha256) for file in tiny_entry.files
+    ]
+    assert entry_state(tiny_entry, tmp_path) == "ready"
+    assert any(request.path.endswith("model.onnx") for request in vendor.requests)
+    manifest = json.loads((tmp_path / tiny_entry.id / "manifest.json").read_text())
+    assert manifest["source"] == vendor.base_url
 
 
 async def test_the_manifest_records_the_source_the_download_used(
@@ -642,6 +672,104 @@ async def test_a_file_already_in_place_is_reused(
     assert multifile_vendor.requests == []
     assert entry_state(entry, tmp_path) == "ready"
     assert (tmp_path / entry.id / "manifest.json").is_file()
+
+
+def test_progress_reports_once_per_percentage_not_per_chunk(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """One report per percentage point, not one per network chunk.
+
+    The composer is what the job lane's report rides: driven at 4-byte steps
+    (``READ_CHUNK``, the wire chunk the finding names) across the tiny
+    entry's whole total, it reports when the percentage changes plus the
+    final position — hundreds of chunks, a few dozen DB transactions.
+    Monotonicity and the endpoints stay pinned.
+    """
+    monkeypatch.setattr(download_module, "READ_CHUNK", 4)
+    total = sum(file.bytes for file in load_catalog(TEST_CATALOG).entries[0].files)
+    seen: list[int] = []
+
+    async def report(value: int) -> None:
+        seen.append(value)
+
+    async def walk() -> None:
+        progress = download_module._progress_for(report, 0, total)  # pyright: ignore[reportPrivateUsage]  the composer is the unit under test
+        position = 0
+        while position < total:
+            position = min(position + download_module.READ_CHUNK, total)
+            await progress(position)
+
+    asyncio.run(walk())
+    assert seen == sorted(seen) and seen[0] > 0 and seen[-1] == 100
+    assert len(seen) <= len(set(seen)) + 1
+
+
+async def test_the_adoption_hash_runs_off_the_event_loop(
+    tiny_entry: CatalogEntry, vendor: FilesVendor, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Adoption hashes a landed file in a worker thread, like the resume seed.
+
+    The event loop runs on the main thread; hashing a landed multi-gigabyte
+    file on it would stall every other request in the process. The witness
+    fails while the hash call is synchronous and passes once it runs in
+    ``asyncio.to_thread``.
+    """
+    entry_dir = tmp_path / tiny_entry.id
+    entry_dir.mkdir(parents=True)
+    for file in tiny_entry.files:
+        shutil.copy(TINY_ASSETS / file.path, entry_dir / file.path)
+    real = download_module._hash_file  # pyright: ignore[reportPrivateUsage]  the hash call is the unit under test
+
+    def witness(path: Path) -> tuple[int, str]:
+        assert threading.current_thread() is not threading.main_thread()
+        return real(path)
+
+    monkeypatch.setattr(download_module, "_hash_file", witness)
+    async with httpx.AsyncClient() as client:
+        await download_entry(
+            tiny_entry,
+            tmp_path,
+            _noop_report,
+            client,
+            catalog_version=2,
+            source=vendor.base_url,
+        )
+    assert entry_state(tiny_entry, tmp_path) == "ready"
+
+
+async def test_a_file_installed_under_previous_pins_is_replaced(
+    tiny_entry: CatalogEntry, vendor: FilesVendor, tmp_path: Path
+) -> None:
+    """A file the previous job verified is replaceable on a pin change.
+
+    The landed model matches its OWN manifest record but not the row's new
+    pin: it is a previously verified artifact, so the run replaces it —
+    unlinks it, fetches fresh, and lands ``ready`` under the new pins. A
+    disagreeing file without such a record stays the named refusal (the
+    hand-placed anchor — the adoption test above).
+    """
+    new_bytes = b"a replaced graph, not the committed tiny one"
+    new_sha = hashlib.sha256(new_bytes).hexdigest()
+    entry_dir = tmp_path / tiny_entry.id
+    entry_dir.mkdir(parents=True)
+    for file in tiny_entry.files:
+        shutil.copy(TINY_ASSETS / file.path, entry_dir / file.path)
+    write_manifest_records(entry_dir, tiny_entry)  # the previous job's own record
+    entry = _with_pin(tiny_entry, tiny_entry.model_file, sha256=new_sha, bytes=len(new_bytes))
+    (tmp_path / HUB_ROOT / tiny_entry.repo / tiny_entry.model_file).write_bytes(new_bytes)
+    sent = len(vendor.requests)
+    async with httpx.AsyncClient() as client:
+        await download_entry(
+            entry,
+            tmp_path,
+            _noop_report,
+            client,
+            catalog_version=2,
+            source=vendor.base_url,
+        )
+    assert entry_state(entry, tmp_path) == "ready"
+    assert (entry_dir / tiny_entry.model_file).read_bytes() == new_bytes
+    assert any(request.path.endswith("model.onnx") for request in vendor.requests[sent:])
 
 
 async def test_a_hand_placed_set_is_adopted_without_a_request(

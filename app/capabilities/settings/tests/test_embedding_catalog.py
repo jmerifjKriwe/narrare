@@ -8,9 +8,10 @@ the Hub's file shape — so ``ready`` on the listing is a verified install,
 never a claimed one. The lane's refusals are pinned at the surface: an
 unknown entry is the 404, an unaccepted licence and an unpinned entry are
 422s naming their condition, and a second download of the same entry is the
-coded 409. The terminal/transient boundary is pinned where it lives: the
-unset source and a vanished entry end the job on the first attempt, a
-damaged catalog earns the lane's one re-run first.
+coded 409. The terminal/transient boundary is pinned where it lives: a
+vanished entry ends the job on the first attempt, a damaged catalog earns
+the lane's one re-run first, and an unset source never fails at all — the
+documented default (Hugging Face) serves.
 """
 
 import json
@@ -26,6 +27,7 @@ from app.api.main import app
 from app.capabilities.settings.jobs import KIND, handlers
 from app.kernel.auth import LOCAL_USER_ID
 from app.kernel.db.session import Session
+from app.kernel.embeddings import download as embedding_download
 from app.kernel.embeddings.catalog import load_catalog
 from app.kernel.jobs import Job, enqueue
 from app.kernel.jobs.models import FAILED, QUEUED
@@ -419,13 +421,22 @@ async def test_one_unpinned_file_lists_unavailable_and_refuses_the_download(
     assert response.status_code == 422 and "NARRE_EMBEDDING_CATALOG" in response.text
 
 
-async def test_a_download_without_a_source_ends_failed_without_a_second_attempt(
-    test_catalog: None, tmp_model_dir: Path, monkeypatch: pytest.MonkeyPatch, client: AsyncClient
+async def test_an_unset_source_falls_back_to_the_documented_default_through_the_job(
+    test_catalog: None,
+    vendor: FilesVendor,
+    tmp_model_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    client: AsyncClient,
 ) -> None:
-    """The unset source is configuration, not a transient condition: the job
-    ends FAILED on the first attempt, naming the variable, and the lane
-    spends no re-run on it."""
+    """The documented default serves when no source is configured anywhere.
+
+    ``.env.example`` names Hugging Face as the source; with neither the
+    environment carrying one, the job downloads from that constant — pinned
+    to the files vendor here, so the proof is the job landing done at 100
+    and the entry ``ready`` without any real network.
+    """
     monkeypatch.delenv("NARRE_EMBEDDING_MODEL_SOURCE", raising=False)
+    monkeypatch.setattr(embedding_download, "DEFAULT_SOURCE", vendor.base_url)
     response = await client.post(
         f"/api/settings/embedding-catalog/{ENTRY_ID}/download", json={"accept_license": True}
     )
@@ -433,12 +444,10 @@ async def test_a_download_without_a_source_ends_failed_without_a_second_attempt(
     job_id = UUID(str(response.json()["job_id"]))
     worker = Worker(Session, handlers)
     assert await worker.run_once() is True
-    row = await _row(job_id)
-    assert row.status == FAILED
-    assert row.retry_count == 1  # the first attempt, and only it
-    assert row.error is not None and "NARRE_EMBEDDING_MODEL_SOURCE" in row.error
-    assert await worker.run_once() is False  # nothing queued: no second attempt
-    assert (await _row(job_id)).retry_count == 1
+    job = (await client.get(f"/api/jobs/{job_id}")).json()
+    assert (job["status"], job["progress"]) == ("done", 100)
+    entries = (await client.get("/api/settings/embedding-catalog")).json()
+    assert entries[0]["state"] == "ready"
 
 
 async def test_an_entry_removed_from_the_catalog_ends_failed_named(
