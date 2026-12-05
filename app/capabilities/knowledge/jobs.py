@@ -779,9 +779,9 @@ async def check_consistency(
         offered_quotes += sum(len(finding.quotes) for finding in found)
         dropped_quotes += sum(finding.dropped_quotes for finding in found)
         for finding in found:
-            # Resolve before the dedup (design §9.2): the duplicate's
-            # resolutions ride the finding that survives, and its quotes
-            # count on the dedup they were skipped by.
+            # Resolve against the producing group before dedup (design §9.2).
+            # A duplicate's resolutions are discarded; its quotes count
+            # toward deduplicated_quotes and write no spans.
             resolved_quotes = _resolve_quotes(finding, group, version_by_scene, sources_by_chapter)
             if finding.summary in seen:
                 deduplicated_quotes += len(finding.quotes)

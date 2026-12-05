@@ -310,7 +310,11 @@ async def spans_with_sources(
         await session.execute(
             select(EvidenceSpan, SourceVersion.content_hash, SourceVersion.scene_id)
             .join(SourceVersion, EvidenceSpan.source_version_id == SourceVersion.id)
-            .where(EvidenceSpan.user_id == user_id, EvidenceSpan.id.in_(span_ids))
+            .where(
+                EvidenceSpan.user_id == user_id,
+                SourceVersion.user_id == user_id,
+                EvidenceSpan.id.in_(span_ids),
+            )
             .order_by(EvidenceSpan.created_at, EvidenceSpan.id)
         )
     ).all()
