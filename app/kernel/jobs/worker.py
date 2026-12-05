@@ -43,6 +43,17 @@ MAX_ATTEMPTS = 2  # the first run and the one re-run a failure earns
 HEARTBEAT_EVERY = 2.0  # seconds between freshness writes on a live claim
 
 
+class JobFailed(Exception):  # noqa: N818 — the lane's vocabulary name, not a fault class
+    """A handler's deterministic refusal, raised to end the job terminally.
+
+    A handler maps its own named refusals — a checksum the source does not
+    serve, a full disk, a missing environment variable — to this class: no
+    attempt can change the condition, so the lane writes FAILED with the
+    message and spends no re-run. A transient failure is an ordinary
+    exception: it propagates and earns the lane's one retry (MAX_ATTEMPTS).
+    """
+
+
 class Worker:
     """The durable lane's engine: claim one row, run its handler, record the outcome.
 
@@ -154,6 +165,17 @@ class Worker:
             try:
                 async with self._session_factory() as session:
                     result = await handler(session, job, report)
+            except JobFailed as failure:
+                # A refusal the handler named deterministic — a checksum the
+                # source does not serve, a disk that is full, a missing
+                # environment: no attempt can change it, so the row ends
+                # FAILED now and the lane's one re-run stays unspent.
+                await self._write(
+                    job,
+                    status=FAILED,
+                    error=str(failure),
+                    retry_count=job.retry_count + 1,
+                )
             except Exception as failure:
                 # The lane never dies with a job: the failure becomes the row's
                 # state. Both attempts spent → failed; otherwise back in line for

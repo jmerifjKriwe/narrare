@@ -8,7 +8,7 @@ rather than prose. The types are the contract; the bytes are pinned in
 
 import json
 
-from app.kernel.errors import ErrorCode, coded
+from app.kernel.errors import ErrorCode, NotConfiguredError, coded
 from app.kernel.llm.contract import ModelNotFoundError, ProviderAuthError, error_code
 from app.kernel.llm.streaming import error_frame
 
@@ -30,3 +30,9 @@ def test_the_three_stream_failures_map_to_their_codes() -> None:
     assert error_code(ModelNotFoundError("m")) is ErrorCode.MODEL_NOT_FOUND
     assert error_code(ProviderAuthError()) is ErrorCode.PROVIDER_AUTH
     assert error_code(RuntimeError("x")) is ErrorCode.UNKNOWN
+
+
+def test_the_not_configured_payload_carries_its_detail() -> None:
+    error = NotConfiguredError(ErrorCode.EMBEDDING_NOT_CONFIGURED, detail="model.onnx: missing")
+    assert error.payload()["detail"] == "model.onnx: missing"
+    assert "model.onnx" in str(error)

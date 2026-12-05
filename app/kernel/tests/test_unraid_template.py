@@ -142,6 +142,19 @@ def test_backups_are_a_writable_mounted_path() -> None:
     assert backups.get("Default", "").startswith("/mnt/user/")
 
 
+def test_the_model_directory_is_a_named_volume_and_a_path_field() -> None:
+    """The models volume rides beside the backups one: same shape, not required.
+
+    The image ships empty — the download in the settings screen fills the
+    directory — so a missing host folder must not refuse the container start.
+    """
+    compose: Any = yaml.safe_load(COMPOSE.read_text(encoding="utf-8"))
+    assert "models:/var/lib/narrare/models" in compose["services"]["app"]["volumes"]
+    assert "models" in compose["volumes"]
+    models = _configs()["/var/lib/narrare/models"]
+    assert (models.get("Type"), models.get("Required")) == ("Path", "false")
+
+
 def test_the_container_is_the_published_image_and_not_privileged() -> None:
     root = _root()
     image = root.findtext("Repository")

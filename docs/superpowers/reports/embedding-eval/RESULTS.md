@@ -8,12 +8,50 @@ Numbers are comparable only within one corpus fingerprint; runs under other fing
 
 Fingerprint: `c23bf12120604f55c02257a05cf96bc668e144a3b69f81673b5d6480196d588c`
 
-| Date | Provider | Variant | Dim | Corpus | R@1 | R@5 | R@5 sem | R@5 xling | MRR@5 | p50 ms | Note |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 2026-12-01 21:24:27 | openai-compatible | granite-embedding:278m dense@800/5 | 768 | c23bf121 | 0.833 | 0.963 | 0.944 | 1.000 | 0.884 | 9 | v2: granite-embedding:278m via local Ollama, batch 8 |
-| 2026-12-01 21:23:28 | openai-compatible | embeddinggemma:300m dense@800/5 | 768 | c23bf121 | 0.815 | 1.000 | 1.000 | 1.000 | 0.885 | 10 | v2: embeddinggemma:300m via local Ollama, batch 8 |
-| 2026-12-01 21:22:09 | openai-compatible | bge-m3 dense@800/5 | 1024 | c23bf121 | 0.815 | 0.981 | 0.944 | 1.000 | 0.881 | 10 | v2: bge-m3 via local Ollama, batch 8 |
-| 2026-12-01 16:18:37 | fastembed | intfloat/multilingual-e5-large dense@800/5 | 1024 | c23bf121 | 0.667 | 0.907 | 0.944 | 0.778 | 0.773 | 6 | v2: e5-large via fastembed with its query/passage templates |
+| Date | Provider | Variant | Dim | Corpus | R@1 | R@5 | R@5 sem | R@5 xling | MRR@5 | Min cosine passages | Min cosine queries | p50 ms | Note |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 2026-12-05 15:28:35 | onnx | embeddinggemma-300m-b16 dense@800/5 | 768 | c23bf121 | 0.889 | 1.000 | 1.000 | 1.000 | 0.941 | 0.997 | 1.000 | 4 | D4 act 3b @ 37915b587+benchfix |
+| 2026-12-05 15:27:41 | onnx | embeddinggemma-300m-b8 dense@800/5 | 768 | c23bf121 | 0.889 | 1.000 | 1.000 | 1.000 | 0.941 | 0.997 | 1.000 | 4 | D4 act 3b @ 37915b587+benchfix |
+| 2026-12-05 15:26:50 | onnx | embeddinggemma-300m-b4 dense@800/5 | 768 | c23bf121 | 0.889 | 1.000 | 1.000 | 1.000 | 0.941 | 0.997 | 1.000 | 4 | D4 act 3b @ 37915b587+benchfix |
+| 2026-12-05 15:25:54 | onnx | embeddinggemma-300m-int8-b16 dense@800/5 | 768 | c23bf121 | 0.907 | 1.000 | 1.000 | 1.000 | 0.948 | 0.982 | 0.984 | 5 | D4 act 3b @ 37915b587+benchfix |
+| 2026-12-05 15:24:56 | onnx | embeddinggemma-300m-int8-b8 dense@800/5 | 768 | c23bf121 | 0.907 | 1.000 | 1.000 | 1.000 | 0.948 | 0.982 | 0.984 | 6 | D4 act 3b @ 37915b587+benchfix |
+| 2026-12-05 15:23:58 | onnx | embeddinggemma-300m-int8-b4 dense@800/5 | 768 | c23bf121 | 0.907 | 1.000 | 1.000 | 1.000 | 0.948 | 0.982 | 0.984 | 4 | D4 act 3b @ 37915b587+benchfix |
+| 2026-12-05 15:23:15 | onnx | granite-embedding-278m-b4 dense@800/5 | 768 | c23bf121 | 0.833 | 0.963 | 0.944 | 1.000 | 0.884 | 1.000 | 1.000 | 4 | D4 act 3b @ 37915b587+benchfix |
+| 2026-12-05 14:57:44 | onnx | embeddinggemma-300m-b16 dense@800/5 | 768 | c23bf121 | 0.889 | 1.000 | 1.000 | 1.000 | 0.941 | 0.961 | 0.762 | 4 | D4 act 3 @ 37915b587 |
+| 2026-12-05 14:57:04 | onnx | embeddinggemma-300m-b8 dense@800/5 | 768 | c23bf121 | 0.889 | 1.000 | 1.000 | 1.000 | 0.941 | 0.961 | 0.762 | 4 | D4 act 3 @ 37915b587 |
+| 2026-12-05 14:56:25 | onnx | embeddinggemma-300m-b4 dense@800/5 | 768 | c23bf121 | 0.889 | 1.000 | 1.000 | 1.000 | 0.941 | 0.961 | 0.762 | 4 | D4 act 3 @ 37915b587 |
+| 2026-12-05 14:55:46 | onnx | embeddinggemma-300m-int8-b16 dense@800/5 | 768 | c23bf121 | 0.907 | 1.000 | 1.000 | 1.000 | 0.948 | 0.954 | 0.759 | 4 | D4 act 3 @ 37915b587 |
+| 2026-12-05 14:54:46 | onnx | embeddinggemma-300m-int8-b8 dense@800/5 | 768 | c23bf121 | 0.907 | 1.000 | 1.000 | 1.000 | 0.948 | 0.954 | 0.759 | 4 | D4 act 3 @ 37915b587 |
+| 2026-12-05 14:54:02 | onnx | embeddinggemma-300m-int8-b4 dense@800/5 | 768 | c23bf121 | 0.907 | 1.000 | 1.000 | 1.000 | 0.948 | 0.954 | 0.759 | 4 | D4 act 3 @ 37915b587 |
+| 2026-12-05 14:53:20 | onnx | granite-embedding-278m-b4 dense@800/5 | 768 | c23bf121 | 0.833 | 0.963 | 0.944 | 1.000 | 0.884 | 1.000 | 1.000 | 4 | D4 act 3 @ 37915b587 |
+| 2026-12-05 09:05:03 | onnx | embeddinggemma-300m-int8-b16 dense@800/5 | 768 | c23bf121 | 0.852 | 1.000 | 1.000 | 1.000 | 0.918 | -0.059 | -0.096 | 4 | D4 in-process |
+| 2026-12-05 09:04:24 | onnx | embeddinggemma-300m-b16 dense@800/5 | 768 | c23bf121 | 0.889 | 1.000 | 1.000 | 1.000 | 0.936 | -0.057 | -0.093 | 4 | D4 in-process |
+| 2026-12-05 09:03:47 | onnx | embeddinggemma-300m-int8-b8 dense@800/5 | 768 | c23bf121 | 0.852 | 1.000 | 1.000 | 1.000 | 0.918 | -0.059 | -0.096 | 4 | D4 in-process |
+| 2026-12-05 09:03:10 | onnx | embeddinggemma-300m-b8 dense@800/5 | 768 | c23bf121 | 0.889 | 1.000 | 1.000 | 1.000 | 0.936 | -0.057 | -0.093 | 4 | D4 in-process |
+| 2026-12-05 09:02:34 | onnx | embeddinggemma-300m-int8-b4 dense@800/5 | 768 | c23bf121 | 0.852 | 1.000 | 1.000 | 1.000 | 0.918 | -0.059 | -0.096 | 4 | D4 in-process |
+| 2026-12-05 09:01:54 | onnx | embeddinggemma-300m-b4 dense@800/5 | 768 | c23bf121 | 0.889 | 1.000 | 1.000 | 1.000 | 0.936 | -0.057 | -0.093 | 4 | D4 in-process |
+| 2026-12-05 09:01:16 | onnx | granite-embedding-278m-int8-b16 dense@800/5 | 768 | c23bf121 | 0.611 | 0.815 | 0.722 | 0.778 | 0.687 | 0.768 | 0.748 | 4 | D4 in-process |
+| 2026-12-05 09:00:49 | onnx | granite-embedding-278m-b16 dense@800/5 | 768 | c23bf121 | 0.833 | 0.963 | 0.944 | 1.000 | 0.884 | 1.000 | 1.000 | 4 | D4 in-process |
+| 2026-12-05 09:00:18 | onnx | granite-embedding-278m-int8-b8 dense@800/5 | 768 | c23bf121 | 0.630 | 0.833 | 0.722 | 0.833 | 0.696 | 0.773 | 0.755 | 4 | D4 in-process |
+| 2026-12-05 08:59:52 | onnx | granite-embedding-278m-b8 dense@800/5 | 768 | c23bf121 | 0.833 | 0.963 | 0.944 | 1.000 | 0.884 | 1.000 | 1.000 | 4 | D4 in-process |
+| 2026-12-05 08:59:22 | onnx | granite-embedding-278m-int8-b4 dense@800/5 | 768 | c23bf121 | 0.593 | 0.852 | 0.778 | 0.833 | 0.690 | 0.771 | 0.748 | 4 | D4 in-process |
+| 2026-12-05 08:58:56 | onnx | granite-embedding-278m-b4 dense@800/5 | 768 | c23bf121 | 0.833 | 0.963 | 0.944 | 1.000 | 0.884 | 1.000 | 1.000 | 4 | D4 in-process |
+| 2026-12-05 01:39:01 | onnx | embeddinggemma-300m-int8-b16 dense@800/5 | 768 | c23bf121 | 0.852 | 1.000 | 1.000 | 1.000 | 0.918 | - | - | 4 | D4 in-process (direct download, no cross-check) |
+| 2026-12-05 01:38:41 | onnx | embeddinggemma-300m-b16 dense@800/5 | 768 | c23bf121 | 0.889 | 1.000 | 1.000 | 1.000 | 0.936 | - | - | 4 | D4 in-process (direct download, no cross-check) |
+| 2026-12-05 01:38:23 | onnx | embeddinggemma-300m-int8-b8 dense@800/5 | 768 | c23bf121 | 0.852 | 1.000 | 1.000 | 1.000 | 0.918 | - | - | 4 | D4 in-process (direct download, no cross-check) |
+| 2026-12-05 01:38:04 | onnx | embeddinggemma-300m-b8 dense@800/5 | 768 | c23bf121 | 0.889 | 1.000 | 1.000 | 1.000 | 0.936 | - | - | 4 | D4 in-process (direct download, no cross-check) |
+| 2026-12-05 01:37:47 | onnx | embeddinggemma-300m-int8-b4 dense@800/5 | 768 | c23bf121 | 0.852 | 1.000 | 1.000 | 1.000 | 0.918 | - | - | 4 | D4 in-process (direct download, no cross-check) |
+| 2026-12-05 01:37:27 | onnx | embeddinggemma-300m-b4 dense@800/5 | 768 | c23bf121 | 0.889 | 1.000 | 1.000 | 1.000 | 0.936 | - | - | 4 | D4 in-process (direct download, no cross-check) |
+| 2026-12-05 01:01:27 | onnx | granite-embedding-278m-b16 dense@800/5 | 768 | c23bf121 | 0.833 | 0.963 | 0.944 | 1.000 | 0.884 | - | - | 4 | D4 in-process (no cross-check: reference unreachable) |
+| 2026-12-05 01:01:11 | onnx | granite-embedding-278m-b8 dense@800/5 | 768 | c23bf121 | 0.833 | 0.963 | 0.944 | 1.000 | 0.884 | - | - | 4 | D4 in-process (no cross-check: reference unreachable) |
+| 2026-12-05 01:00:55 | onnx | granite-embedding-278m-b4 dense@800/5 | 768 | c23bf121 | 0.833 | 0.963 | 0.944 | 1.000 | 0.884 | - | - | 4 | D4 in-process (no cross-check: reference unreachable) |
+| 2026-12-05 01:00:40 | onnx | granite-embedding-278m-int8-b16 dense@800/5 | 768 | c23bf121 | 0.611 | 0.815 | 0.722 | 0.778 | 0.687 | - | - | 4 | D4 in-process (no cross-check: reference unreachable) |
+| 2026-12-05 01:00:27 | onnx | granite-embedding-278m-int8-b8 dense@800/5 | 768 | c23bf121 | 0.630 | 0.833 | 0.722 | 0.833 | 0.696 | - | - | 4 | D4 in-process (no cross-check: reference unreachable) |
+| 2026-12-05 01:00:11 | onnx | granite-embedding-278m-int8-b4 dense@800/5 | 768 | c23bf121 | 0.593 | 0.852 | 0.778 | 0.833 | 0.690 | - | - | 7 | D4 in-process (no cross-check: reference unreachable) |
+| 2026-12-01 21:24:27 | openai-compatible | granite-embedding:278m dense@800/5 | 768 | c23bf121 | 0.833 | 0.963 | 0.944 | 1.000 | 0.884 | - | - | 9 | v2: granite-embedding:278m via local Ollama, batch 8 |
+| 2026-12-01 21:23:28 | openai-compatible | embeddinggemma:300m dense@800/5 | 768 | c23bf121 | 0.815 | 1.000 | 1.000 | 1.000 | 0.885 | - | - | 10 | v2: embeddinggemma:300m via local Ollama, batch 8 |
+| 2026-12-01 21:22:09 | openai-compatible | bge-m3 dense@800/5 | 1024 | c23bf121 | 0.815 | 0.981 | 0.944 | 1.000 | 0.881 | - | - | 10 | v2: bge-m3 via local Ollama, batch 8 |
+| 2026-12-01 16:18:37 | fastembed | intfloat/multilingual-e5-large dense@800/5 | 1024 | c23bf121 | 0.667 | 0.907 | 0.944 | 0.778 | 0.773 | - | - | 6 | v2: e5-large via fastembed with its query/passage templates |
 
 ---
 
@@ -21,12 +59,12 @@ Fingerprint: `c23bf12120604f55c02257a05cf96bc668e144a3b69f81673b5d6480196d588c`
 
 Fingerprint: `9c3a2496826744c7a7095da6bd0a8dc52dcd76b737a5e4a07ba9f1aebd646baa`
 
-| Date | Provider | Variant | Dim | Corpus | R@1 | R@5 | R@5 sem | R@5 xling | MRR@5 | p50 ms | Note |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 2026-12-01 15:39:04 | openai-compatible | multilingual-e5-base+prefixes dense@800/5 | 768 | 9c3a2496 | 0.704 | 0.926 | 1.000 | 0.778 | 0.809 | 4 | e5-base with its required query/passage prefixes, applied by the shim; not the app's contract, which carries no role |
-| 2026-12-01 15:30:03 | openai-compatible | multilingual-e5-base dense@800/5 | 768 | 9c3a2496 | 0.630 | 0.963 | 1.000 | 0.889 | 0.765 | 5 | multilingual-e5-base via fastembed, no query/passage prefixes (provider contract has no role) |
-| 2026-12-01 15:28:18 | openai-compatible | multilingual-e5-small dense@800/5 | 384 | 9c3a2496 | 0.704 | 0.815 | 1.000 | 0.444 | 0.753 | 3 | multilingual-e5-small via fastembed, no query/passage prefixes (provider contract has no role) |
-| 2026-12-01 15:22:41 | openai-compatible | granite-embedding:278m dense@800/5 | 768 | 9c3a2496 | 0.889 | 1.000 | 1.000 | 1.000 | 0.935 | 4 | granite-embedding 278m via local Ollama |
-| 2026-12-01 15:22:09 | openai-compatible | embeddinggemma:300m dense@800/5 | 768 | 9c3a2496 | 0.889 | 1.000 | 1.000 | 1.000 | 0.938 | 6 | embeddinggemma 300m via local Ollama |
-| 2026-12-01 14:22:21 | openai-compatible | bge-m3 dense@800/5 | 1024 | 9c3a2496 | 0.889 | 1.000 | 1.000 | 1.000 | 0.938 | 7 | bge-m3 via local Ollama, first real measurement |
-| 2026-12-01 14:11:05 | fake | fake dense@800/5 | 384 | 9c3a2496 | 0.296 | 0.556 | 0.667 | 0.000 | 0.398 | 1 | fake baseline, word hashing, not a model comparison |
+| Date | Provider | Variant | Dim | Corpus | R@1 | R@5 | R@5 sem | R@5 xling | MRR@5 | Min cosine passages | Min cosine queries | p50 ms | Note |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 2026-12-01 15:39:04 | openai-compatible | multilingual-e5-base+prefixes dense@800/5 | 768 | 9c3a2496 | 0.704 | 0.926 | 1.000 | 0.778 | 0.809 | - | - | 4 | e5-base with its required query/passage prefixes, applied by the shim; not the app's contract, which carries no role |
+| 2026-12-01 15:30:03 | openai-compatible | multilingual-e5-base dense@800/5 | 768 | 9c3a2496 | 0.630 | 0.963 | 1.000 | 0.889 | 0.765 | - | - | 5 | multilingual-e5-base via fastembed, no query/passage prefixes (provider contract has no role) |
+| 2026-12-01 15:28:18 | openai-compatible | multilingual-e5-small dense@800/5 | 384 | 9c3a2496 | 0.704 | 0.815 | 1.000 | 0.444 | 0.753 | - | - | 3 | multilingual-e5-small via fastembed, no query/passage prefixes (provider contract has no role) |
+| 2026-12-01 15:22:41 | openai-compatible | granite-embedding:278m dense@800/5 | 768 | 9c3a2496 | 0.889 | 1.000 | 1.000 | 1.000 | 0.935 | - | - | 4 | granite-embedding 278m via local Ollama |
+| 2026-12-01 15:22:09 | openai-compatible | embeddinggemma:300m dense@800/5 | 768 | 9c3a2496 | 0.889 | 1.000 | 1.000 | 1.000 | 0.938 | - | - | 6 | embeddinggemma 300m via local Ollama |
+| 2026-12-01 14:22:21 | openai-compatible | bge-m3 dense@800/5 | 1024 | 9c3a2496 | 0.889 | 1.000 | 1.000 | 1.000 | 0.938 | - | - | 7 | bge-m3 via local Ollama, first real measurement |
+| 2026-12-01 14:11:05 | fake | fake dense@800/5 | 384 | 9c3a2496 | 0.296 | 0.556 | 0.667 | 0.000 | 0.398 | - | - | 1 | fake baseline, word hashing, not a model comparison |

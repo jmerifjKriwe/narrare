@@ -1,7 +1,9 @@
 """Tests for the embedding eval bench."""
 
+import asyncio
 import json
 import re
+import shutil
 import types
 from collections import Counter
 from datetime import UTC, datetime
@@ -11,22 +13,32 @@ from typing import TYPE_CHECKING, cast
 import pytest
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Generator, Sequence
+    from typing import Any
+
+    from app.kernel.embeddings.catalog import CatalogEntry
+    from app.kernel.testing.vendor import EmbeddingsVendor
 
 from app.capabilities.knowledge.chunking import chunk_text
+from app.kernel.embeddings.catalog import load_catalog
 from app.kernel.embeddings.fake import FakeEmbeddingProvider
+from app.kernel.embeddings.onnx import OnnxEmbeddingProvider
 from app.kernel.embeddings.openai_compat import (
     DEFAULT_BASE_URL,
     OpenAICompatibleEmbeddingProvider,
     OpenAIEmbeddingSettings,
 )
+from app.kernel.testing.vendor import embeddings_vendor as vendor_embeddings
 from scripts.embedding_eval.__main__ import (
     DEFAULT_CORPUS,
+    REPORT_COLUMNS,
     RunRecord,
     base_url_host,
+    build_chunks,
     build_provider,
     default_fingerprint,
     embed_in_batches,
+    embed_texts,
     main,
     render_report,
     run_bench,
@@ -168,7 +180,7 @@ class _StubProvider:
     def configuration_problems(self) -> list[str]:
         return []
 
-    async def embed(self, texts: Sequence[str]) -> list[list[float]]:
+    async def embed(self, texts: Sequence[str], role: str = "passage") -> list[list[float]]:
         base = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]
         return [base[i % 3][: self.width] for i in range(len(texts) - self.drop)]
 
@@ -436,7 +448,7 @@ class _WidthProvider:
     def configuration_problems(self) -> list[str]:
         return []
 
-    async def embed(self, texts: Sequence[str]) -> list[list[float]]:
+    async def embed(self, texts: Sequence[str], role: str = "passage") -> list[list[float]]:
         self.calls += 1
         width = self.chunk_width if self.calls == 1 else self.query_width
         return [[1.0] * width for _ in texts]
@@ -703,7 +715,7 @@ class _ZeroProvider:
     def configuration_problems(self) -> list[str]:
         return []
 
-    async def embed(self, texts: Sequence[str]) -> list[list[float]]:
+    async def embed(self, texts: Sequence[str], role: str = "passage") -> list[list[float]]:
         return [[0.0, 0.0, 0.0] for _ in texts]
 
 
@@ -779,7 +791,7 @@ class _LeakyProvider:
     def configuration_problems(self) -> list[str]:
         return []
 
-    async def embed(self, texts: Sequence[str]) -> list[list[float]]:
+    async def embed(self, texts: Sequence[str], role: str = "passage") -> list[list[float]]:
         return [[1.0, 0.0] for _ in texts]
 
 
@@ -862,6 +874,14 @@ async def test_fastembed_provider_wraps_an_embedder() -> None:
     assert provider.describe() == "fastembed model=Xenova/multilingual-e5-small"
     assert provider.configuration_problems() == []
     assert await provider.embed(["a", "b"]) == [[1.0, 2.0], [1.0, 2.0]]
+
+
+def test_fastembed_texts_for_names_the_templated_texts() -> None:
+    """The cross-check asks texts_for, so the reference embeds the same
+    templated texts the primary path embeds — prefix logic stays single-sourced."""
+    provider = FastEmbedProvider("intfloat/multilingual-e5-small", embedder=_StubEmbedder())
+    assert provider.texts_for(["Der Hafen"], "query") == ["query: Der Hafen"]
+    assert provider.texts_for(["Der Hafen"], "passage") == ["passage: Der Hafen"]
 
 
 def test_fastembed_provider_reports_a_missing_model() -> None:
@@ -1098,6 +1118,27 @@ def test_default_fingerprint_is_the_default_corpus() -> None:
     assert default_fingerprint() == fingerprint(corpus, 800, 5)
 
 
+async def test_embed_texts_passes_the_role_to_every_provider() -> None:
+    class _RoleProvider:
+        def __init__(self) -> None:
+            self.roles: list[str] = []
+
+        def describe(self) -> str:
+            return "stub"
+
+        def configuration_problems(self) -> list[str]:
+            return []
+
+        async def embed(self, texts: Sequence[str], role: str = "passage") -> list[list[float]]:
+            self.roles.append(role)
+            return [[1.0, 0.0] for _ in texts]
+
+    provider = _RoleProvider()
+    await embed_texts(provider, ["a"], "query")
+    await embed_texts(provider, ["b"], "passage")
+    assert provider.roles == ["query", "passage"]
+
+
 async def test_embed_in_batches_splits_and_keeps_order() -> None:
     class _BatchedEmbedder:
         def __init__(self) -> None:
@@ -1124,7 +1165,7 @@ async def test_run_bench_embeds_in_batches(tmp_path: Path) -> None:
         def configuration_problems(self) -> list[str]:
             return []
 
-        async def embed(self, texts: Sequence[str]) -> list[list[float]]:
+        async def embed(self, texts: Sequence[str], role: str = "passage") -> list[list[float]]:
             self.calls += 1
             return [[1.0, 0.0] for _ in texts]
 
@@ -1165,3 +1206,251 @@ def test_run_rejects_an_out_of_range_batch_size() -> None:
 def test_run_accepts_a_batch_size(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("NARRE_EMBEDDING_PROVIDER", "no-such-entry")
     assert main(["run", "--batch-size", "8"]) == 2
+
+
+ONNX_TEST_ASSETS = Path(__file__).resolve().parents[2] / "app" / "kernel" / "testing" / "assets"
+TEST_ONNX_CATALOG = ONNX_TEST_ASSETS / "test-catalog.json"
+"""The test catalog: it alone carries the ``tiny-embedder-test`` entry."""
+TINY_ONNX_ASSETS = ONNX_TEST_ASSETS / "tiny-embedder"
+"""The committed tiny model the test entry installs into a temp model dir."""
+
+
+def _install_tiny_entry(entry: CatalogEntry, model_directory: Path) -> None:
+    """The tiny model's files under ``<model_directory>/<entry.id>/``, manifest included."""
+    entry_dir = model_directory / entry.id
+    entry_dir.mkdir(parents=True)
+    for file in entry.files:
+        shutil.copy(TINY_ONNX_ASSETS / file.path, entry_dir / file.path)
+    (entry_dir / "manifest.json").write_text(
+        json.dumps(
+            {
+                "files": [
+                    {"path": file.path, "sha256": file.sha256, "bytes": file.bytes}
+                    for file in entry.files
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+
+
+def _run_and_load(tmp_path: Path, **overrides: Any) -> dict[str, Any]:
+    """One bench run over the two-scene corpus, its written record parsed back."""
+    written = asyncio.run(
+        run_bench(
+            corpus_path=_write_cases(tmp_path),
+            chunk_size=800,
+            limit=5,
+            note="unit",
+            runs_dir=tmp_path / "runs",
+            **overrides,
+        )
+    )
+    record: dict[str, Any] = json.loads(written.read_text(encoding="utf-8"))
+    return record
+
+
+@pytest.fixture
+def tiny_run(tmp_path: Path) -> Callable[..., dict[str, Any]]:
+    """The two-scene corpus through the stub provider: one run, its record parsed.
+
+    The keyword arguments are run_bench's cross-check flags; a test that needs
+    no reference calls the helper bare.
+    """
+
+    def run(
+        *,
+        cross_check_base_url: str | None = None,
+        cross_check_model: str | None = None,
+        cross_check_api_key_env: str | None = None,
+    ) -> dict[str, Any]:
+        return _run_and_load(
+            tmp_path,
+            provider=_StubProvider(),
+            cross_check_base_url=cross_check_base_url,
+            cross_check_model=cross_check_model,
+            cross_check_api_key_env=cross_check_api_key_env,
+        )
+
+    return run
+
+
+@pytest.fixture
+def tiny_onnx_run(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Callable[[], dict[str, Any]]:
+    """The onnx edge end to end: the environment names the entry, the model is installed.
+
+    ``NARRE_EMBEDDING_PROVIDER=onnx`` plus the test entry under a temp model dir
+    is the whole edge — ``build_provider()`` already returns
+    ``get_embedding_provider()`` — so the record this run writes is the shape
+    D4 reads.
+    """
+    entry = load_catalog(TEST_ONNX_CATALOG).entries[0]
+    model_directory = tmp_path / "models"
+    _install_tiny_entry(entry, model_directory)
+    monkeypatch.setenv("NARRE_EMBEDDING_CATALOG", str(TEST_ONNX_CATALOG))
+    monkeypatch.setenv("NARRE_MODEL_DIR", str(model_directory))
+    monkeypatch.setenv("NARRE_EMBEDDING_PROVIDER", "onnx")
+    monkeypatch.setenv("NARRE_EMBEDDING_MODEL", entry.id)
+
+    def run() -> dict[str, Any]:
+        return _run_and_load(tmp_path, provider=build_provider())
+
+    return run
+
+
+@pytest.fixture
+def reference_vendor() -> Generator[EmbeddingsVendor]:
+    """The embeddings stand-in at the stub's width: the cross-check's reference.
+
+    The stub answers at width 3, so the reference answers at 3 too: a cosine
+    per pair exists only between two embeddings of one width.
+    """
+    with vendor_embeddings(width=3) as vendor:
+        yield vendor
+
+
+@pytest.fixture
+def dead_vendor() -> Generator[EmbeddingsVendor]:
+    """A reference whose server is already gone: the connection-refused failure."""
+    with vendor_embeddings(width=3) as vendor:
+        vendor.close()
+        yield vendor
+
+
+OLD_SCHEMA_1_RECORD = _report_record(
+    created="2026-11-01T10:00:00Z",
+    variant="old",
+    sha="bbbb",
+    recall_at_5=0.2,
+    semantic=0.2,
+    crosslingual=0.2,
+)
+"""A schema-1 record from before the cross-check: none of the new fields."""
+
+
+def test_the_cross_check_field_reaches_the_record(
+    tiny_run: Callable[..., dict[str, Any]], reference_vendor: EmbeddingsVendor
+) -> None:
+    record = tiny_run(cross_check_base_url=reference_vendor.base_url, cross_check_model="vendor")
+    assert set(record["embedding"]["cross_check"]) == {
+        "reference_provider",
+        "reference_model",
+        "mean_cosine_passages",
+        "mean_cosine_queries",
+        "min_cosine_passages",
+        "min_cosine_queries",
+    }
+    assert 0.0 <= record["embedding"]["cross_check"]["mean_cosine_passages"] <= 1.0
+    cross_check = record["embedding"]["cross_check"]
+    # The stub's query vector pairs with the vendor's at 0.0, its passage vectors
+    # do not: a passage/query swap in the cross-check flips these and fails.
+    assert cross_check["mean_cosine_queries"] < cross_check["mean_cosine_passages"]
+    assert cross_check["min_cosine_queries"] < cross_check["min_cosine_passages"]
+    # The vendor's hashes and the stub are deterministic, so the pairs are numbers.
+    assert cross_check["mean_cosine_passages"] == pytest.approx(0.762, abs=1e-3)
+    assert cross_check["min_cosine_passages"] == pytest.approx(0.707, abs=1e-3)
+    assert cross_check["mean_cosine_queries"] == pytest.approx(0.0, abs=1e-12)
+    assert cross_check["min_cosine_queries"] == pytest.approx(0.0, abs=1e-12)
+
+
+def test_the_reference_receives_the_primary_texts(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The cross-check compares one text, not two.
+
+    The reference embeds the texts the primary path embeds — for the onnx
+    entry that is the role-rules' prefixed text — so the cosines measure the
+    adapter against its reference and not a prefix against its absence.
+    """
+    import dataclasses
+
+    entry = dataclasses.replace(
+        load_catalog(TEST_ONNX_CATALOG).entries[0],
+        role_rules={"passage": "pass: ", "query": "query: "},
+    )
+    raw = dataclasses.asdict(entry)
+    if raw.get("sentence_output") is None:
+        raw.pop("sentence_output", None)  # absent declares token-level; null refuses
+    catalog = tmp_path / "catalog-with-rules.json"
+    catalog.write_text(
+        json.dumps({"catalog_version": 2, "entries": [raw]}),
+        encoding="utf-8",
+    )
+    model_directory = tmp_path / "models"
+    _install_tiny_entry(entry, model_directory)
+    monkeypatch.setenv("NARRE_EMBEDDING_CATALOG", str(catalog))
+    monkeypatch.setenv("NARRE_MODEL_DIR", str(model_directory))
+    monkeypatch.setenv("NARRE_EMBEDDING_PROVIDER", "onnx")
+    monkeypatch.setenv("NARRE_EMBEDDING_MODEL", entry.id)
+    with vendor_embeddings(width=entry.dimensions) as vendor:
+        _run_and_load(
+            tmp_path,
+            provider=build_provider(),
+            cross_check_base_url=vendor.base_url,
+            cross_check_model="vendor",
+        )
+    corpus = load_corpus(_write_cases(tmp_path))
+    expected = ["pass: " + text for _scene, text in build_chunks(corpus, 800)]
+    expected += ["query: " + query.text for query in corpus.queries]
+    assert vendor.received_texts() == expected
+
+
+def test_the_onnx_entries_batch_size_reaches_the_record(
+    tiny_onnx_run: Callable[[], dict[str, Any]],
+) -> None:
+    record = tiny_onnx_run()  # NARRE_EMBEDDING_PROVIDER=onnx, the test entry
+    assert record["embedding"]["provider_batch_size"] == 4
+    assert record["embedding"]["catalog_id"] == "tiny-embedder-test"
+
+
+def test_an_old_record_without_a_cross_check_still_reports(tmp_path: Path) -> None:
+    runs = tmp_path / "runs"
+    runs.mkdir()
+    (runs / "old.json").write_text(json.dumps(OLD_SCHEMA_1_RECORD))
+    target = write_report(runs)  # writes RESULTS.md beside the runs directory
+    assert target.exists()
+    assert any("cosine" in column.lower() for column in REPORT_COLUMNS)
+    # The old record's own two min-cosine cells: the date's hyphens cannot produce this.
+    assert "| - | - |" in target.read_text(encoding="utf-8")
+
+
+def test_a_reference_that_fails_fails_the_run(
+    tiny_run: Callable[..., dict[str, Any]], dead_vendor: EmbeddingsVendor
+) -> None:
+    with pytest.raises(RuntimeError, match="cross-check"):
+        tiny_run(cross_check_base_url=dead_vendor.base_url, cross_check_model="vendor")
+
+
+async def test_the_catalog_id_is_null_without_a_named_entry(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """An onnx provider built outside a named entry records ``null``, never ``""``."""
+    entry = load_catalog(TEST_ONNX_CATALOG).entries[0]
+    model_directory = tmp_path / "models"
+    _install_tiny_entry(entry, model_directory)
+    monkeypatch.setenv("NARRE_MODEL_DIR", str(model_directory))
+    monkeypatch.delenv("NARRE_EMBEDDING_MODEL", raising=False)
+    written = await run_bench(
+        corpus_path=_write_cases(tmp_path),
+        chunk_size=800,
+        limit=5,
+        note="unit",
+        runs_dir=tmp_path / "runs",
+        provider=OnnxEmbeddingProvider(entry, model_directory),
+    )
+    record: dict[str, Any] = json.loads(written.read_text(encoding="utf-8"))
+    assert record["embedding"]["catalog_id"] is None
+    assert record["embedding"]["provider_batch_size"] == 4
+
+
+def test_the_reference_provider_normalizes_the_base_url() -> None:
+    """The CLI base URL loses its trailing slash, like the app's own read."""
+    from scripts.embedding_eval.__main__ import (
+        _reference_provider,  # pyright: ignore[reportPrivateUsage]  the reference builder is the unit under test
+    )
+
+    built = _reference_provider("http://127.0.0.1:9/v1/", "vendor", None)
+    assert built is not None
+    reference, model = built
+    assert reference.settings.base_url == "http://127.0.0.1:9/v1"
+    assert model == "vendor"

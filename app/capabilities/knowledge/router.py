@@ -34,7 +34,6 @@ from app.capabilities.knowledge.service import (
     FindingAlreadyReviewedError,
     InvalidEntityUpdateError,
     InvalidRelationError,
-    JobLaneBusyError,
     KnowledgeService,
     NotFoundError,
     RelationExistsError,
@@ -46,6 +45,7 @@ from app.kernel.auth import SetupRequiredError, current_user_id
 from app.kernel.db.session import get_session
 from app.kernel.embeddings import EmbeddingProvider, get_embedding_provider
 from app.kernel.errors import ErrorCode, NotConfiguredError, coded, coded_detail
+from app.kernel.jobs import JobLaneBusyError
 from app.kernel.retrieval import EmbeddingMismatchError
 from app.kernel.secrets import KeyUnavailableError
 
@@ -83,7 +83,7 @@ async def upload_document(
         document = await service.ingest(resolved, text)
     except NotConfiguredError as error:
         # No embedding boundary serves ingest: the named 409, and no row.
-        raise HTTPException(status_code=409, detail=coded(error.code)) from None
+        raise HTTPException(status_code=409, detail=error.payload()) from None
     except EmptyDocumentError:
         raise HTTPException(
             status_code=422,
@@ -121,7 +121,7 @@ async def reembed(service: ServiceDep) -> ReembedResult:
     try:
         return await service.reembed()
     except NotConfiguredError as error:
-        raise HTTPException(status_code=409, detail=coded(error.code)) from None
+        raise HTTPException(status_code=409, detail=error.payload()) from None
     except SetupRequiredError:
         raise HTTPException(status_code=409, detail="setup required") from None
 
@@ -131,7 +131,7 @@ async def search(payload: SearchRequest, service: ServiceDep) -> list[SearchHit]
     try:
         hits = await service.search(payload.query, payload.limit)
     except NotConfiguredError as error:
-        raise HTTPException(status_code=409, detail=coded(error.code)) from None
+        raise HTTPException(status_code=409, detail=error.payload()) from None
     except EmbeddingMismatchError as error:
         raise HTTPException(
             status_code=409,
@@ -172,7 +172,7 @@ async def start_extraction(
         job = await service.enqueue_extraction(novel_id, payload.chapter_id)
     except NotConfiguredError as error:
         # No model serves the run: refuse before the lane, so no job lands.
-        raise HTTPException(status_code=409, detail=coded(error.code)) from None
+        raise HTTPException(status_code=409, detail=error.payload()) from None
     except KeyUnavailableError as error:
         # The row resolved but its key tier cannot produce the key; the
         # message names the row, never the key.
@@ -294,7 +294,7 @@ async def start_consistency(novel_id: UUID, service: ServiceDep) -> ConsistencyA
         job = await service.enqueue_consistency(novel_id)
     except NotConfiguredError as error:
         # No model serves the run: refuse before the lane, so no job lands.
-        raise HTTPException(status_code=409, detail=coded(error.code)) from None
+        raise HTTPException(status_code=409, detail=error.payload()) from None
     except KeyUnavailableError as error:
         # The row resolved but its key tier cannot produce the key; the
         # message names the row, never the key.

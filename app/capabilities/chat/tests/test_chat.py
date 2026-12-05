@@ -37,7 +37,12 @@ from app.kernel.llm.contract import (
 from app.kernel.llm.repositories import ProfileRepository, ProviderRepository
 from app.kernel.llm.resolution import ResolvedProvider
 from app.kernel.llm.streaming import FinalizingStreamingResponse
-from app.kernel.testing.streams import StreamProbeProvider, event_names, interrupt_response
+from app.kernel.testing.streams import (
+    RecordingEmbeddings,
+    StreamProbeProvider,
+    event_names,
+    interrupt_response,
+)
 
 pytestmark = pytest.mark.timeout(60)
 
@@ -283,6 +288,26 @@ async def test_prompt_carries_the_question_and_the_passage() -> None:
     assert [passage.text for passage in passages] == [PASSAGE]
 
 
+@pytest.fixture
+def recording_embeddings() -> RecordingEmbeddings:
+    return RecordingEmbeddings()
+
+
+@pytest.fixture
+async def service(
+    recording_embeddings: RecordingEmbeddings,
+) -> AsyncIterator[ChatService]:
+    async with Session() as session:
+        yield ChatService(session, LOCAL_USER_ID, recording_embeddings)
+
+
+async def test_prepare_embeds_the_question_as_a_query(
+    service: ChatService, recording_embeddings: RecordingEmbeddings
+) -> None:
+    await service.prepare("Wo war der Leuchtturm?", 5)
+    assert recording_embeddings.roles == ["query"]
+
+
 async def test_another_users_passage_is_not_a_source() -> None:
     """Verify retrieval excludes passages belonging to another user."""
     await _seed(OTHER_USER, "Fremd", PASSAGE)
@@ -419,7 +444,7 @@ async def test_a_dead_provider_ends_the_answer_with_its_coded_frame(
 class _OtherModel:
     """A second model at another width: same contract, other answer."""
 
-    async def embed(self, texts: Sequence[str]) -> list[list[float]]:
+    async def embed(self, texts: Sequence[str], role: str = "passage") -> list[list[float]]:
         """Return vectors at a different width to exercise embedding mismatch detection."""
         return [[0.25] * 768 for _ in texts]
 

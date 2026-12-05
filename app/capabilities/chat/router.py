@@ -131,9 +131,11 @@ async def ask(
         prompt, passages = await service.prepare(payload.question, payload.limit)
     except NotConfiguredError as error:
         # No embedding boundary serves retrieval: the one coded frame names
-        # it, and no provider call was attempted.
+        # it — with the detail (the missing file's name) when the error
+        # carries one; without it the frame stays byte-identical.
+        facts: dict[str, str] = {"detail": str(error)} if error.detail else {}
         return FinalizingStreamingResponse(
-            error_events(error.code),
+            error_events(error.code, **facts),
             media_type="text/event-stream",
             headers=SSE_HEADERS,
         )
@@ -227,7 +229,7 @@ async def take_turn(
     except NotConfiguredError as error:
         # No language model serves the turn: a 409 with the code the surface
         # localizes, not the generic provider-unavailable 502.
-        raise HTTPException(status_code=409, detail=coded(error.code)) from None
+        raise HTTPException(status_code=409, detail=error.payload()) from None
     except InterviewRefusalError as error:
         raise _refusal(error) from None
 

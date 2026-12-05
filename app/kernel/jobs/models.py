@@ -116,3 +116,56 @@ async def active_job(
         .order_by(Job.created_at, Job.id)
         .limit(1)
     )
+
+
+class JobLaneBusyError(Exception):
+    """This lane is busy with work this request cannot reuse.
+
+    ``job`` is the active row that holds the lane, so the surface can answer
+    409 with its id. What a caller may do with the holder — adopt a queued
+    row, refuse a running one — is the capability's own adoption rule; this
+    error only names it. Generalized from knowledge's novel lanes so a
+    second capability's lane can speak the same 409.
+    """
+
+    def __init__(self, job: Job) -> None:
+        super().__init__("this lane is busy with work this request cannot reuse")
+        self.job = job
+
+
+async def enqueue_once(
+    session: AsyncSession,
+    user_id: UUID,
+    kind: str,
+    payload: dict[str, object],
+    *,
+    lane: str,
+    subjects: Mapping[str, str],
+) -> Job:
+    """Enqueue under the lane lock: one active job per subject, or the holder.
+
+    The look and the insert ride one transaction-scoped advisory lock named
+    ``lane``, so two concurrent callers are ordered: the first inserts and
+    commits, the second's look — a fresh snapshot after that commit — sees
+    the row and raises :class:`JobLaneBusyError` carrying it, instead of
+    stacking a second job. A settled row is not an active claim; the lane is
+    free again. Nothing outside this lane waits on the lock.
+
+    ``payload`` must already carry ``subjects``: the caller builds it from
+    the same values the lane and the look use, so the stored subject and the
+    query cannot drift.
+
+    Unlike :func:`enqueue` this helper commits either way — the fresh job
+    becomes durable, and the busy refusal only releases the lock. The
+    adoption rule is the caller's: knowledge adopts a queued row and refuses
+    a running one; a lane that cannot reuse work at all takes this helper's
+    plain verdict.
+    """
+    await lock_enqueue_lane(session, lane)
+    existing = await active_job(session, user_id, kind, subjects)
+    if existing is not None:
+        await session.commit()
+        raise JobLaneBusyError(existing)
+    job = await enqueue(session, user_id, kind, payload)
+    await session.commit()
+    return job

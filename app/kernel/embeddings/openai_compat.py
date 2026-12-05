@@ -109,8 +109,13 @@ class OpenAICompatibleEmbeddingProvider:
     def configuration_problems(self) -> list[str]:
         return self.settings.problems()
 
-    async def embed(self, texts: Sequence[str]) -> list[list[float]]:
-        """One request per batch, vectors in the order of the texts."""
+    async def embed(self, texts: Sequence[str], role: str = "passage") -> list[list[float]]:
+        """One request per batch, vectors in the order of the texts.
+
+        The role rides the contract only: the API embeds passages and queries
+        into one space, so the request body carries no role and the answer
+        is the same either way.
+        """
         if not texts:
             return []
         headers = (

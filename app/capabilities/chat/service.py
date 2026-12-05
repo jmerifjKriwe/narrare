@@ -31,7 +31,7 @@ class ChatService:
         frame, never a silent bundled swap.
         """
         embeddings = require_embedding_provider(self.embeddings)
-        [vector] = await embeddings.embed([question])
+        [vector] = await embeddings.embed([question], role="query")
         passages = await self.passages.search(vector, limit)
         prompt = await render(
             self.session,

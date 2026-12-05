@@ -7,7 +7,7 @@ instead is consistency — one vector per text, in order — and the corpus guar
 """
 
 from collections.abc import Sequence  # noqa: TC003
-from typing import Protocol
+from typing import Literal, Protocol
 
 
 class EmbeddingProvider(Protocol):
@@ -21,6 +21,13 @@ class EmbeddingProvider(Protocol):
         """What this entry needs but does not have; empty when it is ready."""
         ...
 
-    async def embed(self, texts: Sequence[str]) -> list[list[float]]:
-        """One vector per text, in the same order, all of one width."""
+    async def embed(
+        self, texts: Sequence[str], role: Literal["passage", "query"] = "passage"
+    ) -> list[list[float]]:
+        """One vector per text, in the same order, all of one width.
+
+        ``passage`` embeds the corpus that gets stored (the default: ingest
+        and re-embed); ``query`` embeds the question that searches it. An
+        entry that serves one space for both accepts the role and ignores it.
+        """
         ...

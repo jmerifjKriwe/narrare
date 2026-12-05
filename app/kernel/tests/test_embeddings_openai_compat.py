@@ -12,6 +12,7 @@ import json
 import httpx
 import pytest
 
+from app.kernel.embeddings import FakeEmbeddingProvider
 from app.kernel.embeddings.openai_compat import (
     DEFAULT_BATCH_SIZE,
     OpenAICompatibleEmbeddingProvider,
@@ -306,3 +307,22 @@ def test_the_description_names_a_configured_truncation_hint() -> None:
         "https://api.openai.com/v1", model="text-embedding-3-small", dimensions=384
     ).describe()
     assert "dimensions=384" in described
+
+
+async def test_the_http_adapter_accepts_a_role_and_ignores_it() -> None:
+    with vendor_server(body=_response([_vector(1.0, 768)])) as vendor:
+        provider = _provider(vendor.base_url)
+        plain = await provider.embed(["ein Text"])
+        queried = await provider.embed(["ein Text"], role="query")
+    assert plain == queried
+
+
+async def test_the_fake_adapter_accepts_a_non_default_role_and_keeps_its_vectors() -> None:
+    """The runtime witness for the fake's ``role`` parameter: it works and ignores.
+
+    The contract now carries the role through every adapter; without a call
+    that passes a non-default one, a signature that drops it would pass every
+    test while changing no behavior this suite could see.
+    """
+    provider = FakeEmbeddingProvider()
+    assert await provider.embed(["x"], role="query") == await provider.embed(["x"])

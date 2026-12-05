@@ -318,6 +318,76 @@
         "title": "Body_upload_document_api_knowledge_documents_post",
         "type": "object"
       },
+      "CatalogEntryRead": {
+        "description": "One catalog entry as the settings listing shows it: the catalog's row\nbeside its state on this instance's disk.\n\n``bytes`` is the pinned download size; ``downloaded_bytes`` is what is\nactually on disk — the partial's size while a download runs, the landed\nfile's once it completed, ``None`` when nothing of the entry is there.\n``state`` is ``unavailable`` for an entry whose pins are blank (the\ncatalog cannot be verified against it and no download may be asked for),\nelse ``absent``, ``partial`` or ``ready``.",
+        "properties": {
+          "batch_size": {
+            "title": "Batch Size",
+            "type": "integer"
+          },
+          "bytes": {
+            "title": "Bytes",
+            "type": "integer"
+          },
+          "dimensions": {
+            "title": "Dimensions",
+            "type": "integer"
+          },
+          "downloaded_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Downloaded Bytes"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "languages": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Languages",
+            "type": "array"
+          },
+          "license_id": {
+            "title": "License Id",
+            "type": "string"
+          },
+          "license_requires_acceptance": {
+            "title": "License Requires Acceptance",
+            "type": "boolean"
+          },
+          "state": {
+            "enum": [
+              "absent",
+              "partial",
+              "ready",
+              "unavailable"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "dimensions",
+          "bytes",
+          "languages",
+          "license_id",
+          "license_requires_acceptance",
+          "batch_size",
+          "state",
+          "downloaded_bytes"
+        ],
+        "title": "CatalogEntryRead",
+        "type": "object"
+      },
       "ChapterCreate": {
         "properties": {
           "title": {
@@ -549,6 +619,33 @@
           "chunk_count"
         ],
         "title": "DocumentRead",
+        "type": "object"
+      },
+      "DownloadAccepted": {
+        "description": "The 202's answer: the job the UI polls for progress.",
+        "properties": {
+          "job_id": {
+            "format": "uuid",
+            "title": "Job Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id"
+        ],
+        "title": "DownloadAccepted",
+        "type": "object"
+      },
+      "DownloadRequest": {
+        "description": "The download ask: the licence acceptance, for the entries that need one.",
+        "properties": {
+          "accept_license": {
+            "default": false,
+            "title": "Accept License",
+            "type": "boolean"
+          }
+        },
+        "title": "DownloadRequest",
         "type": "object"
       },
       "DriverRead": {
@@ -8453,6 +8550,86 @@
           }
         },
         "summary": "Get Driver",
+        "tags": [
+          "settings"
+        ]
+      }
+    },
+    "/api/settings/embedding-catalog": {
+      "get": {
+        "description": "The shipped embedding models, in catalog order, each with its state on\nthis instance's disk.\n\nReads only: the catalog file and the model directory answer, no user row\nis read and nothing is written (D14). A damaged catalog or a manifest\nthat cannot be read surfaces as a 500, the same loud failure every other\ncatalog reader owes.",
+        "operationId": "list_embedding_catalog_api_settings_embedding_catalog_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CatalogEntryRead"
+                  },
+                  "title": "Response List Embedding Catalog Api Settings Embedding Catalog Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Embedding Catalog",
+        "tags": [
+          "settings"
+        ]
+      }
+    },
+    "/api/settings/embedding-catalog/{entry_id}/download": {
+      "post": {
+        "description": "Enqueue the download of one catalog entry and answer 202 with its job.\n\nThe request only enqueues (D14): the download runs in the job lane, its\nprogress on the job the UI polls. The service's refusals map without a\nnew wire code: an unknown entry is the 404, an unaccepted licence and an\nunpinned entry are 422s carrying the refusal's own sentence, and a lane\nalready held by an active download of the same entry is the coded 409\nnaming that job.",
+        "operationId": "download_embedding_model_api_settings_embedding_catalog__entry_id__download_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "entry_id",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Entry Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DownloadRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DownloadAccepted"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Download Embedding Model",
         "tags": [
           "settings"
         ]

@@ -14,6 +14,13 @@ at is a 409 naming the models — the service guard answers first, the FK's
 RESTRICT is the atomic backstop behind it and maps to the same 409 —, a key
 store that cannot take or produce a key is a 503, and a discovery that
 cannot reach its endpoint is a 502.
+
+The embedding-catalog routes reuse the codes the wire already carries: an
+unknown entry is the 404, an unaccepted licence and an unpinned entry are
+422s with the refusal's own sentence, and a lane already held by an active
+download of the same entry is the coded 409 (``job-lane-busy``) naming that
+job — the enqueue enqueues (202 with the job id); the download is the
+lane's.
 """
 
 from logging import getLogger
@@ -24,6 +31,7 @@ from fastapi import APIRouter, Depends, HTTPException, Path
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.capabilities.settings.catalog_service import CatalogService
 from app.capabilities.settings.models_service import (
     DefaultProfileError,
     DefaultProfileRaceError,
@@ -44,6 +52,9 @@ from app.capabilities.settings.schemas import (
     AssignmentRead,
     AssignmentRefusalsRead,
     AssignmentUpdate,
+    CatalogEntryRead,
+    DownloadAccepted,
+    DownloadRequest,
     DriverRead,
     ModelCreate,
     ModelRead,
@@ -65,7 +76,9 @@ from app.kernel.auth import SetupRequiredError, current_user_id
 from app.kernel.configuration import fakes_allowed
 from app.kernel.contracts.models import User
 from app.kernel.db.session import get_session
-from app.kernel.errors import ErrorCode, coded_detail
+from app.kernel.embeddings.download import DownloadRefusedError
+from app.kernel.errors import ErrorCode, coded, coded_detail
+from app.kernel.jobs import JobLaneBusyError
 from app.kernel.llm.models import (
     DEFAULT_OUTPUT_PROFILE,
     LLMProvider,
@@ -100,6 +113,13 @@ def _providers(session: SessionDep, user_id: UserDep) -> ProviderService:
 
 
 ProviderServiceDep = Annotated[ProviderService, Depends(_providers)]
+
+
+def _catalog(session: SessionDep, user_id: UserDep) -> CatalogService:
+    return CatalogService(session, user_id)
+
+
+CatalogServiceDep = Annotated[CatalogService, Depends(_catalog)]
 
 
 def _masked(profile: ProviderProfile, provider_name: str, state: ModelState) -> ModelRead:
@@ -489,3 +509,63 @@ async def get_driver(service: ModelServiceDep) -> DriverRead:
     except KeyUnavailableError as error:
         raise HTTPException(status_code=502, detail=str(error)) from None
     return DriverRead(kind=kind, fakeAllowed=fakes_allowed())
+
+
+@router.get("/embedding-catalog", response_model=list[CatalogEntryRead])
+async def list_embedding_catalog(service: CatalogServiceDep) -> list[CatalogEntryRead]:
+    """The shipped embedding models, in catalog order, each with its state on
+    this instance's disk.
+
+    Reads only: the catalog file and the model directory answer, no user row
+    is read and nothing is written (D14). A damaged catalog or a manifest
+    that cannot be read surfaces as a 500, the same loud failure every other
+    catalog reader owes.
+    """
+    states = await service.list_entries()
+    return [
+        CatalogEntryRead(
+            id=state.entry.id,
+            dimensions=state.entry.dimensions,
+            bytes=state.entry.bytes,
+            languages=list(state.entry.languages),
+            license_id=state.entry.license_id,
+            license_requires_acceptance=state.entry.license_requires_acceptance,
+            batch_size=state.entry.batch_size,
+            state=state.state,
+            downloaded_bytes=state.downloaded_bytes,
+        )
+        for state in states
+    ]
+
+
+@router.post(
+    "/embedding-catalog/{entry_id}/download",
+    response_model=DownloadAccepted,
+    status_code=202,
+)
+async def download_embedding_model(
+    entry_id: Annotated[str, Path(min_length=1)],
+    payload: DownloadRequest,
+    service: CatalogServiceDep,
+) -> DownloadAccepted:
+    """Enqueue the download of one catalog entry and answer 202 with its job.
+
+    The request only enqueues (D14): the download runs in the job lane, its
+    progress on the job the UI polls. The service's refusals map without a
+    new wire code: an unknown entry is the 404, an unaccepted licence and an
+    unpinned entry are 422s carrying the refusal's own sentence, and a lane
+    already held by an active download of the same entry is the coded 409
+    naming that job.
+    """
+    try:
+        job = await service.enqueue_download(entry_id, payload.accept_license)
+    except DownloadRefusedError as refusal:
+        if refusal.reason == "unknown":
+            raise HTTPException(status_code=404, detail=str(refusal)) from None
+        raise HTTPException(status_code=422, detail=str(refusal)) from None
+    except JobLaneBusyError as busy:
+        raise HTTPException(
+            status_code=409,
+            detail=coded(ErrorCode.JOB_LANE_BUSY, job_id=str(busy.job.id)),
+        ) from None
+    return DownloadAccepted(job_id=job.id)

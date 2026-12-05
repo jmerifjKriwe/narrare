@@ -20,7 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from app.kernel.db.session import Session
 from app.kernel.db.testsupport import seed_user, url_for
 from app.kernel.db.testsupport import test_database as this_run
-from app.kernel.jobs import Job, active_job, enqueue
+from app.kernel.jobs import Job, JobLaneBusyError, active_job, enqueue, enqueue_once
 from app.kernel.jobs import runtime as jobs_runtime
 from app.kernel.jobs import worker as jobs_worker
 from app.kernel.jobs.models import DONE, FAILED, QUEUED, RUNNING
@@ -30,7 +30,7 @@ from app.kernel.jobs.runtime import (
     start_worker,
     stop_worker,
 )
-from app.kernel.jobs.worker import ProgressReport, Worker
+from app.kernel.jobs.worker import JobFailed, ProgressReport, Worker
 
 pytestmark = pytest.mark.usefixtures("schema", "empty_tables")
 
@@ -140,6 +140,31 @@ async def test_active_job_breaks_a_created_at_tie_by_id(a_user: None) -> None:
     assert found.id == min(first.id, second.id)
 
 
+async def test_the_lane_lock_admits_one_of_two_concurrent_enqueues(a_user: None) -> None:
+    """Two concurrent ``enqueue_once`` calls on one lane: one job, one refusal.
+
+    The advisory lock orders the pair: the first inserts and commits, the
+    second's look — a fresh snapshot after that commit — sees the row and
+    answers ``JobLaneBusyError`` carrying it, instead of stacking a second
+    job on the same subject.
+    """
+
+    async def attempt() -> object:
+        async with Session() as session:
+            return await enqueue_once(
+                session,
+                OWNER,
+                "embedding-download",
+                {"entry_id": "x"},
+                lane="l",
+                subjects={"entry_id": "x"},
+            )
+
+    results = await asyncio.gather(attempt(), attempt(), return_exceptions=True)
+    assert sum(isinstance(result, Job) for result in results) == 1
+    assert sum(isinstance(result, JobLaneBusyError) for result in results) == 1
+
+
 async def test_two_concurrent_claims_exactly_one_wins(a_user: None) -> None:
     # What this pins is claim exclusivity — one claimant per job, the other
     # sees an idle lane — not skip-vs-wait semantics: a worker that waited on
@@ -212,6 +237,25 @@ async def test_a_failing_handler_earns_one_rerun_then_fails(a_user: None) -> Non
 
     assert await worker.run_once() is False  # idle: there is no third run
     assert len(calls) == 2
+
+
+async def test_a_job_failed_exception_is_not_retried(a_user: None) -> None:
+    """A handler's deterministic refusal ends FAILED on the first attempt.
+
+    ``JobFailed`` names a condition no retry can heal — the lane writes the
+    message, moves the counter, and spends no re-run: the second scan finds
+    no queued row at all.
+    """
+
+    async def refusing(_: AsyncSession, claimed: Job, report: ProgressReport) -> dict[str, object]:
+        raise JobFailed("the disk is full")
+
+    job = await _enqueue("embedding-download", {"entry_id": "x"})
+    assert await Worker(Session, {"embedding-download": refusing}).run_once() is True
+    assert (await _job(job.id)).status == FAILED
+    assert (await _job(job.id)).retry_count == 1
+    assert await Worker(Session, {"embedding-download": refusing}).run_once() is False
+    assert (await _job(job.id)).retry_count == 1
 
 
 async def test_report_persists_progress_and_survives_a_later_raise(a_user: None) -> None:

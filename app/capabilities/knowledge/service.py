@@ -56,7 +56,7 @@ from app.kernel.contracts.models import (
 )
 from app.kernel.db.sqlstate import FOREIGN_KEY_VIOLATION, UNIQUE_VIOLATION
 from app.kernel.embeddings import EmbeddingProvider, require_embedding_provider
-from app.kernel.jobs import Job, active_job, enqueue, lock_enqueue_lane
+from app.kernel.jobs import Job, JobLaneBusyError, active_job, enqueue, lock_enqueue_lane
 from app.kernel.jobs.models import RUNNING
 from app.kernel.llm.resolution import require_provider
 from app.kernel.retrieval import EmbeddingMismatchError, Passage, PassageRepository
@@ -87,22 +87,6 @@ class AlreadyReviewedError(Exception):
 
 class FindingAlreadyReviewedError(Exception):
     """The finding was acknowledged or dismissed before; review is exactly-once."""
-
-
-class JobLaneBusyError(Exception):
-    """The novel's lane is busy with work this request cannot reuse.
-
-    The enqueue doors adopt a *queued* job — it has not read anything yet, so
-    it will still read this request's inputs. A running job is refused: it
-    captured its inputs before this request, and adopting it would answer 202
-    for text that may have changed since. Extraction additionally refuses a
-    queued job for another chapter, because that is different work. ``job`` is
-    the row that holds the lane, so the surface can answer 409 with its id.
-    """
-
-    def __init__(self, job: Job) -> None:
-        super().__init__("the novel's lane is busy with work this request cannot reuse")
-        self.job = job
 
 
 class InvalidEntityUpdateError(ValueError):
@@ -334,7 +318,7 @@ class KnowledgeService:
 
     async def search(self, query: str, limit: int) -> Sequence[Passage]:
         embeddings = require_embedding_provider(self.embeddings)
-        [vector] = await embeddings.embed([query])
+        [vector] = await embeddings.embed([query], role="query")
         return await self.passages.search(vector, limit)
 
     async def reembed(self) -> ReembedResult:

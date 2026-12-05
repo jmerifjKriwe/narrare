@@ -60,17 +60,23 @@ class NotConfiguredError(Exception):
     ``code`` is the wire code the surface answers with —
     :attr:`ErrorCode.LLM_NOT_CONFIGURED` when no language model serves the
     task, :attr:`ErrorCode.EMBEDDING_NOT_CONFIGURED` when no embedding model
-    serves retrieval. ``str(error)`` is the code itself, so a job lane that
-    records the handler's failure carries the name it renders, not a
-    traceback sentence.
+    serves retrieval. ``detail`` names the cause when one exists — the model
+    file's name — and the exception text is ``detail or str(code)``, so
+    ``str(error)`` carries the file name as well as the 409 payload does; a
+    job lane that records the handler's failure still carries the name it
+    renders, not a traceback sentence.
     """
 
-    def __init__(self, code: ErrorCode) -> None:
+    def __init__(self, code: ErrorCode, detail: str = "") -> None:
         self.code = code
-        super().__init__(str(code))
+        self.detail = detail
+        super().__init__(detail or str(code))
 
-    def __str__(self) -> str:
-        return str(self.code)
+    def payload(self) -> dict[str, object]:
+        """The wire's refusal detail: the code with its sentence, or the code alone."""
+        if self.detail:
+            return coded_detail(self.code, self.detail)
+        return coded(self.code)
 
 
 def coded(code: ErrorCode, **facts: object) -> dict[str, object]:

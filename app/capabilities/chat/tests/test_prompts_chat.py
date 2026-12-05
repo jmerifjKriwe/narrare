@@ -7,17 +7,25 @@ it and the fake still quotes the passage; a render that loses the marker is
 what the contract refuses.
 """
 
-from typing import TYPE_CHECKING
 from uuid import uuid4
 
-from app.capabilities.chat.prompts import chat_prompt
-from app.kernel.auth import LOCAL_USER_ID
-from app.kernel.llm import SOURCE_PREFIX
-from app.kernel.prompts import get_registry, no_includes, render, render_source
-from app.kernel.retrieval import Passage
+import pytest
 
-if TYPE_CHECKING:
-    import pytest
+from app.capabilities.chat.prompts import CHAT_KEY, chat_prompt
+from app.kernel.auth import LOCAL_USER_ID
+from app.kernel.db.session import Session
+from app.kernel.llm import SOURCE_PREFIX
+from app.kernel.llm.fake import FakeProvider
+from app.kernel.llm.resolution import ResolvedProvider
+from app.kernel.prompts import (
+    LiveTestContext,
+    get_registry,
+    no_includes,
+    render,
+    render_source,
+)
+from app.kernel.retrieval import Passage
+from app.kernel.testing.streams import RecordingEmbeddings
 
 QUESTION = "Where was the lighthouse?"
 FIRST_PASSAGE = "The lighthouse on the horizon had been dark for years."
@@ -35,6 +43,43 @@ def _passage(text: str) -> Passage:
 
 
 PASSAGES = [_passage(FIRST_PASSAGE), _passage(SECOND_PASSAGE)]
+
+
+@pytest.fixture
+def recording_embeddings() -> RecordingEmbeddings:
+    return RecordingEmbeddings()
+
+
+async def test_the_live_test_embeds_the_sample_question_as_a_query(
+    recording_embeddings: RecordingEmbeddings,
+) -> None:
+    """The chat live test's retrieval rides the query half: role ``query``."""
+    resolved = ResolvedProvider(
+        provider=FakeProvider(),
+        profile_id=None,
+        kind="fake",
+        model="fake",
+        context_window=None,
+        max_output_tokens=None,
+        temperature=None,
+        request_timeout=None,
+        base_url=None,
+        api_key=None,
+    )
+    async with Session() as session:
+        context = LiveTestContext(
+            session=session,
+            user_id=LOCAL_USER_ID,
+            novel_id=None,
+            source=None,
+            resolved=resolved,
+            embeddings=recording_embeddings,
+        )
+        assemble = get_registry().spec(CHAT_KEY).assemble
+        assert assemble is not None
+        await assemble(context)
+    assert recording_embeddings.roles == ["query"]
+
 
 # Today's output for the input above, captured before the docking: the
 # regression pin the rewrite must hold byte for byte.

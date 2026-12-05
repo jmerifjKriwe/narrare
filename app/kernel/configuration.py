@@ -12,11 +12,14 @@ model switch at the moment it happens.
 
 The allowed-origins setting is validated here too: a malformed entry must stop
 the process at startup, not turn every browser write into a 403 nobody can
-explain.
+explain. So are the model directory's two operator variables: a download
+source that is not an ``http(s)://`` URL and a catalog path that does not
+exist would otherwise surface only when the listing or a download reads them.
 """
 
 from logging import getLogger
 from os import environ
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from httpx import URL, InvalidURL
@@ -122,7 +125,31 @@ def fakes_allowed() -> bool:
     return environ.get("NARRE_ALLOW_FAKE", "").strip() == "1"
 
 
+def _validate_operator_variables() -> None:
+    """The model directory's operator knobs refuse a malformed value by name.
+
+    The download source must be an ``http(s)://`` URL and the catalog file
+    must exist: both are read long after this call, where the same fault would
+    surface as a download error or an empty listing instead of the named
+    refusal an operator can act on.
+    """
+    source = environ.get("NARRE_EMBEDDING_MODEL_SOURCE", "").strip()
+    if source:
+        try:
+            scheme = URL(source).scheme
+        except InvalidURL, ValueError:
+            scheme = ""
+        if scheme not in _ALLOWED_SCHEMES:
+            raise RuntimeError(
+                f"NARRE_EMBEDDING_MODEL_SOURCE must be an http(s):// URL, not {source!r}"
+            )
+    catalog = environ.get("NARRE_EMBEDDING_CATALOG", "").strip()
+    if catalog and not Path(catalog).is_file():
+        raise RuntimeError(f"NARRE_EMBEDDING_CATALOG does not exist: {catalog!r}")
+
+
 def validate_configuration() -> None:
+    _validate_operator_variables()
     origins = allowed_origins()
     resolved = environment_provider()
     text = resolved.provider if resolved is not None else None

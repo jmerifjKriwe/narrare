@@ -133,9 +133,12 @@ names another file.
 `schema: 1`, written to `runs/YYYY-MM-DD-HHMM-<model-slug>.json`:
 
     corpus:    {file, sha256, scenes, queries, chunk_size, limit}
-    embedding: {provider, model, dimensions, base_url_host, batch_size}
+    embedding: {provider, model, dimensions, base_url_host, batch_size,
+                provider_batch_size?, catalog_id?, cross_check?}
     # provider is the catalog entry (fake, openai-compatible), never the free
-    # description; the endpoint appears only as hostname.
+    # description; the endpoint appears only as hostname. The three optional
+    # fields are additive since 2026-12-04: schema stays 1, and a record
+    # without them reports the cross-check cells as "-".
     retrieval: {strategy: "dense", limit}
     variant:   "bge-m3 dense@800/5"      # dashboard label, free text per experiment
     note:      "..."                     # optional, why this run exists
@@ -177,11 +180,22 @@ only models fastembed configures itself; anything else stops and names the
 supported list, because a hand-guessed pooling type silently invalidates every
 number. For the models whose cards require a template (e5, nomic, the English
 bge and mxbai entries, arctic), the fastembed path adds the documented
-query/passage prefix itself; the HTTP path stays raw, because the app's
-provider contract carries no role. `--chunk-size` and `--limit` exist from the
-first version because both change the fingerprint. `--batch-size` exists so a
-slow model stays under a provider's per-request timeout; it changes no vector
-and no fingerprint, only the wall time.
+query/passage prefix itself. The app's entries take the role through the
+provider contract (2026-12-04); the OpenAI-shaped API embeds both roles into
+one space, so that path adds no prefix. A local model is the app's `onnx`
+entry: `NARRE_EMBEDDING_PROVIDER=onnx` serves the catalog entry
+`NARRE_EMBEDDING_MODEL` names, in-process through the app's own adapter with
+no bench shim, and the run records the entry's batch size and catalog id.
+`--cross-check-base-url` with `--cross-check-model` and the optional
+`--cross-check-api-key-env` embeds every chunk and query a second time through
+that reference provider and records the per-pair cosines' means and minima; the
+reference must answer at the provider's width, and a reference that fails — or
+answers at another width — fails the run, because a silent absence would look
+like agreement (2026-12-04). `--chunk-size` and `--limit` exist from the first
+version because both change the fingerprint. `--batch-size` exists so a slow
+model stays under a provider's per-request timeout; it changes no vector and
+no fingerprint, only the wall time — the loop's slice, never the model's own
+batch.
 
 ## What one model costs
 
@@ -197,8 +211,9 @@ model name.
   by hand.
 - Run data committed under `docs/superpowers/reports/`, matching the repository's
   dated-records convention.
-- Standard-library cosine rather than numpy: a few thousand multiplications per
-  query.
+- Standard-library cosine for the ranking: a few thousand multiplications per
+  query. The cross-check's per-pair cosines use numpy (2026-12-04), which the
+  onnxruntime dependency already brings.
 - One test file, not a suite: rule 2's minimum, at the only place where a silent
   bug invalidates every result.
 - No builder check: the design is one page, and the governance budget argues
