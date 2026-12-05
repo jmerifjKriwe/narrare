@@ -17,9 +17,17 @@
  * hidden live region speaks at each transition — the stream's start and
  * the arrival — because a region mounted populated never speaks; the
  * preview and the streaming chip wear no role.
+ *
+ * The formatting wave's port (commit 3): the drafting round's floating
+ * control over the selection (D1, the RAC toolbar), the keycaps and the
+ * keyboard-focus tooltip (D2, row 7), the static list/divider row renamed
+ * to its own group name (row 11, O3), the read-only note on a locked scene
+ * (D6), zen's chromeless prose (`showControl={false}`) and the ghost's
+ * drafted pending faces (D4) scoped by `scene-ghost-prose`.
  */
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-
 // Full-suite load: heavy editor surface; see WorkspacePage.test.tsx.
 configure({ asyncUtilTimeout: 5000 });
 import userEvent from "@testing-library/user-event";
@@ -28,12 +36,13 @@ import { useEffect, useState } from "react";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { client } from "@shell/lib/api/client";
+import { canonicalize, SCENE_PROFILE_ID } from "@shell/lib/content";
 import type { MessageKey } from "@shell/lib/i18n";
 import { applyLocale } from "@shell/lib/locale";
-import { de } from "@shell/lib/test/catalogs";
+import { de, merged } from "@shell/lib/test/catalogs";
 
 import { ghostTabAccepts, SceneEditor } from "./SceneEditor";
-import { isSplitAcceleratorInput, splitDraftFromEditor } from "./SceneSplit";
+import { isSplitAcceleratorInput, splitDraftFromEditor, splitShortcutLabel } from "./SceneSplit";
 import { sceneDocFromText, sceneTextFromDoc } from "./sceneDoc";
 import { LeaveGuardDialog } from "./WorkspaceStates";
 import { useAutosave, AUTOSAVE_DELAY_MS } from "./useAutosave";
@@ -462,30 +471,425 @@ function GhostHarness({
   );
 }
 
-/** The toolbar's visible glyphs, part of the accessible name so axe's
+/** The floating bar's toggles carry the label alone as their accessible
+ *  name — the serif glyph and the keycap are aria-hidden (the shortcut's
+ *  name is `aria-keyshortcuts`'s own). The static block row keeps the lists
+ *  wave's glyph names, part of the accessible name so axe's
  *  label-content-name-mismatch rule sees the rendered text. */
-const TOOL_GLYPHS = {
-  bold: "B",
-  italic: "I",
+const BLOCK_GLYPHS = {
   bulletList: "•",
   orderedList: "1.",
   divider: "—",
 } as const;
 
-function toolName(key: keyof typeof TOOL_GLYPHS): string {
-  return `${de[`writing.workspace.editor.${key}`]}: ${TOOL_GLYPHS[key]}`;
+function blockToolName(key: keyof typeof BLOCK_GLYPHS): string {
+  return `${de[`writing.workspace.editor.${key}`]}: ${BLOCK_GLYPHS[key]}`;
 }
 
-describe("the formatting affordance — scene-prose/2's marks, lists and divider", () => {
-  it("is a named toolbar with the profile's five commands", async () => {
-    render(<SceneEditor body="Ein Satz." onChange={() => {}} label="Prosa" />);
+/** The keycap the toggles draw: the platform label, spaced as the states
+ *  sheets draw it (`Strg + I` there — the app's established helper spells
+ *  it `Ctrl` in the German UI, as the ghost pill already does). */
+const keycap = (key: "B" | "I") => `${splitShortcutLabel()} + ${key}`;
+
+/** The shell's stylesheet, read at run time from the test file's own path —
+ *  the drafted faces' one home (tokens only). jsdom computes no stylesheet,
+ *  so the pending ghost's face pin reads the rules the browser will apply. */
+const FACES_CSS = readFileSync(
+  resolve(import.meta.dirname ?? ".", "../../../../web/globals.css"),
+  "utf8",
+);
+
+describe("the floating formatting control — the drafting round's port", () => {
+  it("is a named toolbar that floats over a selection", async () => {
+    let instance: Editor | null = null;
+    render(
+      <SceneEditor
+        body="Ein Satz."
+        onChange={() => {}}
+        label="Prosa"
+        onReady={(editor) => {
+          instance = editor;
+        }}
+      />,
+    );
     await screen.findByRole("textbox");
-    const toolbar = screen.getByRole("toolbar", {
-      name: de["writing.workspace.editor.formatting"],
-    });
-    for (const key of ["bold", "italic", "bulletList", "orderedList", "divider"] as const) {
-      expect(within(toolbar).getByRole("button", { name: toolName(key) })).toBeTruthy();
+    const editor = await editorOf(() => instance);
+    const barName = de["writing.workspace.editor.formatting"];
+    const rowName = de["writing.workspace.editor.blockFormatting"];
+    // Empty caret: the floating bar is away; the static list/divider row
+    // answers to its own name, so the two bars never share one (row 11 —
+    // the catalogs decide, the drafts disagreed).
+    expect(screen.queryByRole("toolbar", { name: barName })).toBeNull();
+    const row = screen.getByRole("group", { name: rowName });
+    for (const key of ["bulletList", "orderedList", "divider"] as const) {
+      expect(within(row).getByRole("button", { name: blockToolName(key) })).toBeTruthy();
     }
+    // A non-empty selection floats the bar above it. jsdom lays out
+    // nothing, so the placement itself is the E2E leg's bounding-box proof.
+    act(() => {
+      editor.commands.setTextSelection({ from: 1, to: 4 });
+    });
+    const bar = screen.getByRole("toolbar", { name: barName });
+    expect(within(bar).getByRole("button", { name: de["writing.workspace.editor.bold"] })).toBeTruthy();
+    expect(within(bar).getByRole("button", { name: de["writing.workspace.editor.italic"] })).toBeTruthy();
+    // The caret collapses: the bar leaves, the row stays.
+    act(() => {
+      editor.commands.setTextSelection(1);
+    });
+    await waitFor(() => expect(screen.queryByRole("toolbar", { name: barName })).toBeNull());
+    expect(screen.getByRole("group", { name: rowName })).toBeTruthy();
+  });
+
+  it("the bar hides when the selection leaves the prose scroll region — scroll-back restores it", async () => {
+    // HeyDeer finding 3's fix: the seat is viewport geometry, but the bar
+    // must never leave the region that owns the selection — a selection
+    // scrolled out of the stage's visible bounds hides the bar instead of
+    // letting it linger over the ribbon and intercept clicks. The seat
+    // listener rides the standing selection (not the anchor): the scroll
+    // that hides the bar must not retire the listener that scrolling back
+    // needs — both transitions ride dispatched scroll events, no editor
+    // transaction in sight.
+    let instance: Editor | null = null;
+    render(
+      <SceneEditor
+        body="Ein Satz."
+        onChange={() => {}}
+        label="Prosa"
+        onReady={(editor) => {
+          instance = editor;
+        }}
+      />,
+    );
+    const box = await screen.findByRole("textbox");
+    const editor = await editorOf(() => instance);
+    const barName = de["writing.workspace.editor.formatting"];
+    act(() => {
+      editor.commands.setTextSelection({ from: 1, to: 4 });
+    });
+    // In region (jsdom's zero rects put the seat inside the prose's own
+    // bounds, the region fallback): the bar stands.
+    expect(screen.getByRole("toolbar", { name: barName })).toBeTruthy();
+    // Mock the region's rect below the selection's viewport position, then
+    // scroll: the seat reads outside the visible bounds, the bar hides.
+    const regionSpy = vi.spyOn(box, "getBoundingClientRect").mockReturnValue({
+      top: 500,
+      bottom: 600,
+      left: 0,
+      right: 400,
+      width: 400,
+      height: 100,
+      x: 0,
+      y: 500,
+      toJSON: () => ({}),
+    } as DOMRect);
+    act(() => {
+      window.dispatchEvent(new Event("scroll"));
+    });
+    await waitFor(() => expect(screen.queryByRole("toolbar", { name: barName })).toBeNull());
+    // Scroll back into the region: the listener still rides the standing
+    // selection, so the seat re-reads in range and the bar returns — no
+    // editor transaction fired.
+    regionSpy.mockRestore();
+    act(() => {
+      window.dispatchEvent(new Event("scroll"));
+    });
+    await waitFor(() => expect(screen.getByRole("toolbar", { name: barName })).toBeTruthy());
+  });
+
+  it("the bar's rendered top stays inside the region — a boundary seat hides it", async () => {
+    // HeyDeer second review (Low): the seat check alone passes a selection
+    // 5px below the region's top while the bar renders at seat − gap −
+    // height — its whole face above the region, over the ribbon. The
+    // mounted bar's own bounds belong to the seat: a rendered top above the
+    // region's top hides the bar, and scrolling back re-runs the seat logic
+    // under the standing-eligibility listener.
+    let instance: Editor | null = null;
+    render(
+      <SceneEditor
+        body="Ein Satz."
+        onChange={() => {}}
+        label="Prosa"
+        onReady={(editor) => {
+          instance = editor;
+        }}
+      />,
+    );
+    const box = await screen.findByRole("textbox");
+    const editor = await editorOf(() => instance);
+    const barName = de["writing.workspace.editor.formatting"];
+    const viewportRect = (top: number, height: number): DOMRect =>
+      ({
+        top,
+        bottom: top + height,
+        left: 0,
+        right: 400,
+        width: 400,
+        height,
+        x: 0,
+        y: top,
+        toJSON: () => ({}),
+      }) as DOMRect;
+    // Region top 0; the seat 5px below it — the boundary the seat check
+    // alone cannot judge. ProseMirror reads the seat through a Range, so
+    // both Range rects carry the mock.
+    const regionSpy = vi
+      .spyOn(box, "getBoundingClientRect")
+      .mockReturnValue(viewportRect(0, 600));
+    const rangeRectSpy = vi
+      .spyOn(Range.prototype, "getBoundingClientRect")
+      .mockReturnValue(viewportRect(5, 15));
+    const rangeRectsSpy = vi
+      .spyOn(Range.prototype, "getClientRects")
+      .mockReturnValue([viewportRect(5, 15)] as unknown as DOMRectList);
+    act(() => {
+      editor.commands.setTextSelection({ from: 1, to: 4 });
+    });
+    // First appearance: no measured height yet, the seat check stands in —
+    // the bar mounts and measures itself.
+    await waitFor(() => expect(screen.getByRole("toolbar", { name: barName })).toBeTruthy());
+    const barSpy = vi
+      .spyOn(screen.getByTestId("floating-format-bar"), "getBoundingClientRect")
+      .mockReturnValue(viewportRect(-43, 38));
+    try {
+      act(() => {
+        window.dispatchEvent(new Event("scroll"));
+      });
+      // The measured rendered top sits above the region: the bar hides.
+      await waitFor(() => expect(screen.queryByRole("toolbar", { name: barName })).toBeNull());
+      // The same boundary geometry keeps it hidden — no measurement loop.
+      act(() => {
+        window.dispatchEvent(new Event("scroll"));
+      });
+      expect(screen.queryByRole("toolbar", { name: barName })).toBeNull();
+      // The seat moves comfortably inside: the scroll re-seat restores the
+      // bar — with room for its full rendered face.
+      rangeRectSpy.mockReturnValue(viewportRect(60, 15));
+      rangeRectsSpy.mockReturnValue([viewportRect(60, 15)] as unknown as DOMRectList);
+      act(() => {
+        window.dispatchEvent(new Event("scroll"));
+      });
+      await waitFor(() => expect(screen.getByRole("toolbar", { name: barName })).toBeTruthy());
+    } finally {
+      regionSpy.mockRestore();
+      rangeRectSpy.mockRestore();
+      rangeRectsSpy.mockRestore();
+      barSpy.mockRestore();
+    }
+  });
+
+  it("the toggles carry names, keycaps and pressed state", async () => {
+    const onChange = vi.fn();
+    let instance: Editor | null = null;
+    render(
+      <SceneEditor
+        body="Ein Satz."
+        onChange={onChange}
+        label="Prosa"
+        onReady={(editor) => {
+          instance = editor;
+        }}
+      />,
+    );
+    await screen.findByRole("textbox");
+    const editor = await editorOf(() => instance);
+    act(() => {
+      editor.commands.setTextSelection({ from: 1, to: 4 });
+    });
+    const bar = screen.getByRole("toolbar", { name: de["writing.workspace.editor.formatting"] });
+    const bold = within(bar).getByRole("button", { name: de["writing.workspace.editor.bold"] });
+    const italic = within(bar).getByRole("button", { name: de["writing.workspace.editor.italic"] });
+    expect(bold.getAttribute("aria-pressed")).toBe("false");
+    // D2: the shortcut rides `aria-keyshortcuts`, the platform-correct
+    // modifier token; the drafted keycap sits on the toggle as visible
+    // decoration.
+    expect(bold.getAttribute("aria-keyshortcuts")).toBe("Control+B");
+    expect(italic.getAttribute("aria-keyshortcuts")).toBe("Control+I");
+    // The tooltip is the toggle's own description (the ARIA tooltip pattern).
+    expect(bold.getAttribute("aria-describedby")).toBe("editor-format-bold-tip");
+    expect(italic.getAttribute("aria-describedby")).toBe("editor-format-italic-tip");
+    expect(within(bold).getByText(keycap("B"))).toBeTruthy();
+    expect(within(italic).getByText(keycap("I"))).toBeTruthy();
+    // Row 7 (owner decision 2026-12-04): the tooltip ships as drawn —
+    // composed from the catalog label and the keycap, shown on
+    // focus-visible (the keyboard itself is the E2E leg's proof).
+    expect(
+      within(bar).getByRole("tooltip", {
+        name: `${de["writing.workspace.editor.bold"]} (${keycap("B")})`,
+      }),
+    ).toBeTruthy();
+    expect(
+      within(bar).getByRole("tooltip", {
+        name: `${de["writing.workspace.editor.italic"]} (${keycap("I")})`,
+      }),
+    ).toBeTruthy();
+    // The click toggles the mark over the selection and emits canonical text.
+    fireEvent.click(italic);
+    await waitFor(() => expect(italic.getAttribute("aria-pressed")).toBe("true"));
+    await waitFor(() => expect(onChange).toHaveBeenLastCalledWith("*Ein* Satz."));
+    fireEvent.click(bold);
+    await waitFor(() => expect(bold.getAttribute("aria-pressed")).toBe("true"));
+    await waitFor(() => expect(onChange).toHaveBeenLastCalledWith("__*Ein*__ Satz."));
+  });
+
+  it("the pressed state follows the caret", async () => {
+    let instance: Editor | null = null;
+    render(
+      <SceneEditor
+        body="**Fett** und *kursiv*."
+        onChange={() => {}}
+        label="Prosa"
+        onReady={(editor) => {
+          instance = editor;
+        }}
+      />,
+    );
+    await screen.findByRole("textbox");
+    const editor = await editorOf(() => instance);
+    const bold = () =>
+      within(screen.getByRole("toolbar", { name: de["writing.workspace.editor.formatting"] })).getByRole(
+        "button",
+        { name: de["writing.workspace.editor.bold"] },
+      );
+    const italic = () =>
+      within(screen.getByRole("toolbar", { name: de["writing.workspace.editor.formatting"] })).getByRole(
+        "button",
+        { name: de["writing.workspace.editor.italic"] },
+      );
+    /** The selection over `text`'s first match: textPosition stands after
+     *  the match's first character, so the span reaches back over it. */
+    const selectMatch = (text: string) => {
+      const afterFirst = textPosition(editor, text);
+      act(() => {
+        editor.commands.setTextSelection({
+          from: afterFirst - 1,
+          to: afterFirst - 1 + text.length,
+        });
+      });
+    };
+    // The selection stands inside the strong span: bold pressed, italic not.
+    selectMatch("Fett");
+    await waitFor(() => expect(bold().getAttribute("aria-pressed")).toBe("true"));
+    expect(italic().getAttribute("aria-pressed")).toBe("false");
+    // The selection moves to the italic span: the faces follow.
+    selectMatch("kursiv");
+    await waitFor(() => expect(italic().getAttribute("aria-pressed")).toBe("true"));
+    expect(bold().getAttribute("aria-pressed")).toBe("false");
+    // The selection moves to unmarked words: both release.
+    selectMatch("und");
+    await waitFor(() => expect(bold().getAttribute("aria-pressed")).toBe("false"));
+    expect(italic().getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("a zen swap's transient lock shows neither note nor chrome", async () => {
+    // The workspace rides `editable={!zenBusy}`: during the swap window the
+    // prose locks, but that lock is not a SCENE lock — no read-only note
+    // flashes, and the chrome stays away (the bar by its own gate, the row
+    // with it). The note is the confirmed split's face (D6).
+    render(<SceneEditor body="Ein Satz." onChange={() => {}} label="Prosa" editable={false} />);
+    await screen.findByRole("textbox");
+    expect(screen.queryByRole("toolbar")).toBeNull();
+    expect(screen.queryByRole("group", { name: de["writing.workspace.editor.blockFormatting"] })).toBeNull();
+    expect(screen.queryByTestId("editor-read-only-note")).toBeNull();
+  });
+
+  it("the read-only note and the static row's name exist in every catalog", () => {
+    for (const locale of ["en", "de", "fr"] as const) {
+      expect(merged[locale]["writing.workspace.editor.readOnly"], `${locale}/readOnly`).toBeTruthy();
+      expect(
+        merged[locale]["writing.workspace.editor.blockFormatting"],
+        `${locale}/blockFormatting`,
+      ).toBeTruthy();
+    }
+  });
+
+  it("zen shows no formatting chrome in all three presets", async () => {
+    const onChange = vi.fn();
+    // ZenMode passes `showControl={false}` — its preset state defaults to
+    // paragraph (ZenMode.tsx:146) — and the drafts draw no formatting in
+    // zen: no floating bar, no static row, for every preset.
+    for (const preset of ["paragraph", "sentence", "normal"] as const) {
+      const { unmount } = render(
+        <SceneEditor
+          body="Ein Satz."
+          onChange={onChange}
+          label="Prosa"
+          showControl={false}
+          focus={preset}
+        />,
+      );
+      await screen.findByRole("textbox");
+      expect(screen.queryByRole("toolbar")).toBeNull();
+      expect(screen.queryByRole("group", { name: de["writing.workspace.editor.blockFormatting"] })).toBeNull();
+      unmount();
+    }
+    // The marks keep their keyboard doors without the chrome (the owner's
+    // shortcuts-only decision for the room).
+    let instance: Editor | null = null;
+    render(
+      <SceneEditor
+        body="Ein Satz."
+        onChange={onChange}
+        label="Prosa"
+        showControl={false}
+        onReady={(editor) => {
+          instance = editor;
+        }}
+      />,
+    );
+    const box = await screen.findByRole("textbox");
+    const editor = await editorOf(() => instance);
+    box.focus();
+    act(() => {
+      editor.commands.selectAll();
+    });
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    await user.keyboard("{Control>}b{/Control}");
+    await waitFor(() => expect(onChange).toHaveBeenLastCalledWith("**Ein Satz.**"));
+  });
+
+  it("the pending ghost wears the drafted faces", async () => {
+    render(<GhostHarness text="*Still* war es — und dann das **Signal**." />);
+    await screen.findByRole("textbox");
+    const preview = screen.getByTestId("ghost-preview");
+    // The faces scope under the preview's own class, so the rules cannot
+    // reach the accepted prose (D4: after Tab the normal faces apply).
+    const prose = preview.querySelector(".scene-ghost-prose");
+    expect(prose).not.toBeNull();
+    expect(prose?.querySelector("em")?.textContent).toBe("Still");
+    expect(prose?.querySelector("strong")?.textContent).toBe("Signal");
+    // The drafted faces themselves: em upright inside the italic voice,
+    // strong the heavier italic (600) — and the combined span 600 italic in
+    // both nest orders. The honest cascade facts: the reset's selector
+    // names the bare em only (it must not claim the strong-outer inner em),
+    // and the combined rule outranks the reset on specificity (0,1,2 over
+    // 0,1,1) — that, not source order, is what keeps the inner em at 600
+    // italic. jsdom computes no stylesheet, so the pin reads the shell's
+    // stylesheet — the one home of the faces (the browser-side pin is the
+    // continuation leg's computed styles).
+    const css = FACES_CSS;
+    const emReset = css.search(/\.scene-ghost-prose em\s*\{[^}]*font-style:\s*normal/);
+    expect(emReset).toBeGreaterThan(-1);
+    const resetBlock = css.slice(emReset, css.indexOf("}", emReset) + 1);
+    expect(resetBlock.startsWith(".scene-ghost-prose em {")).toBe(true);
+    expect(resetBlock).not.toContain("strong em");
+    expect(
+      css.search(
+        /\.scene-ghost-prose strong\s*\{[^}]*font-style:\s*italic[^}]*font-weight:\s*600/,
+      ),
+    ).toBeGreaterThan(-1);
+    expect(
+      css.search(
+        /\.scene-ghost-prose strong em,\s*\.scene-ghost-prose em strong\s*\{[^}]*font-style:\s*italic[^}]*font-weight:\s*600/,
+      ),
+    ).toBeGreaterThan(-1);
+  });
+
+  it("the streaming ghost keeps the tolerant literal-asterisk projection", async () => {
+    render(<GhostHarness initialPhase="streaming" text="*Mira bleibt" />);
+    await screen.findByRole("textbox");
+    // The stream's opener has no closer yet: the tolerant projection keeps
+    // it as the literal character (O2 — no parsing change, no hidden mark).
+    expect(screen.getByTestId("ghost-preview").textContent).toContain("*Mira bleibt");
   });
 
   it("toggles bold over a selection and emits canonical text", async () => {
@@ -507,7 +911,7 @@ describe("the formatting affordance — scene-prose/2's marks, lists and divider
       editor.commands.setTextSelection({ from: 1, to: 4 });
     });
     fireEvent.click(
-      screen.getByRole("button", { name: toolName("bold") }),
+      screen.getByRole("button", { name: de["writing.workspace.editor.bold"] }),
     );
     await waitFor(() => expect(onChange).toHaveBeenCalledWith("**Ein** Satz."));
   });
@@ -531,7 +935,7 @@ describe("the formatting affordance — scene-prose/2's marks, lists and divider
       editor.commands.setTextSelection(1);
     });
     const button = screen.getByRole("button", {
-      name: toolName("bulletList"),
+      name: blockToolName("bulletList"),
     });
     expect(button.getAttribute("aria-pressed")).toBe("false");
     expect(button.getAttribute("aria-keyshortcuts")).toBe("Control+Shift+8");
@@ -559,27 +963,13 @@ describe("the formatting affordance — scene-prose/2's marks, lists and divider
       editor.commands.setTextSelection(1);
     });
     const button = screen.getByRole("button", {
-      name: toolName("orderedList"),
+      name: blockToolName("orderedList"),
     });
     expect(button.getAttribute("aria-pressed")).toBe("false");
     expect(button.getAttribute("aria-keyshortcuts")).toBe("Control+Shift+7");
     fireEvent.click(button);
     await waitFor(() => expect(onChange).toHaveBeenCalledWith("1. Ein Satz."));
     expect(button.getAttribute("aria-pressed")).toBe("true");
-  });
-
-  it("stands down with the swap-window lock", async () => {
-    const onChange = vi.fn();
-    render(
-      <SceneEditor body="Ein Satz." onChange={onChange} label="Prosa" editable={false} />,
-    );
-    await screen.findByRole("textbox");
-    const bold = screen.getByRole("button", {
-      name: toolName("bold"),
-    }) as HTMLButtonElement;
-    expect(bold.disabled).toBe(true);
-    fireEvent.click(bold);
-    expect(onChange).not.toHaveBeenCalled();
   });
 
   it("enables exactly the scene profile's nodes and marks", async () => {
@@ -1555,6 +1945,139 @@ describe("paste and drop go through the scene profile", () => {
   });
 });
 
+describe("typing converts — Q1", () => {
+  /** The editor at the empty paragraph's start, the writer's seat focused. */
+  async function mountTyping(onChange = vi.fn()) {
+    let instance: Editor | null = null;
+    const utils = render(
+      <SceneEditor
+        body=""
+        onChange={onChange}
+        label="Prosa"
+        onReady={(editor) => {
+          instance = editor;
+        }}
+      />,
+    );
+    const editor = await editorOf(() => instance);
+    const box = screen.getByRole("textbox", { name: "Prosa" });
+    box.focus();
+    return { editor, box, onChange, ...utils };
+  }
+
+  it("a typed *pair* converts at the space — italic at a paragraph start", async () => {
+    const { editor, onChange } = await mountTyping();
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    await user.keyboard("*wort* ");
+    await waitFor(() => expect(onChange).toHaveBeenCalled());
+    const emitted = sceneTextFromDoc(editor.getJSON());
+    expect(emitted).toBe("*wort*");
+    // The mark is real: the paragraph carries an italic text node, not stars.
+    expect(editor.state.doc.textContent).not.toContain("*");
+  });
+
+  it("a typed **pair** converts at the space — bold at a paragraph start", async () => {
+    const { editor, onChange } = await mountTyping();
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    await user.keyboard("**wort** ");
+    await waitFor(() => expect(onChange).toHaveBeenCalled());
+    expect(sceneTextFromDoc(editor.getJSON())).toBe("**wort**");
+    expect(editor.state.doc.textContent).not.toContain("*");
+  });
+
+  it("(*x*) stays literal — stored escaped, and a reload shows the characters", async () => {
+    const { editor, onChange } = await mountTyping();
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    await user.keyboard("(*x*)");
+    await waitFor(() => expect(onChange).toHaveBeenCalled());
+    // The rule never fired: the stars are letters, and the serializer escapes
+    // them so the row cannot become syntax on read-back.
+    expect(editor.state.doc.textContent).toBe("(*x*)");
+    expect(onChange).toHaveBeenLastCalledWith("(\\*x\\*)");
+
+    // The reload side of the same promise: the escaped row parses back to
+    // the literal characters the writer typed.
+    render(<SceneEditor body={"(\\*x\\*)"} onChange={() => {}} label="Prosa" />);
+    const reloaded = await screen.findAllByRole("textbox", { name: "Prosa" });
+    expect(reloaded[reloaded.length - 1].textContent).toBe("(*x*)");
+  });
+
+  it("un*glaublich* stays literal — a star glued to word characters pairs with nothing", async () => {
+    const { editor, onChange } = await mountTyping();
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    await user.keyboard("un*glaublich*");
+    await waitFor(() => expect(onChange).toHaveBeenCalled());
+    expect(editor.state.doc.textContent).toBe("un*glaublich*");
+    expect(onChange).toHaveBeenLastCalledWith("un\\*glaublich\\*");
+  });
+
+  it("undo restores the typed stars — the conversion is its own history event", async () => {
+    const { editor, onChange } = await mountTyping();
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    await user.keyboard("*wort* ");
+    await waitFor(() => expect(onChange).toHaveBeenCalled());
+    expect(editor.state.doc.textContent).not.toContain("*");
+
+    // The stock history holds one event per step: the trailing space, the
+    // conversion, the typing. Undo walks them back one at a time, never a
+    // jump to empty.
+    const italicTextNodes = () => {
+      let count = 0;
+      editor.state.doc.descendants((node) => {
+        if (node.isText && node.marks.some((mark) => mark.type.name === "italic")) count += 1;
+        return true;
+      });
+      return count;
+    };
+
+    // The space's event lifts first: the converted state minus the space —
+    // the mark still stands, so the conversion was separable from typing.
+    expect(editor.commands.undo()).toBe(true);
+    expect(editor.state.doc.textContent).toBe("wort");
+    expect(italicTextNodes()).toBe(1);
+
+    // The conversion's own event: the typed stars are literal text again,
+    // the mark gone.
+    expect(editor.commands.undo()).toBe(true);
+    expect(editor.state.doc.textContent).toBe("*wort*");
+    expect(italicTextNodes()).toBe(0);
+  });
+
+  it("a whole-run both-marks span emits the underscore-safe wrap __*…*__", async () => {
+    const { editor, onChange } = await mountTyping();
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    await user.keyboard("Wort zwei");
+    await waitFor(() => expect(onChange).toHaveBeenCalled());
+    act(() => {
+      editor.commands.selectAll();
+    });
+    await user.keyboard("{Control>}i{/Control}");
+    await user.keyboard("{Control>}b{/Control}");
+    await waitFor(() =>
+      expect(onChange).toHaveBeenLastCalledWith("__*Wort zwei*__"),
+    );
+    // The parse-side canonical of the glued form is the em-outer wrap; the
+    // select-all emission is the serializer's own strong-outer choice.
+    expect(canonicalize("***beide***", SCENE_PROFILE_ID).text).toBe("_**beide**_");
+  });
+
+  it("a span glued to word characters emits ***…*** — the canonical fixed point", async () => {
+    const { editor, onChange } = await mountTyping();
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    await user.keyboard("abcdef");
+    await waitFor(() => expect(onChange).toHaveBeenCalled());
+    // Select the run bcd: marked, and glued to word characters on both sides.
+    act(() => {
+      editor.commands.setTextSelection({ from: 2, to: 5 });
+    });
+    await user.keyboard("{Control>}i{/Control}");
+    await user.keyboard("{Control>}b{/Control}");
+    await waitFor(() => expect(onChange).toHaveBeenLastCalledWith("a***bcd***ef"));
+    // The emission round-trips: the glued form is a fixed point of the read.
+    expect(canonicalize("a***bcd***ef", SCENE_PROFILE_ID).text).toBe("a***bcd***ef");
+  });
+});
+
 describe("the confirmed split — the draft at the caret, the panel, the shortcut", () => {
   async function mount(body: string, props: Partial<Parameters<typeof SceneEditor>[0]> = {}) {
     let instance: Editor | null = null;
@@ -1791,7 +2314,7 @@ describe("the confirmed split — the draft at the caret, the panel, the shortcu
     );
   });
 
-  it("locks the toolbar and the ghost pill while the split panel stands", async () => {
+  it("the split panel's lock shows the read-only note — the chrome stands down, the pill waits", async () => {
     const continuation: Continuation = {
       phase: "pending",
       text: "Der Vorschlag steht.",
@@ -1812,13 +2335,13 @@ describe("the confirmed split — the draft at the caret, the panel, the shortcu
     });
     await screen.findByTestId("scene-split-panel");
     expect(editor.isEditable).toBe(false);
-    for (const name of [toolName("bold"), toolName("italic"), toolName("bulletList"), toolName("orderedList")]) {
-      expect((screen.getByRole("button", { name }) as HTMLButtonElement).disabled).toBe(true);
-    }
-    const divider = screen.getByRole("button", {
-      name: `${de["writing.workspace.editor.divider"]}: —`,
-    }) as HTMLButtonElement;
-    expect(divider.disabled).toBe(true);
+    // The lock draws the note instead of the formatting chrome — the
+    // floating bar and the static row alike, even with a standing selection.
+    expect(screen.queryByRole("toolbar")).toBeNull();
+    expect(screen.queryByRole("group", { name: de["writing.workspace.editor.blockFormatting"] })).toBeNull();
+    expect(screen.getByTestId("editor-read-only-note").textContent).toBe(
+      de["writing.workspace.editor.readOnly"],
+    );
     // The ghost's acceptance would die with the same lock: its pill is a
     // disabled affordance while the panel stands, not a button that looks live.
     const pill = screen.getByRole("button", { name: /Vorschlag übernehmen/ }) as HTMLButtonElement;

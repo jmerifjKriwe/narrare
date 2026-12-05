@@ -1,7 +1,7 @@
 """Request and response shapes for the knowledge capability."""
 
 from datetime import datetime  # noqa: TC003  Pydantic resolves these at runtime
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID  # noqa: TC003
 
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field
@@ -227,12 +227,37 @@ class AcceptRead(BaseModel):
     skipped_relations: list[SkippedRelationRead]
 
 
-class FindingRead(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
+# The re-check's verdict, the kernel resolver's own vocabulary
+# (``app.kernel.evidence.RESOLUTIONS``) as the read's type: the stored
+# column is String(16), so the read re-binds it — the writer only ever
+# stores one of these four.
+Resolution = Literal["current", "shifted", "ambiguous", "stale"]
 
+
+class EvidenceRead(BaseModel):
+    """One finding's quote, as the read model answers it: the reading and its
+    stored context, the scene it resolved in, the source version's content
+    stamp and the re-check's verdict — ``stale`` derived when the scene is
+    gone, the stored state otherwise."""
+
+    quote: str
+    prefix: str
+    suffix: str
+    scene_id: UUID
+    source_hash: str
+    resolution: Resolution
+
+
+class FindingRead(BaseModel):
     id: UUID
     novel_id: UUID
     summary: str
     detail: str | None
     status: str
+    # The run that found the finding; NULL for a row filed before the wave.
+    run_id: UUID | None
+    # The passages the finding rests on (PR 2): the resolved quotes and their
+    # verdicts, composed by the service — a finding filed before the wave,
+    # or one whose quotes resolved nowhere, reads an empty list.
+    evidence: list[EvidenceRead]
     created_at: datetime

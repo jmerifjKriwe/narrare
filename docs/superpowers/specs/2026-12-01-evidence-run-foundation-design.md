@@ -3,6 +3,8 @@
 > **Status:** Approved by the product owner on 2026-12-03 — the document as a
 > whole, with the seven answers to Q1–Q7 (§15). The four rules of §14 are in
 > force as standing rules 6–9 (`docs/_shared/CONSTRAINTS.md`).
+> Amended 2026-12-03 with the plan (the two outcome counters, §9.2 and §10.3;
+> the provenance split, §12).
 > **Date:** 2026-12-01 — drafted in the plan session; verified 2026-12-02 at
 > `narrare/main` `24419d90b`; approved by the owner on 2026-12-03.
 > **Type:** Building-block design, **Lane A** — a schema change, new response
@@ -768,9 +770,16 @@ PR 2 changes what is asked and filed:
   before the cross-group dedup, so a quote is never searched in a group that
   did not produce it; because no span precedes the dedup, a re-click on the
   same summary adds no span for a finding it did not file.
-- `outcome` gains `run_id` and `unresolved_quotes` — the count of quotes that
-  created no evidence, dropped and unresolved alike, so the rate is a number
-  from the first real run, not an impression.
+- `outcome` gains `run_id`, `unresolved_quotes` and `deduplicated_quotes`
+  (amended 2026-12-03 with the plan). `unresolved_quotes` is the literal count
+  of **every quote that created no evidence** — the dropped quotes and the
+  offered well-formed quotes that wrote no span, the quotes of findings the
+  summary dedup skipped included:
+  `unresolved_quotes = dropped_quotes + offered well-formed quotes − spans
+  written`. `deduplicated_quotes` is the subset the summary dedup skipped:
+  `deduplicated_quotes = well-formed quotes on skipped findings`. Together they
+  keep the rate a number from the first real run, not an impression, and name
+  its dedup share.
 - The fake's check answer carries `quotes` equal to its two readings
   (`fake.py:207-224`: `match.group(0)` of each); `summary` and `detail` stay
   byte-identical, so every existing assertion holds.
@@ -896,8 +905,15 @@ the knowledge conftest (`app/capabilities/knowledge/tests/conftest.py:1-25`) in
 
 ### 10.3 Knowledge tests — `test_consistency.py`
 
-- The outcome carries `run_id` and `unresolved_quotes`; the existing
-  result-dict assertion (`test_consistency.py:288`) changes with it.
+- The outcome carries `run_id`, `unresolved_quotes` and `deduplicated_quotes`
+  (amended 2026-12-03 with the plan); the existing result-dict assertion
+  (`test_consistency.py:288`) changes with it. Four tests pin the two
+  counters: the outcome test
+  (`test_the_outcome_carries_the_run_and_both_quote_counters`), the separate
+  dedup-counter test (`test_the_outcome_counts_deduplicated_quotes_separately`),
+  the job-level malformed-quote test
+  (`test_a_malformed_quote_drops_only_itself_in_the_job`) and the
+  old-override test (`test_an_old_override_answer_still_files_its_finding`).
 - The parse: an answer without `quotes` files findings without evidence; a
   blank, non-string or over-long quote is dropped, counted in
   `unresolved_quotes`, and its finding still files; an item without a summary
@@ -970,6 +986,10 @@ and carried.
 Two PRs, three commits, sequential to `main`; each PR is honestly usable alone.
 The placement is Q6's: the seams below use knowledge's module. PR titles are
 plain sentences. PR 1 carries commits 1–2, PR 2 carries commit 3.
+Amended 2026-12-03 with the plan: the design and the four rules came with
+specification PR **#1190**; commit 1 is the plan's preflight — the plan moved
+into `docs/superpowers/plans/` and this dated amendment — and commit 2 the run
+record, both in PR 1. The evidence seam stays commit 3.
 The design record is not a seam — it has no surface, no retired code and no
 leg (`AGENTS.md:160-164`); the two implementation tasks are the two seams, the
 run foundation and the evidence, and each lands with its own code and proof,
@@ -977,7 +997,7 @@ never as a cleanup task at the end.
 
 | # | Commit | Content | Proof |
 |---|---|---|---|
-| 1 | `chore(docs)` — PR 1 | This design moved into `docs/superpowers/specs/`; ADR-105 and CONSTRAINTS record the four rules (Q3), this design records the placement (Q6); AGENTS.md, docs/README, the v2 spec, the concept spec and the ADR index follow; the way-A status line is corrected in its own plan record | static checks |
+| 1 | `chore(docs)` — PR 1 | The plan moved into `docs/superpowers/plans/` and this design was amended, dated (§9.2 and §10.3's two counters, this §12 provenance): the design and the four rules had come with specification PR **#1190**, and the way-A status line was corrected in its own plan record | static checks |
 | 2 | `chore(evidence)` — PR 1, the run record | `SourceVersion`, `AnalysisRun`, `run_sources` in `app/capabilities/knowledge/models.py`; revision 1; `llm_calls.job_id`/`run_id`; `consistency_findings.run_id`; the kernel's `content_hash`, `schema_fingerprint`, `configuration_hash`; knowledge's `materialise_scenes`, `start_run`, `run_for_job`, `finish_run`; writing's `body_version` delegates; the check's **bold lines** of §9.2; `FindingRead.run_id` + `just generate`; kernel, knowledge and writing tests; E2E steps 1–2 | §10.5 |
 | 3 | `feat(knowledge)` — PR 2, findings quote their passages | `EvidenceSpan` + revision 2; the kernel's `resolve_quote`; the re-check; knowledge's `spans_with_sources`; `finding_evidence`; `quotes` in the check's schema, template and parse; the fake's contract; `attach_evidence`; `FindingRead.evidence`; kernel and knowledge tests; E2E steps 3–7 | §10.5 |
 

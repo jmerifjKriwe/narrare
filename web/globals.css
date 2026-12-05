@@ -1002,8 +1002,161 @@ p.zen-dim-block:hover {
   font-weight: 600;
 }
 
+/* Both marks on one span render 600 italic (D5): strong stays the 600 cut,
+ * the pair joins as the heavier italic voice the faces sheets draw. The
+ * editor DOM nests strong-outer regardless of the parse nesting, and the
+ * pending preview nests the other way — both orders are named. */
+.ProseMirror em strong,
+.ProseMirror strong em {
+  font-style: italic;
+  font-weight: 600;
+}
+
 .ProseMirror a {
   color: inherit;
   text-decoration: underline;
   text-underline-offset: 2px;
+}
+
+/* --- The floating formatting control (the drafting round's port) ---------- *
+ *
+ * The drafts draw the control as a small bar floating above the selection
+ * (a-floating-light/-dark, states-light/-dark): the two toggles with their
+ * serif glyphs, the visible keycaps, the keyboard-focus tooltip above the
+ * focused toggle. The palette is never read — every face rides the shell's
+ * tokens (ledger row 1): the Tier 3 floating surface (the card's ground,
+ * the hairline border, the overlay shadow the dialog already casts), the
+ * pressed face the primary pair (D3 — the drafts' massive amber button,
+ * token-safe), the focus ring the focus amber (row 2), the keycaps and the
+ * tooltip the token inks so the axe floor holds (rows 5, 8).
+ */
+.editor-float-bar {
+  position: relative;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  box-shadow: var(--overlay-shadow);
+  padding: 0.25rem;
+}
+
+/* The drafts' caret under the bar, pointing at the selection (a-floating
+ * light and dark draw it): the bar's own ground and hairline, rotated.
+ * Decorative chrome — aria-hidden in the component, pointer-transparent. */
+.editor-float-caret {
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  width: 0.625rem;
+  height: 0.625rem;
+  margin-top: -1px;
+  transform: translateX(-50%) rotate(45deg);
+  background: var(--card);
+  border-right: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  pointer-events: none;
+}
+
+.editor-float-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  height: 1.75rem;
+  padding: 0 0.5rem;
+  border-radius: var(--radius);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: var(--foreground);
+  background: transparent;
+  transition: background-color 150ms ease, color 150ms ease;
+  cursor: pointer;
+}
+.editor-float-toggle:hover {
+  background: var(--soft);
+}
+.editor-float-toggle:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+/* The pressed face is the one action's pair (D3) — the draft's tinted
+ * alternative would fail AA against the token and ships nowhere. */
+.editor-float-toggle[aria-pressed="true"] {
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+
+.editor-float-glyph {
+  font-family: var(--font-serif);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.editor-float-keycap {
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  line-height: 1.4;
+  padding: 0.125rem 0.375rem;
+  border-radius: var(--radius);
+  background: var(--soft);
+  border: 1px solid var(--border);
+  /* The full ink, not the muted one: the draft's muted keycap ink reads
+   * 4.46:1 on the soft wash — below the AA floor for an 11px face (gap
+   * row 5), and the token pair must hold it (muted on soft measures the
+   * same 4.46:1). */
+  color: var(--foreground);
+}
+.editor-float-toggle[aria-pressed="true"] .editor-float-keycap {
+  background: color-mix(in oklab, var(--primary-foreground) 18%, transparent);
+  border-color: transparent;
+  color: inherit;
+}
+
+/* The keyboard-focus tooltip rides above the focused toggle, as the states
+ * sheets draw it (row 7, owner decision 2026-12-04): hidden until the
+ * toggle holds the keyboard focus, inked with the inverse pair so it reads
+ * on every ground in both halves (the shell's measured 4.5:1 pair). */
+.editor-float-tip {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  padding: 0.25rem 0.5rem;
+  border-radius: var(--radius);
+  background: var(--inverse-surface);
+  color: var(--inverse-foreground);
+  font-size: 0.75rem;
+  box-shadow: var(--overlay-shadow);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+.editor-float-toggle:focus-visible + .editor-float-tip {
+  opacity: 1;
+  visibility: visible;
+}
+
+/* The ghost's pending faces (D4, ghost-light/-dark): inside the italic
+ * voice of the pending preview the marks answer the draft — em turns
+ * upright so the stress reads inside the slanted proposal, strong wears the
+ * heavier italic (600). The rules scope under the preview's own class, so
+ * after Tab the accepted prose keeps the normal faces. */
+.scene-ghost-prose em {
+  font-style: normal;
+  font-weight: 400;
+}
+.scene-ghost-prose strong {
+  font-style: italic;
+  font-weight: 600;
+}
+/* The combined span wears the drafted 600 italic in both nest orders. The
+ * inner-em selector outranks the reset on specificity (0,1,2 over 0,1,1),
+ * so the strong-outer inner em (`__*word*__` renders strong-outer) keeps
+ * the 600 italic where the reset would give a bare em the upright 400 —
+ * the pending face must not hide the bold the acceptance shows.
+ * Emphasis-only pending text stays upright. */
+.scene-ghost-prose strong em,
+.scene-ghost-prose em strong {
+  font-style: italic;
+  font-weight: 600;
 }

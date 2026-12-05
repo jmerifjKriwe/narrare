@@ -1,7 +1,6 @@
 """Writing logic. Routers delegate here; this module knows the unit of work."""
 
 import contextlib
-import hashlib
 import zlib
 from collections.abc import Sequence  # noqa: TC003
 from datetime import UTC, datetime, timedelta
@@ -43,7 +42,7 @@ from app.capabilities.writing.schemas import (
     SceneUpdate,
 )
 from app.kernel.auth import SetupRequiredError
-from app.kernel.content import canonicalize
+from app.kernel.content import canonicalize, project_text
 from app.kernel.content.profiles import SCENE_PROFILE_ID
 from app.kernel.context import allocate
 from app.kernel.contracts.models import (
@@ -58,6 +57,7 @@ from app.kernel.contracts.models import (
 )
 from app.kernel.contracts.positions import lock_novel
 from app.kernel.db.sqlstate import UNIQUE_VIOLATION
+from app.kernel.evidence import content_hash
 from app.kernel.interchange import (
     ArchiveError,
     ArchiveTree,
@@ -150,8 +150,10 @@ def body_version(body: str) -> str:
     """The prose's stamp: the body's SHA-256, the scene read's
     ``body_version`` and the value a body write carries back as
     ``expected_version``. Content, not a row timestamp — a title or label
-    edit leaves it alone, so the conflict is exactly the prose race."""
-    return hashlib.sha256(body.encode("utf-8")).hexdigest()
+    edit leaves it alone, so the conflict is exactly the prose race. The
+    kernel's ``content_hash`` is the one hash over stored text; the check's
+    materialised versions cite the same stamp this read carries."""
+    return content_hash(body)
 
 
 class WritingService:
@@ -564,7 +566,9 @@ class WritingService:
             novel.title if novel else "", chapter.title, prompt
         )
         tail = scene.body[-scan_window:] if scan_window > 0 else ""
-        folded = tail.casefold()
+        # The scan reads the projection: emphasis markers in the stored tail
+        # never split a name the writer marked whole (`**Captain** Mira`).
+        folded = project_text(tail, SCENE_PROFILE_ID).casefold()
         ranked: list[tuple[int, Entity]] = []
         for entity in await self.entities.list_for_novel(chapter.novel_id):
             positions = [

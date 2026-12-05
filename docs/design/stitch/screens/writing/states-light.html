@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+
+<html lang="en"><head><meta charset="utf-8"/><meta content="width=device-width, initial-scale=1.0" name="viewport"/><meta content="web_blank" name="shell-type"/><link href="https://fonts.googleapis.com" rel="preconnect"/><link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/><link href="https://fonts.googleapis.com/css2?family=EB+Garamond:ital,wght@0,400;0,600;1,400&amp;family=Plus+Jakarta+Sans:wght@400;500;600;700&amp;display=swap" rel="stylesheet"/><link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/><style>@layer base{html,body{margin:0;padding:0;}body{overscroll-behavior:none;}main>:first-child{margin-top:0!important;}main>:last-child{margin-bottom:0!important;}}::-webkit-scrollbar{display:none;}</style><script src="https://cdn.tailwindcss.com"></script><script id="tailwind-config">tailwind.config={darkMode:"class",theme:{extend:{"colors":{"amber-focus-dark":"#F2AD73","primary-fixed":"#ffdbcc","bg-canvas-dark":"#16140F","bg-soft-dark":"#2C2922","surface-bright":"#fff8f2","on-tertiary-container":"#eead78","area-knowledge":"#606127","area-settings":"#5A5549","state-warning":"#9A6100","cover-sepia":"#743B1F","on-surface-variant":"#53433d","surface-dim":"#e0d9d1","surface-variant":"#e9e1d9","border-light":"#E0DEDA","surface-container-lowest":"#ffffff","tertiary":"#522900","on-tertiary":"#ffffff","amber-focus":"#8F4622","on-background":"#1e1b16","rule-dark":"#302D28","inverse-surface":"#33302b","rule-light":"#EEEBE5","state-success":"#21763C","cover-ink":"#24211C","primary-fixed-dim":"#ffb695","tertiary-fixed":"#ffdcc3","primary":"#58250b","surface-container-highest":"#e9e1d9","on-primary-container":"#f8a884","on-primary-fixed-variant":"#6f371c","secondary-container":"#fed8ca","on-secondary-fixed":"#2a170f","inverse-on-surface":"#f7f0e7","outline-variant":"#d8c2b9","on-primary":"#ffffff","surface-container-high":"#eee7df","bg-card-dark":"#211F1A","on-surface":"#1e1b16","area-writing":"#914F2F","on-tertiary-fixed-variant":"#693c10","surface-container-low":"#faf2ea","inverse-primary":"#ffb695","tertiary-fixed-dim":"#fcb882","surface-container":"#f4ede4","area-chat":"#3A637B","cover-pale":"#EEEBE5","secondary":"#74584e","primary-container":"#743b1f","bg-card-light":"#FFFFFF","surface-tint":"#8c4e30","tertiary-container":"#6e3f14","secondary-fixed-dim":"#e3bfb2","on-tertiary-fixed":"#2f1500","on-error-container":"#93000a","border-dark":"#35332D","error":"#ba1a1a","surface":"#fff8f2","on-secondary":"#ffffff","text-muted-light":"#6E6B65","secondary-fixed":"#ffdbce","bg-soft-light":"#EFEBE2","outline":"#86736c","bg-panel-light":"#FDFCF9","on-error":"#ffffff","on-secondary-container":"#795c52","area-planning":"#834D7E","bg-panel-dark":"#1C1914","background":"#fff8f2","on-secondary-fixed-variant":"#5a4137","state-danger":"#AC3031","text-muted-dark":"#89867F","on-primary-fixed":"#351000","error-container":"#ffdad6","bg-canvas-light":"#F6F3ED","text-foreground-dark":"#DFDEDA"},"borderRadius":{"DEFAULT":"0.125rem","lg":"0.25rem","xl":"0.5rem","full":"0.75rem"},"spacing":{"container-max":"75rem","space-xl":"2rem","dock-width":"21rem","prose-max-width":"34rem","space-sm":"0.5rem","space-md":"1rem","margin":"1.5rem","rail-expanded":"10.5rem","gutter":"1rem","rail-collapsed":"3rem","space-lg":"1.5rem","space-xs":"0.25rem"},"fontFamily":{"prose-heading-2":["EB Garamond"],"body-default":["Plus Jakarta Sans"],"headline-title":["Plus Jakarta Sans"],"headline-emph":["Plus Jakarta Sans"],"label-default":["Plus Jakarta Sans"],"headline-hero":["Plus Jakarta Sans"],"prose-editorial":["EB Garamond"],"prose-heading-1":["EB Garamond"],"eyebrow-tracked":["Plus Jakarta Sans"],"meta-default":["Plus Jakarta Sans"]},"fontSize":{"prose-heading-2":["21px",{"lineHeight":"28px","fontWeight":"600"}],"body-default":["14px",{"lineHeight":"22px","fontWeight":"400"}],"headline-title":["20px",{"lineHeight":"26px","letterSpacing":"-0.015em","fontWeight":"600"}],"headline-emph":["15px",{"lineHeight":"22px","fontWeight":"600"}],"label-default":["13px",{"lineHeight":"18px","fontWeight":"500"}],"headline-hero":["28px",{"lineHeight":"32px","letterSpacing":"-0.02em","fontWeight":"700"}],"prose-editorial":["18px",{"lineHeight":"31.5px","letterSpacing":"0.01em","fontWeight":"400"}],"prose-heading-1":["26px",{"lineHeight":"34px","letterSpacing":"-0.01em","fontWeight":"600"}],"eyebrow-tracked":["11px",{"lineHeight":"16px","letterSpacing":"0.08em","fontWeight":"600"}],"meta-default":["12px",{"lineHeight":"17px","fontWeight":"400"}]}}}}</script></head><body class="bg-bg-canvas-light font-body-default text-body-default text-on-surface antialiased min-h-screen"><main class="w-full max-w-container-max mx-auto px-margin py-space-xl"><div class="flex flex-col w-full">
+<header class="mb-space-xl">
+<p class="font-eyebrow-tracked text-eyebrow-tracked uppercase text-text-muted-light mb-space-xs">
+      NARRARE · KOMPONENTEN-SPEZIFIKATION
+    </p>
+<h1 class="font-prose-heading-1 text-prose-heading-1 text-on-surface mb-space-xs">
+      Formatierung — Zustände
+    </h1>
+<p class="font-body-default text-body-default text-text-muted-light">
+      Kursiv und Fett · die Kontrolle und ihre Zustände
+    </p>
+</header>
+<div class="grid grid-cols-1 md:grid-cols-2 gap-space-lg">
+<!-- 1. INAKTIV -->
+<section class="bg-surface-container-lowest border border-border-light rounded-lg p-space-lg shadow-sm flex flex-col justify-between gap-space-lg">
+<div class="flex flex-col gap-space-md">
+<span class="font-eyebrow-tracked text-eyebrow-tracked uppercase text-text-muted-light">
+          INAKTIV
+        </span>
+<div aria-label="Formatierung" class="inline-flex items-center gap-space-sm self-start bg-bg-panel-light border border-border-light rounded-lg p-1" role="toolbar">
+<button aria-pressed="false" class="inline-flex items-center gap-2 h-7 px-2.5 rounded font-label-default text-label-default text-on-surface bg-transparent hover:bg-bg-soft-light transition-colors" type="button">
+<span class="font-prose-editorial italic font-semibold text-[15px] leading-none">I</span>
+<span>Kursiv</span>
+<kbd class="font-meta-default text-meta-default text-text-muted-light bg-bg-soft-light px-1.5 py-0.5 rounded text-[11px]">Strg + I</kbd>
+</button>
+<button aria-pressed="false" class="inline-flex items-center gap-2 h-7 px-2.5 rounded font-label-default text-label-default text-on-surface bg-transparent hover:bg-bg-soft-light transition-colors" type="button">
+<span class="font-prose-editorial font-semibold text-[15px] leading-none">B</span>
+<span>Fett</span>
+<kbd class="font-meta-default text-meta-default text-text-muted-light bg-bg-soft-light px-1.5 py-0.5 rounded text-[11px]">Strg + B</kbd>
+</button>
+</div>
+</div>
+<div class="pt-space-sm border-t border-rule-light">
+<p class="font-prose-editorial text-prose-editorial text-on-surface">
+          Irgendwo hinter der verkleideten Konsole klickte ein Schutzrelais, einmal<span class="inline-block w-[1.5px] h-[1.15em] bg-primary-container align-text-bottom mx-[0.5px]"></span>.
+        </p>
+</div>
+</section>
+<!-- 2. KURSIV GEDRÜCKT -->
+<section class="bg-surface-container-lowest border border-border-light rounded-lg p-space-lg shadow-sm flex flex-col justify-between gap-space-lg">
+<div class="flex flex-col gap-space-md">
+<span class="font-eyebrow-tracked text-eyebrow-tracked uppercase text-text-muted-light">
+          KURSIV GEDRÜCKT
+        </span>
+<div aria-label="Formatierung" class="inline-flex items-center gap-space-sm self-start bg-bg-panel-light border border-border-light rounded-lg p-1" role="toolbar">
+<button aria-pressed="true" class="inline-flex items-center gap-2 h-7 px-2.5 rounded font-label-default text-label-default bg-primary-container text-on-primary transition-colors" type="button">
+<span class="font-prose-editorial italic font-semibold text-[15px] leading-none">I</span>
+<span>Kursiv</span>
+<kbd class="font-meta-default text-meta-default text-on-primary/80 bg-on-primary/15 px-1.5 py-0.5 rounded text-[11px]">Strg + I</kbd>
+</button>
+<button aria-pressed="false" class="inline-flex items-center gap-2 h-7 px-2.5 rounded font-label-default text-label-default text-on-surface bg-transparent hover:bg-bg-soft-light transition-colors" type="button">
+<span class="font-prose-editorial font-semibold text-[15px] leading-none">B</span>
+<span>Fett</span>
+<kbd class="font-meta-default text-meta-default text-text-muted-light bg-bg-soft-light px-1.5 py-0.5 rounded text-[11px]">Strg + B</kbd>
+</button>
+</div>
+</div>
+<div class="pt-space-sm border-t border-rule-light">
+<p class="font-prose-editorial text-prose-editorial text-on-surface">
+          Irgendwo hinter der verkleideten Konsole klickte <span class="selected-italic italic bg-primary-container/10 ring-1 ring-primary-container/30 rounded-sm px-1 py-0.5">ein Schutzrelais</span>, einmal.
+        </p>
+</div>
+</section>
+<!-- 3. FETT GEDRÜCKT -->
+<section class="bg-surface-container-lowest border border-border-light rounded-lg p-space-lg shadow-sm flex flex-col justify-between gap-space-lg">
+<div class="flex flex-col gap-space-md">
+<span class="font-eyebrow-tracked text-eyebrow-tracked uppercase text-text-muted-light">
+          FETT GEDRÜCKT
+        </span>
+<div aria-label="Formatierung" class="inline-flex items-center gap-space-sm self-start bg-bg-panel-light border border-border-light rounded-lg p-1" role="toolbar">
+<button aria-pressed="false" class="inline-flex items-center gap-2 h-7 px-2.5 rounded font-label-default text-label-default text-on-surface bg-transparent hover:bg-bg-soft-light transition-colors" type="button">
+<span class="font-prose-editorial italic font-semibold text-[15px] leading-none">I</span>
+<span>Kursiv</span>
+<kbd class="font-meta-default text-meta-default text-text-muted-light bg-bg-soft-light px-1.5 py-0.5 rounded text-[11px]">Strg + I</kbd>
+</button>
+<button aria-pressed="true" class="inline-flex items-center gap-2 h-7 px-2.5 rounded font-label-default text-label-default bg-primary-container text-on-primary transition-colors" type="button">
+<span class="font-prose-editorial font-semibold text-[15px] leading-none">B</span>
+<span>Fett</span>
+<kbd class="font-meta-default text-meta-default text-on-primary/80 bg-on-primary/15 px-1.5 py-0.5 rounded text-[11px]">Strg + B</kbd>
+</button>
+</div>
+</div>
+<div class="pt-space-sm border-t border-rule-light">
+<p class="font-prose-editorial text-prose-editorial text-on-surface">
+          Irgendwo hinter der verkleideten Konsole klickte <span class="selected-bold font-semibold bg-primary-container/10 ring-1 ring-primary-container/30 rounded-sm px-1 py-0.5">ein Schutzrelais</span>, einmal.
+        </p>
+</div>
+</section>
+<!-- 4. BEIDE GEDRÜCKT -->
+<section class="bg-surface-container-lowest border border-border-light rounded-lg p-space-lg shadow-sm flex flex-col justify-between gap-space-lg">
+<div class="flex flex-col gap-space-md">
+<span class="font-eyebrow-tracked text-eyebrow-tracked uppercase text-text-muted-light">
+          BEIDE GEDRÜCKT
+        </span>
+<div aria-label="Formatierung" class="inline-flex items-center gap-space-sm self-start bg-bg-panel-light border border-border-light rounded-lg p-1" role="toolbar">
+<button aria-pressed="true" class="inline-flex items-center gap-2 h-7 px-2.5 rounded font-label-default text-label-default bg-primary-container text-on-primary transition-colors" type="button">
+<span class="font-prose-editorial italic font-semibold text-[15px] leading-none">I</span>
+<span>Kursiv</span>
+<kbd class="font-meta-default text-meta-default text-on-primary/80 bg-on-primary/15 px-1.5 py-0.5 rounded text-[11px]">Strg + I</kbd>
+</button>
+<button aria-pressed="true" class="inline-flex items-center gap-2 h-7 px-2.5 rounded font-label-default text-label-default bg-primary-container text-on-primary transition-colors" type="button">
+<span class="font-prose-editorial font-semibold text-[15px] leading-none">B</span>
+<span>Fett</span>
+<kbd class="font-meta-default text-meta-default text-on-primary/80 bg-on-primary/15 px-1.5 py-0.5 rounded text-[11px]">Strg + B</kbd>
+</button>
+</div>
+</div>
+<div class="pt-space-sm border-t border-rule-light">
+<p class="font-prose-editorial text-prose-editorial text-on-surface">
+          Auf dem Hauptschirm blinkte eine <span class="selected-both italic font-semibold bg-primary-container/10 ring-1 ring-primary-container/30 rounded-sm px-1 py-0.5">Warnung</span>, die niemand ausgelöst hatte.
+        </p>
+</div>
+</section>
+<!-- 5. AUSWAHL ÜBER EINEN HARTEN UMBRUCH -->
+<section class="bg-surface-container-lowest border border-border-light rounded-lg p-space-lg shadow-sm flex flex-col justify-between gap-space-lg">
+<div class="flex flex-col gap-space-md">
+<span class="font-eyebrow-tracked text-eyebrow-tracked uppercase text-text-muted-light">
+          AUSWAHL ÜBER EINEN HARTEN UMBRUCH
+        </span>
+<div aria-label="Formatierung" class="inline-flex items-center gap-space-sm self-start bg-bg-panel-light border border-border-light rounded-lg p-1" role="toolbar">
+<button aria-pressed="true" class="inline-flex items-center gap-2 h-7 px-2.5 rounded font-label-default text-label-default bg-primary-container text-on-primary transition-colors" type="button">
+<span class="font-prose-editorial italic font-semibold text-[15px] leading-none">I</span>
+<span>Kursiv</span>
+<kbd class="font-meta-default text-meta-default text-on-primary/80 bg-on-primary/15 px-1.5 py-0.5 rounded text-[11px]">Strg + I</kbd>
+</button>
+<button aria-pressed="false" class="inline-flex items-center gap-2 h-7 px-2.5 rounded font-label-default text-label-default text-on-surface bg-transparent hover:bg-bg-soft-light transition-colors" type="button">
+<span class="font-prose-editorial font-semibold text-[15px] leading-none">B</span>
+<span>Fett</span>
+<kbd class="font-meta-default text-meta-default text-text-muted-light bg-bg-soft-light px-1.5 py-0.5 rounded text-[11px]">Strg + B</kbd>
+</button>
+</div>
+</div>
+<div class="pt-space-sm border-t border-rule-light">
+<p class="font-prose-editorial text-prose-editorial text-on-surface leading-[31.5px]">
+          … das nicht <span class="italic bg-primary-container/10 ring-1 ring-primary-container/30 rounded-sm px-1 py-0.5">rechnete, sondern zögerte. <span class="inline-flex items-center gap-1 not-italic font-meta-default text-[11px] leading-none text-primary-container bg-primary-container/10 px-1.5 py-0.5 rounded align-baseline mx-0.5">↵ <span class="text-text-muted-light">Umschalt + Eingabe</span></span></span><br/>
+<span class="italic bg-primary-container/10 ring-1 ring-primary-container/30 rounded-sm px-1 py-0.5">Erst als die dritte Warnlampe erlosch</span> …
+        </p>
+</div>
+</section>
+<!-- 6. TASTATURFOKUS -->
+<section class="bg-surface-container-lowest border border-border-light rounded-lg p-space-lg shadow-sm flex flex-col justify-between gap-space-lg">
+<div class="flex flex-col gap-space-md">
+<span class="font-eyebrow-tracked text-eyebrow-tracked uppercase text-text-muted-light">
+          TASTATURFOKUS
+        </span>
+<div class="relative pt-6">
+<div aria-label="Formatierung" class="inline-flex items-center gap-space-sm self-start bg-bg-panel-light border border-border-light rounded-lg p-1" role="toolbar">
+<div class="relative">
+<div class="absolute -top-8 left-1/2 -translate-x-1/2 whitespace-nowrap bg-cover-ink text-inverse-on-surface font-meta-default text-meta-default px-2 py-1 rounded shadow-md pointer-events-none" role="tooltip">
+                Kursiv (Strg + I)
+              </div>
+<button aria-pressed="false" class="inline-flex items-center gap-2 h-7 px-2.5 rounded font-label-default text-label-default text-on-surface bg-transparent ring-2 ring-primary-container ring-offset-2 ring-offset-surface-container-lowest" type="button">
+<span class="font-prose-editorial italic font-semibold text-[15px] leading-none">I</span>
+<span>Kursiv</span>
+<kbd class="font-meta-default text-meta-default text-text-muted-light bg-bg-soft-light px-1.5 py-0.5 rounded text-[11px]">Strg + I</kbd>
+</button>
+</div>
+<button aria-pressed="false" class="inline-flex items-center gap-2 h-7 px-2.5 rounded font-label-default text-label-default text-on-surface bg-transparent hover:bg-bg-soft-light transition-colors" type="button">
+<span class="font-prose-editorial font-semibold text-[15px] leading-none">B</span>
+<span>Fett</span>
+<kbd class="font-meta-default text-meta-default text-text-muted-light bg-bg-soft-light px-1.5 py-0.5 rounded text-[11px]">Strg + B</kbd>
+</button>
+</div>
+</div>
+</div>
+<div class="pt-space-sm border-t border-rule-light">
+<p class="font-meta-default text-meta-default text-text-muted-light">
+          Tab erreicht die Schalter · Eingabe schaltet um · Strg + I und Strg + B wirken überall im Text
+        </p>
+</div>
+</section>
+<!-- 7. NUR LESEN -->
+<section class="md:col-span-2 bg-surface-container-lowest border border-border-light rounded-lg p-space-lg shadow-sm flex flex-col gap-space-lg">
+<div class="flex flex-col gap-space-md">
+<span class="font-eyebrow-tracked text-eyebrow-tracked uppercase text-text-muted-light">
+          NUR LESEN
+        </span>
+<div class="flex flex-wrap items-center gap-space-md">
+<div aria-label="Formatierung" class="inline-flex items-center gap-space-sm bg-bg-panel-light border border-border-light rounded-lg p-1 opacity-45" role="toolbar">
+<button class="inline-flex items-center gap-2 h-7 px-2.5 rounded font-label-default text-label-default text-text-muted-light bg-transparent cursor-not-allowed" disabled="" tabindex="-1" type="button">
+<span class="font-prose-editorial italic font-semibold text-[15px] leading-none">I</span>
+<span>Kursiv</span>
+<kbd class="font-meta-default text-meta-default text-text-muted-light bg-bg-soft-light px-1.5 py-0.5 rounded text-[11px]">Strg + I</kbd>
+</button>
+<button class="inline-flex items-center gap-2 h-7 px-2.5 rounded font-label-default text-label-default text-text-muted-light bg-transparent cursor-not-allowed" disabled="" tabindex="-1" type="button">
+<span class="font-prose-editorial font-semibold text-[15px] leading-none">B</span>
+<span>Fett</span>
+<kbd class="font-meta-default text-meta-default text-text-muted-light bg-bg-soft-light px-1.5 py-0.5 rounded text-[11px]">Strg + B</kbd>
+</button>
+</div>
+<span class="font-meta-default text-meta-default text-text-muted-light">
+            Nur lesen — diese Szene ist gesperrt
+          </span>
+</div>
+</div>
+<div class="pt-space-sm border-t border-rule-light">
+<p class="font-prose-editorial text-prose-editorial text-on-surface">
+          Die Konsole reagierte nicht auf den Transponderchip.
+        </p>
+</div>
+</section>
+</div>
+</div></main></body></html>

@@ -1,0 +1,199 @@
+/* Generated from web/globals.css by scripts/export_design_tokens.py.
+   Do not edit by hand: change web/globals.css and rerun the exporter. */
+
+:root {
+  /* The rail's rendered width, as the shell's one chrome offset: the
+   * chrome draft's collapsed 64 px on a fine pointer, the open rail's
+   * 168 px where there is no hover to open it with (W4 chrome-rail-topbar
+   * pins 64/168; the pre-rebuild shell's 48 px rail is gone). The top bar
+   * reads it so its container stays on the page's axis. */
+  --rail-width: 64px;
+  /* The tokens follow the reader's choice; `light-dark()` resolves against
+   * `color-scheme`, which makes the browser's own surfaces follow too:
+   * scrollbars, native select popups and form controls are painted light on a
+   * light page and dark on a dark one. Without it a dark page kept a white
+   * scrollbar and a white option list. */
+  color-scheme: light dark;
+
+  /* The page ground: the parchment the book is printed on, and the ink on
+   * it. */
+  --background: light-dark(#F6F3ED, #16140F);
+  --foreground: light-dark(#1E1B16, #DFDEDA);
+  /* Secondary text rides the page ground and the card above it, so it keeps
+   * AA on both: 4.80:1 on the ground and 5.05:1 on the card in the light
+   * half, 5.07:1 and 4.53:1 in the dark one. The numbers live in
+   * `web/lib/tokens.test.ts`, where a drift fails a test instead of a
+   * review. */
+  --muted: light-dark(#6E6B65, #89867F);
+  /* The chrome: the rail, the top bar, the dock. Flat panels above the
+   * page, bound by a hairline. */
+  --panel: light-dark(#FDFCF9, #1C1914);
+  /* The working surface: the shelf's cards, the editor's sheet. The drafted
+   * screens set their cards on the parchment surface `#FFF8F2` rather than
+   * on DESIGN.md's `bg-card-light`; the screen wins (spec §6.2). */
+  --card: light-dark(#FFF8F2, #211F1A);
+  /* The wash under selection and hover: weight 600 on top marks the chosen
+   * row, so a selection never needs a filled primary block. */
+  --soft: light-dark(#EFEBE2, #2C2922);
+  --border: light-dark(#E0DEDA, #35332D);
+  /* Separators inside content — table rows, list rows, panel headers. Edges
+   * keep --border; a row is never edged with it. */
+  --rule: light-dark(#EEEBE5, #302D28);
+  /* The one action's colour: deep terracotta sepia in the light half,
+   * luminous amber in the dark one. It reads 7.94:1 on the light ground and
+   * 7.23:1 on the dark one. */
+  --primary: light-dark(#743B1F, #D39562);
+  --primary-foreground: light-dark(#FAF8F5, #1D140D);
+  /* The keyboard's pointer: amber in both halves, so the ring reads against
+   * text, surfaces and both themes (6.18:1 on the light ground, 9.64:1 on
+   * the dark one). */
+  --focus: light-dark(#8F4622, #F2AD73);
+
+  /* The surface ladder: the steps between the canvas and the card, so a
+   * composition translates without literal hexes (spec §6.2). The light half
+   * is DESIGN.md's own; the dark half is the measured ladder in
+   * `docs/design/stitch/dark-tokens.md`, where the surface is the card's
+   * ground. */
+  --surface: light-dark(#FFF8F2, #211F1A);
+  --surface-container-lowest: light-dark(#FFFFFF, #100E0A);
+  --surface-container-low: light-dark(#FAF2EA, #191611);
+  --surface-container: light-dark(#F4EDE4, #211F1A);
+  --surface-container-high: light-dark(#EEE7DF, #27241E);
+  --surface-container-highest: light-dark(#E9E1D9, #2E2A23);
+  --surface-variant: light-dark(#E9E1D9, #3A352C);
+  /* The hairlines: the visible edge and the quiet one inside it. */
+  --outline: light-dark(#86736C, #564E43);
+  --outline-variant: light-dark(#D8C2B9, #3D372E);
+
+  /* The second voice: the warm terracotta-rose the design keeps for the
+   * surfaces that are not the one action — the selected row's wash, the
+   * shelf's secondary control. */
+  --secondary: light-dark(#74584E, #D7A892);
+  --secondary-foreground: light-dark(#FFFFFF, #3B1C10);
+  --secondary-container: light-dark(#FED8CA, #47291D);
+  --secondary-container-foreground: light-dark(#795C52, #FED8CA);
+
+  /* The inverse pair: the ground a floating surface dims the page with, and
+   * the ink that rides on it. The pair flips with the theme — in the dark
+   * half the inverse ground is the light one. */
+  --inverse-surface: light-dark(#33302B, #EDE0D4);
+  --inverse-foreground: light-dark(#F7F0E7, #211F1A);
+  --inverse-primary: light-dark(#FFB695, #743B1F);
+
+  /* The diagnostic states, reserved for consistency checks, diffs and
+   * validation alerts — never for a control's fill. */
+  --success: light-dark(#21763C, #52D47E);
+  --warning: light-dark(#9A6100, #E5A84B);
+  --danger: light-dark(#AC3031, #F27474);
+
+  /* The five areas' identity marks: an icon, an eyebrow label, a sparkline,
+   * a progress fill, a status pill's text — an accent inside the area's own
+   * surfaces, never a control's fill. Each clears 3:1 on the panel and on
+   * the card in both halves. */
+  --area-writing: light-dark(#914F2F, #D88D68);
+  --area-knowledge: light-dark(#606127, #B4B65B);
+  --area-chat: light-dark(#3A637B, #72A5C3);
+  --area-planning: light-dark(#834D7E, #C686C0);
+  --area-settings: light-dark(#5A5549, #ABA391);
+
+  /* The book object's own grounds and inks: a cover is an object surface,
+   * not an action. The grounds are raised where the midnight canvas would
+   * swallow them (gap G-2's answer, the dark shelf's own render), and the
+   * inks answer their grounds: pale's and ink's are pairs because the
+   * raised dark grounds take their own tuning — the pale ground's ink
+   * deepens onto the linen, the ink ground's lettering warms a step.
+   * Sepia's and slate's bright parchment inks are theme-constant on
+   * purpose: those grounds stay dark in both halves, and a cover's
+   * lettering is printed on the object rather than re-inked with the
+   * page's theme. */
+  --cover-pale: light-dark(#EEEBE5, #E8E2D7);
+  --cover-pale-ink: light-dark(#1E1B16, #24211C);
+  --cover-sepia: light-dark(#743B1F, #5D2F17);
+  --cover-sepia-ink: #FFF8F2;
+  --cover-ink: light-dark(#24211C, #181512);
+  --cover-ink-ink: light-dark(#FFF8F2, #DFDEDA);
+  --cover-slate: light-dark(#3A637B, #284457);
+  --cover-slate-ink: #FFF8F2;
+
+  /* The procedural cover's four genre grounds (cover-system spec, Sektion
+   * 02): theme-constant in both halves, the spec's no-inversion rule
+   * (Sektion 06) — a book is a material object and keeps its pigment on
+   * the midnight shelf; the 1px rim-light and the deeper contact shadow
+   * that keep it off the canvas live in the component, not the tokens.
+   * The inks answer their grounds: parchment on the three dark ones,
+   * deep ink on the light fallback. */
+  --cover-fantasy: #2C382E;
+  --cover-fantasy-ink: #FFF8F2;
+  --cover-romance: #633B3E;
+  --cover-romance-ink: #FFF8F2;
+  --cover-thriller: #1D2228;
+  --cover-thriller-ink: #FFF8F2;
+  --cover-fallback: #DFD7CB;
+  --cover-fallback-ink: #1E1B16;
+  /* The blind-deboss boundary's gold (cover-system spec, Sektion 01, the
+   * "Gold / Blindprägung" hairline): the draft's Tailwind amber-300, kept
+   * verbatim in oklch — the value sits a hair outside sRGB, and a hex would
+   * clip its red channel into a different gold. Not the focus amber: the
+   * deboss is the object's own gilding, not an action. Theme-constant like
+   * the genre grounds (Sektion 06); the drafted opacity rides the utility
+   * (`border-cover-deboss/20`), not the token. */
+  --cover-deboss: oklch(87.9% 0.169 91.605);
+
+  /* The shape ladder (spec §6.4): a control is never rounded like the
+   * surface that holds it, so each step carries its role's name —
+   * `rounded-[var(--radius-control)]`, `rounded-[var(--radius-surface)]`.
+   * Pills stay reserved for filter pills, badges and avatars. The two
+   * legacy names below alias the ladder's lower steps until the call sites
+   * move onto the role names. */
+  --radius-sm: 4px;
+  --radius-control: 8px;
+  --radius-surface: 12px;
+  --radius: var(--radius-sm);
+  --radius-lg: var(--radius-control);
+
+  /* Tier 2's ambient shadow: the card's own depth, warm ink in the light
+   * half and plain black in the dark one (spec §6.4, DESIGN.md's tiers).
+   * `light-dark()` carries a colour, so it carries the shadow's colour; the
+   * second layer is the light half's ambient wash and paints nothing in the
+   * dark one, where the design's shadow is a single layer. */
+  --shadow-card:
+    0 1px 3px 0 light-dark(rgba(44, 24, 16, 0.05), rgba(0, 0, 0, 0.35)),
+    0 1px 2px -1px light-dark(rgba(44, 24, 16, 0.03), transparent);
+
+  /* The sync badge pastille: a soft container + ink pair. Light keeps the
+   * drafted pistachio/sage values; dark gets a dimmed green container with
+   * light ink so it stays AA on the midnight card. */
+  --sync-badge: light-dark(#E8F5E9, #1E3326);
+  --sync-badge-ink: light-dark(#2E6930, #A8D5B5);
+  --sync-badge-border: light-dark(rgba(46, 105, 48, 0.2), rgba(168, 213, 181, 0.3));
+
+  /* The overlay pair: what a surface floating above the page dims it with,
+   * and the shadow such a raised surface casts. Theme-constant on purpose —
+   * a black scrim reads on light and dark pages alike. The dialog is the
+   * first consumer; whatever floats next (command palette, sheets) reuses
+   * these instead of growing its own. */
+  --scrim: oklch(0 0 0 / 0.4);
+  --overlay-shadow:
+    0 20px 25px -5px oklch(0 0 0 / 0.1), 0 8px 10px -6px oklch(0 0 0 / 0.1);
+  /* The UI voice: Plus Jakarta Sans, self-hosted (the faces are declared
+   * below; the licence notice sits beside them). The system sans follows it
+   * as the fallback, so a reader whose browser never fetches the face still
+   * reads the shell in the face they already have. */
+  --font-ui:
+    "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue",
+    "Noto Sans", Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol",
+    "Noto Color Emoji";
+  /* The brand serif: the manuscript's voice. One home for the stack (R17) —
+   * the prose surface below and the procedural cover's title both read it,
+   * so the two can never drift into different serifs. */
+  --font-serif: "EB Garamond", Georgia, "Times New Roman", serif;
+  /* The keyboard's voice: keycaps, badges, code, dates and the numeric
+   * metadata. IBM Plex Mono is self-hosted (the faces are declared below;
+   * the OFL notice sits beside them), so a keycap's glyph has the same shape
+   * on every machine instead of reading the machine's font packages. The
+   * system mono follows it only as the fallback for a face that never
+   * loads. One home for the stack: a call site reads `font-mono` or the
+   * token, never a family of its own. */
+  --font-mono:
+    "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+}

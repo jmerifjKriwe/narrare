@@ -25,7 +25,11 @@ from sqlalchemy.ext.asyncio import AsyncSession  # noqa: TC002
 from app.api.main import app
 from app.capabilities.writing import router as writing_router
 from app.capabilities.writing import service as writing_service
-from app.capabilities.writing.prompts import PredecessorScene, continuation_prompt
+from app.capabilities.writing.prompts import (
+    PredecessorScene,
+    continuation_prompt,
+    scaffold_length,
+)
 from app.capabilities.writing.repository import EntityRepository
 from app.capabilities.writing.router import (
     _continuation_events,  # pyright: ignore[reportPrivateUsage]  test the stream's finalizer
@@ -34,7 +38,9 @@ from app.capabilities.writing.router import (
 from app.capabilities.writing.schemas import SceneCreate
 from app.capabilities.writing.service import WritingService
 from app.kernel.auth import LOCAL_USER_ID
-from app.kernel.context import BudgetImpossibleError, ContextBudgets
+from app.kernel.content import project_text
+from app.kernel.content.profiles import SCENE_PROFILE_ID
+from app.kernel.context import BudgetImpossibleError, ContextBudgets, allocate
 from app.kernel.contracts.models import Entity, Novel
 from app.kernel.db.session import Session
 from app.kernel.db.testsupport import seed_user
@@ -1068,6 +1074,79 @@ async def test_an_entity_found_by_alias_in_different_case_is_ordered_by_first_oc
     assert "Die Wanderin von der See." in prompt
     assert "Der Schweiger." in prompt
     assert "Nebelgeist" not in prompt  # never named in the tail: excluded
+
+
+async def test_a_name_split_by_marks_is_still_scanned() -> None:
+    """The scan reads the projected tail: a name the stored text splits with
+    emphasis marks (`**Captain** Mira`) still ranks the whole entity."""
+    async with Session() as session:
+        novel = await _fixture_novel(session)
+        service = WritingService(session, LOCAL_USER_ID)
+        session.add(
+            Entity(
+                user_id=LOCAL_USER_ID,
+                novel_id=novel.id,
+                name="Captain Mira",
+                type="character",
+                content="Die Kapitaenin.",
+                aliases=[],
+            )
+        )
+        current = await service.create_chapter(novel.id, "Befehl")
+        scene = await service.create_scene(
+            current.id, _scene_payload("Das Schiff lag still. **Captain** Mira spricht.")
+        )
+        await session.commit()
+
+        prompt = await service.continuation_prompt(
+            scene.id, context_window=8192, max_output_tokens=1024, model="fake"
+        )
+    assert "### Captain Mira (character)" in prompt
+
+
+async def test_a_tail_cut_inside_a_pair_never_leaks_marks() -> None:
+    """A budget cut landing inside a marker pair is tolerant twice over.
+
+    The reader pin: a tail that begins inside a pair has no opener on its own
+    stack, so the projection answers the fragment with the literal stars —
+    never an emphasis mark. The service-level case cuts a body so the
+    `**Captain**` pair straddles `len(body) - scan_window` (the ranking
+    fixture's pinned budgets, so the window is deterministic): the scan
+    neither raises nor ranks the split name from a tail that no longer
+    carries it whole, and the tail's own name still ranks.
+    """
+    # The reader pin: dangling runs project as characters, byte for byte.
+    assert project_text("ptain** Mira spricht.", SCENE_PROFILE_ID) == "ptain** Mira spricht."
+    assert project_text("ain** Captain", SCENE_PROFILE_ID) == "ain** Captain"
+
+    budgets = allocate(context_window=8192, max_output_tokens=1024, model="fake")
+    scan_window = budgets.immediate_text - scaffold_length("Der Nebel", "Schweigen")
+    suffix = "z" * (scan_window - len("ptain** Mira spricht."))
+    body = f"Vorher stand Ruhe. **Captain** Mira spricht.{suffix}"
+    assert body[-scan_window:].startswith("ptain** Mira spricht.")
+
+    async with Session() as session:
+        novel = await _fixture_novel(session)
+        service = WritingService(session, LOCAL_USER_ID)
+        session.add(
+            Entity(
+                user_id=LOCAL_USER_ID,
+                novel_id=novel.id,
+                name="Captain Mira",
+                type="character",
+                content="Die Kapitaenin.",
+                aliases=[],
+            )
+        )
+        current = await service.create_chapter(novel.id, "Schweigen")
+        scene = await service.create_scene(current.id, _scene_payload(body))
+        await session.commit()
+
+        prompt = await service.continuation_prompt(
+            scene.id, context_window=8192, max_output_tokens=1024, model="fake"
+        )
+    assert "### Captain Mira" not in prompt  # the split name is not whole in the tail: no phantom
+    assert "### Mira (character)" in prompt  # the tail's own name still ranks
 
 
 async def test_predecessors_arrive_nearest_first() -> None:

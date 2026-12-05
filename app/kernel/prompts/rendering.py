@@ -332,6 +332,20 @@ def render_source(
         raise PromptRenderError("runtime", str(error)) from error
 
 
+def parse_source(source: str) -> nodes.Template:
+    """Parse one prompt source into its AST — the kernel's one read-side parse.
+
+    The referenced-names walk and the fingerprint's closure both need the
+    tree, never the output. Parsing renders nothing and applies no escaping
+    (Jinja's ``parse`` is not an output path — the AST is byte-identical
+    whichever ``autoescape`` the unused environment carries), so the stated
+    safe default costs nothing and leaves a scanner nothing to flag. The
+    render's own environment is :class:`_RenderEnvironment`, the documented
+    product decision for rendering, untouched here.
+    """
+    return Environment(autoescape=True).parse(source)
+
+
 def referenced_names(source: str) -> frozenset[str]:
     """The names a template source reads — the preview's variable provenance.
 
@@ -343,7 +357,7 @@ def referenced_names(source: str) -> frozenset[str]:
     try:
         # Parse only, nothing renders: the walk reads the AST, no template
         # output ever reaches a page from here.
-        tree = Environment(autoescape=False).parse(source)  # noqa: S701  # nosec B701
+        tree = parse_source(source)
     except TemplateSyntaxError:
         return frozenset()
     return frozenset(node.name for node in tree.find_all(nodes.Name) if node.ctx == "load")
@@ -357,6 +371,7 @@ async def render(
     *,
     novel_id: UUID | None = None,
     source: str | None = None,
+    sources: Mapping[str, str] | None = None,
 ) -> str:
     """Render the prompt ``key`` through the effective chain and return the text.
 
@@ -373,6 +388,17 @@ async def render(
     same scope — another key's override still resolves. A draft that includes
     its own key never reaches this seam: the save gate resolves a key's own
     include to the content under test, refusing the cycle there.
+
+    ``sources`` freezes the include chain to one snapshot
+    (:func:`app.kernel.prompts.prompt_sources`) for the names it holds: the
+    constant closure the fingerprint records. A name outside the map — an
+    include whose target the template computes, conditionally or by
+    concatenation, which no static closure can know — resolves through the
+    live chain exactly as without ``sources``, so overrides the save gate
+    accepts keep rendering; a truly unknown key still earns the loader's
+    ``include-missing``. The entry template stays the caller's ``source=``
+    choice; without ``sources`` the chain walks the effective chain as
+    always, byte for byte today's behavior.
 
     Includes resolve through the same chain in the same scope (same session,
     user and ``novel_id``): the repository owns the preference, and each
@@ -404,7 +430,10 @@ async def render(
     loop = asyncio.get_running_loop()
 
     def include(name: str) -> str:
-        """The include chain: the same walk, one ``effective()`` lookup for the key."""
+        """The include chain: the snapshot's constant closure when frozen,
+        the live walk for everything else."""
+        if sources is not None and name in sources:
+            return sources[name]
         included_spec = registry.spec(name)  # unknown -> KeyError -> include-missing
         row = asyncio.run_coroutine_threadsafe(repository.effective(name, novel_id), loop).result()
         return row.content if row is not None else included_spec.template

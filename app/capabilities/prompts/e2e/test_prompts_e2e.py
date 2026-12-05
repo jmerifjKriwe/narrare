@@ -85,6 +85,10 @@ PASSAGES_ZERO = "Passagen: 0"
 BROKEN_DRAFT = "# Umgestimmt\nDer Text bricht ab.\n{% if entities %}"
 HONEST_DRAFT = "# Umgestimmt\nDu bist ein literarischer Ghost-Writing-Assistent.\n{{tail}}"
 
+# §11.3b: the marked scene — the live test's `chars` fact is the chapter's
+# joined prose, the 26-character normal form, never the 32 stored bytes.
+MARKED_PROSE = "*Mira* ist 34. **Kavic** wartet."
+
 
 def _card(page: Page, key: str):
     return page.locator(f'[data-testid="prompt-card"][data-key="{key}"]')
@@ -369,6 +373,30 @@ def test_the_live_test_answers_through_the_fake_and_limits_the_rate(
     error = editor.get_by_test_id("live-error")
     expect(error).to_contain_text(RATE_LIMITED)
     expect(error).to_contain_text(COOLDOWN)
+
+
+def test_the_extraction_live_test_counts_the_projection_on_a_marked_scene(
+    page: Page, installed: Stack
+) -> None:
+    """§11.3b: the `chars` fact is the chapter's joined prose — the normal
+    form's 26 characters on the marked scene, never the stored 32. One scene
+    per chapter keeps the join unambiguous; the fake answers the extraction."""
+    provider_id = create_fake_provider()
+    create_model(provider_id)
+    novel_id = create_novel("Dead Signal")
+    chapter_id = create_chapter(novel_id, "Nevada Echoes")
+    write_scene(chapter_id, MARKED_PROSE, title="Sub-Basement")
+    goto_prompts(page)
+    _select_novel(page, novel_id)
+    _card(page, "knowledge.extract-entities").click()
+    editor = _editor(page)
+
+    _run_live_test(page, editor)
+    context = editor.get_by_test_id("live-context")
+    expect(context).to_contain_text("Zeichen: 26")
+    # The stored bytes never are the join: the marked body's 32 never show.
+    expect(context).not_to_contain_text("Zeichen: 32")
+    assert_accessible(page)
 
 
 def test_chat_ask_is_global_only_and_the_no_context_door_stands(

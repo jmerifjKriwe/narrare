@@ -11,6 +11,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    Uuid,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
@@ -173,6 +174,10 @@ class ConsistencyFinding(UserOwned):
     detail: Mapped[str | None] = mapped_column(Text)
     # pending | acknowledged | dismissed — the review contract's three states.
     status: Mapped[str] = mapped_column(String(16))
+    # The run that found the finding: a value, no FK (Q6) — the audit row's
+    # own pattern, so the kernel contract never names a capability's table.
+    # NULL is the legacy marker: a finding filed before the wave has no run.
+    run_id: Mapped[UUID | None] = mapped_column(Uuid)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(UTC)
     )

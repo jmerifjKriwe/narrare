@@ -322,20 +322,21 @@ async def list_findings(
 ) -> list[FindingRead]:
     """The novel's findings in one review state; pending is the queue.
 
-    Return them oldest first; raise HTTP 404 for an absent or unowned novel.
+    Return them oldest first, each with its evidence composed; raise HTTP 404
+    for an absent or unowned novel.
     """
     try:
         findings = await service.list_findings(novel_id, status)
     except NotFoundError:
         raise HTTPException(status_code=404, detail="novel not found") from None
-    return [FindingRead.model_validate(finding) for finding in findings]
+    return list(findings)
 
 
 @router.post("/findings/{finding_id}/acknowledge", response_model=FindingRead)
 async def acknowledge_finding(finding_id: UUID, service: ServiceDep) -> FindingRead:
     """Acknowledge: the finding is consumed — seen, the text stays as it is.
 
-    Return the finding; raise HTTP 404 for an absent or unowned finding,
+    Return the composed read; raise HTTP 404 for an absent or unowned finding,
     or HTTP 409 for an already reviewed finding.
     """
     try:
@@ -344,12 +345,12 @@ async def acknowledge_finding(finding_id: UUID, service: ServiceDep) -> FindingR
         raise HTTPException(status_code=404, detail="finding not found") from None
     except FindingAlreadyReviewedError:
         raise HTTPException(status_code=409, detail="finding already reviewed") from None
-    return FindingRead.model_validate(finding)
+    return finding
 
 
 @router.post("/findings/{finding_id}/dismiss", response_model=FindingRead)
 async def dismiss_finding(finding_id: UUID, service: ServiceDep) -> FindingRead:
-    """Dismiss a finding and return its retained row with status dismissed.
+    """Dismiss a finding and return its composed read with status dismissed.
 
     Raise HTTP 404 for an absent or unowned finding, or HTTP 409 if already reviewed.
     """
@@ -359,7 +360,7 @@ async def dismiss_finding(finding_id: UUID, service: ServiceDep) -> FindingRead:
         raise HTTPException(status_code=404, detail="finding not found") from None
     except FindingAlreadyReviewedError:
         raise HTTPException(status_code=409, detail="finding already reviewed") from None
-    return FindingRead.model_validate(finding)
+    return finding
 
 
 @router.post("/entities", response_model=EntityRead, status_code=201)

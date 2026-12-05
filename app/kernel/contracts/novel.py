@@ -134,7 +134,8 @@ class Scene(UserOwned):
     title: Mapped[str] = mapped_column(String(200), default="")
     # Canonical `scene-prose/2` text: paragraphs, hard breaks, emphasis,
     # strong emphasis, thematic breaks and lists. The content pipeline owns
-    # it on both sides; the service normalizes every write.
+    # it on both sides; the service normalizes every write. The format
+    # decision is ADR-106.
     body: Mapped[str] = mapped_column(Text, default="")
     # The drafted overline and in-story datetime: nullable label strings, the
     # ``TimelineEvent.date_label`` pattern — a label, not a timestamp. None is

@@ -255,6 +255,36 @@ def test_a_batch_size_that_is_not_a_whole_number_of_one_or_more_fails_fast(
         OpenAIEmbeddingSettings.from_environment()
 
 
+@pytest.mark.parametrize("value", [None, "  "])
+def test_an_unset_or_blank_dimensions_hint_means_no_hint(
+    monkeypatch: pytest.MonkeyPatch, value: str | None
+) -> None:
+    if value is None:
+        monkeypatch.delenv("NARRE_EMBEDDING_DIMENSIONS", raising=False)
+    else:
+        monkeypatch.setenv("NARRE_EMBEDDING_DIMENSIONS", value)
+    assert OpenAIEmbeddingSettings.from_environment().dimensions is None
+
+
+def test_a_configured_dimensions_hint_is_read_from_the_environment(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("NARRE_EMBEDDING_DIMENSIONS", "384")
+    assert OpenAIEmbeddingSettings.from_environment().dimensions == 384
+
+
+@pytest.mark.parametrize("value", ["0", "-4", "768px", "zwölf", "1.5"])
+def test_a_dimensions_hint_that_is_not_a_whole_number_of_one_or_more_fails_fast(
+    monkeypatch: pytest.MonkeyPatch, value: str
+) -> None:
+    # The hint is sent as ``dimensions`` on the first request; a number below 1
+    # would only be refused there, so startup refuses it first, naming it.
+    monkeypatch.setenv("NARRE_EMBEDDING_DIMENSIONS", value)
+    with pytest.raises(RuntimeError, match="NARRE_EMBEDDING_DIMENSIONS") as refused:
+        OpenAIEmbeddingSettings.from_environment()
+    assert value in str(refused.value)
+
+
 def test_the_description_names_the_model_and_the_endpoint() -> None:
     # The whole line, not the pieces: `"api.openai.com" in described` is the
     # URL-substring shape a sanitizer would use, and static analysis reads it

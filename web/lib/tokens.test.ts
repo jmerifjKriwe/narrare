@@ -2,7 +2,7 @@
 /**
  * The tokens' gate: the shell's colours are the design's, not ours.
  *
- * The norm is `docs/design/stitch/DESIGN.md` (light) and
+ * The norm is `docs/design/system/DESIGN.md` (light) and
  * `docs/design/stitch/dark-tokens.md` (dark, measured). This parses
  * `web/globals.css` and asserts that every pair the spec's §6.2 names
  * resolves to exactly those values, so a token cannot drift into a shade
@@ -281,7 +281,7 @@ const SHADOW_CARD = {
  * their measured values are the ones to keep in mind: the muted ink on the
  * selection wash (4.46:1 light, 3.99:1 dark — the app keeps off it; a row's
  * ink on the wash is foreground ink, the rule the design docs draw —
- * `docs/design/stitch/DESIGN.md`, `dark-tokens.md`) and the hairline
+ * `docs/design/system/DESIGN.md`, `dark-tokens.md`) and the hairline
  * outline (4.05:1 light, 2.25:1 dark — a rule that carries no information
  * of its own, and outside axe's A/AA rule set).
  */

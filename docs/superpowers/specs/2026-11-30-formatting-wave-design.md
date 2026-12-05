@@ -1,8 +1,10 @@
 # Narrare — Formatting wave: italic and bold in scene text (design)
 
 - Status: approved by the product owner on 2026-12-02 — the document as a whole,
-  with Q2's decision of 2026-12-01 (the two-hard-break limit stays). Q1, Q3 and
-  Q4 remain open owner questions (§16). §7.1's word-count treatment is this
+  with Q2's decision of 2026-12-01 (the two-hard-break limit stays). Amended
+  on 2026-12-03 after the Stitch round: the owner decided Q1, Q3 and Q4 (§16),
+  and §10 carries the round's outcome with the checkpoint decisions D1–D6.
+  §7.1's word-count treatment is this
   document's call (M3), resting on the quality concept's rule D1; the
   `SourceVersion` content hash stays that concept's open question (§5.8), and
   this document only recommends the stored text.
@@ -11,11 +13,14 @@
   independent review; approved by the owner on 2026-12-02.
 - Corrected: 2026-12-02, after the PR review — §7.2 (the continuation's entity
   scan reads the normal form) and §7.3 (marker costs).
+- Amended: 2026-12-03 — the Stitch round's archive and the owner's checkpoint
+  (§10); Q1, Q3 and Q4 decided (§16).
 - Type: Wave design, **Lane A** — a new user-visible surface (the formatting
   control), so: design doc, plan, one implementer and one reviewer per task, one
   whole-branch review, a new E2E leg (`AGENTS.md:112-115`).
-- Design authority: Stitch. No draft carries the control today; the Stitch round
-  is the wave's first task (§10, ROADMAP "Drafts before code").
+- Design authority: Stitch. The formatting control's drafts were drawn by the
+  2026-12-03 round and are archived under `docs/design/stitch/screens/writing/`
+  (§10); the port follows them for the control's design.
 - Depends on:
   [the AI quality architecture concept](2026-11-30-evidence-based-ai-quality-architecture-design.md)
   (its rule D1): evidence and anchor resolution, deterministic metrics, the word
@@ -476,7 +481,7 @@ to the demo chapters.
   (`:10`, `:12`). The format has no underscore, and the parser owns every paste
   (below); the editor extends both marks so that only the asterisk **input**
   rules remain.
-- **Typing Markdown converts (proposal — open, §16 Q1).** TipTap's stock asterisk
+- **Typing Markdown converts (decided, §16 Q1).** TipTap's stock asterisk
   input rules stay, as installed (`italic :6`, `bold :8`; the regexes were run
   over the typed forms): they convert `*word*` and `**word**` when the opening
   stars follow a space or the paragraph's start, and nothing else. `***word***`,
@@ -488,9 +493,8 @@ to the demo chapters.
   pair typed where the stock rule does not fire stays literal, is stored escaped,
   and reads back literal — what was typed is what is seen. Typed text is the one
   input that does not go through the parser: the stock rules are TipTap's own,
-  narrower than §5 (`(*x*)` pasted is `em`, typed it is literal). This is the
-  stock behaviour the owner decides on in Q1; the alternative is literal text
-  until the control or the shortcut is used.
+  narrower than §5 (`(*x*)` pasted is `em`, typed it is literal). Decided by
+  the owner (2026-12-03, §16 Q1): typing converts.
 - **Paste.** A plain-text paste goes through the parser instead of the stock
   paste rules, so pasted text, imported text and model text mean the same thing.
   The installed `prosemirror-view` 1.43.0 offers `handlePaste`,
@@ -639,14 +643,39 @@ dialogue, as a whole italic paragraph and nested; the ghost preview carrying
 face or a decision); and a gap ledger for what the control's neighbourhood shows
 but the wave does not build.
 
+**The round and the checkpoint (2026-12-03).** The round ran on 2026-12-03 —
+21 Stitch calls (18 in phase 1, 3 in the correction round) — and produced the
+eight authoritative screens archived under `docs/design/stitch/screens/writing/`:
+`a-floating-light`/`a-floating-dark` (the control over a selection),
+`states-light`/`states-dark`, `faces-light`/`faces-dark` and
+`ghost-light`/`ghost-dark`. Placement variants B (a fixed row under the ribbon)
+and C (the toggles in the ribbon) were generated, audited and rejected —
+considered, not chosen; the wave's gap ledger records them and the rounds'
+scatter. Decided at the owner's checkpoint, which gates the port:
+
+- **D1** — placement A: the floating bar above the selection.
+- **D2** — the shortcuts ride the toggles as keycaps.
+- **D3** — pressed in the dark theme: the massive amber button.
+- **D4** — the ghost preview's faces as drafted: `em` upright in the italic
+  ghost, `strong` a heavier italic; after Tab the normal faces; a literal
+  asterisk while streaming.
+- **D5** — 600 stays the bold cut.
+- **D6** — the read-only note verbatim: „Nur lesen — diese Szene ist gesperrt“.
+
+The wave's gap ledger:
+[`../../design/stitch/gaps/2026-12-03-formatting-wave.md`](../../design/stitch/gaps/2026-12-03-formatting-wave.md).
+
 **Requirements on the draft — not a design:**
 
-- *Placement* is the round's; whether it is the owner's checkpoint before the
-  port is open (§16 Q3): a selection-floating toolbar (the architecture's
-  suggestion), a toolbar row, the ribbon, or a combination.
+- *Placement* was the round's, behind the owner's checkpoint: the checkpoint
+  before the port was decided yes (§16 Q3), and it decided the placement
+  (D1): the selection-floating bar, the architecture's suggestion. A toolbar
+  row (variant B) and the ribbon (variant C) were generated and rejected; a
+  combination was considered and not generated.
 - *Keyboard:* the toggles are reachable and operable by keyboard alone; `Mod-b`
   and `Mod-i` work everywhere the prose does; the ghost's Tab-accepts contract
-  and the leave guard's Esc stay intact (`SceneEditor.tsx:684-705`).
+  and the leave guard's Esc stay intact (`SceneEditor.tsx:684-705`). The
+  keycaps are decided (D2): they ride the toggles.
 - *Accessibility:* the toolbar is a React Aria Components `Toolbar`
   (`2026-10-22-frontend-design.md:148-156`); each toggle has a name and a pressed
   state; names are spoken in the manuscript's or the interface's language per the
@@ -654,8 +683,10 @@ but the wave does not build.
 - *Faces:* `em` is EB Garamond italic 400 and `strong` is the heaviest upright
   cut shipped (600) — both already self-hosted, with a 600 italic cut for both
   marks on one span (`web/globals.css:558-603`); the draft shows them at those
-  cuts and decides whether 600 reads as bold enough.
-- *Zen:* shows no control unless the round drafts one; the shortcuts work there.
+  cuts and decides whether 600 reads as bold enough. Decided (D4, D5): the
+  ghost faces as drafted; 600 stays.
+- *Zen:* shows no control unless the round drafts one; the shortcuts work
+  there. Decided: no control; the shortcuts only.
 - *Copy:* the round may draw German labels; the three catalogs carry the names
   (§11.3).
 
@@ -862,7 +893,8 @@ document's proposal stands in brackets.
   no prompt change. The analyses read the normal form (D4), and so do the
   prompt page's two live tests, through the same join (§7.2).
 - **M5** (document) — The underscore input rules and every stock paste rule go; a
-  plain-text paste goes through the parser. Whether typing converts is Q1.
+  plain-text paste goes through the parser. Typing converts (Q1, decided
+  2026-12-03).
 - **M6** (document) — The normal form deletes and never rewrites (§5.8); quote
   offsets count in its coordinates; the editor maps them to its own positions
   directly; the stored span is derived, never stored.
@@ -877,20 +909,14 @@ document's proposal stands in brackets.
 - **Q2** (owner) — The known limit of two consecutive hard breaks stays; the wave
   adds no third marker (§5.7), and W4's gap row 22 stays unchanged.
 
-**Open — only the owner decides:**
+**Decided by the owner on 2026-12-03:**
 
-- **Q1** (open) — Should typing `*word*` convert as you type — the stock rules of
-  §6, with their limits — or stay literal text until the author uses the control
-  or the shortcut? [Proposal: convert; the stock rules are what every Markdown
-  author expects, and what does not convert stays literal as typed.]
-- **Q3** (open) — Should the Stitch round's placement of the control be a
-  checkpoint decision before the port (as in W4), or may the round's first output
-  be ported? [Proposal: a checkpoint, as in W4.]
-- **Q4** (open) — On the first saving edit, should the serializer preserve a
-  foreign star layout of a stored paragraph (a `\*` the grammar does not need, a
-  run longer than the shortest emission) instead of re-laying it out? [Proposal:
-  no; §12 names the bytes it rewrites, and preserving each paragraph's original
-  characters is what the document model does not carry (M7, §12).]
+- **Q1** (owner) — Typing converts: `*wort*` becomes italic as it is typed, the
+  stock rules of §6 with their limits.
+- **Q3** (owner) — A checkpoint before the port, as in W4; the checkpoint of
+  2026-12-03 decided the placement (§10).
+- **Q4** (owner) — No preservation: a foreign star layout is re-laid-out at the
+  first saving edit (§12).
 
 ## 17. Left to the builder and the plan
 

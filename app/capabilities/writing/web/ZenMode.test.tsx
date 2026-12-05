@@ -370,6 +370,28 @@ describe("the focus presets — dim honestly, cycle honestly", () => {
   });
 });
 
+describe("zen draws no formatting chrome — the room's prose stands alone", () => {
+  it("no floating bar and no static row reach the room, presets included", async () => {
+    renderZen();
+    const box = await screen.findByRole("textbox", { name: de["writing.workspace.editor.proseLabel"] });
+    await waitFor(() => expect(box.textContent).toContain("Dritter Absatz"));
+    // The room passes `showControl={false}`: the drafts draw no formatting
+    // in zen, and the owner decided shortcuts only (commit 3's deliberate
+    // behavior change — the chrome is gone, Mod-b/Mod-i keep working).
+    expect(screen.queryByRole("toolbar")).toBeNull();
+    expect(screen.queryByRole("group", { name: de["writing.workspace.editor.blockFormatting"] })).toBeNull();
+    for (const preset of [
+      de["writing.workspace.zen.focus.paragraph"],
+      de["writing.workspace.zen.focus.sentence"],
+      de["writing.workspace.zen.focus.normal"],
+    ]) {
+      fireEvent.click(screen.getByRole("button", { name: preset }));
+      expect(screen.queryByRole("toolbar")).toBeNull();
+      expect(screen.queryByRole("group", { name: de["writing.workspace.editor.blockFormatting"] })).toBeNull();
+    }
+  });
+});
+
 describe("the soundscape — disabled with the gap note (row 12, INTERIM #877)", () => {
   it("the control ships disabled, locked, with the drafted note", async () => {
     renderZen();

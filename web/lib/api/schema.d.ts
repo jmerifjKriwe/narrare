@@ -365,7 +365,7 @@ export interface paths {
          * Acknowledge Finding
          * @description Acknowledge: the finding is consumed — seen, the text stays as it is.
          *
-         *     Return the finding; raise HTTP 404 for an absent or unowned finding,
+         *     Return the composed read; raise HTTP 404 for an absent or unowned finding,
          *     or HTTP 409 for an already reviewed finding.
          */
         post: operations["acknowledge_finding_api_knowledge_findings__finding_id__acknowledge_post"];
@@ -386,7 +386,7 @@ export interface paths {
         put?: never;
         /**
          * Dismiss Finding
-         * @description Dismiss a finding and return its retained row with status dismissed.
+         * @description Dismiss a finding and return its composed read with status dismissed.
          *
          *     Raise HTTP 404 for an absent or unowned finding, or HTTP 409 if already reviewed.
          */
@@ -431,7 +431,8 @@ export interface paths {
          * List Findings
          * @description The novel's findings in one review state; pending is the queue.
          *
-         *     Return them oldest first; raise HTTP 404 for an absent or unowned novel.
+         *     Return them oldest first, each with its evidence composed; raise HTTP 404
+         *     for an absent or unowned novel.
          */
         get: operations["list_findings_api_knowledge_novels__novel_id__findings_get"];
         put?: never;
@@ -2295,6 +2296,33 @@ export interface components {
          */
         ErrorCode: "archive_invalid" | "budget-refused" | "default-profile" | "document-empty" | "embedding-mismatch" | "embedding-not-configured" | "entity-invalid" | "entity-type-required" | "entity-type-unknown" | "extraction-failed" | "job-lane-busy" | "key-unavailable" | "llm-not-configured" | "mode-unknown" | "model-not-found" | "no-context" | "not-found" | "order_mismatch" | "output-profile" | "prompt-refused" | "provider-auth" | "provider-error" | "provider-has-models" | "provider-unavailable" | "rate-limited" | "relation-duplicate" | "relation-limit" | "relation-target-invalid" | "scene_conflict" | "session-closed" | "suggestion-mismatch" | "target_not_empty" | "unknown";
         /**
+         * EvidenceRead
+         * @description One finding's quote, as the read model answers it: the reading and its
+         *     stored context, the scene it resolved in, the source version's content
+         *     stamp and the re-check's verdict — ``stale`` derived when the scene is
+         *     gone, the stored state otherwise.
+         */
+        EvidenceRead: {
+            /** Prefix */
+            prefix: string;
+            /** Quote */
+            quote: string;
+            /**
+             * Resolution
+             * @enum {string}
+             */
+            resolution: "current" | "shifted" | "ambiguous" | "stale";
+            /**
+             * Scene Id
+             * Format: uuid
+             */
+            scene_id: string;
+            /** Source Hash */
+            source_hash: string;
+            /** Suffix */
+            suffix: string;
+        };
+        /**
          * ExportDone
          * @description The receipt of a path export: where it went and how much.
          */
@@ -2370,6 +2398,8 @@ export interface components {
             created_at: string;
             /** Detail */
             detail: string | null;
+            /** Evidence */
+            evidence: components["schemas"]["EvidenceRead"][];
             /**
              * Id
              * Format: uuid
@@ -2380,6 +2410,8 @@ export interface components {
              * Format: uuid
              */
             novel_id: string;
+            /** Run Id */
+            run_id: string | null;
             /** Status */
             status: string;
             /** Summary */

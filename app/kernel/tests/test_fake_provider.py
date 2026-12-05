@@ -27,6 +27,9 @@ from app.kernel.llm.contract import (
     single_line,
 )
 from app.kernel.llm.fake import (
+    _MARKED_CONTINUATION_TEXT,  # pyright: ignore[reportPrivateUsage]  the exact answer is the contract
+    DEMO_CONTINUATION_INSTRUCTION,
+    MARKED_CONTINUATION_INSTRUCTION,
     STREAM_CHUNK_DELAY_ENV,
     FakeProvider,
     _last_user_text,  # pyright: ignore[reportPrivateUsage]  the body read is the unit under test
@@ -263,6 +266,7 @@ async def test_a_consistency_prompt_gets_one_finding_per_contradicted_name() -> 
             {
                 "summary": "Mira: 34 vs. 37",
                 "detail": '"Mira ist 34" vs. "Mira ist 37"',
+                "quotes": [{"quote": "Mira ist 34"}, {"quote": "Mira ist 37"}],
             }
         ]
     }
@@ -310,6 +314,7 @@ async def test_scene_markers_are_no_claims_so_only_the_named_claim_contradicts()
             {
                 "summary": "Mira: 34 vs. 37",
                 "detail": '"Mira ist 34" vs. "Mira ist 37"',
+                "quotes": [{"quote": "Mira ist 34"}, {"quote": "Mira ist 37"}],
             }
         ]
     }
@@ -335,6 +340,7 @@ async def test_a_claim_verb_binds_past_and_present_readings() -> None:
             {
                 "summary": "Mira: 34 vs. 37",
                 "detail": '"Mira war 34" vs. "Mira ist 37"',
+                "quotes": [{"quote": "Mira war 34"}, {"quote": "Mira ist 37"}],
             }
         ]
     }
@@ -358,6 +364,35 @@ async def test_a_plural_subject_is_one_claim_not_its_last_name() -> None:
             {
                 "summary": "Mira und Tom: 34 vs. 37",
                 "detail": '"Mira und Tom sind 34" vs. "Mira und Tom sind 37"',
+                "quotes": [
+                    {"quote": "Mira und Tom sind 34"},
+                    {"quote": "Mira und Tom sind 37"},
+                ],
+            }
+        ]
+    }
+
+
+async def test_a_repeated_reading_is_quoted_once() -> None:
+    """The same reading twice in the text is one quote: the readings dict is
+    deduplicated by number, and the answer quotes each distinct reading once."""
+    prompt = (
+        "PURPOSE: check-consistency\n\n"
+        "Find the contradictions.\n\n"
+        "Chapter: Ankunft\n"
+        "Text:\n"
+        "SOURCE: Mira ist 34. Später sagt sie: Mira ist 34 noch immer.\n\n"
+        "Chapter: Später\n"
+        "Text:\n"
+        "SOURCE: Mira ist 37 und will fort.\n"
+    )
+
+    assert json.loads(await _answer(prompt)) == {
+        "items": [
+            {
+                "summary": "Mira: 34 vs. 37",
+                "detail": '"Mira ist 34" vs. "Mira ist 37"',
+                "quotes": [{"quote": "Mira ist 34"}, {"quote": "Mira ist 37"}],
             }
         ]
     }
@@ -931,6 +966,38 @@ async def test_demo_continuation_contract_does_not_depend_on_editable_template_h
         "I held my breath, waiting for Lila to answer. "
         "Her voice came through a heartbeat later, thin with static."
     )
+
+
+async def test_the_marked_contract_answers_its_exact_text() -> None:
+    """The marked contract: its exact instruction line answers the marked text.
+
+    The answer carries `*` and `**` pairs; its first piece ends mid-pair — the
+    opener is on the wire while the closer is not yet, what the tolerant
+    streaming face must show as a literal star. The plain demo instruction
+    keeps its own answer, and a near miss keeps the default continuation.
+    """
+    prompt = f"A marked continuation frame.\n{MARKED_CONTINUATION_INSTRUCTION}"
+
+    assert await _answer(prompt) == _MARKED_CONTINUATION_TEXT
+    assert "".join(FakeProvider.MARKED_CHUNKS) == _MARKED_CONTINUATION_TEXT
+    # The first boundary falls inside the first pair: the opener is on the
+    # wire, and nothing in the piece closes it.
+    first = FakeProvider.MARKED_CHUNKS[0]
+    assert first.startswith("*")
+    assert "*" not in first[1:]
+    # Both pair shapes ride the answer: one `*…*` opener, one `**…**` pair.
+    assert _MARKED_CONTINUATION_TEXT.startswith("*Mira")
+    assert "**" in _MARKED_CONTINUATION_TEXT
+
+    # The plain demo contract keeps its own answer — the two lines never blur.
+    assert await _answer(f"Frame.\n{DEMO_CONTINUATION_INSTRUCTION}") == (
+        "Somewhere behind the console a relay clicked, once. "
+        "I held my breath, waiting for Lila to answer. "
+        "Her voice came through a heartbeat later, thin with static."
+    )
+    # No other prompt matches: a near miss keeps the default continuation.
+    near_miss = f"Frame.\n{MARKED_CONTINUATION_INSTRUCTION} Bitte."
+    assert await _answer(near_miss) == "".join(FakeProvider.CHUNKS)
 
 
 async def test_an_unmarked_prompt_with_many_sources_quotes_the_first() -> None:

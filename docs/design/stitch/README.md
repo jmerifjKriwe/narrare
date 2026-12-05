@@ -32,6 +32,12 @@ Each screen is a pair in `screens/<area>/`:
   and `entity-create-dialog`, each light and dark; git history keeps it. The
   brief with the round's screen records:
   `docs/superpowers/specs/2026-11-24-entity-interview-stitch-brief.md`.
+  The 2026-12-03 formatting round adds the formatting control's drafts — the
+  selection-floating toolbar, its states reference, the prose faces and the
+  ghost preview, each light and dark; `workspace-scene-centric` (plus dark) and
+  `workspace-states` remain the workspace's own authority. The round's
+  checkpoint decisions and the wave's gap ledger:
+  [`gaps/2026-12-03-formatting-wave.md`](gaps/2026-12-03-formatting-wave.md).
   The 2026-11-14 `cover-system` sheet is a clarification of the cover object, not
   a screen template: Stitch offers it only as a downscaled export (412×1600 of a
   2560×9934 desktop canvas), so its preview is a thumbnail and the HTML is the
@@ -111,6 +117,14 @@ Documents from the same project are under [`documents/`](documents/):
 |  | [`workspace-book-settings`](screens/writing/workspace-book-settings.webp) | Buch-Einstellungen, Modal | 2048 px |
 |  | [`zen-focus-2`](screens/writing/zen-focus-2.webp) | Zen-Fokus V2, ohne Sepia | 2048 px |
 |  | [`zen-focus-2-dark`](screens/writing/zen-focus-2-dark.webp) | Zen-Fokus V2 (Midnight Ink, ohne Sepia) | 2540 px |
+|  | [`a-floating-light`](screens/writing/a-floating-light.webp) | Schreib-Workspace — Auswahl-Leiste (Kursiv & Fett) — Narrare, maßgeblich Formatierungswelle | 2048 px |
+|  | [`a-floating-dark`](screens/writing/a-floating-dark.webp) | Schreib-Workspace — Auswahl-Leiste (Kursiv & Fett, Midnight Ink) — Narrare, maßgeblich Formatierungswelle | 2048 px |
+|  | [`states-light`](screens/writing/states-light.webp) | Formatierung — Zustände (Narrare), maßgeblich Formatierungswelle | 2162 px |
+|  | [`states-dark`](screens/writing/states-dark.webp) | Formatierung — Zustände (Midnight Ink) — Narrare, maßgeblich Formatierungswelle | 2604 px |
+|  | [`faces-light`](screens/writing/faces-light.webp) | Kursiv und Fett — die Text-Gesichter (Schriftmuster) — Narrare, maßgeblich Formatierungswelle | 2844 px |
+|  | [`faces-dark`](screens/writing/faces-dark.webp) | Kursiv und Fett — die Text-Gesichter (Midnight Ink) — Narrare, maßgeblich Formatierungswelle | 2508 px |
+|  | [`ghost-light`](screens/writing/ghost-light.webp) | Vorschau mit Betonung — Narrare, maßgeblich Formatierungswelle | 2048 px |
+|  | [`ghost-dark`](screens/writing/ghost-dark.webp) | Vorschau mit Betonung (Midnight Ink) — Narrare, maßgeblich Formatierungswelle | 2048 px |
 | Editing and revision | [`editorial-comments`](screens/editing/editorial-comments.webp) | Lektorats- & Kommentar-Workspace | 3878 px |
 |  | [`revision-history`](screens/editing/revision-history.webp) | Revisions- & Diff-Historie (Time-Machine) | 4038 px |
 | Knowledge and lore | [`knowledge-ai-dock`](screens/knowledge/knowledge-ai-dock.webp) | Knowledge- & KI-Dock | 3172 px |

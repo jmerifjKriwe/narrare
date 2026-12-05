@@ -34,3 +34,7 @@ regexes = [
   '''5c1ab9576e04783b33634f70e530a8c855010964a35c2e84a1b432df138af3d4''',
   '''5402555cb30d0db0f12a42a2b0c56677e7b6ecb84111b04c81083b6c6252b323''',
 ]
+# Historical test-fixture catalog (removed) containing SHA256 hashes, not secrets.
+paths = [
+  '''app/kernel/testing/assets/test-catalog\.json''',
+]

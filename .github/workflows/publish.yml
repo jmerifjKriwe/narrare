@@ -793,10 +793,12 @@ jobs:
       issues: write
     timeout-minutes: 5
     steps:
-      - name: Open, update or close the ci/publish issue
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Collect publish result
+        id: result
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GH_REPO: ${{ github.repository }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           TAG: ${{ needs.resolve.outputs.tag || inputs.tag || github.ref_name }}
           RESOLVE_RESULT: ${{ needs.resolve.result }}
@@ -819,20 +821,27 @@ jobs:
           note "container-upgrade" "$CONTAINER_UPGRADE_RESULT"
           note "container-external" "$CONTAINER_EXTERNAL_RESULT"
           note "publish" "$PUBLISH_RESULT"
-          title="Publish failed: $TAG"
-          gh label list --search ci/publish --json name --jq '.[].name' | grep -qx ci/publish || gh label create ci/publish --description "A publish run failed" --color D93F0B
-          # shellcheck disable=SC2016 # jq $title, not a shell expansion
-          existing=$(gh issue list --label ci/publish --state open --limit 100 --json number,title \
-            | jq -r --arg title "$title" 'first(.[] | select(.title == $title) | .number) // empty')
+          echo "title=Publish failed: $TAG" >> "$GITHUB_OUTPUT"
           if [ -n "$failed" ]; then
-            body=$(printf 'Publish not green: %s\n\nTag: %s\nNot green jobs: %s\n' "$RUN_URL" "$TAG" "$failed")
-            if [ -n "$existing" ]; then
-              gh issue comment "$existing" --body "$body"
-            else
-              gh issue create --label ci/publish --title "$title" --body "$body"
-            fi
-          elif [ -n "$existing" ]; then
-            gh issue close "$existing" --comment "Publish green: $RUN_URL (tag $TAG)"
+            echo "failed=true" >> "$GITHUB_OUTPUT"
+            {
+              echo "body<<BODY"
+              printf 'Publish not green: %s\n\nTag: %s\nNot green jobs: %s\n' "$RUN_URL" "$TAG" "$failed"
+              echo "BODY"
+            } >> "$GITHUB_OUTPUT"
           else
-            echo "::notice::Publish green; no open ci/publish issue to close."
+            echo "failed=false" >> "$GITHUB_OUTPUT"
+            echo "body=" >> "$GITHUB_OUTPUT"
           fi
+          echo "close_comment=Publish green: $RUN_URL (tag $TAG)" >> "$GITHUB_OUTPUT"
+      - name: Open, update or close the ci/publish issue
+        uses: ./.github/actions/failure-issue # zizmor: ignore[self-repository]
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          label: ci/publish
+          label-color: D93F0B
+          label-description: A publish run failed
+          title: ${{ steps.result.outputs.title }}
+          body: ${{ steps.result.outputs.body }}
+          close-comment: ${{ steps.result.outputs.close_comment }}
+          failed: ${{ steps.result.outputs.failed }}

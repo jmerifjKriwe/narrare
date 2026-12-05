@@ -242,6 +242,12 @@ class LlmCall(UserOwned):
     novel_id: Mapped[UUID | None] = mapped_column(Uuid)
     # No FK on purpose either: a log row outlives its profile the same way.
     profile_id: Mapped[UUID | None] = mapped_column(Uuid)
+    # The job the lane drove when the call rode one, and the run row the call
+    # belonged to — both values, no FK (the novel_id pattern): a log row
+    # outlives them, and the kernel audit never names a capability's table.
+    # NULL for a call outside a job-driven run.
+    job_id: Mapped[UUID | None] = mapped_column(Uuid)
+    run_id: Mapped[UUID | None] = mapped_column(Uuid)
     # What the capability named for this call: "knowledge.extract-entities"
     # and friends.
     task_key: Mapped[str] = mapped_column(String(100))

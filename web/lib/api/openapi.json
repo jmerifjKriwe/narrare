@@ -947,6 +947,52 @@
         "title": "ErrorCode",
         "type": "string"
       },
+      "EvidenceRead": {
+        "description": "One finding's quote, as the read model answers it: the reading and its\nstored context, the scene it resolved in, the source version's content\nstamp and the re-check's verdict — ``stale`` derived when the scene is\ngone, the stored state otherwise.",
+        "properties": {
+          "prefix": {
+            "title": "Prefix",
+            "type": "string"
+          },
+          "quote": {
+            "title": "Quote",
+            "type": "string"
+          },
+          "resolution": {
+            "enum": [
+              "current",
+              "shifted",
+              "ambiguous",
+              "stale"
+            ],
+            "title": "Resolution",
+            "type": "string"
+          },
+          "scene_id": {
+            "format": "uuid",
+            "title": "Scene Id",
+            "type": "string"
+          },
+          "source_hash": {
+            "title": "Source Hash",
+            "type": "string"
+          },
+          "suffix": {
+            "title": "Suffix",
+            "type": "string"
+          }
+        },
+        "required": [
+          "quote",
+          "prefix",
+          "suffix",
+          "scene_id",
+          "source_hash",
+          "resolution"
+        ],
+        "title": "EvidenceRead",
+        "type": "object"
+      },
       "ExportDone": {
         "description": "The receipt of a path export: where it went and how much.",
         "properties": {
@@ -1092,6 +1138,13 @@
             ],
             "title": "Detail"
           },
+          "evidence": {
+            "items": {
+              "$ref": "#/components/schemas/EvidenceRead"
+            },
+            "title": "Evidence",
+            "type": "array"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -1101,6 +1154,18 @@
             "format": "uuid",
             "title": "Novel Id",
             "type": "string"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
           },
           "status": {
             "title": "Status",
@@ -1117,6 +1182,8 @@
           "summary",
           "detail",
           "status",
+          "run_id",
+          "evidence",
           "created_at"
         ],
         "title": "FindingRead",
@@ -6441,7 +6508,7 @@
     },
     "/api/knowledge/findings/{finding_id}/acknowledge": {
       "post": {
-        "description": "Acknowledge: the finding is consumed — seen, the text stays as it is.\n\nReturn the finding; raise HTTP 404 for an absent or unowned finding,\nor HTTP 409 for an already reviewed finding.",
+        "description": "Acknowledge: the finding is consumed — seen, the text stays as it is.\n\nReturn the composed read; raise HTTP 404 for an absent or unowned finding,\nor HTTP 409 for an already reviewed finding.",
         "operationId": "acknowledge_finding_api_knowledge_findings__finding_id__acknowledge_post",
         "parameters": [
           {
@@ -6485,7 +6552,7 @@
     },
     "/api/knowledge/findings/{finding_id}/dismiss": {
       "post": {
-        "description": "Dismiss a finding and return its retained row with status dismissed.\n\nRaise HTTP 404 for an absent or unowned finding, or HTTP 409 if already reviewed.",
+        "description": "Dismiss a finding and return its composed read with status dismissed.\n\nRaise HTTP 404 for an absent or unowned finding, or HTTP 409 if already reviewed.",
         "operationId": "dismiss_finding_api_knowledge_findings__finding_id__dismiss_post",
         "parameters": [
           {
@@ -6625,7 +6692,7 @@
     },
     "/api/knowledge/novels/{novel_id}/findings": {
       "get": {
-        "description": "The novel's findings in one review state; pending is the queue.\n\nReturn them oldest first; raise HTTP 404 for an absent or unowned novel.",
+        "description": "The novel's findings in one review state; pending is the queue.\n\nReturn them oldest first, each with its evidence composed; raise HTTP 404\nfor an absent or unowned novel.",
         "operationId": "list_findings_api_knowledge_novels__novel_id__findings_get",
         "parameters": [
           {

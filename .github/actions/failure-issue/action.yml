@@ -1,0 +1,69 @@
+name: Failure issue
+description: >-
+  Open, comment on, or close a single GitHub issue that tracks a workflow
+  failure. The caller decides when a run counts as failed and what the issue
+  says; this action only carries the label/dedupe/open-comment-close mechanics
+  so every workflow reports failures the same way.
+
+inputs:
+  token:
+    description: Token with issues:write (and contents:read for gh).
+    required: true
+  label:
+    description: Issue label that identifies this failure series.
+    required: true
+  label-color:
+    description: Color for the label when it must be created.
+    required: true
+  label-description:
+    description: Description for the label when it must be created.
+    required: true
+  title:
+    description: Issue title; also the dedupe key together with the label.
+    required: true
+  body:
+    description: Comment/body to post when the run failed.
+    required: true
+  close-comment:
+    description: Comment to post when closing the issue on a green run.
+    required: true
+  failed:
+    description: "'true' when the run failed and the issue should be open."
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Open, update or close the failure issue
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        GH_REPO: ${{ github.repository }}
+        LABEL: ${{ inputs.label }}
+        LABEL_COLOR: ${{ inputs.label-color }}
+        LABEL_DESCRIPTION: ${{ inputs.label-description }}
+        TITLE: ${{ inputs.title }}
+        BODY: ${{ inputs.body }}
+        CLOSE_COMMENT: ${{ inputs.close-comment }}
+        FAILED: ${{ inputs.failed }}
+      run: |
+        set -euo pipefail
+        # `gh issue create --label` fails when the label does not exist, so
+        # ensure it is there before the real lookup; a failed lookup must not
+        # be swallowed.
+        gh label list --search "$LABEL" --json name --jq '.[].name' | grep -qx "$LABEL" \
+          || gh label create "$LABEL" --description "$LABEL_DESCRIPTION" --color "$LABEL_COLOR"
+        # shellcheck disable=SC2016 # jq $title, not a shell expansion
+        existing=$(gh issue list --label "$LABEL" --state open --limit 100 --json number,title \
+          | jq -r --arg title "$TITLE" 'first(.[] | select(.title == $title) | .number) // empty')
+        if [ "$FAILED" = "true" ]; then
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --body "$BODY"
+          else
+            gh issue create --label "$LABEL" --title "$TITLE" --body "$BODY"
+          fi
+        elif [ -n "$existing" ]; then
+          gh issue close "$existing" --comment "$CLOSE_COMMENT"
+        else
+          echo "::notice::Run green; no open $LABEL issue to close."
+        fi

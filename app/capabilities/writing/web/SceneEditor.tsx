@@ -89,6 +89,20 @@
  * open state stands the ghost down on Esc, and the prose locks while it
  * stands (the slices were cut at open). Nothing is written until confirm,
  * and Cancel leaves the typed marker as literal text.
+ *
+ * The floating formatting control (the drafting round's port, D1–D6): the
+ * bar floats above the selection while the prose is editable and the
+ * selection is non-empty — placement A, the archived drafts' answer — and
+ * hides at an empty caret, under a lock, and in zen (`showControl=false`,
+ * the room's drafts draw no formatting; the owner decided shortcuts only).
+ * Its two toggles carry the drafted keycaps and the keyboard-focus tooltip
+ * (row 7), pressed faces on the primary pair (D3). The lists wave's static
+ * row keeps the block commands under its own catalog name (row 11), so the
+ * two bars never share a name. The confirmed split's lock shows the
+ * read-only note where the states sheet draws it, instead of the chrome
+ * (D6) — a scene lock's face, never the zen swap's transient one. The
+ * ghost's pending preview wears the drafted faces (D4) scoped by
+ * `scene-ghost-prose`, so the accepted prose keeps its own.
  */
 import { EditorContent, useEditor, useEditorState } from "@tiptap/react";
 import { Extension, type Editor } from "@tiptap/core";
@@ -97,7 +111,8 @@ import type { Node } from "@tiptap/pm/model";
 import type { EditorState, Selection } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import StarterKit from "@tiptap/starter-kit";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Toolbar } from "react-aria-components";
+import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState } from "react";
 
 import { aiSetupPath } from "@shell/lib/api/errors";
 import { canonicalize, SCENE_PROFILE_ID } from "@shell/lib/content";
@@ -156,6 +171,52 @@ export function ghostTabAccepts(state: EditorState): boolean {
   const { $from } = selection;
   if ($from.depth !== 1 || $from.parent.type.name !== "paragraph") return false;
   return $from.index(0) === state.doc.childCount - 1 && $from.pos === $from.end();
+}
+
+/** The bar's gap under the seat — the one number the seat's style and the
+ *  seat's guard share, so neither can drift. */
+const BAR_GAP = 10;
+
+/** The prose's scroll region: the nearest ancestor that scrolls — the
+ *  workspace stage's overflow-y-auto column — falling back to the prose
+ *  element itself when nothing up the tree scrolls. */
+function proseScrollRegion(dom: HTMLElement): HTMLElement {
+  let node: HTMLElement | null = dom;
+  while (node !== null) {
+    const overflowY = getComputedStyle(node).overflowY;
+    if (overflowY === "auto" || overflowY === "scroll") return node;
+    node = node.parentElement;
+  }
+  return dom;
+}
+
+/** The floating control's seat (D1 — placement A): the selection's viewport
+ *  rectangle read from the live view, the bar's anchor above it. Null when
+ *  the selection is empty (the bar hides), when the view cannot answer yet,
+ *  when the selection has left the prose's scroll region, or when the bar's
+ *  full rendered face (seat − gap − measured height) would sit above the
+ *  region's top — a seat 5px below the bounds passes the top check alone
+ *  while the whole toolbar renders over the chrome above the prose. A
+ *  not-yet-measured height lets the seat check stand in; the mounted bar
+ *  measures itself and the next seat run carries the real face. */
+function selectionAnchor(
+  instance: Editor,
+  barHeight: number | null,
+): { top: number; midX: number } | null {
+  const { from, to } = instance.state.selection;
+  if (from === to) return null;
+  try {
+    const start = instance.view.coordsAtPos(from);
+    const end = instance.view.coordsAtPos(to);
+    const top = Math.min(start.top, end.top);
+    const region = proseScrollRegion(instance.view.dom);
+    const bounds = region.getBoundingClientRect();
+    if (top < bounds.top || top > bounds.bottom) return null;
+    if (barHeight !== null && top - BAR_GAP - barHeight < bounds.top) return null;
+    return { top, midX: (start.left + end.right) / 2 };
+  } catch {
+    return null;
+  }
 }
 
 // --- The zen focus dimming (W4 Task 18) -------------------------------------
@@ -383,7 +444,7 @@ function GhostPending({
   const { document } = canonicalize(text, SCENE_PROFILE_ID);
   return (
     <div data-testid="ghost-preview" className="mt-6">
-      <div className={`${GHOST_PROSE} text-justify [&_p+p]:mt-6`}>
+      <div className={`${GHOST_PROSE} scene-ghost-prose text-justify [&_p+p]:mt-6`}>
         <div className="rounded bg-area-writing/5 px-1 py-0.5">
           <SceneProse document={document} trailing={
             <button
@@ -567,6 +628,7 @@ export function SceneEditor({
   focus,
   autoFocus,
   editable = true,
+  showControl = true,
   language = null,
   onSplit,
   splitRequest,
@@ -603,6 +665,11 @@ export function SceneEditor({
    *  unmount. The lock lifts on the same instance, never a remount; the
    *  ghost's Tab acceptance waits with it. Default true: the writing face. */
   editable?: boolean;
+  /** The formatting chrome's door (commit 3): the floating control, the
+   *  static block row and the locked scene's read-only note all render only
+   *  under it. Zen passes false — the room's drafts draw no formatting, the
+   *  shortcuts stay with the prose. Default true: the workspace face. */
+  showControl?: boolean;
   /** The manuscript's language tag, carried on the ProseMirror element so
    *  the prose reads (and is spoken) in its own language. `globals.css`'s
    *  `:lang()` rules pick the faces; absent or null, the prose keeps the
@@ -745,6 +812,10 @@ export function SceneEditor({
     [],
   );
 
+  // The bar's measured height: the seat guard can only reject a boundary
+  // seat once a real face has been measured. Null until then (jsdom's
+  // zero-height mounts never write it).
+  const barHeightRef = useRef<number | null>(null);
   const editor = useEditor({
     extensions: PROSE_EXTENSIONS,
     content: sceneDocFromText(body),
@@ -802,6 +873,9 @@ export function SceneEditor({
   // does not re-render on every transaction, so `isActive` must be subscribed.
   const t = useTranslation();
   const shortcutKey = modShortcutKey();
+  // The keycap's display glyph: the platform label the ghost pill already
+  // spells (Ctrl / Cmd), beside the ARIA token the shortcuts announce.
+  const modifierKey = splitShortcutLabel();
   const reportConstructs =
     pasteReport
       ?.map((construct) =>
@@ -827,8 +901,28 @@ export function SceneEditor({
       bulletList: instance?.isActive("bulletList") ?? false,
       orderedList: instance?.isActive("orderedList") ?? false,
       tabAccepts: instance === null || instance === undefined ? false : ghostTabAccepts(instance.state),
+      // The bar's eligibility: a standing non-empty selection while the
+      // chrome may show — independent of the seat below, so a selection
+      // that scrolled out of the region nulls the anchor without retiring
+      // the seat listener that must restore the bar on scrolling back.
+      selectionStands: showControl && instance != null && !instance.state.selection.empty,
+      // The floating control's seat: the selection's viewport rectangle,
+      // re-read on every selection move (the result's shape drives the
+      // re-render, exactly as the pressed state already does).
+      anchor:
+        showControl && instance != null && instance.view !== undefined
+          ? selectionAnchor(instance, barHeightRef.current)
+          : null,
     }),
-  }) ?? { bold: false, italic: false, bulletList: false, orderedList: false, tabAccepts: false };
+  }) ?? {
+    bold: false,
+    italic: false,
+    bulletList: false,
+    orderedList: false,
+    tabAccepts: false,
+    selectionStands: false,
+    anchor: null,
+  };
 
   useEffect(() => {
     ready.current?.(editor ?? null);
@@ -862,6 +956,43 @@ export function SceneEditor({
     if (editor === null) return;
     if (editor.isEditable !== canEdit) editor.setEditable(canEdit, false);
   }, [editor, canEdit]);
+
+  // The seat is viewport geometry: scrolling or resizing with a standing
+  // selection moves it under a bar that drew no transaction of its own. The
+  // bump re-renders, the selector re-runs, the anchor follows. The
+  // subscription rides the bar's ELIGIBILITY — the standing selection, not
+  // the anchor: a selection scrolled out of the region nulls the anchor,
+  // and only the still-live listener can re-show the bar on scrolling back.
+  // An idle editor (no standing selection) subscribes nothing.
+  const [, bumpViewport] = useReducer((tick: number) => tick + 1, 0);
+  const barEligible = format.selectionStands && canEdit;
+  useEffect(() => {
+    if (!barEligible) return;
+    window.addEventListener("scroll", bumpViewport, { capture: true, passive: true });
+    window.addEventListener("resize", bumpViewport);
+    return () => {
+      window.removeEventListener("scroll", bumpViewport, { capture: true });
+      window.removeEventListener("resize", bumpViewport);
+    };
+  }, [barEligible]);
+
+  // The bar's rendered bounds join the seat: the guard above can only use a
+  // MEASURED height, so the mounted bar measures itself on every seat
+  // re-render (layout effect — the correction lands before the paint). A
+  // rendered top above the region's top hides the bar through the same bump
+  // the scrolls ride; once hidden, nothing measures again — only the seat
+  // logic (scroll or selection change) can re-set the anchor. No loop: the
+  // unmounted bar measures nothing, and an in-region face bumps nothing.
+  const barRef = useRef<HTMLDivElement | null>(null);
+  useLayoutEffect(() => {
+    const node = barRef.current;
+    if (node === null || editor === null) return;
+    const rect = node.getBoundingClientRect();
+    if (rect.height <= 0) return;
+    barHeightRef.current = rect.height;
+    const bounds = proseScrollRegion(editor.view.dom).getBoundingClientRect();
+    if (rect.top < bounds.top) bumpViewport();
+  });
 
   // The manuscript's language rides the ProseMirror element itself, so the
   // prose's own faces resolve there (globals.css's :lang() rules) and a
@@ -1038,55 +1169,42 @@ export function SceneEditor({
 
   return (
     <>
-      {/* The formatting affordance: the profile's marks and block, keyboard
-          reachable and named, mirroring the input rules. Buttons are real
-          pressables with `aria-pressed`; the divider is a block command. */}
-      {editor !== null && (
+      {/* The locked face (D6, verbatim where the states sheet draws it): the
+          read-only note stands where the formatting chrome would. The note is
+          a SCENE lock's face — the confirmed split's lock, the one the leg
+          exercises — not every editable=false: the zen swap's transient lock
+          (the workspace's zenBusy window) draws neither bar nor note. It
+          hides with the chrome in zen (showControl). */}
+      {editor !== null && showControl && splitDraft !== null && (
+        <p
+          data-testid="editor-read-only-note"
+          className="mb-2 font-sans text-meta text-muted"
+        >
+          {t("writing.workspace.editor.readOnly")}
+        </p>
+      )}
+      {/* The static block row (O3 — the lists wave's landed affordance):
+          the list and divider commands keep their row, under its own
+          catalog name so the floating bar never shares it (row 11). The row
+          renders only under the lifted lock, so the buttons carry no
+          disabled state; the `editor.isEditable` guard on each click covers
+          the one-frame window where the lock just lifted and the render ran
+          before the live instance's own setEditable effect did. */}
+      {editor !== null && showControl && canEdit && (
         <div
-          role="toolbar"
-          aria-label={t("writing.workspace.editor.formatting")}
+          role="group"
+          aria-label={t("writing.workspace.editor.blockFormatting")}
           className="mb-2 flex items-center gap-1 font-sans"
         >
-          <button
-            type="button"
-            aria-label={`${t("writing.workspace.editor.bold")}: B`}
-            aria-keyshortcuts={`${shortcutKey}+B`}
-            aria-pressed={format.bold}
-            disabled={!canEdit}
-            onClick={() => {
-              if (editor.isEditable) editor.chain().focus().toggleBold().run();
-            }}
-            className={`flex h-7 w-7 items-center justify-center rounded text-sm text-muted transition-colors hover:bg-surface-container hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS}`}
-          >
-            <span aria-hidden="true" className="font-bold">
-              B
-            </span>
-          </button>
-          <button
-            type="button"
-            aria-label={`${t("writing.workspace.editor.italic")}: I`}
-            aria-keyshortcuts={`${shortcutKey}+I`}
-            aria-pressed={format.italic}
-            disabled={!canEdit}
-            onClick={() => {
-              if (editor.isEditable) editor.chain().focus().toggleItalic().run();
-            }}
-            className={`flex h-7 w-7 items-center justify-center rounded text-sm text-muted transition-colors hover:bg-surface-container hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS}`}
-          >
-            <span aria-hidden="true" className="italic">
-              I
-            </span>
-          </button>
           <button
             type="button"
             aria-label={`${t("writing.workspace.editor.bulletList")}: •`}
             aria-keyshortcuts={`${shortcutKey}+Shift+8`}
             aria-pressed={format.bulletList}
-            disabled={!canEdit}
             onClick={() => {
               if (editor.isEditable) editor.chain().focus().toggleBulletList().run();
             }}
-            className={`flex h-7 w-7 items-center justify-center rounded text-sm text-muted transition-colors hover:bg-surface-container hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS}`}
+            className={`flex h-7 w-7 items-center justify-center rounded text-sm text-muted transition-colors hover:bg-surface-container hover:text-foreground ${FOCUS}`}
           >
             <span aria-hidden="true">•</span>
           </button>
@@ -1095,22 +1213,20 @@ export function SceneEditor({
             aria-label={`${t("writing.workspace.editor.orderedList")}: 1.`}
             aria-keyshortcuts={`${shortcutKey}+Shift+7`}
             aria-pressed={format.orderedList}
-            disabled={!canEdit}
             onClick={() => {
               if (editor.isEditable) editor.chain().focus().toggleOrderedList().run();
             }}
-            className={`flex h-7 w-7 items-center justify-center rounded text-sm text-muted transition-colors hover:bg-surface-container hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS}`}
+            className={`flex h-7 w-7 items-center justify-center rounded text-sm text-muted transition-colors hover:bg-surface-container hover:text-foreground ${FOCUS}`}
           >
             <span aria-hidden="true">1.</span>
           </button>
           <button
             type="button"
             aria-label={`${t("writing.workspace.editor.divider")}: —`}
-            disabled={!canEdit}
             onClick={() => {
               if (editor.isEditable) editor.chain().focus().setHorizontalRule().run();
             }}
-            className={`flex h-7 w-7 items-center justify-center rounded text-sm text-muted transition-colors hover:bg-surface-container hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS}`}
+            className={`flex h-7 w-7 items-center justify-center rounded text-sm text-muted transition-colors hover:bg-surface-container hover:text-foreground ${FOCUS}`}
           >
             <span aria-hidden="true">—</span>
           </button>
@@ -1158,6 +1274,87 @@ export function SceneEditor({
         // inside, gone when it leaves (the MarkdownEditor's F18 pattern).
         className={`workspace-prose-live ${SERIF} rounded text-[1.18rem] leading-[1.85] text-foreground/95 focus-within:ring-2 focus-within:ring-focus md:text-[1.22rem]`}
       />
+      {/* The floating control (D1 — placement A): the RAC toolbar floats
+          above the selection while the prose is editable and the selection
+          is non-empty; it hides at an empty caret, under a lock and in zen
+          (showControl). The wrapper carries the seat — fixed to the
+          selection's viewport rectangle, centered above it — the toolbar
+          inside keeps the semantics and the arrow-key walk (the RAC
+          Toolbar's own). The toggles keep the editor's floor: mousedown is
+          taken so the pointer click cannot drop the selection it edits. */}
+      {editor !== null && showControl && canEdit && format.anchor !== null && (
+        <div
+          ref={barRef}
+          data-testid="floating-format-bar"
+          className="pointer-events-none fixed z-30"
+          style={{
+            left: format.anchor.midX,
+            top: format.anchor.top - BAR_GAP,
+            transform: "translate(-50%, -100%)",
+          }}
+        >
+          <Toolbar
+            aria-label={t("writing.workspace.editor.formatting")}
+            className="editor-float-bar pointer-events-auto flex items-center gap-1 font-sans not-italic"
+          >
+            <span aria-hidden="true" className="editor-float-caret" />
+            {/* No aria-label on the toggles: the visible label span IS the
+                name (WCAG 2.5.3 — say what you see), and an explicit label
+                re-runs into axe's label-content-name-mismatch, whose
+                pixel-weighted visible text includes the drafted keycap's
+                words. The glyph and the keycap stay aria-hidden decor: the
+                shortcut's AT name is aria-keyshortcuts' own. */}
+            <span className="relative inline-flex">
+              <button
+                type="button"
+                aria-keyshortcuts={`${shortcutKey}+B`}
+                aria-pressed={format.bold}
+                aria-describedby="editor-format-bold-tip"
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => {
+                  if (editor.isEditable) editor.chain().focus().toggleBold().run();
+                }}
+                className="editor-float-toggle"
+              >
+                <span aria-hidden="true" className="editor-float-glyph font-bold">
+                  B
+                </span>
+                <span>{t("writing.workspace.editor.bold")}</span>
+                <kbd aria-hidden="true" className="editor-float-keycap">
+                  {`${modifierKey} + B`}
+                </kbd>
+              </button>
+              <span id="editor-format-bold-tip" role="tooltip" className="editor-float-tip">
+                {`${t("writing.workspace.editor.bold")} (${modifierKey} + B)`}
+              </span>
+            </span>
+            <span className="relative inline-flex">
+              <button
+                type="button"
+                aria-keyshortcuts={`${shortcutKey}+I`}
+                aria-pressed={format.italic}
+                aria-describedby="editor-format-italic-tip"
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => {
+                  if (editor.isEditable) editor.chain().focus().toggleItalic().run();
+                }}
+                className="editor-float-toggle"
+              >
+                <span aria-hidden="true" className="editor-float-glyph italic">
+                  I
+                </span>
+                <span>{t("writing.workspace.editor.italic")}</span>
+                <kbd aria-hidden="true" className="editor-float-keycap">
+                  {`${modifierKey} + I`}
+                </kbd>
+              </button>
+              <span id="editor-format-italic-tip" role="tooltip" className="editor-float-tip">
+                {`${t("writing.workspace.editor.italic")} (${modifierKey} + I)`}
+              </span>
+            </span>
+          </Toolbar>
+        </div>
+      )}
       {/* The confirmed split — non-modal, under the prose it would cut.
           Nothing is written until its confirm; Cancel leaves the typed
           marker exactly where it stands. */}

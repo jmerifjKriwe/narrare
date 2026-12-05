@@ -7,12 +7,24 @@ exists, and the lane records the failure with nothing written.
 """
 
 from json import JSONDecodeError, loads
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, NamedTuple, cast
 from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession  # noqa: TC002
 
+from app.capabilities.knowledge.evidence import (
+    PromptIdentity,
+    SceneSource,
+    attach_evidence,
+    finish_run,
+    materialise_scenes,
+    run_for_job,
+    start_run,
+)
+from app.capabilities.knowledge.models import (  # noqa: TC001  the NamedTuples' field types evaluate
+    SourceVersion,
+)
 from app.capabilities.knowledge.prompts import (
     BODY_LIMIT,
     CONSISTENCY_KEY,
@@ -31,13 +43,14 @@ from app.capabilities.knowledge.repository import (
 from app.kernel.content import project_text
 from app.kernel.content.profiles import SCENE_PROFILE_ID
 from app.kernel.contracts.models import ENTITY_TYPES, Chapter, Novel, Scene
+from app.kernel.evidence import MAX_QUOTE_LENGTH, Resolved, resolve_quote
 from app.kernel.llm.audit import record_call
 from app.kernel.llm.resolution import require_provider
 from app.kernel.llm.structured import AuditedCall, MalformedAnswerError, ask_structured
-from app.kernel.prompts import render
+from app.kernel.prompts import prompt_fingerprint, prompt_sources, render
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
 
     from app.kernel.jobs.models import Job
     from app.kernel.jobs.worker import JobHandler, ProgressReport
@@ -223,6 +236,9 @@ def _parse_relations(item: dict[str, object]) -> list[ParsedRelation]:
 # The shape parse_findings accepts, sent as the response schema: one place
 # holds the ask and the check, so they cannot drift.
 # The object root is the structured-outputs contract (see ENTITIES_SCHEMA).
+# Each finding names the readings it rests on, one {"quote": string} per
+# reading (PR 2): the parse drops the broken ones and counts them, the job
+# resolves the kept ones against the versions the run read.
 FINDINGS_SCHEMA: dict[str, object] = {
     "type": "object",
     "properties": {
@@ -233,8 +249,17 @@ FINDINGS_SCHEMA: dict[str, object] = {
                 "properties": {
                     "summary": {"type": "string"},
                     "detail": {"type": ["string", "null"]},
+                    "quotes": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {"quote": {"type": "string"}},
+                            "required": ["quote"],
+                            "additionalProperties": False,
+                        },
+                    },
                 },
-                "required": ["summary", "detail"],
+                "required": ["summary", "detail", "quotes"],
                 "additionalProperties": False,
             },
         }
@@ -257,6 +282,14 @@ def parse_findings(answer: str) -> list[ParsedFinding]:
     Raise MalformedAnswerError for these refusals. Summaries must be nonblank
     and at most 200 characters; details may be absent or null. An empty array
     returns an empty list, and valid strings are preserved without trimming.
+
+    The quotes never refuse the finding (PR 2): a missing ``quotes`` key or a
+    non-list value offers no evidence, and a quote entry that is not an
+    object, or whose ``quote`` is not a nonblank string of at most
+    ``MAX_QUOTE_LENGTH`` characters, is dropped and counted on
+    ``dropped_quotes`` — one broken reading costs itself, never the finding.
+    An identical well-formed string on one finding parses once, at its first
+    occurrence: the repeat is neither evidence nor a drop.
     """
     try:
         document: object = loads(answer)
@@ -283,25 +316,119 @@ def parse_findings(answer: str) -> list[ParsedFinding]:
             )
         if detail is not None and not isinstance(detail, str):
             raise _refuse("findings", "an item's detail is not a string", item)
-        findings.append(ParsedFinding(summary, detail))
+        quotes, dropped = _parse_quotes(item)
+        findings.append(ParsedFinding(summary, detail, quotes, dropped))
     return findings
+
+
+def _parse_quotes(item: dict[str, object]) -> tuple[tuple[str, ...], int]:
+    """The item's offered readings, and how many of its entries broke the shape.
+
+    A missing or non-list ``quotes`` offers no evidence and counts nothing;
+    every list entry must carry a nonblank string ``quote`` of at most
+    ``MAX_QUOTE_LENGTH`` characters, or it is the one that drops. An
+    identical well-formed string within one finding collapses to its first
+    occurrence — compared as-is, no folding — and is neither a drop nor an
+    offer: a repeated identical reading adds no information, and the
+    counters stay honest because the dedupe removes the offer and its
+    would-be span together.
+    """
+    offered = item.get("quotes")
+    if not isinstance(offered, list):
+        return (), 0
+    quotes: list[str] = []
+    seen: set[str] = set()
+    dropped = 0
+    for entry in cast("list[object]", offered):
+        quote = cast("dict[str, object]", entry).get("quote") if isinstance(entry, dict) else None
+        if not isinstance(quote, str) or not quote.strip() or len(quote) > MAX_QUOTE_LENGTH:
+            dropped += 1
+            continue
+        if quote in seen:
+            continue
+        seen.add(quote)
+        quotes.append(quote)
+    return tuple(quotes), dropped
+
+
+class ResolvedQuote(NamedTuple):
+    """One offered reading, resolved: the version whose text answered and
+    the hit's offsets into that text's normal form."""
+
+    version: SourceVersion
+    hit: Resolved
+
+
+class EvidenceFinding(NamedTuple):
+    """One parsed finding with the resolutions its quotes earned — the
+    concrete shape the dedup rides and the filing walks."""
+
+    parsed: ParsedFinding
+    evidence: tuple[ResolvedQuote, ...]
+
+
+def _resolve_quotes(
+    finding: ParsedFinding,
+    group: Sequence[Chapter],
+    version_by_scene: Mapping[UUID, SourceVersion],
+    sources_by_chapter: Mapping[UUID, list[SceneSource]],
+) -> tuple[ResolvedQuote, ...]:
+    """Each offered reading resolved against the group's scene versions, in
+    reading order — the chapters of the group, then their scenes by position.
+    The first scene whose normal form answers ``Resolved`` names the version;
+    a miss elsewhere does not stop the walk, and a quote that resolves
+    nowhere rides the finding unresolved."""
+    normal_by_scene: dict[UUID, str] = {}
+    resolved: list[ResolvedQuote] = []
+    for quote in finding.quotes:
+        hit: ResolvedQuote | None = None
+        for chapter in group:
+            for source in sources_by_chapter.get(chapter.id, []):
+                version = version_by_scene.get(source.scene_id)
+                if version is None:  # a skipped chapter's scene: never read
+                    continue
+                normal = normal_by_scene.get(source.scene_id)
+                if normal is None:
+                    normal = project_text(version.text, SCENE_PROFILE_ID)
+                    normal_by_scene[source.scene_id] = normal
+                found = resolve_quote(normal, quote)
+                if isinstance(found, Resolved):
+                    hit = ResolvedQuote(version, found)
+                    break
+            if hit is not None:
+                break
+        if hit is not None:
+            resolved.append(hit)
+    return tuple(resolved)
+
+
+def projected_prose(scenes: Sequence[Scene]) -> dict[UUID, str]:
+    """The projected join, from scene rows already read: each stored body
+    projected to plain text and joined in position order with a blank line,
+    the manuscript's paragraph seam. The scenes must arrive in their reading
+    order (chapter, then position) — the order the check's and this module's
+    own reads use. The projection is spec §8's: the extraction and
+    consistency prompts receive words, never the storage's Markdown markers.
+    """
+    bodies: dict[UUID, list[str]] = {}
+    for scene in scenes:
+        bodies.setdefault(scene.chapter_id, []).append(project_text(scene.body, SCENE_PROFILE_ID))
+    return {chapter_id: "\n\n".join(parts) for chapter_id, parts in bodies.items()}
 
 
 async def prose_by_chapter(
     session: AsyncSession, user_id: UUID, chapter_ids: Sequence[UUID]
 ) -> dict[UUID, str]:
     """Each chapter's prose as its scenes carry it (W4 §5): the scene bodies
-    projected to plain text and joined in position order with a blank line,
-    the manuscript's paragraph seam. A chapter is a grouping shell now — its
-    prose lives on its scenes — so the jobs read the scenes, never the retired
-    chapter body. Each body is projected through the scene profile before the
-    join, so a single-scene chapter reads back as that scene's plain
-    projection (the migration's wrap included), not its stored Markdown bytes.
-    The projection is spec §8's: the extraction and consistency prompts
-    receive words, never the storage's Markdown markers (``- ``, ``---``,
-    ``**``). The join is the one convention the interchange export shares: an
-    empty chapter reads "". Scoped to the job's owner; chapters without scenes
-    have no entry and the caller's ``.get(..., "")`` answers the empty prose.
+    projected to plain text and joined in position order with a blank line.
+    A chapter is a grouping shell now — its prose lives on its scenes — so
+    the jobs read the scenes, never the retired chapter body. Each body is
+    projected through the scene profile before the join, so a single-scene
+    chapter reads back as that scene's plain projection (the migration's wrap
+    included), not its stored Markdown bytes. The join is the one convention
+    the interchange export shares: an empty chapter reads "". Scoped to the
+    job's owner; chapters without scenes have no entry and the caller's
+    ``.get(..., "")`` answers the empty prose.
     """
     if not chapter_ids:
         return {}
@@ -312,10 +439,7 @@ async def prose_by_chapter(
             .order_by(Scene.chapter_id, Scene.position)
         )
     ).all()
-    bodies: dict[UUID, list[str]] = {}
-    for scene in scenes:
-        bodies.setdefault(scene.chapter_id, []).append(project_text(scene.body, SCENE_PROFILE_ID))
-    return {chapter_id: "\n\n".join(parts) for chapter_id, parts in bodies.items()}
+    return projected_prose(scenes)
 
 
 async def extract_entities(
@@ -371,7 +495,8 @@ async def extract_entities(
         # files: the call is part of the work. A raise before the commit — a
         # malformed answer twice over, a dead provider — writes no row; the
         # rollback would take it anyway (D3, D14). The retry audits as its
-        # own call because it is one.
+        # own call because it is one. The row names the job that drove it —
+        # the run's link, so the audit joins the run record later.
         await record_call(
             session,
             user_id=job.user_id,
@@ -385,6 +510,7 @@ async def extract_entities(
             input_tokens=call.usage.input_tokens if call.usage else None,
             output_tokens=call.usage.output_tokens if call.usage else None,
             novel_id=chapter.novel_id,
+            job_id=job.id,
             profile_id=resolved.profile_id,
             base_url=resolved.base_url,
             kind=resolved.kind,
@@ -458,11 +584,34 @@ async def check_consistency(
     a lie a writer acts on. A novel whose chapters all fit makes exactly one
     pass, which is what the check always did.
 
+    The handler's first act is the idempotency look (design §9.1): a committed
+    run for this job means the terminal commit landed and only the lane's
+    outcome write died — the stored outcome is returned, and no second
+    provider pass, run row or finding set is made. A first attempt that fails
+    before its commit leaves nothing, so the retry starts clean.
+
+    The check also writes the run record (design §9.2): the stored scene
+    bodies it reads are materialised as versions (``source_versions``, deduped
+    by content), the run row (``analysis_runs``) names the job, the novel, the
+    prompt and schema fingerprints and the resolved model configuration, and
+    ``run_sources`` links the run to the exact versions it read. Skipped
+    chapters are never referenced — they leave no version. The prompt's
+    chapters read the projected prose as always; the versions keep the stored
+    text, whose hash is the scene read's own ``body_version``. Each filed
+    finding's offered readings are resolved against those versions (PR 2):
+    one span per resolved quote, linked to the finding in the same
+    transaction, and the two outcome counters — ``unresolved_quotes`` (every
+    quote that made no evidence) and ``deduplicated_quotes`` (the subset the
+    summary dedup skipped) — name the quotes that never became evidence. The
+    outcome is written once onto the run (:func:`finish_run`) and everything
+    — versions, run, links, findings, spans, audit rows — rides the handler's
+    one terminal commit: a raise leaves no run, as it leaves no findings.
+
     The novel's chapters and entities are read scoped to the job's owner.
-    The provider calls happen here, in the worker, never in a request (D14);
-    everything this handler writes commits once at the end, so a raise leaves
-    no half-written queue. A novel without chapters, or one whose every chapter
-    is over the bound, makes no provider call and files no findings.
+    The provider calls happen here, in the worker, never in a request (D14).
+    A novel without chapters, or one whose every chapter is over the bound,
+    makes no provider call and files no findings — and still leaves its run
+    row, written before the group loop.
 
     ``job.payload['novel_id']`` identifies the novel as a UUID. Missing or invalid IDs,
     or a novel missing from the owner's rows, raise ValueError. Invalid answers
@@ -473,6 +622,15 @@ async def check_consistency(
     commits findings and every call's audit together, and returns ``findings``
     as the filed count plus ``skipped_chapters``. A failure writes no audit row.
     """
+    # The idempotency look: the run's committed outcome is the answer (§9.1).
+    # A committed run always carries its outcome — ``finish_run`` wrote it in
+    # the same transaction; a run without one is a defect that fails loudly.
+    existing = await run_for_job(session, job.user_id, job.id)
+    if existing is not None:
+        stored = existing.outcome
+        if stored is None:
+            raise ValueError(f"the run of job {job.id} committed without an outcome")
+        return stored
     try:
         novel_id = UUID(str(job.payload["novel_id"]))
     except KeyError as error:
@@ -494,14 +652,70 @@ async def check_consistency(
     entities = await EntityRepository(session, job.user_id).list_for_novel(novel_id)
 
     canon = [(entity.name, entity.type) for entity in entities]
-    prose = await prose_by_chapter(session, job.user_id, [chapter.id for chapter in chapters])
+
+    # The scenes are read ONCE, scoped and in reading order, and both views
+    # derive from that one result: the projected join the prompt carries (the
+    # reading) and the stored bodies the versions keep (the Q1 input, whose
+    # hash is the scene read's own ``body_version``). Two separate reads could
+    # straddle a concurrent save under READ COMMITTED and make the version
+    # newer than the text the prompt carried — one read is the fix.
+    scenes = (
+        await session.scalars(
+            select(Scene)
+            .where(
+                Scene.chapter_id.in_([chapter.id for chapter in chapters]),
+                Scene.user_id == job.user_id,
+            )
+            .order_by(Scene.chapter_id, Scene.position)
+        )
+    ).all()
+    prose = projected_prose(scenes)
     groups, skipped = chapter_groups(chapters, prose)
+    sources_by_chapter: dict[UUID, list[SceneSource]] = {}
+    for scene in scenes:
+        sources_by_chapter.setdefault(scene.chapter_id, []).append(
+            SceneSource(novel_id=novel.id, scene_id=scene.id, body=scene.body)
+        )
+    # Only the chapters a pass will carry are referenced: a skipped chapter
+    # was never read, so it leaves no version behind.
+    sent = [chapter for group in groups for chapter in group]
+    scene_sources = [
+        source for chapter in sent for source in sources_by_chapter.get(chapter.id, [])
+    ]
+    versions = await materialise_scenes(session, job.user_id, scene_sources)
+    # The scene a finding's quote resolved in: versions and sources share the
+    # order, so the map answers the walk's lookups once, before the loop.
+    version_by_scene = dict(
+        zip([source.scene_id for source in scene_sources], versions, strict=True)
+    )
+
     resolved = await require_provider(session, job.user_id, "knowledge.check-consistency")
+    # One snapshot for the fingerprint and every group's render: an override
+    # saved between groups cannot move the provider prompt away from the
+    # recorded ``prompt_version`` (READ COMMITTED — the re-read would land on
+    # the newer row). The hash is computed over the same map the renders use.
+    sources = await prompt_sources(session, job.user_id, CONSISTENCY_KEY, novel_id)
+    identity = PromptIdentity(
+        CONSISTENCY_KEY,
+        await prompt_fingerprint(session, job.user_id, CONSISTENCY_KEY, novel_id, sources=sources),
+    )
+    run = await start_run(
+        session,
+        job.user_id,
+        job=job,
+        analysis="knowledge.check-consistency",
+        novel_id=novel_id,
+        versions=versions,
+        prompt=identity,
+        schema=FINDINGS_SCHEMA,
+        resolved=resolved,
+    )
 
     async def audit(call: AuditedCall) -> None:
         # One row per pass, riding the terminal commit with the findings: a
         # raise before the commit writes none (D3), and a retry audits as the
-        # separate call it is.
+        # separate call it is. The row names the job, the run and the prompt
+        # key, so the audit joins the run record in one hop.
         await record_call(
             session,
             user_id=job.user_id,
@@ -515,23 +729,35 @@ async def check_consistency(
             input_tokens=call.usage.input_tokens if call.usage else None,
             output_tokens=call.usage.output_tokens if call.usage else None,
             novel_id=novel_id,
+            prompt_key=CONSISTENCY_KEY,
+            job_id=job.id,
+            run_id=run.id,
             profile_id=resolved.profile_id,
             base_url=resolved.base_url,
             kind=resolved.kind,
             info=resolved.info,
         )
 
-    findings: list[ParsedFinding] = []
+    findings: list[EvidenceFinding] = []
     seen: set[str] = set()
+    # The quote counters (design §9.2): every offered reading is either
+    # dropped at parse, resolved into a span, or one of the two kinds of
+    # evidence-free quote the outcome reports — the dedup-skipped subset and
+    # the total that made no span.
+    offered_quotes = 0
+    dropped_quotes = 0
+    deduplicated_quotes = 0
     done = 0
     total = sum(len(group) for group in groups)
     if total:
         # A re-run must not inherit the previous run's percentage.
         await report(0)
     for group in groups:
-        # Render through the effective chain so a saved override that includes
-        # another registered key resolves instead of being refused include-missing.
-        prompt = await render(
+        # Render through the snapshot: the entry source and every include
+        # come from the map the run recorded, so each group renders exactly
+        # what the fingerprint hashed. (Without the snapshot the chain would
+        # re-read the effective rows and could drift mid-run.)
+        rendered = await render(
             session,
             job.user_id,
             CONSISTENCY_KEY,
@@ -540,27 +766,65 @@ async def check_consistency(
                 chapters=[(chapter.title, prose.get(chapter.id, "")) for chapter in group],
             ),
             novel_id=novel_id,
+            source=sources[CONSISTENCY_KEY],
+            sources=sources,
         )
         found = await ask_structured(
             resolved.provider,
-            prompt,
+            rendered,
             schema=FINDINGS_SCHEMA,
             parse=parse_findings,
             audit=audit,
         )
+        offered_quotes += sum(len(finding.quotes) for finding in found)
+        dropped_quotes += sum(finding.dropped_quotes for finding in found)
         for finding in found:
+            # Resolve against the producing group before dedup (design §9.2).
+            # A duplicate's resolutions are discarded; its quotes count
+            # toward deduplicated_quotes and write no spans.
+            resolved_quotes = _resolve_quotes(finding, group, version_by_scene, sources_by_chapter)
             if finding.summary in seen:
+                deduplicated_quotes += len(finding.quotes)
                 continue
             seen.add(finding.summary)
-            findings.append(finding)
+            findings.append(EvidenceFinding(finding, resolved_quotes))
         done += len(group)
         await report(round(done / total * 100))
 
     repository = ConsistencyFindingRepository(session, job.user_id)
-    await repository.create_many(novel_id, findings)
+    filed = await repository.create_many(
+        novel_id, [entry.parsed for entry in findings], run_id=run.id
+    )
+    filed_by_summary = {row.summary: row for row in filed}
+    spans_written = 0
+    for entry in findings:
+        row = filed_by_summary.get(entry.parsed.summary)
+        if row is None:
+            # Already pending in the database: the summary dedup skipped the
+            # finding, and its well-formed quotes wrote no evidence.
+            deduplicated_quotes += len(entry.parsed.quotes)
+            continue
+        spans = [
+            await attach_evidence(session, job.user_id, quote.version, quote.hit)
+            for quote in entry.evidence
+        ]
+        if spans:
+            # No span for an unfiled finding: the links ride the finding
+            # that exists, in the transaction the commit lands them in.
+            await repository.link_evidence(row.id, [span.id for span in spans])
+        spans_written += len(spans)
+    unresolved_quotes = dropped_quotes + offered_quotes - spans_written
+    outcome: dict[str, object] = {
+        "findings": len(filed),
+        "skipped_chapters": skipped,
+        "run_id": str(run.id),
+        "unresolved_quotes": unresolved_quotes,
+        "deduplicated_quotes": deduplicated_quotes,
+    }
+    await finish_run(session, run, outcome)
     await report(100)
     await session.commit()
-    return {"findings": len(findings), "skipped_chapters": skipped}
+    return outcome
 
 
 # The annotation is the convention the api app reads (``jobs.py`` exporting

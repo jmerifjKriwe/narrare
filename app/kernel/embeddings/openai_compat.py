@@ -64,7 +64,9 @@ class OpenAIEmbeddingSettings:
             base_url=environ.get("NARRE_EMBEDDING_BASE_URL", DEFAULT_BASE_URL).rstrip("/"),
             model=environ.get("NARRE_EMBEDDING_MODEL", ""),
             api_key=environ.get("NARRE_EMBEDDING_API_KEY", ""),
-            dimensions=int(hint) if hint else None,
+            dimensions=(
+                _positive_whole_number("NARRE_EMBEDDING_DIMENSIONS", hint) if hint else None
+            ),
             batch_size=(
                 _positive_whole_number("NARRE_EMBEDDING_BATCH_SIZE", batch)
                 if batch
