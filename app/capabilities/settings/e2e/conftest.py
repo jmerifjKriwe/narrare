@@ -53,6 +53,19 @@ TINY_ASSETS = (
 )
 CATALOG_REPO = "test/tiny-embedder"
 
+# The multi-file leg's material: the three-file row's own assets tree (graph,
+# external weight file, tokenizer), committed under the repo name the catalog
+# pins — every file of the entry is served, the download's adoption pass does
+# the rest.
+MULTIFILE_ASSETS = (
+    Path(__file__).resolve().parents[3]
+    / "kernel"
+    / "testing"
+    / "assets"
+    / "tiny-multifile-embedder"
+)
+MULTIFILE_REPO = "test/tiny-multifile-embedder"
+
 # The blank path's known answers — the wizard's step-1 defaults and one of
 # each settings vocabulary, so the installed instance is a real, complete one.
 SETUP_ANSWERS: dict[str, Any] = {
@@ -419,19 +432,25 @@ def catalog_model_dir(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
 @pytest.fixture(scope="session")
 def catalog_vendor(tmp_path_factory: pytest.TempPathFactory) -> Iterator[FilesVendor]:
-    """The Hub-shaped file server serving the tiny entry's two committed files.
+    """The Hub-shaped file server serving both pinned entries' committed files.
 
     The unit suite's vendor fixture shape, lifted to the E2E's scale: the
-    assets are copied under the entry's repository path and the vendor's bare
-    origin is what ``NARRE_EMBEDDING_MODEL_SOURCE`` names — the exact shape
-    the downloader builds its URLs from. Session scope: the process tears the
-    server down with itself, the download job's whole lifetime included.
+    single-file entry's two assets and every file of the multi-file entry
+    (graph, external weight file, tokenizer) are copied under their repos'
+    paths, and the vendor's bare origin is what ``NARRE_EMBEDDING_MODEL_SOURCE``
+    names — the exact shape the downloader builds its URLs from. Session
+    scope: the process tears the server down with itself, the download job's
+    whole lifetime included.
     """
     root = tmp_path_factory.mktemp("catalog-hub")
     repo = root / CATALOG_REPO
     repo.mkdir(parents=True)
     shutil.copy(TINY_ASSETS / "model.onnx", repo / "model.onnx")
     shutil.copy(TINY_ASSETS / "tokenizer.json", repo / "tokenizer.json")
+    multi_repo = root / MULTIFILE_REPO
+    multi_repo.mkdir(parents=True)
+    for asset in sorted(MULTIFILE_ASSETS.iterdir()):
+        shutil.copy(asset, multi_repo / asset.name)
     with files_vendor(root) as vendor:
         yield vendor
 
