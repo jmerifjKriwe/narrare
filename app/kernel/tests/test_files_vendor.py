@@ -151,6 +151,15 @@ def test_a_missing_file_answers_404_and_is_recorded(
     assert [request.path for request in vendor.requests] == [f"/{REPO}/resolve/main/nope.onnx"]
 
 
+def test_a_plausible_in_tree_path_that_names_nothing_answers_404_and_is_recorded(
+    vendor: FilesVendor, client: httpx.Client
+) -> None:
+    """A well-formed path over the served set, naming nothing on disk: 404."""
+    response = client.get(f"{vendor.base_url}/{REPO}/resolve/main/missing.onnx")
+    assert response.status_code == 404
+    assert [request.path for request in vendor.requests] == [f"/{REPO}/resolve/main/missing.onnx"]
+
+
 def test_ignore_ranges_answers_the_whole_file(vendor: FilesVendor, client: httpx.Client) -> None:
     """A plain static mirror: the ``Range`` header arrives and is ignored."""
     data = (TINY_ASSETS / "model.onnx").read_bytes()

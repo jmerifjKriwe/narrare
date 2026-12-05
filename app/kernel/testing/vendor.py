@@ -829,13 +829,29 @@ class FilesVendor:
         self._thread.join(timeout=5)
 
 
+def _served_files(server: Any) -> dict[str, Path]:
+    """Every file the mirror serves, keyed by its URL-relative path.
+
+    The keys come from the request, the values only from the tree: the
+    sink never sees request-derived data, and nothing outside the mirror
+    exists to serve.
+    """
+    root = Path(server.repo_root)
+    return {
+        path.relative_to(root).as_posix(): path
+        for path in sorted(root.rglob("*"))
+        if path.is_file()
+    }
+
+
 class _FilesHandler(BaseHTTPRequestHandler):
     """Answers the Hub file shape ``/<repo>/resolve/main/<file>`` from a mirror.
 
     The mirror directory carries ``<repo>/<file>``; the ``/resolve/main/``
-    segment the Hub puts between them is stripped to find the file. The path
-    is resolved against the mirror root and containment is enforced: a
-    traversal hopping out of the root answers the missing file's 404.
+    segment the Hub puts between them is stripped to find the file. What may
+    be served is the mirror tree itself, listed from disk: the request path
+    only ever acts as a lookup key into that listing, so a traversal hopping
+    out of the root answers the missing file's 404.
     ``Range: bytes=N-`` answers 206 with ``Content-Range`` and the requested
     slice — the whole resume protocol the downloader needs, no more. When
     ``truncate`` is set, a response whose path matches ``truncate_path``
@@ -856,14 +872,10 @@ class _FilesHandler(BaseHTTPRequestHandler):
         folded = {name.lower(): value for name, value in self.headers.items()}
         server.requests.append(FileRequest(path=self.path, headers=_FoldedHeaders(folded)))
         relative = self.path.lstrip("/").replace("/resolve/main/", "/", 1)
-        root = Path(server.repo_root).resolve()
-        file_path = (root / relative).resolve()
-        if not file_path.is_relative_to(root):
-            # A traversal hopping out of the mirror root gets the missing
-            # file's own answer: the escape is indistinguishable on the wire.
-            self._reply(404, "application/json", b'{"error": "not found"}')
-            return
-        if not file_path.is_file():
+        file_path = _served_files(server).get(relative)
+        if file_path is None:
+            # A traversal, a directory and a name the tree never had all get
+            # the same answer: the escape is indistinguishable on the wire.
             self._reply(404, "application/json", b'{"error": "not found"}')
             return
         data = file_path.read_bytes()
