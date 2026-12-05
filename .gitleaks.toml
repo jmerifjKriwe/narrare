@@ -27,3 +27,7 @@ regexes = [
   # constants (SECRET_INSTRUCTION/SECRET_USER_PROMPT/SECRET_OUTPUT), not credentials.
   '''SECRET-(INSTRUCTION|USER-PROMPT|OUTPUT)-MARKER-[0-9a-f]+''',
 ]
+# Historical test-fixture catalog (removed) containing SHA256 hashes, not secrets.
+paths = [
+  '''app/kernel/testing/assets/test-catalog\.json''',
+]
