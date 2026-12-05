@@ -96,6 +96,8 @@ function findingRow(overrides: Partial<Finding> = {}): Finding {
     detail: "Die Bezeichnung schwankt zwischen „Forschungsstation 7“ und „Station 9“.",
     status: "pending",
     run_id: null,
+    // The dock ignores the evidence list this wave: the card's face is unchanged.
+    evidence: [],
     created_at: "2026-11-18T10:00:00Z",
     ...overrides,
   };

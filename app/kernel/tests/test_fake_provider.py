@@ -266,6 +266,7 @@ async def test_a_consistency_prompt_gets_one_finding_per_contradicted_name() -> 
             {
                 "summary": "Mira: 34 vs. 37",
                 "detail": '"Mira ist 34" vs. "Mira ist 37"',
+                "quotes": [{"quote": "Mira ist 34"}, {"quote": "Mira ist 37"}],
             }
         ]
     }
@@ -313,6 +314,7 @@ async def test_scene_markers_are_no_claims_so_only_the_named_claim_contradicts()
             {
                 "summary": "Mira: 34 vs. 37",
                 "detail": '"Mira ist 34" vs. "Mira ist 37"',
+                "quotes": [{"quote": "Mira ist 34"}, {"quote": "Mira ist 37"}],
             }
         ]
     }
@@ -338,6 +340,7 @@ async def test_a_claim_verb_binds_past_and_present_readings() -> None:
             {
                 "summary": "Mira: 34 vs. 37",
                 "detail": '"Mira war 34" vs. "Mira ist 37"',
+                "quotes": [{"quote": "Mira war 34"}, {"quote": "Mira ist 37"}],
             }
         ]
     }
@@ -361,6 +364,35 @@ async def test_a_plural_subject_is_one_claim_not_its_last_name() -> None:
             {
                 "summary": "Mira und Tom: 34 vs. 37",
                 "detail": '"Mira und Tom sind 34" vs. "Mira und Tom sind 37"',
+                "quotes": [
+                    {"quote": "Mira und Tom sind 34"},
+                    {"quote": "Mira und Tom sind 37"},
+                ],
+            }
+        ]
+    }
+
+
+async def test_a_repeated_reading_is_quoted_once() -> None:
+    """The same reading twice in the text is one quote: the readings dict is
+    deduplicated by number, and the answer quotes each distinct reading once."""
+    prompt = (
+        "PURPOSE: check-consistency\n\n"
+        "Find the contradictions.\n\n"
+        "Chapter: Ankunft\n"
+        "Text:\n"
+        "SOURCE: Mira ist 34. Später sagt sie: Mira ist 34 noch immer.\n\n"
+        "Chapter: Später\n"
+        "Text:\n"
+        "SOURCE: Mira ist 37 und will fort.\n"
+    )
+
+    assert json.loads(await _answer(prompt)) == {
+        "items": [
+            {
+                "summary": "Mira: 34 vs. 37",
+                "detail": '"Mira ist 34" vs. "Mira ist 37"',
+                "quotes": [{"quote": "Mira ist 34"}, {"quote": "Mira ist 37"}],
             }
         ]
     }

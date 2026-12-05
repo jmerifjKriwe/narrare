@@ -211,7 +211,7 @@ def _findings_answer(text: str) -> str:
             continue
         number = match.group(2)
         readings.setdefault(name, {}).setdefault(number, match.group(0))
-    findings: list[dict[str, str]] = []
+    findings: list[dict[str, object]] = []
     for name, by_number in readings.items():
         if len(by_number) < 2:
             continue
@@ -220,6 +220,9 @@ def _findings_answer(text: str) -> str:
             {
                 "summary": f"{name}: {' vs. '.join(numbers)}",
                 "detail": '"' + '" vs. "'.join(by_number.values()) + '"',
+                # Each reading as written, once per distinct number — the
+                # readings dict is already deduplicated, so the quotes are.
+                "quotes": [{"quote": reading} for reading in by_number.values()],
             }
         )
     # The object root is the structured-outputs contract (see the entities).

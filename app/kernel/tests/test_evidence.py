@@ -5,14 +5,24 @@ here, knowledge's versions cite it. `schema_fingerprint` and
 `configuration_hash` are the two fingerprints a run records; the
 configuration ignores the endpoint and the key, which shape where a request
 goes and never what shapes it (design §9.3).
+
+`resolve_quote` is the quote resolver (PR 2): it folds exactly the
+formatting reader's whitespace class (`app.kernel.content.WHITESPACE`) and
+nothing else, and answers offsets in the source's own characters.
 """
 
 from hashlib import sha256
 
+import pytest
+
 from app.kernel.evidence import (
+    Ambiguous,
+    NotFound,
+    Resolved,
     configuration_hash,
     content_hash,
     model_configuration,
+    resolve_quote,
     schema_fingerprint,
 )
 from app.kernel.evidence.hashing import _sha256_json  # pyright: ignore[reportPrivateUsage]  the brief's own canonical-JSON seam
@@ -80,3 +90,45 @@ def test_the_model_configuration_is_the_one_shaping_source() -> None:
     assert config["temperature"] == 0.2
     assert "base_url" not in config and "api_key" not in config
     assert configuration_hash(resolved) == _sha256_json(model_configuration(resolved))
+
+
+def test_an_exact_quote_resolves_at_its_offsets() -> None:
+    text = "Mira ist 34. Tom ist 40."
+    result = resolve_quote(text, "Mira ist 34")
+    assert isinstance(result, Resolved) and text[result.start_n : result.end_n] == "Mira ist 34"
+
+
+@pytest.mark.parametrize("space", ["\n", "\t", "\u00a0", "\u2007", "\u202f"])
+def test_whitespace_folds_to_one_space_and_maps_back(space: str) -> None:
+    text = f"Mira{space}ist{space}34."
+    result = resolve_quote(text, "Mira ist 34")
+    assert isinstance(result, Resolved)
+    assert text[result.start_n : result.end_n] == f"Mira{space}ist{space}34"
+
+
+def test_context_separates_a_repeated_quote() -> None:
+    text = "Erste Stimme. Mira ist 34. Zweite Stimme. Mira ist 34."
+    result = resolve_quote(text, "Mira ist 34", prefix="Zweite Stimme. ", suffix=".")
+    assert isinstance(result, Resolved) and result.start_n > text.index("Zweite")
+
+
+def test_two_hits_without_context_are_ambiguous() -> None:
+    result = resolve_quote("Mira ist 34. Mira ist 34.", "Mira ist 34")
+    assert isinstance(result, Ambiguous) and len(result.hits) == 2
+
+
+def test_a_missing_quote_is_not_found() -> None:
+    assert isinstance(resolve_quote("Mira ist 34.", "Mira ist 37"), NotFound)
+
+
+@pytest.mark.parametrize("quote", ["", "   "])
+def test_an_empty_quote_is_refused(quote: str) -> None:
+    with pytest.raises(ValueError):
+        resolve_quote("Mira ist 34.", quote)
+
+
+def test_every_resolved_span_is_the_quote_as_the_source_has_it() -> None:
+    text = "Am Morgen. Mira\n ist 34. Am Abend regnet es."
+    result = resolve_quote(text, "Mira ist 34")
+    assert isinstance(result, Resolved)
+    assert text[result.start_n : result.end_n] == "Mira\n ist 34"

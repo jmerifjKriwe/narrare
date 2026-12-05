@@ -10,7 +10,7 @@ nothing behind a pending row.
 
 import asyncio
 from json import dumps
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, cast
 from uuid import UUID, uuid4
 
 import pytest
@@ -36,7 +36,6 @@ from app.kernel.testing import db_rows
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Awaitable, Callable
-    from typing import Any
 
 pytestmark = pytest.mark.timeout(60)
 
@@ -151,6 +150,18 @@ def rows(statement: str) -> list[tuple[Any, ...]]:
     return db_rows.rows(DATABASE, statement)
 
 
+def evidence_of(finding: dict[str, object]) -> list[dict[str, object]]:
+    """The finding read's evidence list, as the JSON the API sent it."""
+    return cast("list[dict[str, object]]", finding["evidence"])
+
+
+def _stored_run_id() -> str:
+    """The one run row's id, as the job's outcome names it — the value the
+    every-outcome assertion pins against the database's own truth."""
+    [(run_id,)] = rows("SELECT id FROM analysis_runs")
+    return str(run_id)
+
+
 class _GarbageProvider:
     """A provider whose answer is not JSON: the malformed-answer path.
 
@@ -201,6 +212,9 @@ async def test_the_prompts_declare_their_purpose_and_answer_shape() -> None:
     for prompt in (extraction, check):
         assert 'Answer with a JSON object containing an "items" array' in prompt
         assert '{"items": []}' in prompt
+    # The quotes ask rides the answer shape (PR 2): per finding, its readings
+    # verbatim, each in its own {"quote": string} entry.
+    assert '{"summary": string, "detail": string, "quotes": [{"quote": string}]}' in check
     assert "Mira (character)" in check  # the accepted canon grounds the check
     assert "Chapter: Ankunft\nText:\nSOURCE: Mira ist 34." in check
     assert "Chapter: Später\nText:\nSOURCE: Mira ist 37." in check
@@ -253,6 +267,69 @@ def test_the_parse_refuses_answers_that_are_not_the_contracted_shape() -> None:
     assert "an item's summary is 201 characters" in str(refused.value)
 
 
+def test_an_answer_without_quotes_files_its_finding() -> None:
+    """No ``quotes`` key: the finding files with no evidence offered."""
+    from app.capabilities.knowledge.jobs import parse_findings
+
+    [finding] = parse_findings('{"items": [{"summary": "Mira: 34 vs. 37", "detail": "x"}]}')
+    assert finding.quotes == () and finding.dropped_quotes == 0
+
+
+def test_a_malformed_quote_is_dropped_and_counted_not_the_finding() -> None:
+    """A blank, a non-string and an over-long quote drop themselves — the
+    finding keeps its valid quote and carries the drop count."""
+    from app.capabilities.knowledge.jobs import parse_findings
+
+    answer = dumps(
+        {
+            "items": [
+                {
+                    "summary": "S",
+                    "detail": None,
+                    "quotes": [
+                        {"quote": ""},
+                        {"quote": 5},
+                        {"quote": "x" * 2_001},
+                        {"quote": "Mira ist 34"},
+                    ],
+                }
+            ]
+        }
+    )
+    [finding] = parse_findings(answer)
+    assert finding.quotes == ("Mira ist 34",) and finding.dropped_quotes == 3
+
+
+def test_quotes_that_are_not_a_list_offer_no_evidence() -> None:
+    """A ``quotes`` value of any other shape offers no evidence and counts
+    nothing — the finding files bare."""
+    from app.capabilities.knowledge.jobs import parse_findings
+
+    [finding] = parse_findings('{"items": [{"summary": "S", "detail": null, "quotes": "Mira"}]}')
+    assert finding.quotes == () and finding.dropped_quotes == 0
+
+
+def test_an_identical_quote_twice_is_one_quote() -> None:
+    """A repeated identical offer adds no information: the first occurrence
+    is the quote — the repeat is neither a drop nor a second span, compared
+    as-is, no folding."""
+    from app.capabilities.knowledge.jobs import parse_findings
+
+    answer = dumps(
+        {
+            "items": [
+                {
+                    "summary": "S",
+                    "detail": None,
+                    "quotes": [{"quote": "Mira ist 34"}, {"quote": "Mira ist 34"}],
+                }
+            ]
+        }
+    )
+    [finding] = parse_findings(answer)
+    assert finding.quotes == ("Mira ist 34",) and finding.dropped_quotes == 0
+
+
 async def test_the_check_enqueues_a_job_and_refuses_what_is_not_the_callers() -> None:
     """Verify only an owned novel can enqueue a check or expose its findings."""
     async with _client() as client:
@@ -298,7 +375,13 @@ async def test_the_worker_files_one_pending_finding_per_contradiction() -> None:
         done = (await client.get(f"/api/jobs/{job_id}")).json()
         assert done["status"] == "done"
         assert done["progress"] == 100
-        assert done["result"] == {"findings": 1, "skipped_chapters": []}
+        assert done["result"] == {
+            "findings": 1,
+            "skipped_chapters": [],
+            "run_id": _stored_run_id(),
+            "unresolved_quotes": 0,
+            "deduplicated_quotes": 0,
+        }
         assert done["error"] is None
 
         findings = await _pending_findings(client, novel_id)
@@ -381,11 +464,10 @@ async def test_the_finding_read_carries_its_run() -> None:
     assert finding["run_id"] == str(stored_run_id)
 
 
-async def test_a_finding_filed_before_the_wave_reads_run_id_null() -> None:
+async def test_a_finding_filed_before_the_wave_reads_a_null_run() -> None:
     """Spec §10.3's legacy marker: a row filed before the wave keeps its
-    ``run_id`` NULL — nothing is backfilled, and the read names the absence.
-    PR 1's read model carries no evidence field; the assertion pins exactly
-    what this wave's read answers."""
+    ``run_id`` NULL — nothing is backfilled, and the read names the absence
+    with an empty evidence list, the composed shape of no evidence."""
     from app.kernel.auth import LOCAL_USER_ID
     from app.kernel.contracts.models import ConsistencyFinding
 
@@ -410,7 +492,7 @@ async def test_a_finding_filed_before_the_wave_reads_run_id_null() -> None:
     [finding] = findings
     assert finding["summary"] == "Die alte Inkonsistenz"
     assert finding["run_id"] is None
-    assert "evidence" not in finding
+    assert finding["evidence"] == []
 
 
 async def test_a_rerun_after_a_dead_outcome_write_makes_one_run_and_one_call(
@@ -443,7 +525,13 @@ async def test_a_rerun_after_a_dead_outcome_write_makes_one_run_and_one_call(
     assert rows("SELECT count(*) FROM consistency_findings") == [(1,)]
     async with _client() as client:
         done = (await client.get(f"/api/jobs/{job_id}")).json()
-    assert done["result"] == {"findings": 1, "skipped_chapters": []}
+    assert done["result"] == {
+        "findings": 1,
+        "skipped_chapters": [],
+        "run_id": _stored_run_id(),
+        "unresolved_quotes": 0,
+        "deduplicated_quotes": 0,
+    }
 
 
 async def test_an_agreeing_novel_checks_to_an_empty_queue() -> None:
@@ -456,7 +544,13 @@ async def test_an_agreeing_novel_checks_to_an_empty_queue() -> None:
 
         done = (await client.get(f"/api/jobs/{job_id}")).json()
         assert done["status"] == "done"
-        assert done["result"] == {"findings": 0, "skipped_chapters": []}
+        assert done["result"] == {
+            "findings": 0,
+            "skipped_chapters": [],
+            "run_id": _stored_run_id(),
+            "unresolved_quotes": 0,
+            "deduplicated_quotes": 0,
+        }
         assert await _pending_findings(client, novel_id) == []
 
 
@@ -473,7 +567,13 @@ async def test_a_novel_without_chapters_checks_to_an_empty_queue() -> None:
 
         done = (await client.get(f"/api/jobs/{job_id}")).json()
         assert done["status"] == "done"
-        assert done["result"] == {"findings": 0, "skipped_chapters": []}
+        assert done["result"] == {
+            "findings": 0,
+            "skipped_chapters": [],
+            "run_id": _stored_run_id(),
+            "unresolved_quotes": 0,
+            "deduplicated_quotes": 0,
+        }
         assert await _pending_findings(client, novel_id) == []
 
 
@@ -795,7 +895,13 @@ async def test_a_novel_beyond_the_bound_is_checked_in_groups(
 
     assert len(provider.requests) == 2
     assert done["status"] == "done"
-    assert done["result"] == {"findings": 2, "skipped_chapters": []}
+    assert done["result"] == {
+        "findings": 2,
+        "skipped_chapters": [],
+        "run_id": _stored_run_id(),
+        "unresolved_quotes": 0,
+        "deduplicated_quotes": 0,
+    }
     assert [finding["summary"] for finding in findings] == ["Mira altert", "Tom altert"]
 
 
@@ -815,7 +921,13 @@ async def test_the_same_summary_from_two_groups_is_filed_once(
         done = (await client.get(f"/api/jobs/{job_id}")).json()
         findings = await _pending_findings(client, novel_id)
 
-    assert done["result"] == {"findings": 1, "skipped_chapters": []}
+    assert done["result"] == {
+        "findings": 1,
+        "skipped_chapters": [],
+        "run_id": _stored_run_id(),
+        "unresolved_quotes": 0,
+        "deduplicated_quotes": 0,
+    }
     assert len(findings) == 1
 
 
@@ -839,6 +951,9 @@ async def test_an_oversized_chapter_is_skipped_by_name(
     assert done["result"] == {
         "findings": 0,
         "skipped_chapters": [{"position": 0, "title": "Ankunft"}],
+        "run_id": _stored_run_id(),
+        "unresolved_quotes": 0,
+        "deduplicated_quotes": 0,
     }
 
 
@@ -865,6 +980,9 @@ async def test_a_novel_of_only_oversized_chapters_makes_no_call(
             {"position": 0, "title": "Ankunft"},
             {"position": 1, "title": "Später"},
         ],
+        "run_id": _stored_run_id(),
+        "unresolved_quotes": 0,
+        "deduplicated_quotes": 0,
     }
 
 
@@ -893,6 +1011,9 @@ async def test_a_novel_of_only_skipped_chapters_still_leaves_one_run(
             {"position": 0, "title": "Ankunft"},
             {"position": 1, "title": "Später"},
         ],
+        "run_id": _stored_run_id(),
+        "unresolved_quotes": 0,
+        "deduplicated_quotes": 0,
     }
     assert rows("SELECT count(*) FROM analysis_runs") == [(1,)]
     assert rows("SELECT count(*) FROM run_sources") == [(0,)]
@@ -1043,3 +1164,305 @@ async def test_enqueueing_a_consistency_check_whose_key_is_lost_answers_503(
     assert response.json()["detail"]["code"] == "key-unavailable"
     async with Session() as session:
         assert await session.scalar(text("SELECT count(*) FROM jobs")) == 0
+
+
+async def test_a_malformed_quote_drops_only_itself_in_the_job(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The job-level counterpart of the parse pin: three malformed quotes
+    drop themselves, the valid one writes its span, the finding files."""
+    import app.capabilities.knowledge.jobs as jobs
+
+    answer = dumps(
+        {
+            "items": [
+                {
+                    "summary": "Mira: 34 vs. 37",
+                    "detail": "34 gegen 37",
+                    "quotes": [
+                        {"quote": ""},
+                        {"quote": 5},
+                        {"quote": "x" * 2_001},
+                        {"quote": "Mira ist 34"},
+                    ],
+                }
+            ]
+        }
+    )
+    provider = _ScriptedProvider((answer,))
+    monkeypatch.setattr(jobs, "require_provider", _resolving(provider))
+    async with _client() as client:
+        novel_id = await _novel_with_chapters(client, CONTRADICTING_BODIES)
+        job_id = await _enqueue_check(client, novel_id)
+        assert await _run_lane_once() is True
+        done = (await client.get(f"/api/jobs/{job_id}")).json()
+        findings = await _pending_findings(client, novel_id)
+
+    assert done["status"] == "done"
+    assert done["result"] == {
+        "findings": 1,
+        "skipped_chapters": [],
+        "run_id": _stored_run_id(),
+        "unresolved_quotes": 3,
+        "deduplicated_quotes": 0,
+    }
+    assert len(findings) == 1
+    # The valid quote is the one span the run wrote, on the scene that carries it.
+    assert rows("SELECT count(*) FROM evidence_spans") == [(1,)]
+    [(quote,)] = rows("SELECT quote FROM evidence_spans")
+    assert quote == "Mira ist 34"
+
+
+async def test_the_outcome_carries_the_run_and_both_quote_counters() -> None:
+    """The first resolving run: the outcome names its run row and reads both
+    counters at zero — every quote became evidence."""
+    async with _client() as client:
+        novel_id = await _novel_with_chapters(client, CONTRADICTING_BODIES)
+        job_id = await _enqueue_check(client, novel_id)
+        assert await _run_lane_once() is True
+        done = (await client.get(f"/api/jobs/{job_id}")).json()
+        findings = await _pending_findings(client, novel_id)
+
+    assert done["status"] == "done"
+    assert done["result"] == {
+        "findings": 1,
+        "skipped_chapters": [],
+        "run_id": _stored_run_id(),
+        "unresolved_quotes": 0,
+        "deduplicated_quotes": 0,
+    }
+    assert len(findings) == 1
+    assert rows("SELECT count(*) FROM evidence_spans") == [(2,)]
+
+
+async def test_the_outcome_counts_deduplicated_quotes_separately() -> None:
+    """A second click on a pending finding: nothing filed, nothing spanned,
+    and its quotes read as both unresolved (no evidence made) and
+    deduplicated (the summary the dedup skipped)."""
+    async with _client() as client:
+        novel_id = await _novel_with_chapters(client, CONTRADICTING_BODIES)
+        await _enqueue_check(client, novel_id)
+        assert await _run_lane_once() is True
+        job_id = await _enqueue_check(client, novel_id)
+        assert await _run_lane_once() is True
+        done = (await client.get(f"/api/jobs/{job_id}")).json()
+        findings = await _pending_findings(client, novel_id)
+
+    assert done["result"]["findings"] == 0
+    assert done["result"]["unresolved_quotes"] == 2
+    assert done["result"]["deduplicated_quotes"] == 2
+    assert [finding["summary"] for finding in findings] == ["Mira: 34 vs. 37"]
+    assert rows("SELECT count(*) FROM consistency_findings") == [(1,)]
+    assert rows("SELECT count(*) FROM evidence_spans") == [(2,)]
+
+
+async def test_a_skipped_summary_writes_no_span() -> None:
+    """The DB truth behind the counters: the second click on the same summary
+    leaves ``evidence_spans`` and ``finding_evidence`` at their counts."""
+    async with _client() as client:
+        novel_id = await _novel_with_chapters(client, CONTRADICTING_BODIES)
+        await _enqueue_check(client, novel_id)
+        assert await _run_lane_once() is True
+        before_spans = rows("SELECT count(*) FROM evidence_spans")
+        before_links = rows("SELECT count(*) FROM finding_evidence")
+        await _enqueue_check(client, novel_id)
+        assert await _run_lane_once() is True
+        after_spans = rows("SELECT count(*) FROM evidence_spans")
+        after_links = rows("SELECT count(*) FROM finding_evidence")
+    assert after_spans == before_spans == [(2,)]
+    assert after_links == before_links == [(2,)]
+
+
+_PRE_WAVE_CONSISTENCY_TEMPLATE = (
+    "{{ purpose_line }}\n"
+    "\n"
+    "Read the chapters below as one story and find where the text contradicts "
+    "itself: an age that changes between chapters, a date or a timeline that "
+    "cannot hold, a name that drifts, a fact stated one way and later another. "
+    "For each contradiction write a short summary and a detail that quotes the "
+    'readings that disagree. Answer with a JSON object containing an "items" '
+    'array of objects {"summary": '
+    'string, "detail": string} and nothing else: no prose around it, no '
+    'commentary. Answer with {"items": []} when the chapters agree.\n'
+    "\n"
+    "The story's accepted entities, as grounding:\n"
+    "{{ grounding }}\n"
+    "\n"
+    "{{ chapters }}\n"
+)
+
+
+async def test_an_old_override_answer_still_files_its_finding(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The real old-override proof: a pre-wave override — purpose line,
+    grounding and marked chapters kept, no quotes ask — plus a scripted
+    answer without ``quotes`` still files its finding, bare, and fails
+    nothing."""
+    import app.capabilities.knowledge.jobs as jobs
+    from app.kernel.auth import LOCAL_USER_ID
+    from app.kernel.prompts.models import PromptTemplateRepository
+
+    provider = _ScriptedProvider(
+        (_findings_json("Mira: 34 vs. 37"),),  # the old shape: no quotes key
+    )
+    monkeypatch.setattr(jobs, "require_provider", _resolving(provider))
+    async with Session() as session:
+        await PromptTemplateRepository(session, LOCAL_USER_ID).save(
+            CONSISTENCY_KEY, _PRE_WAVE_CONSISTENCY_TEMPLATE, None
+        )
+        await session.commit()
+    async with _client() as client:
+        novel_id = await _novel_with_chapters(client, CONTRADICTING_BODIES)
+        job_id = await _enqueue_check(client, novel_id)
+        assert await _run_lane_once() is True
+        done = (await client.get(f"/api/jobs/{job_id}")).json()
+        findings = await _pending_findings(client, novel_id)
+
+    assert done["status"] == "done"
+    assert done["result"] == {
+        "findings": 1,
+        "skipped_chapters": [],
+        "run_id": _stored_run_id(),
+        "unresolved_quotes": 0,
+        "deduplicated_quotes": 0,
+    }
+    [finding] = findings
+    assert finding["summary"] == "Mira: 34 vs. 37"
+    assert finding["evidence"] == []
+
+
+async def test_create_many_returns_the_rows_it_filed() -> None:
+    """The repository answers the rows it wrote, in input order — a summary
+    already pending files nothing and the second call answers ``()``."""
+    from app.capabilities.knowledge.models import AnalysisRun
+    from app.capabilities.knowledge.prompts import ParsedFinding
+    from app.capabilities.knowledge.repository import ConsistencyFindingRepository
+    from app.kernel.auth import LOCAL_USER_ID
+    from app.kernel.contracts.models import ConsistencyFinding
+
+    async with Session() as session:
+        novel = Novel(user_id=LOCAL_USER_ID, title="Buch")
+        session.add(novel)
+        await session.flush()
+        run = AnalysisRun(user_id=LOCAL_USER_ID, analysis=CONSISTENCY_KEY, novel_id=novel.id)
+        session.add(run)
+        await session.flush()
+        repository = ConsistencyFindingRepository(session, LOCAL_USER_ID)
+        parsed = [ParsedFinding("Mira: 34 vs. 37", None)]
+        filed = await repository.create_many(novel.id, parsed, run_id=run.id)
+        again = await repository.create_many(novel.id, parsed, run_id=run.id)
+        await session.commit()
+    assert len(filed) == 1
+    assert isinstance(filed[0], ConsistencyFinding)
+    assert filed[0].summary == "Mira: 34 vs. 37"
+    assert filed[0].run_id == run.id
+    assert again == ()
+
+
+async def test_the_findings_read_carries_the_run_and_the_evidence() -> None:
+    """GET after a check: the run's id, and each quote with its scene, its
+    source stamp and its re-check verdict."""
+    async with _client() as client:
+        novel_id = await _novel_with_chapters(client, CONTRADICTING_BODIES)
+        await _enqueue_check(client, novel_id)
+        assert await _run_lane_once() is True
+        findings = await _pending_findings(client, novel_id)
+
+    [finding] = findings
+    [(finding_run_id,)] = rows("SELECT run_id FROM consistency_findings")
+    assert finding["run_id"] == str(finding_run_id)
+    evidence = evidence_of(finding)
+    assert [entry["quote"] for entry in evidence] == ["Mira ist 34", "Mira ist 37"]
+    stored = {
+        row[0]: (str(row[1]), row[2])
+        for row in rows(
+            "SELECT es.quote, sv.scene_id, sv.content_hash FROM evidence_spans es"
+            " JOIN source_versions sv ON es.source_version_id = sv.id"
+        )
+    }
+    for entry in evidence:
+        scene_id, content_hash = stored[entry["quote"]]
+        assert entry["resolution"] == "current"
+        assert entry["scene_id"] == scene_id
+        assert entry["source_hash"] == content_hash
+        assert isinstance(entry["prefix"], str) and isinstance(entry["suffix"], str)
+
+
+async def test_a_deleted_scene_reads_stale_from_the_read_model() -> None:
+    """A scene gone: the read answers ``stale`` for its spans while the
+    stored column still says ``current`` — the derived verdict writes
+    nothing."""
+    async with _client() as client:
+        novel_id = await _novel_with_chapters(client, CONTRADICTING_BODIES)
+        await _enqueue_check(client, novel_id)
+        assert await _run_lane_once() is True
+    async with Session() as session:
+        await session.execute(text("DELETE FROM scenes WHERE body LIKE 'Mira ist 34%'"))
+        await session.commit()
+    async with _client() as client:
+        findings = await _pending_findings(client, novel_id)
+
+    [finding] = findings
+    resolutions = {entry["quote"]: entry["resolution"] for entry in evidence_of(finding)}
+    assert resolutions["Mira ist 34"] == "stale"
+    assert resolutions["Mira ist 37"] == "current"
+    stored = dict(rows("SELECT quote, resolution FROM evidence_spans"))
+    assert stored["Mira ist 34"] == "current"  # the derived state is the read's, not the row's
+
+
+async def test_another_users_finding_is_the_scoped_absence(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The review test's scoping, over the evidence list: a second user's
+    finding — and its own span — are absent from this user's reads. My queue
+    answers my finding with exactly my two evidence entries."""
+    from app.capabilities.knowledge.models import EvidenceSpan, FindingEvidence
+    from app.kernel.contracts.models import ConsistencyFinding
+
+    async with _client() as client:
+        novel_id = await _novel_with_chapters(client, CONTRADICTING_BODIES)
+        await _enqueue_check(client, novel_id)
+        assert await _run_lane_once() is True
+
+    await seed_user(OTHER_USER)
+    async with Session() as session:
+        novel = Novel(user_id=OTHER_USER, title="Fremder Roman")
+        session.add(novel)
+        await session.flush()
+        theirs = ConsistencyFinding(
+            user_id=OTHER_USER,
+            novel_id=novel.id,
+            summary="Mira: 34 vs. 37",
+            status="pending",
+        )
+        session.add(theirs)
+        await session.flush()
+        [(my_version_id,)] = rows("SELECT id FROM source_versions LIMIT 1")
+        foreign_span = EvidenceSpan(
+            user_id=OTHER_USER,
+            source_version_id=my_version_id,
+            quote="Die fremde Lesung",
+            prefix="",
+            suffix="",
+            start_n=0,
+            end_n=11,
+            resolution="current",
+        )
+        session.add(foreign_span)
+        await session.flush()
+        session.add(
+            FindingEvidence(user_id=OTHER_USER, finding_id=theirs.id, span_id=foreign_span.id)
+        )
+        await session.commit()
+
+    async with _client() as client:
+        mine = await _pending_findings(client, novel_id)
+
+    assert [finding["id"] for finding in mine] != [str(theirs.id)]
+    [finding] = mine
+    quotes = [entry["quote"] for entry in evidence_of(finding)]
+    assert quotes == ["Mira ist 34", "Mira ist 37"]  # my spans, and only mine
+    assert "Die fremde Lesung" not in quotes
+    # Three spans exist (mine two, theirs one) — the read composed only mine.
+    assert rows("SELECT count(*) FROM evidence_spans") == [(3,)]

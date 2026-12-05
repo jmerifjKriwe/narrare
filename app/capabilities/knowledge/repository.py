@@ -7,6 +7,7 @@ from uuid import UUID  # noqa: TC003
 
 from sqlalchemy import func, select
 
+from app.capabilities.knowledge.models import EvidenceSpan, FindingEvidence
 from app.kernel.contracts.models import (
     Chunk,
     ConsistencyFinding,
@@ -464,20 +465,25 @@ class ConsistencyFindingRepository(ScopedRepository[ConsistencyFinding]):
         return result.all()
 
     async def create_many(
-        self, novel_id: UUID, findings: Sequence[ParsedFinding], *, run_id: UUID
-    ) -> None:
-        """File one finding per parsed contradiction, all pending review.
+        self, novel_id: UUID, findings: Sequence[ParsedFinding], *, run_id: UUID | None = None
+    ) -> Sequence[ConsistencyFinding]:
+        """File one finding per parsed contradiction, all pending review, and
+        answer the rows it filed, in input order.
 
-        Every filed row names the run that found it — the run metadata is
-        mandatory (design §14 rule 2), so the parameter takes no default. The
-        dedupe ruling, mirroring the suggestion queue's: a parsed finding
+        The check names the run that found its findings — the run metadata is
+        mandatory for a provider run (design §14 rule 2); the default keeps
+        the legacy shape available, NULL reading as pre-wave on the read.
+
+        The dedupe ruling, mirroring the suggestion queue's: a parsed finding
         whose summary is already pending files nothing — a re-run, the outage
         retry's shape, answers with the rows the queue already holds instead
-        of stacking a second set behind them. The skip reads only pending
-        rows, which is the asymmetry by design: acknowledge or dismiss
-        consumes a finding, so after a review the same summary files fresh on
-        the next run — the writer's decision is the only thing that reopens a
-        filed summary.
+        of stacking a second set behind them. The answer carries the filed
+        rows only, never the summaries it skipped, so the caller can attach
+        evidence to findings that exist and count the skipped ones' quotes.
+        The skip reads only pending rows, which is the asymmetry by design:
+        acknowledge or dismiss consumes a finding, so after a review the same
+        summary files fresh on the next run — the writer's decision is the
+        only thing that reopens a filed summary.
         """
         result = await self.session.scalars(
             self.query().where(
@@ -489,21 +495,65 @@ class ConsistencyFindingRepository(ScopedRepository[ConsistencyFinding]):
         # joined by every summary this run files — a provider answer naming
         # the same contradiction twice is one finding, not two.
         filed = {row.summary for row in result.all()}
+        rows: list[ConsistencyFinding] = []
         for finding in findings:
             if finding.summary in filed:
                 continue
             filed.add(finding.summary)
+            row = ConsistencyFinding(
+                user_id=self.user_id,
+                novel_id=novel_id,
+                summary=finding.summary,
+                detail=finding.detail,
+                status=PENDING,
+                run_id=run_id,
+            )
+            self.session.add(row)
+            rows.append(row)
+        await self.session.flush()
+        return tuple(rows)
+
+    async def link_evidence(self, finding_id: UUID, span_ids: Sequence[UUID]) -> None:
+        """Write the finding's evidence links; the caller's commit lands them.
+
+        One link per pair — a finding cites a span once — in the order the
+        caller resolved the quotes, so the read model's evidence list keeps
+        the answer's own order.
+        """
+        for span_id in span_ids:
             self.session.add(
-                ConsistencyFinding(
-                    user_id=self.user_id,
-                    novel_id=novel_id,
-                    summary=finding.summary,
-                    detail=finding.detail,
-                    status=PENDING,
-                    run_id=run_id,
-                )
+                FindingEvidence(user_id=self.user_id, finding_id=finding_id, span_id=span_id)
             )
         await self.session.flush()
+
+    async def evidence_ids(self, finding_ids: Sequence[UUID]) -> dict[UUID, list[UUID]]:
+        """The span ids behind each of the caller's findings, scoped.
+
+        Grouped in span creation order, so the read model composes each
+        finding's evidence in the order the quotes were attached. The order
+        rides ``created_at``: :func:`attach_evidence
+        <app.capabilities.knowledge.evidence.attach_evidence>` flushes each
+        span as it writes it, so the column differs between a finding's
+        spans. ``id`` is a random uuid4 — a tie-break for a clock collision,
+        never an order."""
+        if not finding_ids:
+            return {}
+        rows = (
+            await self.session.execute(
+                select(FindingEvidence.finding_id, FindingEvidence.span_id)
+                .join(EvidenceSpan, FindingEvidence.span_id == EvidenceSpan.id)
+                .where(
+                    FindingEvidence.finding_id.in_(finding_ids),
+                    FindingEvidence.user_id == self.user_id,
+                    EvidenceSpan.user_id == self.user_id,
+                )
+                .order_by(EvidenceSpan.created_at, EvidenceSpan.id)
+            )
+        ).all()
+        grouped: dict[UUID, list[UUID]] = {}
+        for finding_id, span_id in rows:
+            grouped.setdefault(finding_id, []).append(span_id)
+        return grouped
 
     async def locked(self, finding_id: UUID) -> ConsistencyFinding | None:
         """The finding with its row lock taken (SELECT ... FOR UPDATE) —
