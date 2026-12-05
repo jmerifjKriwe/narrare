@@ -19,6 +19,26 @@
       "license_id": "test",
       "license_requires_acceptance": false,
       "languages": ["de"]
+    },
+    {
+      "id": "tiny-sentence-test",
+      "repo": "test/tiny-sentence-embedder",
+      "file": "model.onnx",
+      "tokenizer_file": "tokenizer.json",
+      "tokenizer_sha256": "5402555cb30d0db0f12a42a2b0c56677e7b6ecb84111b04c81083b6c6252b323",
+      "tokenizer_bytes": 820,
+      "sha256": "54bd53fa38a509996a8e4e8600857f6f5360062dd7fd4bfd35c25937395a802a",
+      "bytes": 1562,
+      "dimensions": 8,
+      "pooling": "mean",
+      "normalize": true,
+      "sentence_output": "sentence_embedding",
+      "role_rules": {},
+      "max_tokens": 16,
+      "batch_size": 4,
+      "license_id": "test",
+      "license_requires_acceptance": false,
+      "languages": ["de"]
     }
   ]
 }

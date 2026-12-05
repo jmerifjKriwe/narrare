@@ -5,9 +5,14 @@ on exactly once; each batch pads to its own longest sequence, never to
 ``max_tokens`` (a Qwen batch padded flat at 8192 is a memory burn); an empty
 or whitespace-only text embeds as one ``[UNK]`` token, because a zero-length
 sequence would pool to the zero vector and L2 normalization would divide by
-zero; and the entry's pooling reduces the token states to the one vector a
-text embeds into. The session and the tokenizer load on the first ``embed`` and are
-cached per entry for every provider instance — a request-scoped
+zero; and the output follows the row's declaration — a row that names its
+graph's sentence-level output in ``sentence_output`` has that output returned
+unchanged after a shape check against the entry's ``dimensions``, while a row
+without one keeps the token path, where the entry's pooling reduces the token
+states to the one vector a text embeds into. A graph output the row does not
+declare stays unused. The session and the tokenizer load on the first
+``embed`` and are cached per entry for every provider instance — a
+request-scoped
 dependency must not re-read a 300 MB to 1.1 GB graph, nor re-parse a tokenizer
 file. ``configuration_problems``
 answers before anything loads, so a missing or deleted model file is a named
@@ -19,6 +24,7 @@ import asyncio
 import json
 import os
 from collections.abc import Sequence  # noqa: TC003
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal
 
 import numpy as np
@@ -106,6 +112,91 @@ def _l2_normalized(vector: NDArray[np.float32]) -> list[float]:
     if norm <= 0.0:
         return vector.tolist()
     return (vector / norm).tolist()
+
+
+_FLOATING_TYPES = frozenset({"tensor(float)", "tensor(float16)", "tensor(double)"})
+"""The ONNX tensor types that count as floating in the output choice below."""
+
+
+@dataclass(frozen=True)
+class OutputChoice:
+    """The output an embed run reads: its name, and whether it is the sentence itself."""
+
+    name: str
+    direct: bool
+
+
+def _describe_shape(shape: Sequence[int | str] | None) -> str:
+    """A shape as a refusal shows it: ``(1, 8)``, ``(batch, hidden)``, ``unknown``."""
+    if shape is None:
+        return "unknown"
+    return "(" + ", ".join(str(dimension) for dimension in shape) + ")"
+
+
+def _describe_outputs(specs: Sequence[tuple[str, Sequence[int | str] | None, str]]) -> str:
+    """Every output as ``name=shape type`` — the refusal's complete inventory."""
+    return ", ".join(
+        f"{name}={_describe_shape(shape)} {type_name}" for name, shape, type_name in specs
+    )
+
+
+def _choose_output(
+    specs: Sequence[tuple[str, Sequence[int | str] | None, str]],
+    entry_id: str,
+    dimensions: int,
+    sentence_output: str | None,
+) -> OutputChoice:
+    """The output this entry's row selects, decided on session metadata alone.
+
+    With a declaration, the named output must exist, be floating, rank 2 and
+    exactly ``dimensions`` wide at a fixed last axis — then it is the sentence
+    itself (``direct``). Without one, the single rank-3 floating output is the
+    token states; rank-2 outputs beside it are ignored, zero or two candidates
+    refuse. Every refusal names the entry, the declaration when one exists and
+    every output as ``name=shape type`` — never a model name, only metadata.
+    """
+    described = _describe_outputs(specs)
+    if sentence_output:
+        spec = next((spec for spec in specs if spec[0] == sentence_output), None)
+        if spec is None:
+            raise RuntimeError(
+                f"entry {entry_id}: declared sentence output {sentence_output} is missing;"
+                f" outputs {described}"
+            )
+        name, shape, type_name = spec
+        if shape is None or len(shape) != 2:
+            raise RuntimeError(
+                f"entry {entry_id}: declared sentence output {sentence_output} must have"
+                f" rank 2 [batch, hidden], not {_describe_shape(shape)}; outputs {described}"
+            )
+        if type_name not in _FLOATING_TYPES:
+            raise RuntimeError(
+                f"entry {entry_id}: declared sentence output {sentence_output} must be a"
+                f" floating output, not {type_name}; outputs {described}"
+            )
+        last = shape[-1]
+        if isinstance(last, bool) or not isinstance(last, int):
+            raise RuntimeError(
+                f"entry {entry_id}: declared sentence output {sentence_output} needs a"
+                f" fixed last dimension, not {_describe_shape(shape)}; outputs {described}"
+            )
+        if last != dimensions:
+            raise RuntimeError(
+                f"entry {entry_id}: declared sentence output {sentence_output} is {last}"
+                f" wide, the entry declares {dimensions}; outputs {described}"
+            )
+        return OutputChoice(name=name, direct=True)
+    candidates = [
+        spec
+        for spec in specs
+        if spec[2] in _FLOATING_TYPES and spec[1] is not None and len(spec[1]) == 3
+    ]
+    if len(candidates) != 1:
+        raise RuntimeError(
+            f"entry {entry_id}: {len(candidates)} rank-3 floating outputs without a declared"
+            f" sentence output, exactly one is selectable; outputs {described}"
+        )
+    return OutputChoice(name=candidates[0][0], direct=False)
 
 
 class OnnxEmbeddingProvider:
@@ -197,7 +288,19 @@ class OnnxEmbeddingProvider:
         session: InferenceSession,
         tokenizer: Tokenizer,
     ) -> list[list[float]]:
-        """Tokenize, run and pool, batch by batch, in the caller's order."""
+        """Tokenize, run and embed, batch by batch, in the caller's order.
+
+        The output choice is made once from the session's metadata before the
+        first run: a declared sentence output rides through unchanged, the
+        token path pools and normalises per the entry's rule.
+        """
+        specs: list[tuple[str, Sequence[int | str] | None, str]] = [
+            (output.name, output.shape, output.type) for output in session.get_outputs()
+        ]
+        choice = _choose_output(
+            specs, self._entry.id, self._entry.dimensions, self._entry.sentence_output
+        )
+        index = next(position for position, spec in enumerate(specs) if spec[0] == choice.name)
         prefix = self._entry.role_rules.get(role, "")
         vectors: list[list[float]] = []
         for start in range(0, len(texts), self._entry.batch_size):
@@ -212,8 +315,13 @@ class OnnxEmbeddingProvider:
                 ),
             }
             outputs: list[Any] = session.run(None, feeds)
-            hidden: NDArray[np.float32] = np.asarray(outputs[0], dtype=np.float32)
-            pooled = _pool(hidden, feeds["attention_mask"], self._entry.pooling)
-            for vector in pooled:
-                vectors.append(_l2_normalized(vector) if self._entry.normalize else vector.tolist())
+            if choice.direct:
+                vectors.extend(np.asarray(outputs[index], dtype=np.float32).tolist())
+            else:
+                hidden: NDArray[np.float32] = np.asarray(outputs[index], dtype=np.float32)
+                pooled = _pool(hidden, feeds["attention_mask"], self._entry.pooling)
+                for vector in pooled:
+                    vectors.append(
+                        _l2_normalized(vector) if self._entry.normalize else vector.tolist()
+                    )
         return vectors

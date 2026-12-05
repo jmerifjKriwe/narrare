@@ -43,6 +43,7 @@ def write_catalog(
         "dimensions": 8,
         "pooling": "mean",
         "normalize": True,
+        "sentence_output": "",
         "role_rules": {},
         "max_tokens": 16,
         "batch_size": 4,
@@ -81,7 +82,10 @@ def test_the_shipped_catalog_pins_every_field_value(monkeypatch: pytest.MonkeyPa
     what the settings screen offers and the adapters obey; the checksums and
     byte counts are the provisional pins (blank and 0 — nothing is verifiable
     until a download pins them). The Gemma role rules have their own test;
-    they ride here too, so the entry is pinned as one value.
+    they ride here too, so the entry is pinned as one value. The declared
+    sentence output rides here as well: Gemma names ``sentence_embedding``
+    (the graph's own masked mean, dense head and L2), Granite and Qwen3 leave
+    the field unset and stay on the token path.
     """
     monkeypatch.delenv("NARRE_EMBEDDING_CATALOG", raising=False)
     granite, gemma, qwen3 = load_catalog().entries
@@ -116,6 +120,7 @@ def test_the_shipped_catalog_pins_every_field_value(monkeypatch: pytest.MonkeyPa
         dimensions=768,
         pooling="mean",
         normalize=True,
+        sentence_output="sentence_embedding",
         role_rules={
             "passage": "title: none | text: ",
             "query": "task: search result | query: ",
@@ -200,6 +205,7 @@ def test_a_broken_catalog_refuses_by_name(
         ("role_rules", {"query": 3}),
         ("languages", "de"),
         ("languages", [1]),
+        ("sentence_output", 3),
         ("batch_size", "4"),
         ("max_tokens", 1.5),
         ("dimensions", True),
@@ -225,16 +231,35 @@ def test_an_entry_omitting_the_optional_fields_keeps_their_defaults(
     """The no-false-positive side of the wrong-typed refusals: absent is default.
 
     Only a WRONG-TYPED value refuses; an entry mapping that omits
-    ``normalize``, ``role_rules`` or ``languages`` loads with the default it
-    declares — ``True``, an empty rules object, no languages.
+    ``normalize``, ``role_rules``, ``languages`` or ``sentence_output`` loads
+    with the default it declares — ``True``, an empty rules object, no
+    languages, no declared sentence output.
     """
-    write_catalog(tmp_path, omit=frozenset({"normalize", "role_rules", "languages"}))
+    write_catalog(
+        tmp_path, omit=frozenset({"normalize", "role_rules", "languages", "sentence_output"})
+    )
     monkeypatch.setenv("NARRE_EMBEDDING_CATALOG", str(tmp_path / "catalog.json"))
     loaded = catalog_entry("tiny-embedder-test", load_catalog().entries)
     assert loaded is not None
     assert loaded.normalize is True
     assert loaded.role_rules == {}
     assert loaded.languages == ()
+    assert loaded.sentence_output is None
+
+
+def test_an_empty_sentence_output_declares_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An empty ``sentence_output`` is the unset field: the token path.
+
+    A row that carries the key but no name declares nothing — the same
+    reading as the field's absence, so both spellings stay token-level.
+    """
+    write_catalog(tmp_path, sentence_output="")
+    monkeypatch.setenv("NARRE_EMBEDDING_CATALOG", str(tmp_path / "catalog.json"))
+    loaded = catalog_entry("tiny-embedder-test", load_catalog().entries)
+    assert loaded is not None
+    assert loaded.sentence_output is None
 
 
 def test_a_catalog_that_is_not_an_object_refuses_by_name(

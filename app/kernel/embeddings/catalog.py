@@ -17,6 +17,12 @@ https://huggingface.co/onnx-community/embeddinggemma-300m-ONNX (accessed
 ``title: none | text: `` to documents — the shipped ``role_rules``, read at
 implementation and confirmed by D4's cosine.
 
+``sentence_output`` is the row's declaration of a graph output that already is
+the one vector a text embeds into (§5.7): the adapter checks its shape against
+the entry's ``dimensions`` and returns it unchanged. A row without a
+declaration — the field absent, empty, or naming nothing — stays token-level:
+pooling and normalisation per the row's own rule.
+
 An entry with a blank ``sha256`` or ``bytes`` still loads: it exists in the
 listing, but nothing can be verified against it yet, so it is ``unavailable``
 — a state the settings service derives when it lists the entries, not one
@@ -91,6 +97,18 @@ def _entry_relative_path(raw: dict[str, Any], field: str, entry_id: str) -> str:
     return value
 
 
+def _entry_sentence_output(raw: dict[str, Any], entry_id: str) -> str | None:
+    """The declared sentence output's name, or ``None`` for the token path.
+
+    Absent or empty declares nothing — the row is token-level; a non-string
+    value refuses by field, like every other wrong-typed value.
+    """
+    value = raw.get("sentence_output", "")
+    if not isinstance(value, str):
+        raise RuntimeError(f"entry {entry_id!r}: sentence_output must be a string")
+    return value or None
+
+
 @dataclass(frozen=True)
 class CatalogEntry:
     """One downloadable model, exactly as the catalog file carries it."""
@@ -112,6 +130,9 @@ class CatalogEntry:
     license_id: str
     license_requires_acceptance: bool
     languages: tuple[str, ...]
+    sentence_output: str | None = None
+    """The graph output that already is the sentence vector, checked by shape
+    and returned unchanged; ``None`` keeps the token path (§5.7)."""
 
     @classmethod
     def from_mapping(cls, raw: dict[str, Any]) -> CatalogEntry:
@@ -164,6 +185,7 @@ class CatalogEntry:
             license_id=_entry_text(raw, "license_id", entry_id),
             license_requires_acceptance=bool(raw.get("license_requires_acceptance", False)),
             languages=tuple(cast("list[str]", languages_value)),
+            sentence_output=_entry_sentence_output(raw, entry_id),
         )
 
 

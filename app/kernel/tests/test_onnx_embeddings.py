@@ -30,6 +30,9 @@ from app.kernel.testing.vendor import embeddings_vendor as vendor_embeddings
 
 TEST_CATALOG = Path(__file__).resolve().parents[1] / "testing" / "assets" / "test-catalog.json"
 TINY_ASSETS = Path(__file__).resolve().parents[1] / "testing" / "assets" / "tiny-embedder"
+SENTENCE_ASSETS = (
+    Path(__file__).resolve().parents[1] / "testing" / "assets" / "tiny-sentence-embedder"
+)
 
 
 def write_manifest(entry_dir: Path, entry: CatalogEntry) -> None:
@@ -38,12 +41,12 @@ def write_manifest(entry_dir: Path, entry: CatalogEntry) -> None:
     (entry_dir / "manifest.json").write_text(json.dumps({"sha256": entry.sha256}), encoding="utf-8")
 
 
-def _install_tiny(entry: CatalogEntry, directory: Path) -> CatalogEntry:
+def _install_tiny(entry: CatalogEntry, directory: Path, assets: Path = TINY_ASSETS) -> CatalogEntry:
     """The committed tiny assets under ``<directory>/<entry.id>/``, manifest included."""
     entry_dir = directory / entry.id
     entry_dir.mkdir(parents=True, exist_ok=True)
-    shutil.copy(TINY_ASSETS / entry.file, entry_dir / entry.file)
-    shutil.copy(TINY_ASSETS / entry.tokenizer_file, entry_dir / entry.tokenizer_file)
+    shutil.copy(assets / entry.file, entry_dir / entry.file)
+    shutil.copy(assets / entry.tokenizer_file, entry_dir / entry.tokenizer_file)
     write_manifest(entry_dir, entry)
     return entry
 
@@ -106,6 +109,21 @@ def entry_with_rules(entry: CatalogEntry) -> CatalogEntry:
     ``[UNK]``s and hide the drop.
     """
     return dataclasses.replace(entry, role_rules={"query": "t0 ", "passage": ""}, normalize=False)
+
+
+@pytest.fixture
+def sentence_entry() -> CatalogEntry:
+    """The declared-output entry of the test catalog: ``tiny-sentence-test``."""
+    entries = load_catalog(TEST_CATALOG).entries
+    return next(candidate for candidate in entries if candidate.id == "tiny-sentence-test")
+
+
+@pytest.fixture
+def sentence_provider(sentence_entry: CatalogEntry, tmp_path: Path) -> OnnxEmbeddingProvider:
+    """The declared-output entry installed and served from ``tmp_path``."""
+    return OnnxEmbeddingProvider(
+        _install_tiny(sentence_entry, tmp_path, assets=SENTENCE_ASSETS), tmp_path
+    )
 
 
 @pytest.fixture
@@ -214,6 +232,91 @@ async def test_an_empty_query_rides_its_prefix_and_one_unknown_token(
     # ``t0`` is in the vocab, so the prefixed side pools t0 and [UNK] — a
     # dropped prefix would pool [UNK] alone and fail the equality.
     assert empty_query == explicit
+
+
+async def test_a_declared_sentence_output_is_returned_unchanged(
+    sentence_provider: OnnxEmbeddingProvider,
+) -> None:
+    """The graph's own ``[batch, 8]`` output rides through, unpooled and unnormalized.
+
+    ``"t1 t2"`` sums to ``weights[id(t1)] + weights[id(t2)]`` = [56, 58, ..., 70],
+    the graph's own masked sum over the sequence. The vector is deliberately not
+    unit length: a pooled or L2-normalised vector fails both assertions.
+    """
+    vector = (await sentence_provider.embed(["t1 t2"]))[0]
+    assert vector == pytest.approx(list(range(56, 72, 2)))
+    assert abs(sum(v * v for v in vector) ** 0.5 - 1.0) > 1e-3
+
+
+async def test_an_undeclared_rank_2_auxiliary_is_ignored(
+    sentence_entry: CatalogEntry, tmp_path: Path
+) -> None:
+    """Granite's shape: the graph carries a rank-2 output, the row does not declare it.
+
+    The adapter must pool ``hidden_states`` (mean) and L2-normalise it —
+    [28, ..., 35] / norm, never the declared sum [56, ..., 70].
+    """
+    entry = dataclasses.replace(sentence_entry, sentence_output=None)
+    _install_tiny(entry, tmp_path, assets=SENTENCE_ASSETS)
+    vector = (await OnnxEmbeddingProvider(entry, tmp_path).embed(["t1 t2"]))[0]
+    mean = [28 + i for i in range(8)]
+    norm = sum(value * value for value in mean) ** 0.5
+    assert vector == pytest.approx([value / norm for value in mean], rel=1e-5)
+    assert sum(value * value for value in vector) == pytest.approx(1.0)
+
+
+def test_a_declared_name_that_is_not_an_output_is_refused_by_name() -> None:
+    """A declared name the graph does not carry names itself in the refusal."""
+    specs = [("hidden_states", (1, 2, 8), "tensor(float)")]
+    with pytest.raises(RuntimeError, match="sentence_embedding"):
+        onnx_embeddings._choose_output(  # pyright: ignore[reportPrivateUsage]
+            specs, "tiny-sentence-test", 8, "sentence_embedding"
+        )
+
+
+def test_a_declared_output_of_rank_3_is_refused_by_name() -> None:
+    """A rank-3 output under a sentence declaration is a named rank refusal."""
+    specs = [("hidden_states", (1, 2, 8), "tensor(float)")]
+    with pytest.raises(RuntimeError, match="rank"):
+        onnx_embeddings._choose_output(  # pyright: ignore[reportPrivateUsage]
+            specs, "tiny-sentence-test", 8, "hidden_states"
+        )
+
+
+def test_a_declared_output_of_another_type_is_refused_by_name() -> None:
+    """Only a floating type counts as a sentence output; an int64 one refuses."""
+    specs = [("sentence_embedding", (1, 8), "tensor(int64)")]
+    with pytest.raises(RuntimeError, match="float"):
+        onnx_embeddings._choose_output(  # pyright: ignore[reportPrivateUsage]
+            specs, "tiny-sentence-test", 8, "sentence_embedding"
+        )
+
+
+def test_a_declared_output_width_that_contradicts_the_entry_is_refused() -> None:
+    """A fixed last dimension off the entry's width refuses, naming the width."""
+    specs = [("sentence_embedding", (1, 9), "tensor(float)")]
+    with pytest.raises(RuntimeError, match="9"):
+        onnx_embeddings._choose_output(  # pyright: ignore[reportPrivateUsage]
+            specs, "tiny-sentence-test", 8, "sentence_embedding"
+        )
+
+
+def test_a_declared_output_with_a_symbolic_width_is_refused() -> None:
+    """A symbolic last dimension hides the width, so it refuses by name."""
+    specs = [("sentence_embedding", ("batch", "hidden"), "tensor(float)")]
+    with pytest.raises(RuntimeError, match="sentence_embedding"):
+        onnx_embeddings._choose_output(  # pyright: ignore[reportPrivateUsage]
+            specs, "tiny-sentence-test", 8, "sentence_embedding"
+        )
+
+
+def test_two_rank_3_outputs_without_a_declaration_are_refused_by_name() -> None:
+    """Without a declaration exactly one rank-3 floating output is selectable."""
+    specs = [("a", (1, 2, 8), "tensor(float)"), ("b", (1, 2, 8), "tensor(float)")]
+    with pytest.raises(RuntimeError, match="tiny-sentence-test"):
+        onnx_embeddings._choose_output(  # pyright: ignore[reportPrivateUsage]
+            specs, "tiny-sentence-test", 8, None
+        )
 
 
 async def test_a_ready_manifest_over_missing_files_is_a_named_problem(
