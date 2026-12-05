@@ -172,6 +172,12 @@ different providers and quotas.
 Keep the PR updated while the work continues: push after every green task
 group, so review never faces a wall of commits at the end.
 
+**Design reference.** The canonical, tool-neutral design reference is
+`docs/design/system/DESIGN.md`. `web/globals.css` is the implementation truth
+for tokens (gated by `web/lib/tokens.test.ts`); the portable view
+`docs/design/system/tokens.css` is generated from it (`just design-tokens`,
+checked by `just check`). Stitch material stays under `docs/design/stitch/`.
+
 ## Git
 
 `--no-verify` and force push are forbidden. Conventional commits. The types that

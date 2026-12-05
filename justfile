@@ -62,15 +62,24 @@ dev-setup:
     just dev-services
     just db-init
 
-# Fast gate: lint, types and the brand invariants. The under-ten-seconds one.
+# Fast gate: lint, types, the brand invariants and the portable design tokens.
 check:
     just lint
     just typecheck
     just check-brand
+    just check-design-tokens
 
 # Brand assets: regenerate-and-compare, no <text>/<font>, palette, path counts, PNG sizes.
 check-brand:
     uv run python -m scripts.brand_assets --check
+
+# The portable design tokens (docs/design/system/tokens.css) from web/globals.css.
+design-tokens:
+    uv run python -m scripts.export_design_tokens
+
+# Portable design tokens are current: regenerate-and-compare, no writes.
+check-design-tokens:
+    uv run python -m scripts.export_design_tokens --check
 
 # check, the integration tests, the web unit suite, the production build and
 # the E2E — the E2E leg narrows like test-e2e's, one scope for both.
