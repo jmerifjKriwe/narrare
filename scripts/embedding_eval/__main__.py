@@ -332,10 +332,16 @@ async def run_bench(
 
     cross_check: CrossCheckRef | None = None
     if reference is not None:
+        # The reference must embed what the primary path embeds, not the raw
+        # corpus text: a provider that templates its texts hands them over —
+        # the onnx entry through its role rules, fastembed through its model
+        # templates — and a provider without templates embeds the raw texts
+        # itself and stays unchanged.
+        texts_for = getattr(provider, "texts_for", None)
         cross_check = await _cross_check(
             *reference,
-            chunk_texts=chunk_texts,
-            query_texts=query_texts,
+            chunk_texts=texts_for(chunk_texts, "passage") if texts_for else chunk_texts,
+            query_texts=texts_for(query_texts, "query") if texts_for else query_texts,
             chunk_vectors=chunk_vectors,
             query_vectors=query_vectors,
             batch_size=batch_size,

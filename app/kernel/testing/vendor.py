@@ -79,6 +79,14 @@ class EmbeddingsVendor:
         """Answer at another width from now on: the model changed."""
         self._server.width = width
 
+    def received_texts(self) -> list[str]:
+        """Every input text the stand-in received, in arrival order.
+
+        The cross-check's contract lives on these texts: the reference embeds
+        the same texts the primary path embeds, prefixes and all.
+        """
+        return list(self._server.inputs)
+
     def close(self) -> None:
         self._server.shutdown()
         self._server.server_close()
@@ -108,6 +116,7 @@ class _Handler(BaseHTTPRequestHandler):
         server: Any = self.server
         length = int(self.headers.get("content-length", 0))
         body = json.loads(self.rfile.read(length))
+        server.inputs.extend(body.get("input", []))
         vectors = [_embed(text, server.width) for text in body["input"]]
         payload = json.dumps(
             {
@@ -137,6 +146,7 @@ def embeddings_vendor(width: int = 384) -> Generator[EmbeddingsVendor]:
     """A real HTTP server on a free port, answering token-hash vectors."""
     server: Any = _VendorServer(("127.0.0.1", 0), _Handler)
     server.width = width
+    server.inputs = []
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:

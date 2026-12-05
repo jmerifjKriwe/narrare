@@ -70,8 +70,16 @@ class FastEmbedProvider:
             ]
         return []
 
+    def texts_for(self, texts: Sequence[str], role: str) -> list[str]:
+        """The exact texts :meth:`embed` encodes: the model's template applied.
+
+        The embedding bench asks for these, so its cross-check reference
+        embeds the same texts the primary path embeds.
+        """
+        return [self._with_template(text, role) for text in texts]
+
     async def embed(self, texts: Sequence[str], role: str = "passage") -> list[list[float]]:
-        prepared = [self._with_template(text, role) for text in texts]
+        prepared = self.texts_for(texts, role)
 
         def encode() -> list[list[float]]:
             embedder = self._embedder or self._load()

@@ -34,6 +34,7 @@ from scripts.embedding_eval.__main__ import (
     REPORT_COLUMNS,
     RunRecord,
     base_url_host,
+    build_chunks,
     build_provider,
     default_fingerprint,
     embed_in_batches,
@@ -875,6 +876,14 @@ async def test_fastembed_provider_wraps_an_embedder() -> None:
     assert await provider.embed(["a", "b"]) == [[1.0, 2.0], [1.0, 2.0]]
 
 
+def test_fastembed_texts_for_names_the_templated_texts() -> None:
+    """The cross-check asks texts_for, so the reference embeds the same
+    templated texts the primary path embeds — prefix logic stays single-sourced."""
+    provider = FastEmbedProvider("intfloat/multilingual-e5-small", embedder=_StubEmbedder())
+    assert provider.texts_for(["Der Hafen"], "query") == ["query: Der Hafen"]
+    assert provider.texts_for(["Der Hafen"], "passage") == ["passage: Der Hafen"]
+
+
 def test_fastembed_provider_reports_a_missing_model() -> None:
     assert FastEmbedProvider("").configuration_problems() == ["NARRE_EMBEDDING_MODEL is not set"]
 
@@ -1342,6 +1351,48 @@ def test_the_cross_check_field_reaches_the_record(
     assert cross_check["min_cosine_passages"] == pytest.approx(0.707, abs=1e-3)
     assert cross_check["mean_cosine_queries"] == pytest.approx(0.0, abs=1e-12)
     assert cross_check["min_cosine_queries"] == pytest.approx(0.0, abs=1e-12)
+
+
+def test_the_reference_receives_the_primary_texts(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The cross-check compares one text, not two.
+
+    The reference embeds the texts the primary path embeds — for the onnx
+    entry that is the role-rules' prefixed text — so the cosines measure the
+    adapter against its reference and not a prefix against its absence.
+    """
+    import dataclasses
+
+    entry = dataclasses.replace(
+        load_catalog(TEST_ONNX_CATALOG).entries[0],
+        role_rules={"passage": "pass: ", "query": "query: "},
+    )
+    raw = dataclasses.asdict(entry)
+    if raw.get("sentence_output") is None:
+        raw.pop("sentence_output", None)  # absent declares token-level; null refuses
+    catalog = tmp_path / "catalog-with-rules.json"
+    catalog.write_text(
+        json.dumps({"catalog_version": 2, "entries": [raw]}),
+        encoding="utf-8",
+    )
+    model_directory = tmp_path / "models"
+    _install_tiny_entry(entry, model_directory)
+    monkeypatch.setenv("NARRE_EMBEDDING_CATALOG", str(catalog))
+    monkeypatch.setenv("NARRE_MODEL_DIR", str(model_directory))
+    monkeypatch.setenv("NARRE_EMBEDDING_PROVIDER", "onnx")
+    monkeypatch.setenv("NARRE_EMBEDDING_MODEL", entry.id)
+    with vendor_embeddings(width=entry.dimensions) as vendor:
+        _run_and_load(
+            tmp_path,
+            provider=build_provider(),
+            cross_check_base_url=vendor.base_url,
+            cross_check_model="vendor",
+        )
+    corpus = load_corpus(_write_cases(tmp_path))
+    expected = ["pass: " + text for _scene, text in build_chunks(corpus, 800)]
+    expected += ["query: " + query.text for query in corpus.queries]
+    assert vendor.received_texts() == expected
 
 
 def test_the_onnx_entries_batch_size_reaches_the_record(

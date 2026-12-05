@@ -298,6 +298,17 @@ class OnnxEmbeddingProvider:
         self._tokenizer = tokenizer
         return tokenizer
 
+    def texts_for(self, texts: Sequence[str], role: Literal["passage", "query"]) -> list[str]:
+        """The exact texts :meth:`embed` tokenizes for a role.
+
+        The role's prefix applied once, an empty or whitespace-only text as one
+        ``[UNK]`` token — the single source of the prefix rule. The embedding
+        bench asks for these, so its cross-check reference embeds the same
+        texts the primary path embeds and the cosines compare like with like.
+        """
+        prefix = self._entry.role_rules.get(role, "")
+        return [f"{prefix}{text if text.strip() else '[UNK]'}" for text in texts]
+
     def _embed(
         self,
         texts: list[str],
@@ -318,13 +329,10 @@ class OnnxEmbeddingProvider:
             specs, self._entry.id, self._entry.dimensions, self._entry.sentence_output
         )
         index = next(position for position, spec in enumerate(specs) if spec[0] == choice.name)
-        prefix = self._entry.role_rules.get(role, "")
         vectors: list[list[float]] = []
         for start in range(0, len(texts), self._entry.batch_size):
             batch = texts[start : start + self._entry.batch_size]
-            encodings = tokenizer.encode_batch(
-                [f"{prefix}{text if text.strip() else '[UNK]'}" for text in batch]
-            )
+            encodings = tokenizer.encode_batch(self.texts_for(batch, role))
             feeds = {
                 "input_ids": np.array([encoding.ids for encoding in encodings], dtype=np.int64),
                 "attention_mask": np.array(
