@@ -259,6 +259,12 @@ def test_esc_closes_the_foreground_dialog_before_the_ghost(page: Page, installed
     page.get_by_role("button", name="Buch-Einstellungen", exact=True).click()
     dialog = page.get_by_role("dialog")
     expect(dialog.get_by_role("heading", name="Buch-Einstellungen")).to_be_visible()
+    # The dialog opens on its busy loading face while the series read stands
+    # (a fresh boot, the ["series"] ask is never cached) — that face binds no
+    # modal keys, so Esc is a no-op until the form stands. Wait for the ready
+    # face before the press (same race as settings test_ai_rules_e2e.py:418-427,
+    # #1012).
+    expect(dialog.get_by_role("button", name="Speichern")).to_be_visible()
 
     page.keyboard.press("Escape")
     expect(page.get_by_role("dialog")).to_have_count(0)
