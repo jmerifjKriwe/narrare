@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Narrare runs an embedding model in-process over ONNX Runtime that the user downloads on demand from an app-owned catalog of three (two if D4 drops a model), with the licence shown first — nothing ships in the image, nothing needs a token, and the bench measures the adapter against the Ollama references (D4) before the PR merges.
+**Goal:** Narrare runs an embedding model in-process over ONNX Runtime that the user downloads on demand from an app-owned catalog of two (one if Act 3 refuses EmbeddingGemma; Qwen3 waits on #1208), with the licence shown first — nothing ships in the image, nothing needs a token, and the bench measures the adapter against the Ollama references (D4) before the PR merges.
 
 **Architecture:** A JSON catalog (`catalog.json`, overridable by the documented operator variable `NARRE_EMBEDDING_CATALOG`) pins repository, file, sha256, bytes, pooling and role rules per model; a download job streams the file into `NARRE_MODEL_DIR` with a disk check, resumable ranges, a checksum and an atomic move; `app/kernel/embeddings/onnx.py` loads it lazily and embeds with a role, one process-wide session per model file; the embedding resolver gains the `onnx` env entry only — a download alone serves nothing, and PR 1's `409 embedding-not-configured` stands (owner decision of 2026-12-02); two settings endpoints expose the catalog and start the download.
 
@@ -15,10 +15,10 @@
 - Line numbers are those of the proof stand `c48bf4b8b` (the review's read), confirmed against the current working copy `949df55c8` — both place `run_bench` at `scripts/embedding_eval/__main__.py:193`; **PR 2a opens only after PR 1 and PR #1180 have merged.** PR 1 supplies `get_embedding_provider() -> EmbeddingProvider | None`, `require_embedding_provider()`, `NotConfiguredError`; #1180 supplies `OpenAIEmbeddingSettings` and the batched `embed()`.
 - Kind name: `onnx`. Environment, exactly: `NARRE_MODEL_DIR` (default `~/.cache/narrare/models` outside the image, `/var/lib/narrare/models` in it), `NARRE_EMBEDDING_MODEL_SOURCE` (default `https://huggingface.co`), `NARRE_EMBEDDING_CATALOG` (path; default `Path(__file__).parent / "catalog.json"` beside `catalog.py`, the `SNAPSHOT` pattern of `app/kernel/llm/catalog.py:31` — never the working directory), and for the env tier `NARRE_EMBEDDING_PROVIDER=onnx` with `NARRE_EMBEDDING_MODEL=<catalog id>`.
 - Catalog and source override are documented operator configuration (owner decision of 2026-12-02): `validate_configuration()` reads both and refuses a malformed value by variable name, gated repositories stay out of the catalog, and `.env.example` documents both.
-- Download: source `{source}/{repo}/resolve/main/{file}`; the stand-in vendor serves the same Hub shape (`/{repo}/resolve/main/{file}`); the job reads `NARRE_EMBEDDING_MODEL_SOURCE` and passes it as `source`. Disk headroom `256 MiB` above the entry's `bytes`, checked before the first byte; partial files under `<model_dir>/.partial/`; tokenizer and model are both verified before either is moved; `os.replace` into `<model_dir>/<entry_id>/<file>` plus `manifest.json`; a wrong checksum deletes the partial. No token is ever sent; gated repositories are not in the catalog.
+- Download: source `{source}/{repo}/resolve/main/{path}`; the stand-in vendor serves the same Hub shape (`/{repo}/resolve/main/{path}`); the job reads `NARRE_EMBEDDING_MODEL_SOURCE` and passes it as `source`. Disk headroom `256 MiB` above the entry's total bytes (the sum of its `files`), checked before the first byte; partial files under `<model_dir>/<entry_id>/.partial/<path>` (a mirror of the target path, resumable per file); every file is verified — bytes and sha256 — before the first `os.replace`; `os.replace` into `<model_dir>/<entry_id>/<path>` plus `manifest.json` with one record per file, written by the job alone — the trust anchor is the pins in the shipped catalog: `ready` only with the complete file set and a matching manifest, otherwise `partial`; a complete file set without a manifest is adopted by a run (each file hashed against its pins, the manifest written, zero requests), a disagreeing file is named. The progress percentage runs over the sum of the files. A wrong checksum deletes the partials. No token is ever sent; gated repositories are not in the catalog.
 - Job kind: `embedding-download`, registered through `app/capabilities/settings/jobs.py` exporting `handlers` (the convention `_job_handlers()` discovers, `app/api/main.py:72-100`). Task 5 moves `JobLaneBusyError` and an adopt-or-refuse helper into `app/kernel/jobs`, so `settings` imports no capability (rule 1); the enqueue takes `lock_enqueue_lane(session, lane)` before `active_job(session, user_id, kind, {"entry_id": entry_id})`. The handler owns its transaction (`app/kernel/jobs/worker.py:154-156`); progress is the lane's, reported through `ProgressReport` as 0-100.
 - Endpoints: `GET /api/settings/embedding-catalog` and `POST /api/settings/embedding-catalog/{entry_id}/download` (202 `{"job_id"}`; 404 unknown entry; 422 when the entry needs an accepted licence and `accept_license` is false, and 422 naming `NARRE_EMBEDDING_CATALOG` for an entry without pinned `sha256`/`bytes`; 409 `job-lane-busy` while a download of the same entry is active). No new wire code; no screen in this PR.
-- Catalog entries, exactly three real ones: `granite-embedding-278m`, `embeddinggemma-300m`, `qwen3-embedding-0.6b` (Task 9 may drop one and may reorder the list by its R@5 preselection; then two entries or another first entry, and Task 2's list test follows). Their `sha256`, `tokenizer_sha256`, `bytes` and `batch_size` are pinned by Task 9 after the D4 measurement. Until then their listing state is `unavailable` and a download of them is refused by name; the unit, integration and E2E tests run on the test catalog `app/kernel/testing/assets/test-catalog.json`, which the list endpoint serves when `NARRE_EMBEDDING_CATALOG` names it.
+- Catalog entries, the entries Act 3 accepts: Granite fp32 and EmbeddingGemma (fp32 or int8); Qwen3 leaves the catalog (owner decision 2026-12-05, #1208) (Task 9 may reorder the list by its R@5 preselection, and Task 2's list test follows). Their per-file sha256 and bytes pins and the `batch_size` are pinned by Task 9 after the D4 Act 3 measurement. The catalog carries `catalog_version` 2 with a `files` list per row and, where the graph has a sentence output, `sentence_output` (EmbeddingGemma: `sentence_embedding`; Granite: unset). Until then their listing state is `unavailable` and a download of them is refused by name; the unit, integration and E2E tests run on the test catalog `app/kernel/testing/assets/test-catalog.json`, which the list endpoint serves when `NARRE_EMBEDDING_CATALOG` names it.
 - Test assets stay out of the image (owner decision of 2026-12-02): `.dockerignore` excludes `app/kernel/testing`, so `app/kernel/testing/assets/tiny-embedder/model.onnx` never reaches `COPY app/ app/` (`Dockerfile:83`); a test pins the exclusion and that no `*.onnx` sits outside it.
 - Rule 1: `settings` imports the kernel only. Rule 3: nothing in the request path beyond its own transaction — the enqueue flushes, the job downloads. Rule 4: jobs carry `user_id` through `enqueue(session, user_id, kind, payload)`. Rule 5: no user-visible string in this PR. Governance budget: no new recipe, hook or check script; two top-level runtime dependencies are added (the lock already carries them).
 - Lane A (AGENTS.md): one implementer and one reviewer per task, one whole-branch review, a new E2E leg. **Nothing is committed before the task's review is green.** `--no-verify` and force push are forbidden. Commits end with `Assisted-by: OpenCode (<model>)` via `git commit --trailer`; Task 5's `feat(settings)` and Task 3's `fix(api)` carry a real `User-visible:` line — Tasks 1, 2, 4 and 6–9 are hidden types (`chore`, `refactor`, `test`, `build`) without it.
@@ -34,6 +34,9 @@
 6. Two requests that each call `get_embedding_provider()` share one loaded ONNX session, and `validate_configuration()` never loads it — otherwise every search reloads a 300 MB–1.1 GB file. Pinned in Task 3 (`test_two_providers_share_one_session`, `test_validate_configuration_does_not_load_the_model`).
 7. An entry without a pinned checksum is listed `unavailable` and a download of it is refused by name before any byte leaves — a provisional row must not stream a gigabyte into a failing checksum. Pinned in Tasks 4 and 5 (`test_an_unpinned_entry_is_refused_before_the_network`, `test_an_unpinned_entry_is_listed_unavailable_and_refused`).
 8. The test model never reaches the image. Pinned in Task 2 (`test_the_test_assets_stay_out_of_the_image`).
+9. A declared sentence output is checked by name, rank, type and width and returned unchanged; an undeclared rank-2 auxiliary beside the token path stays unused (Granite); a violation is a named error — a wrong output silently halved recall for EmbeddingGemma. Pinned in Task 3a (`test_a_declared_sentence_output_is_returned_unchanged`, `test_an_undeclared_rank_2_auxiliary_is_ignored`).
+10. A multi-file row installs whole or not at all; `configuration_problems` names every missing file and a missing manifest; a run adopts a complete hand-placed set without a manifest against the pins — a disagreeing file is named, and nothing becomes `ready`. Pinned in Task 4a (`test_a_full_multifile_download_lands_all_three`, `test_a_hand_placed_set_is_adopted_without_a_request`).
+11. `ready` requires every file and every manifest pin. Pinned in Task 4a (`test_ready_requires_every_manifest_pin`).
 
 ---
 
@@ -411,6 +414,155 @@ User-visible: When an embedding model's file is missing or was deleted, the refu
 
 ---
 
+### Task 3a: The row declares its sentence output
+
+**Goal:** A row that names its graph's sentence output has it returned unchanged after a shape check; a row without a declaration keeps the token path with pooling and normalisation; a bad declaration is refused by name; Granite's measured path stays byte-for-byte the same because its row declares nothing.
+
+**Files:**
+- Modify: `app/kernel/embeddings/onnx.py` (`_embed` at :193-219; new pure helper beside `_pool` at :88-108)
+- Modify: `app/kernel/embeddings/catalog.py` (`CatalogEntry` adds an optional `sentence_output`, parsed and defaulted near the other fields)
+- Modify: `app/kernel/embeddings/catalog.json` (EmbeddingGemma `sentence_output: "sentence_embedding"`; Granite and Qwen3 unset)
+- Create: `app/kernel/testing/assets/tiny-sentence-embedder/model.onnx`, `tokenizer.json`
+- Modify: `app/kernel/testing/assets/test-catalog.json` (second entry `tiny-sentence-test`, still in Task 2's single-file shape; Task 4a migrates it)
+- Test: `app/kernel/tests/test_onnx_embeddings.py`, `app/kernel/tests/test_catalog.py`
+
+**Interfaces:**
+- Produces: `class OutputChoice` (frozen: `name: str`, `direct: bool`) and a pure helper `_choose_output(specs: Sequence[tuple[str, Sequence[int | str] | None, str]], entry_id: str, dimensions: int, sentence_output: str | None) -> OutputChoice`, where each spec is `(output.name, output.shape, output.type)` from `session.get_outputs()`. ONNX Runtime types the float outputs `tensor(float)`, `tensor(float16)` and `tensor(double)`; only those count as floating. With a declaration it looks the name up, requires a fixed rank-2 shape `[batch, hidden]`, a floating type and `shape[-1] == dimensions`, and returns `direct=True`; a missing name, a different rank, another type, a symbolic or absent last dimension, or a width that differs is a `RuntimeError` naming `entry_id`, the declared name and every `name=shape type`. Without a declaration it returns the single rank-3 floating output as `direct=False` and refuses zero or two candidates by name; rank-2 outputs are ignored on this path.
+- `embed()`/`_embed()`: `direct` returns `np.asarray(outputs[index], dtype=np.float32).tolist()` without `_pool` and without `_l2_normalized`; the token path keeps the existing `_pool` + `_l2_normalized`. The role prefix and the `[UNK]` rule are unchanged. The choice is made from session metadata before the run; no session loads at construction or in `configuration_problems`.
+- The cache keys stay `(entry.id, entry.sha256)` and `(entry.id, entry.tokenizer_sha256)` in this task; Task 4a moves them to the per-file pins.
+
+**Steps:**
+
+- [ ] **Step 1: Generate the second tiny graph once and commit it**
+
+Run (dev only, `onnx` stays out of the dependencies):
+
+```bash
+uv run --with onnx --with tokenizers python - <<'EOF'
+import numpy as np, onnx
+from onnx import TensorProto, helper, numpy_helper
+from tokenizers import Tokenizer, models, pre_tokenizers
+vocab = ["[PAD]", "[UNK]"] + [f"t{i}" for i in range(30)]
+# Deterministic rows: "t1 t2" sums to [56, 58, ..., 70], and the sum is
+# deliberately not unit length — a second L2 normalisation would change it.
+weights = np.arange(len(vocab) * 8, dtype="float32").reshape(len(vocab), 8)
+# hidden [batch, seq, 8] from Gather; sentence_embedding [batch, 8] is the
+# masked sum over the sequence, deliberately not unit length: a second L2
+# normalisation in the adapter would change it and fail the test.
+nodes = [
+    helper.make_node("Gather", ["weights", "input_ids"], ["hidden"], axis=0),
+    helper.make_node("Cast", ["attention_mask"], ["mask_float"], to=TensorProto.FLOAT),
+    helper.make_node("Unsqueeze", ["mask_float", "axes"], ["mask"]),
+    helper.make_node("Mul", ["hidden", "mask"], ["masked"]),
+    helper.make_node("ReduceSum", ["masked", "axes_seq"], ["sentence_embedding"], keepdims=0),
+]
+graph = helper.make_graph(nodes, "tiny-sentence-embedder",
+    [helper.make_tensor_value_info("input_ids", TensorProto.INT64, ["batch", "seq"]),
+     helper.make_tensor_value_info("attention_mask", TensorProto.INT64, ["batch", "seq"])],
+    [helper.make_tensor_value_info("hidden_states", TensorProto.FLOAT, ["batch", "seq", 8]),
+     helper.make_tensor_value_info("sentence_embedding", TensorProto.FLOAT, ["batch", 8])],
+    [numpy_helper.from_array(weights, "weights"),
+     numpy_helper.from_array(np.array([2], dtype="int64"), "axes"),
+     numpy_helper.from_array(np.array([1], dtype="int64"), "axes_seq")])
+# Both value infos must be outputs of the graph: add an Identity so
+# hidden_states is produced as well.
+graph.node.append(helper.make_node("Identity", ["masked"], ["hidden_states"]))
+model = helper.make_model(graph, opset_imports=[helper.make_opsetid("", 13)])
+onnx.checker.check_model(model)
+onnx.save(model, "app/kernel/testing/assets/tiny-sentence-embedder/model.onnx")
+tok = Tokenizer(models.WordLevel(vocab={w: i for i, w in enumerate(vocab)}, unk_token="[UNK]"))
+tok.pre_tokenizer = pre_tokenizers.Whitespace()
+tok.save("app/kernel/testing/assets/tiny-sentence-embedder/tokenizer.json")
+EOF
+sha256sum app/kernel/testing/assets/tiny-sentence-embedder/model.onnx app/kernel/testing/assets/tiny-sentence-embedder/tokenizer.json
+stat -c %s app/kernel/testing/assets/tiny-sentence-embedder/model.onnx app/kernel/testing/assets/tiny-sentence-embedder/tokenizer.json
+```
+
+Add `tiny-sentence-test` to `app/kernel/testing/assets/test-catalog.json` with `repo` `test/tiny-sentence-embedder`, `file` `model.onnx`, `tokenizer_file` `tokenizer.json`, the printed pins, `dimensions` 8, `pooling` `mean`, `normalize` true, `sentence_output` `"sentence_embedding"`, no role rules, `max_tokens` 16, `batch_size` 4. The same graph serves the undeclared regression: a variant with `sentence_output` omitted must take the token path and mean-pool `hidden_states`. Copy the two assets there too; Task 4a's fixture copies every file.
+
+- [ ] **Step 2: Write the failing tests**
+
+```python
+async def test_a_declared_sentence_output_is_returned_unchanged(sentence_provider):
+    # "t1 t2" -> weights[id(t1)] + weights[id(t2)] = [56, 58, ..., 70], the
+    # graph's own [batch, 8] sum. No pooling, no L2: the vector is
+    # deliberately not unit length, so a normalised or pooled vector fails.
+    vector = (await sentence_provider.embed(["t1 t2"]))[0]
+    assert vector == pytest.approx(list(range(56, 72, 2)))
+    assert abs(sum(v * v for v in vector) ** 0.5 - 1.0) > 1e-3
+
+async def test_an_undeclared_rank_2_auxiliary_is_ignored(sentence_entry, tmp_path):
+    # Granite's shape: the graph carries a rank-2 output, the row does not
+    # declare it. The adapter must pool hidden_states (mean) and L2-normalise
+    # it: [28, ..., 35] / norm, never the declared sum [56, ..., 70].
+    entry = dataclasses.replace(sentence_entry, sentence_output=None)
+    _install_tiny(entry, tmp_path, assets=SENTENCE_ASSETS)
+    vector = (await OnnxEmbeddingProvider(entry, tmp_path).embed(["t1 t2"]))[0]
+    mean = [28 + i for i in range(8)]
+    norm = sum(value * value for value in mean) ** 0.5
+    assert vector == pytest.approx([value / norm for value in mean], rel=1e-5)
+    assert sum(value * value for value in vector) == pytest.approx(1.0)
+
+def test_a_declared_name_that_is_not_an_output_is_refused_by_name():
+    specs = [("hidden_states", (1, 2, 8), "tensor(float)")]
+    with pytest.raises(RuntimeError, match="sentence_embedding"):
+        _choose_output(specs, "tiny-sentence-test", 8, "sentence_embedding")
+
+def test_a_declared_output_of_rank_3_is_refused_by_name():
+    specs = [("hidden_states", (1, 2, 8), "tensor(float)")]
+    with pytest.raises(RuntimeError, match="rank"):
+        _choose_output(specs, "tiny-sentence-test", 8, "hidden_states")
+
+def test_a_declared_output_of_another_type_is_refused_by_name():
+    specs = [("sentence_embedding", (1, 8), "tensor(int64)")]
+    with pytest.raises(RuntimeError, match="float"):
+        _choose_output(specs, "tiny-sentence-test", 8, "sentence_embedding")
+
+def test_a_declared_output_width_that_contradicts_the_entry_is_refused():
+    specs = [("sentence_embedding", (1, 9), "tensor(float)")]
+    with pytest.raises(RuntimeError, match="9"):
+        _choose_output(specs, "tiny-sentence-test", 8, "sentence_embedding")
+
+def test_a_declared_output_with_a_symbolic_width_is_refused():
+    specs = [("sentence_embedding", ("batch", "hidden"), "tensor(float)")]
+    with pytest.raises(RuntimeError, match="sentence_embedding"):
+        _choose_output(specs, "tiny-sentence-test", 8, "sentence_embedding")
+
+def test_two_rank_3_outputs_without_a_declaration_are_refused_by_name():
+    specs = [("a", (1, 2, 8), "tensor(float)"), ("b", (1, 2, 8), "tensor(float)")]
+    with pytest.raises(RuntimeError, match="tiny-sentence-test"):
+        _choose_output(specs, "tiny-sentence-test", 8, None)
+```
+
+`sentence_provider` installs `tiny-sentence-test` into `tmp_path` with `_install_tiny(..., assets=SENTENCE_ASSETS)`; the file gains `SENTENCE_ASSETS = Path(__file__).resolve().parents[1] / "testing" / "assets" / "tiny-sentence-embedder"`, the `sentence_entry` fixture (read from the test catalog) and an `assets: Path = TINY_ASSETS` parameter on `_install_tiny`, which copies `entry.file`/`entry.tokenizer_file` from that root. Keep every existing pooling, prefix, empty-text, cache and `configuration_problems` test unchanged — they are the Granite guarantee and must stay green without edits; the new `sentence_output` field defaults to `None`, so old rows parse as before.
+
+- [ ] **Step 3: Run the tests to verify they fail**
+
+Run: `just test-file app/kernel/tests/test_onnx_embeddings.py`
+Expected: FAIL — `_choose_output` does not exist; the declared output is not selected, so the exact-sum assertion fails (the undeclared variant already reaches today's token path).
+
+- [ ] **Step 4: Implement**
+
+`catalog.py`: parse the optional `sentence_output` (absent or empty means token path; a non-string refuses by field) and keep it on the frozen entry. Read `session.get_outputs()` in `_embed` and map each to `(output.name, output.shape, output.type)`; call `_choose_output`. With a declaration, look the name up and check rank 2, a `tensor(float|float16|double)` type, a fixed last dimension and `shape[-1] == entry.dimensions`; the chosen array returns as `float32` rows with no `_pool`/`_l2_normalized`. Without a declaration, ignore rank-2 outputs, take the single rank-3 floating output and keep today's line exactly: `hidden = np.asarray(outputs[index], dtype=np.float32)`, `pooled = _pool(hidden, feeds["attention_mask"], entry.pooling)`, normalise when `entry.normalize`. Every refusal names the entry id, the declared name when one exists, and `name=shape type` for every output, e.g. `entry tiny-sentence-test: declared sentence output sentence_embedding is missing; outputs hidden_states=(1, 2, 8) tensor(float)`. No model name appears in `onnx.py`. Nothing loads in `configuration_problems()`; `validate_configuration()` stays session-free.
+
+- [ ] **Step 5: Run the tests to verify they pass**
+
+Run: `just test-file app/kernel/tests/test_onnx_embeddings.py app/kernel/tests/test_catalog.py`, `just check`, `just verify kernel`
+Expected: PASS; Granite's existing assertions are untouched, and the undeclared variant proves the token path.
+
+- [ ] **Step 6: Review and commit (after the task review is green)**
+
+One implementer, one reviewer; the reviewer reads the declaration rule against §5.7, confirms no model name appears in `onnx.py` (catalog rows and test assets may name models), the token path is unchanged and the undeclared regression is present.
+
+```bash
+git add app/kernel/embeddings/onnx.py app/kernel/embeddings/catalog.py app/kernel/embeddings/catalog.json app/kernel/testing/assets/ app/kernel/tests/test_onnx_embeddings.py app/kernel/tests/test_catalog.py
+git commit --trailer "Assisted-by: OpenCode (<model>)" -m "chore(onnx): take the sentence output a catalog row declares"
+```
+
+Hidden type: no user-visible surface changes until Task 9 pins a model.
+
+---
+
 ### Task 4: The download — resumable, checked, atomic
 
 **Files:**
@@ -498,6 +650,196 @@ Expected: PASS.
 git add app/kernel/embeddings/download.py app/kernel/testing/vendor.py app/kernel/tests/test_download.py app/kernel/tests/test_files_vendor.py
 git commit --trailer "Assisted-by: OpenCode (<model>)" -m "chore(embeddings): download a catalog model resumably, checked and atomic"
 ```
+
+---
+
+### Task 4a: A catalog row pins and installs every file
+
+**Goal:** A row names every file it installs and pins each one; the download resumes per file, verifies all checksums before the first move, writes a manifest per file, answers `ready` only when the set is complete and matches the pins, and adopts a complete hand-placed set by hashing it against the catalog's pins and writing the manifest itself.
+
+**Files:**
+- Modify: `app/kernel/embeddings/catalog.py` (`CatalogEntry` :94-167, traversal guard :75-91, `entry_state` :239-276), `app/kernel/embeddings/catalog.json`, `app/kernel/embeddings/download.py` (:90-310; Quellen-Check :113-116 und Plattenprüfung :120-126 wandern in den Adoption-/Missing-Bytes-Ablauf), `app/kernel/embeddings/onnx.py` (`configuration_problems` :128-146, cache keys :165, :179), `app/capabilities/settings/catalog_service.py` (:42-121), `app/capabilities/settings/jobs.py` (source-Pre-Check :55-61 gibt es an den Job-Entrypoint ab; result at :73), `app/kernel/testing/assets/test-catalog.json`, `app/kernel/testing/vendor.py` only if the multi-file mirror needs a helper (it does not; the handler already serves nested paths)
+- Create: `app/kernel/testing/assets/tiny-multifile-embedder/model.onnx`, `model.onnx_data`, `tokenizer.json`
+- Test: `app/kernel/tests/test_catalog.py`, `app/kernel/tests/test_download.py`, `app/kernel/tests/test_onnx_embeddings.py`, `app/capabilities/settings/tests/test_embedding_catalog.py`
+
+**Interfaces:**
+- Produces: `@dataclass(frozen=True) class CatalogFile: path: str; sha256: str; bytes: int`.
+- `CatalogEntry` loses `file`, `sha256`, `tokenizer_sha256`, `tokenizer_bytes`; it gains `model_file: str` and `files: tuple[CatalogFile, ...]`, keeps `tokenizer_file`, keeps Task 3a's `sentence_output`, and replaces the stored `bytes` with a property `bytes -> int` (the sum). `model_file` and `tokenizer_file` must name entries of `files`; duplicate paths refuse by name. Every path goes through `_entry_relative_path`. Per file a blank sha256 or `bytes == 0` stays allowed (the entry is then `unavailable`, not half-pinned); a negative or non-integer pin refuses by field through `_entry_int(..., minimum=0)`.
+- `entry_state(entry, model_dir)`: `ready` iff every `entry.files` path exists **and** `manifest.json` is an object whose `files` list carries exactly the entry's path set, each with the pinned sha256 and bytes; `partial` when the install exists but does not verify — a missing pinned file, anything under `.partial/`, a missing manifest beside present files, or a manifest that disagrees or cannot be read; `absent` when neither a pinned file nor a manifest is there. The listing never hashes; the trust anchor are the **catalog pins**, and a hand-placed manifestless set stays `partial` until a download run adopts it.
+- `DownloadResult(entry_id: str, files: tuple[DownloadedFile, ...], source: str | None)` with `DownloadedFile(path, bytes, sha256)`; `write_manifest(directory, entry, result, catalog_version)` writes `entry_id`, `catalog_version`, `source`, `downloaded_at`, and `files` (path, sha256, bytes). The job result becomes `{"entry_id": ..., "files": [{"path", "bytes", "sha256"}, ...]}`.
+- `download_entry(entry, directory, report, client, *, catalog_version, source=None)`: **adoption first** — every landed file under `<entry_dir>/<path>` whose size and digest match its pin is a reuse candidate and needs neither source nor headroom; the disk check then covers only the **still-missing** bytes plus headroom; only the missing files are fetched from `{source}/{repo}/resolve/main/{path}` with resumable ranges, and `source` unset is refused (`DownloadRefusedError(reason="source")`, which replaces the `jobs.py` pre-check) only when a fetch is actually needed — an offline user with every file present can adopt. All files, reused and fetched, are verified before the first `os.replace`; a failure discards `.partial/` and raises `DownloadRefusedError(reason="checksum")` naming the file; `os.replace` per file in catalog order; manifest last. A run that adopts every file makes **zero requests** and still writes the manifest.
+- `configuration_problems()`: one problem per missing pinned file (`<path> is missing under <entry_dir>`), one for a missing manifest beside present files, and one per manifest pin that disagrees, with the path named. Server-side 409 detail stays the joined list; the named fix for a missing manifest is a download run, which works offline.
+- `CatalogEntryRead` keeps its shape; `bytes` is now the total pin sum, `downloaded_bytes` the sum over files of what is on disk (landed or partial). `CatalogService.list_entries` answers `unavailable` when **any** file has a blank sha256 or `bytes == 0`; `enqueue_download` refuses with the same predicate as `unpinned` — one rule, two callers.
+
+**Steps:**
+
+- [ ] **Step 1: Generate the multi-file tiny graph and convert the catalogs**
+
+Generate `tiny-multifile-embedder` with Task 3's graph but save the weights externally:
+
+```bash
+uv run --with onnx --with tokenizers python - <<'EOF'
+import numpy as np, onnx
+from onnx import TensorProto, helper, numpy_helper
+from tokenizers import Tokenizer, models, pre_tokenizers
+rng = np.random.default_rng(7)
+vocab = ["[PAD]", "[UNK]"] + [f"t{i}" for i in range(30)]
+weights = rng.standard_normal((len(vocab), 8)).astype("float32")
+nodes = [
+    helper.make_node("Gather", ["weights", "input_ids"], ["hidden"], axis=0),
+    helper.make_node("Cast", ["attention_mask"], ["mask_float"], to=TensorProto.FLOAT),
+    helper.make_node("Unsqueeze", ["mask_float", "axes"], ["mask"]),
+    helper.make_node("Mul", ["hidden", "mask"], ["hidden_states"]),
+]
+graph = helper.make_graph(nodes, "tiny-multifile-embedder",
+    [helper.make_tensor_value_info("input_ids", TensorProto.INT64, ["batch", "seq"]),
+     helper.make_tensor_value_info("attention_mask", TensorProto.INT64, ["batch", "seq"])],
+    [helper.make_tensor_value_info("hidden_states", TensorProto.FLOAT, ["batch", "seq", 8])],
+    [numpy_helper.from_array(weights, "weights"),
+     numpy_helper.from_array(np.array([2], dtype="int64"), "axes")])
+model = helper.make_model(graph, opset_imports=[helper.make_opsetid("", 13)])
+onnx.checker.check_model(model)
+onnx.save_model(model, "app/kernel/testing/assets/tiny-multifile-embedder/model.onnx",
+                save_as_external_data=True, all_tensors_to_one_file=True,
+                location="model.onnx_data", size_threshold=0)
+tok = Tokenizer(models.WordLevel(vocab={w: i for i, w in enumerate(vocab)}, unk_token="[UNK]"))
+tok.pre_tokenizer = pre_tokenizers.Whitespace()
+tok.save("app/kernel/testing/assets/tiny-multifile-embedder/tokenizer.json")
+EOF
+ls -l app/kernel/testing/assets/tiny-multifile-embedder/
+sha256sum app/kernel/testing/assets/tiny-multifile-embedder/*
+```
+
+The graph loads only with `model.onnx_data` beside it — the E2E's proof. Convert the shipped `catalog.json` to `catalog_version` 2 with `model_file`, `tokenizer_file` and a `files` list per entry (Granite: `model.onnx` + `tokenizer.json`; EmbeddingGemma: `onnx/model.onnx` + `onnx/model.onnx_data` + `tokenizer.json`, `sentence_output: "sentence_embedding"`). Granite and Qwen3 carry no `sentence_output`. Qwen3 keeps a provisional row with blank pins (`onnx/model.onnx` + `tokenizer.json`) until Task 9 removes it under the owner decision of 2026-12-05 (#1208); it is never pinned and never downloaded here. Convert `test-catalog.json`; add `tiny-multifile-test` (`repo` `test/tiny-multifile-embedder`) with the three printed pins and sizes, dimensions 8, `mean`, normalize, `batch_size` 4. `tiny-sentence-test` gains the same `files` shape and keeps its declaration.
+
+**Test migrations in this task (they must be edited, not bypassed; all four suites are green only after this; verified line anchors at `5d3fb582c`):**
+
+- `app/kernel/tests/test_catalog.py:26-57` — `write_catalog` writes `catalog_version` 2 and the `files` list with `model_file`/`tokenizer_file`; the overrides/omit sets still work.
+- `:64-76` — the shipped list test asserts `catalog.version == 2` and the three ids in order; the `{"catalog_version": 1}`-without-entries fixture at `:268` moves to 2 (otherwise it refuses by version, not by `entries`).
+- `:77-166` — `test_the_shipped_catalog_pins_every_field_value` constructs `CatalogEntry(...)` with `file=`, `tokenizer_sha256=`, `tokenizer_bytes=`, `sha256=`, `bytes=` (`:88`, `:107`, `:129`); Task 4a removes exactly these fields and makes `bytes` a property, so the test is rebuilt on `model_file`, `files` and the per-file pins and asserts `entry.bytes == sum(file.bytes for file in entry.files)`.
+- `:188-199` — the wrongly-typed-field cases `("sha256", 5)` and `("tokenizer_sha256", None)` cease to exist in this form; they become per-file cases through the new shape (`files[0]["sha256"] = 5`, a non-integer `bytes` in a `files` entry).
+- `:253-262` — `test_an_entries_field_that_is_not_a_list_refuses_by_name` writes `{"catalog_version": 1, "entries": {...}}` and expects „entries must be“; with the version-2 enforcement the loader refuses by version first, so the fixture becomes version 2 and keeps the `entries` expectation.
+- `:315-321` — `write_catalog(tmp_path, file="onnx/model.onnx", ...)` and `assert entry.file == "onnx/model.onnx"` become the `model_file`/`files` shape (`entry.model_file == "onnx/model.onnx"`).
+- `:281-305` — `test_a_path_that_leaves_the_entry_directory_refuses_by_name` parametrizes five `("file", ...)` escape cases (`:284-288`: `../model.onnx`, `/etc/model.onnx`, `..`, `a/../b`, `onnx/../../model.onnx`) as `write_catalog` overrides; after the reshape the base row carries no `file` and `from_mapping` reads only known fields (`catalog.py:117-167` ignores unknown keys), so `load_catalog()` would succeed and `pytest.raises` would fail. The five cases become `model_file` and `files[0].path` cases through the new shape; the two `tokenizer_file` cases survive unchanged.
+- `:334-356` — the `entry_for_state` helper, the base dict with `file`/`tokenizer_sha256`/`tokenizer_bytes` behind every `entry_state` test, moves to `model_file`/`files` before the `:355-447` fixtures are migrated.
+- `:355-447` — every manifest fixture writes `{"files": [{"path", "sha256", "bytes"}, ...]}`; `test_a_manifest_that_disagrees_with_the_pin_is_not_ready` now expects `partial` (files exist, the manifest does not verify), and the nested-partial test uses `.partial/<path>` instead of `.partial/<id>.<file>`.
+- `app/kernel/tests/test_download.py:98-202` — `manifest["files"]` per file, `result.files` instead of `result.sha256`, `nested_entry.file` becomes `nested_entry.model_file`; the partial path is `.partial/<path>`.
+- `test_download.py` outside that range — `:59` copies via `tiny_entry.file`/`tiny_entry.tokenizer_file`, which become `model_file`/`tokenizer_file`; `:73-75` `nested_entry` via `dataclasses.replace(tiny_entry, file=..., tokenizer_file=...)` becomes `model_file=`/`tokenizer_file=`; `:398` and `:411` use the old partial path `.partial/<id>.<file>` and move to `.partial/<path>`; `:445` reads `result.sha256` → `result.files`; `:447` `tiny_entry.file` → `tiny_entry.model_file`.
+- `app/kernel/tests/test_onnx_embeddings.py:35-47` — `write_manifest` writes the per-file manifest; `_install_tiny` iterates `entry.files` (and keeps the `assets` parameter Task 3a adds); `:257` `(tmp_path / entry.id / entry.file).unlink()` becomes `entry.model_file`.
+- `app/capabilities/settings/tests/test_embedding_catalog.py:54-60` — `_catalog_file` writes `catalog_version: 1`; it writes 2 with the `files` shape (the overrides carry the entries), so the single-file tests keep running against the converted fixture.
+
+- [ ] **Step 2: Write the failing tests**
+
+```python
+def test_a_row_pins_every_file_and_sums_its_bytes():
+    entry = catalog_entry("tiny-multifile-test")
+    assert [file.path for file in entry.files] == [
+        "model.onnx", "model.onnx_data", "tokenizer.json",
+    ]
+    assert entry.bytes == sum(file.bytes for file in entry.files) > 0
+
+@pytest.mark.parametrize("field", ["model_file", "tokenizer_file", "files"])
+def test_a_path_that_escapes_the_entry_dir_refuses_by_field(tmp_path, monkeypatch, field):
+    # write_catalog() puts "../escape" into the named field and into files[0].path
+    with pytest.raises(RuntimeError, match=field):
+        load_catalog()
+
+def test_model_file_and_tokenizer_must_be_pinned_in_files(tmp_path, monkeypatch):
+    # a row whose model_file is absent from files refuses, naming model_file
+    ...
+
+async def test_a_full_multifile_download_lands_all_three(tiny_multifile_entry, vendor, tmp_path):
+    result = await download_entry(tiny_multifile_entry, tmp_path, _noop_report,
+                                  httpx.AsyncClient(), catalog_version=2, source=vendor.base_url)
+    assert [file.path for file in result.files] == ["model.onnx", "model.onnx_data", "tokenizer.json"]
+    manifest = json.loads((tmp_path / tiny_multifile_entry.id / "manifest.json").read_text())
+    assert {file["path"] for file in manifest["files"]} == {f.path for f in tiny_multifile_entry.files}
+    assert entry_state(tiny_multifile_entry, tmp_path) == "ready"
+
+async def test_a_wrong_checksum_on_the_data_file_leaves_nothing(tiny_multifile_entry, vendor, tmp_path):
+    files = tuple(dataclasses.replace(f, sha256="0" * 64) if f.path.endswith("_data") else f
+                  for f in tiny_multifile_entry.files)
+    entry = dataclasses.replace(tiny_multifile_entry, files=files)
+    with pytest.raises(DownloadRefusedError) as raised:
+        await download_entry(entry, tmp_path, _noop_report, httpx.AsyncClient(),
+                             catalog_version=2, source=vendor.base_url)
+    assert raised.value.reason == "checksum" and "model.onnx_data" in str(raised.value)
+    assert not (tmp_path / entry.id / "model.onnx").exists()
+    assert entry_state(entry, tmp_path) != "ready"
+
+async def test_an_interrupted_data_file_resumes_alone(tiny_multifile_entry, vendor, tmp_path):
+    # truncate only model.onnx_data, then rerun: only that path carries Range
+    ...
+
+async def test_a_file_already_in_place_is_reused(tiny_multifile_entry, vendor, tmp_path):
+    # run once, delete manifest + .partial, rerun: vendor sees no new request
+    ...
+
+def test_ready_requires_every_manifest_pin(tiny_multifile_entry, tmp_path):
+    # all three files present, manifest lists only model.onnx -> partial, never ready
+    ...
+
+def test_a_complete_file_set_without_a_manifest_is_partial(tiny_multifile_entry, tmp_path):
+    # copy all three files, no manifest -> partial: the listing never hashes;
+    # a download run is what adopts this set (tests below)
+    ...
+
+def test_a_missing_manifest_is_named_by_the_provider(tiny_multifile_entry, tmp_path):
+    # files present, no manifest -> configuration_problems names manifest.json
+    ...
+
+async def test_a_hand_placed_set_is_adopted_without_a_request(tiny_multifile_entry, vendor, tmp_path):
+    # copy all three files, delete the manifest, source=None: every file is
+    # hashed against its pin, the manifest is written, the vendor sees nothing
+    result = await download_entry(tiny_multifile_entry, tmp_path, _noop_report,
+                                  httpx.AsyncClient(), catalog_version=2, source=None)
+    assert entry_state(tiny_multifile_entry, tmp_path) == "ready"
+    assert vendor.requests == []
+
+async def test_a_hand_placed_file_that_disagrees_is_named(tiny_multifile_entry, tmp_path):
+    # corrupt model.onnx_data, no manifest: the refusal names that file,
+    # nothing becomes ready, nothing is moved
+    ...
+
+async def test_a_full_disk_does_not_block_adoption(tiny_multifile_entry, vendor, tmp_path, monkeypatch):
+    # every file present and free space forced to ~0: the disk check covers
+    # only the missing bytes, so the run adopts instead of refusing
+    ...
+
+def test_every_missing_file_is_named(tiny_multifile_entry, tmp_path):
+    provider = OnnxEmbeddingProvider(tiny_multifile_entry, tmp_path)
+    problems = provider.configuration_problems()
+    assert {"model.onnx", "model.onnx_data", "tokenizer.json"} <= {
+        word for problem in problems for word in problem.split()
+    }
+```
+
+Add to `app/capabilities/settings/tests/test_embedding_catalog.py`: a listing test that `bytes` is the sum and `downloaded_bytes` grows with a partial data file, and a test that a `tiny-multifile-test` variant with a blank sha256 or `bytes == 0` on **one** file lists `unavailable` while the same row's other files are pinned, and that `enqueue_download` refuses it as `unpinned` — listing and enqueue answer from the same predicate (W7). Keep the existing single-file tests green by running them against `tiny-embedder-test` (now a one-file `files` row) — after `_catalog_file` is migrated to version 2, exactly as the list above names it. The unit test helpers (`_install_tiny` in `test_onnx_embeddings.py`, the copy helpers in `test_download.py`) iterate `entry.files`; no helper copies `entry.file` any more, and the manifest helpers write `{"files": [...]}`.
+
+- [ ] **Step 3: Run the tests to verify they fail**
+
+Run: `just test-file app/kernel/tests/test_catalog.py app/kernel/tests/test_download.py app/capabilities/settings/tests/test_embedding_catalog.py`
+Expected: FAIL — `CatalogFile`/`files` do not exist; the download fetches only model and tokenizer; the adoption tests find no adoption pass.
+
+- [ ] **Step 4: Implement**
+
+`catalog.py`: the new dataclasses and guards; `_entry_relative_path` over every path field; `entry_state` per file with the manifest as the complete, exact pin set; `from_mapping` keeps `sentence_output`. `download.py`: the adoption pass (landed files hashed against their pins before anything else), the disk check over the still-missing bytes, the per-file loop, partial tree, per-file reuse, verify-all-before-move, manifest with `files`, and the `reason="source"` refusal moved here from `jobs.py` so it fires only when a fetch is actually needed. `onnx.py`: `configuration_problems` over `entry.files` plus a missing manifest beside present files; model path `entry.model_file`; tokenizer path `entry.tokenizer_file`; cache keys on the two pins. `catalog_service.py`: sum the landed and partial files; `unavailable` for any unpinned file, shared by `list_entries` and `enqueue_download`. `jobs.py`: drop the early `NARRE_EMBEDDING_MODEL_SOURCE` raise (`:55-61`); pass `source` through and let `download_entry` decide; return `{"entry_id", "files"}` instead of `bytes`/`sha256`. `configuration.py` needs no change (the catalog path check is unchanged). No new wire code; the 422/404/409 mapping stays. Migrate the four test suites exactly as the list above names them. A test that breaks outside the list shows a gap in the list: the case joins the list and its migration lands in this task — the change owns every break it causes, and nothing is fixed around the plan.
+
+- [ ] **Step 5: Run the tests to verify they pass**
+
+Run: `just test-file app/kernel/tests/test_catalog.py app/kernel/tests/test_download.py app/kernel/tests/test_onnx_embeddings.py app/capabilities/settings/tests/test_embedding_catalog.py`, `just check`, `just verify kernel`, `just verify settings`
+Expected: PASS — including the migrated Task-2 version assertions (now 2), the changed `partial` expectation for a disagreeing manifest, and every migration the list above names. Should anything else break, the case joins the list and its migration lands in this task before the gate counts.
+
+- [ ] **Step 6: Review and commit (after the task review is green)**
+
+One implementer, one reviewer. The review reads: every path guarded; no file moved before all verify; a crash between moves is `partial`, never `ready`; a wrong data file leaves the graph unmoved; a final matching file is reused; **the adoption pass runs before the source check and the disk check, the disk check covers only the missing bytes, and a full-reuse run makes zero requests and still writes the manifest**; no listing re-hashes gigabytes; a complete file set without a manifest is `partial` in the listing and adopted by a run; a disagreeing hand-placed file is named and nothing becomes `ready`; listing and enqueue share the unpinned-file predicate; the Task-2 tests are migrated, not deleted.
+
+```bash
+git add app/kernel/embeddings/ app/kernel/testing/assets/ app/capabilities/settings/catalog_service.py app/capabilities/settings/jobs.py app/capabilities/settings/tests/test_embedding_catalog.py app/kernel/tests/test_catalog.py app/kernel/tests/test_download.py app/kernel/tests/test_onnx_embeddings.py
+git commit --trailer "Assisted-by: OpenCode (<model>)" -m "refactor(embeddings): pin and install every file a catalog row names"
+```
+
+Hidden type: no shipped model is downloadable yet.
 
 ---
 
@@ -790,16 +1132,127 @@ git add app/capabilities/settings/e2e/
 git commit --trailer "Assisted-by: OpenCode (<model>)" -m "test(settings): prove the catalog download and the in-process embedding end to end"
 ```
 
+**Task 8 extension: the multi-file leg.**
+
+**Goal:** The real API and UI prove that a row with a graph, its external weight file and a tokenizer installs all three, that a missing data file is a named refusal, that the re-download reuses the two present files, and that the model then embeds through the sources page.
+
+**Files:**
+- Modify: `app/capabilities/settings/e2e/conftest.py` (`catalog_vendor` :421-438 copies every file of `tiny-multifile-test` under its repo; `catalog_model_dir` unchanged)
+- Modify: `app/capabilities/settings/e2e/test_embedding_catalog_e2e.py` (second test beside :60-105; a **function-scoped autouse** `provider_less` fixture lives here, not in the shared conftest, so it reaches only the two catalog tests and resets the stack before each of them)
+- Test: the new test; the existing test stays unchanged
+
+**Interfaces:**
+- Consumes: Task 4a's multi-file entry, the existing `catalog_stack`, `api_client`, `wait_for_job`, `FilesVendor`.
+- Produces: one new E2E test and a function-scoped autouse `provider_less` fixture in the module; the copy loop stays inside `catalog_vendor`.
+
+- [ ] **Step 1b: Write the failing test**
+
+```python
+MULTI_ID = "tiny-multifile-test"
+MULTI_FILES = ("model.onnx", "model.onnx_data", "tokenizer.json")
+
+def test_a_multifile_entry_installs_whole_and_embeds(
+    catalog_stack: Stack, catalog_vendor: FilesVendor, catalog_model_dir: Path,
+    page: Page, tmp_path: Path,
+) -> None:
+    novel_id = create_novel("Die Mühle")
+    with api_client() as client:
+        assert _entry_state(client, MULTI_ID) == "absent"
+        job_id = client.post(f"/api/settings/embedding-catalog/{MULTI_ID}/download",
+                             json={"accept_license": True}).json()["job_id"]
+        assert wait_for_job(client, job_id)["status"] == "done"
+        assert _entry_state(client, MULTI_ID) == "ready"
+        served = {request.path.rsplit("/", 1)[-1] for request in catalog_vendor.requests}
+        assert set(MULTI_FILES) <= served
+        manifest = json.loads((catalog_model_dir / MULTI_ID / "manifest.json").read_text())
+        assert {file["path"] for file in manifest["files"]} == {
+            "model.onnx", "model.onnx_data", "tokenizer.json",
+        }
+    catalog_stack.stop_api()
+    catalog_stack.environment["NARRE_EMBEDDING_PROVIDER"] = "onnx"
+    catalog_stack.environment["NARRE_EMBEDDING_MODEL"] = MULTI_ID
+    catalog_stack.start_api()
+    (catalog_model_dir / MULTI_ID / "model.onnx_data").unlink()
+    with api_client() as client:
+        refusal = client.post("/api/knowledge/documents",
+                              files={"file": ("Notiz.md", b"Die Muehle am Fluss.", "text/plain")})
+        assert refusal.status_code == 409
+        assert "model.onnx_data" in refusal.json()["detail"]["detail"]
+        # The re-download requests only the file that is missing.
+        sent = len(catalog_vendor.requests)
+        job_id = client.post(f"/api/settings/embedding-catalog/{MULTI_ID}/download",
+                             json={"accept_license": True}).json()["job_id"]
+        assert wait_for_job(client, job_id)["status"] == "done"
+        assert [request.path for request in catalog_vendor.requests[sent:]] == [
+            f"/test/tiny-multifile-embedder/resolve/main/model.onnx_data",
+        ]
+        assert _entry_state(client, MULTI_ID) == "ready"
+    note = tmp_path / "Notiz.md"
+    note.write_text("Die Mühle am Fluss gehört der Familie Brandt.", encoding="utf-8")
+    page.goto(f"{WEB_URL}/novels/{novel_id}/knowledge/sources")
+    expect(page.get_by_test_id("sources-page")).to_be_visible(timeout=BOOT_TIMEOUT)
+    page.get_by_test_id("sources-file-input").set_input_files(str(note))
+    expect(page.get_by_test_id("sources-document")).to_contain_text("Notiz.md")
+    page.get_by_test_id("sources-search").fill("Mühle")
+    page.get_by_test_id("sources-search-button").click()
+    expect(page.get_by_test_id("sources-hit")).to_contain_text("Mühle")
+```
+
+`_entry_state` gains an `entry_id` parameter (default `ENTRY_ID`).
+
+- [ ] **Step 2b: Run the test to verify it fails**
+
+Run: `just test-e2e-file app/capabilities/settings/e2e/test_embedding_catalog_e2e.py`
+Expected: FAIL — the vendor serves no `tiny-multifile-embedder` tree, so the download refuses; the 409 does not name `model.onnx_data`.
+
+- [ ] **Step 3b: Implement the fixture and run the leg green**
+
+`catalog_vendor` copies each of `MULTI_FILES` from `TINY_ASSETS` and the multi-file assets into their repo paths. The function-scoped autouse `provider_less` fixture in `test_embedding_catalog_e2e.py` runs before each of the two tests, stops the API, resets `NARRE_EMBEDDING_PROVIDER` and `NARRE_EMBEDDING_MODEL` to `""`, and starts it again **only when the previous test left the stack named**, so both tests keep their provider-less start whatever order `pytest-randomly` chooses; it stays out of the shared `conftest.py`, whose other modules never download a model. The API restarts only once inside the test; after the re-download the session loads lazily on the first successful upload, so no second restart. The test proves the data file is required (the 409) and that its absence is repaired by a per-file resume (only that request).
+
+- [ ] **Step 4b: Gates**
+
+Run: `just test-e2e-file app/capabilities/settings/e2e/test_embedding_catalog_e2e.py`, then `just test-e2e settings`
+Expected: both green; one stack at a time.
+
+- [ ] **Step 5b: Review and commit (after the task review is green)**
+
+One implementer, one reviewer; the review checks fixture isolation (no `ready` leaks into the first test), the request list (only the data file on the second run) and that no test downloads a real model.
+
+```bash
+git add app/capabilities/settings/e2e/
+git commit --trailer "Assisted-by: OpenCode (<model>)" -m "test(settings): prove a multi-file catalog entry installs whole and embeds"
+```
+
+Hidden type: test-only.
+
+### D4 Act 3 — the re-measurement that decides the pins
+
+**Who measures.** The Techstack lead's bench session (`ses_dd2b30d7fffevZvhWWzujvunpo`, the owner of the bench and of D4) runs Act 3 on this branch after Tasks 3a, 4a and 8 are green. The build session prepares the candidate catalog, the model directory and the exact commands, and receives the records; it does not run the measurement itself.
+
+**Pre-checks, before any corpus run:**
+
+1. **Branch:** `git rev-parse HEAD` is the commit after Task 8; the hash goes into each run's `--note` (“D4 act 3 @ <hash>”).
+2. **References:** `curl -s http://127.0.0.1:11434/v1/models` lists `embeddinggemma:300m` and `granite-embedding:278m`; a missing reference stops Act 3, because O4 has no minimum without it.
+3. **Disk:** `df -h` on `NARRE_MODEL_DIR` and the Ollama store; int8 EmbeddingGemma (309 MB) first, its directory deleted before fp32 (1.23 GB); Granite (1.11 GB) is already installed. The 256-MiB headroom of the download job applies per entry.
+4. **Pins and install:** the candidate catalog loads, every row is pinned per file, and `POST /api/settings/embedding-catalog/<id>/download` + `wait_for_job` leaves `entry_state == "ready"` with all three files (or two for Granite) in the manifest. A download that fetches only the graph is a Task 4a defect, not a measurement result.
+5. **Adapter smoke:** one `embed` per candidate returns the entry's width; for EmbeddingGemma a two-text probe against the reference gives a cosine of at least 0.98 before the corpus run — a cheap early stop, not the verdict.
+
+**What is measured.** Per candidate and batch: `just embed-eval run --corpus scripts/embedding_eval/corpus/cases-v2.json --cross-check-base-url http://127.0.0.1:11434/v1 --cross-check-model <tag> --note "D4 act 3 @ <hash>"`, with `NARRE_MODEL_DIR`, `NARRE_EMBEDDING_CATALOG`, `NARRE_EMBEDDING_PROVIDER=onnx`, `NARRE_EMBEDDING_MODEL=<candidate id>`. The records carry R@1/R@5/MRR, p50, `min_cosine_passages`/`min_cosine_queries`, `provider_batch_size` and `catalog_id`; peak RSS is noted by the operator beside the record and does not enter O4. Granite fp32 b4 is the regression control: if its minima fall below 0.99999, Act 3 stops and the adapter change is at fault.
+
+**How the records flow back.** The run JSON files are copied unchanged into `docs/superpowers/reports/embedding-eval/runs/`, `just embed-eval report` regenerates `RESULTS.md`, and Task 9 reads the minima, the batch and R@5 and pins. The records are committed with Task 9; the benchmark directories and the reference models are deleted afterwards when space is tight. The measurement is evidence, not a gate: `just verify`, the E2E leg and the review still decide the merge.
+
+**Stop conditions.** Reference unreachable; a pin mismatch; a session that cannot load without its data file; after the adapter change a minimum below 0.98 for either role (a finding: the file or the model leaves the row, no retry spends another gigabyte); a doubled prefix visible as a cosine collapse (check `role_rules`).
+
 ---
 
 ### Task 9: D4 — the candidates, the measurement and the pins
 
 **Files:**
-- Create: `scripts/embedding_eval/catalog-candidates.json` (the candidate variants and their pins)
-- Modify: `app/kernel/embeddings/catalog.json` (`catalog_version`, order, sha256, tokenizer_sha256, bytes, batch_size, file names of the two community repos)
+- Create: `scripts/embedding_eval/catalog-candidates.json` (the candidate variants and their pins, in Task 4a's `files` shape)
+- Modify: `app/kernel/embeddings/catalog.json` (`catalog_version` stays 2, order, per-file sha256/bytes pins, `batch_size`, the file names of the accepted variants)
 - Modify: `docs/superpowers/reports/embedding-eval/RESULTS.md` via `just embed-eval report` (generated — never edited by hand)
-- Modify: the moved design `docs/superpowers/specs/2026-12-02-real-ai-without-fakes-design.md` with two dated lines: §6's "Compose and Unraid: the model volume" moves from PR 2b to PR 2a (owner decision of 2026-12-02), and §5.7's table loses a row when a model falls out
-- Modify: `docs/user/install.md` only if D4 drops a model whose name the batching PR's embedding block carries
+- Modify: the design `docs/superpowers/specs/2026-12-02-real-ai-without-fakes-design.md` only where Act 3's outcome requires it — the additions of 2026-12-05 (the declared `sentence_output`, the `files` rows, the measurement-stand paragraph, §6 and D4 naming two models with Qwen3 on #1208) are already in the tree from the plan's insertion commit
+- `docs/user/install.md` is not touched: it names Granite, which remains, and carries no model count
 - Test: `app/kernel/tests/test_catalog.py` (the pinned-entry test)
 
 **Interfaces:**
@@ -808,41 +1261,42 @@ git commit --trailer "Assisted-by: OpenCode (<model>)" -m "test(settings): prove
 
 - [ ] **Step 0: Write the candidates catalog and download it through the app's own job**
 
-Before any measurement, write `scripts/embedding_eval/catalog-candidates.json` in Task 2's shape: one entry per model variant — `granite-embedding-278m` fp32 (`ibm-granite/granite-embedding-278m-multilingual`) and its community int8 variant, `embeddinggemma-300m` fp32 and int8, `qwen3-embedding-0.6b` fp32 and int8. Every candidate carries `repo`, `file`, `tokenizer_file`, `sha256`, `bytes`, `tokenizer_sha256` and `tokenizer_bytes`, all read **before** any download: `GET /api/models/<repo>/tree/main` names each file's `lfs.oid` and `size` — model and tokenizer alike; a small tokenizer file without `lfs.oid` is fetched once and hashed locally; `HEAD /<repo>/resolve/main/<file>` returns `X-Linked-Etag` (the sha256) and `Content-Length` as the cross-check (ungated only; a gated variant is not a candidate). The tokenizer pin cannot come from the manifest: `download_entry` verifies both files before it moves anything, so the manifest is written too late. Then start the app with `NARRE_EMBEDDING_CATALOG=<that file>` and `NARRE_MODEL_DIR=<bench dir>` and download each candidate through `POST /api/settings/embedding-catalog/<id>/download` with body `{"accept_license": true}` + `wait_for_job` — the same job the user runs, so the checksum and the disk check are proven on the real files. The owner's machine has little disk: int8 candidates download and are measured first, each Ollama reference model is removed after its run, and one candidate's directory is deleted before the next when space is tight.
+Before any measurement, write `scripts/embedding_eval/catalog-candidates.json` in Task 4a's `files` shape. The candidates are Granite fp32 (`model.onnx` + `tokenizer.json`), EmbeddingGemma fp32 (`onnx/model.onnx` 479,932 B + `onnx/model.onnx_data` 1,234,521,088 B + `tokenizer.json`) and EmbeddingGemma int8 (`onnx/model_quantized.onnx` 567,874 B + `onnx/model_quantized.onnx_data` 308,890,624 B + `tokenizer.json`), each measured at batch 4/8/16. No Qwen3 (pulled by the owner on 2026-12-05, #1208) and no Granite int8 (refused at 0.768/0.748). Pins: every file's `lfs.oid`/`size` from `GET /api/models/<repo>/tree/main/onnx` and the tokenizer's from its tree path, cross-checked by `HEAD /<repo>/resolve/main/<path>` (`X-Linked-Etag`, `Content-Length`) — the graph's 479-KB pin alone is not the entry; the external weight file is pinned like every file, read **before** any download. The file pins cannot come from the manifest: `download_entry` verifies every file before it moves anything, so the manifest is written too late. Then start the app with `NARRE_EMBEDDING_CATALOG=<that file>` and `NARRE_MODEL_DIR=<bench dir>` and download each candidate through `POST /api/settings/embedding-catalog/<id>/download` with body `{"accept_license": true}` + `wait_for_job` — the same job the user runs, so the checksums, the adoption and the disk check are proven on the real files. The owner's machine has little disk: int8 downloads and is measured first, its directory deleted before fp32 (1.23 GB); each Ollama reference model is removed after its run, and one candidate's directory is deleted before the next when space is tight.
 
 - [ ] **Step 1: Hand the adapter to the bench**
 
-The Techstack lead's bench session runs, on this PR's branch, for each candidate: `NARRE_MODEL_DIR=<bench dir> NARRE_EMBEDDING_CATALOG=<candidates> NARRE_EMBEDDING_PROVIDER=onnx NARRE_EMBEDDING_MODEL=<candidate id> just embed-eval run --corpus scripts/embedding_eval/corpus/cases-v2.json --cross-check-base-url http://127.0.0.1:11434/v1 --cross-check-model <ollama tag> --note "D4 in-process"`. `NARRE_MODEL_DIR` is the same directory Step 0 downloaded into — without it `model_dir()` falls back to `~/.cache/narrare/models` and finds nothing. The handoff names the candidate ids, the cross-check flags and the disk note; the run records come back to the build session. The batch size is part of the candidate, not the bench loop: the adapter slices by `entry.batch_size`, so the winner is measured three times under ids `<id>-b4`, `<id>-b8`, `<id>-b16` (same repo and file, different `batch_size`); each record carries the provider's effective `provider_batch_size` and its `catalog_id`, so D4 reads the batch the adapter used, while `--batch-size` only slices the bench's own loop and is left at its default.
+The Techstack lead's bench session runs, on this PR's branch, per the **D4 Act 3** section above: six EmbeddingGemma runs (fp32 and int8 at batch 4/8/16) plus one Granite fp32 b4 control; Granite's b8/b16 keep their 2026-12-05 records as the control set. Each run: `NARRE_MODEL_DIR=<bench dir> NARRE_EMBEDDING_CATALOG=<candidates> NARRE_EMBEDDING_PROVIDER=onnx NARRE_EMBEDDING_MODEL=<candidate id> just embed-eval run --corpus scripts/embedding_eval/corpus/cases-v2.json --cross-check-base-url http://127.0.0.1:11434/v1 --cross-check-model <ollama tag> --note "D4 act 3 @ <hash>"`. `NARRE_MODEL_DIR` is the same directory Step 0 downloaded into — without it `model_dir()` falls back to `~/.cache/narrare/models` and finds nothing. The handoff names the candidate ids, the cross-check flags and the disk note; the run records come back to the build session. The batch size is part of the candidate, not the bench loop: each record carries the provider's effective `provider_batch_size` and its `catalog_id`, so D4 reads the batch the adapter used, while `--batch-size` only slices the bench's own loop and is left at its default.
 
 - [ ] **Step 2: Read the records and decide the variants**
 
-Rule, fixed before the runs and repeated in the report (owner decision of 2026-12-02): a file is accepted when **both** `min_cosine_passages` and `min_cosine_queries` against its Ollama reference are ≥ 0.98; among accepted files for a model the smallest wins; a model with no accepted file leaves the catalog (then two instead of three — the PR title, the design's §5.7 table and the user docs say two in the same change). `batch_size` per entry is the fastest of the 4/8/16 runs, read from each record's `provider_batch_size` and `catalog_id`, never from the CLI loop value. The preselection goes to the accepted model with the highest R@5 on corpus v2; on a tie Granite stays preselected. The preselection is the catalog order: Task 9 puts that entry first, so 2b's screen preselects the first row without a second field, and Task 2's order test follows. A correction the measurement forces in the adapter (pooling, prefix, cast) lands in Task 3 with its test before the pins, not as an unnamed afterthought.
+Rule, fixed before the runs and repeated in the report (owner decision of 2026-12-02): a file is accepted when **both** `min_cosine_passages` and `min_cosine_queries` against its Ollama reference are ≥ 0.98; among the accepted EmbeddingGemma files the smallest wins, so int8 (309 MB) takes the row if both minima pass; a model with no accepted file leaves the row. `batch_size` per variant is the fastest of the 4/8/16 runs by `timings.embed_ms`, a tie to the smaller batch (the query p50 may name another batch and does not decide), read from each record's `provider_batch_size` and `catalog_id`, never from the CLI loop value. The preselection is the accepted model with the higher R@5 on corpus v2 — today EmbeddingGemma 1.000 against Granite 0.963; Act 3 re-reads it — and it is the catalog order: Task 9 puts that entry first, so 2b's screen preselects the first row without a second field, and Task 2's order test follows. Task 3a (the declared sentence output) and Task 4a (the multi-file download) are the correction the measurement forced; they land before Act 3, not as an unnamed afterthought.
 
 - [ ] **Step 3: Pin and write the failing test first**
 
 ```python
 @pytest.mark.parametrize("entry", load_catalog().entries, ids=lambda e: e.id)
-def test_every_entry_is_pinned(entry):
-    assert re.fullmatch(r"[0-9a-f]{64}", entry.sha256), entry.id
-    assert re.fullmatch(r"[0-9a-f]{64}", entry.tokenizer_sha256), entry.id
-    assert entry.bytes > 0 and entry.tokenizer_bytes > 0 and entry.batch_size >= 1, entry.id
+def test_every_file_of_every_entry_is_pinned(entry):
+    assert entry.files, entry.id
+    for file in entry.files:
+        assert re.fullmatch(r"[0-9a-f]{64}", file.sha256), (entry.id, file.path)
+        assert file.bytes > 0, (entry.id, file.path)
 ```
 
-Run `just test-file app/kernel/tests/test_catalog.py` → FAIL on the provisional rows. Then enter, per entry, the `sha256`/`bytes` and the `tokenizer_sha256`/`tokenizer_bytes` the app job's manifest recorded, the measured `batch_size`, the exact file names of the two `onnx-community` repos, and put the preselected entry first. Bump `catalog_version` to 2 and Task 2's `version == 1` assertion with it. If a model falls out, its entry leaves the catalog and Task 2's list test, the Goal line and the PR title say two in the same change. Run again → PASS.
+Run `just test-file app/kernel/tests/test_catalog.py` → FAIL on the provisional rows. Then enter, per entry and per file, the sha256/bytes pins the app job's manifest recorded, the measured `batch_size`, and the accepted variant. `catalog_version` stays 2 (from Task 4a). Task 2's list test becomes Granite first unless Act 3 moves EmbeddingGemma ahead (then EmbeddingGemma first). Two entries if EmbeddingGemma passes, one if not; the Goal line and the PR title say the same number. `docs/user/install.md` is not touched: it names Granite, which remains, and carries no model count. Run again → PASS.
 
 - [ ] **Step 4: Record and commit (after the task review is green)**
 
-Run `just embed-eval report` — `RESULTS.md` is generated ("DO NOT EDIT") and gains the in-process rows with both cross-check minima and the effective batch; the candidate file and the run records are committed beside it. The design gets its two dated lines in this change: §6's "Compose and Unraid: the model volume" now belongs to PR 2a (owner decision of 2026-12-02), and §5.7's table loses a row if a model fell out; `docs/user/install.md` changes only if the batching PR's embedding block names the dropped model. The INDEX has no bench row today (grep `docs/features/INDEX.md`), so no row is invented for this PR. Commit:
+Run `just embed-eval report` — `RESULTS.md` is generated ("DO NOT EDIT") and gains the Act-3 rows with both cross-check minima and the effective batch; the candidate file and the run records are committed beside it. The design's 2026-12-05 additions (EmbeddingGemma's declared `sentence_output` wording, the Qwen3 row removed, the measurement-stand paragraph, §6 and D4 naming two models with Qwen3 on #1208; O3 unchanged) are already in the tree from the plan's insertion commit — this task re-edits nothing there and only pins what Act 3 accepted. The INDEX has no bench row today (grep `docs/features/INDEX.md`), so no row is invented for this PR. Commit:
 
 ```bash
 git add app/kernel/embeddings/catalog.json scripts/embedding_eval/catalog-candidates.json app/kernel/tests/test_catalog.py docs/superpowers/reports/embedding-eval/ docs/superpowers/specs/2026-12-02-real-ai-without-fakes-design.md docs/user/install.md
-git commit --trailer "Assisted-by: OpenCode (<model>)" -m "chore(embeddings): pin the catalog from the in-process measurement"
+git commit --trailer "Assisted-by: OpenCode (<model>)" -m "chore(embeddings): pin the catalog from act 3 of the measurement"
 ```
 
 ---
 
 ### Whole-branch review and the gate
 
-- [ ] One reviewer reads the whole diff against `main`: no token ever sent; every catalog entry is pinned (three, or two if D4 dropped one) and no gated repository is named; the download is a job behind the lane lock; nothing in the request path writes beyond its transaction; `onnx.py` never downloads; the role reaches the model once; one ONNX session per model file is shared across requests; a named model without its file refuses at start and names it in the request's 409; `app/kernel/testing` is outside the image.
+- [ ] One reviewer reads the whole diff against `main`: no token ever sent; every file of every catalog entry is pinned (two, or one if Act 3 refuses EmbeddingGemma; Qwen3 is #1208) and no gated repository is named; the download is a job behind the lane lock; nothing in the request path writes beyond its transaction; `onnx.py` never downloads; the role reaches the model once; one ONNX session per model file is shared across requests; a named model without its file refuses at start and names it in the request's 409; `app/kernel/testing` is outside the image. The reviewer also checks the declared output choice, the per-file partial resume, the multi-file E2E leg and the adoption.
 - [ ] `just verify` for the affected scope (`settings`, `knowledge`, `chat`, `kernel`), then `just verify all`; the E2E leg of Task 8 green; `just check-generated` clean in CI.
-- [ ] The PR title is a plain sentence: "A downloaded embedding model runs in-process; the catalog names three" — "names two" when D4 dropped a model. The body names the spec, the plan, the owner decisions of 2026-12-02 (the env tier only, no catalog tier; the documented operator overrides; the model volume in 2a; both cross-check minima and R@5; the test assets out of the image), D3 and D4, the measurement records, and the handoff to PR 2b: Task 6's `onnx` env entry is superseded by the active profile row.
+- [ ] The PR title is a plain sentence: "A downloaded embedding model runs in-process; the catalog names two" — "names one" if Act 3 refuses EmbeddingGemma. The body names the spec, the plan (including the 2026-12-05 EmbeddingGemma addition), the owner decisions of 2026-12-02 (the env tier only, no catalog tier; the documented operator overrides; the model volume in 2a; both cross-check minima and R@5; the test assets out of the image) and of 2026-12-05 (the declared sentence output; the multi-file download; Qwen3 pulled, #1208), D3 and D4, the measurement records, and the handoff to PR 2b: Task 6's `onnx` env entry is superseded by the active profile row.
