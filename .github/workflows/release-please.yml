@@ -67,3 +67,35 @@ jobs:
           # action rejects it as an input here.
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
+
+  # A failed release-please run must not be discoverable only by scrolling
+  # through Actions: one open issue labeled `ci/release-please` carries the
+  # failed run, gains a comment for each further failure while it stays open,
+  # and is closed when release-please goes green again. Cancelled runs are not
+  # reported: a manual cancellation is deliberate, not a release failure.
+  notify-failure:
+    needs: [release-please]
+    if: always() && !cancelled()
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Report the release-please result
+        uses: ./.github/actions/failure-issue # zizmor: ignore[self-repository]
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          label: ci/release-please
+          label-color: D93F0B
+          label-description: A release-please run failed
+          title: Release Please failed
+          body: |
+            Release Please not green: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+            Not green jobs: release-please (${{ needs.release-please.result }})
+          close-comment: "Release Please green: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          failed: ${{ needs.release-please.result != 'success' }}

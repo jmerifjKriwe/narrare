@@ -294,10 +294,12 @@ jobs:
       contents: read
     timeout-minutes: 5
     steps:
-      - name: Open, update or close the ci/nightly issue
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Collect nightly result
+        id: result
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GH_REPO: ${{ github.repository }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           GATE_RESULT: ${{ needs.gate.result }}
           AUDIT_RESULT: ${{ needs.audit.result }}
@@ -324,21 +326,26 @@ jobs:
           note "build" "$BUILD_RESULT"
           note "container" "$CONTAINER_RESULT"
           note "e2e-suites" "$E2E_SUITES_RESULT"
-          # `gh issue create --label` fails when the label does not exist, so
-          # check for `ci/nightly` first and create it only when a real
-          # failure to look up must not be missed — no swallowed errors.
-          gh label list --search ci/nightly --json name --jq '.[].name' | grep -qx ci/nightly || gh label create ci/nightly --description "A nightly run failed" --color D93F0B
-          existing=$(gh issue list --label ci/nightly --state open --limit 1 \
-            --json number --jq '.[0].number // empty')
           if [ -n "$failed" ]; then
-            body=$(printf 'Nightly not green: %s\n\nNot green jobs: %s\n' "$RUN_URL" "$failed")
-            if [ -n "$existing" ]; then
-              gh issue comment "$existing" --body "$body"
-            else
-              gh issue create --label ci/nightly --title "Nightly failed" --body "$body"
-            fi
-          elif [ -n "$existing" ]; then
-            gh issue close "$existing" --comment "Nightly green: $RUN_URL"
+            echo "failed=true" >> "$GITHUB_OUTPUT"
+            {
+              echo "body<<BODY"
+              printf 'Nightly not green: %s\n\nNot green jobs: %s\n' "$RUN_URL" "$failed"
+              echo "BODY"
+            } >> "$GITHUB_OUTPUT"
           else
-            echo "::notice::Nightly green; no open ci/nightly issue to close."
+            echo "failed=false" >> "$GITHUB_OUTPUT"
+            echo "body=" >> "$GITHUB_OUTPUT"
           fi
+          echo "close_comment=Nightly green: $RUN_URL" >> "$GITHUB_OUTPUT"
+      - name: Open, update or close the ci/nightly issue
+        uses: ./.github/actions/failure-issue # zizmor: ignore[self-repository]
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          label: ci/nightly
+          label-color: D93F0B
+          label-description: A nightly run failed
+          title: Nightly failed
+          body: ${{ steps.result.outputs.body }}
+          close-comment: ${{ steps.result.outputs.close_comment }}
+          failed: ${{ steps.result.outputs.failed }}
