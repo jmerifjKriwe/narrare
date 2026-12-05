@@ -309,6 +309,27 @@ def test_quotes_that_are_not_a_list_offer_no_evidence() -> None:
     assert finding.quotes == () and finding.dropped_quotes == 0
 
 
+def test_an_identical_quote_twice_is_one_quote() -> None:
+    """A repeated identical offer adds no information: the first occurrence
+    is the quote — the repeat is neither a drop nor a second span, compared
+    as-is, no folding."""
+    from app.capabilities.knowledge.jobs import parse_findings
+
+    answer = dumps(
+        {
+            "items": [
+                {
+                    "summary": "S",
+                    "detail": None,
+                    "quotes": [{"quote": "Mira ist 34"}, {"quote": "Mira ist 34"}],
+                }
+            ]
+        }
+    )
+    [finding] = parse_findings(answer)
+    assert finding.quotes == ("Mira ist 34",) and finding.dropped_quotes == 0
+
+
 async def test_the_check_enqueues_a_job_and_refuses_what_is_not_the_callers() -> None:
     """Verify only an owned novel can enqueue a check or expose its findings."""
     async with _client() as client:

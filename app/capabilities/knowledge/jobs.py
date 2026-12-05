@@ -288,6 +288,8 @@ def parse_findings(answer: str) -> list[ParsedFinding]:
     object, or whose ``quote`` is not a nonblank string of at most
     ``MAX_QUOTE_LENGTH`` characters, is dropped and counted on
     ``dropped_quotes`` — one broken reading costs itself, never the finding.
+    An identical well-formed string on one finding parses once, at its first
+    occurrence: the repeat is neither evidence nor a drop.
     """
     try:
         document: object = loads(answer)
@@ -324,18 +326,27 @@ def _parse_quotes(item: dict[str, object]) -> tuple[tuple[str, ...], int]:
 
     A missing or non-list ``quotes`` offers no evidence and counts nothing;
     every list entry must carry a nonblank string ``quote`` of at most
-    ``MAX_QUOTE_LENGTH`` characters, or it is the one that drops.
+    ``MAX_QUOTE_LENGTH`` characters, or it is the one that drops. An
+    identical well-formed string within one finding collapses to its first
+    occurrence — compared as-is, no folding — and is neither a drop nor an
+    offer: a repeated identical reading adds no information, and the
+    counters stay honest because the dedupe removes the offer and its
+    would-be span together.
     """
     offered = item.get("quotes")
     if not isinstance(offered, list):
         return (), 0
     quotes: list[str] = []
+    seen: set[str] = set()
     dropped = 0
     for entry in cast("list[object]", offered):
         quote = cast("dict[str, object]", entry).get("quote") if isinstance(entry, dict) else None
         if not isinstance(quote, str) or not quote.strip() or len(quote) > MAX_QUOTE_LENGTH:
             dropped += 1
             continue
+        if quote in seen:
+            continue
+        seen.add(quote)
         quotes.append(quote)
     return tuple(quotes), dropped
 
