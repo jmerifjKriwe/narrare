@@ -1,0 +1,706 @@
+{
+  "schema": 1,
+  "created": "2026-12-05T01:01:11Z",
+  "variant": "granite-embedding-278m-b8 dense@800/5",
+  "note": "D4 in-process (no cross-check: reference unreachable)",
+  "corpus": {
+    "file": "scripts/embedding_eval/corpus/cases-v2.json",
+    "sha256": "c23bf12120604f55c02257a05cf96bc668e144a3b69f81673b5d6480196d588c",
+    "scenes": 36,
+    "queries": 54,
+    "chunk_size": 800,
+    "limit": 5
+  },
+  "embedding": {
+    "provider": "onnx",
+    "model": "granite-embedding-278m-b8",
+    "dimensions": 768,
+    "base_url_host": "",
+    "batch_size": 16,
+    "provider_batch_size": 8,
+    "catalog_id": "granite-embedding-278m-b8"
+  },
+  "retrieval": {
+    "strategy": "dense",
+    "limit": 5
+  },
+  "metrics": {
+    "recall_at_1": 0.8333333333333334,
+    "recall_at_5": 0.9629629629629629,
+    "mrr_at_5": 0.8839506172839506,
+    "by_kind": {
+      "lexical": {
+        "recall_at_1": 0.8888888888888888,
+        "recall_at_5": 0.9444444444444444,
+        "mrr_at_5": 0.9166666666666666,
+        "queries": 18
+      },
+      "semantic": {
+        "recall_at_1": 0.7222222222222222,
+        "recall_at_5": 0.9444444444444444,
+        "mrr_at_5": 0.7907407407407407,
+        "queries": 18
+      },
+      "crosslingual": {
+        "recall_at_1": 0.8888888888888888,
+        "recall_at_5": 1.0,
+        "mrr_at_5": 0.9444444444444444,
+        "queries": 18
+      }
+    }
+  },
+  "timings": {
+    "embed_ms": 14203,
+    "query_p50_ms": 4.063889471581206
+  },
+  "per_query": [
+    {
+      "id": "q-lex-de-1",
+      "kind": "lexical",
+      "rank": 1,
+      "hit_ids": [
+        "de-1",
+        "de-d1",
+        "de-d3",
+        "de-6",
+        "de-8"
+      ]
+    },
+    {
+      "id": "q-lex-de-2",
+      "kind": "lexical",
+      "rank": 1,
+      "hit_ids": [
+        "de-3",
+        "en-d4",
+        "de-5",
+        "fr-8",
+        "de-4"
+      ]
+    },
+    {
+      "id": "q-lex-de-3",
+      "kind": "lexical",
+      "rank": 1,
+      "hit_ids": [
+        "de-5",
+        "de-3",
+        "fr-8",
+        "fr-d2",
+        "de-1"
+      ]
+    },
+    {
+      "id": "q-lex-en-1",
+      "kind": "lexical",
+      "rank": 1,
+      "hit_ids": [
+        "en-2",
+        "fr-4",
+        "de-1",
+        "de-4",
+        "fr-d1"
+      ]
+    },
+    {
+      "id": "q-lex-en-2",
+      "kind": "lexical",
+      "rank": 1,
+      "hit_ids": [
+        "en-6",
+        "en-d3",
+        "fr-d2",
+        "de-d1",
+        "de-4"
+      ]
+    },
+    {
+      "id": "q-lex-en-3",
+      "kind": "lexical",
+      "rank": 1,
+      "hit_ids": [
+        "en-8",
+        "en-7",
+        "de-d1",
+        "en-d3",
+        "en-6"
+      ]
+    },
+    {
+      "id": "q-lex-fr-1",
+      "kind": "lexical",
+      "rank": 1,
+      "hit_ids": [
+        "fr-1",
+        "fr-2",
+        "fr-d2",
+        "fr-6",
+        "fr-d1"
+      ]
+    },
+    {
+      "id": "q-lex-fr-2",
+      "kind": "lexical",
+      "rank": 1,
+      "hit_ids": [
+        "fr-3",
+        "fr-3",
+        "de-1",
+        "de-d3",
+        "fr-d1"
+      ]
+    },
+    {
+      "id": "q-lex-fr-3",
+      "kind": "lexical",
+      "rank": 1,
+      "hit_ids": [
+        "fr-7",
+        "fr-3",
+        "fr-d3",
+        "fr-8",
+        "fr-6"
+      ]
+    },
+    {
+      "id": "q-sem-de-1",
+      "kind": "semantic",
+      "rank": 5,
+      "hit_ids": [
+        "fr-8",
+        "de-d2",
+        "de-1",
+        "de-7",
+        "de-2"
+      ]
+    },
+    {
+      "id": "q-sem-de-2",
+      "kind": "semantic",
+      "rank": 1,
+      "hit_ids": [
+        "de-7",
+        "de-6",
+        "fr-d4",
+        "de-d2",
+        "de-2"
+      ]
+    },
+    {
+      "id": "q-sem-de-3",
+      "kind": "semantic",
+      "rank": 1,
+      "hit_ids": [
+        "de-8",
+        "de-d3",
+        "fr-7",
+        "de-6",
+        "en-7"
+      ]
+    },
+    {
+      "id": "q-sem-en-1",
+      "kind": "semantic",
+      "rank": 1,
+      "hit_ids": [
+        "en-1",
+        "fr-5",
+        "fr-d1",
+        "en-d4",
+        "en-3"
+      ]
+    },
+    {
+      "id": "q-sem-en-2",
+      "kind": "semantic",
+      "rank": 1,
+      "hit_ids": [
+        "en-5",
+        "en-3",
+        "fr-5",
+        "de-d3",
+        "fr-7"
+      ]
+    },
+    {
+      "id": "q-sem-en-3",
+      "kind": "semantic",
+      "rank": 1,
+      "hit_ids": [
+        "en-7",
+        "en-5",
+        "en-7",
+        "en-3",
+        "de-7"
+      ]
+    },
+    {
+      "id": "q-sem-fr-1",
+      "kind": "semantic",
+      "rank": 1,
+      "hit_ids": [
+        "fr-2",
+        "de-6",
+        "en-4",
+        "de-8",
+        "fr-7"
+      ]
+    },
+    {
+      "id": "q-sem-fr-2",
+      "kind": "semantic",
+      "rank": 2,
+      "hit_ids": [
+        "fr-8",
+        "fr-4",
+        "de-2",
+        "de-4",
+        "en-d2"
+      ]
+    },
+    {
+      "id": "q-sem-fr-3",
+      "kind": "semantic",
+      "rank": 1,
+      "hit_ids": [
+        "fr-5",
+        "fr-6",
+        "fr-7",
+        "en-1",
+        "en-4"
+      ]
+    },
+    {
+      "id": "q-x-de-en-1",
+      "kind": "crosslingual",
+      "rank": 1,
+      "hit_ids": [
+        "en-4",
+        "de-5",
+        "de-d2",
+        "en-1",
+        "de-4"
+      ]
+    },
+    {
+      "id": "q-x-de-en-2",
+      "kind": "crosslingual",
+      "rank": 2,
+      "hit_ids": [
+        "en-5",
+        "en-3",
+        "en-d1",
+        "en-d2",
+        "en-7"
+      ]
+    },
+    {
+      "id": "q-x-de-fr-1",
+      "kind": "crosslingual",
+      "rank": 1,
+      "hit_ids": [
+        "fr-7",
+        "fr-6",
+        "de-6",
+        "de-2",
+        "de-d3"
+      ]
+    },
+    {
+      "id": "q-x-en-de-1",
+      "kind": "crosslingual",
+      "rank": 1,
+      "hit_ids": [
+        "de-6",
+        "de-d3",
+        "fr-7",
+        "en-7",
+        "en-5"
+      ]
+    },
+    {
+      "id": "q-x-en-fr-1",
+      "kind": "crosslingual",
+      "rank": 1,
+      "hit_ids": [
+        "fr-8",
+        "fr-d3",
+        "fr-4",
+        "en-2",
+        "de-4"
+      ]
+    },
+    {
+      "id": "q-x-en-fr-2",
+      "kind": "crosslingual",
+      "rank": 1,
+      "hit_ids": [
+        "fr-6",
+        "fr-d2",
+        "fr-7",
+        "fr-d1",
+        "de-6"
+      ]
+    },
+    {
+      "id": "q-x-fr-de-1",
+      "kind": "crosslingual",
+      "rank": 1,
+      "hit_ids": [
+        "de-4",
+        "fr-5",
+        "de-d2",
+        "fr-d4",
+        "de-2"
+      ]
+    },
+    {
+      "id": "q-x-fr-de-2",
+      "kind": "crosslingual",
+      "rank": 1,
+      "hit_ids": [
+        "de-1",
+        "de-6",
+        "de-d2",
+        "en-8",
+        "en-d4"
+      ]
+    },
+    {
+      "id": "q-x-fr-en-1",
+      "kind": "crosslingual",
+      "rank": 2,
+      "hit_ids": [
+        "en-d4",
+        "en-1",
+        "fr-5",
+        "en-4",
+        "fr-2"
+      ]
+    },
+    {
+      "id": "q-lex-de-4",
+      "kind": "lexical",
+      "rank": 1,
+      "hit_ids": [
+        "de-2",
+        "en-7",
+        "de-4",
+        "fr-8",
+        "en-2"
+      ]
+    },
+    {
+      "id": "q-lex-de-5",
+      "kind": "lexical",
+      "rank": 1,
+      "hit_ids": [
+        "de-4",
+        "de-d1",
+        "fr-3",
+        "fr-d1",
+        "en-7"
+      ]
+    },
+    {
+      "id": "q-lex-de-6",
+      "kind": "lexical",
+      "rank": 1,
+      "hit_ids": [
+        "de-8",
+        "de-d3",
+        "de-6",
+        "de-d1",
+        "de-1"
+      ]
+    },
+    {
+      "id": "q-sem-de-4",
+      "kind": "semantic",
+      "rank": 5,
+      "hit_ids": [
+        "de-2",
+        "de-2",
+        "en-d2",
+        "fr-d3",
+        "de-3"
+      ]
+    },
+    {
+      "id": "q-sem-de-5",
+      "kind": "semantic",
+      "rank": 3,
+      "hit_ids": [
+        "fr-6",
+        "fr-d2",
+        "de-5",
+        "en-4",
+        "fr-7"
+      ]
+    },
+    {
+      "id": "q-sem-de-6",
+      "kind": "semantic",
+      "rank": 1,
+      "hit_ids": [
+        "de-6",
+        "en-3",
+        "de-4",
+        "en-8",
+        "de-7"
+      ]
+    },
+    {
+      "id": "q-x-de-en-3",
+      "kind": "crosslingual",
+      "rank": 1,
+      "hit_ids": [
+        "en-7",
+        "de-8",
+        "de-d3",
+        "en-5",
+        "en-d1"
+      ]
+    },
+    {
+      "id": "q-x-de-fr-2",
+      "kind": "crosslingual",
+      "rank": 1,
+      "hit_ids": [
+        "fr-5",
+        "en-1",
+        "fr-d4",
+        "de-5",
+        "de-d2"
+      ]
+    },
+    {
+      "id": "q-x-de-fr-3",
+      "kind": "crosslingual",
+      "rank": 1,
+      "hit_ids": [
+        "fr-8",
+        "de-d2",
+        "de-2",
+        "de-4",
+        "fr-4"
+      ]
+    },
+    {
+      "id": "q-lex-en-4",
+      "kind": "lexical",
+      "rank": 1,
+      "hit_ids": [
+        "en-1",
+        "en-d2",
+        "de-5",
+        "de-4",
+        "fr-1"
+      ]
+    },
+    {
+      "id": "q-lex-en-5",
+      "kind": "lexical",
+      "rank": 2,
+      "hit_ids": [
+        "en-5",
+        "en-3",
+        "fr-5",
+        "de-d2",
+        "en-d2"
+      ]
+    },
+    {
+      "id": "q-lex-en-6",
+      "kind": "lexical",
+      "rank": 1,
+      "hit_ids": [
+        "en-5",
+        "en-4",
+        "fr-7",
+        "en-7",
+        "fr-d4"
+      ]
+    },
+    {
+      "id": "q-sem-en-4",
+      "kind": "semantic",
+      "rank": 1,
+      "hit_ids": [
+        "en-2",
+        "en-8",
+        "en-4",
+        "de-5",
+        "en-d1"
+      ]
+    },
+    {
+      "id": "q-sem-en-5",
+      "kind": "semantic",
+      "rank": 1,
+      "hit_ids": [
+        "en-4",
+        "en-8",
+        "de-1",
+        "fr-6",
+        "fr-5"
+      ]
+    },
+    {
+      "id": "q-sem-en-6",
+      "kind": "semantic",
+      "rank": 1,
+      "hit_ids": [
+        "en-8",
+        "en-d4",
+        "de-4",
+        "fr-d4",
+        "de-d3"
+      ]
+    },
+    {
+      "id": "q-x-en-de-2",
+      "kind": "crosslingual",
+      "rank": 1,
+      "hit_ids": [
+        "de-3",
+        "en-8",
+        "fr-5",
+        "de-2",
+        "en-d2"
+      ]
+    },
+    {
+      "id": "q-x-en-de-3",
+      "kind": "crosslingual",
+      "rank": 1,
+      "hit_ids": [
+        "de-5",
+        "en-8",
+        "en-d4",
+        "fr-4",
+        "en-d2"
+      ]
+    },
+    {
+      "id": "q-x-en-fr-3",
+      "kind": "crosslingual",
+      "rank": 1,
+      "hit_ids": [
+        "fr-4",
+        "fr-8",
+        "fr-d3",
+        "de-1",
+        "de-3"
+      ]
+    },
+    {
+      "id": "q-lex-fr-4",
+      "kind": "lexical",
+      "rank": 1,
+      "hit_ids": [
+        "fr-2",
+        "fr-d1",
+        "fr-1",
+        "en-2",
+        "de-d4"
+      ]
+    },
+    {
+      "id": "q-lex-fr-5",
+      "kind": "lexical",
+      "rank": 7,
+      "hit_ids": [
+        "de-2",
+        "de-1",
+        "fr-d3",
+        "de-d3",
+        "en-5"
+      ]
+    },
+    {
+      "id": "q-lex-fr-6",
+      "kind": "lexical",
+      "rank": 1,
+      "hit_ids": [
+        "fr-6",
+        "fr-d2",
+        "fr-d1",
+        "fr-7",
+        "fr-1"
+      ]
+    },
+    {
+      "id": "q-sem-fr-4",
+      "kind": "semantic",
+      "rank": 9,
+      "hit_ids": [
+        "fr-d3",
+        "fr-8",
+        "de-2",
+        "en-d2",
+        "fr-7"
+      ]
+    },
+    {
+      "id": "q-sem-fr-5",
+      "kind": "semantic",
+      "rank": 1,
+      "hit_ids": [
+        "fr-7",
+        "de-8",
+        "de-6",
+        "de-d3",
+        "fr-6"
+      ]
+    },
+    {
+      "id": "q-sem-fr-6",
+      "kind": "semantic",
+      "rank": 1,
+      "hit_ids": [
+        "fr-8",
+        "de-4",
+        "fr-d3",
+        "de-5",
+        "de-2"
+      ]
+    },
+    {
+      "id": "q-x-fr-de-3",
+      "kind": "crosslingual",
+      "rank": 1,
+      "hit_ids": [
+        "de-8",
+        "de-d3",
+        "fr-d1",
+        "de-6",
+        "de-1"
+      ]
+    },
+    {
+      "id": "q-x-fr-en-2",
+      "kind": "crosslingual",
+      "rank": 1,
+      "hit_ids": [
+        "en-5",
+        "en-6",
+        "fr-7",
+        "en-2",
+        "de-6"
+      ]
+    },
+    {
+      "id": "q-x-fr-en-3",
+      "kind": "crosslingual",
+      "rank": 1,
+      "hit_ids": [
+        "en-6",
+        "en-2",
+        "en-5",
+        "de-d1",
+        "fr-d4"
+      ]
+    }
+  ]
+}

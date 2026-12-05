@@ -7,6 +7,7 @@ downloader can only be as honest as the file they read.
 """
 
 import json
+import re
 import shutil
 from pathlib import Path
 from typing import Any
@@ -73,16 +74,22 @@ def write_catalog(
     return path
 
 
-def test_the_shipped_catalog_names_exactly_three_entries_in_order(
+def test_the_shipped_catalog_names_exactly_two_entries_in_order(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """The measurement's stand, pinned: EmbeddingGemma leads, Granite follows.
+
+    D4 Act 3b accepted EmbeddingGemma int8 and Granite fp32 and put
+    EmbeddingGemma first — the higher R@5 is the preselection, and the first
+    row is what the wizard screen preselects. Qwen3 is not in the catalog:
+    the owner pulled it on 2026-12-05 (#1208).
+    """
     monkeypatch.delenv("NARRE_EMBEDDING_CATALOG", raising=False)
     catalog = load_catalog()
     assert catalog.version == 2
     assert [entry.id for entry in catalog.entries] == [
-        "granite-embedding-278m",
         "embeddinggemma-300m",
-        "qwen3-embedding-0.6b",
+        "granite-embedding-278m",
     ]
 
 
@@ -91,45 +98,39 @@ def test_the_shipped_catalog_pins_every_field_value(monkeypatch: pytest.MonkeyPa
 
     The dimensions, pooling, context window, licence and acceptance flag are
     what the settings screen offers and the adapters obey; the per-file pins
-    are the provisional ones (blank and 0 — nothing is verifiable until a
-    download pins them). The Gemma role rules have their own test; they ride
-    here too, so the entry is pinned as one value. The declared sentence
-    output rides here as well: Gemma names ``sentence_embedding`` (the graph's
-    own masked mean, dense head and L2), Granite and Qwen3 leave the field
-    unset and stay on the token path. Each row's ``bytes`` is its files' sum,
-    and ``model_file``/``tokenizer_file`` name members of ``files`` — Gemma's
-    graph carries its weights in the external ``onnx/model.onnx_data`` file.
+    are the ones D4 Act 3b's downloads verified (2026-12-05) — EmbeddingGemma
+    in its int8 variant, the smallest accepted file. The Gemma role rules
+    have their own test; they ride here too, so the entry is pinned as one
+    value. The declared sentence output rides here as well: Gemma names
+    ``sentence_embedding`` (the graph's own masked mean, dense head and L2),
+    Granite leaves the field unset and stays on the token path. Each row's
+    ``bytes`` is its files' sum, and ``model_file``/``tokenizer_file`` name
+    members of ``files`` — Gemma's int8 graph carries its weights in the
+    external ``onnx/model_quantized.onnx_data`` file.
     """
     monkeypatch.delenv("NARRE_EMBEDDING_CATALOG", raising=False)
-    granite, gemma, qwen3 = load_catalog().entries
-    assert granite == CatalogEntry(
-        id="granite-embedding-278m",
-        repo="ibm-granite/granite-embedding-278m-multilingual",
-        model_file="model.onnx",
-        tokenizer_file="tokenizer.json",
-        files=(
-            CatalogFile(path="model.onnx", sha256="", bytes=0),
-            CatalogFile(path="tokenizer.json", sha256="", bytes=0),
-        ),
-        dimensions=768,
-        pooling="cls",
-        normalize=True,
-        role_rules={},
-        max_tokens=512,
-        batch_size=8,
-        license_id="Apache-2.0",
-        license_requires_acceptance=False,
-        languages=("de", "en", "es", "fr", "it", "ja", "ko", "nl", "pt", "zh", "ar", "cs"),
-    )
+    gemma, granite = load_catalog().entries
     assert gemma == CatalogEntry(
         id="embeddinggemma-300m",
         repo="onnx-community/embeddinggemma-300m-ONNX",
-        model_file="onnx/model.onnx",
+        model_file="onnx/model_quantized.onnx",
         tokenizer_file="tokenizer.json",
         files=(
-            CatalogFile(path="onnx/model.onnx", sha256="", bytes=0),
-            CatalogFile(path="onnx/model.onnx_data", sha256="", bytes=0),
-            CatalogFile(path="tokenizer.json", sha256="", bytes=0),
+            CatalogFile(
+                path="onnx/model_quantized.onnx",
+                sha256="172efde319fe1542dc41f31be6154910b05b78f7a861c265c4600eec906bd6d8",
+                bytes=567874,
+            ),
+            CatalogFile(
+                path="onnx/model_quantized.onnx_data",
+                sha256="705626e28e4c23c82ade34566b4197d97f534c12275fa406dfb71e9937d388c0",
+                bytes=308890624,
+            ),
+            CatalogFile(
+                path="tokenizer.json",
+                sha256="4dda02faaf32bc91031dc8c88457ac272b00c1016cc679757d1c441b248b9c47",
+                bytes=20323312,
+            ),
         ),
         dimensions=768,
         pooling="mean",
@@ -140,34 +141,57 @@ def test_the_shipped_catalog_pins_every_field_value(monkeypatch: pytest.MonkeyPa
             "query": "task: search result | query: ",
         },
         max_tokens=2048,
-        batch_size=8,
+        batch_size=4,
         license_id="Gemma Terms of Use",
         license_requires_acceptance=True,
         languages=(),
     )
-    assert qwen3 == CatalogEntry(
-        id="qwen3-embedding-0.6b",
-        repo="onnx-community/Qwen3-Embedding-0.6B-ONNX",
-        model_file="onnx/model.onnx",
+    assert granite == CatalogEntry(
+        id="granite-embedding-278m",
+        repo="ibm-granite/granite-embedding-278m-multilingual",
+        model_file="model.onnx",
         tokenizer_file="tokenizer.json",
         files=(
-            CatalogFile(path="onnx/model.onnx", sha256="", bytes=0),
-            CatalogFile(path="tokenizer.json", sha256="", bytes=0),
+            CatalogFile(
+                path="model.onnx",
+                sha256="aefac97b384f92932a61a19900d41c870679d5b8e6ceb682768eb153d0e31c7d",
+                bytes=1112413925,
+            ),
+            CatalogFile(
+                path="tokenizer.json",
+                sha256="2a0d7366dd7780ea36cc42431dd74cd79289b783ab01acd33013fcc96865a8e9",
+                bytes=9081351,
+            ),
         ),
-        dimensions=1024,
-        pooling="last",
+        dimensions=768,
+        pooling="cls",
         normalize=True,
-        role_rules={"query": "Instruct: Retrieve passages that answer the query\nQuery: "},
-        max_tokens=8192,
-        batch_size=8,
+        role_rules={},
+        max_tokens=512,
+        batch_size=4,
         license_id="Apache-2.0",
         license_requires_acceptance=False,
-        languages=(),
+        languages=("de", "en", "es", "fr", "it", "ja", "ko", "nl", "pt", "zh", "ar", "cs"),
     )
-    for entry in (granite, gemma, qwen3):
+    for entry in (gemma, granite):
         assert entry.bytes == sum(file.bytes for file in entry.files)
         assert entry.model_file in {file.path for file in entry.files}
         assert entry.tokenizer_file in {file.path for file in entry.files}
+
+
+@pytest.mark.parametrize("entry", load_catalog().entries, ids=lambda e: e.id)
+def test_every_file_of_every_entry_is_pinned(entry: CatalogEntry) -> None:
+    """A shipped row downloads only what it can verify: every file pinned.
+
+    A blank sha256 or a zero byte count is the provisional row the
+    measurement has not accepted yet — the listing would offer a download
+    that verifies nothing. D4's accepted variants carry the pins its
+    downloads verified, 64 hex digits and a positive byte count each.
+    """
+    assert entry.files, entry.id
+    for file in entry.files:
+        assert re.fullmatch(r"[0-9a-f]{64}", file.sha256), (entry.id, file.path)
+        assert file.bytes > 0, (entry.id, file.path)
 
 
 def test_a_row_pins_every_file_and_sums_its_bytes(

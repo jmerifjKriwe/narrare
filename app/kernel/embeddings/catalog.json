@@ -2,33 +2,14 @@
   "catalog_version": 2,
   "entries": [
     {
-      "id": "granite-embedding-278m",
-      "repo": "ibm-granite/granite-embedding-278m-multilingual",
-      "model_file": "model.onnx",
-      "tokenizer_file": "tokenizer.json",
-      "files": [
-        {"path": "model.onnx", "sha256": "", "bytes": 0},
-        {"path": "tokenizer.json", "sha256": "", "bytes": 0}
-      ],
-      "dimensions": 768,
-      "pooling": "cls",
-      "normalize": true,
-      "role_rules": {},
-      "max_tokens": 512,
-      "batch_size": 8,
-      "license_id": "Apache-2.0",
-      "license_requires_acceptance": false,
-      "languages": ["de", "en", "es", "fr", "it", "ja", "ko", "nl", "pt", "zh", "ar", "cs"]
-    },
-    {
       "id": "embeddinggemma-300m",
       "repo": "onnx-community/embeddinggemma-300m-ONNX",
-      "model_file": "onnx/model.onnx",
+      "model_file": "onnx/model_quantized.onnx",
       "tokenizer_file": "tokenizer.json",
       "files": [
-        {"path": "onnx/model.onnx", "sha256": "", "bytes": 0},
-        {"path": "onnx/model.onnx_data", "sha256": "", "bytes": 0},
-        {"path": "tokenizer.json", "sha256": "", "bytes": 0}
+        {"path": "onnx/model_quantized.onnx", "sha256": "172efde319fe1542dc41f31be6154910b05b78f7a861c265c4600eec906bd6d8", "bytes": 567874},
+        {"path": "onnx/model_quantized.onnx_data", "sha256": "705626e28e4c23c82ade34566b4197d97f534c12275fa406dfb71e9937d388c0", "bytes": 308890624},
+        {"path": "tokenizer.json", "sha256": "4dda02faaf32bc91031dc8c88457ac272b00c1016cc679757d1c441b248b9c47", "bytes": 20323312}
       ],
       "dimensions": 768,
       "pooling": "mean",
@@ -39,31 +20,29 @@
         "query": "task: search result | query: "
       },
       "max_tokens": 2048,
-      "batch_size": 8,
+      "batch_size": 4,
       "license_id": "Gemma Terms of Use",
       "license_requires_acceptance": true,
       "languages": []
     },
     {
-      "id": "qwen3-embedding-0.6b",
-      "repo": "onnx-community/Qwen3-Embedding-0.6B-ONNX",
-      "model_file": "onnx/model.onnx",
+      "id": "granite-embedding-278m",
+      "repo": "ibm-granite/granite-embedding-278m-multilingual",
+      "model_file": "model.onnx",
       "tokenizer_file": "tokenizer.json",
       "files": [
-        {"path": "onnx/model.onnx", "sha256": "", "bytes": 0},
-        {"path": "tokenizer.json", "sha256": "", "bytes": 0}
+        {"path": "model.onnx", "sha256": "aefac97b384f92932a61a19900d41c870679d5b8e6ceb682768eb153d0e31c7d", "bytes": 1112413925},
+        {"path": "tokenizer.json", "sha256": "2a0d7366dd7780ea36cc42431dd74cd79289b783ab01acd33013fcc96865a8e9", "bytes": 9081351}
       ],
-      "dimensions": 1024,
-      "pooling": "last",
+      "dimensions": 768,
+      "pooling": "cls",
       "normalize": true,
-      "role_rules": {
-        "query": "Instruct: Retrieve passages that answer the query\nQuery: "
-      },
-      "max_tokens": 8192,
-      "batch_size": 8,
+      "role_rules": {},
+      "max_tokens": 512,
+      "batch_size": 4,
       "license_id": "Apache-2.0",
       "license_requires_acceptance": false,
-      "languages": []
+      "languages": ["de", "en", "es", "fr", "it", "ja", "ko", "nl", "pt", "zh", "ar", "cs"]
     }
   ]
 }
