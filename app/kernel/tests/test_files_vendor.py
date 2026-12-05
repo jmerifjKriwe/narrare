@@ -11,6 +11,7 @@ resume test interrupts a download deterministically.
 """
 
 import shutil
+import socket
 from collections.abc import Generator  # noqa: TC003
 from pathlib import Path
 
@@ -108,6 +109,38 @@ def test_truncate_closes_a_matching_response_early(
             for chunk in response.iter_bytes():
                 received += chunk
         assert bytes(received) == tokenizer[:5]
+
+
+def test_a_traversal_path_out_of_the_mirror_root_answers_404_and_is_recorded(
+    tmp_path: Path,
+) -> None:
+    """A ``..`` path hopping out of the mirror root is a 404, not the file.
+
+    The escape target exists — it just sits outside the vendor root — so the
+    old bare join served it; containment refuses it with the same answer a
+    missing file gets, leaving the escape indistinguishable on the wire.
+    httpx collapses ``..`` client-side (RFC 3986), so the request rides a raw
+    socket: the request line as a malicious client would send it.
+    """
+    mirror = tmp_path / "mirror"
+    (mirror / REPO).mkdir(parents=True)
+    secret = tmp_path / "secret.txt"
+    secret.write_bytes(b"outside the mirror")
+    with files_vendor(mirror) as vendor:
+        traversal = f"/{REPO}/resolve/main/../../../secret.txt"
+        port = int(vendor.base_url.rsplit(":", 1)[1])
+        with socket.create_connection(("127.0.0.1", port)) as sock:
+            raw_request = (
+                f"GET {traversal} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n"
+            )
+            sock.sendall(raw_request.encode())
+            received = bytearray()
+            while block := sock.recv(4096):
+                received += block
+        head, _, body = bytes(received).partition(b"\r\n\r\n")
+        assert head.startswith(b"HTTP/1.1 404")
+        assert b"outside the mirror" not in body
+        assert [request.path for request in vendor.requests] == [traversal]
 
 
 def test_a_missing_file_answers_404_and_is_recorded(

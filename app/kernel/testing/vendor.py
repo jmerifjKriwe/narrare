@@ -833,7 +833,9 @@ class _FilesHandler(BaseHTTPRequestHandler):
     """Answers the Hub file shape ``/<repo>/resolve/main/<file>`` from a mirror.
 
     The mirror directory carries ``<repo>/<file>``; the ``/resolve/main/``
-    segment the Hub puts between them is stripped to find the file.
+    segment the Hub puts between them is stripped to find the file. The path
+    is resolved against the mirror root and containment is enforced: a
+    traversal hopping out of the root answers the missing file's 404.
     ``Range: bytes=N-`` answers 206 with ``Content-Range`` and the requested
     slice — the whole resume protocol the downloader needs, no more. When
     ``truncate`` is set, a response whose path matches ``truncate_path``
@@ -854,7 +856,13 @@ class _FilesHandler(BaseHTTPRequestHandler):
         folded = {name.lower(): value for name, value in self.headers.items()}
         server.requests.append(FileRequest(path=self.path, headers=_FoldedHeaders(folded)))
         relative = self.path.lstrip("/").replace("/resolve/main/", "/", 1)
-        file_path = Path(server.repo_root) / relative
+        root = Path(server.repo_root).resolve()
+        file_path = (root / relative).resolve()
+        if not file_path.is_relative_to(root):
+            # A traversal hopping out of the mirror root gets the missing
+            # file's own answer: the escape is indistinguishable on the wire.
+            self._reply(404, "application/json", b'{"error": "not found"}')
+            return
         if not file_path.is_file():
             self._reply(404, "application/json", b'{"error": "not found"}')
             return
