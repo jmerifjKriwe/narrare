@@ -13,9 +13,10 @@ unload prompt. Every face clears the axe WCAG A/AA floor, light and dark.
 """
 
 import re
+import tempfile
 import time
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import httpx
 import pytest
@@ -38,6 +39,10 @@ pytestmark = [pytest.mark.e2e, pytest.mark.timeout(240)]
 
 BASE = WEB_URL
 PROSE = "Szenenprosa"  # the textbox's accessible name (editor.proseLabel)
+# The E2E checkout drives Linux/Windows chromium: the platform modifier label
+# the toggles draw is splitShortcutLabel's non-Apple branch ("Ctrl"), like the
+# German UI strings above assume the default locale.
+MODIFIER = "Ctrl"
 
 
 def _seed_scene(title: str = "Die Szene", body: str = "") -> tuple[str, str]:
@@ -71,6 +76,33 @@ def _stored_scene_count(novel_id: str) -> int:
             scenes.raise_for_status()
             total += len(scenes.json())
     return total
+
+
+def _scene_by_title(novel_id: str, title: str) -> dict[str, Any]:
+    """The novel's scene row with the given title — the server's own fields."""
+    with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+        chapters = client.get(f"/api/writing/novels/{novel_id}/chapters")
+        chapters.raise_for_status()
+        for chapter in chapters.json():
+            scenes = client.get(f"/api/writing/chapters/{chapter['id']}/scenes")
+            scenes.raise_for_status()
+            for scene in scenes.json():
+                if scene["title"] == title:
+                    return scene
+    raise AssertionError(f"no scene titled {title!r} in novel {novel_id}")
+
+
+def _scene_ids(novel_id: str) -> list[str]:
+    """The novel's scene ids in book reading order."""
+    ids: list[str] = []
+    with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+        chapters = client.get(f"/api/writing/novels/{novel_id}/chapters")
+        chapters.raise_for_status()
+        for chapter in chapters.json():
+            scenes = client.get(f"/api/writing/chapters/{chapter['id']}/scenes")
+            scenes.raise_for_status()
+            ids.extend(str(scene["id"]) for scene in scenes.json())
+    return ids
 
 
 def _open(page: Page, novel_id: str) -> None:
@@ -513,6 +545,185 @@ def test_the_dead_signal_chapter_seven_imports_as_two_scenes(page: Page, install
     expect(box).not_to_contain_text("---")
     assert_accessible(page)
 
+    # The reload keeps the marks on the reopened scene: the page reopens the
+    # last-edited scene, and a click does not move updated_at, so the
+    # reloaded selection is not necessarily scene 2 — click it again. The
+    # foot's word figure is the server's own count of the scene's projection.
+    page.reload()
+    expect(page.get_by_role("textbox", name=PROSE)).to_be_visible()
+    _scene_rows(page).filter(has_text="Scene 2: Verdampfung des Hauptlabors").click()
+    box = page.get_by_role("textbox", name=PROSE)
+    expect(box.locator("em").first).to_be_visible()
+    scene_two = _scene_by_title(novel_id, "Scene 2: Verdampfung des Hauptlabors")
+    expect(page.get_by_text(f"{scene_two['word_count']} Wörter im Gesamtabschnitt")).to_be_visible()
+
+
+FORMS_CHAPTER = """## Die Formen
+
+*Wort* ist kursiv, **Wort** ist stark.
+
+***Beides*** auf einem Spann.
+
+Ein \\* Stern und 2 * 3 * 4 bleiben literal.
+
+---
+
+Und nach dem Strich geht es weiter.
+"""
+
+
+def test_an_archive_with_every_form_imports_reloads_and_exports_byte_identical(
+    page: Page, installed: Stack
+) -> None:
+    """One small archive carrying every §8 form: emphasis, strong, both marks
+    on one span, an escaped star, the inline literal multiplication and the
+    mid-prose divider. Import canonicalizes (`***…***` lands as `_**…**_`, the
+    probed import form), the editor shows every mark, the reload keeps them,
+    and the export's scene body is byte-identical to the stored one."""
+    novel = create_novel("Das Formen-Buch")
+    novel_id = str(novel["id"])
+    with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+        response = client.post(
+            "/api/writing/novels/import",
+            files={
+                "archive": (
+                    "archiv.zip",
+                    _archive_zip({"chapters/01-formen.md": FORMS_CHAPTER.encode("utf-8")}),
+                )
+            },
+            data={"novel_id": novel_id},
+        )
+    response.raise_for_status()
+    scene_id = _scene_ids(novel_id)[0]
+    stored = _stored_body(scene_id)
+    # The import form, probed: the both-marks span re-laid-out, the literal
+    # stars escaped, the divider canonical.
+    assert "_**Beides**_" in stored
+    assert "2 \\* 3 \\* 4" in stored
+
+    page.goto(f"{BASE}/novels/{novel_id}")
+    box = page.get_by_role("textbox", name=PROSE)
+    expect(box).to_be_visible()
+    expect(box.locator("em").first).to_be_visible()
+    expect(box.locator("strong").first).to_be_visible()
+    # Both marks on one span: the canonical `_**` form's span renders
+    # strong-outer (ProseMirror nests by schema order), never literal
+    # underscores.
+    both = box.locator("strong:has(em)")
+    expect(both).to_have_count(1)
+    expect(both.first).to_contain_text("Beides")
+    expect(box).to_contain_text("Ein * Stern")
+    expect(box).to_contain_text("2 * 3 * 4")
+    expect(box).not_to_contain_text("\\*")
+    expect(box.locator("hr")).to_have_count(1)
+    scene = _scene_by_title(novel_id, "Die Formen")
+    expect(page.get_by_text(f"{scene['word_count']} Wörter im Gesamtabschnitt")).to_be_visible()
+    assert_accessible(page)
+
+    # The reload reads the same stored bytes back into the same marks.
+    page.reload()
+    box = page.get_by_role("textbox", name=PROSE)
+    expect(box.locator("strong:has(em)").first).to_contain_text("Beides")
+    expect(box).to_contain_text("2 * 3 * 4")
+    expect(box.locator("hr")).to_have_count(1)
+    expect(page.get_by_text(f"{scene['word_count']} Wörter im Gesamtabschnitt")).to_be_visible()
+    assert_accessible(page)
+
+    # The export writes the stored bodies, not a re-layout: the chapter's
+    # scene section is byte-identical to the stored body.
+    with tempfile.TemporaryDirectory() as target:
+        with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+            receipt = client.post(
+                f"/api/writing/novels/{novel_id}/export",
+                json={"mode": "path", "path": target},
+            )
+        receipt.raise_for_status()
+        chapter_files = sorted((Path(target) / "chapters").glob("*.md"))
+        assert len(chapter_files) == 1
+        exported = chapter_files[0].read_text(encoding="utf-8")
+    _, _, section = exported.partition("---\n\n")
+    assert section == f"## Die Formen\n\n{stored}"
+
+
+def test_keyboard_toggles_save_marks_and_survive_a_reload(page: Page, installed: Stack) -> None:
+    """Type two words, select all, Ctrl+I then Ctrl+B: the stored body carries
+    the both-marks span in the serializer's canonical select-all form
+    (`__*…*__`, never `***…***`), the reload shows both marks on the span,
+    and neither word figure moves."""
+    novel_id, scene_id = _seed_scene()
+    _open(page, novel_id)
+    with page.expect_response(
+        lambda r: f"/api/writing/scenes/{scene_id}" in r.url and r.request.method == "PUT"
+    ) as saved:
+        _type(page, "Wort zwei")
+    assert saved.value.ok
+    expect(page.get_by_text("2 Wörter im Gesamtabschnitt")).to_be_visible()
+
+    page.keyboard.press("Control+a")
+    page.keyboard.press("Control+i")
+    page.keyboard.press("Control+b")
+    await_stored_body(scene_id, "__*Wort zwei*__")
+
+    page.reload()
+    box = page.get_by_role("textbox", name=PROSE)
+    # `__*…*__` renders strong-outer: the span is a strong carrying the em.
+    expect(box.locator("strong:has(em)")).to_have_text("Wort zwei")
+    expect(page.get_by_text("2 Wörter im Gesamtabschnitt")).to_be_visible()
+    with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+        response = client.get(f"/api/writing/scenes/{scene_id}")
+    response.raise_for_status()
+    assert response.json()["word_count"] == 2
+    assert_accessible(page)
+
+
+def test_typed_stars_stay_literal_through_a_reload(page: Page, installed: Stack) -> None:
+    """`* * *` typed into the prose fires no mark rule — the lookaheads block
+    every whitespace-adjacent run — so the autosave lands the serializer's
+    escaped stars and a reload shows three literal asterisks, never a divider.
+    (The stars are typed mid-prose: at a block start `* ` is the bullet
+    list's own input rule, a different rule the mark lookaheads do not
+    govern.)"""
+    novel_id, scene_id = _seed_scene(body="Vorher.")
+    _open(page, novel_id)
+    box = page.get_by_role("textbox", name=PROSE)
+    box.get_by_text("Vorher.", exact=True).click()
+    page.keyboard.press("End")
+    with page.expect_response(
+        lambda r: f"/api/writing/scenes/{scene_id}" in r.url and r.request.method == "PUT"
+    ) as saved:
+        page.keyboard.type(" * * *")
+    assert saved.value.ok
+    await_stored_body(scene_id, "Vorher. \\* \\* \\*")
+    expect(box.locator("hr")).to_have_count(0)
+
+    page.reload()
+    box = page.get_by_role("textbox", name=PROSE)
+    expect(box).to_contain_text("Vorher. * * *")
+    expect(box.locator("hr")).to_have_count(0)
+    assert_accessible(page)
+
+
+def test_an_escape_stays_literal_through_a_reload(page: Page, installed: Stack) -> None:
+    """A body seeded with an escape shows the literal star; a typed word and
+    the landed autosave keep the escape in the stored body, and a reload
+    reads it back as the character."""
+    novel_id, scene_id = _seed_scene(body="Ein \\* Stern.")
+    _open(page, novel_id)
+    box = page.get_by_role("textbox", name=PROSE)
+    expect(box).to_contain_text("Ein * Stern.")
+    expect(box).not_to_contain_text("\\*")
+
+    with page.expect_response(
+        lambda r: f"/api/writing/scenes/{scene_id}" in r.url and r.request.method == "PUT"
+    ) as saved:
+        _type(page, " Endewort")
+    assert saved.value.ok
+    await_stored_body(scene_id, "Ein \\* Stern. Endewort")
+
+    page.reload()
+    expect(page.get_by_role("textbox", name=PROSE)).to_contain_text("Ein * Stern. Endewort")
+    assert_accessible(page)
+
 
 def test_paste_and_drop_normalize_with_a_visible_report(page: Page, installed: Stack) -> None:
     """Clipboard content goes through the scene profile: unsupported
@@ -799,3 +1010,165 @@ def test_pasting_a_hash_line_never_opens_the_split(page: Page, installed: Stack)
     expect(_scene_rows(page)).to_have_count(1)
     assert _stored_scene_count(novel_id) == 1
     assert_accessible(page)
+
+
+def test_the_floating_control_toggles_presses_and_clears_axe_in_both_themes(
+    page: Page, installed: Stack
+) -> None:
+    """The drafting round's control (leg 5): the bar floats above a keyboard
+    selection — its bottom at or above the selection's top, near it
+    horizontally — queried by its own catalog name (the static row answers to
+    Blockformatierung, never by role alone). Ctrl+I and a pointer click on
+    Fett join both marks over the span (stored `__*…*__`, the form Task 1's
+    unit test pins), the pressed faces follow the caret onto unmarked words
+    and release, keyboard focus shows the drafted tooltip, axe holds with bar
+    and tooltip visible in light and dark. A locked scene (the split panel)
+    shows the read-only note instead of any chrome; zen draws none of it in
+    all three presets while the shortcuts still save marks."""
+    novel_id, scene_id = _seed_scene()
+    _open(page, novel_id)
+    box = page.get_by_role("textbox", name=PROSE)
+    bar = page.get_by_role("toolbar", name="Textformatierung")
+    block_row = page.get_by_role("group", name="Blockformatierung")
+    note = page.get_by_test_id("editor-read-only-note")
+
+    # The sentence, caret at its end: an empty selection floats no bar, and
+    # the static list/divider row stands under its own name.
+    with page.expect_response(
+        lambda r: f"/api/writing/scenes/{scene_id}" in r.url and r.request.method == "PUT"
+    ):
+        _type(page, "Der späte Nebel kam vom See.")
+    expect(bar).to_have_count(0)
+    expect(block_row).to_be_visible()
+    expect(note).to_have_count(0)
+
+    # Select the middle words by keyboard, so the bar's geometry is real —
+    # character steps only (word-jumps stop at word ends, one short of the
+    # word start): nine lefts put the caret after „kam", nine shifted lefts
+    # select the span „Nebel kam", bounded by spaces.
+    for _ in range(9):
+        box.press("ArrowLeft")
+    for _ in range(9):
+        box.press("Shift+ArrowLeft")
+    expect(bar).to_be_visible()
+
+    # Placement A: the bar's bottom sits at or above the selection's top (a
+    # few pixels' tolerance) and nears it horizontally — the bar is centred
+    # on the selection's own midpoint.
+    selection = page.evaluate(
+        """() => {
+            const rect = window.getSelection().getRangeAt(0).getBoundingClientRect();
+            return { top: rect.top, left: rect.left, right: rect.right };
+        }"""
+    )
+    bar_box = bar.bounding_box()
+    assert bar_box is not None
+    bar_bottom = bar_box["y"] + bar_box["height"]
+    # The anchor sits the bar's bottom 10px above the selection's top: the
+    # upper bound fails a bar pinned to the viewport's top edge, the lower
+    # one a bar dipping into the selection.
+    assert bar_bottom <= selection["top"] + 4, (bar_box, selection)
+    assert selection["top"] - bar_bottom <= 20, (bar_box, selection)
+    selection_mid = (selection["left"] + selection["right"]) / 2
+    bar_mid = bar_box["x"] + bar_box["width"] / 2
+    assert abs(bar_mid - selection_mid) < 60, (bar_box, selection)
+
+    # Ctrl+I presses the drafted face; the pointer click on Fett joins bold
+    # without dropping the selection (the bar takes the mousedown, the prose
+    # keeps it). The stored span is the underscore-safe both-marks form.
+    italic_button = bar.get_by_role("button", name="Kursiv")
+    bold_button = bar.get_by_role("button", name="Fett")
+    page.keyboard.press("Control+i")
+    expect(italic_button).to_have_attribute("aria-pressed", "true")
+    bold_button.click()
+    expect(bold_button).to_have_attribute("aria-pressed", "true")
+    await_stored_body(scene_id, "Der späte __*Nebel kam*__ vom See.")
+
+    # The pressed state follows the caret: the selection collapses to its
+    # right end and steps onto the plain word „vom" (caret 19 → 20, three
+    # shifted rights select v-o-m) — both toggles release.
+    box.press("ArrowRight")
+    box.press("ArrowRight")
+    for _ in range(3):
+        box.press("Shift+ArrowRight")
+    expect(bar).to_be_visible()
+    expect(bold_button).to_have_attribute("aria-pressed", "false")
+    expect(italic_button).to_have_attribute("aria-pressed", "false")
+
+    # Keyboard focus on a toggle shows the drafted tooltip (row 7): Tab
+    # reaches the bar from the prose, the arrow walk (page-level keys — the
+    # focus stays on the bar, locator presses would re-seat the prose and
+    # collapse the selection) moves it between the toggles, and each tooltip
+    # names its own label and keycap.
+    box.press("Tab")
+    expect(bold_button).to_be_focused()
+    expect(page.get_by_role("tooltip", name=f"Fett ({MODIFIER} + B)")).to_be_visible()
+    page.keyboard.press("ArrowRight")
+    expect(italic_button).to_be_focused()
+    expect(page.get_by_role("tooltip", name=f"Kursiv ({MODIFIER} + I)")).to_be_visible()
+    expect(page.get_by_role("tooltip", name=f"Fett ({MODIFIER} + B)")).not_to_be_visible()
+    # The axe floor holds with the bar and the tooltip standing (light face).
+    assert_accessible(page)
+
+    # The dark face: the shell adopts the theme at boot, so the flip rides a
+    # reload; the same selection, tooltip and axe floor hold on the tokens'
+    # dark halves (the pressed face is the massive amber pair there, D3).
+    set_theme("dark")
+    page.reload()
+    expect(page.locator("html")).to_have_attribute("data-theme", "dark")
+    box = page.get_by_role("textbox", name=PROSE)
+    bar = page.get_by_role("toolbar", name="Textformatierung")
+    italic_button = bar.get_by_role("button", name="Kursiv")
+    bold_button = bar.get_by_role("button", name="Fett")
+    # The reloaded document reads the marks back; the same span takes the
+    # same character steps from the caret's fresh start.
+    for _ in range(10):
+        box.press("ArrowRight")
+    for _ in range(9):
+        box.press("Shift+ArrowRight")
+    expect(bar).to_be_visible()
+    box.press("Tab")
+    expect(bold_button).to_be_focused()
+    expect(page.get_by_role("tooltip", name=f"Fett ({MODIFIER} + B)")).to_be_visible()
+    assert_accessible(page)
+
+    # A locked scene shows the note, never the chrome (D6): the split panel's
+    # lock takes the prose, the note stands where the bars would, and neither
+    # bar answers in any theme.
+    box = page.get_by_role("textbox", name=PROSE)
+    box.click()
+    page.keyboard.press("Control+End")
+    page.keyboard.press("Enter")
+    page.keyboard.type("## ")
+    panel = _split_panel(page)
+    expect(panel).to_be_visible()
+    expect(note).to_be_visible()
+    expect(note).to_have_text("Nur lesen — diese Szene ist gesperrt")
+    expect(bar).to_have_count(0)
+    expect(block_row).to_have_count(0)
+    panel.get_by_role("button", name="Abbrechen").click()
+    expect(panel).to_have_count(0)
+
+    # Zen draws no formatting chrome in all three presets — no toolbar role
+    # and no static row — and the shortcuts still save marks (the owner's
+    # shortcuts-only decision for the room).
+    page.keyboard.press("F9")
+    room = page.get_by_test_id("zen-mode")
+    expect(room).to_be_visible()
+    for preset in ("Absatz-Fokus", "Satz-Fokus", "Normal"):
+        room.get_by_role("button", name=preset, exact=True).click()
+        expect(page.get_by_role("toolbar", name="Textformatierung")).to_have_count(0)
+        expect(page.get_by_role("group", name="Blockformatierung")).to_have_count(0)
+    zen_box = room.get_by_role("textbox", name=PROSE)
+    zen_box.click()
+    page.keyboard.press("Control+End")
+    page.keyboard.press("Enter")
+    page.keyboard.type("Zwei Wörter")
+    page.keyboard.press("Home")
+    page.keyboard.press("Shift+End")
+    page.keyboard.press("Control+i")
+    page.keyboard.press("Control+b")
+    await_stored_body(
+        scene_id,
+        "Der späte __*Nebel kam*__ vom See.\n\n\\##\n\n__*Zwei Wörter*__",
+    )

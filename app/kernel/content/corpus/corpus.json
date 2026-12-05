@@ -345,6 +345,78 @@
           "action": "paragraph"
         }
       ]
+    },
+    {
+      "name": "escape-literal",
+      "profile": "scene-prose/2",
+      "source": "Der Stern \\*wörtlich\\* bleibt.",
+      "canonical": "Der Stern \\*wörtlich\\* bleibt.",
+      "plain": "Der Stern *wörtlich* bleibt.",
+      "normalizations": []
+    },
+    {
+      "name": "unclosed-opener",
+      "profile": "scene-prose/2",
+      "source": "*offen bleibt offen",
+      "canonical": "\\*offen bleibt offen",
+      "plain": "*offen bleibt offen",
+      "normalizations": []
+    },
+    {
+      "name": "underscore-emphasis",
+      "profile": "scene-prose/2",
+      "source": "_em_",
+      "canonical": "*em*",
+      "plain": "em",
+      "normalizations": []
+    },
+    {
+      "name": "entity-marked",
+      "profile": "scene-prose/2",
+      "source": "**Captain** Mira ist 34.",
+      "canonical": "**Captain** Mira ist 34.",
+      "plain": "Captain Mira ist 34.",
+      "normalizations": []
+    },
+    {
+      "name": "ws-tab",
+      "profile": "scene-prose/2",
+      "source": "Mira\tgeht.",
+      "canonical": "Mira\tgeht.",
+      "plain": "Mira\tgeht.",
+      "normalizations": []
+    },
+    {
+      "name": "ws-nbsp",
+      "profile": "scene-prose/2",
+      "source": "Mira geht.",
+      "canonical": "Mira geht.",
+      "plain": "Mira geht.",
+      "normalizations": []
+    },
+    {
+      "name": "ws-figure",
+      "profile": "scene-prose/2",
+      "source": "Mira geht.",
+      "canonical": "Mira geht.",
+      "plain": "Mira geht.",
+      "normalizations": []
+    },
+    {
+      "name": "ws-narrow-nbsp",
+      "profile": "scene-prose/2",
+      "source": "Mira geht.",
+      "canonical": "Mira geht.",
+      "plain": "Mira geht.",
+      "normalizations": []
+    },
+    {
+      "name": "ws-ideographic",
+      "profile": "scene-prose/2",
+      "source": "Mira　geht.",
+      "canonical": "Mira　geht.",
+      "plain": "Mira　geht.",
+      "normalizations": []
     }
   ]
 }

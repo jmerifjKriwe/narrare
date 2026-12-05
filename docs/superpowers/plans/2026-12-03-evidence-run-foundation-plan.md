@@ -472,18 +472,18 @@ and the findings read names the run."
 
 ### Precondition — a blocking gate, not a step
 
-PR 2 builds on the formatting wave's **second commit** (`feat(writing)` — the scene text format, formatting-wave design §14), which creates the kernel reader: the Python module under `app/kernel/` that returns the normal form `N(body)` and the two stored-side maps (§5.8). The plan deliberately does not name its symbol: that wave's §17 leaves the module and function names to its builder.
+PR 2 builds on the formatting wave's **second commit** (`feat(writing)` — the scene text format's reading side; the port plan `2026-12-04-formatting-wave-port-plan.md`, Task 1). **Amended 2026-12-04 (owner decision O1):** G0 names two symbols, no longer the two stored-side maps of §5.8 — the maps are deferred to their first consumer, and PR 2 stores its spans in N coordinates only (evidence design §6.2), so it needs neither map. The interface: the normal form of a `Scene.body` is `project_text(body, SCENE_PROFILE_ID)` from `app.kernel.content` (corpus-pinned), and **the whitespace class** is `app.kernel.content.WHITESPACE` — both delivered by that commit 2.
 
 - [ ] **G0: Prove the reader is on `main` before any other action.**
 
 ```bash
 git fetch narrare
 git log --oneline narrare/main -- app/kernel | head -40        # find the formatting wave's commit 2
-git grep -n "normal form" narrare/main -- app/kernel           # the reader and its conformance fixture
+git grep -n "project_text\|WHITESPACE" narrare/main -- app/kernel/content   # the two symbols G0 names
 uv run pytest <the reader's own test file> -q                  # its tests, by the path the grep found
 ```
 
-Expected: the commit, the reader module, the shared conformance fixture, and its tests are present and green. Record the module path, the normal-form symbol and **the whitespace class** in the task notes. **If the reader does not export the whitespace class, add that export in the reader's own module as part of this task and say so in the PR body — never define a copy in `quotes.py`; the resolver must fold exactly the class `N` names.** If the commit or the reader is missing, stop: PR 2 does not open; PR 1 remains the wave's delivery. Nothing in PR 2 may define a second normal form or a second reader.
+Expected: the commit, the reader module, the shared conformance fixture, and its tests are present and green. Record in the task notes: `project_text(body, SCENE_PROFILE_ID)` as the normal-form symbol and `app.kernel.content.WHITESPACE` as **the whitespace class** — never define a copy in `quotes.py`; the resolver must fold exactly the class the normal form names. If the commit, the symbol or the export is missing, stop: PR 2 does not open; PR 1 remains the wave's delivery. Nothing in PR 2 may define a second normal form or a second reader.
 
 **Files:**
 - Create: `app/kernel/evidence/quotes.py`; Modify: `app/kernel/evidence/__init__.py`

@@ -61,6 +61,14 @@ def test_serialization_is_byte_stable(entry: dict[str, Any]) -> None:
     assert twice == once
 
 
+def test_the_whitespace_class_is_the_one_python_reader_names() -> None:
+    from app.kernel.content import WHITESPACE
+
+    assert WHITESPACE.pattern == r"\s+"
+    for space in ("\t", "\n", "\u00a0", "\u2007", "\u202f", "\u3000"):
+        assert WHITESPACE.sub(" ", f"Mira{space}ist") == "Mira ist"
+
+
 def test_adjacent_emphasis_merges_to_one_mark_and_one_text_node() -> None:
     from app.kernel.content.ast import Document, Emphasis, Paragraph, Text
 

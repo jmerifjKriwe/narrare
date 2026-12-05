@@ -36,13 +36,18 @@ from playwright.sync_api import Dialog, Locator, Page, Request, expect
 
 from app.capabilities.writing.e2e.conftest import (
     DATABASE,
+    await_stored_body,
     continue_scene,
     create_chapter,
     create_novel,
     set_theme,
     write_scene,
 )
-from app.kernel.llm.fake import STREAM_CHUNK_DELAY_ENV, FakeProvider
+from app.kernel.llm.fake import (
+    MARKED_CONTINUATION_INSTRUCTION,
+    STREAM_CHUNK_DELAY_ENV,
+    FakeProvider,
+)
 from app.kernel.testing.a11y import assert_accessible
 from app.kernel.testing.db_rows import rows
 from app.kernel.testing.stack import ATTACH, WEB_URL
@@ -564,6 +569,99 @@ def test_the_streaming_face_clears_the_axe_floor(page: Page, installed: Stack) -
     expect(ghost).to_contain_text(CHIP, timeout=2_000)
 
     expect(page.get_by_role("button", name=PILL)).to_be_visible(timeout=10_000)
+
+
+def test_a_marked_ask_streams_stars_and_accepts_marks(page: Page, installed: Stack) -> None:
+    """The marked contract end to end: the typed instruction rides the ask,
+    the streaming face shows the first piece's unpaired opener as a literal
+    star, the pending face renders the parsed marks, and Tab accepts them
+    into the stored body — byte for byte, reload included."""
+    novel_id, scene_id = _seed_scene()
+    _open(page, novel_id)
+
+    marked_ghost = "".join(FakeProvider.MARKED_CHUNKS)
+    joined = f"{SEED_BODY}\n\n{marked_ghost}"
+    ghost = page.get_by_test_id("ghost-preview")
+    page.get_by_role("textbox", name=PROMPT_INPUT).fill(MARKED_CONTINUATION_INSTRUCTION)
+    page.get_by_role("button", name="Weiterschreiben").click()
+    # The streaming face caught mid-flight: the first piece ends mid-pair —
+    # the opener is on the wire, the closer is not yet — and the tolerant
+    # projection shows it as the literal star it still is.
+    expect(ghost).to_be_visible(timeout=10_000)
+    expect(ghost).to_contain_text(CHIP, timeout=10_000)
+    expect(ghost).to_contain_text(FakeProvider.MARKED_CHUNKS[0], timeout=10_000)
+
+    # The pending face parses: the closed `*…*` pair wears em, the `**…**`
+    # pair strong — markers, never stars.
+    expect(page.get_by_role("button", name=PILL)).to_be_visible(timeout=10_000)
+    expect(ghost.locator("em").first).to_have_text("Mira flüstert.")
+    expect(ghost.locator("strong").first).to_have_text("Kavic")
+    # The drafted pending faces (D4), pinned as the browser computes them —
+    # inside the preview's own scope, so the accepted prose's rules are not
+    # the witness: em upright in the slanted voice, strong the heavier
+    # italic (600).
+    faces = page.evaluate(
+        """() => {
+            const scope = document.querySelector(
+                '[data-testid="ghost-preview"] .scene-ghost-prose',
+            );
+            const em = scope && scope.querySelector('em');
+            const strong = scope && scope.querySelector('strong');
+            if (!em || !strong) return null;
+            const emStyle = getComputedStyle(em);
+            const strongStyle = getComputedStyle(strong);
+            return {
+                em: { style: emStyle.fontStyle, weight: emStyle.fontWeight },
+                strong: { style: strongStyle.fontStyle, weight: strongStyle.fontWeight },
+            };
+        }"""
+    )
+    assert faces is not None, "the pending preview's scoped em/strong did not render"
+    assert faces["em"] == {"style": "normal", "weight": "400"}, faces
+    assert faces["strong"] == {"style": "italic", "weight": "600"}, faces
+    # The combined span's face (HeyDeer finding 2): the fake's fixed text
+    # pairs the marks separately, so the combined order is pinned by probing
+    # the pending container with the exact DOM shape the renderer builds for
+    # a combined span (strong-outer, the schema's own order) — same scope,
+    # same stylesheet, same selectors the real span will hit. The reset rule
+    # must lose here: 600 italic, never the upright 400.
+    combined = page.evaluate(
+        """() => {
+            const scope = document.querySelector(
+                '[data-testid="ghost-preview"] .scene-ghost-prose',
+            );
+            if (!scope) return null;
+            const probe = document.createElement('strong');
+            const inner = document.createElement('em');
+            inner.textContent = 'Beides';
+            probe.appendChild(inner);
+            scope.appendChild(probe);
+            const style = getComputedStyle(inner);
+            const face = { style: style.fontStyle, weight: style.fontWeight };
+            probe.remove();
+            return face;
+        }"""
+    )
+    assert combined is not None, "the pending preview's scoped container did not render"
+    assert combined == {"style": "italic", "weight": "600"}, combined
+
+    # Tab accepts; the autosave carries the markers byte for byte.
+    with page.expect_response(
+        lambda r: f"/api/writing/scenes/{scene_id}" in r.url and r.request.method == "PUT"
+    ) as saved:
+        page.keyboard.press("Tab")
+    assert saved.value.ok
+    payload = saved.value.request.post_data_json
+    assert payload is not None
+    assert payload["body"] == joined
+    await_stored_body(scene_id, joined)
+
+    # The row, not the in-memory body: a reload renders both pairs as marks.
+    page.reload()
+    box = page.get_by_role("textbox", name=PROSE)
+    expect(box.locator("em").first).to_have_text("Mira flüstert.")
+    expect(box.locator("strong").first).to_have_text("Kavic")
+    assert_accessible(page)
 
 
 def test_the_dark_streaming_face_clears_the_axe_floor(page: Page, installed: Stack) -> None:

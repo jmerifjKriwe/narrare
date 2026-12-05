@@ -425,6 +425,21 @@ _DEMO_CONTINUATION_TEXT = (
     "Her voice came through a heartbeat later, thin with static."
 )
 
+# The marked contract: the E2E's marked ask types this exact instruction line,
+# and the answer carries `*` and `**` pairs. Its first piece ends mid-pair —
+# the opener is on the wire before the closer, what the tolerant streaming
+# face must show as a literal star. The pieces are cut by hand: `_pieces`
+# splits on words and would never land inside a pair.
+MARKED_CONTINUATION_INSTRUCTION = "Schreibe weiter und behalte die Sternchen bei."
+_MARKED_CONTINUATION_PIECES = (
+    "*Mira ",
+    "flüstert.* ",
+    "**Kavic** ",
+    "horcht im Sturm ",
+    "zu.",
+)
+_MARKED_CONTINUATION_TEXT = "".join(_MARKED_CONTINUATION_PIECES)
+
 # The maintainer demo types three natural sentences, not the marked key-line
 # syntax. A whole-line exact match stands in for the model's understanding;
 # the marked lines stay for the tests, and a near miss keeps the old fallback.
@@ -463,6 +478,13 @@ def _demo_continuation(prompt: str) -> tuple[str, ...] | None:
     if prompt.rstrip().splitlines()[-1:] != [DEMO_CONTINUATION_INSTRUCTION]:
         return None
     return _pieces(_DEMO_CONTINUATION_TEXT)
+
+
+def _demo_marked_continuation(prompt: str) -> tuple[str, ...] | None:
+    """The marked contract: its exact instruction is the prompt's final line."""
+    if prompt.rstrip().splitlines()[-1:] != [MARKED_CONTINUATION_INSTRUCTION]:
+        return None
+    return _MARKED_CONTINUATION_PIECES
 
 
 def _apply_interview_line(
@@ -580,6 +602,10 @@ class FakeProvider:
         "über die Straße.",
     )
 
+    # The marked contract's pieces: the marked ask streams these, the first
+    # ending mid-pair (see the module constant above).
+    MARKED_CHUNKS = _MARKED_CONTINUATION_PIECES
+
     def describe(self) -> str:
         """Identify the deterministic fake provider for startup logging."""
         return "fake"
@@ -637,9 +663,12 @@ class FakeProvider:
             yield DONE
             return
         source = _first_source(prompt)
+        marked_continuation = _demo_marked_continuation(prompt)
         demo_continuation = _demo_continuation(prompt)
         chunks = (
-            demo_continuation
+            marked_continuation
+            if marked_continuation is not None
+            else demo_continuation
             if demo_continuation is not None
             else (_pieces(source) if source else self.CHUNKS)
         )

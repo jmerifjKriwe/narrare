@@ -138,6 +138,15 @@ are sent again. A failed save also guards a scene switch or a route change —
 **Stay** keeps you in place, **Discard and leave** drops the unsaved draft. The
 browser's unload prompt covers a tab close.
 
+Emphasis works two ways — select words and press **Fett** or **Kursiv** (or
+`Strg+B` / `Strg+I`, `Cmd` on macOS), or type `*Wort*` / `**Wort**` and the
+pair converts as it is typed. A single `*` in a sentence is plain text; a
+literal asterisk is written `\*` when it would otherwise pair. `---` on its
+own line makes the house divider; a typed `***` joins in as soon as a space
+follows it, and pasted or imported `***` and `* * *` lines are dividers too.
+Stars typed into a sentence stay letters. The marks survive autosave, reload
+and export unchanged.
+
 The identity card opens **Book settings**, where the title, author, genre,
 manuscript language, blurb, status, target length, series and volume, dramatic
 form, typology, AI role and canon strictness can be changed. The daily goal and
@@ -197,6 +206,8 @@ does not survive leaving the room.
 | `Enter` | Send an instruction in the prompt bar, or an answer in the entity interview |
 | `Shift` + `Enter` | Add a new line instead of sending |
 | `↑` / `↓` | Move a focused chapter or scene grip one row |
+| `Strg` + `B` | Toggle bold on the selection in the editor (`Cmd` on macOS) |
+| `Strg` + `I` | Toggle italic on the selection in the editor (`Cmd` on macOS) |
 
 `Esc` is staged: an open confirm answers first, then the menu behind it, then
 the surface that holds them. In the shelf search, the first `Esc` clears the

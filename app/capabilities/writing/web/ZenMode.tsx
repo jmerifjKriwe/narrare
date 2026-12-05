@@ -373,6 +373,10 @@ export function ZenMode({
               focus={focus}
               autoFocus
               editable={!zenBusy}
+              // The room draws no formatting chrome (the zen drafts draw
+              // none; the owner decided shortcuts only) — the marks keep
+              // their keyboard doors.
+              showControl={false}
               onChange={handleBodyChange}
               onSplit={onSplit}
               splitRequest={splitRequest}
