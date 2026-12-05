@@ -1,4 +1,4 @@
-"""Knowledge's evidence writer: versions, runs and their links.
+"""Knowledge's evidence writer: versions, runs, their links and their spans.
 
 The row-writing half of the foundation (design §8.1): this module is the one
 way a ``source_versions`` row comes to exist, and the one writer of
@@ -8,6 +8,12 @@ the only commit the work rides, so a raise leaves no version, no run, no
 link. The kernel holds the pure pieces these write
 (:mod:`app.kernel.evidence`); knowledge imports the kernel, never the other
 way around.
+
+The span half (design §6.5): :func:`attach_evidence` writes a finding's
+quote onto the version it resolved in, and every :func:`materialise_scenes`
+call re-checks the spans that cite the scene it just read — the scene's
+normal form through the formatting reader, the kernel resolver's verdict
+written onto the checked half of the row. The cited half never moves.
 
 The check's contract for its run (design §9.1-9.2): one job drives at most
 one run (``analysis_runs.job_id`` is unique, and the handler's first act is
@@ -24,11 +30,23 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession  # noqa: TC002  every function's parameter
 
-from app.capabilities.knowledge.models import AnalysisRun, RunSource, SourceVersion
+from app.capabilities.knowledge.models import (
+    AnalysisRun,
+    EvidenceSpan,
+    RunSource,
+    SourceVersion,
+)
+from app.kernel.content import project_text
+from app.kernel.content.profiles import SCENE_PROFILE_ID
+from app.kernel.contracts.models import Chapter, Scene
 from app.kernel.evidence import (
+    CONTEXT_CHARACTERS,
+    Ambiguous,
+    Resolved,
     configuration_hash,
     content_hash,
     model_configuration,
+    resolve_quote,
     schema_fingerprint,
 )
 
@@ -58,6 +76,61 @@ class PromptIdentity(NamedTuple):
     fingerprint: str
 
 
+class SourceFacts(NamedTuple):
+    """The facts a span's read needs about its source: the content stamp the
+    version carries and the scene the text came from — never the text."""
+
+    content_hash: str
+    scene_id: UUID
+
+
+async def _recheck_scene_spans(
+    session: AsyncSession, user_id: UUID, scene_id: UUID, body: str
+) -> None:
+    """Refresh every span that cites any version of this scene, in place.
+
+    The re-check (design §6.5): the scene's normal form is projected once,
+    every citing span is re-resolved against it with the stored context,
+    and the verdict lands on the checked half of the row — ``current`` when
+    the hit equals the cited offsets, ``shifted`` when the quote moved,
+    ``ambiguous`` when the context cannot decide, ``stale`` when the text
+    no longer carries the quote. The cited half of the row never moves: a
+    span keeps its version and the offsets it first resolved at.
+    """
+    spans = (
+        await session.scalars(
+            select(EvidenceSpan)
+            .join(SourceVersion, EvidenceSpan.source_version_id == SourceVersion.id)
+            .where(
+                EvidenceSpan.user_id == user_id,
+                SourceVersion.user_id == user_id,
+                SourceVersion.scene_id == scene_id,
+            )
+            .order_by(EvidenceSpan.created_at, EvidenceSpan.id)
+        )
+    ).all()
+    if not spans:
+        return
+    normal = project_text(body, SCENE_PROFILE_ID)
+    for span in spans:
+        hit = resolve_quote(normal, span.quote, span.prefix, span.suffix)
+        if isinstance(hit, Resolved):
+            span.resolution = (
+                "current" if (hit.start_n, hit.end_n) == (span.start_n, span.end_n) else "shifted"
+            )
+            span.checked_start_n = hit.start_n
+            span.checked_end_n = hit.end_n
+        elif isinstance(hit, Ambiguous):
+            span.resolution = "ambiguous"
+            span.checked_start_n = None
+            span.checked_end_n = None
+        else:
+            span.resolution = "stale"
+            span.checked_start_n = None
+            span.checked_end_n = None
+    await session.flush()
+
+
 async def materialise_scenes(
     session: AsyncSession, user_id: UUID, sources: Sequence[SceneSource]
 ) -> Sequence[SourceVersion]:
@@ -69,6 +142,10 @@ async def materialise_scenes(
     drawing an ``IntegrityError``, so two concurrent references answer one
     row. Unchanged text and an A→B→A return both answer the row that already
     exists; changed text adds one.
+
+    Every call is also the scene's re-check (design §6.5): after the upsert,
+    the spans citing the scene re-resolve against the text just read, in
+    place — so the check's own pass refreshes the verdicts it can refresh.
 
     The caller read the scene under its own scope; a version is never made
     from a scene the transaction did not read — this function takes the
@@ -102,6 +179,7 @@ async def materialise_scenes(
                 f"version {source.scene_id}/{content[:12]} not readable after insert"
             )
         versions.append(version)
+        await _recheck_scene_spans(session, user_id, source.scene_id, source.body)
     return versions
 
 
@@ -180,3 +258,81 @@ async def finish_run(session: AsyncSession, run: AnalysisRun, outcome: dict[str,
         raise ValueError("the run's outcome is already written")
     run.outcome = outcome
     await session.flush()
+
+
+async def attach_evidence(
+    session: AsyncSession, user_id: UUID, version: SourceVersion, resolved: Resolved
+) -> EvidenceSpan:
+    """Write one span for a resolved quote on ``version``; flush; return it.
+
+    The span stores the source's own characters (design §6.5): the quote cut
+    from the version's normal form at the resolved offsets, the context cut
+    ``CONTEXT_CHARACTERS`` either side, ``current`` with the offsets already
+    checked — the attachment is itself the first re-check. The caller links
+    the span to its finding in the same transaction.
+    """
+    normal = project_text(version.text, SCENE_PROFILE_ID)
+    start, end = resolved.start_n, resolved.end_n
+    span = EvidenceSpan(
+        user_id=user_id,
+        source_version_id=version.id,
+        quote=normal[start:end],
+        prefix=normal[max(0, start - CONTEXT_CHARACTERS) : start],
+        suffix=normal[end : end + CONTEXT_CHARACTERS],
+        start_n=start,
+        end_n=end,
+        resolution="current",
+        checked_start_n=start,
+        checked_end_n=end,
+    )
+    session.add(span)
+    await session.flush()
+    return span
+
+
+async def spans_with_sources(
+    session: AsyncSession, user_id: UUID, span_ids: Sequence[UUID]
+) -> tuple[tuple[EvidenceSpan, SourceFacts], ...]:
+    """The caller's spans with their sources' facts, oldest first.
+
+    Scoped to the caller — another user's span id answers nothing (the
+    scoped absence, ``()``) — and paired with the facts the read model
+    needs (the content stamp and the scene id), never the manuscript text.
+
+    The order rides ``created_at``: every span is flushed as it is attached
+    (:func:`attach_evidence`), so the column differs between one finding's
+    spans and the evidence lists read back in attachment order. ``id`` is a
+    random uuid4 — a tie-break for a clock collision, never an order.
+    """
+    if not span_ids:
+        return ()
+    rows = (
+        await session.execute(
+            select(EvidenceSpan, SourceVersion.content_hash, SourceVersion.scene_id)
+            .join(SourceVersion, EvidenceSpan.source_version_id == SourceVersion.id)
+            .where(EvidenceSpan.user_id == user_id, EvidenceSpan.id.in_(span_ids))
+            .order_by(EvidenceSpan.created_at, EvidenceSpan.id)
+        )
+    ).all()
+    return tuple(
+        (span, SourceFacts(content_hash, scene_id)) for span, content_hash, scene_id in rows
+    )
+
+
+async def live_scene_ids(session: AsyncSession, user_id: UUID, novel_id: UUID) -> set[UUID]:
+    """The novel's current scene ids, scoped — a scene carries no novel
+    column, so the read goes through its chapter (both kernel contracts).
+    The ids only: never the manuscript text."""
+    return set(
+        (
+            await session.scalars(
+                select(Scene.id)
+                .join(Chapter, Scene.chapter_id == Chapter.id)
+                .where(
+                    Scene.user_id == user_id,
+                    Chapter.user_id == user_id,
+                    Chapter.novel_id == novel_id,
+                )
+            )
+        ).all()
+    )

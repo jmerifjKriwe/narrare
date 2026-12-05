@@ -4,11 +4,13 @@ The capability's own rows (spec §3, §6): ``source_versions`` are the stored
 texts a run read, immutable and deduplicated by content; ``analysis_runs``
 are the durable record of one analysis — what it read, what it asked under,
 what it ran on, what it answered; ``run_sources`` links a run to the exact
-versions it read. This module is imported for its registration side effect
-(:func:`app.kernel.db.migrate.register_models`) and imports nothing but the
-kernel base and SQLAlchemy at module level — a capability's models module
-must stay import-free of capability code, or every schema comparison drags
-the capability in (issue #497).
+versions it read. PR 2 adds the span half: ``evidence_spans`` anchor a
+finding's quotes where they resolved, ``finding_evidence`` links a finding
+to the spans it rests on. This module is imported for its registration side
+effect (:func:`app.kernel.db.migrate.register_models`) and imports nothing
+but the kernel base and SQLAlchemy at module level — a capability's models
+module must stay import-free of capability code, or every schema comparison
+drags the capability in (issue #497).
 
 ``scene_id`` on a version, ``job_id`` on a run and ``run_id`` on
 :class:`app.kernel.contracts.knowledge.ConsistencyFinding` are values, not
@@ -150,4 +152,61 @@ class RunSource(UserOwned):
     )
     source_version_id: Mapped[UUID] = mapped_column(
         ForeignKey("source_versions.id", ondelete="CASCADE"), primary_key=True
+    )
+
+
+class EvidenceSpan(UserOwned):
+    """One finding's quote, anchored where it resolved (design §6.2, §6.5).
+
+    The cited half — ``source_version_id``, ``start_n``, ``end_n`` — is the
+    quote's home and never moves: the span cites the version whose text
+    carried the reading at those offsets, in N coordinates (the normal form
+    the formatting reader names). The checked half — ``resolution``,
+    ``checked_start_n``, ``checked_end_n`` — is the re-check's verdict, the
+    writer's to refresh on every new read of the scene: ``current`` at the
+    cited offsets, ``shifted`` elsewhere, ``ambiguous`` when the context
+    cannot decide, ``stale`` when the text no longer carries the quote.
+    ``quote``, ``prefix`` and ``suffix`` keep the source's own characters —
+    the cut the resolver answered, context `CONTEXT_CHARACTERS` either side.
+    """
+
+    __tablename__ = "evidence_spans"
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    # The version the quote was read from; the versions cascade from the
+    # novel, so a novel delete takes its spans with it (§6.1's retention).
+    source_version_id: Mapped[UUID] = mapped_column(
+        ForeignKey("source_versions.id", ondelete="CASCADE"), index=True
+    )
+    quote: Mapped[str] = mapped_column(Text)
+    prefix: Mapped[str] = mapped_column(String(64))
+    suffix: Mapped[str] = mapped_column(String(64))
+    start_n: Mapped[int] = mapped_column(Integer)
+    end_n: Mapped[int] = mapped_column(Integer)
+    resolution: Mapped[str] = mapped_column(String(16))
+    # The re-check's offsets; NULL while the quote has no home in the
+    # scene's current text (``ambiguous``, ``stale``).
+    checked_start_n: Mapped[int | None] = mapped_column(Integer)
+    checked_end_n: Mapped[int | None] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(UTC)
+    )
+
+
+class FindingEvidence(UserOwned):
+    """One link: the finding rests on exactly this span.
+
+    The pair is the primary key — a finding cites a span once. Both ends
+    cascade: a deleted finding or span cannot leave a link behind, and the
+    link's ``user_id`` rides :class:`UserOwned`, the owner index included —
+    no composite on this table leads with it.
+    """
+
+    __tablename__ = "finding_evidence"
+
+    finding_id: Mapped[UUID] = mapped_column(
+        ForeignKey("consistency_findings.id", ondelete="CASCADE"), primary_key=True
+    )
+    span_id: Mapped[UUID] = mapped_column(
+        ForeignKey("evidence_spans.id", ondelete="CASCADE"), primary_key=True
     )

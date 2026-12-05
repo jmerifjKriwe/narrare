@@ -62,9 +62,10 @@ CONSISTENCY_GOLDEN = (
     "itself: an age that changes between chapters, a date or a timeline that "
     "cannot hold, a name that drifts, a fact stated one way and later another. "
     "For each contradiction write a short summary and a detail that quotes the "
-    'readings that disagree. Answer with a JSON object containing an "items" '
-    'array of objects {"summary": '
-    'string, "detail": string} and nothing else: no prose around it, no '
+    "readings that disagree, and name each reading verbatim in its own quotes "
+    'entry. Answer with a JSON object containing an "items" array of objects '
+    '{"summary": string, "detail": string, '
+    '"quotes": [{"quote": string}]} and nothing else: no prose around it, no '
     'commentary. Answer with {"items": []} when the chapters agree.\n'
     "\n"
     "The story's accepted entities, as grounding:\n"

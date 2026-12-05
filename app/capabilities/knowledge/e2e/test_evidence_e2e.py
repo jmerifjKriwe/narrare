@@ -1,6 +1,7 @@
 # The German face's own button text is the product these tests drive —
 # intentional characters, not confusable typos.
-"""The evidence foundation's E2E leg (steps 1-2, PR 1): the run record.
+"""The evidence foundation's E2E legs: the run record (steps 1-2, PR 1) and
+the quoted passages (steps 3-7, PR 2).
 
 A check clicked in the dock leaves its durable record on the real stack: one
 `analysis_runs` row naming the job that drove it, the prompt, schema and
@@ -12,11 +13,18 @@ deduplication on unchanged text: a second check adds a second run and links
 the versions it already holds — no third version, no stacked finding (the
 pending-summary dedup).
 
-The seeding goes through the writing API's own doors (novel, chapter, scene),
-the check is clicked in the dock, and the database reads at the end are the
-server's own truth — the flow suite's proof style. The fake provider is the
-one permitted boundary fake: its check derives the contradiction from a name
-carrying two numbers, so the seeded prose alone steers the finding.
+PR 2's legs drive the quotes: the finding's evidence holds each reading with
+its scene, its source stamp and its re-check verdict — `current` at the
+cited offsets, `shifted` after a new version, `stale` when the reading or
+its whole scene is gone; a reading that appears twice resolves nothing, and
+the outcome's two counters name the quotes that made no evidence.
+
+The seeding goes through the writing API's own doors (novel, chapter, scene,
+the autosave's PUT and the delete), the check is clicked in the dock, and the
+database reads at the end are the server's own truth — the flow suite's
+proof style. The fake provider is the one permitted boundary fake: its check
+derives the contradiction from a name carrying two numbers, so the seeded
+prose alone steers the finding.
 """
 
 from typing import TYPE_CHECKING, Any
@@ -30,6 +38,8 @@ from app.capabilities.knowledge.e2e.conftest import (
     DATABASE,
     create_chapter,
     create_novel,
+    delete_scene,
+    update_scene,
     write_scene,
 )
 from app.capabilities.knowledge.e2e.test_knowledge_flow_e2e import (
@@ -53,6 +63,24 @@ def _settle(job_id: str) -> None:
     """Wait for the enqueued check through the suite's own poll."""
     with httpx.Client(base_url=API_URL, timeout=30.0) as client:
         wait_for_job(client, job_id)
+
+
+def _job_result(job_id: str) -> dict[str, Any]:
+    """The settled check's outcome — the same settle, with the result back."""
+    with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+        job = wait_for_job(client, job_id)
+    assert job["status"] == "done", job
+    result: dict[str, Any] = job["result"]
+    return result
+
+
+def _findings(novel_id: str) -> list[dict[str, Any]]:
+    """The dock's own findings read, through the API: each with its evidence."""
+    with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+        response = client.get(f"/api/knowledge/novels/{novel_id}/findings")
+    response.raise_for_status()
+    findings: list[dict[str, Any]] = response.json()
+    return findings
 
 
 def _seed_two_chapter_novel(*bodies: str) -> tuple[str, list[dict[str, Any]]]:
@@ -141,3 +169,124 @@ def test_a_rerun_on_unchanged_text_adds_no_version(page: Page, installed: Stack)
     assert rows(DATABASE, "SELECT count(*) FROM source_versions") == [(2,)]
     assert rows(DATABASE, "SELECT count(*) FROM run_sources") == [(4,)]
     assert rows(DATABASE, "SELECT count(*) FROM consistency_findings") == [(1,)]
+
+
+def test_the_quotes_resolve(page: Page, installed: Stack) -> None:
+    """Step 3: the check's finding quotes its passages — each reading one
+    span, both `current`, each on the scene that carries it."""
+    novel_id, scenes = _seed_two_chapter_novel("Mira ist 34.", "Mira ist 37.")
+    _open_dock(page, novel_id)
+    assert_accessible(page)
+    _settle(_run_check(page))
+    expect(page.get_by_test_id("knowledge-finding")).to_have_count(1, timeout=SETTLE_TIMEOUT)
+    # The card face stays the flow suite's convention: its badge chip is
+    # measured nowhere in the suite (pre-existing ink, tracked as #1192);
+    # the evidence the card carries changes no face the dock renders.
+
+    [finding] = _findings(novel_id)
+    evidence = finding["evidence"]
+    assert [entry["quote"] for entry in evidence] == ["Mira ist 34", "Mira ist 37"]
+    assert all(entry["resolution"] == "current" for entry in evidence)
+    assert {entry["scene_id"] for entry in evidence} == {str(scene["id"]) for scene in scenes}
+    assert rows(DATABASE, "SELECT count(*) FROM evidence_spans") == [(2,)]
+
+
+def test_a_new_version_shifts_and_nothing_is_carried_over(page: Page, installed: Stack) -> None:
+    """Step 4: a new version shifts the moved reading — `shifted` with the
+    new offsets, the cited half of the row untouched, and the re-click's
+    outcome reports the pending summary's quotes as both unresolved and
+    deduplicated. Nothing is carried over: no new span, no new link."""
+    novel_id, scenes = _seed_two_chapter_novel("Mira ist 34.", "Mira ist 37.")
+    first = str(scenes[0]["id"])
+    stamps = [scene["body_version"] for scene in scenes]
+    _open_dock(page, novel_id)
+    assert_accessible(page)
+    _settle(_run_check(page))
+    expect(page.get_by_test_id("knowledge-finding")).to_have_count(1, timeout=SETTLE_TIMEOUT)
+
+    moved = update_scene(first, "Am Morgen. Mira ist 34.", stamps[0])
+    result = _job_result(_run_check(page))
+    expect(page.get_by_test_id("knowledge-finding")).to_have_count(1, timeout=SETTLE_TIMEOUT)
+
+    [finding] = _findings(novel_id)
+    assert finding["status"] == "pending"
+    by_quote = {entry["quote"]: entry for entry in finding["evidence"]}
+    assert by_quote["Mira ist 34"]["resolution"] == "shifted"
+    assert by_quote["Mira ist 37"]["resolution"] == "current"
+    # The shifted span still cites the read it was attached to: its source
+    # hash is the old stamp, never the moved scene's new one.
+    assert by_quote["Mira ist 34"]["source_hash"] != moved["body_version"]
+    # Three versions — the two originals unchanged, one new row — and the
+    # evidence counts exactly as the first click left them, none unlinked.
+    assert sorted(
+        row[0] for row in rows(DATABASE, "SELECT content_hash FROM source_versions")
+    ) == sorted([stamps[0], stamps[1], moved["body_version"]])
+    assert rows(DATABASE, "SELECT count(*) FROM evidence_spans") == [(2,)]
+    assert rows(DATABASE, "SELECT count(*) FROM finding_evidence") == [(2,)]
+    assert result["findings"] == 0
+    assert result["unresolved_quotes"] == 2
+    assert result["deduplicated_quotes"] == 2
+
+
+def test_a_deleted_reading_goes_stale(page: Page, installed: Stack) -> None:
+    """Step 5: the reading's text gone from its scene — the fake files
+    nothing new, the finding stays, and its span reads `stale` while the
+    other stays `current`."""
+    novel_id, scenes = _seed_two_chapter_novel("Mira ist 34.", "Mira ist 37.")
+    first = str(scenes[0]["id"])
+    stamps = [scene["body_version"] for scene in scenes]
+    _open_dock(page, novel_id)
+    assert_accessible(page)
+    _settle(_run_check(page))
+    expect(page.get_by_test_id("knowledge-finding")).to_have_count(1, timeout=SETTLE_TIMEOUT)
+
+    update_scene(first, "Mira trifft Kavic.", stamps[0])
+    _settle(_run_check(page))
+    expect(page.get_by_test_id("knowledge-finding")).to_have_count(1, timeout=SETTLE_TIMEOUT)
+
+    [finding] = _findings(novel_id)
+    assert finding["status"] == "pending"
+    resolutions = {entry["quote"]: entry["resolution"] for entry in finding["evidence"]}
+    assert resolutions == {"Mira ist 34": "stale", "Mira ist 37": "current"}
+    # The second run filed nothing: the scene no longer carries a second
+    # reading, so the fake derives no contradiction to stack behind the one.
+    assert rows(DATABASE, "SELECT count(*) FROM consistency_findings") == [(1,)]
+    assert rows(DATABASE, "SELECT count(*) FROM analysis_runs") == [(2,)]
+
+
+def test_a_repeated_quote_creates_no_evidence(page: Page, installed: Stack) -> None:
+    """Step 6: a reading that appears twice in its scene resolves nothing —
+    one span for the other reading, and the outcome names the one quote that
+    made no evidence."""
+    novel_id, _ = _seed_two_chapter_novel("Mira ist 34. Mira ist 34.", "Mira ist 37.")
+    _open_dock(page, novel_id)
+    assert_accessible(page)
+    result = _job_result(_run_check(page))
+    expect(page.get_by_test_id("knowledge-finding")).to_have_count(1, timeout=SETTLE_TIMEOUT)
+
+    [finding] = _findings(novel_id)
+    evidence = finding["evidence"]
+    assert [entry["quote"] for entry in evidence] == ["Mira ist 37"]
+    assert evidence[0]["resolution"] == "current"
+    assert result["findings"] == 1
+    assert result["unresolved_quotes"] == 1
+    assert result["deduplicated_quotes"] == 0
+    assert rows(DATABASE, "SELECT count(*) FROM evidence_spans") == [(1,)]
+
+
+def test_a_deleted_scene_reads_stale(page: Page, installed: Stack) -> None:
+    """Step 7: the scene deleted through the product's own door — its span
+    reads `stale` at the read model, and the version and span rows survive
+    (Q2: the scene is a value on the version)."""
+    novel_id, scenes = _seed_two_chapter_novel("Mira ist 34.", "Mira ist 37.")
+    _open_dock(page, novel_id)
+    assert_accessible(page)
+    _settle(_run_check(page))
+    expect(page.get_by_test_id("knowledge-finding")).to_have_count(1, timeout=SETTLE_TIMEOUT)
+
+    delete_scene(str(scenes[1]["id"]))
+    [finding] = _findings(novel_id)
+    resolutions = {entry["quote"]: entry["resolution"] for entry in finding["evidence"]}
+    assert resolutions == {"Mira ist 34": "current", "Mira ist 37": "stale"}
+    assert rows(DATABASE, "SELECT count(*) FROM source_versions") == [(2,)]
+    assert rows(DATABASE, "SELECT count(*) FROM evidence_spans") == [(2,)]

@@ -1,10 +1,16 @@
-"""The evidence row writer: versions, runs and their links, against real Postgres.
+"""The evidence row writer: versions, runs, their links and their spans.
 
 Mirrors the suite's shape: one `Session` per test, the caller's transaction —
 nothing in `evidence.py` commits. The writer's contract (design §8.1): values
 in, rows out; the dedup answers the existing row on unchanged text; one run
 per job; a deterministic run carries no prompt or provider facts; the prompt
 fingerprint follows the effective chain, includes included.
+
+The span half (PR 2, design §6.5): a finding's quote is attached to the
+version it resolves in, and every `materialise_scenes` call re-checks the
+spans that cite the scene — `current` at the cited offsets, `shifted`
+elsewhere, `ambiguous` when the context cannot decide, `stale` when the
+text no longer carries the quote. The cited half of the row never moves.
 """
 
 from uuid import UUID, uuid4
@@ -17,17 +23,27 @@ from sqlalchemy.ext.asyncio import AsyncSession  # noqa: TC002  the helpers' par
 from app.capabilities.knowledge.evidence import (
     PromptIdentity,
     SceneSource,
+    attach_evidence,
     finish_run,
+    live_scene_ids,
     materialise_scenes,
     run_for_job,
+    spans_with_sources,
     start_run,
 )
-from app.capabilities.knowledge.models import AnalysisRun, RunSource, SourceVersion
+from app.capabilities.knowledge.models import (
+    AnalysisRun,
+    EvidenceSpan,
+    RunSource,
+    SourceVersion,
+)
 from app.capabilities.knowledge.prompts import CONSISTENCY_KEY, EXTRACTION_KEY
 from app.kernel.auth import LOCAL_USER_ID
-from app.kernel.contracts.models import Novel
+from app.kernel.content import project_text
+from app.kernel.content.profiles import SCENE_PROFILE_ID
+from app.kernel.contracts.models import Chapter, Novel, Scene
 from app.kernel.db.session import Session
-from app.kernel.evidence import content_hash, model_configuration
+from app.kernel.evidence import Resolved, content_hash, model_configuration, resolve_quote
 from app.kernel.jobs.models import Job
 from app.kernel.llm.audit import record_call
 from app.kernel.llm.fake import FakeProvider
@@ -579,3 +595,260 @@ async def test_record_call_carries_the_job_and_the_run() -> None:
         stored = (await session.execute(text("SELECT job_id, run_id FROM llm_calls"))).one()
         assert stored.job_id == job.id
         assert stored.run_id == run.id
+
+
+async def _seed_scene(session: AsyncSession, novel: Novel, position: int, body: str) -> Scene:
+    """One scene of the local user, under its own chapter, flushed so its id exists."""
+    chapter = Chapter(
+        user_id=LOCAL_USER_ID, novel_id=novel.id, title=f"Kapitel {position}", position=position
+    )
+    session.add(chapter)
+    await session.flush()
+    scene = Scene(user_id=LOCAL_USER_ID, chapter_id=chapter.id, position=0, body=body)
+    session.add(scene)
+    await session.flush()
+    return scene
+
+
+async def _span_for(
+    session: AsyncSession,
+    novel: Novel,
+    scene_id: UUID,
+    body: str,
+    quote: str,
+    *,
+    user_id: UUID = LOCAL_USER_ID,
+) -> tuple[EvidenceSpan, Resolved, SourceVersion]:
+    """One attached span: the version from ``body``, the hit the resolver answers."""
+    [version] = await materialise_scenes(session, user_id, [SceneSource(novel.id, scene_id, body)])
+    normal = project_text(body, SCENE_PROFILE_ID)
+    hit = resolve_quote(normal, quote)
+    assert isinstance(hit, Resolved)
+    span = await attach_evidence(session, user_id, version, hit)
+    return span, hit, version
+
+
+async def test_attach_evidence_stores_the_sources_cut() -> None:
+    """The stored span quotes the source's own characters: the quote exactly as
+    the normal form carries it, the context cut `CONTEXT_CHARACTERS` either
+    side, `current` with its offsets already checked (design §6.5)."""
+    async with Session() as session:
+        novel = await _seed_novel(session)
+        body = "A" * 40 + " Mira ist 34. " + "B" * 40
+        span, hit, _ = await _span_for(session, novel, uuid4(), body, "Mira ist 34")
+        await session.commit()
+    normal = project_text(body, SCENE_PROFILE_ID)
+    assert span.quote == normal[hit.start_n : hit.end_n]
+    assert span.prefix == normal[max(0, hit.start_n - 32) : hit.start_n]
+    assert span.suffix == normal[hit.end_n : hit.end_n + 32]
+    assert span.resolution == "current"
+    assert span.checked_start_n == hit.start_n
+    assert span.checked_end_n == hit.end_n
+
+
+async def test_a_recheck_at_the_cited_offsets_is_current() -> None:
+    """The scene's text is unchanged: the span stays `current`, its re-check
+    read the very offsets it cites."""
+    async with Session() as session:
+        novel = await _seed_novel(session)
+        scene_id = uuid4()
+        body = "Am Abend regnet es. Mira ist 34."
+        span, hit, version = await _span_for(session, novel, scene_id, body, "Mira ist 34")
+        [again] = await materialise_scenes(
+            session, LOCAL_USER_ID, [SceneSource(novel.id, scene_id, body)]
+        )
+        await session.commit()
+        await session.refresh(span)
+    assert again.id == version.id  # the same version, deduped
+    assert span.resolution == "current"
+    assert span.checked_start_n == hit.start_n
+    assert span.checked_end_n == hit.end_n
+
+
+async def test_a_recheck_elsewhere_is_shifted() -> None:
+    """A sentence moved the quote forward: `shifted`, the new offsets read,
+    the cited half of the row untouched."""
+    async with Session() as session:
+        novel = await _seed_novel(session)
+        scene_id = uuid4()
+        first = "Mira ist 34. Am Abend regnet es."
+        span, hit, version = await _span_for(session, novel, scene_id, first, "Mira ist 34")
+        await materialise_scenes(
+            session,
+            LOCAL_USER_ID,
+            [SceneSource(novel.id, scene_id, "Am Morgen. " + first)],
+        )
+        await session.commit()
+        await session.refresh(span)
+    moved = project_text("Am Morgen. " + first, SCENE_PROFILE_ID)
+    assert span.resolution == "shifted"
+    assert span.checked_start_n == hit.start_n + len("Am Morgen. ")
+    assert span.checked_end_n == hit.end_n + len("Am Morgen. ")
+    assert moved[span.checked_start_n : span.checked_end_n] == "Mira ist 34"
+    # The cited half never moves: the span still names the version it was
+    # attached to and the offsets it first resolved at.
+    assert span.source_version_id == version.id
+    assert span.start_n == hit.start_n
+    assert span.end_n == hit.end_n
+
+
+async def test_context_separates_a_repeated_quote() -> None:
+    """A second copy appears elsewhere; the stored context leaves exactly one
+    candidate, and the span answers `current` at its own offsets."""
+    async with Session() as session:
+        novel = await _seed_novel(session)
+        scene_id = uuid4()
+        first = "Am Morgen. Mira ist 34."
+        span, hit, _ = await _span_for(session, novel, scene_id, first, "Mira ist 34")
+        await materialise_scenes(
+            session,
+            LOCAL_USER_ID,
+            [SceneSource(novel.id, scene_id, first + " Am Abend regnet es. Mira ist 34.")],
+        )
+        await session.commit()
+        await session.refresh(span)
+    assert span.resolution == "current"
+    assert span.checked_start_n == hit.start_n
+    assert span.checked_end_n == hit.end_n
+
+
+async def test_a_repeated_quote_without_context_is_ambiguous() -> None:
+    """The text now carries the quote twice and neither copy sits behind the
+    stored context: no surviving candidate, `ambiguous`, nothing checked."""
+    async with Session() as session:
+        novel = await _seed_novel(session)
+        scene_id = uuid4()
+        span, _hit, _ = await _span_for(
+            session, novel, scene_id, "Am Morgen. Mira ist 34.", "Mira ist 34"
+        )
+        await materialise_scenes(
+            session,
+            LOCAL_USER_ID,
+            [SceneSource(novel.id, scene_id, "Mira ist 34. Mira ist 34.")],
+        )
+        await session.commit()
+        await session.refresh(span)
+    assert span.resolution == "ambiguous"
+    assert span.checked_start_n is None
+    assert span.checked_end_n is None
+
+
+async def test_a_vanished_quote_is_stale() -> None:
+    """The text no longer carries the quote: `stale`, nothing checked."""
+    async with Session() as session:
+        novel = await _seed_novel(session)
+        scene_id = uuid4()
+        span, _hit, _ = await _span_for(
+            session, novel, scene_id, "Am Morgen. Mira ist 34.", "Mira ist 34"
+        )
+        await materialise_scenes(
+            session,
+            LOCAL_USER_ID,
+            [SceneSource(novel.id, scene_id, "Mira trifft Kavic.")],
+        )
+        await session.commit()
+        await session.refresh(span)
+    assert span.resolution == "stale"
+    assert span.checked_start_n is None
+    assert span.checked_end_n is None
+
+
+async def test_unchanged_content_leaves_every_state_as_it_was() -> None:
+    """A second materialise of the same content answers the same version, and
+    the span keeps its state — no new version, no moved row."""
+    async with Session() as session:
+        novel = await _seed_novel(session)
+        scene_id = uuid4()
+        body = "Mira ist 34."
+        span, hit, _ = await _span_for(session, novel, scene_id, body, "Mira ist 34")
+        before = await session.scalar(select(func.count()).select_from(SourceVersion))
+        await materialise_scenes(session, LOCAL_USER_ID, [SceneSource(novel.id, scene_id, body)])
+        await session.commit()
+        await session.refresh(span)
+        after = await session.scalar(select(func.count()).select_from(SourceVersion))
+    assert after == before == 1
+    assert span.resolution == "current"
+    assert span.checked_start_n == hit.start_n
+    assert span.checked_end_n == hit.end_n
+
+
+async def test_a_scene_that_returns_to_an_earlier_text_is_current_again() -> None:
+    """A → span → B → A: the dedup answers A's own row again (no new version),
+    and the span re-reads its cited offsets — `current` again."""
+    async with Session() as session:
+        novel = await _seed_novel(session)
+        scene_id = uuid4()
+        first = "Am Morgen. Mira ist 34."
+        span, hit, version = await _span_for(session, novel, scene_id, first, "Mira ist 34")
+        await materialise_scenes(
+            session, LOCAL_USER_ID, [SceneSource(novel.id, scene_id, "Mira trifft Kavic.")]
+        )
+        await session.commit()
+        await session.refresh(span)
+        assert span.resolution == "stale"  # the detour's verdict, before the return
+        returned = await materialise_scenes(
+            session, LOCAL_USER_ID, [SceneSource(novel.id, scene_id, first)]
+        )
+        count = await session.scalar(
+            select(func.count())
+            .select_from(SourceVersion)
+            .where(SourceVersion.scene_id == scene_id)
+        )
+        await session.commit()
+        await session.refresh(span)
+    assert len(returned) == 1 and returned[0].id == version.id
+    assert count == 2  # A and B — the return added nothing
+    assert span.resolution == "current"
+    assert span.checked_start_n == hit.start_n
+    assert span.checked_end_n == hit.end_n
+
+
+async def test_spans_with_sources_answers_only_the_owners_spans() -> None:
+    """A second user's id answers nothing: the read is scoped to the caller,
+    and each answer carries the facts — never the manuscript text."""
+    from app.kernel.contracts.models import User
+
+    other_user = uuid4()
+    async with Session() as session:
+        session.add(User(id=other_user))
+        await session.flush()
+        novel = await _seed_novel(session)
+        span, hit, version = await _span_for(
+            session, novel, uuid4(), "Mira ist 34. Am Abend.", "Mira ist 34"
+        )
+        session.add(
+            EvidenceSpan(
+                user_id=other_user,
+                source_version_id=version.id,
+                quote=span.quote,
+                prefix=span.prefix,
+                suffix=span.suffix,
+                start_n=hit.start_n,
+                end_n=hit.end_n,
+                resolution="current",
+            )
+        )
+        await session.commit()
+        mine = await spans_with_sources(session, LOCAL_USER_ID, [span.id])
+        foreign = await spans_with_sources(session, other_user, [span.id])
+    assert len(mine) == 1
+    found, facts = mine[0]
+    assert found.id == span.id
+    assert facts.content_hash == version.content_hash
+    assert facts.scene_id == version.scene_id
+    assert not hasattr(facts, "text")  # facts, never the manuscript text
+    assert foreign == ()
+
+
+async def test_live_scene_ids_are_the_novels_scenes_only() -> None:
+    """A second novel's scenes are absent: the read follows the novel through
+    its chapters and answers that book's scenes alone."""
+    async with Session() as session:
+        novel = await _seed_novel(session)
+        other = await _seed_novel(session)
+        mine = await _seed_scene(session, novel, 0, "Mira ist 34.")
+        theirs = await _seed_scene(session, other, 0, "Mira ist 37.")
+        await session.commit()
+        live = await live_scene_ids(session, LOCAL_USER_ID, novel.id)
+    assert live == {mine.id}
+    assert theirs.id not in live

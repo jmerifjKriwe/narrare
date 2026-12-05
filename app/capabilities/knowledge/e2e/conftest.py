@@ -106,6 +106,27 @@ def write_scene(chapter_id: str, body: str, *, title: str | None = None) -> dict
     return scene
 
 
+def update_scene(scene_id: str, body: str, expected_version: str) -> dict[str, Any]:
+    """The autosave's own door: PUT the new body with the read's
+    ``body_version`` as the compare-and-swap stamp, and return the new read —
+    whose ``body_version`` is the next write's stamp."""
+    with _client() as client:
+        response = client.put(
+            f"/api/writing/scenes/{scene_id}",
+            json={"body": body, "expected_version": expected_version},
+        )
+    response.raise_for_status()
+    scene: dict[str, Any] = response.json()
+    return scene
+
+
+def delete_scene(scene_id: str) -> None:
+    """The scene's delete door — the writer's own way a reading vanishes."""
+    with _client() as client:
+        response = client.delete(f"/api/writing/scenes/{scene_id}")
+    response.raise_for_status()
+
+
 def set_theme(theme: str) -> None:
     """The settings row's theme — the shell adopts it at boot (dark face)."""
     with _client() as client:
