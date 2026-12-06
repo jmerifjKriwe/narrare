@@ -493,6 +493,50 @@ async def test_ingest_stamps_the_active_generation(
     assert document.embedding_profile_id == profile.id
 
 
+class _FlipsActiveOnEmbed:
+    """A provider whose embed activates another profile once the vectors
+    are made — the concurrent-activation hook the pairing rule must
+    survive: the stamp pairs with the vectors' maker."""
+
+    def __init__(self, inner: EmbeddingProvider, profile_id: UUID) -> None:
+        self.inner = inner
+        self.profile_id = profile_id
+
+    def describe(self) -> str:
+        return self.inner.describe()
+
+    def configuration_problems(self) -> list[str]:
+        return self.inner.configuration_problems()
+
+    async def embed(
+        self, texts: Sequence[str], role: Literal["passage", "query"] = "passage"
+    ) -> list[list[float]]:
+        vectors = await self.inner.embed(texts, role)
+        async with Session() as session:
+            row = await session.get(EmbeddingProfile, self.profile_id)
+            assert row is not None
+            await activate_generation(session, LOCAL_USER_ID, row)
+            await session.commit()
+        return vectors
+
+
+async def test_the_stamp_pairs_with_the_generation_that_made_the_vectors(
+    service: KnowledgeService,
+    profile: EmbeddingProfile,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A profile activated while embed() runs cannot stamp the document
+    with the generation that became active mid-flight: the generation is
+    read once before embed, and that id is guarded against and stamped."""
+    second = await _new_profile("Zweites")
+    await activate(profile)
+    embeddings = service.embeddings
+    assert embeddings is not None
+    monkeypatch.setattr(service, "embeddings", _FlipsActiveOnEmbed(embeddings, second.id))
+    document = await service.ingest("Neu", "eins zwei drei")
+    assert document.embedding_profile_id == profile.id
+
+
 async def test_the_job_moves_only_the_other_generation(
     service: KnowledgeService,
     env_docs: list[Document],
@@ -639,21 +683,60 @@ async def test_a_moved_pin_answers_the_coded_not_configured_response(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """An active profile whose pin no longer matches the catalog: the
-    knowledge route answers the coded not-configured 409 — not a 500."""
+    upload — a route that resolves the provider — answers the coded
+    not-configured 409 — not a 500."""
     catalog = Path(__file__).resolve().parents[3] / "kernel/testing/assets/test-catalog.json"
     monkeypatch.setenv("NARRE_EMBEDDING_CATALOG", str(catalog))
     await _activate_onnx_profile("0" * 64)  # not the catalog's pinned sha256
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        response = await client.get("/api/knowledge/documents")
+        response = await client.post(
+            "/api/knowledge/documents",
+            files={"file": ("Notiz.md", b"Text", "text/plain")},
+        )
     assert response.status_code == 409
     detail = response.json()["detail"]
     assert detail["code"] == "embedding-not-configured"
     assert "sha256" in detail["detail"]
 
 
-async def test_a_lost_key_answers_the_coded_key_unavailable_response() -> None:
+async def test_a_broken_profile_does_not_block_the_reads_and_the_state_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A moved pin cannot serve, but it cannot block either: the embedding
+    state read answers 200 naming the broken profile — the one read the
+    settings screen shows the problem through — the document list answers
+    200, and only the upload answers its coded 409."""
+    catalog = Path(__file__).resolve().parents[3] / "kernel/testing/assets/test-catalog.json"
+    monkeypatch.setenv("NARRE_EMBEDDING_CATALOG", str(catalog))
+    await _activate_onnx_profile("0" * 64)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        state = await client.get("/api/knowledge/embedding")
+        assert state.status_code == 200
+        body = state.json()
+        assert body["source"] == "profile"
+        assert body["profile_name"] == "Verschoben"
+        assert body["stale_documents"] == 0
+
+        listed = await client.get("/api/knowledge/documents")
+        assert listed.status_code == 200
+        assert listed.json() == []
+
+        refused = await client.post(
+            "/api/knowledge/documents",
+            files={"file": ("Notiz.md", b"Text", "text/plain")},
+        )
+    assert refused.status_code == 409
+    detail = refused.json()["detail"]
+    assert detail["code"] == "embedding-not-configured"
+    assert "sha256" in detail["detail"]
+
+
+async def test_a_lost_key_answers_the_coded_key_unavailable_response(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """An active endpoint profile whose key tier cannot produce the key:
-    the coded 503 naming the problem — not a 500."""
+    the search — a route that resolves the provider — answers the coded
+    503 naming the problem — not a 500."""
     async with Session() as session:
         profile = await create_profile(
             session,
@@ -669,7 +752,7 @@ async def test_a_lost_key_answers_the_coded_key_unavailable_response() -> None:
         await session.commit()
     await activate(profile)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        response = await client.get("/api/knowledge/documents")
+        response = await client.post("/api/knowledge/search", json={"query": "Leuchtturm"})
     assert response.status_code == 503
     assert response.json()["detail"]["code"] == "key-unavailable"
 

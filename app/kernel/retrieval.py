@@ -80,9 +80,11 @@ class PassageRepository(ScopedRepository[Chunk]):
         The generation filter stands before everything: the width guard
         compares the query against this generation's stored width only, and
         the rows come from this generation only — two profiles of one width
-        must not mix because their widths happen to agree. The ordering
-        happens in the database, where the vector lives; this method names
-        the distance once so the score cannot drift from the order.
+        must not mix because their widths happen to agree. The joined
+        document carries its own user scope, so both user-owned sides of
+        the join are narrowed independently. The ordering happens in the
+        database, where the vector lives; this method names the distance
+        once so the score cannot drift from the order.
         """
         stored = await self.stored_width(generation)
         if stored is not None and stored != len(vector):
@@ -92,7 +94,7 @@ class PassageRepository(ScopedRepository[Chunk]):
             self.query()
             .add_columns(Document.title, distance)
             .join(Document, Document.id == Chunk.document_id)
-            .where(self._of_generation(generation))
+            .where(Document.user_id == self.user_id, self._of_generation(generation))
             .order_by(distance)
             .limit(limit)
         )

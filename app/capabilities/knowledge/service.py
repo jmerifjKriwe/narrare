@@ -308,13 +308,13 @@ class KnowledgeService:
         if not chunks:
             raise EmptyDocumentError
         embeddings = require_embedding_provider(self.embeddings)
+        # The pairing rule: the generation is read once, BEFORE the vectors
+        # are made, and the width guard and the stamp use exactly that read.
+        # The stamp pairs with the vectors' maker — a profile activated
+        # while embed() runs cannot stamp A-vectors with B's generation.
+        generation = await active_generation(self.session, self.user_id)
         vectors = await embeddings.embed(chunks)
         width = len(vectors[0])
-        # The stamp decides the generation before the width guard runs: the
-        # new document joins the active generation, so only that generation's
-        # own width can refuse it — another generation's corpus is not this
-        # document's corpus, whatever its width.
-        generation = await active_generation(self.session, self.user_id)
         stored = await self.passages.stored_width(generation)
         if stored is not None and stored != width:
             raise EmbeddingMismatchError(stored, width)
@@ -341,8 +341,10 @@ class KnowledgeService:
 
     async def search(self, query: str, limit: int) -> Sequence[Passage]:
         embeddings = require_embedding_provider(self.embeddings)
-        [vector] = await embeddings.embed([query], role="query")
+        # The pairing rule, as ingest's: one generation read before the
+        # query vector exists, and that same id decides the corpus searched.
         generation = await active_generation(self.session, self.user_id)
+        [vector] = await embeddings.embed([query], role="query")
         return await self.passages.search(vector, limit, generation)
 
     async def embedding_state(self) -> EmbeddingState:

@@ -58,11 +58,29 @@ UserDep = Annotated[UUID, Depends(current_user_id)]
 EmbeddingsDep = Annotated[EmbeddingProvider | None, Depends(get_embedding_provider)]
 
 
-def _service(session: SessionDep, user_id: UserDep, embeddings: EmbeddingsDep) -> KnowledgeService:
-    return KnowledgeService(session, user_id, embeddings)
+def _service(session: SessionDep, user_id: UserDep) -> KnowledgeService:
+    """The service for the routes that never embed: no provider is resolved,
+    so a broken active profile (a moved pin, a lost key) cannot block the
+    reads, the deletion, the entity CRUD — or the embedding state read, the
+    one read the settings screen shows the problem through. An embedding
+    operation on such a service refuses through
+    ``require_embedding_provider``'s coded problem, should one ever run."""
+    return KnowledgeService(session, user_id, None)
 
 
 ServiceDep = Annotated[KnowledgeService, Depends(_service)]
+
+
+def _embedding_service(
+    session: SessionDep, user_id: UserDep, embeddings: EmbeddingsDep
+) -> KnowledgeService:
+    """The service for the two routes that embed — upload and search. The
+    provider resolution rides the dependency door, whose coded 409/503 is
+    the answer when the active profile cannot serve."""
+    return KnowledgeService(session, user_id, embeddings)
+
+
+EmbeddingServiceDep = Annotated[KnowledgeService, Depends(_embedding_service)]
 
 
 @router.get("/embedding", response_model=EmbeddingStateRead)
@@ -89,7 +107,7 @@ async def list_documents(service: ServiceDep) -> list[DocumentRead]:
 
 @router.post("/documents", response_model=DocumentRead, status_code=201)
 async def upload_document(
-    service: ServiceDep,
+    service: EmbeddingServiceDep,
     file: Annotated[UploadFile, File()],
     title: Annotated[str | None, Form()] = None,
 ) -> DocumentRead:
@@ -165,7 +183,7 @@ async def reembed(service: ServiceDep) -> ReembedAccepted:
 
 
 @router.post("/search", response_model=list[SearchHit])
-async def search(payload: SearchRequest, service: ServiceDep) -> list[SearchHit]:
+async def search(payload: SearchRequest, service: EmbeddingServiceDep) -> list[SearchHit]:
     try:
         hits = await service.search(payload.query, payload.limit)
     except NotConfiguredError as error:

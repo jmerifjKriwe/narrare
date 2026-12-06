@@ -31,10 +31,11 @@ class ChatService:
         frame, never a silent bundled swap.
         """
         embeddings = require_embedding_provider(self.embeddings)
-        [vector] = await embeddings.embed([question], role="query")
-        # The same generation the knowledge base reads: chat cites exactly
-        # the corpus the active profile (or the environment) serves.
+        # The pairing rule: the generation is read once, before the query
+        # vector exists — the corpus searched is the one active when the
+        # question was asked, whatever changed while it embedded.
         generation = await active_generation(self.session, self.user_id)
+        [vector] = await embeddings.embed([question], role="query")
         passages = await self.passages.search(vector, limit, generation)
         prompt = await render(
             self.session,

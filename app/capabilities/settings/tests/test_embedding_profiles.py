@@ -16,13 +16,19 @@ import shutil
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+import keyring
 import pytest
 from cryptography.fernet import Fernet
 from httpx import ASGITransport, AsyncClient
+from keyring.backend import KeyringBackend
+from keyring.compat import properties
+from keyring.errors import PasswordDeleteError
 from sqlalchemy import select
 
 from app.api.main import app
+from app.capabilities.settings.embedding_service import EmbeddingService
 from app.capabilities.settings.jobs import handlers
+from app.capabilities.settings.schemas import EmbeddingProfileCreate, EmbeddingProfileUpdate
 from app.kernel.auth import LOCAL_USER_ID
 from app.kernel.contracts.knowledge import Document
 from app.kernel.db.session import Session
@@ -32,6 +38,7 @@ from app.kernel.embeddings.models import EmbeddingProfile
 from app.kernel.embeddings.provision import create_profile
 from app.kernel.jobs.models import Job
 from app.kernel.jobs.worker import Worker
+from app.kernel.secrets import load_key
 from app.kernel.testing.vendor import (
     EmbeddingsVendor,
     FilesVendor,
@@ -40,7 +47,7 @@ from app.kernel.testing.vendor import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator, Generator
+    from collections.abc import AsyncIterator, Generator, Iterator
 
 TEST_CATALOG = (
     Path(__file__).resolve().parents[3] / "kernel" / "testing" / "assets" / "test-catalog.json"
@@ -639,3 +646,92 @@ async def test_a_never_checked_row_answers_null_stamps(
 async def test_an_empty_table_answers_an_empty_list(client: AsyncClient) -> None:
     """No rows, no counts: the read creates nothing."""
     assert await _list(client) == []
+
+
+# --- The keyring tier and the failed-commit restore ---------------------------
+
+
+class _MemoryKeyring(KeyringBackend):
+    """A dict with the backend interface: the keyring tier without a
+    keychain, the kernel test suite's own shape, so this suite can hold a
+    keychain-backed profile without touching a developer's keychain."""
+
+    @properties.classproperty
+    def priority(cls) -> float:  # noqa: N805  keyring's class-property idiom
+        return 1.0
+
+    def __init__(self) -> None:
+        self.entries: dict[tuple[str, str], str] = {}
+
+    def set_password(self, service: str, username: str, password: str) -> None:
+        self.entries[(service, username)] = password
+
+    def get_password(self, service: str, username: str) -> str | None:
+        return self.entries.get((service, username))
+
+    def delete_password(self, service: str, username: str) -> None:
+        if (service, username) not in self.entries:
+            raise PasswordDeleteError(f"no entry for {username} on {service}")
+        del self.entries[(service, username)]
+
+
+@pytest.fixture
+def memory_keyring() -> Iterator[_MemoryKeyring]:
+    """Install the in-memory backend for one test, then restore the real one."""
+    original = keyring.get_keyring()
+    backend = _MemoryKeyring()
+    keyring.set_keyring(backend)
+    yield backend
+    keyring.set_keyring(original)
+
+
+PRIOR_KEY = "sk-erstes-geheimnis"
+NEW_KEY = "sk-zweites-geheimnis"
+
+
+async def test_a_failed_commit_restores_a_keychain_backed_profiles_key(
+    memory_keyring: _MemoryKeyring, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A keychain-backed profile (empty column) whose rekey fails at the
+    commit: the save had already overwritten the keyring entry, and the
+    prior credential — captured before the overwrite — is put back, so the
+    profile does not end keyless."""
+    monkeypatch.setenv("NARRE_KEYRING", "on")  # the tier the autouse fixture turned off
+    async with Session() as session:
+        created = await EmbeddingService(session, LOCAL_USER_ID).create(
+            EmbeddingProfileCreate(
+                name="Wolke",
+                base_url=REMOTE,
+                api_key=PRIOR_KEY,
+                model="text-embedding-3-small",
+            )
+        )
+        await session.commit()
+        profile_id = created.id
+    # The keychain tier: the column is empty, the entry holds the plaintext.
+    assert created.api_key == ""
+    assert load_key(profile_id, "") == PRIOR_KEY
+
+    async with Session() as session:
+        service = EmbeddingService(session, LOCAL_USER_ID)
+        real_commit = session.commit
+        commits = {"count": 0}
+
+        async def failing_commit() -> None:
+            commits["count"] += 1
+            if commits["count"] == 1:
+                raise RuntimeError("the commit failed")
+            await real_commit()
+
+        monkeypatch.setattr(session, "commit", failing_commit)
+        with pytest.raises(RuntimeError, match="the commit failed"):
+            await service.update(profile_id, EmbeddingProfileUpdate(api_key=NEW_KEY))
+
+    # The entry the save overwrote holds the prior key again — not the new one.
+    assert load_key(profile_id, "") == PRIOR_KEY
+    assert NEW_KEY not in memory_keyring.entries.values()
+    async with Session() as session:
+        row = await session.get(EmbeddingProfile, profile_id)
+        assert row is not None
+        assert row.api_key == ""  # still keychain-backed
+        assert row.api_key_hint == PRIOR_KEY[-4:]

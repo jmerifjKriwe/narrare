@@ -487,6 +487,14 @@ class EmbeddingService:
         if prior_column:
             with contextlib.suppress(Exception):
                 prior_plaintext = load_key(profile.id, prior_column)
+        elif profile.api_key_hint is not None:
+            # The keychain tier: the column is empty and the credential
+            # lives in the keychain entry the save below is about to
+            # overwrite. Capture it now — after the overwrite, the
+            # failed-commit restore could not put it back, and a failed
+            # commit must not leave the profile keyless.
+            with contextlib.suppress(Exception):
+                prior_plaintext = load_key(profile.id, "")
         if "name" in set_fields and payload.name is not None:
             profile.name = payload.name
         if "base_url" in set_fields:
@@ -502,7 +510,10 @@ class EmbeddingService:
         except Exception:
             # A new key was already written to the keyring; roll it back and
             # restore the prior credential so a failed commit does not leave
-            # the profile keyless.
+            # the profile keyless. The ciphertext tier needs no restore — its
+            # credential sits in the row, which the failed commit never
+            # changed — but the keychain entry the save overwrote is put
+            # back from the captured plaintext, whichever tier held it.
             if payload.api_key:
                 with contextlib.suppress(Exception):
                     erase_key(profile.id)
