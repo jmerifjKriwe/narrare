@@ -35,10 +35,12 @@ class _Page:
 
     def __init__(self, fits: dict[str, Any]) -> None:
         self._fits = fits
+        self.evaluations = 0
         self.url = "http://127.0.0.1:3100/test"
         self.viewport_size = _VIEWPORT
 
     def evaluate(self, expression: str, arg: object = None) -> object:
+        self.evaluations += 1
         return self._fits
 
 
@@ -74,3 +76,84 @@ def test_the_measurement_carries_no_unused_viewport_width() -> None:
     # The viewport comes from ``page.viewport_size``; a second copy in the
     # evaluate result was dead weight and could disagree with the real one.
     assert "viewportWidth" not in viewport._MEASURE_FITS  # pyright: ignore[reportPrivateUsage]
+
+
+def _main_with_rows(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """The measure as ``_MEASURE_FITS`` returns it on an overflowing box: the
+    numbers and the evidence rows from the one layout read."""
+    return {"scrollWidth": 368, "clientWidth": 360, "rows": rows}
+
+
+def test_the_shell_face_failure_names_the_widest_descendants() -> None:
+    # #1212: an 8 px overflow no log could attribute. The failure now carries
+    # the widest rows — element, width, right edge, classes — so the culprit
+    # arrives named, not hunted through a screenshot.
+    fake = _Page(
+        _fits(
+            main=_main_with_rows(
+                [
+                    {
+                        "tag": "section",
+                        "width": 368.0,
+                        "right": 368.0,
+                        "cls": "relative rounded-xl",
+                        "text": "Der schmale Raum",
+                        "hidden": False,
+                    },
+                    {
+                        "tag": "div",
+                        "width": 360.0,
+                        "right": 360.0,
+                        "cls": "wrap",
+                        "text": "",
+                        "hidden": False,
+                    },
+                ]
+            )
+        )
+    )
+    with pytest.raises(
+        pytest.fail.Exception, match=r"widest descendants of main.*<section> right 368"
+    ):
+        viewport.assert_page_fits(cast("Page", fake))
+
+
+def test_the_rows_say_so_when_no_descendant_reaches_past_the_box() -> None:
+    # A scrollWidth past clientWidth with nothing past the box is itself a
+    # finding — gutter or decoration, not content. The line must say so.
+    fake = _Page(
+        _fits(
+            main=_main_with_rows(
+                [
+                    {
+                        "tag": "div",
+                        "width": 360.0,
+                        "right": 360.0,
+                        "cls": "wrap",
+                        "text": "",
+                        "hidden": False,
+                    }
+                ]
+            )
+        )
+    )
+    with pytest.raises(pytest.fail.Exception, match=r"none of them reaches past main's own box"):
+        viewport.assert_page_fits(cast("Page", fake))
+
+
+def test_unexpected_rows_do_not_mask_the_overflow() -> None:
+    # The evidence is decoration on the failure, never a second failure: rows
+    # in a shape the helper cannot read degrade to no line, and the overflow
+    # itself still fails the face with its own numbers.
+    fake = _Page(_fits(main={"scrollWidth": 368, "clientWidth": 360, "rows": "junk"}))
+    with pytest.raises(pytest.fail.Exception, match=r"main scrollWidth 368px > clientWidth 360px"):
+        viewport.assert_page_fits(cast("Page", fake))
+
+
+def test_the_fit_check_is_one_layout_read() -> None:
+    # One evaluate per check: the evidence rides in the measure (walked only
+    # when the box overflows), so a second read — and a second, later layout —
+    # can never disagree with the numbers that failed.
+    fake = _Page(_fits())
+    viewport.assert_page_fits(cast("Page", fake))
+    assert fake.evaluations == 1

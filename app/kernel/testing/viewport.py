@@ -53,17 +53,89 @@ _MEASURE_CONTENT_BOX = r"""
 # cannot disagree about a layout that changed between two reads. The viewport
 # width comes from ``page.viewport_size``; a second copy here would be dead
 # weight that could disagree with the size the page was actually given.
+# When the main box actually overflows, the same read walks its descendants
+# and returns the widest rows — element, width, right edge, classes — so a
+# failing face carries its own evidence, and the evidence cannot be a later,
+# different layout (#1212: an 8 px overflow no log could attribute). A page
+# that fits pays nothing but the compare. Rows past the box are marked with
+# ``>``; a scrollWidth past clientWidth with no row past the box is itself a
+# finding (gutter or decoration, not content).
 _MEASURE_FITS = r"""
 () => {
   const main = document.getElementById("main");
-  return {
+  const fits = {
     documentScrollWidth: document.documentElement.scrollWidth,
     main: main === null ? null : { scrollWidth: main.scrollWidth, clientWidth: main.clientWidth },
     documentScrollHeight: document.documentElement.scrollHeight,
     viewportHeight: window.innerHeight,
   };
+  if (main !== null && main.scrollWidth > main.clientWidth + 1) {
+    const mainRect = main.getBoundingClientRect();
+    const rows = [];
+    for (const element of main.getElementsByTagName("*")) {
+      const rect = element.getBoundingClientRect();
+      if (rect.width === 0 && rect.height === 0) continue;
+      const style = getComputedStyle(element);
+      if (style.display === "none") continue;
+      const text = (element.textContent || "").trim();
+      rows.push({
+        tag: element.tagName.toLowerCase(),
+        width: Math.round(rect.width * 10) / 10,
+        right: Math.round((rect.right - mainRect.left) * 10) / 10,
+        cls: (element.getAttribute("class") || "").slice(0, 140),
+        text: text.length > 50 ? text.slice(0, 50) + "…" : text,
+        hidden: style.visibility === "hidden",
+      });
+    }
+    rows.sort((a, b) => b.right - a.right);
+    fits.main.rows = rows.slice(0, 6);
+  }
+  return fits;
 }
 """
+
+
+def _widest_main_descendants(fits: dict[str, object]) -> str:
+    """The main-face failure's evidence line, built from the measure itself.
+
+    The rows rode in the same layout read as the numbers that failed, so the
+    line cannot name a layout the measure never saw. Anything unexpected in
+    their shape degrades to no line at all — the overflow failure itself must
+    never be masked by its own instrumentation.
+    """
+    main = fits.get("main")
+    if not isinstance(main, dict):
+        return ""
+    box = cast("dict[str, object]", main)
+    rows, client = box.get("rows"), box.get("clientWidth")
+    if not isinstance(rows, list) or not rows:
+        return ""
+    typed_rows = cast("list[object]", rows)
+    threshold = float(client) + 1 if isinstance(client, (int, float)) else None
+    parts: list[str] = []
+    any_past = False
+    for row in typed_rows:
+        if not isinstance(row, dict):
+            continue
+        entry = cast("dict[str, object]", row)
+        right = entry.get("right")
+        past = (
+            threshold is not None and isinstance(right, (int, float)) and float(right) > threshold
+        )
+        any_past = any_past or past
+        parts.append(
+            (">" if past else " ")
+            + f"<{entry.get('tag')}> right {right}px, width {entry.get('width')}px, "
+            f'class "{entry.get("cls")}"'
+            + (f', text "{entry.get("text")}"' if entry.get("text") else "")
+            + (" [hidden]" if entry.get("hidden") else "")
+        )
+    if not parts:
+        return ""
+    line = " the widest descendants of main: " + "; ".join(parts)
+    if threshold is not None and not any_past:
+        line += f" — none of them reaches past main's own box (client width {client} px)"
+    return line
 
 
 def assert_page_fits(page: Page, *, prose_selector: str | None = None) -> None:
@@ -78,7 +150,10 @@ def assert_page_fits(page: Page, *, prose_selector: str | None = None) -> None:
       itself: ``scrollWidth <= clientWidth + 1``. Since the shell scroll
       moved into ``main`` (P8), a too-wide page no longer widens the
       document — it scrolls *inside* ``main``, and only this face sees it
-      (a 600 px block at a 360 px viewport: document 360, main 600);
+      (a 600 px block at a 360 px viewport: document 360, main 600). When
+      the face fails, the message carries #main's widest descendants —
+      element, width, right edge, classes — so the culprit arrives named
+      (#1212), not hunted through a screenshot;
     * ``documentElement.scrollHeight`` against ``window.innerHeight + 1`` —
       chrome must not manufacture scrollbars. The viewport-tall icon rail
       under the bar (P8 round 1) scrolled every >=1280 page by 53 px while
@@ -117,7 +192,8 @@ def assert_page_fits(page: Page, *, prose_selector: str | None = None) -> None:
         pytest.fail(
             f"the page overflows inside main on {page.url}: "
             f"main scrollWidth {main_scroll}px > clientWidth {main_client}px — "
-            f"the shell's own box scrolls sideways though the document does not"
+            f"the shell's own box scrolls sideways though the document does not."
+            f"{_widest_main_descendants(fits)}"
         )
     document_scroll_height = fits.get("documentScrollHeight")
     viewport_height = fits.get("viewportHeight")

@@ -183,12 +183,25 @@ export function ShelfBanner({ noteId }: { noteId: string }) {
         {showError ? (
           <BannerError error={lastError.current} retrying={retrying} onRetry={retry} />
         ) : (
-          <div className="flex items-center gap-4">
+          // `max-w-full` is the load-bearing cap (#1212): below lg this block
+          // is a centered cross-axis item, so its width is its max-content —
+          // the loading bones' fixed w-80 (320 px) plus icon and gap made the
+          // block 376 px wide, past the card and, below a 376 px viewport,
+          // past main itself (368 > 360, the one-off CI overflow). Capped at
+          // the line, the block fills it instead of overhanging it — the same
+          // full-width face the loaded text takes.
+          <div className="flex max-w-full items-center gap-4">
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-surface-container-high text-primary">
               <Icon name="insights" size={22} />
             </div>
             {showLoading || activity.data === undefined ? (
-              <div className="space-y-2">
+              // `min-w-0` on the wrapper, not on the bones: the wrapper's own
+              // min-content size is what its fixed-width children contribute,
+              // so capped at the line it still floors at 320 px and the
+              // overflow returns one level deeper (#1212). Empty bones as
+              // direct flex items have no such floor — the hero skeleton's
+              // row needs nothing here.
+              <div className="min-w-0 space-y-2">
                 <Bone className="h-5 w-64 max-w-full" />
                 <Bone className="h-4 w-80 max-w-full" />
               </div>
