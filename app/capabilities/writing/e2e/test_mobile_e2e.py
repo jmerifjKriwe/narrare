@@ -56,15 +56,6 @@ def _seed() -> str:
     return str(novel["id"])
 
 
-def _hold(route: Route) -> None:
-    """Hold one answer long enough that the loading face stands for the whole
-    assertion — deterministic, not a race the test itself reintroduces. 5 s,
-    so two serially dispatched holds clear a 30 s expect with room to spare
-    (the review's timing margin)."""
-    time.sleep(5)
-    route.continue_()
-
-
 @pytest.mark.parametrize("width", [360, 390])
 def test_the_loading_faces_fit_on_a_phone(page: Page, installed: Stack, width: int) -> None:
     """#1212: the shelf's loading faces measured wider than main on a 360 px
@@ -72,18 +63,40 @@ def test_the_loading_faces_fit_on_a_phone(page: Page, installed: Stack, width: i
     state. The banner skeleton's fixed ``w-80`` bone is a min-content floor its
     centered column cannot pay (368 > 360 at 360 px; at 390 it overhangs only
     the card). Both loading faces are held open here and measured where the
-    failing leg measured: 360 and 390 both stay clean."""
+    failing leg measured: 360 and 390 both stay clean.
+
+    The holds are the knowledge suite's pattern (the entity interview's
+    deterministic turns, and the HeyDeer review of #1213): the handler keeps
+    the ``Route`` and returns — the ask stays pending, the dispatcher stays
+    free — and the test itself waits for the interception, measures, releases
+    the novels ask and measures again. A sleeping handler could release both
+    holds before the first measure and let the test pass vacuously."""
     _seed()
     page.set_viewport_size({"width": width, "height": 844})
-    page.route("**/api/writing/novels*", _hold)
-    page.route("**/api/writing/activity*", _hold)
+    held: list[Route] = []
+
+    def hold(route: Route) -> None:
+        # Keep the Route, answer nothing: the ask pends until the test
+        # releases it. Returning immediately leaves the dispatcher free.
+        held.append(route)
+
+    page.route("**/api/writing/novels*", hold)
+    page.route("**/api/writing/activity*", hold)
     page.goto(BASE + "/")
     expect(page.get_by_role("heading", name="Das Bücherregal")).to_be_visible()
+    # The skeletons stand only while the asks are held, so wait for the
+    # handlers themselves — the interception, not the page's mood.
+    deadline = time.monotonic() + 10
+    while len(held) < 2 and time.monotonic() < deadline:
+        page.wait_for_timeout(50)
+    assert len(held) == 2, "the loading asks never reached the route handlers"
     # Both loading faces at once: the shelf skeleton and the banner's bones.
     assert_page_fits(page)
     # Novels land, the banner's ask is still held: the loaded shelf under the
     # banner skeleton — the state the CI measure caught (368 > 360).
-    page.unroute("**/api/writing/novels*")
+    for route in held:
+        if "novels" in route.request.url:
+            route.continue_()
     expect(page.get_by_role("heading", name="Der schmale Raum", exact=True)).to_be_visible(
         timeout=30_000
     )
