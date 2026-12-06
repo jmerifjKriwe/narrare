@@ -183,7 +183,7 @@ def baseline_revision(config: Config | None = None) -> str:
 def register_models() -> None:
     """Import every module that registers tables on the shared ``Base``.
 
-    The four kernel model modules first, then each capability's models
+    The kernel model modules first, then each capability's models
     module via the generated registry (the kernel may not name a
     capability). Capability models modules are imported for their
     registration side effect and must stay import-free at top level — a
@@ -201,11 +201,12 @@ def register_models() -> None:
 
     from app.generated.capabilities import CAPABILITIES
     from app.kernel.contracts import models as contracts_models
+    from app.kernel.embeddings import models as embeddings_models
     from app.kernel.jobs import models as jobs_models
     from app.kernel.llm import models as llm_models
     from app.kernel.prompts import models as prompts_models
 
-    del contracts_models, jobs_models, llm_models, prompts_models
+    del contracts_models, embeddings_models, jobs_models, llm_models, prompts_models
 
     for capability in CAPABILITIES:
         models_module = f"app.capabilities.{capability.id}.models"

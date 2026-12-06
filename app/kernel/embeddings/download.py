@@ -90,12 +90,17 @@ class DownloadResult:
     the exact bytes and digest it verified against. ``source`` rides along
     because the manifest must record where the bytes came from — ``None``
     when the run adopted every file from disk and fetched nothing, which is
-    the offline adoption's own record.
+    the offline adoption's own record. ``license_accepted_at`` is the
+    licence acceptance's time the requesting user sent with the enqueue —
+    the value the activation later copies onto the profile (spec §5.7,
+    2026-12-06 amendment); ``None`` when no acceptance rode the request,
+    which writes no manifest key.
     """
 
     entry_id: str
     files: tuple[DownloadedFile, ...]
     source: str | None
+    license_accepted_at: str | None = None
 
 
 class DownloadRefusedError(Exception):
@@ -121,6 +126,7 @@ async def download_entry(
     *,
     catalog_version: int,
     source: str | None = None,
+    license_accepted_at: str | None = None,
 ) -> DownloadResult:
     """Download every file the entry pins into ``directory``, verified.
 
@@ -138,7 +144,9 @@ async def download_entry(
     file verifies against its pin before the first ``os.replace``; the files
     move in catalog order and the manifest is written last. ``report`` reads
     the entry's total bytes as percent, adoption included, one report per
-    percentage point plus the final position.
+    percentage point plus the final position. ``license_accepted_at`` — the
+    enqueue request's licence acceptance, ISO 8601 — rides into the result
+    and the manifest, so the acceptance survives the job (spec §5.7).
     """
     if entry_is_unpinned(entry):
         raise DownloadRefusedError(
@@ -246,6 +254,7 @@ async def download_entry(
             for file in entry.files
         ),
         source=source,
+        license_accepted_at=license_accepted_at,
     )
     entry_dir.mkdir(parents=True, exist_ok=True)
     for file in entry.files:  # catalog order; reused files are already in place
@@ -277,9 +286,12 @@ def write_manifest(
     ``entry_state`` verifies this file's ``files`` records against the entry's
     pins exactly — every path, each with its pinned sha256 and bytes — so it
     is the install's final write: a crash before it leaves ``partial``, never
-    a ``ready`` the bytes never earned.
+    a ``ready`` the bytes never earned. The result's ``license_accepted_at``
+    rides beside ``downloaded_at`` when one was sent — a top-level key the
+    activation copies onto the profile; ``manifest_pins`` reads the file
+    records only, so the key is never mistaken for a pin.
     """
-    manifest = {
+    manifest: dict[str, object] = {
         "entry_id": result.entry_id,
         "catalog_version": catalog_version,
         "source": result.source,
@@ -288,6 +300,8 @@ def write_manifest(
             {"path": file.path, "sha256": file.sha256, "bytes": file.bytes} for file in result.files
         ],
     }
+    if result.license_accepted_at is not None:
+        manifest["license_accepted_at"] = result.license_accepted_at
     path = directory / entry.id / "manifest.json"
     path.write_text(json.dumps(manifest), encoding="utf-8")
     return path

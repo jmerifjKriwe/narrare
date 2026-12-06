@@ -198,6 +198,15 @@ class Document(UserOwned):
     # computes, kept so the list can state what was stored. Set once at
     # ingest; documents uploaded before the column existed carry NULL.
     byte_size: Mapped[int | None]
+    # The generation that embedded this document (spec §5.4): the active
+    # profile's id at ingest time. NULL is the environment generation —
+    # rows from before profiles existed. RESTRICT, not CASCADE: a profile
+    # that still embeds documents is a generation deletion would erase,
+    # so the delete guard answers with the count and the database is the
+    # atomic backstop behind it.
+    embedding_profile_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("embedding_profiles.id", ondelete="RESTRICT"), index=True
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(UTC)
     )

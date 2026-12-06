@@ -22,7 +22,7 @@ from urllib.parse import urlsplit
 import numpy as np
 
 from app.capabilities.knowledge.chunking import chunk_text
-from app.kernel.embeddings import get_embedding_provider
+from app.kernel.embeddings import get_embedding_provider_from_environment
 from app.kernel.embeddings.contract import EmbeddingProvider  # noqa: TC001
 from app.kernel.embeddings.fake import FakeEmbeddingProvider
 from app.kernel.embeddings.onnx import OnnxEmbeddingProvider
@@ -605,7 +605,7 @@ def build_provider() -> EmbeddingProvider:
         if not model:
             raise RuntimeError("NARRE_EMBEDDING_MODEL is not set")
         return FastEmbedProvider(model, os.environ.get("FASTEMBED_CACHE_DIR") or None)
-    provider = get_embedding_provider()
+    provider = get_embedding_provider_from_environment()
     if provider is None:
         raise RuntimeError(
             "NARRE_EMBEDDING_PROVIDER names no provider; the bench needs one "

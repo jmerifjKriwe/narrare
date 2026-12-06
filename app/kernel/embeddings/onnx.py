@@ -30,7 +30,7 @@ import numpy as np
 import onnxruntime as ort  # pyright: ignore[reportMissingTypeStubs]  the wheel ships no stubs
 from tokenizers import Tokenizer
 
-from app.kernel.embeddings.catalog import CatalogEntry, CatalogFile, manifest_pins
+from app.kernel.embeddings.catalog import CatalogEntry, CatalogFile, catalog_entry, manifest_pins
 from app.kernel.embeddings.catalog import model_dir as model_directory
 from app.kernel.errors import ErrorCode, NotConfiguredError
 
@@ -38,6 +38,8 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from numpy.typing import NDArray
+
+    from app.kernel.embeddings.models import EmbeddingProfile
 
 type InferenceSession = Any
 """The untyped wheel's ``InferenceSession``, typed Any so the strict Unknown reports do
@@ -202,6 +204,41 @@ class OnnxEmbeddingProvider:
         self._directory = model_dir if model_dir is not None else model_directory()
         self._session: InferenceSession | None = None
         self._tokenizer: Tokenizer | None = None
+
+    @classmethod
+    def from_profile(cls, profile: EmbeddingProfile) -> OnnxEmbeddingProvider:
+        """The provider an active profile row names, with its pin checked.
+
+        The row is a snapshot: its ``model_revision`` is the graph file's
+        sha256 when the profile was minted, and resolution must not serve
+        another file just because the catalog's pin moved — a mismatch is
+        the named ``embedding-not-configured`` refusal, and the fix is a
+        new profile (build fact 3). An entry that has left the catalog
+        refuses the same way, naming the model. Construction loads
+        nothing: the session and the tokenizer fill on the first ``embed``,
+        exactly as on the environment path.
+        """
+        entry = catalog_entry(profile.model)
+        if entry is None:
+            raise NotConfiguredError(
+                ErrorCode.EMBEDDING_NOT_CONFIGURED,
+                detail=(
+                    f"model {profile.model!r} is not in the catalog;"
+                    " create a profile for a listed entry"
+                ),
+            )
+        pin = _pinned_file(entry, entry.model_file)
+        if profile.model_revision != pin.sha256:
+            raise NotConfiguredError(
+                ErrorCode.EMBEDDING_NOT_CONFIGURED,
+                detail=(
+                    f"model_revision {profile.model_revision!r} does not match the"
+                    f" catalog's pinned sha256 {pin.sha256} for {entry.model_file};"
+                    " the profile is a snapshot — create a new one for the"
+                    " entry's current file"
+                ),
+            )
+        return cls(entry, model_directory())
 
     @property
     def batch_size(self) -> int:
