@@ -20,6 +20,74 @@ Commits follow [Conventional Commits](https://www.conventionalcommits.org/).
 
 ---
 
+## [0.8.0](https://github.com/jmerifjKriwe/narrare/compare/v0.7.1...v0.8.0) (2026-12-06)
+
+
+### ✨ Features
+
+* **api:** name the missing model on every AI route ([48fcccf](https://github.com/jmerifjKriwe/narrare/commit/48fcccffbe01f5d113780ae129d304e607904edf))
+* **embeddings:** send embedding texts in batches ([5db7ccd](https://github.com/jmerifjKriwe/narrare/commit/5db7ccdc09da7bc63727abf5849e8e37785c4e6a))
+* **knowledge:** let findings quote their passages ([2ad4a25](https://github.com/jmerifjKriwe/narrare/commit/2ad4a25d0655b2cb9c2c9ffd1f7542a64fbd3aa4))
+* **settings:** download an embedding model from the catalog ([2d98ad7](https://github.com/jmerifjKriwe/narrare/commit/2d98ad7520e0c0969ca163f2cfd2313c63ff122c))
+* **settings:** show an unconfigured instance and refuse a fake without the switch ([02f87ff](https://github.com/jmerifjKriwe/narrare/commit/02f87ff86e732afeea34c346afcf5f3263067f41))
+* **web:** say when no model is configured and link to AI rules ([6c399ea](https://github.com/jmerifjKriwe/narrare/commit/6c399eac3d7557e681d50046b1a9a83b6aab02e8))
+* **writing:** carry scene lists through storage and projections ([2f64051](https://github.com/jmerifjKriwe/narrare/commit/2f6405103da7c6cc4bc2fea33698c1749c9cd83a))
+* **writing:** confirm the scene split from the editor ([8b63cd6](https://github.com/jmerifjKriwe/narrare/commit/8b63cd60ff42886092e313127c26cc5c60ff51eb))
+* **writing:** edit and render scene lists ([7df19f2](https://github.com/jmerifjKriwe/narrare/commit/7df19f285e98e49a76a2fd3428c740e88f144670))
+* **writing:** finish the scene text format's reading side ([80228cd](https://github.com/jmerifjKriwe/narrare/commit/80228cd4c2e13156ef099fd4a96f08e7a70482c2))
+* **writing:** float the formatting control over the selection ([ed9b034](https://github.com/jmerifjKriwe/narrare/commit/ed9b034c1a2c088810293c550f766728c8dfbfca))
+* **writing:** normalize pasted and dropped content through the profile ([8a18793](https://github.com/jmerifjKriwe/narrare/commit/8a1879342ddfef5092fb8ce38d9cc5d039df072a))
+* **writing:** split a scene atomically ([2290475](https://github.com/jmerifjKriwe/narrare/commit/2290475fcfb46bca5a01f0e123ba64d56f7760e7))
+
+
+### 🐛 Bug Fixes
+
+* **ai:** keep the real default behind a stale fake and name a lost key ([c15c0dc](https://github.com/jmerifjKriwe/narrare/commit/c15c0dcbcb3a17d04869c59b276fbcbf0456d603))
+* **api:** name the missing model file in the 409 ([60c2759](https://github.com/jmerifjKriwe/narrare/commit/60c275956cdf6c22ab92b4efee949e8772fb9e77))
+* **content:** make the canonical serializer round-trip safe ([fba348c](https://github.com/jmerifjKriwe/narrare/commit/fba348c05a96acc633e2f34c0f3f6b678fafbddb))
+* **content:** preserve ordered list starts and canonical marks ([ca96d29](https://github.com/jmerifjKriwe/narrare/commit/ca96d292a6d066cdc280d4d4dfd62bb209ae9bb7))
+* **embeddings:** download models whose files sit in a subfolder ([5d3fb58](https://github.com/jmerifjKriwe/narrare/commit/5d3fb582c91d4be766203be5bcfae0b2fe1a3953))
+* **embeddings:** downloads honor the documented default source ([0349057](https://github.com/jmerifjKriwe/narrare/commit/0349057ed544e91dbe282576535013deadeb625d))
+* **interchange:** import and export scene sequences ([cf0e2ef](https://github.com/jmerifjKriwe/narrare/commit/cf0e2ef4c86d42ed2dd9ed0120e3c6fbd6e4bd8c))
+* **kernel:** refuse a malformed NARRE_EMBEDDING_DIMENSIONS by name ([8df5fea](https://github.com/jmerifjKriwe/narrare/commit/8df5fea275ab770b05ed3be91a82d182489af6ca))
+* **kernel:** serve no fake without the development switch ([ee45dfa](https://github.com/jmerifjKriwe/narrare/commit/ee45dfa939439a6e7c9bdd835ad0a6b40b7ba4d7))
+* **knowledge:** project scene prose before it reaches the prompts ([f5fee5b](https://github.com/jmerifjKriwe/narrare/commit/f5fee5b67186819beeb3c9a05b3e7ee5e05a468a))
+* **knowledge:** render the dossier content profile ([1290836](https://github.com/jmerifjKriwe/narrare/commit/12908367dfd03b67abfcc761f89d26d14883ff21))
+* **planning:** count list markers out of the storyboard projection ([4837e8b](https://github.com/jmerifjKriwe/narrare/commit/4837e8beb72a480307bfef73a66d6df4f4a9f14e))
+* **settings:** fail the fake-model probe without the switch ([97d75cc](https://github.com/jmerifjKriwe/narrare/commit/97d75cc92cd6edaa54d03c16716b0c18f46a9e4c))
+* **setup:** ship no fake default and prove a bare start ([d568e08](https://github.com/jmerifjKriwe/narrare/commit/d568e087aea183df27713c372714675d9fb33b6e))
+* **shell:** bind modal keys before paint ([e06580d](https://github.com/jmerifjKriwe/narrare/commit/e06580dabc3673acd6863bb10a9e960eef9c82f1))
+* **writing:** answer the paste, drop and normalizer reviews ([0f929ee](https://github.com/jmerifjKriwe/narrare/commit/0f929ee4ac124dbd2ab1db32a2e75df2419564ed))
+* **writing:** count, prompt and store the scene projection ([ae11b6a](https://github.com/jmerifjKriwe/narrare/commit/ae11b6a0cb3fe8f7ce3c2882c024904acc0d2620))
+* **writing:** decode clipboard entities in one pass ([c15a3a0](https://github.com/jmerifjKriwe/narrare/commit/c15a3a0f33c32f9190b3bfdf0cebc1401b35a15e))
+* **writing:** edit scene prose through its content profile ([2ab9a0f](https://github.com/jmerifjKriwe/narrare/commit/2ab9a0f17aedd54da0151c362d695e579e2bde9f))
+* **writing:** flush first, reset the document and return the caret ([2ef60cc](https://github.com/jmerifjKriwe/narrare/commit/2ef60ccf69bc145ad358d64dca0fc3de0e6ab6dd))
+* **writing:** guard the split stamp and menu seat ([c294583](https://github.com/jmerifjKriwe/narrare/commit/c2945837c53016cf3898238065103fd187a94ff8))
+* **writing:** keep stored lists through edits and item-first blocks ([f3a799f](https://github.com/jmerifjKriwe/narrare/commit/f3a799f561ff0411a08c1976a0c5d5b2e9f664d0))
+* **writing:** keep the ghost's bold face and bound the floating bar ([7d21897](https://github.com/jmerifjKriwe/narrare/commit/7d21897728ec72c651ffb5cabd30a1fe362d669f))
+* **writing:** keep the shelf's loading faces inside the phone's width ([0badef7](https://github.com/jmerifjKriwe/narrare/commit/0badef74500a608b502d3369412a477843e1c8d4)), closes [#1212](https://github.com/jmerifjKriwe/narrare/issues/1212)
+* **writing:** keep the split cache past the flush refresh ([2ffe390](https://github.com/jmerifjKriwe/narrare/commit/2ffe390717646408633d140fd2f5351e2c8c27c2))
+* **writing:** keep the split paragraph when its title is replaced ([9de9b2d](https://github.com/jmerifjKriwe/narrare/commit/9de9b2d5ffe98dd5c8c0f3ae8f8980141f8372e2))
+* **writing:** keep the undo cache past the split refresh ([a876479](https://github.com/jmerifjKriwe/narrare/commit/a876479e29c22c62db64386c1b9fc8d73a8f06f3))
+* **writing:** keep the whole floating bar below the region's top ([d19b711](https://github.com/jmerifjKriwe/narrare/commit/d19b71111685377ccd892ff6d81ad18439559943))
+* **writing:** name the toolbar glyphs for axe ([522c764](https://github.com/jmerifjKriwe/narrare/commit/522c764c08e6ec3af83866034fb555574211a598))
+* **writing:** pin escaped scene markers in the projections ([306a0d1](https://github.com/jmerifjKriwe/narrare/commit/306a0d12260e8fbabda85a22df76f80673cd805f))
+* **writing:** prove the split ledger and precedence ([dcad8bc](https://github.com/jmerifjKriwe/narrare/commit/dcad8bc5ee653323357f1a43c178f852d3692a63))
+* **writing:** report a pasted code block once ([10cb42d](https://github.com/jmerifjKriwe/narrare/commit/10cb42da2257296bcbac7b08a466ef5d3a11889c))
+* **writing:** separate HTML block text in the paste projection ([e7b5b71](https://github.com/jmerifjKriwe/narrare/commit/e7b5b716a9ff767cd906fceb93527b58b75c54ad))
+* **writing:** tell the split's truth in the panel copy ([b87dc2f](https://github.com/jmerifjKriwe/narrare/commit/b87dc2ff8e8768bf28f93b5019d90589a6e37ddc))
+
+
+### 📚 Documentation
+
+* **readme:** replace release-download badge with GHCR pulls ([940155d](https://github.com/jmerifjKriwe/narrare/commit/940155d18d77260fef3746b9e4ab405b45fa7db8))
+* teach the guide emphasis and the two formatting shortcuts ([31fa3ad](https://github.com/jmerifjKriwe/narrare/commit/31fa3ad540f05dd99821207ee636c08f6e56f7b0))
+* **user:** describe a start without AI settings ([6a409c5](https://github.com/jmerifjKriwe/narrare/commit/6a409c50f917826f7438fd10e1919bec7b2bc6c0))
+* **user:** describe the embedding endpoint instead of recommending a model ([e42a09a](https://github.com/jmerifjKriwe/narrare/commit/e42a09a3822d9b5936d6c23333e043abcdc0022d))
+* **user:** describe the upgrade leftover of a fake provider ([ef27da6](https://github.com/jmerifjKriwe/narrare/commit/ef27da6ca353fe9f54ea58c1676e892889bca6d2))
+* **user:** recommend granite-embedding:278m ([1c66aea](https://github.com/jmerifjKriwe/narrare/commit/1c66aea612f22d6f3718704a93a5463e704c671f))
+* **user:** say a batch size below one fails locally ([e56e17c](https://github.com/jmerifjKriwe/narrare/commit/e56e17c9c392da75cb793bc1ce491e0e33b0d144))
+
 ## [0.7.1](https://github.com/jmerifjKriwe/narrare/compare/v0.7.0...v0.7.1) (2026-12-02)
 
 
