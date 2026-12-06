@@ -18,11 +18,12 @@ Every phone face clears the same axe WCAG A/AA floor the desktop faces ride.
 """
 
 import re
+import time
 from collections.abc import Iterator  # noqa: TC003
 from typing import TYPE_CHECKING, Any, cast
 
 import pytest
-from playwright.sync_api import Browser, FloatRect, Page, expect
+from playwright.sync_api import Browser, FloatRect, Page, Route, expect
 
 from app.capabilities.writing.e2e.conftest import (
     create_chapter,
@@ -53,6 +54,40 @@ def _seed() -> str:
     write_scene(str(chapter["id"]), "Ein Wort hier.", title="Erste Szene")
     write_scene(str(chapter["id"]), "Noch ein Wort.", title="Zweite Szene")
     return str(novel["id"])
+
+
+def _hold(route: Route) -> None:
+    """Hold one answer long enough that the loading face stands for the whole
+    assertion — deterministic, not a race the test itself reintroduces. 5 s,
+    so two serially dispatched holds clear a 30 s expect with room to spare
+    (the review's timing margin)."""
+    time.sleep(5)
+    route.continue_()
+
+
+@pytest.mark.parametrize("width", [360, 390])
+def test_the_loading_faces_fit_on_a_phone(page: Page, installed: Stack, width: int) -> None:
+    """#1212: the shelf's loading faces measured wider than main on a 360 px
+    phone while their queries were in flight — the one-off CI overflow's exact
+    state. The banner skeleton's fixed ``w-80`` bone is a min-content floor its
+    centered column cannot pay (368 > 360 at 360 px; at 390 it overhangs only
+    the card). Both loading faces are held open here and measured where the
+    failing leg measured: 360 and 390 both stay clean."""
+    _seed()
+    page.set_viewport_size({"width": width, "height": 844})
+    page.route("**/api/writing/novels*", _hold)
+    page.route("**/api/writing/activity*", _hold)
+    page.goto(BASE + "/")
+    expect(page.get_by_role("heading", name="Das Bücherregal")).to_be_visible()
+    # Both loading faces at once: the shelf skeleton and the banner's bones.
+    assert_page_fits(page)
+    # Novels land, the banner's ask is still held: the loaded shelf under the
+    # banner skeleton — the state the CI measure caught (368 > 360).
+    page.unroute("**/api/writing/novels*")
+    expect(page.get_by_role("heading", name="Der schmale Raum", exact=True)).to_be_visible(
+        timeout=30_000
+    )
+    assert_page_fits(page)
 
 
 @pytest.fixture
