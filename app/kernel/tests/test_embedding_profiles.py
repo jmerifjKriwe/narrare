@@ -26,6 +26,7 @@ from app.kernel.db.session import Session
 from app.kernel.db.testsupport import seed_user
 from app.kernel.embeddings import (
     FakeEmbeddingProvider,
+    OpenAICompatibleEmbeddingProvider,
     require_embedding_provider,
     resolve_embedding_provider,
 )
@@ -130,6 +131,36 @@ async def test_a_stored_fake_profile_serves_nothing(
     profile.is_active = True
     await session.commit()
     assert await resolve_embedding_provider(session, user.id) is None
+
+
+async def test_an_openai_compatible_profile_serves_its_endpoint(
+    session: AsyncSession, user: User
+) -> None:
+    """The endpoint branch: an active openai-compatible row builds its adapter.
+
+    The local base URL keeps the keyless path — no key column, no hint, no
+    remote endpoint — so the build reads the row alone and touches no key
+    store. Construction loads nothing: no request runs until ``embed``.
+    """
+    endpoint = await create_profile(
+        session,
+        user.id,
+        {
+            "name": "Endpunkt",
+            "kind": "openai-compatible",
+            "base_url": "http://127.0.0.1:9/v1",
+            "model": "test-model",
+            "dimensions": 8,
+            "normalisation": "",
+            "prefix_rules": "",
+            "language_range": "",
+        },
+    )
+    endpoint.is_active = True
+    await session.commit()
+    provider = await resolve_embedding_provider(session, user.id)
+    assert isinstance(provider, OpenAICompatibleEmbeddingProvider)
+    assert provider.settings.model == "test-model"
 
 
 async def test_a_changed_catalog_pin_is_a_named_problem(

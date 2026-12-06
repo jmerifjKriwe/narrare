@@ -1026,6 +1026,36 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/settings/embedding-catalog/{entry_id}/activate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Activate Embedding Entry
+         * @description The card's one-click activation: create-or-reuse, probe, flip.
+         *
+         *     The refusals run in A3's order before anything loads — the unknown
+         *     entry is the 404, an unpinned entry names ``NARRE_EMBEDDING_CATALOG``,
+         *     an unaccepted licence names the licence, a state that is not ``ready``
+         *     names the state and every missing file — and a failed probe is the 422
+         *     carrying the provider's own sentence, with the previous profile left
+         *     active and unstamped. On success one transaction stamps the passed
+         *     check, copies the manifest's licence record and flips the active row.
+         *     The call never starts a job: ``stale_documents`` is the answer, the
+         *     re-embed is the user's next click (A5).
+         */
+        post: operations["activate_embedding_entry_api_settings_embedding_catalog__entry_id__activate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/settings/embedding-catalog/{entry_id}/download": {
         parameters: {
             query?: never;
@@ -1047,6 +1077,125 @@ export interface paths {
          *     naming that job.
          */
         post: operations["download_embedding_model_api_settings_embedding_catalog__entry_id__download_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/settings/embedding-profiles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Embedding Profiles
+         * @description The user's embedding profiles, the active row first, each with its
+         *     document count, its licence record and its last-check stamp.
+         *
+         *     Reads only: the grouped count and the rows answer, nothing is written
+         *     (D14). The stamp pair answers null together until a first check ran —
+         *     ``PATCH is_active`` never writes it, because it probes nothing.
+         */
+        get: operations["list_embedding_profiles_api_settings_embedding_profiles_get"];
+        put?: never;
+        /**
+         * Create Embedding Profile
+         * @description Store one endpoint profile; the key returns never.
+         *
+         *     An endpoint profile only — an ``onnx`` profile is born by activating a
+         *     catalog entry, so the create's kind vocabulary is the one endpoint name.
+         *     The gate's refusals are 422s naming their fields, a key store that
+         *     cannot take a key is the 503, and the mask is all any read carries.
+         */
+        post: operations["create_embedding_profile_api_settings_embedding_profiles_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/settings/embedding-profiles/probe": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Probe Embedding Endpoint
+         * @description One short probe against the endpoint the form names, by value.
+         *
+         *     Stores nothing — no row, no stamp, no keyring write — so the form can
+         *     test before it saves. The gate's refusals are the create's 422s; the
+         *     probe's own failure is the 200 that carries it, because the probe ran.
+         */
+        post: operations["probe_embedding_endpoint_api_settings_embedding_profiles_probe_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/settings/embedding-profiles/{profile_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete Embedding Profile
+         * @description Delete a profile that is not active and that no document embeds with.
+         *
+         *     Each guard is the coded 409 naming its fact: the count, or the active
+         *     state. Behind the guards the FK's RESTRICT is the atomic backstop — a
+         *     document pointer the guard could not see refuses the delete at the
+         *     database, and the answer is the same 409. Nothing cascades away
+         *     silently.
+         */
+        delete: operations["delete_embedding_profile_api_settings_embedding_profiles__profile_id__delete"];
+        options?: never;
+        head?: never;
+        /**
+         * Update Embedding Profile
+         * @description Apply the patch; an empty ``api_key`` keeps the stored one.
+         *
+         *     A hashed column in the body is the snapshot's 422, naming that field.
+         *     ``is_active: true`` flips old-false before new-true in one transaction
+         *     and probes nothing — the stamp stays whatever the last test wrote;
+         *     ``false`` is refused with the document count while documents embed with
+         *     the profile, else the environment generation serves again.
+         */
+        patch: operations["update_embedding_profile_api_settings_embedding_profiles__profile_id__patch"];
+        trace?: never;
+    };
+    "/api/settings/embedding-profiles/{profile_id}/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Test Embedding Profile
+         * @description One short probe through the profile's configuration, stamped.
+         *
+         *     The outcome is data, not a status: a dead endpoint, a refused key or a
+         *     missing model file is the 200 that carries it. The stamp always rides
+         *     the answer's transaction — a failure overwrites an older success (A6),
+         *     because the stamp is one check's truth, not a health claim.
+         */
+        post: operations["test_embedding_profile_api_settings_embedding_profiles__profile_id__test_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1965,6 +2114,15 @@ export interface components {
          *     ``state`` is ``unavailable`` for an entry whose pins are blank (the
          *     catalog cannot be verified against it and no download may be asked for),
          *     else ``absent``, ``partial`` or ``ready``.
+         *
+         *     The card fields are the catalog's own display facts (2026-12-06
+         *     amendment, A1): the i18n keys the card renders the name, the languages
+         *     and the licence from (``None`` falls back to the raw id and codes), the
+         *     technical ``variant`` label — never translated — and, where the
+         *     2026-12-05 measurement derived them, the RAM and disk minimums in MiB.
+         *     ``license_accepted_at`` is the manifest's own record: ``None`` is the
+         *     honest unset, a present value is what the activation copies onto the
+         *     profile.
          */
         CatalogEntryRead: {
             /** Batch Size */
@@ -1977,17 +2135,33 @@ export interface components {
             downloaded_bytes: number | null;
             /** Id */
             id: string;
+            /** Label Key */
+            label_key: string | null;
             /** Languages */
             languages: string[];
+            /** Languages Key */
+            languages_key: string | null;
+            /** License Accepted At */
+            license_accepted_at: string | null;
             /** License Id */
             license_id: string;
+            /** License Key */
+            license_key: string | null;
             /** License Requires Acceptance */
             license_requires_acceptance: boolean;
+            /** License Url */
+            license_url: string | null;
+            /** Min Disk Mb */
+            min_disk_mb: number | null;
+            /** Min Ram Mb */
+            min_ram_mb: number | null;
             /**
              * State
              * @enum {string}
              */
             state: "absent" | "partial" | "ready" | "unavailable";
+            /** Variant */
+            variant: string | null;
         };
         /** ChapterCreate */
         ChapterCreate: {
@@ -2166,6 +2340,29 @@ export interface components {
             kind: "fake" | "configured" | "unconfigured";
         };
         /**
+         * EmbeddingActivationRequest
+         * @description The card's activation ask: an optional display name.
+         *
+         *     The web sends the localised card name; the entry id is the service's
+         *     fallback, so a bare activation still names its profile.
+         */
+        EmbeddingActivationRequest: {
+            /** Name */
+            name?: string | null;
+        };
+        /**
+         * EmbeddingActivationResult
+         * @description The activation's answer: the profile it created or reused, and the
+         *     count of the user's documents outside the new generation — the face the
+         *     section shows after the switch. No job rides it: the call never starts
+         *     one (A3).
+         */
+        EmbeddingActivationResult: {
+            profile: components["schemas"]["EmbeddingProfileRead"];
+            /** Stale Documents */
+            stale_documents: number;
+        };
+        /**
          * EmbeddingMismatchDetail
          * @description Identify incompatible stored and current embedding widths.
          */
@@ -2186,6 +2383,160 @@ export interface components {
          */
         EmbeddingMismatchRead: {
             detail: components["schemas"]["EmbeddingMismatchDetail"];
+        };
+        /**
+         * EmbeddingProbeRequest
+         * @description The by-value probe: the create form's fields, nothing stored.
+         *
+         *     The same shape the create takes, because the form probes before it
+         *     saves; the answer is a test result by value and no row ever appears.
+         */
+        EmbeddingProbeRequest: {
+            /**
+             * Api Key
+             * @default
+             */
+            api_key: string;
+            /** Base Url */
+            base_url?: string | null;
+            /** Dimensions */
+            dimensions?: number | null;
+            /**
+             * Kind
+             * @default openai-compatible
+             * @constant
+             */
+            kind: "openai-compatible";
+            /** Model */
+            model: string;
+            /** Name */
+            name: string;
+        };
+        /**
+         * EmbeddingProfileCreate
+         * @description One new endpoint profile: the OpenAI-shaped ``/embeddings`` form.
+         *
+         *     An endpoint profile only — an ``onnx`` profile is born by activating a
+         *     catalog entry, so the create's kind vocabulary is exactly this one
+         *     name (the model column's rule: what a create may store is the schema's
+         *     gate). ``api_key`` is write-only, like every key field; ``dimensions``
+         *     is the optional truncation hint the endpoint may honour.
+         */
+        EmbeddingProfileCreate: {
+            /**
+             * Api Key
+             * @default
+             */
+            api_key: string;
+            /** Base Url */
+            base_url?: string | null;
+            /** Dimensions */
+            dimensions?: number | null;
+            /**
+             * Kind
+             * @default openai-compatible
+             * @constant
+             */
+            kind: "openai-compatible";
+            /** Model */
+            model: string;
+            /** Name */
+            name: string;
+        };
+        /**
+         * EmbeddingProfileRead
+         * @description A profile as every read shows it: the snapshot and its state.
+         *
+         *     ``has_key`` names whether a key is stored (either tier) without ever
+         *     carrying it; ``api_key_hint`` is the last four characters, the mask the
+         *     row renders. ``embedded_documents`` is the grouped count of the user's
+         *     documents that embed with this profile — the generation's size. The
+         *     stamp pair answers null together until a first check ran (A6).
+         */
+        EmbeddingProfileRead: {
+            /** Api Key Hint */
+            api_key_hint: string | null;
+            /** Base Url */
+            base_url: string | null;
+            /** Batch Size */
+            batch_size: number | null;
+            /** Dimensions */
+            dimensions: number | null;
+            /** Embedded Documents */
+            embedded_documents: number;
+            /** Has Key */
+            has_key: boolean;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Is Active */
+            is_active: boolean;
+            /** Kind */
+            kind: string;
+            /** Language Range */
+            language_range: string;
+            /** Last Check Ok */
+            last_check_ok: boolean | null;
+            /** Last Checked At */
+            last_checked_at: string | null;
+            /** License Accepted At */
+            license_accepted_at: string | null;
+            /** Model */
+            model: string;
+            /** Model Revision */
+            model_revision: string | null;
+            /** Name */
+            name: string;
+            /** Normalisation */
+            normalisation: string;
+        };
+        /**
+         * EmbeddingProfileUpdate
+         * @description What a patch may change: name, base URL, key, activity — nothing else.
+         *
+         *     ``extra="allow"`` is deliberate: the snapshot's hashed columns arrive in
+         *     the body only as an attempt to change them, and the service must name
+         *     that field in its refusal — a schema with ``extra="forbid"`` would turn
+         *     the attempt into a generic validation error instead of the snapshot's
+         *     own sentence. An absent or empty ``api_key`` keeps the stored one;
+         *     ``is_active`` flips, ``false`` refused with the document count while
+         *     documents embed.
+         */
+        EmbeddingProfileUpdate: {
+            /**
+             * Api Key
+             * @default
+             */
+            api_key: string;
+            /** Base Url */
+            base_url?: string | null;
+            /** Is Active */
+            is_active?: boolean | null;
+            /** Name */
+            name?: string | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /**
+         * EmbeddingTestResult
+         * @description What one connection test found: it ran, and it either answered or named why.
+         *
+         *     ``dimension`` is the width the probe answered with — ``None`` when the
+         *     probe failed before a vector came back. The stored profile's test writes
+         *     the outcome as ``last_checked_at`` / ``last_check_ok`` in the same
+         *     transaction; the by-value probe stores nothing.
+         */
+        EmbeddingTestResult: {
+            /** Dimension */
+            dimension: number | null;
+            /** Error */
+            error: string | null;
+            /** Latency Ms */
+            latency_ms: number;
+            /** Ok */
+            ok: boolean;
         };
         /**
          * EntityCreate
@@ -6258,6 +6609,41 @@ export interface operations {
             };
         };
     };
+    activate_embedding_entry_api_settings_embedding_catalog__entry_id__activate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                entry_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmbeddingActivationRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmbeddingActivationResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     download_embedding_model_api_settings_embedding_catalog__entry_id__download_post: {
         parameters: {
             query?: never;
@@ -6280,6 +6666,187 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DownloadAccepted"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_embedding_profiles_api_settings_embedding_profiles_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmbeddingProfileRead"][];
+                };
+            };
+        };
+    };
+    create_embedding_profile_api_settings_embedding_profiles_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmbeddingProfileCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmbeddingProfileRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    probe_embedding_endpoint_api_settings_embedding_profiles_probe_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmbeddingProbeRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmbeddingTestResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_embedding_profile_api_settings_embedding_profiles__profile_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                profile_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_embedding_profile_api_settings_embedding_profiles__profile_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                profile_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmbeddingProfileUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmbeddingProfileRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    test_embedding_profile_api_settings_embedding_profiles__profile_id__test_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                profile_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmbeddingTestResult"];
                 };
             };
             /** @description Validation Error */

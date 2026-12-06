@@ -21,6 +21,15 @@ unknown entry is the 404, an unaccepted licence and an unpinned entry are
 download of the same entry is the coded 409 (``job-lane-busy``) naming that
 job — the enqueue enqueues (202 with the job id); the download is the
 lane's.
+
+The embedding-profile routes speak the profile snapshot's dialect: a missing
+profile is 404, the endpoint gate's refusals are 422s naming their fields
+(the cleartext rule carries its machine-readable type), a hashed column in a
+patch body is the snapshot's 422 naming that field alone, and the guards'
+409s carry their facts beside the sentence — the document count, the entry's
+state with its missing files. A failed connection *test* is none of these:
+it is the 200 that carries the failure, because the test ran — and it still
+stamps the row (A6), where the by-value probe stores nothing.
 """
 
 from logging import getLogger
@@ -32,6 +41,18 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.capabilities.settings.catalog_service import CatalogService
+from app.capabilities.settings.embedding_service import (
+    EmbeddingEntryRefusedError,
+    EmbeddingLicenseMissingError,
+    EmbeddingModelNotReadyError,
+    EmbeddingProbeFailedError,
+    EmbeddingProfileActiveError,
+    EmbeddingProfileInUseError,
+    EmbeddingProfileNotFoundError,
+    EmbeddingProfileRefusedError,
+    EmbeddingService,
+    EmbeddingSnapshotRefusedError,
+)
 from app.capabilities.settings.models_service import (
     DefaultProfileError,
     DefaultProfileRaceError,
@@ -56,6 +77,13 @@ from app.capabilities.settings.schemas import (
     DownloadAccepted,
     DownloadRequest,
     DriverRead,
+    EmbeddingActivationRequest,
+    EmbeddingActivationResult,
+    EmbeddingProbeRequest,
+    EmbeddingProfileCreate,
+    EmbeddingProfileRead,
+    EmbeddingProfileUpdate,
+    EmbeddingTestResult,
     ModelCreate,
     ModelRead,
     ModelTestResult,
@@ -77,6 +105,7 @@ from app.kernel.configuration import fakes_allowed
 from app.kernel.contracts.models import User
 from app.kernel.db.session import get_session
 from app.kernel.embeddings.download import DownloadRefusedError
+from app.kernel.embeddings.models import EmbeddingProfile
 from app.kernel.errors import ErrorCode, coded, coded_detail
 from app.kernel.jobs import JobLaneBusyError
 from app.kernel.llm.models import (
@@ -120,6 +149,13 @@ def _catalog(session: SessionDep, user_id: UserDep) -> CatalogService:
 
 
 CatalogServiceDep = Annotated[CatalogService, Depends(_catalog)]
+
+
+def _embedding(session: SessionDep, user_id: UserDep) -> EmbeddingService:
+    return EmbeddingService(session, user_id)
+
+
+EmbeddingServiceDep = Annotated[EmbeddingService, Depends(_embedding)]
 
 
 def _masked(profile: ProviderProfile, provider_name: str, state: ModelState) -> ModelRead:
@@ -254,6 +290,90 @@ def _provider_errors(error: Exception) -> HTTPException:
         )
     if isinstance(error, NoEndpointError):
         return HTTPException(status_code=409, detail=str(error))
+    if isinstance(error, NoKeyStoreError):
+        return HTTPException(status_code=503, detail=str(error))
+    return HTTPException(status_code=500, detail=str(error))
+
+
+def _embedding_masked(profile: EmbeddingProfile, embedded_documents: int) -> EmbeddingProfileRead:
+    """The profile as every read shows it: the snapshot, no key anywhere —
+    ``has_key`` and the four-character hint are all a read carries."""
+    return EmbeddingProfileRead(
+        id=profile.id,
+        name=profile.name,
+        kind=profile.kind,
+        base_url=profile.base_url,
+        model=profile.model,
+        model_revision=profile.model_revision,
+        dimensions=profile.dimensions,
+        normalisation=profile.normalisation,
+        language_range=profile.language_range,
+        batch_size=profile.batch_size,
+        is_active=profile.is_active,
+        license_accepted_at=profile.license_accepted_at,
+        last_checked_at=profile.last_checked_at,
+        last_check_ok=profile.last_check_ok,
+        embedded_documents=embedded_documents,
+        has_key=bool(profile.api_key) or profile.api_key_hint is not None,
+        api_key_hint=profile.api_key_hint,
+    )
+
+
+def _embedding_refusal(error: EmbeddingProfileRefusedError) -> HTTPException:
+    """The gate's refusal as a 422 naming each missing or refused field, the
+    provider field-list's shape — the cleartext rule keeps its machine
+    readable type, so no client needs a new schema."""
+    return HTTPException(
+        status_code=422,
+        detail=[
+            {
+                "loc": ["body", field],
+                "msg": error.message_for(field),
+                "type": error.type_for(field),
+            }
+            for field in error.fields
+        ],
+    )
+
+
+def _embedding_errors(error: Exception) -> HTTPException:
+    """The embedding service vocabulary's mapping, shared by every profile route.
+
+    The snapshot's refusal is the one single-field shape: the 422 names the
+    hashed column alone. The guards' 409s carry their facts beside the
+    sentence — the document count, the entry's state and its missing files —
+    so a face names numbers, not a printed string it would have to parse.
+    """
+    if isinstance(error, EmbeddingProfileNotFoundError):
+        return HTTPException(status_code=404, detail="profile not found")
+    if isinstance(error, EmbeddingEntryRefusedError):
+        if error.reason == "unknown":
+            return HTTPException(status_code=404, detail=error.message)
+        return HTTPException(status_code=422, detail=error.message)
+    if isinstance(error, EmbeddingProfileRefusedError):
+        return _embedding_refusal(error)
+    if isinstance(error, EmbeddingSnapshotRefusedError):
+        return HTTPException(status_code=422, detail={"detail": str(error), "field": error.field})
+    if isinstance(error, EmbeddingProfileInUseError):
+        return HTTPException(status_code=409, detail={"detail": str(error), "count": error.count})
+    if isinstance(error, EmbeddingProfileActiveError):
+        return HTTPException(status_code=409, detail=str(error))
+    if isinstance(error, EmbeddingModelNotReadyError):
+        return HTTPException(
+            status_code=409,
+            detail={
+                "detail": str(error),
+                "state": error.state,
+                "problems": list(error.problems),
+            },
+        )
+    if isinstance(error, EmbeddingLicenseMissingError):
+        return HTTPException(
+            status_code=422,
+            detail={"detail": str(error), "license_id": error.license_id},
+        )
+    if isinstance(error, EmbeddingProbeFailedError):
+        return HTTPException(status_code=422, detail=str(error))
     if isinstance(error, NoKeyStoreError):
         return HTTPException(status_code=503, detail=str(error))
     return HTTPException(status_code=500, detail=str(error))
@@ -533,6 +653,14 @@ async def list_embedding_catalog(service: CatalogServiceDep) -> list[CatalogEntr
             batch_size=state.entry.batch_size,
             state=state.state,
             downloaded_bytes=state.downloaded_bytes,
+            label_key=state.entry.label_key,
+            languages_key=state.entry.languages_key,
+            variant=state.entry.variant,
+            license_key=state.entry.license_key,
+            license_url=state.entry.license_url,
+            min_ram_mb=state.entry.min_ram_mb,
+            min_disk_mb=state.entry.min_disk_mb,
+            license_accepted_at=state.license_accepted_at,
         )
         for state in states
     ]
@@ -569,3 +697,171 @@ async def download_embedding_model(
             detail=coded(ErrorCode.JOB_LANE_BUSY, job_id=str(busy.job.id)),
         ) from None
     return DownloadAccepted(job_id=job.id)
+
+
+@router.get("/embedding-profiles", response_model=list[EmbeddingProfileRead])
+async def list_embedding_profiles(service: EmbeddingServiceDep) -> list[EmbeddingProfileRead]:
+    """The user's embedding profiles, the active row first, each with its
+    document count, its licence record and its last-check stamp.
+
+    Reads only: the grouped count and the rows answer, nothing is written
+    (D14). The stamp pair answers null together until a first check ran —
+    ``PATCH is_active`` never writes it, because it probes nothing.
+    """
+    return [_embedding_masked(profile, count) for profile, count in await service.list()]
+
+
+@router.post("/embedding-profiles", response_model=EmbeddingProfileRead, status_code=201)
+async def create_embedding_profile(
+    payload: EmbeddingProfileCreate, service: EmbeddingServiceDep
+) -> EmbeddingProfileRead:
+    """Store one endpoint profile; the key returns never.
+
+    An endpoint profile only — an ``onnx`` profile is born by activating a
+    catalog entry, so the create's kind vocabulary is the one endpoint name.
+    The gate's refusals are 422s naming their fields, a key store that
+    cannot take a key is the 503, and the mask is all any read carries.
+    """
+    try:
+        profile = await service.create(payload)
+    except (EmbeddingProfileRefusedError, NoKeyStoreError) as error:
+        raise _embedding_errors(error) from None
+    return _embedding_masked(profile, 0)
+
+
+@router.post("/embedding-profiles/probe", response_model=EmbeddingTestResult)
+async def probe_embedding_endpoint(
+    payload: EmbeddingProbeRequest, service: EmbeddingServiceDep
+) -> EmbeddingTestResult:
+    """One short probe against the endpoint the form names, by value.
+
+    Stores nothing — no row, no stamp, no keyring write — so the form can
+    test before it saves. The gate's refusals are the create's 422s; the
+    probe's own failure is the 200 that carries it, because the probe ran.
+    """
+    try:
+        outcome = await service.probe(payload)
+    except EmbeddingProfileRefusedError as error:
+        raise _embedding_refusal(error) from None
+    return EmbeddingTestResult(
+        ok=outcome.ok,
+        dimension=outcome.dimension,
+        latency_ms=outcome.latency_ms,
+        error=outcome.error,
+    )
+
+
+@router.patch("/embedding-profiles/{profile_id}", response_model=EmbeddingProfileRead)
+async def update_embedding_profile(
+    profile_id: UUID, payload: EmbeddingProfileUpdate, service: EmbeddingServiceDep
+) -> EmbeddingProfileRead:
+    """Apply the patch; an empty ``api_key`` keeps the stored one.
+
+    A hashed column in the body is the snapshot's 422, naming that field.
+    ``is_active: true`` flips old-false before new-true in one transaction
+    and probes nothing — the stamp stays whatever the last test wrote;
+    ``false`` is refused with the document count while documents embed with
+    the profile, else the environment generation serves again.
+    """
+    try:
+        profile, embedded = await service.update(profile_id, payload)
+    except (
+        EmbeddingProfileNotFoundError,
+        EmbeddingProfileRefusedError,
+        EmbeddingSnapshotRefusedError,
+        EmbeddingProfileInUseError,
+        NoKeyStoreError,
+    ) as error:
+        raise _embedding_errors(error) from None
+    return _embedding_masked(profile, embedded)
+
+
+@router.delete("/embedding-profiles/{profile_id}", status_code=204)
+async def delete_embedding_profile(profile_id: UUID, service: EmbeddingServiceDep) -> None:
+    """Delete a profile that is not active and that no document embeds with.
+
+    Each guard is the coded 409 naming its fact: the count, or the active
+    state. Behind the guards the FK's RESTRICT is the atomic backstop — a
+    document pointer the guard could not see refuses the delete at the
+    database, and the answer is the same 409. Nothing cascades away
+    silently.
+    """
+    try:
+        await service.delete(profile_id)
+    except (
+        EmbeddingProfileNotFoundError,
+        EmbeddingProfileActiveError,
+        EmbeddingProfileInUseError,
+        NoKeyStoreError,
+    ) as error:
+        raise _embedding_errors(error) from None
+    except IntegrityError:
+        # The FK's RESTRICT is the guard's atomic backstop: a document
+        # pointer the count could not see refused the delete at the
+        # database. The answer is the same 409 the guard gives — no
+        # generation is ever deleted behind a 204.
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "detail": "the profile still embeds documents (the database refused the delete)"
+            },
+        ) from None
+
+
+@router.post("/embedding-profiles/{profile_id}/test", response_model=EmbeddingTestResult)
+async def test_embedding_profile(
+    profile_id: UUID, service: EmbeddingServiceDep
+) -> EmbeddingTestResult:
+    """One short probe through the profile's configuration, stamped.
+
+    The outcome is data, not a status: a dead endpoint, a refused key or a
+    missing model file is the 200 that carries it. The stamp always rides
+    the answer's transaction — a failure overwrites an older success (A6),
+    because the stamp is one check's truth, not a health claim.
+    """
+    try:
+        outcome = await service.test(profile_id)
+    except EmbeddingProfileNotFoundError as error:
+        raise _embedding_errors(error) from None
+    return EmbeddingTestResult(
+        ok=outcome.ok,
+        dimension=outcome.dimension,
+        latency_ms=outcome.latency_ms,
+        error=outcome.error,
+    )
+
+
+@router.post(
+    "/embedding-catalog/{entry_id}/activate",
+    response_model=EmbeddingActivationResult,
+)
+async def activate_embedding_entry(
+    entry_id: Annotated[str, Path(min_length=1)],
+    payload: EmbeddingActivationRequest,
+    service: EmbeddingServiceDep,
+) -> EmbeddingActivationResult:
+    """The card's one-click activation: create-or-reuse, probe, flip.
+
+    The refusals run in A3's order before anything loads — the unknown
+    entry is the 404, an unpinned entry names ``NARRE_EMBEDDING_CATALOG``,
+    an unaccepted licence names the licence, a state that is not ``ready``
+    names the state and every missing file — and a failed probe is the 422
+    carrying the provider's own sentence, with the previous profile left
+    active and unstamped. On success one transaction stamps the passed
+    check, copies the manifest's licence record and flips the active row.
+    The call never starts a job: ``stale_documents`` is the answer, the
+    re-embed is the user's next click (A5).
+    """
+    try:
+        result = await service.activate_entry(entry_id, payload.name)
+    except (
+        EmbeddingEntryRefusedError,
+        EmbeddingLicenseMissingError,
+        EmbeddingModelNotReadyError,
+        EmbeddingProbeFailedError,
+    ) as error:
+        raise _embedding_errors(error) from None
+    return EmbeddingActivationResult(
+        profile=_embedding_masked(result.profile, result.embedded_documents),
+        stale_documents=result.stale_documents,
+    )

@@ -18,7 +18,7 @@ from datetime import datetime  # noqa: TC003  Pydantic resolves these at runtime
 from typing import Literal
 from uuid import UUID  # noqa: TC003
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.generated.locales import LOCALES
 from app.kernel.configuration import fakes_allowed
@@ -514,6 +514,15 @@ class CatalogEntryRead(BaseModel):
     ``state`` is ``unavailable`` for an entry whose pins are blank (the
     catalog cannot be verified against it and no download may be asked for),
     else ``absent``, ``partial`` or ``ready``.
+
+    The card fields are the catalog's own display facts (2026-12-06
+    amendment, A1): the i18n keys the card renders the name, the languages
+    and the licence from (``None`` falls back to the raw id and codes), the
+    technical ``variant`` label — never translated — and, where the
+    2026-12-05 measurement derived them, the RAM and disk minimums in MiB.
+    ``license_accepted_at`` is the manifest's own record: ``None`` is the
+    honest unset, a present value is what the activation copies onto the
+    profile.
     """
 
     id: str
@@ -525,6 +534,14 @@ class CatalogEntryRead(BaseModel):
     batch_size: int
     state: Literal["absent", "partial", "ready", "unavailable"]
     downloaded_bytes: int | None
+    label_key: str | None
+    languages_key: str | None
+    variant: str | None
+    license_key: str | None
+    license_url: str | None
+    min_ram_mb: int | None
+    min_disk_mb: int | None
+    license_accepted_at: datetime | None
 
 
 class DownloadRequest(BaseModel):
@@ -537,3 +554,114 @@ class DownloadAccepted(BaseModel):
     """The 202's answer: the job the UI polls for progress."""
 
     job_id: UUID
+
+
+class EmbeddingProfileCreate(BaseModel):
+    """One new endpoint profile: the OpenAI-shaped ``/embeddings`` form.
+
+    An endpoint profile only — an ``onnx`` profile is born by activating a
+    catalog entry, so the create's kind vocabulary is exactly this one
+    name (the model column's rule: what a create may store is the schema's
+    gate). ``api_key`` is write-only, like every key field; ``dimensions``
+    is the optional truncation hint the endpoint may honour.
+    """
+
+    name: str = Field(min_length=1, max_length=120)
+    kind: Literal["openai-compatible"] = "openai-compatible"
+    base_url: str | None = Field(default=None, max_length=500)
+    api_key: str = ""
+    model: str = Field(min_length=1, max_length=200)
+    dimensions: int | None = Field(default=None, gt=0)
+
+
+class EmbeddingProbeRequest(EmbeddingProfileCreate):
+    """The by-value probe: the create form's fields, nothing stored.
+
+    The same shape the create takes, because the form probes before it
+    saves; the answer is a test result by value and no row ever appears.
+    """
+
+    pass
+
+
+class EmbeddingProfileUpdate(BaseModel):
+    """What a patch may change: name, base URL, key, activity — nothing else.
+
+    ``extra="allow"`` is deliberate: the service must see *which* extra the
+    body carried to refuse it by name — a snapshot's hashed column gets the
+    snapshot's sentence, any other unknown field its own 422 — where
+    ``extra="forbid"`` would fold both into a generic validation error. An
+    absent or empty ``api_key`` keeps the stored one; ``is_active`` flips,
+    ``false`` refused with the document count while documents embed.
+    """
+
+    model_config = ConfigDict(extra="allow")
+
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    base_url: str | None = Field(default=None, max_length=500)
+    api_key: str = ""
+    is_active: bool | None = None
+
+
+class EmbeddingProfileRead(BaseModel):
+    """A profile as every read shows it: the snapshot and its state.
+
+    ``has_key`` names whether a key is stored (either tier) without ever
+    carrying it; ``api_key_hint`` is the last four characters, the mask the
+    row renders. ``embedded_documents`` is the grouped count of the user's
+    documents that embed with this profile — the generation's size. The
+    stamp pair answers null together until a first check ran (A6).
+    """
+
+    id: UUID
+    name: str
+    kind: str
+    base_url: str | None
+    model: str
+    model_revision: str | None
+    dimensions: int | None
+    normalisation: str
+    language_range: str
+    batch_size: int | None
+    is_active: bool
+    license_accepted_at: datetime | None
+    last_checked_at: datetime | None
+    last_check_ok: bool | None
+    embedded_documents: int
+    has_key: bool
+    api_key_hint: str | None
+
+
+class EmbeddingTestResult(BaseModel):
+    """What one connection test found: it ran, and it either answered or named why.
+
+    ``dimension`` is the width the probe answered with — ``None`` when the
+    probe failed before a vector came back. The stored profile's test writes
+    the outcome as ``last_checked_at`` / ``last_check_ok`` in the same
+    transaction; the by-value probe stores nothing.
+    """
+
+    ok: bool
+    dimension: int | None
+    latency_ms: int
+    error: str | None
+
+
+class EmbeddingActivationRequest(BaseModel):
+    """The card's activation ask: an optional display name.
+
+    The web sends the localised card name; the entry id is the service's
+    fallback, so a bare activation still names its profile.
+    """
+
+    name: str | None = Field(default=None, max_length=120)
+
+
+class EmbeddingActivationResult(BaseModel):
+    """The activation's answer: the profile it created or reused, and the
+    count of the user's documents outside the new generation — the face the
+    section shows after the switch. No job rides it: the call never starts
+    one (A3)."""
+
+    profile: EmbeddingProfileRead
+    stale_documents: int

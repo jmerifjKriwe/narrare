@@ -90,6 +90,26 @@ async def create_profile(
     return profile
 
 
+async def profile_for_hash(
+    session: AsyncSession, user_id: UUID, digest: str
+) -> EmbeddingProfile | None:
+    """The user's profile with this exact snapshot fingerprint, or ``None``.
+
+    The catalogue activation's reuse lookup (A3): an entry whose snapshot
+    hash matches an existing row reuses that row instead of minting a
+    duplicate. The hash covers the hashed fields only, so a renamed or
+    re-keyed profile of the same configuration is still found — and a
+    moved catalog pin hashes differently, by design, because it is another
+    snapshot.
+    """
+    return await session.scalar(
+        select(EmbeddingProfile).where(
+            EmbeddingProfile.user_id == user_id,
+            EmbeddingProfile.configuration_hash == digest,
+        )
+    )
+
+
 async def activate(session: AsyncSession, user_id: UUID, profile: EmbeddingProfile) -> int:
     """Flip the user's active row to ``profile``; answer the stale count.
 
