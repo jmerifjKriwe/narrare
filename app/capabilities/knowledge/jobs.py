@@ -48,12 +48,14 @@ from app.kernel.contracts.models import ENTITY_TYPES, Chapter, Novel, Scene
 from app.kernel.embeddings import resolve_embedding_provider
 from app.kernel.embeddings.models import EmbeddingProfile
 from app.kernel.embeddings.state import REEMBED_JOB_KIND
+from app.kernel.errors import NotConfiguredError
 from app.kernel.evidence import MAX_QUOTE_LENGTH, Resolved, resolve_quote
 from app.kernel.jobs import JobFailed
 from app.kernel.llm.audit import record_call
 from app.kernel.llm.resolution import require_provider
 from app.kernel.llm.structured import AuditedCall, MalformedAnswerError, ask_structured
 from app.kernel.prompts import prompt_fingerprint, prompt_sources, render
+from app.kernel.secrets import KeyUnavailableError
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -877,7 +879,17 @@ async def reembed_documents(
     generation = UUID(str(raw_profile)) if raw_profile else None
     documents_total = job.payload.get("total_documents")
     total = int(documents_total) if isinstance(documents_total, int) else 0
-    provider = await resolve_embedding_provider(session, job.user_id)
+    try:
+        provider = await resolve_embedding_provider(session, job.user_id)
+    except NotConfiguredError as error:
+        # Deterministic: the profile's snapshot no longer serves — a moved
+        # catalog pin, an entry that left the catalog. No retry can fix it,
+        # so the job ends terminally naming the problem and the lane's
+        # re-run stays unspent.
+        raise JobFailed(f"the re-embed cannot serve its model: {error}") from None
+    except KeyUnavailableError as error:
+        # Equally deterministic: the key tier cannot produce the key.
+        raise JobFailed(f"the re-embed cannot read its key: {error}") from None
     if provider is None:
         # Deterministic: no retry serves a boundary that is not there.
         raise JobFailed("no embedding model serves the re-embed; configure one and start it again")

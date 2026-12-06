@@ -607,3 +607,86 @@ async def test_search_sees_one_generation_only(
     await activate(first)
     hits = await service.search("Leuchtturm", limit=5)
     assert [hit.document_title for hit in hits] == ["Eigen"]
+
+
+# --- The dependency door's coded refusals -------------------------------------
+#
+# Resolution itself can refuse by name: a snapshot whose pin no longer
+# matches the catalog (build fact 3), an entry that left it, a key tier that
+# cannot produce a key. The door translates those into the coded answers the
+# routers already speak — never a 500 on a route that only wanted its
+# provider.
+
+
+async def _activate_onnx_profile(model_revision: str) -> None:
+    """An active onnx profile for the pinned test entry, at the given pin."""
+    async with Session() as session:
+        profile = await create_profile(
+            session,
+            LOCAL_USER_ID,
+            {
+                "name": "Verschoben",
+                "kind": "onnx",
+                "model": "tiny-embedder-test",
+                "model_revision": model_revision,
+            },
+        )
+        await session.commit()
+    await activate(profile)
+
+
+async def test_a_moved_pin_answers_the_coded_not_configured_response(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An active profile whose pin no longer matches the catalog: the
+    knowledge route answers the coded not-configured 409 — not a 500."""
+    catalog = Path(__file__).resolve().parents[3] / "kernel/testing/assets/test-catalog.json"
+    monkeypatch.setenv("NARRE_EMBEDDING_CATALOG", str(catalog))
+    await _activate_onnx_profile("0" * 64)  # not the catalog's pinned sha256
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.get("/api/knowledge/documents")
+    assert response.status_code == 409
+    detail = response.json()["detail"]
+    assert detail["code"] == "embedding-not-configured"
+    assert "sha256" in detail["detail"]
+
+
+async def test_a_lost_key_answers_the_coded_key_unavailable_response() -> None:
+    """An active endpoint profile whose key tier cannot produce the key:
+    the coded 503 naming the problem — not a 500."""
+    async with Session() as session:
+        profile = await create_profile(
+            session,
+            LOCAL_USER_ID,
+            {
+                "name": "Wolke",
+                "kind": "openai-compatible",
+                "model": "test-model",
+                "base_url": "https://remote.example/v1",
+                "api_key": "not-a-fernet-token",
+            },
+        )
+        await session.commit()
+    await activate(profile)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.get("/api/knowledge/documents")
+    assert response.status_code == 503
+    assert response.json()["detail"]["code"] == "key-unavailable"
+
+
+async def test_a_deterministic_refusal_ends_the_reembed_as_failed(
+    service: KnowledgeService,
+    env_docs: list[Document],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The resolver's deterministic refusal is the terminal JobFailed, not
+    a lane re-run on the same refusal: the error names the problem and the
+    row's retry count shows the re-run was not spent."""
+    catalog = Path(__file__).resolve().parents[3] / "kernel/testing/assets/test-catalog.json"
+    monkeypatch.setenv("NARRE_EMBEDDING_CATALOG", str(catalog))
+    await _activate_onnx_profile("0" * 64)
+    job = await service.enqueue_reembed()
+    job = await run_job(job.id)
+    assert job.status == "failed"
+    assert "sha256" in str(job.error)
+    assert job.retry_count == 1  # the lane's one re-run stayed unspent
