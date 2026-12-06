@@ -24,7 +24,7 @@ from typing import TYPE_CHECKING
 
 from httpx import URL, InvalidURL
 
-from app.kernel.embeddings import get_embedding_provider
+from app.kernel.embeddings import get_embedding_provider_from_environment
 from app.kernel.llm.resolution import environment_provider
 
 if TYPE_CHECKING:
@@ -153,7 +153,7 @@ def validate_configuration() -> None:
     origins = allowed_origins()
     resolved = environment_provider()
     text = resolved.provider if resolved is not None else None
-    embeddings = get_embedding_provider()
+    embeddings = get_embedding_provider_from_environment()
     for boundary, provider in (("llm", text), ("embedding", embeddings)):
         if provider is None:
             continue

@@ -20,16 +20,23 @@ class DocumentRead(BaseModel):
     # Document row alone can say (it carries no passages of its own).
     byte_size: int | None
     chunk_count: int
+    # Outside the active generation (spec §5.4): the flag the sources page
+    # and the state read agree on. A stale document still searches — inside
+    # its own generation — but the active one does not see it.
+    stale: bool
 
     @classmethod
-    def of(cls, row: Any, chunk_count: int) -> DocumentRead:
-        """Build a read from a row plus its passage count (required, not defaulted)."""
+    def of(cls, row: Any, chunk_count: int, stale: bool = False) -> DocumentRead:
+        """Build a read from a row plus its passage count (required) and its
+        stale flag (defaulted: a caller that has not read the generation
+        states the row's own face, which alone says nothing about staleness)."""
         return cls(
             id=row.id,
             title=row.title,
             created_at=row.created_at,
             byte_size=row.byte_size,
             chunk_count=chunk_count,
+            stale=stale,
         )
 
 
@@ -46,12 +53,37 @@ class SearchHit(BaseModel):
     score: float
 
 
-class ReembedResult(BaseModel):
-    """What a re-embed rebuilt: every document and every chunk of it — the
-    corpus ends at one width again."""
+class ReembedAccepted(BaseModel):
+    """The re-embed enqueue's whole answer: what to poll."""
 
-    documents: int
-    chunks: int
+    job_id: UUID
+
+
+class EmbeddingJobRead(BaseModel):
+    """The last re-embed job, as the state read carries it."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    status: str
+    progress: int | None
+    error: str | None
+    total_documents: int
+
+
+class EmbeddingStateRead(BaseModel):
+    """The corpus's position: which generation serves, what is stale, what
+    the last re-embed job did. The settings section reads this one endpoint."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    source: Literal["profile", "environment", "none"]
+    profile_id: UUID | None
+    profile_name: str | None
+    generation: UUID | None
+    stale_documents: int
+    total_documents: int
+    job: EmbeddingJobRead | None
 
 
 class ExtractionRequest(BaseModel):

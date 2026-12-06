@@ -5,7 +5,7 @@ from uuid import UUID  # noqa: TC003
 from sqlalchemy.ext.asyncio import AsyncSession  # noqa: TC002
 
 from app.capabilities.chat.prompts import CHAT_KEY, sources_block
-from app.kernel.embeddings import EmbeddingProvider, require_embedding_provider
+from app.kernel.embeddings import EmbeddingProvider, active_generation, require_embedding_provider
 from app.kernel.prompts import render
 from app.kernel.retrieval import Passage, PassageRepository
 
@@ -31,8 +31,12 @@ class ChatService:
         frame, never a silent bundled swap.
         """
         embeddings = require_embedding_provider(self.embeddings)
+        # The pairing rule: the generation is read once, before the query
+        # vector exists — the corpus searched is the one active when the
+        # question was asked, whatever changed while it embedded.
+        generation = await active_generation(self.session, self.user_id)
         [vector] = await embeddings.embed([question], role="query")
-        passages = await self.passages.search(vector, limit)
+        passages = await self.passages.search(vector, limit, generation)
         prompt = await render(
             self.session,
             self.user_id,

@@ -10,6 +10,7 @@ from app.capabilities.knowledge.schemas import (
     AcceptRead,
     ConsistencyAccepted,
     DocumentRead,
+    EmbeddingStateRead,
     EntityCreate,
     EntityMerge,
     EntityRead,
@@ -17,7 +18,7 @@ from app.capabilities.knowledge.schemas import (
     ExtractionAccepted,
     ExtractionRequest,
     FindingRead,
-    ReembedResult,
+    ReembedAccepted,
     RelationCreate,
     RelationPatch,
     RelationRead,
@@ -36,6 +37,7 @@ from app.capabilities.knowledge.service import (
     InvalidRelationError,
     KnowledgeService,
     NotFoundError,
+    NothingStaleError,
     RelationExistsError,
     RelationLimitError,
     RelationTargetInvalidError,
@@ -56,21 +58,56 @@ UserDep = Annotated[UUID, Depends(current_user_id)]
 EmbeddingsDep = Annotated[EmbeddingProvider | None, Depends(get_embedding_provider)]
 
 
-def _service(session: SessionDep, user_id: UserDep, embeddings: EmbeddingsDep) -> KnowledgeService:
-    return KnowledgeService(session, user_id, embeddings)
+def _service(session: SessionDep, user_id: UserDep) -> KnowledgeService:
+    """The service for the routes that never embed: no provider is resolved,
+    so a broken active profile (a moved pin, a lost key) cannot block the
+    reads, the deletion, the entity CRUD — or the embedding state read, the
+    one read the settings screen shows the problem through. An embedding
+    operation on such a service refuses through
+    ``require_embedding_provider``'s coded problem, should one ever run."""
+    return KnowledgeService(session, user_id, None)
 
 
 ServiceDep = Annotated[KnowledgeService, Depends(_service)]
 
 
+def _embedding_service(
+    session: SessionDep, user_id: UserDep, embeddings: EmbeddingsDep
+) -> KnowledgeService:
+    """The service for the two routes that embed — upload and search. The
+    provider resolution rides the dependency door, whose coded 409/503 is
+    the answer when the active profile cannot serve."""
+    return KnowledgeService(session, user_id, embeddings)
+
+
+EmbeddingServiceDep = Annotated[KnowledgeService, Depends(_embedding_service)]
+
+
+@router.get("/embedding", response_model=EmbeddingStateRead)
+async def embedding_state(service: ServiceDep) -> EmbeddingStateRead:
+    """The corpus's position: which generation serves, how many documents
+    sit outside it, and where the last re-embed job stands. The settings
+    section reads this one endpoint; the sources page's stale flags read
+    the same generation."""
+    return EmbeddingStateRead.model_validate(await service.embedding_state())
+
+
 @router.get("/documents", response_model=list[DocumentRead])
 async def list_documents(service: ServiceDep) -> list[DocumentRead]:
-    return [DocumentRead.of(document, count) for document, count in await service.list_documents()]
+    state = await service.embedding_state()
+    return [
+        DocumentRead.of(
+            document,
+            count,
+            stale=document.embedding_profile_id != state.generation,
+        )
+        for document, count in await service.list_documents()
+    ]
 
 
 @router.post("/documents", response_model=DocumentRead, status_code=201)
 async def upload_document(
-    service: ServiceDep,
+    service: EmbeddingServiceDep,
     file: Annotated[UploadFile, File()],
     title: Annotated[str | None, Form()] = None,
 ) -> DocumentRead:
@@ -99,7 +136,9 @@ async def upload_document(
             status_code=409,
             detail=coded(ErrorCode.EMBEDDING_MISMATCH, stored=error.stored, found=error.found),
         ) from None
-    return DocumentRead.of(document, await service.chunk_count(document.id))
+    # A document is born inside its generation: ingest stamped it with the
+    # generation that embedded it, so the fresh row is never stale.
+    return DocumentRead.of(document, await service.chunk_count(document.id), stale=False)
 
 
 @router.delete("/documents/{document_id}", status_code=204)
@@ -115,19 +154,36 @@ async def delete_document(document_id: UUID, service: ServiceDep) -> None:
         raise HTTPException(status_code=404, detail="document not found") from None
 
 
-@router.post("/reembed", response_model=ReembedResult)
-async def reembed(service: ServiceDep) -> ReembedResult:
-    """Re-embed the corpus through the configured model: the mismatch fix."""
+@router.post("/reembed", response_model=ReembedAccepted, status_code=202)
+async def reembed(service: ServiceDep) -> ReembedAccepted:
+    """Enqueue the re-embed: the job moves the corpus into the active
+    generation; poll ``GET /api/jobs/{job_id}`` — the row's state and the
+    embedding state read are the answers.
+
+    One re-embed runs per user: a queued or running job holds the lane, and
+    the answer is HTTP 409 with the coded ``job-lane-busy`` detail naming
+    it. Nothing stale answers HTTP 409 too — the corpus already sits inside
+    the active generation — and without an embedding boundary at all the
+    answer is the named ``embedding-not-configured`` 409, no job lands.
+    """
     try:
-        return await service.reembed()
+        job = await service.enqueue_reembed()
     except NotConfiguredError as error:
         raise HTTPException(status_code=409, detail=error.payload()) from None
     except SetupRequiredError:
         raise HTTPException(status_code=409, detail="setup required") from None
+    except NothingStaleError:
+        raise HTTPException(status_code=409, detail="nothing to re-embed") from None
+    except JobLaneBusyError as busy:
+        raise HTTPException(
+            status_code=409,
+            detail=coded(ErrorCode.JOB_LANE_BUSY, job_id=str(busy.job.id)),
+        ) from None
+    return ReembedAccepted(job_id=job.id)
 
 
 @router.post("/search", response_model=list[SearchHit])
-async def search(payload: SearchRequest, service: ServiceDep) -> list[SearchHit]:
+async def search(payload: SearchRequest, service: EmbeddingServiceDep) -> list[SearchHit]:
     try:
         hits = await service.search(payload.query, payload.limit)
     except NotConfiguredError as error:

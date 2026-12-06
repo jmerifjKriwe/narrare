@@ -77,12 +77,21 @@ class DocumentRepository(ScopedRepository[Document]):
         result = await self.session.scalars(self.query().order_by(Document.created_at.desc()))
         return result.all()
 
-    async def create(self, title: str, embedding_width: int, byte_size: int) -> Document:
+    async def create(
+        self,
+        title: str,
+        embedding_width: int,
+        byte_size: int,
+        embedding_profile_id: UUID | None = None,
+    ) -> Document:
+        """The row, stamped with the generation that embedded it — the active
+        profile's id, or None for the environment's."""
         document = Document(
             user_id=self.user_id,
             title=title,
             embedding_width=embedding_width,
             byte_size=byte_size,
+            embedding_profile_id=embedding_profile_id,
         )
         self.session.add(document)
         await self.session.flush()
@@ -96,6 +105,17 @@ class DocumentRepository(ScopedRepository[Document]):
     async def delete(self, document: Document) -> None:
         """Mark the supplied document for deletion; the caller commits the change."""
         await self.session.delete(document)
+
+    async def next_stale(self, generation: UUID | None) -> Document | None:
+        """The oldest document outside the generation, or None when the
+        corpus sits wholly inside it — the re-embed walk's next step, read
+        fresh each round so a concurrent generation switch is seen."""
+        return await self.session.scalar(
+            self.query()
+            .where(Document.embedding_profile_id.is_distinct_from(generation))
+            .order_by(Document.created_at)
+            .limit(1)
+        )
 
 
 class ChunkRepository(ScopedRepository[Chunk]):

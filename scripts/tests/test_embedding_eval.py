@@ -552,7 +552,9 @@ def test_main_reports_an_unknown_provider_without_a_traceback(
     def boom() -> None:
         raise RuntimeError("NARRE_EMBEDDING_PROVIDER must name an entry")
 
-    monkeypatch.setattr("scripts.embedding_eval.__main__.get_embedding_provider", boom)
+    monkeypatch.setattr(
+        "scripts.embedding_eval.__main__.get_embedding_provider_from_environment", boom
+    )
     assert main(["run"]) == 2
 
 
@@ -1281,7 +1283,7 @@ def tiny_onnx_run(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Callable[[
 
     ``NARRE_EMBEDDING_PROVIDER=onnx`` plus the test entry under a temp model dir
     is the whole edge — ``build_provider()`` already returns
-    ``get_embedding_provider()`` — so the record this run writes is the shape
+    ``get_embedding_provider_from_environment()`` — so the record this run writes is the shape
     D4 reads.
     """
     entry = load_catalog(TEST_ONNX_CATALOG).entries[0]

@@ -63,7 +63,7 @@ def test_the_image_shell_retrieves_and_streams_a_sourced_answer(
         )
         assert upload.status_code == 201
         document: dict[str, Any] = upload.json()
-        assert set(document) == {"id", "title", "created_at", "byte_size", "chunk_count"}
+        assert set(document) == {"id", "title", "created_at", "byte_size", "chunk_count", "stale"}
         assert document["title"] == title
         assert document["byte_size"] == len(passage.encode("utf-8"))
         assert document["chunk_count"] == 1

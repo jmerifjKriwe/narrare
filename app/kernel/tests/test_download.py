@@ -26,7 +26,13 @@ import httpx
 import pytest
 
 from app.kernel.embeddings import download as download_module
-from app.kernel.embeddings.catalog import CatalogEntry, CatalogFile, entry_state, load_catalog
+from app.kernel.embeddings.catalog import (
+    CatalogEntry,
+    CatalogFile,
+    entry_state,
+    load_catalog,
+    manifest_pins,
+)
 from app.kernel.embeddings.download import (
     HEADROOM_BYTES,
     DownloadRefusedError,
@@ -178,6 +184,49 @@ async def test_a_full_download_verifies_and_lands_readymade(
     assert [(file.path, file.bytes, file.sha256) for file in result.files] == [
         (file.path, file.bytes, file.sha256) for file in tiny_entry.files
     ]
+
+
+async def test_the_accepted_licence_lands_in_the_manifest(
+    tiny_entry: CatalogEntry, vendor: FilesVendor, tmp_path: Path
+) -> None:
+    """The licence acceptance survives the job: a top-level manifest key.
+
+    The download records the accepted licence's time beside ``downloaded_at``
+    — the value the activation later copies onto the profile (spec §5.7,
+    2026-12-06 amendment) — while ``manifest_pins`` keeps reading the file
+    records only: the extra key is not a pin, and a run without an
+    acceptance writes no key at all.
+    """
+    accepted = "2026-12-06T12:00:00+00:00"
+    async with httpx.AsyncClient() as client:
+        await download_entry(
+            tiny_entry,
+            tmp_path,
+            _noop_report,
+            client,
+            catalog_version=2,
+            source=vendor.base_url,
+            license_accepted_at=accepted,
+        )
+    manifest = json.loads((tmp_path / tiny_entry.id / "manifest.json").read_text())
+    assert manifest["license_accepted_at"] == accepted
+    assert manifest_pins(tmp_path / tiny_entry.id / "manifest.json") == {
+        file.path: (file.sha256, file.bytes) for file in tiny_entry.files
+    }
+
+    without = tmp_path / "without"
+    async with httpx.AsyncClient() as client:
+        await download_entry(
+            tiny_entry,
+            without,
+            _noop_report,
+            client,
+            catalog_version=2,
+            source=vendor.base_url,
+        )
+    plain = json.loads((without / tiny_entry.id / "manifest.json").read_text())
+    assert "license_accepted_at" not in plain
+    assert plain["downloaded_at"]
 
 
 async def test_a_nested_file_path_downloads_and_lands_readymade(

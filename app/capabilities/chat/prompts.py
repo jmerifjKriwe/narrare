@@ -24,7 +24,7 @@ from typing import Final
 
 from app.capabilities.chat.repository import EntityRosterRepository
 from app.kernel.contracts.models import Entity  # noqa: TC001
-from app.kernel.embeddings import require_embedding_provider
+from app.kernel.embeddings import active_generation, require_embedding_provider
 from app.kernel.llm import (
     ASSISTANT_PREFIX,
     INTERVIEW_MARKERS,
@@ -387,9 +387,12 @@ async def _assemble_live(context: LiveTestContext) -> AssembledContext:
     only the kernel, so the registry's import-time build never cycles.
     """
     embeddings = require_embedding_provider(context.embeddings)
+    # The pairing rule: the generation is read once, before the query
+    # vector exists (the same order the chat service's own retrieval runs).
+    generation = await active_generation(context.session, context.user_id)
     [vector] = await embeddings.embed([_SAMPLE_QUESTION], role="query")
     passages = await PassageRepository(context.session, context.user_id).search(
-        vector, RETRIEVAL_LIMIT
+        vector, RETRIEVAL_LIMIT, generation
     )
     prompt = await render(
         context.session,

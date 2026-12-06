@@ -42,7 +42,9 @@ async def download_model(
     the argument nor the environment names one, so no download dies for want
     of a source; an offline adoption run consults no source at all. The
     client follows redirects — the real Hub answers ``/resolve/main/`` links
-    with a 302.
+    with a 302. A ``license_accepted_at`` in the payload — the enqueue
+    request's acceptance, ISO 8601 — rides into the download so the manifest
+    records it and the activation can copy it onto a profile (spec §5.7).
 
     A :class:`DownloadRefusedError` becomes :class:`JobFailed`: a checksum
     the source does not serve or a full disk is deterministic, and no retry
@@ -57,6 +59,7 @@ async def download_model(
     if entry is None:
         raise JobFailed(f"entry {entry_id} is no longer in the catalog")
     source = (environ.get("NARRE_EMBEDDING_MODEL_SOURCE") or "").strip() or None
+    accepted = job.payload.get("license_accepted_at")
     try:
         async with httpx.AsyncClient(follow_redirects=True) as client:
             result = await download_entry(
@@ -66,6 +69,7 @@ async def download_model(
                 client,
                 catalog_version=catalog.version,
                 source=source,
+                license_accepted_at=str(accepted) if accepted else None,
             )
     except DownloadRefusedError as refusal:
         raise JobFailed(str(refusal)) from refusal

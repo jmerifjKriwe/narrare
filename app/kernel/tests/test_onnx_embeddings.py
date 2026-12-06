@@ -19,7 +19,7 @@ from pathlib import Path
 import pytest
 
 from app.kernel.configuration import validate_configuration
-from app.kernel.embeddings import get_embedding_provider
+from app.kernel.embeddings import get_embedding_provider_from_environment
 from app.kernel.embeddings import onnx as onnx_embeddings
 from app.kernel.embeddings.catalog import CatalogEntry, load_catalog
 from app.kernel.embeddings.onnx import OnnxEmbeddingProvider
@@ -484,7 +484,7 @@ def test_a_downloaded_entry_alone_serves_nothing(
 ) -> None:
     monkeypatch.delenv("NARRE_EMBEDDING_PROVIDER", raising=False)
     monkeypatch.delenv("NARRE_EMBEDDING_MODEL", raising=False)
-    assert get_embedding_provider() is None
+    assert get_embedding_provider_from_environment() is None
 
 
 def test_the_env_entry_onnx_serves_the_named_catalog_entry(
@@ -492,7 +492,7 @@ def test_the_env_entry_onnx_serves_the_named_catalog_entry(
 ) -> None:
     monkeypatch.setenv("NARRE_EMBEDDING_PROVIDER", "onnx")
     monkeypatch.setenv("NARRE_EMBEDDING_MODEL", "tiny-embedder-test")
-    provider = get_embedding_provider()
+    provider = get_embedding_provider_from_environment()
     assert isinstance(provider, OnnxEmbeddingProvider) and provider.describe() == (
         "onnx model=tiny-embedder-test"
     )
@@ -504,7 +504,7 @@ def test_onnx_without_a_model_name_refuses_by_name(
     monkeypatch.setenv("NARRE_EMBEDDING_PROVIDER", "onnx")
     monkeypatch.delenv("NARRE_EMBEDDING_MODEL", raising=False)
     with pytest.raises(RuntimeError, match="NARRE_EMBEDDING_MODEL"):
-        get_embedding_provider()
+        get_embedding_provider_from_environment()
 
 
 def test_the_unknown_model_refusal_names_exactly_the_catalogs_ids(
@@ -518,7 +518,7 @@ def test_the_unknown_model_refusal_names_exactly_the_catalogs_ids(
     monkeypatch.setenv("NARRE_EMBEDDING_PROVIDER", "onnx")
     monkeypatch.setenv("NARRE_EMBEDDING_MODEL", "no-such-entry")
     with pytest.raises(RuntimeError) as raised:
-        get_embedding_provider()
+        get_embedding_provider_from_environment()
     known = str(raised.value).split("; known: ", 1)[1].split(", ")
     assert known == [entry.id for entry in load_catalog().entries]
 
@@ -532,5 +532,5 @@ def test_the_env_entry_wins_over_a_downloaded_entry(
     monkeypatch.setenv("NARRE_EMBEDDING_PROVIDER", "openai-compatible")
     monkeypatch.setenv("NARRE_EMBEDDING_BASE_URL", embeddings_vendor.base_url)
     monkeypatch.setenv("NARRE_EMBEDDING_MODEL", "vendor")
-    provider = get_embedding_provider()
+    provider = get_embedding_provider_from_environment()
     assert isinstance(provider, OpenAICompatibleEmbeddingProvider)

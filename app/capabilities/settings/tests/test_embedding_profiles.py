@@ -1,0 +1,737 @@
+"""The embedding profile surface: CRUD, the stamp, the probe, the activation.
+
+The profile rows are the snapshot the knowledge base's generation rides on
+(spec §5.4): the hashed columns refuse a patch by name, name/key/base URL
+stay editable, and the activation moves exactly one active row per user.
+``POST …/{id}/test`` writes the last-check stamp in the same transaction as
+its answer — a failure overwrites an older success — while the by-value
+probe stores nothing. The catalogue card's activation is the wire's guard
+in A3's refusal order (unknown, unpinned, licence, state), probes before
+the switch, and never starts a job: the stale count is the answer, the
+re-embed is the user's own next click.
+"""
+
+import json
+import shutil
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+import keyring
+import pytest
+from cryptography.fernet import Fernet
+from httpx import ASGITransport, AsyncClient
+from keyring.backend import KeyringBackend
+from keyring.compat import properties
+from keyring.errors import PasswordDeleteError
+from sqlalchemy import select
+
+from app.api.main import app
+from app.capabilities.settings.embedding_service import EmbeddingService
+from app.capabilities.settings.jobs import handlers
+from app.capabilities.settings.schemas import EmbeddingProfileCreate, EmbeddingProfileUpdate
+from app.kernel.auth import LOCAL_USER_ID
+from app.kernel.contracts.knowledge import Document
+from app.kernel.db.session import Session
+from app.kernel.embeddings import onnx as onnx_embeddings
+from app.kernel.embeddings.catalog import load_catalog
+from app.kernel.embeddings.models import EmbeddingProfile
+from app.kernel.embeddings.provision import create_profile
+from app.kernel.jobs.models import Job
+from app.kernel.jobs.worker import Worker
+from app.kernel.secrets import load_key
+from app.kernel.testing.vendor import (
+    EmbeddingsVendor,
+    FilesVendor,
+    embeddings_vendor,
+    files_vendor,
+)
+
+if TYPE_CHECKING:
+    from collections.abc import AsyncIterator, Generator, Iterator
+
+TEST_CATALOG = (
+    Path(__file__).resolve().parents[3] / "kernel" / "testing" / "assets" / "test-catalog.json"
+)
+TINY_ASSETS = (
+    Path(__file__).resolve().parents[3] / "kernel" / "testing" / "assets" / "tiny-embedder"
+)
+HUB_ROOT = "hub"
+REPO = "test/tiny-embedder"
+ENTRY_ID = "tiny-embedder-test"
+GATED_ENTRY_ID = "gated-test"
+
+# The committed pinned entry, exactly as the catalog file carries it.
+_PINNED: dict[str, Any] = json.loads(TEST_CATALOG.read_text(encoding="utf-8"))["entries"][0]
+
+DEAD_ENDPOINT = "http://127.0.0.1:1/v1"
+REMOTE = "https://api.vendor.example/v1"
+CLEARTEXT = "http://api.vendor.example/v1"
+
+pytestmark = pytest.mark.timeout(30)
+
+
+def _file_pin(row: dict[str, Any], path: str) -> dict[str, Any]:
+    """One file's pin record out of a catalog row's ``files`` list."""
+    return next(file for file in row["files"] if file["path"] == path)
+
+
+def _onnx_values(**overrides: object) -> dict[str, object]:
+    """The shipped catalog's first entry as a real onnx snapshot; overrides win."""
+    entry = load_catalog().entries[0]
+    revision = next(file.sha256 for file in entry.files if file.path == entry.model_file)
+    return {
+        "name": "Lokal, int8",
+        "kind": "onnx",
+        "model": entry.id,
+        "model_revision": revision,
+        "dimensions": entry.dimensions,
+        "normalisation": "l2",
+        "prefix_rules": json.dumps(entry.role_rules, sort_keys=True, separators=(",", ":")),
+        "language_range": ",".join(entry.languages),
+        **overrides,
+    }
+
+
+def _catalog_file(
+    tmp_path: Path, entries: list[dict[str, Any]], name: str = "catalog.json"
+) -> Path:
+    """A version-2 catalog file carrying these entries, for the per-test override."""
+    path = tmp_path / name
+    path.write_text(json.dumps({"catalog_version": 2, "entries": entries}), encoding="utf-8")
+    return path
+
+
+@pytest.fixture(autouse=True)
+def fernet_tier(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The Fernet tier: every test stores keys as ciphertext, never a keychain."""
+    monkeypatch.setenv("NARRE_KEYRING", "off")
+    monkeypatch.setenv("NARRE_SECRET_KEY", Fernet.generate_key().decode())
+
+
+@pytest.fixture(autouse=True)
+def clear_sessions() -> Generator[None]:
+    """No onnx session and no tokenizer survive a test: the process caches are
+    keyed by the pinned sha, so a warmed graph from another test's model
+    directory would answer where the real one cannot load."""
+    onnx_embeddings._SESSIONS.clear()  # pyright: ignore[reportPrivateUsage]  the cache is the unit under test
+    onnx_embeddings._TOKENIZERS.clear()  # pyright: ignore[reportPrivateUsage]
+    yield
+    onnx_embeddings._SESSIONS.clear()  # pyright: ignore[reportPrivateUsage]
+    onnx_embeddings._TOKENIZERS.clear()  # pyright: ignore[reportPrivateUsage]
+
+
+@pytest.fixture
+async def client() -> AsyncIterator[AsyncClient]:
+    """An HTTP client that drives the real application through ASGI."""
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        yield client
+
+
+@pytest.fixture
+def tmp_model_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """The model directory this test's reads and downloads fill."""
+    directory = tmp_path / "models"
+    monkeypatch.setenv("NARRE_MODEL_DIR", str(directory))
+    return directory
+
+
+@pytest.fixture
+def test_catalog(tmp_model_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A catalog carrying the pinned tiny entry, named per test."""
+    monkeypatch.setenv("NARRE_EMBEDDING_CATALOG", str(_catalog_file(tmp_path, [_PINNED])))
+
+
+@pytest.fixture
+def licence_catalog(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A catalog whose one entry is pinned and needs the licence accepted."""
+    gated = {
+        **_PINNED,
+        "id": GATED_ENTRY_ID,
+        "license_id": "gated",
+        "license_requires_acceptance": True,
+    }
+    monkeypatch.setenv("NARRE_EMBEDDING_CATALOG", str(_catalog_file(tmp_path, [gated])))
+
+
+@pytest.fixture
+def unpinned_catalog(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A catalog whose one entry declares no checksum and no size on any file."""
+    unpinned = {
+        **_PINNED,
+        "id": "unpinned-test",
+        "files": [{**file, "sha256": "", "bytes": 0} for file in _PINNED["files"]],
+    }
+    monkeypatch.setenv("NARRE_EMBEDDING_CATALOG", str(_catalog_file(tmp_path, [unpinned])))
+
+
+@pytest.fixture
+def vendor(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Generator[FilesVendor]:
+    """The files vendor serving the tiny assets under the entry's repo, named
+    as this test's download source — the Hub's file shape over a real socket."""
+    target = tmp_path / HUB_ROOT / REPO
+    target.mkdir(parents=True)
+    for file in _PINNED["files"]:
+        shutil.copy(TINY_ASSETS / file["path"], target / file["path"])
+    with files_vendor(tmp_path / HUB_ROOT) as vendor:
+        monkeypatch.setenv("NARRE_EMBEDDING_MODEL_SOURCE", vendor.base_url)
+        yield vendor
+
+
+@pytest.fixture
+def embeddings() -> Generator[EmbeddingsVendor]:
+    """The embeddings stand-in: a real endpoint answering the /embeddings shape."""
+    with embeddings_vendor() as vendor:
+        yield vendor
+
+
+@pytest.fixture
+async def profile() -> EmbeddingProfile:
+    """The user's endpoint profile, committed: a dead local endpoint, no key.
+
+    Every route the tests drive reads the row through the surface, so the
+    fixture commits — the HTTP client's request runs on its own session.
+    """
+    async with Session() as session:
+        profile = await create_profile(
+            session,
+            LOCAL_USER_ID,
+            {
+                "name": "Endpunkt",
+                "kind": "openai-compatible",
+                "base_url": DEAD_ENDPOINT,
+                "model": "test-model",
+                "dimensions": 8,
+                "normalisation": "",
+                "prefix_rules": "",
+                "language_range": "",
+            },
+        )
+        await session.commit()
+        return profile
+
+
+@pytest.fixture
+async def active_profile(profile: EmbeddingProfile) -> EmbeddingProfile:
+    """The profile, active: the row a failed activation must leave standing."""
+    async with Session() as session:
+        row = await session.get(EmbeddingProfile, profile.id)
+        assert row is not None
+        row.is_active = True
+        await session.commit()
+    return profile
+
+
+@pytest.fixture
+async def document(profile: EmbeddingProfile) -> Document:
+    """One document of the profile's generation — the row the guards count."""
+    async with Session() as session:
+        stored = Document(
+            user_id=LOCAL_USER_ID,
+            title="Quelle",
+            embedding_width=profile.dimensions or 0,
+            embedding_profile_id=profile.id,
+        )
+        session.add(stored)
+        await session.commit()
+        return stored
+
+
+async def _download(client: AsyncClient, entry_id: str) -> None:
+    """The entry's download, run to done by the real worker: a verified install."""
+    response = await client.post(
+        f"/api/settings/embedding-catalog/{entry_id}/download", json={"accept_license": True}
+    )
+    assert response.status_code == 202
+    await Worker(Session, handlers).run_once()
+
+
+async def _list(client: AsyncClient) -> list[dict[str, Any]]:
+    """The profiles read, as every test sees it."""
+    body = await client.get("/api/settings/embedding-profiles")
+    assert body.status_code == 200
+    return list(body.json())
+
+
+async def _job_rows() -> list[Job]:
+    """Every job row in the table: the proof that no write started one."""
+    async with Session() as session:
+        return list((await session.execute(select(Job))).scalars().all())
+
+
+async def test_the_list_counts_embedded_documents(
+    client: AsyncClient, profile: EmbeddingProfile, document: Document
+) -> None:
+    """The row's document count is one grouped count, not a guess."""
+    body = await _list(client)
+    assert body[0]["embedded_documents"] == 1
+
+
+async def test_a_snapshot_column_cannot_change(
+    client: AsyncClient, profile: EmbeddingProfile
+) -> None:
+    """A hashed column in the patch body is refused by name: a snapshot."""
+    response = await client.patch(
+        f"/api/settings/embedding-profiles/{profile.id}", json={"model": "another"}
+    )
+    assert response.status_code == 422
+    assert response.json()["detail"]["field"] == "model"
+
+
+async def test_activation_answers_the_stale_count_and_starts_no_job(
+    client: AsyncClient, profile: EmbeddingProfile, document: Document
+) -> None:
+    """The flip is old-false before new-true, and it probes nothing: no stamp,
+    and never a job — the re-embed is the user's own next click."""
+    body = (
+        await client.patch(
+            f"/api/settings/embedding-profiles/{profile.id}", json={"is_active": True}
+        )
+    ).json()
+    assert body["is_active"] is True
+    assert body["last_checked_at"] is None
+    assert await _job_rows() == []
+
+
+async def test_a_failed_catalog_activation_leaves_the_previous_profile_active(
+    client: AsyncClient,
+    tmp_model_dir: Path,
+    test_catalog: None,
+    vendor: FilesVendor,
+    active_profile: EmbeddingProfile,
+) -> None:
+    """A ready install whose graph cannot load refuses the activation with the
+    probe's own sentence — and the previous profile stays active, unstamped."""
+    await _download(client, ENTRY_ID)
+    (tmp_model_dir / ENTRY_ID / "model.onnx").write_bytes(b"not a graph")
+    response = await client.post(f"/api/settings/embedding-catalog/{ENTRY_ID}/activate", json={})
+    assert response.status_code == 422
+    body = await _list(client)
+    assert body[0]["is_active"] is True
+    assert body[0]["last_check_ok"] is None
+
+
+async def test_a_gated_entry_refuses_activation_until_the_licence_is_accepted(
+    client: AsyncClient, licence_catalog: None
+) -> None:
+    """A licence-accepting entry whose manifest carries no acceptance is a 422
+    naming the licence — before the state is even read."""
+    response = await client.post(
+        f"/api/settings/embedding-catalog/{GATED_ENTRY_ID}/activate", json={}
+    )
+    assert response.status_code == 422
+    assert "gated" in response.text and "licence" in response.text
+
+
+async def test_an_unpinned_entry_refuses_activation_naming_the_catalog(
+    client: AsyncClient, unpinned_catalog: None
+) -> None:
+    """A blank pin is the operator's catalog to repair, by name."""
+    response = await client.post("/api/settings/embedding-catalog/unpinned-test/activate", json={})
+    assert response.status_code == 422
+    assert "NARRE_EMBEDDING_CATALOG" in response.text
+
+
+async def test_an_unknown_entry_answers_404(client: AsyncClient, test_catalog: None) -> None:
+    """An activation for an entry no catalog carries is the scoped absence."""
+    response = await client.post("/api/settings/embedding-catalog/nope/activate", json={})
+    assert response.status_code == 404 and "nope" in response.text
+
+
+async def test_an_absent_entry_refuses_activation_naming_the_state_and_the_files(
+    client: AsyncClient, test_catalog: None
+) -> None:
+    """Nothing under the model directory: a 409 naming the state and every
+    missing file — the download's own configuration_problems list."""
+    response = await client.post(f"/api/settings/embedding-catalog/{ENTRY_ID}/activate", json={})
+    assert response.status_code == 409
+    assert "absent" in response.text
+    assert "model.onnx" in response.text and "tokenizer.json" in response.text
+
+
+async def test_a_downloaded_gated_entry_activates_and_copies_the_acceptance(
+    client: AsyncClient,
+    tmp_model_dir: Path,
+    licence_catalog: None,
+    vendor: FilesVendor,
+    profile: EmbeddingProfile,
+) -> None:
+    """The card's one click, end to end: the downloaded entry builds the onnx
+    profile, copies the manifest's acceptance onto it, stamps the passed
+    probe, flips the active row and answers the stale count — reuse, not a
+    duplicate, on the second click. No job ever appears."""
+    await _download(client, GATED_ENTRY_ID)
+    jobs_before = await _job_rows()
+    async with Session() as session:
+        session.add(Document(user_id=LOCAL_USER_ID, title="Env-Quelle", embedding_width=8))
+        await session.commit()
+
+    first = await client.post(
+        f"/api/settings/embedding-catalog/{GATED_ENTRY_ID}/activate", json={"name": "Gemma"}
+    )
+    assert first.status_code == 200
+    body = first.json()
+    assert body["profile"]["kind"] == "onnx"
+    assert body["profile"]["is_active"] is True
+    assert body["profile"]["license_accepted_at"] is not None
+    assert body["profile"]["last_check_ok"] is True
+    assert body["profile"]["model_revision"] == _file_pin(_PINNED, "model.onnx")["sha256"]
+    assert body["stale_documents"] == 1
+    # No job beyond the test's own download setup: the activation starts none.
+    assert [job.id for job in await _job_rows()] == [job.id for job in jobs_before]
+
+    rows = await _list(client)
+    assert [row["is_active"] for row in rows] == [True, False]
+
+    again = await client.post(f"/api/settings/embedding-catalog/{GATED_ENTRY_ID}/activate", json={})
+    assert again.status_code == 200
+    assert again.json()["profile"]["id"] == body["profile"]["id"]
+    assert len(await _list(client)) == 2
+
+
+async def test_an_activation_copies_the_acceptance_without_a_gate(
+    client: AsyncClient,
+    tmp_model_dir: Path,
+    test_catalog: None,
+    vendor: FilesVendor,
+    profile: EmbeddingProfile,
+) -> None:
+    """The acceptance is read from the manifest unconditionally: a non-gated
+    entry's download records it whenever the request accepted, and the
+    activation copies it — a re-activation must not strip it from a reused
+    profile either."""
+    await _download(client, ENTRY_ID)
+    first = await client.post(f"/api/settings/embedding-catalog/{ENTRY_ID}/activate", json={})
+    assert first.status_code == 200
+    assert first.json()["profile"]["license_accepted_at"] is not None
+
+    again = await client.post(f"/api/settings/embedding-catalog/{ENTRY_ID}/activate", json={})
+    assert again.status_code == 200
+    assert again.json()["profile"]["license_accepted_at"] is not None
+
+
+async def test_a_deactivate_with_documents_is_refused_with_the_count(
+    client: AsyncClient, profile: EmbeddingProfile, document: Document
+) -> None:
+    """Returning to the environment is refused while documents embed here."""
+    response = await client.patch(
+        f"/api/settings/embedding-profiles/{profile.id}", json={"is_active": False}
+    )
+    assert response.status_code == 409
+    assert response.json()["detail"]["count"] == 1
+
+
+async def test_a_deactivate_without_documents_serves_the_environment_again(
+    client: AsyncClient, active_profile: EmbeddingProfile
+) -> None:
+    """No documents, no refusal: the environment generation serves again."""
+    response = await client.patch(
+        f"/api/settings/embedding-profiles/{active_profile.id}", json={"is_active": False}
+    )
+    assert response.status_code == 200
+    assert response.json()["is_active"] is False
+
+
+async def test_delete_refuses_with_the_count_while_documents_embed(
+    client: AsyncClient, profile: EmbeddingProfile, document: Document
+) -> None:
+    """A generation deletion would erase: the guard answers with the count."""
+    response = await client.delete(f"/api/settings/embedding-profiles/{profile.id}")
+    assert response.status_code == 409
+    assert response.json()["detail"]["count"] == 1
+
+
+async def test_delete_refuses_while_the_profile_is_active(
+    client: AsyncClient, active_profile: EmbeddingProfile
+) -> None:
+    """The active row is not deletable: activate another profile first."""
+    response = await client.delete(f"/api/settings/embedding-profiles/{active_profile.id}")
+    assert response.status_code == 409
+
+
+async def test_delete_removes_an_unused_profile(
+    client: AsyncClient, profile: EmbeddingProfile
+) -> None:
+    """A profile with no documents and no activation goes quietly."""
+    response = await client.delete(f"/api/settings/embedding-profiles/{profile.id}")
+    assert response.status_code == 204
+    assert await _list(client) == []
+
+
+async def test_a_create_refuses_a_remote_endpoint_without_a_key(client: AsyncClient) -> None:
+    """A remote endpoint needs a key: the gate refuses by field."""
+    response = await client.post(
+        "/api/settings/embedding-profiles",
+        json={"name": "Cloud", "base_url": REMOTE, "model": "text-embedding-3-small"},
+    )
+    assert response.status_code == 422
+    assert response.json()["detail"][0]["loc"] == ["body", "api_key"]
+
+
+async def test_a_create_refuses_cleartext_to_a_public_endpoint(client: AsyncClient) -> None:
+    """A key would cross the network: plain http to a public host is refused,
+    with the machine-readable cleartext type on the field."""
+    response = await client.post(
+        "/api/settings/embedding-profiles",
+        json={"name": "Cloud", "base_url": CLEARTEXT, "api_key": "sk-x", "model": "m"},
+    )
+    assert response.status_code == 422
+    refusal = response.json()["detail"][0]
+    assert refusal["loc"] == ["body", "base_url"]
+    assert refusal["type"] == "value_error.cleartext_refused"
+
+
+async def test_the_create_stores_the_key_and_answers_the_mask(client: AsyncClient) -> None:
+    """A create answers 201 with the row; the key shows as the hint only."""
+    response = await client.post(
+        "/api/settings/embedding-profiles",
+        json={
+            "name": "Cloud",
+            "base_url": REMOTE,
+            "api_key": "sk-test-secret",
+            "model": "text-embedding-3-small",
+            "dimensions": 1536,
+        },
+    )
+    assert response.status_code == 201
+    body = response.json()
+    assert body["has_key"] is True
+    assert body["api_key_hint"] == "cret"
+    assert body["kind"] == "openai-compatible"
+    assert body["is_active"] is False
+    assert (await _list(client))[0]["has_key"] is True
+
+
+async def test_a_create_refuses_the_onnx_kind(client: AsyncClient) -> None:
+    """An onnx profile is born by activation: the create form is endpoints."""
+    response = await client.post(
+        "/api/settings/embedding-profiles",
+        json={"name": "Lokal", "kind": "onnx", "model": "something"},
+    )
+    assert response.status_code == 422
+
+
+async def test_a_patch_can_rename_and_rekey(client: AsyncClient, profile: EmbeddingProfile) -> None:
+    """Name, base URL and key stay editable; the snapshot columns do not run."""
+    response = await client.patch(
+        f"/api/settings/embedding-profiles/{profile.id}",
+        json={"name": "Umbenannt", "api_key": "sk-test-secret"},
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["name"] == "Umbenannt"
+    assert body["has_key"] is True
+
+
+async def test_a_patch_refuses_an_unknown_field_by_name(
+    client: AsyncClient, profile: EmbeddingProfile
+) -> None:
+    """A field the patch does not carry is refused by name, not answered
+    200 changed-nothing — silence would hide the client's bug."""
+    response = await client.patch(
+        f"/api/settings/embedding-profiles/{profile.id}", json={"embedded_documents": 99}
+    )
+    assert response.status_code == 422
+    refusal = response.json()["detail"][0]
+    assert refusal["loc"] == ["body", "embedded_documents"]
+    row = (await _list(client))[0]
+    assert row["name"] == "Endpunkt" and row["embedded_documents"] == 0
+
+
+async def test_an_onnx_row_refuses_the_endpoint_fields(client: AsyncClient) -> None:
+    """An onnx profile has no endpoint and stores no key: a patch carrying
+    either is refused by field, so the row never stores a credential it
+    cannot read."""
+    async with Session() as session:
+        row = await create_profile(session, LOCAL_USER_ID, _onnx_values())
+        await session.commit()
+        profile_id = row.id
+    for field, value in (("api_key", "sk-test-secret"), ("base_url", REMOTE)):
+        response = await client.patch(
+            f"/api/settings/embedding-profiles/{profile_id}", json={field: value}
+        )
+        assert response.status_code == 422
+        assert response.json()["detail"][0]["loc"] == ["body", field]
+    body = (await _list(client))[0]
+    assert body["has_key"] is False and body["base_url"] is None
+
+
+async def test_the_test_answers_a_refused_onnx_construction_as_data(
+    client: AsyncClient,
+) -> None:
+    """An onnx row whose pin has moved refuses at the adapter's construction:
+    the answer is the 200 that carries the sentence, and the stamp honestly
+    records the failed check — not a 500."""
+    async with Session() as session:
+        row = await create_profile(session, LOCAL_USER_ID, _onnx_values(model_revision="0" * 64))
+        await session.commit()
+        profile_id = row.id
+    response = await client.post(f"/api/settings/embedding-profiles/{profile_id}/test")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["ok"] is False
+    assert "model_revision" in body["error"]
+    stamped = (await _list(client))[0]
+    assert stamped["last_check_ok"] is False
+    assert stamped["last_checked_at"] is not None
+
+
+async def test_the_test_stamps_success_then_failure(
+    client: AsyncClient, profile: EmbeddingProfile, embeddings: EmbeddingsVendor
+) -> None:
+    """The stamp is one check's truth, not a health claim: a success stores
+    true, and a later failure overwrites it with its own time."""
+    moved = await client.patch(
+        f"/api/settings/embedding-profiles/{profile.id}",
+        json={"base_url": embeddings.base_url},
+    )
+    assert moved.status_code == 200
+    good = await client.post(f"/api/settings/embedding-profiles/{profile.id}/test")
+    assert good.status_code == 200
+    body = good.json()
+    assert body["ok"] is True
+    assert body["dimension"] == 384
+    assert body["error"] is None
+    stamped = (await _list(client))[0]
+    assert stamped["last_check_ok"] is True
+    assert stamped["last_checked_at"] is not None
+
+    await client.patch(
+        f"/api/settings/embedding-profiles/{profile.id}", json={"base_url": DEAD_ENDPOINT}
+    )
+    bad = await client.post(f"/api/settings/embedding-profiles/{profile.id}/test")
+    assert bad.status_code == 200
+    assert bad.json()["ok"] is False
+    assert bad.json()["error"]
+    stamped = (await _list(client))[0]
+    assert stamped["last_check_ok"] is False
+    assert stamped["last_checked_at"] is not None
+
+
+async def test_the_probe_answers_by_value_and_stores_nothing(
+    client: AsyncClient, profile: EmbeddingProfile, embeddings: EmbeddingsVendor
+) -> None:
+    """The form's probe never writes: no row is created and no stamp moves."""
+    response = await client.post(
+        "/api/settings/embedding-profiles/probe",
+        json={"name": "Form", "base_url": embeddings.base_url, "model": "test-model"},
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["ok"] is True
+    assert body["dimension"] == 384
+    rows = await _list(client)
+    assert len(rows) == 1
+    assert rows[0]["last_check_ok"] is None
+
+
+async def test_the_probe_refuses_a_remote_endpoint_without_a_key(client: AsyncClient) -> None:
+    """The probe vets the configuration before any request runs."""
+    response = await client.post(
+        "/api/settings/embedding-profiles/probe",
+        json={"name": "Form", "base_url": REMOTE, "model": "m"},
+    )
+    assert response.status_code == 422
+    assert response.json()["detail"][0]["loc"] == ["body", "api_key"]
+
+
+async def test_a_never_checked_row_answers_null_stamps(
+    client: AsyncClient, profile: EmbeddingProfile
+) -> None:
+    """Empty means never checked: both stamp fields answer null together."""
+    body = (await _list(client))[0]
+    assert body["last_checked_at"] is None
+    assert body["last_check_ok"] is None
+
+
+async def test_an_empty_table_answers_an_empty_list(client: AsyncClient) -> None:
+    """No rows, no counts: the read creates nothing."""
+    assert await _list(client) == []
+
+
+# --- The keyring tier and the failed-commit restore ---------------------------
+
+
+class _MemoryKeyring(KeyringBackend):
+    """A dict with the backend interface: the keyring tier without a
+    keychain, the kernel test suite's own shape, so this suite can hold a
+    keychain-backed profile without touching a developer's keychain."""
+
+    @properties.classproperty
+    def priority(cls) -> float:  # noqa: N805  keyring's class-property idiom
+        return 1.0
+
+    def __init__(self) -> None:
+        self.entries: dict[tuple[str, str], str] = {}
+
+    def set_password(self, service: str, username: str, password: str) -> None:
+        self.entries[(service, username)] = password
+
+    def get_password(self, service: str, username: str) -> str | None:
+        return self.entries.get((service, username))
+
+    def delete_password(self, service: str, username: str) -> None:
+        if (service, username) not in self.entries:
+            raise PasswordDeleteError(f"no entry for {username} on {service}")
+        del self.entries[(service, username)]
+
+
+@pytest.fixture
+def memory_keyring() -> Iterator[_MemoryKeyring]:
+    """Install the in-memory backend for one test, then restore the real one."""
+    original = keyring.get_keyring()
+    backend = _MemoryKeyring()
+    keyring.set_keyring(backend)
+    yield backend
+    keyring.set_keyring(original)
+
+
+PRIOR_KEY = "sk-erstes-geheimnis"
+NEW_KEY = "sk-zweites-geheimnis"
+
+
+async def test_a_failed_commit_restores_a_keychain_backed_profiles_key(
+    memory_keyring: _MemoryKeyring, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A keychain-backed profile (empty column) whose rekey fails at the
+    commit: the save had already overwritten the keyring entry, and the
+    prior credential — captured before the overwrite — is put back, so the
+    profile does not end keyless."""
+    monkeypatch.setenv("NARRE_KEYRING", "on")  # the tier the autouse fixture turned off
+    async with Session() as session:
+        created = await EmbeddingService(session, LOCAL_USER_ID).create(
+            EmbeddingProfileCreate(
+                name="Wolke",
+                base_url=REMOTE,
+                api_key=PRIOR_KEY,
+                model="text-embedding-3-small",
+            )
+        )
+        await session.commit()
+        profile_id = created.id
+    # The keychain tier: the column is empty, the entry holds the plaintext.
+    assert created.api_key == ""
+    assert load_key(profile_id, "") == PRIOR_KEY
+
+    async with Session() as session:
+        service = EmbeddingService(session, LOCAL_USER_ID)
+        real_commit = session.commit
+        commits = {"count": 0}
+
+        async def failing_commit() -> None:
+            commits["count"] += 1
+            if commits["count"] == 1:
+                raise RuntimeError("the commit failed")
+            await real_commit()
+
+        monkeypatch.setattr(session, "commit", failing_commit)
+        with pytest.raises(RuntimeError, match="the commit failed"):
+            await service.update(profile_id, EmbeddingProfileUpdate(api_key=NEW_KEY))
+
+    # The entry the save overwrote holds the prior key again — not the new one.
+    assert load_key(profile_id, "") == PRIOR_KEY
+    assert NEW_KEY not in memory_keyring.entries.values()
+    async with Session() as session:
+        row = await session.get(EmbeddingProfile, profile_id)
+        assert row is not None
+        assert row.api_key == ""  # still keychain-backed
+        assert row.api_key_hint == PRIOR_KEY[-4:]

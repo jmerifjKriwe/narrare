@@ -8,9 +8,11 @@ kernel's :func:`~app.kernel.jobs.enqueue_once` and the download itself is the
 job lane's work (D14). This request only refuses by name, enqueues, commits.
 """
 
+import json
 from collections.abc import Sequence  # noqa: TC003
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Literal
+from datetime import UTC, datetime
+from typing import TYPE_CHECKING, Any, Literal, cast
 from uuid import UUID  # noqa: TC003
 
 from app.capabilities.settings.jobs import KIND
@@ -33,11 +35,47 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class CatalogEntryState:
-    """One entry as the listing answers it: the catalog's row plus this disk."""
+    """One entry as the listing answers it: the catalog's row plus this disk.
+
+    ``license_accepted_at`` is the manifest's own record (§5.7): the card
+    renders the licence state from the same read the activation copies
+    onto a profile. ``None`` is the honest unset — no manifest, or one
+    without the key.
+    """
 
     entry: CatalogEntry
     state: Literal["absent", "partial", "ready", "unavailable"]
     downloaded_bytes: int | None
+    license_accepted_at: datetime | None
+
+
+def manifest_license_accepted_at(entry: CatalogEntry, directory: Path) -> datetime | None:
+    """The entry manifest's ``license_accepted_at``, or ``None``.
+
+    The acceptance must survive the job (spec §5.7, 2026-12-06 amendment):
+    the download wrote it as a top-level key beside ``downloaded_at``, and
+    this is the read both consumers share — the listing's licence mark and
+    the activation's copy onto the profile. Everything a manifest can be
+    wrong about (missing, unreadable, not an object, a missing or
+    non-ISO value) is ``None``, never a guess: ``manifest_pins`` reads the
+    file records only, so the top-level key belongs to this reader alone.
+    """
+    path = directory / entry.id / "manifest.json"
+    if not path.is_file():
+        return None
+    try:
+        manifest = json.loads(path.read_text(encoding="utf-8"))
+    except OSError, ValueError:
+        return None
+    if not isinstance(manifest, dict):
+        return None
+    value = cast("dict[Any, Any]", manifest).get("license_accepted_at")
+    if not isinstance(value, str) or not value.strip():
+        return None
+    try:
+        return datetime.fromisoformat(value)
+    except ValueError:
+        return None
 
 
 def _downloaded_bytes(entry: CatalogEntry, directory: Path) -> int | None:
@@ -90,6 +128,7 @@ class CatalogService:
                     "unavailable" if entry_is_unpinned(entry) else entry_state(entry, directory)
                 ),
                 downloaded_bytes=_downloaded_bytes(entry, directory),
+                license_accepted_at=manifest_license_accepted_at(entry, directory),
             )
             for entry in load_catalog().entries
         ]
@@ -103,7 +142,10 @@ class CatalogService:
         is the operator's catalog to repair; and only then does the lane look
         run — under the kernel's lane lock, so a second ask for the same
         entry answers 409 naming the active job instead of stacking a second
-        download. The request only enqueues (D14): the download runs in the
+        download. An accepted licence rides the payload as
+        ``license_accepted_at`` (ISO 8601, only when the request accepted
+        it), so the manifest records it and the activation can copy it onto
+        a profile. The request only enqueues (D14): the download runs in the
         job, and :func:`enqueue_once` commits either way.
         """
         entry = catalog_entry(entry_id)
@@ -122,11 +164,19 @@ class CatalogService:
                 f"entry {entry.id} is not pinned; NARRE_EMBEDDING_CATALOG names an unpinned row",
                 reason="unpinned",
             )
+        payload: dict[str, object] = {"entry_id": entry.id}
+        if accept_license:
+            # The acceptance must survive the job (spec §5.7, 2026-12-06
+            # amendment): the payload carries it as ISO 8601, the job writes
+            # it into the manifest, and the activation copies it onto the
+            # profile — today's gap where ``accept_license`` only gated the
+            # enqueue and was then lost.
+            payload["license_accepted_at"] = datetime.now(UTC).isoformat()
         return await enqueue_once(
             self.session,
             self.user_id,
             KIND,
-            {"entry_id": entry.id},
+            payload,
             lane=f"{KIND}:{self.user_id}:{entry.id}",
             subjects={"entry_id": entry.id},
         )

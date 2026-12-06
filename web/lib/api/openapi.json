@@ -319,7 +319,7 @@
         "type": "object"
       },
       "CatalogEntryRead": {
-        "description": "One catalog entry as the settings listing shows it: the catalog's row\nbeside its state on this instance's disk.\n\n``bytes`` is the pinned download size; ``downloaded_bytes`` is what is\nactually on disk — the partial's size while a download runs, the landed\nfile's once it completed, ``None`` when nothing of the entry is there.\n``state`` is ``unavailable`` for an entry whose pins are blank (the\ncatalog cannot be verified against it and no download may be asked for),\nelse ``absent``, ``partial`` or ``ready``.",
+        "description": "One catalog entry as the settings listing shows it: the catalog's row\nbeside its state on this instance's disk.\n\n``bytes`` is the pinned download size; ``downloaded_bytes`` is what is\nactually on disk — the partial's size while a download runs, the landed\nfile's once it completed, ``None`` when nothing of the entry is there.\n``state`` is ``unavailable`` for an entry whose pins are blank (the\ncatalog cannot be verified against it and no download may be asked for),\nelse ``absent``, ``partial`` or ``ready``.\n\nThe card fields are the catalog's own display facts (2026-12-06\namendment, A1): the i18n keys the card renders the name, the languages\nand the licence from (``None`` falls back to the raw id and codes), the\ntechnical ``variant`` label — never translated — and, where the\n2026-12-05 measurement derived them, the RAM and disk minimums in MiB.\n``license_accepted_at`` is the manifest's own record: ``None`` is the\nhonest unset, a present value is what the activation copies onto the\nprofile.",
         "properties": {
           "batch_size": {
             "title": "Batch Size",
@@ -348,6 +348,17 @@
             "title": "Id",
             "type": "string"
           },
+          "label_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label Key"
+          },
           "languages": {
             "items": {
               "type": "string"
@@ -355,13 +366,80 @@
             "title": "Languages",
             "type": "array"
           },
+          "languages_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Languages Key"
+          },
+          "license_accepted_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "License Accepted At"
+          },
           "license_id": {
             "title": "License Id",
             "type": "string"
           },
+          "license_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "License Key"
+          },
           "license_requires_acceptance": {
             "title": "License Requires Acceptance",
             "type": "boolean"
+          },
+          "license_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "License Url"
+          },
+          "min_disk_mb": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Disk Mb"
+          },
+          "min_ram_mb": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Ram Mb"
           },
           "state": {
             "enum": [
@@ -372,6 +450,17 @@
             ],
             "title": "State",
             "type": "string"
+          },
+          "variant": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Variant"
           }
         },
         "required": [
@@ -383,7 +472,15 @@
           "license_requires_acceptance",
           "batch_size",
           "state",
-          "downloaded_bytes"
+          "downloaded_bytes",
+          "label_key",
+          "languages_key",
+          "variant",
+          "license_key",
+          "license_url",
+          "min_ram_mb",
+          "min_disk_mb",
+          "license_accepted_at"
         ],
         "title": "CatalogEntryRead",
         "type": "object"
@@ -606,6 +703,10 @@
             "title": "Id",
             "type": "string"
           },
+          "stale": {
+            "title": "Stale",
+            "type": "boolean"
+          },
           "title": {
             "title": "Title",
             "type": "string"
@@ -616,7 +717,8 @@
           "title",
           "created_at",
           "byte_size",
-          "chunk_count"
+          "chunk_count",
+          "stale"
         ],
         "title": "DocumentRead",
         "type": "object"
@@ -672,6 +774,92 @@
         "title": "DriverRead",
         "type": "object"
       },
+      "EmbeddingActivationRequest": {
+        "description": "The card's activation ask: an optional display name.\n\nThe web sends the localised card name; the entry id is the service's\nfallback, so a bare activation still names its profile.",
+        "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          }
+        },
+        "title": "EmbeddingActivationRequest",
+        "type": "object"
+      },
+      "EmbeddingActivationResult": {
+        "description": "The activation's answer: the profile it created or reused, and the\ncount of the user's documents outside the new generation — the face the\nsection shows after the switch. No job rides it: the call never starts\none (A3).",
+        "properties": {
+          "profile": {
+            "$ref": "#/components/schemas/EmbeddingProfileRead"
+          },
+          "stale_documents": {
+            "title": "Stale Documents",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "profile",
+          "stale_documents"
+        ],
+        "title": "EmbeddingActivationResult",
+        "type": "object"
+      },
+      "EmbeddingJobRead": {
+        "description": "The last re-embed job, as the state read carries it.",
+        "properties": {
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "progress": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Progress"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "total_documents": {
+            "title": "Total Documents",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "progress",
+          "error",
+          "total_documents"
+        ],
+        "title": "EmbeddingJobRead",
+        "type": "object"
+      },
       "EmbeddingMismatchDetail": {
         "description": "Identify incompatible stored and current embedding widths.",
         "properties": {
@@ -708,6 +896,445 @@
           "detail"
         ],
         "title": "EmbeddingMismatchRead",
+        "type": "object"
+      },
+      "EmbeddingProbeRequest": {
+        "description": "The by-value probe: the create form's fields, nothing stored.\n\nThe same shape the create takes, because the form probes before it\nsaves; the answer is a test result by value and no row ever appears.",
+        "properties": {
+          "api_key": {
+            "default": "",
+            "title": "Api Key",
+            "type": "string"
+          },
+          "base_url": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Url"
+          },
+          "dimensions": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dimensions"
+          },
+          "kind": {
+            "const": "openai-compatible",
+            "default": "openai-compatible",
+            "title": "Kind",
+            "type": "string"
+          },
+          "model": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Model",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "model"
+        ],
+        "title": "EmbeddingProbeRequest",
+        "type": "object"
+      },
+      "EmbeddingProfileCreate": {
+        "description": "One new endpoint profile: the OpenAI-shaped ``/embeddings`` form.\n\nAn endpoint profile only — an ``onnx`` profile is born by activating a\ncatalog entry, so the create's kind vocabulary is exactly this one\nname (the model column's rule: what a create may store is the schema's\ngate). ``api_key`` is write-only, like every key field; ``dimensions``\nis the optional truncation hint the endpoint may honour.",
+        "properties": {
+          "api_key": {
+            "default": "",
+            "title": "Api Key",
+            "type": "string"
+          },
+          "base_url": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Url"
+          },
+          "dimensions": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dimensions"
+          },
+          "kind": {
+            "const": "openai-compatible",
+            "default": "openai-compatible",
+            "title": "Kind",
+            "type": "string"
+          },
+          "model": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Model",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "model"
+        ],
+        "title": "EmbeddingProfileCreate",
+        "type": "object"
+      },
+      "EmbeddingProfileRead": {
+        "description": "A profile as every read shows it: the snapshot and its state.\n\n``has_key`` names whether a key is stored (either tier) without ever\ncarrying it; ``api_key_hint`` is the last four characters, the mask the\nrow renders. ``embedded_documents`` is the grouped count of the user's\ndocuments that embed with this profile — the generation's size. The\nstamp pair answers null together until a first check ran (A6).",
+        "properties": {
+          "api_key_hint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Api Key Hint"
+          },
+          "base_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Url"
+          },
+          "batch_size": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Batch Size"
+          },
+          "dimensions": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dimensions"
+          },
+          "embedded_documents": {
+            "title": "Embedded Documents",
+            "type": "integer"
+          },
+          "has_key": {
+            "title": "Has Key",
+            "type": "boolean"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "is_active": {
+            "title": "Is Active",
+            "type": "boolean"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "language_range": {
+            "title": "Language Range",
+            "type": "string"
+          },
+          "last_check_ok": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Check Ok"
+          },
+          "last_checked_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Checked At"
+          },
+          "license_accepted_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "License Accepted At"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "model_revision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Revision"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "normalisation": {
+            "title": "Normalisation",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "base_url",
+          "model",
+          "model_revision",
+          "dimensions",
+          "normalisation",
+          "language_range",
+          "batch_size",
+          "is_active",
+          "license_accepted_at",
+          "last_checked_at",
+          "last_check_ok",
+          "embedded_documents",
+          "has_key",
+          "api_key_hint"
+        ],
+        "title": "EmbeddingProfileRead",
+        "type": "object"
+      },
+      "EmbeddingProfileUpdate": {
+        "additionalProperties": true,
+        "description": "What a patch may change: name, base URL, key, activity — nothing else.\n\n``extra=\"allow\"`` is deliberate: the service must see *which* extra the\nbody carried to refuse it by name — a snapshot's hashed column gets the\nsnapshot's sentence, any other unknown field its own 422 — where\n``extra=\"forbid\"`` would fold both into a generic validation error. An\nabsent or empty ``api_key`` keeps the stored one; ``is_active`` flips,\n``false`` refused with the document count while documents embed.",
+        "properties": {
+          "api_key": {
+            "default": "",
+            "title": "Api Key",
+            "type": "string"
+          },
+          "base_url": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Url"
+          },
+          "is_active": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Active"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          }
+        },
+        "title": "EmbeddingProfileUpdate",
+        "type": "object"
+      },
+      "EmbeddingStateRead": {
+        "description": "The corpus's position: which generation serves, what is stale, what\nthe last re-embed job did. The settings section reads this one endpoint.",
+        "properties": {
+          "generation": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Generation"
+          },
+          "job": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EmbeddingJobRead"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "profile_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profile Id"
+          },
+          "profile_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profile Name"
+          },
+          "source": {
+            "enum": [
+              "profile",
+              "environment",
+              "none"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "stale_documents": {
+            "title": "Stale Documents",
+            "type": "integer"
+          },
+          "total_documents": {
+            "title": "Total Documents",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "source",
+          "profile_id",
+          "profile_name",
+          "generation",
+          "stale_documents",
+          "total_documents",
+          "job"
+        ],
+        "title": "EmbeddingStateRead",
+        "type": "object"
+      },
+      "EmbeddingTestResult": {
+        "description": "What one connection test found: it ran, and it either answered or named why.\n\n``dimension`` is the width the probe answered with — ``None`` when the\nprobe failed before a vector came back. The stored profile's test writes\nthe outcome as ``last_checked_at`` / ``last_check_ok`` in the same\ntransaction; the by-value probe stores nothing.",
+        "properties": {
+          "dimension": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dimension"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "latency_ms": {
+            "title": "Latency Ms",
+            "type": "integer"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok",
+          "dimension",
+          "latency_ms",
+          "error"
+        ],
+        "title": "EmbeddingTestResult",
         "type": "object"
       },
       "EntityCreate": {
@@ -3110,23 +3737,19 @@
         "title": "ProviderUpdate",
         "type": "object"
       },
-      "ReembedResult": {
-        "description": "What a re-embed rebuilt: every document and every chunk of it — the\ncorpus ends at one width again.",
+      "ReembedAccepted": {
+        "description": "The re-embed enqueue's whole answer: what to poll.",
         "properties": {
-          "chunks": {
-            "title": "Chunks",
-            "type": "integer"
-          },
-          "documents": {
-            "title": "Documents",
-            "type": "integer"
+          "job_id": {
+            "format": "uuid",
+            "title": "Job Id",
+            "type": "string"
           }
         },
         "required": [
-          "documents",
-          "chunks"
+          "job_id"
         ],
-        "title": "ReembedResult",
+        "title": "ReembedAccepted",
         "type": "object"
       },
       "RelationCreate": {
@@ -6167,6 +6790,28 @@
         ]
       }
     },
+    "/api/knowledge/embedding": {
+      "get": {
+        "description": "The corpus's position: which generation serves, how many documents\nsit outside it, and where the last re-embed job stands. The settings\nsection reads this one endpoint; the sources page's stale flags read\nthe same generation.",
+        "operationId": "embedding_state_api_knowledge_embedding_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmbeddingStateRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Embedding State",
+        "tags": [
+          "knowledge"
+        ]
+      }
+    },
     "/api/knowledge/entities": {
       "post": {
         "description": "Create an entity by hand, with its relation lines, in one transaction.\n\nReturn the entity; raise HTTP 404 for an absent or unowned novel, or\nHTTP 422 for an invalid name, type or label (``entity-invalid``), more\nthan twelve relation lines (``relation-limit``), a relation line outside\nthe novel (``relation-target-invalid``, naming the row), or a duplicate\nline (``relation-duplicate``).",
@@ -6866,14 +7511,14 @@
     },
     "/api/knowledge/reembed": {
       "post": {
-        "description": "Re-embed the corpus through the configured model: the mismatch fix.",
+        "description": "Enqueue the re-embed: the job moves the corpus into the active\ngeneration; poll ``GET /api/jobs/{job_id}`` — the row's state and the\nembedding state read are the answers.\n\nOne re-embed runs per user: a queued or running job holds the lane, and\nthe answer is HTTP 409 with the coded ``job-lane-busy`` detail naming\nit. Nothing stale answers HTTP 409 too — the corpus already sits inside\nthe active generation — and without an embedding boundary at all the\nanswer is the named ``embedding-not-configured`` 409, no job lands.",
         "operationId": "reembed_api_knowledge_reembed_post",
         "responses": {
-          "200": {
+          "202": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ReembedResult"
+                  "$ref": "#/components/schemas/ReembedAccepted"
                 }
               }
             },
@@ -8581,6 +9226,60 @@
         ]
       }
     },
+    "/api/settings/embedding-catalog/{entry_id}/activate": {
+      "post": {
+        "description": "The card's one-click activation: create-or-reuse, probe, flip.\n\nThe refusals run in A3's order before anything loads — the unknown\nentry is the 404, an unpinned entry names ``NARRE_EMBEDDING_CATALOG``,\nan unaccepted licence names the licence, a state that is not ``ready``\nnames the state and every missing file — and a failed probe is the 422\ncarrying the provider's own sentence, with the previous profile left\nactive and unstamped. On success one transaction stamps the passed\ncheck, copies the manifest's licence record and flips the active row.\nThe call never starts a job: ``stale_documents`` is the answer, the\nre-embed is the user's next click (A5).",
+        "operationId": "activate_embedding_entry_api_settings_embedding_catalog__entry_id__activate_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "entry_id",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Entry Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmbeddingActivationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmbeddingActivationResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Activate Embedding Entry",
+        "tags": [
+          "settings"
+        ]
+      }
+    },
     "/api/settings/embedding-catalog/{entry_id}/download": {
       "post": {
         "description": "Enqueue the download of one catalog entry and answer 202 with its job.\n\nThe request only enqueues (D14): the download runs in the job lane, its\nprogress on the job the UI polls. The service's refusals map without a\nnew wire code: an unknown entry is the 404, an unaccepted licence and an\nunpinned entry are 422s carrying the refusal's own sentence, and a lane\nalready held by an active download of the same entry is the coded 409\nnaming that job.",
@@ -8630,6 +9329,247 @@
           }
         },
         "summary": "Download Embedding Model",
+        "tags": [
+          "settings"
+        ]
+      }
+    },
+    "/api/settings/embedding-profiles": {
+      "get": {
+        "description": "The user's embedding profiles, the active row first, each with its\ndocument count, its licence record and its last-check stamp.\n\nReads only: the grouped count and the rows answer, nothing is written\n(D14). The stamp pair answers null together until a first check ran —\n``PATCH is_active`` never writes it, because it probes nothing.",
+        "operationId": "list_embedding_profiles_api_settings_embedding_profiles_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/EmbeddingProfileRead"
+                  },
+                  "title": "Response List Embedding Profiles Api Settings Embedding Profiles Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Embedding Profiles",
+        "tags": [
+          "settings"
+        ]
+      },
+      "post": {
+        "description": "Store one endpoint profile; the key returns never.\n\nAn endpoint profile only — an ``onnx`` profile is born by activating a\ncatalog entry, so the create's kind vocabulary is the one endpoint name.\nThe gate's refusals are 422s naming their fields, a key store that\ncannot take a key is the 503, and the mask is all any read carries.",
+        "operationId": "create_embedding_profile_api_settings_embedding_profiles_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmbeddingProfileCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmbeddingProfileRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Embedding Profile",
+        "tags": [
+          "settings"
+        ]
+      }
+    },
+    "/api/settings/embedding-profiles/probe": {
+      "post": {
+        "description": "One short probe against the endpoint the form names, by value.\n\nStores nothing — no row, no stamp, no keyring write — so the form can\ntest before it saves. The gate's refusals are the create's 422s; the\nprobe's own failure is the 200 that carries it, because the probe ran.",
+        "operationId": "probe_embedding_endpoint_api_settings_embedding_profiles_probe_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmbeddingProbeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmbeddingTestResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Probe Embedding Endpoint",
+        "tags": [
+          "settings"
+        ]
+      }
+    },
+    "/api/settings/embedding-profiles/{profile_id}": {
+      "delete": {
+        "description": "Delete a profile that is not active and that no document embeds with.\n\nEach guard is the coded 409 naming its fact: the count, or the active\nstate. Behind the guards the FK's RESTRICT is the atomic backstop — a\ndocument pointer the guard could not see refuses the delete at the\ndatabase, and the answer is the same 409. Nothing cascades away\nsilently.",
+        "operationId": "delete_embedding_profile_api_settings_embedding_profiles__profile_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "profile_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Profile Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Embedding Profile",
+        "tags": [
+          "settings"
+        ]
+      },
+      "patch": {
+        "description": "Apply the patch; an empty ``api_key`` keeps the stored one.\n\nA hashed column in the body is the snapshot's 422, naming that field.\n``is_active: true`` flips old-false before new-true in one transaction\nand probes nothing — the stamp stays whatever the last test wrote;\n``false`` is refused with the document count while documents embed with\nthe profile, else the environment generation serves again.",
+        "operationId": "update_embedding_profile_api_settings_embedding_profiles__profile_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "profile_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Profile Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmbeddingProfileUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmbeddingProfileRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Embedding Profile",
+        "tags": [
+          "settings"
+        ]
+      }
+    },
+    "/api/settings/embedding-profiles/{profile_id}/test": {
+      "post": {
+        "description": "One short probe through the profile's configuration, stamped.\n\nThe outcome is data, not a status: a dead endpoint, a refused key or a\nmissing model file is the 200 that carries it. The stamp always rides\nthe answer's transaction — a failure overwrites an older success (A6),\nbecause the stamp is one check's truth, not a health claim.",
+        "operationId": "test_embedding_profile_api_settings_embedding_profiles__profile_id__test_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "profile_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Profile Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmbeddingTestResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Test Embedding Profile",
         "tags": [
           "settings"
         ]

@@ -515,3 +515,40 @@ async def test_a_second_download_of_the_same_entry_is_busy(
         f"/api/settings/embedding-catalog/{ENTRY_ID}/download", json={"accept_license": True}
     )
     assert response.status_code == 409 and "job-lane-busy" in response.text
+
+
+async def test_the_listing_carries_the_card_fields_and_no_acceptance(
+    client: AsyncClient, tmp_model_dir: Path
+) -> None:
+    """The shipped catalog's rows name their card keys and the measured
+    minimums (A1); nothing downloaded answers no acceptance."""
+    body = await client.get("/api/settings/embedding-catalog")
+    assert body.status_code == 200
+    entry = body.json()[0]
+    assert entry["label_key"]
+    assert entry["languages_key"]
+    assert entry["variant"]
+    assert entry["license_key"]
+    assert entry["license_url"]
+    assert entry["min_ram_mb"] and entry["min_disk_mb"]
+    assert entry["license_accepted_at"] is None
+
+
+async def test_the_listing_answers_the_manifest_acceptance(
+    client: AsyncClient,
+    licence_catalog: None,
+    vendor: FilesVendor,
+    tmp_model_dir: Path,
+) -> None:
+    """The manifest's acceptance rides the listing (§5.7): the card renders
+    the licence state from the same read the activation copies onto a
+    profile."""
+    response = await client.post(
+        "/api/settings/embedding-catalog/gated-test/download",
+        json={"accept_license": True},
+    )
+    assert response.status_code == 202
+    await Worker(Session, handlers).run_once()
+    body = await client.get("/api/settings/embedding-catalog")
+    assert body.status_code == 200
+    assert body.json()[0]["license_accepted_at"] is not None

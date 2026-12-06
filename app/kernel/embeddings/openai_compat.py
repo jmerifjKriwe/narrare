@@ -20,11 +20,15 @@ the order of the texts either way.
 from collections.abc import Sequence  # noqa: TC003
 from dataclasses import dataclass
 from os import environ
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import httpx
 
+from app.kernel.secrets import load_key
 from app.kernel.vendor import needs_api_key
+
+if TYPE_CHECKING:
+    from app.kernel.embeddings.models import EmbeddingProfile
 
 DEFAULT_BASE_URL = "https://api.openai.com/v1"
 
@@ -94,6 +98,33 @@ class OpenAICompatibleEmbeddingProvider:
     def from_environment(cls) -> OpenAICompatibleEmbeddingProvider:
         """The catalog's factory: configuration comes from the environment."""
         return cls(OpenAIEmbeddingSettings.from_environment())
+
+    @classmethod
+    def from_profile(cls, profile: EmbeddingProfile) -> OpenAICompatibleEmbeddingProvider:
+        """The provider an active endpoint profile names: the row, not the environment.
+
+        The row carries its own base URL, model and optional width and
+        batch hints. The key follows the LLM providers' two-tier rule
+        (:func:`app.kernel.secrets.load_key`): a stored column or hint
+        names a key whichever tier holds it must produce again, and a
+        remote endpoint the row's base URL implies refuses by name rather
+        than calling out silently keyless. Neither, on a local endpoint,
+        is the gate-allowed keyless configuration: no key, no header.
+        """
+        base_url = (profile.base_url or DEFAULT_BASE_URL).rstrip("/")
+        if profile.api_key or profile.api_key_hint is not None or needs_api_key(base_url):
+            api_key = load_key(profile.id, profile.api_key)
+        else:
+            api_key = ""
+        return cls(
+            OpenAIEmbeddingSettings(
+                base_url=base_url,
+                model=profile.model,
+                api_key=api_key,
+                dimensions=profile.dimensions,
+                batch_size=profile.batch_size if profile.batch_size else DEFAULT_BATCH_SIZE,
+            )
+        )
 
     def describe(self) -> str:
         described = (
