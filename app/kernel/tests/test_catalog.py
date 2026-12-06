@@ -145,6 +145,13 @@ def test_the_shipped_catalog_pins_every_field_value(monkeypatch: pytest.MonkeyPa
         license_id="Gemma Terms of Use",
         license_requires_acceptance=True,
         languages=(),
+        label_key="settings.ai.embedding.catalog.embeddinggemma.name",
+        languages_key="settings.ai.embedding.catalog.embeddinggemma.languages",
+        variant="int8",
+        license_key="settings.ai.embedding.license.gemma",
+        license_url="https://ai.google.dev/gemma/terms",
+        min_ram_mb=2304,
+        min_disk_mb=571,
     )
     assert granite == CatalogEntry(
         id="granite-embedding-278m",
@@ -172,11 +179,47 @@ def test_the_shipped_catalog_pins_every_field_value(monkeypatch: pytest.MonkeyPa
         license_id="Apache-2.0",
         license_requires_acceptance=False,
         languages=("de", "en", "es", "fr", "it", "ja", "ko", "nl", "pt", "zh", "ar", "cs"),
+        label_key="settings.ai.embedding.catalog.granite.name",
+        languages_key="settings.ai.embedding.catalog.granite.languages",
+        variant="fp32",
+        license_key="settings.ai.embedding.license.apache",
+        license_url="https://www.apache.org/licenses/LICENSE-2.0",
+        min_ram_mb=2560,
+        min_disk_mb=1326,
     )
     for entry in (gemma, granite):
         assert entry.bytes == sum(file.bytes for file in entry.files)
         assert entry.model_file in {file.path for file in entry.files}
         assert entry.tokenizer_file in {file.path for file in entry.files}
+
+
+def test_the_shipped_entries_name_their_keys_and_minimums(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The rows carry their display keys and measured minimums (PR 2b Task 0).
+
+    The card renders the name and the languages from i18n keys and the
+    licence from its key and terms URL; the minimums come from D4 Act 3b's
+    peak-RSS records at the pinned batch size, rounded per the derivation in
+    ``docs/superpowers/reports/embedding-eval/minimums.md``. ``bytes`` stays
+    the files' sum — the number the download, the disk check and progress use.
+    """
+    monkeypatch.delenv("NARRE_EMBEDDING_CATALOG", raising=False)
+    entries = load_catalog().entries
+    assert [entry.id for entry in entries] == ["embeddinggemma-300m", "granite-embedding-278m"]
+    gemma, granite = entries
+    assert gemma.label_key == "settings.ai.embedding.catalog.embeddinggemma.name"
+    assert granite.label_key == "settings.ai.embedding.catalog.granite.name"
+    assert gemma.languages_key == "settings.ai.embedding.catalog.embeddinggemma.languages"
+    assert granite.languages_key == "settings.ai.embedding.catalog.granite.languages"
+    assert gemma.license_key == "settings.ai.embedding.license.gemma"
+    assert granite.license_key == "settings.ai.embedding.license.apache"
+    assert gemma.license_url == "https://ai.google.dev/gemma/terms"
+    assert granite.license_url == "https://www.apache.org/licenses/LICENSE-2.0"
+    assert gemma.variant == "int8" and granite.variant == "fp32"
+    assert gemma.min_ram_mb == 2304 and gemma.min_disk_mb == 571
+    assert granite.min_ram_mb == 2560 and granite.min_disk_mb == 1326
+    assert gemma.bytes == 329_781_810 and granite.bytes == 1_121_495_276
 
 
 @pytest.mark.parametrize("entry", load_catalog().entries, ids=lambda e: e.id)
@@ -277,6 +320,14 @@ def test_a_broken_catalog_refuses_by_name(
         ("batch_size", "4"),
         ("max_tokens", 1.5),
         ("dimensions", True),
+        ("label_key", 3),
+        ("languages_key", []),
+        ("variant", True),
+        ("license_key", 7),
+        ("license_url", 7),
+        ("min_ram_mb", "2304"),
+        ("min_ram_mb", True),
+        ("min_disk_mb", 1.5),
     ],
 )
 def test_a_wrong_typed_field_refuses_by_name(
@@ -367,6 +418,44 @@ def test_an_empty_sentence_output_declares_nothing(
     loaded = catalog_entry("tiny-embedder-test", load_catalog().entries)
     assert loaded is not None
     assert loaded.sentence_output is None
+
+
+def test_a_row_without_the_display_fields_still_loads() -> None:
+    """The test catalogue names no display field and no minimum: absent stays None.
+
+    Every new field is optional — the rows of ``test-catalog.json`` carry
+    none of them and load unchanged, each reading ``None`` rather than a
+    guessed value, so the test rows stay valid without an edit.
+    """
+    for entry in load_catalog(TEST_CATALOG).entries:
+        assert entry.label_key is None
+        assert entry.languages_key is None
+        assert entry.variant is None
+        assert entry.license_key is None
+        assert entry.license_url is None
+        assert entry.min_ram_mb is None
+        assert entry.min_disk_mb is None
+
+
+def test_a_blank_label_key_refuses_by_field_and_entry() -> None:
+    """A present-but-blank display key is a typo, not an absence: refused."""
+    raw = _entry(label_key="  ")
+    with pytest.raises(RuntimeError, match="entry 'tiny-embedder-test': label_key"):
+        CatalogEntry.from_mapping(raw)
+
+
+def test_a_blank_license_url_refuses_by_field_and_entry() -> None:
+    """A present-but-blank licence URL refuses like every blank string field."""
+    raw = _entry(license_url="  ")
+    with pytest.raises(RuntimeError, match="entry 'tiny-embedder-test': license_url"):
+        CatalogEntry.from_mapping(raw)
+
+
+def test_a_zero_min_ram_mb_refuses_by_field_and_entry() -> None:
+    """A minimum of 0 MiB is no minimum: the field refuses by field and entry."""
+    raw = _entry(min_ram_mb=0)
+    with pytest.raises(RuntimeError, match="entry 'tiny-embedder-test': min_ram_mb"):
+        CatalogEntry.from_mapping(raw)
 
 
 def test_a_catalog_that_is_not_an_object_refuses_by_name(
@@ -520,11 +609,12 @@ def test_the_model_directory_defaults_to_the_user_cache(
     assert model_dir() == tmp_path / "models"
 
 
-def entry_for_state(**overrides: Any) -> CatalogEntry:
-    """The test entry with pinned per-file checksums, for state checks.
+def _entry(**overrides: Any) -> dict[str, object]:
+    """The minimal valid row as the raw mapping, before ``from_mapping``.
 
-    The tokenizer's pin rides first in ``files`` — the catalog's own order,
-    which is also the download's order and so the partial tree's.
+    :func:`entry_for_state` hands this to ``from_mapping`` for a loaded
+    entry; the field refusals need the mapping itself, so a bad value is
+    named by field and entry id rather than stopped at the builder.
     """
     base: dict[str, object] = {
         "id": "tiny-embedder-test",
@@ -546,7 +636,16 @@ def entry_for_state(**overrides: Any) -> CatalogEntry:
         "languages": ["de"],
     }
     base.update(overrides)
-    return CatalogEntry.from_mapping(base)
+    return base
+
+
+def entry_for_state(**overrides: Any) -> CatalogEntry:
+    """The test entry with pinned per-file checksums, for state checks.
+
+    The tokenizer's pin rides first in ``files`` — the catalog's own order,
+    which is also the download's order and so the partial tree's.
+    """
+    return CatalogEntry.from_mapping(_entry(**overrides))
 
 
 def state_manifest(files: list[CatalogFile]) -> str:

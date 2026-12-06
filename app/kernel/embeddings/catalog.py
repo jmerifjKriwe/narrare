@@ -16,6 +16,16 @@ graph's external weight file is one of those files, not a second thought:
 its weights. The entry's ``bytes`` is the sum of its files' pins, and the
 download, the disk check and progress all use that sum.
 
+A row also names how the settings card presents it: the i18n keys for its
+name, its languages and its licence (``label_key``, ``languages_key``,
+``license_key``), the licence text's ``license_url`` and the technical
+``variant`` label (``int8`` / ``fp32`` — never translated), plus, where the
+2026-12-05 measurement derived them (see ``docs/superpowers/reports/
+embedding-eval/minimums.md``), the ``min_ram_mb`` and ``min_disk_mb``
+minimums in MiB. Each of these is optional: a row that names none still
+loads, and a present one must be a non-empty string or — for the minimums —
+a whole number of at least one.
+
 ``role_rules`` is keyed by the contract's role literals ``"passage"`` and
 ``"query"`` — the two roles :class:`app.kernel.embeddings.contract.EmbeddingProvider`
 takes — and carries the prefix an adapter prepends to that role's texts. The
@@ -108,6 +118,34 @@ def _entry_sentence_output(raw: dict[str, Any], entry_id: str) -> str | None:
     return value or None
 
 
+def _optional_text(raw: dict[str, Any], field: str, entry_id: str) -> str | None:
+    """``raw[field]`` as text when present, ``None`` when the row omits it.
+
+    The display fields are optional: a row may name none of them yet. A
+    present value must be a non-empty string — a blank one is a typo, not an
+    absence — and refuses by field and entry id like every wrong-typed value.
+    """
+    value = raw.get(field)
+    if value is None:
+        return None
+    if not isinstance(value, str) or not value.strip():
+        raise RuntimeError(f"entry {entry_id!r}: {field} must be a non-empty string")
+    return value
+
+
+def _optional_minimum(raw: dict[str, Any], field: str, entry_id: str) -> int | None:
+    """``raw[field]`` as a whole number of at least one, or ``None``.
+
+    The measured minimums are optional like the display fields; a present
+    value goes through :func:`_whole_number`, so a zero, a fraction or a
+    boolean refuses by field and entry id.
+    """
+    value = raw.get(field)
+    if value is None:
+        return None
+    return _whole_number(value, field, entry_id, minimum=1)
+
+
 @dataclass(frozen=True)
 class CatalogFile:
     """One file a row installs, exactly as the catalog file pins it.
@@ -151,6 +189,25 @@ class CatalogEntry:
     sentence_output: str | None = None
     """The graph output that already is the sentence vector, checked by shape
     and returned unchanged; ``None`` keeps the token path (§5.7)."""
+    label_key: str | None = None
+    """The i18n key the card renders the entry's name from; ``None`` for a row
+    the settings surface does not localise yet."""
+    languages_key: str | None = None
+    """The i18n key the card renders the language list from; ``None`` leaves
+    the raw ``languages`` codes to the reader."""
+    variant: str | None = None
+    """The technical quantisation label (``int8`` / ``fp32``) — never translated."""
+    license_key: str | None = None
+    """The i18n key the card renders the licence name from; ``None`` shows
+    ``license_id`` raw."""
+    license_url: str | None = None
+    """The licence text's URL the acceptance links to; ``None`` for no link."""
+    min_ram_mb: int | None = None
+    """The measured RAM minimum in MiB (the derivation lives in the eval
+    report's ``minimums.md``); ``None`` for not yet measured."""
+    min_disk_mb: int | None = None
+    """The measured disk minimum in MiB — the entry's ``bytes`` plus the
+    downloader's headroom; ``None`` for not yet measured."""
 
     @property
     def bytes(self) -> int:
@@ -224,6 +281,13 @@ class CatalogEntry:
             license_requires_acceptance=bool(raw.get("license_requires_acceptance", False)),
             languages=tuple(cast("list[str]", languages_value)),
             sentence_output=_entry_sentence_output(raw, entry_id),
+            label_key=_optional_text(raw, "label_key", entry_id),
+            languages_key=_optional_text(raw, "languages_key", entry_id),
+            variant=_optional_text(raw, "variant", entry_id),
+            license_key=_optional_text(raw, "license_key", entry_id),
+            license_url=_optional_text(raw, "license_url", entry_id),
+            min_ram_mb=_optional_minimum(raw, "min_ram_mb", entry_id),
+            min_disk_mb=_optional_minimum(raw, "min_disk_mb", entry_id),
         )
 
 
