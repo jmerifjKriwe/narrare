@@ -24,7 +24,7 @@ from typing import Final
 
 from app.capabilities.chat.repository import EntityRosterRepository
 from app.kernel.contracts.models import Entity  # noqa: TC001
-from app.kernel.embeddings import require_embedding_provider
+from app.kernel.embeddings import active_generation, require_embedding_provider
 from app.kernel.llm import (
     ASSISTANT_PREFIX,
     INTERVIEW_MARKERS,
@@ -388,8 +388,9 @@ async def _assemble_live(context: LiveTestContext) -> AssembledContext:
     """
     embeddings = require_embedding_provider(context.embeddings)
     [vector] = await embeddings.embed([_SAMPLE_QUESTION], role="query")
+    generation = await active_generation(context.session, context.user_id)
     passages = await PassageRepository(context.session, context.user_id).search(
-        vector, RETRIEVAL_LIMIT
+        vector, RETRIEVAL_LIMIT, generation
     )
     prompt = await render(
         context.session,

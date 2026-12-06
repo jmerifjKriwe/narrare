@@ -205,6 +205,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/knowledge/embedding": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Embedding State
+         * @description The corpus's position: which generation serves, how many documents
+         *     sit outside it, and where the last re-embed job stands. The settings
+         *     section reads this one endpoint; the sources page's stale flags read
+         *     the same generation.
+         */
+        get: operations["embedding_state_api_knowledge_embedding_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/knowledge/entities": {
         parameters: {
             query?: never;
@@ -499,7 +522,15 @@ export interface paths {
         put?: never;
         /**
          * Reembed
-         * @description Re-embed the corpus through the configured model: the mismatch fix.
+         * @description Enqueue the re-embed: the job moves the corpus into the active
+         *     generation; poll ``GET /api/jobs/{job_id}`` — the row's state and the
+         *     embedding state read are the answers.
+         *
+         *     One re-embed runs per user: a queued or running job holds the lane, and
+         *     the answer is HTTP 409 with the coded ``job-lane-busy`` detail naming
+         *     it. Nothing stale answers HTTP 409 too — the corpus already sits inside
+         *     the active generation — and without an embedding boundary at all the
+         *     answer is the named ``embedding-not-configured`` 409, no job lands.
          */
         post: operations["reembed_api_knowledge_reembed_post"];
         delete?: never;
@@ -2289,6 +2320,8 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /** Stale */
+            stale: boolean;
             /** Title */
             title: string;
         };
@@ -2361,6 +2394,25 @@ export interface components {
             profile: components["schemas"]["EmbeddingProfileRead"];
             /** Stale Documents */
             stale_documents: number;
+        };
+        /**
+         * EmbeddingJobRead
+         * @description The last re-embed job, as the state read carries it.
+         */
+        EmbeddingJobRead: {
+            /** Error */
+            error: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Progress */
+            progress: number | null;
+            /** Status */
+            status: string;
+            /** Total Documents */
+            total_documents: number;
         };
         /**
          * EmbeddingMismatchDetail
@@ -2496,13 +2548,12 @@ export interface components {
          * EmbeddingProfileUpdate
          * @description What a patch may change: name, base URL, key, activity — nothing else.
          *
-         *     ``extra="allow"`` is deliberate: the snapshot's hashed columns arrive in
-         *     the body only as an attempt to change them, and the service must name
-         *     that field in its refusal — a schema with ``extra="forbid"`` would turn
-         *     the attempt into a generic validation error instead of the snapshot's
-         *     own sentence. An absent or empty ``api_key`` keeps the stored one;
-         *     ``is_active`` flips, ``false`` refused with the document count while
-         *     documents embed.
+         *     ``extra="allow"`` is deliberate: the service must see *which* extra the
+         *     body carried to refuse it by name — a snapshot's hashed column gets the
+         *     snapshot's sentence, any other unknown field its own 422 — where
+         *     ``extra="forbid"`` would fold both into a generic validation error. An
+         *     absent or empty ``api_key`` keeps the stored one; ``is_active`` flips,
+         *     ``false`` refused with the document count while documents embed.
          */
         EmbeddingProfileUpdate: {
             /**
@@ -2518,6 +2569,29 @@ export interface components {
             name?: string | null;
         } & {
             [key: string]: unknown;
+        };
+        /**
+         * EmbeddingStateRead
+         * @description The corpus's position: which generation serves, what is stale, what
+         *     the last re-embed job did. The settings section reads this one endpoint.
+         */
+        EmbeddingStateRead: {
+            /** Generation */
+            generation: string | null;
+            job: components["schemas"]["EmbeddingJobRead"] | null;
+            /** Profile Id */
+            profile_id: string | null;
+            /** Profile Name */
+            profile_name: string | null;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "profile" | "environment" | "none";
+            /** Stale Documents */
+            stale_documents: number;
+            /** Total Documents */
+            total_documents: number;
         };
         /**
          * EmbeddingTestResult
@@ -3526,15 +3600,15 @@ export interface components {
             vendor?: string | null;
         };
         /**
-         * ReembedResult
-         * @description What a re-embed rebuilt: every document and every chunk of it — the
-         *     corpus ends at one width again.
+         * ReembedAccepted
+         * @description The re-embed enqueue's whole answer: what to poll.
          */
-        ReembedResult: {
-            /** Chunks */
-            chunks: number;
-            /** Documents */
-            documents: number;
+        ReembedAccepted: {
+            /**
+             * Job Id
+             * Format: uuid
+             */
+            job_id: string;
         };
         /**
          * RelationCreate
@@ -5049,6 +5123,26 @@ export interface operations {
             };
         };
     };
+    embedding_state_api_knowledge_embedding_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmbeddingStateRead"];
+                };
+            };
+        };
+    };
     create_entity_api_knowledge_entities_post: {
         parameters: {
             query?: never;
@@ -5486,12 +5580,12 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description Successful Response */
-            200: {
+            202: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ReembedResult"];
+                    "application/json": components["schemas"]["ReembedAccepted"];
                 };
             };
         };

@@ -25,15 +25,21 @@ from this module.
 """
 
 from collections.abc import Iterator  # noqa: TC003
-from typing import Any
+from shutil import rmtree
+from typing import TYPE_CHECKING, Any
 
 import httpx
 import pytest
 
 from app.kernel.db import testsupport
+from app.kernel.testing.catalog import TEST_CATALOG, stage_catalog_repos
 from app.kernel.testing.db_rows import reset
 from app.kernel.testing.jobs import wait_for_job
 from app.kernel.testing.stack import API_URL, ATTACH, Stack, acquire_stack
+from app.kernel.testing.vendor import FilesVendor, files_vendor
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 DATABASE = testsupport.test_database("narrare_v2_knowledge_e2e")
 
@@ -58,6 +64,11 @@ SETUP_ANSWERS: dict[str, Any] = {
 def _client() -> httpx.Client:
     """One client per call against this worker's stack — nothing to leak."""
     return httpx.Client(base_url=API_URL, timeout=30.0)
+
+
+def api_client() -> httpx.Client:
+    """The public client handle the generation leg's tests drive directly."""
+    return _client()
 
 
 def complete_setup() -> dict[str, Any]:
@@ -299,3 +310,73 @@ def installed(stack: Stack) -> Stack:
     result = complete_setup()
     delete_novel(str(result["novel_id"]))
     return stack
+
+
+@pytest.fixture(scope="session")
+def catalog_model_dir(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """The model directory this run's catalog stack downloads into.
+
+    One stable path per run, not a per-test one: the API process reads
+    ``NARRE_MODEL_DIR`` from the environment it was spawned with, so a path
+    that moved per test could not reach a stack the cache keeps alive.
+    """
+    return tmp_path_factory.mktemp("catalog-models")
+
+
+@pytest.fixture(scope="session")
+def catalog_vendor(tmp_path_factory: pytest.TempPathFactory) -> Iterator[FilesVendor]:
+    """The Hub-shaped file server serving the pinned entries' committed files.
+
+    The kernel helper stages every catalog entry's asset tree under its repo
+    path, and the vendor's bare origin is what ``NARRE_EMBEDDING_MODEL_SOURCE``
+    names. Session scope: the process tears the server down with itself, the
+    download job's whole lifetime included.
+    """
+    root = tmp_path_factory.mktemp("catalog-hub")
+    stage_catalog_repos(root)
+    with files_vendor(root) as vendor:
+        yield vendor
+
+
+@pytest.fixture(scope="module")
+def catalog_stack(catalog_vendor: FilesVendor, catalog_model_dir: Path) -> Iterator[Stack]:
+    """The knowledge stack for the generation leg: the fake environment tier
+    beside the test catalogue's download doors.
+
+    ``acquire_stack`` caches per key and ignores ``env`` on reuse, so the
+    distinct ``"knowledge-catalog"`` key is what keeps this stack from
+    inheriting the configured stack's environment. It serves the fake as the
+    environment generation (``NARRE_ALLOW_FAKE=1``) — the uploads before a
+    profile exists embed with it — and carries the test catalogue, the files
+    vendor and the stable model directory, so a download and an activation
+    run against the pinned entries without touching the shipped catalog. The
+    model directory is emptied and recreated here, so ``absent`` is the
+    guaranteed start state and no ``ready`` leaks between runs.
+    """
+    if ATTACH:
+        pytest.skip("the generation leg needs the test catalogue's environment")
+    rmtree(catalog_model_dir, ignore_errors=True)
+    catalog_model_dir.mkdir(parents=True, exist_ok=True)
+    running = acquire_stack(
+        "knowledge-catalog",
+        database=DATABASE,
+        seed_user=False,
+        env={
+            "NARRE_ALLOW_FAKE": "1",
+            "NARRE_EMBEDDING_PROVIDER": "fake",
+            "NARRE_EMBEDDING_CATALOG": str(TEST_CATALOG),
+            "NARRE_EMBEDDING_MODEL_SOURCE": catalog_vendor.base_url,
+            "NARRE_MODEL_DIR": str(catalog_model_dir),
+        },
+    )
+    yield running
+
+
+@pytest.fixture
+def installed_catalog(catalog_stack: Stack) -> Stack:
+    """Every generation-leg test starts on a freshly installed, empty
+    instance of the catalog stack — the ``installed`` walk on its own stack."""
+    reset(DATABASE)
+    result = complete_setup()
+    delete_novel(str(result["novel_id"]))
+    return catalog_stack

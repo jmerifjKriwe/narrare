@@ -703,6 +703,10 @@
             "title": "Id",
             "type": "string"
           },
+          "stale": {
+            "title": "Stale",
+            "type": "boolean"
+          },
           "title": {
             "title": "Title",
             "type": "string"
@@ -713,7 +717,8 @@
           "title",
           "created_at",
           "byte_size",
-          "chunk_count"
+          "chunk_count",
+          "stale"
         ],
         "title": "DocumentRead",
         "type": "object"
@@ -804,6 +809,55 @@
           "stale_documents"
         ],
         "title": "EmbeddingActivationResult",
+        "type": "object"
+      },
+      "EmbeddingJobRead": {
+        "description": "The last re-embed job, as the state read carries it.",
+        "properties": {
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "progress": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Progress"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "total_documents": {
+            "title": "Total Documents",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "progress",
+          "error",
+          "total_documents"
+        ],
+        "title": "EmbeddingJobRead",
         "type": "object"
       },
       "EmbeddingMismatchDetail": {
@@ -1115,7 +1169,7 @@
       },
       "EmbeddingProfileUpdate": {
         "additionalProperties": true,
-        "description": "What a patch may change: name, base URL, key, activity — nothing else.\n\n``extra=\"allow\"`` is deliberate: the snapshot's hashed columns arrive in\nthe body only as an attempt to change them, and the service must name\nthat field in its refusal — a schema with ``extra=\"forbid\"`` would turn\nthe attempt into a generic validation error instead of the snapshot's\nown sentence. An absent or empty ``api_key`` keeps the stored one;\n``is_active`` flips, ``false`` refused with the document count while\ndocuments embed.",
+        "description": "What a patch may change: name, base URL, key, activity — nothing else.\n\n``extra=\"allow\"`` is deliberate: the service must see *which* extra the\nbody carried to refuse it by name — a snapshot's hashed column gets the\nsnapshot's sentence, any other unknown field its own 422 — where\n``extra=\"forbid\"`` would fold both into a generic validation error. An\nabsent or empty ``api_key`` keeps the stored one; ``is_active`` flips,\n``false`` refused with the document count while documents embed.",
         "properties": {
           "api_key": {
             "default": "",
@@ -1160,6 +1214,84 @@
           }
         },
         "title": "EmbeddingProfileUpdate",
+        "type": "object"
+      },
+      "EmbeddingStateRead": {
+        "description": "The corpus's position: which generation serves, what is stale, what\nthe last re-embed job did. The settings section reads this one endpoint.",
+        "properties": {
+          "generation": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Generation"
+          },
+          "job": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EmbeddingJobRead"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "profile_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profile Id"
+          },
+          "profile_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profile Name"
+          },
+          "source": {
+            "enum": [
+              "profile",
+              "environment",
+              "none"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "stale_documents": {
+            "title": "Stale Documents",
+            "type": "integer"
+          },
+          "total_documents": {
+            "title": "Total Documents",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "source",
+          "profile_id",
+          "profile_name",
+          "generation",
+          "stale_documents",
+          "total_documents",
+          "job"
+        ],
+        "title": "EmbeddingStateRead",
         "type": "object"
       },
       "EmbeddingTestResult": {
@@ -3605,23 +3737,19 @@
         "title": "ProviderUpdate",
         "type": "object"
       },
-      "ReembedResult": {
-        "description": "What a re-embed rebuilt: every document and every chunk of it — the\ncorpus ends at one width again.",
+      "ReembedAccepted": {
+        "description": "The re-embed enqueue's whole answer: what to poll.",
         "properties": {
-          "chunks": {
-            "title": "Chunks",
-            "type": "integer"
-          },
-          "documents": {
-            "title": "Documents",
-            "type": "integer"
+          "job_id": {
+            "format": "uuid",
+            "title": "Job Id",
+            "type": "string"
           }
         },
         "required": [
-          "documents",
-          "chunks"
+          "job_id"
         ],
-        "title": "ReembedResult",
+        "title": "ReembedAccepted",
         "type": "object"
       },
       "RelationCreate": {
@@ -6662,6 +6790,28 @@
         ]
       }
     },
+    "/api/knowledge/embedding": {
+      "get": {
+        "description": "The corpus's position: which generation serves, how many documents\nsit outside it, and where the last re-embed job stands. The settings\nsection reads this one endpoint; the sources page's stale flags read\nthe same generation.",
+        "operationId": "embedding_state_api_knowledge_embedding_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmbeddingStateRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Embedding State",
+        "tags": [
+          "knowledge"
+        ]
+      }
+    },
     "/api/knowledge/entities": {
       "post": {
         "description": "Create an entity by hand, with its relation lines, in one transaction.\n\nReturn the entity; raise HTTP 404 for an absent or unowned novel, or\nHTTP 422 for an invalid name, type or label (``entity-invalid``), more\nthan twelve relation lines (``relation-limit``), a relation line outside\nthe novel (``relation-target-invalid``, naming the row), or a duplicate\nline (``relation-duplicate``).",
@@ -7361,14 +7511,14 @@
     },
     "/api/knowledge/reembed": {
       "post": {
-        "description": "Re-embed the corpus through the configured model: the mismatch fix.",
+        "description": "Enqueue the re-embed: the job moves the corpus into the active\ngeneration; poll ``GET /api/jobs/{job_id}`` — the row's state and the\nembedding state read are the answers.\n\nOne re-embed runs per user: a queued or running job holds the lane, and\nthe answer is HTTP 409 with the coded ``job-lane-busy`` detail naming\nit. Nothing stale answers HTTP 409 too — the corpus already sits inside\nthe active generation — and without an embedding boundary at all the\nanswer is the named ``embedding-not-configured`` 409, no job lands.",
         "operationId": "reembed_api_knowledge_reembed_post",
         "responses": {
-          "200": {
+          "202": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ReembedResult"
+                  "$ref": "#/components/schemas/ReembedAccepted"
                 }
               }
             },

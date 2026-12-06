@@ -27,44 +27,28 @@ from this module.
 import shutil
 import time
 from collections.abc import Iterator  # noqa: TC003
-from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import httpx
 import pytest
 from playwright.sync_api import Page, expect
 
 from app.kernel.db import testsupport
+from app.kernel.testing.catalog import TEST_CATALOG, stage_catalog_repos
 from app.kernel.testing.db_rows import reset
 from app.kernel.testing.release_vendor import ReleaseVendor
 from app.kernel.testing.stack import API_URL, ATTACH, WEB_URL, Stack, acquire_stack
 from app.kernel.testing.vendor import FilesVendor, files_vendor
 
+if TYPE_CHECKING:
+    from pathlib import Path
+
 DATABASE = testsupport.test_database("narrare_v2_settings_e2e")
 
-# The catalog leg's material: the pinned tiny entry's catalog and the two
-# committed files the download serves through a real HTTP server in the Hub
-# shape (the unit suite's vendor fixture shape, on the E2E stack's scale).
-TEST_CATALOG = (
-    Path(__file__).resolve().parents[3] / "kernel" / "testing" / "assets" / "test-catalog.json"
-)
-TINY_ASSETS = (
-    Path(__file__).resolve().parents[3] / "kernel" / "testing" / "assets" / "tiny-embedder"
-)
-CATALOG_REPO = "test/tiny-embedder"
-
-# The multi-file leg's material: the three-file row's own assets tree (graph,
-# external weight file, tokenizer), committed under the repo name the catalog
-# pins — every file of the entry is served, the download's adoption pass does
-# the rest.
-MULTIFILE_ASSETS = (
-    Path(__file__).resolve().parents[3]
-    / "kernel"
-    / "testing"
-    / "assets"
-    / "tiny-multifile-embedder"
-)
-MULTIFILE_REPO = "test/tiny-multifile-embedder"
+# The catalog leg's material — the pinned entries' catalog and the committed
+# files the download serves through a real HTTP server in the Hub shape (the
+# unit suite's vendor fixture shape, on the E2E stack's scale) — lives in the
+# kernel's testing helper, whose staging this suite's vendor fixture runs.
 
 # The blank path's known answers — the wizard's step-1 defaults and one of
 # each settings vocabulary, so the installed instance is a real, complete one.
@@ -443,14 +427,7 @@ def catalog_vendor(tmp_path_factory: pytest.TempPathFactory) -> Iterator[FilesVe
     whole lifetime included.
     """
     root = tmp_path_factory.mktemp("catalog-hub")
-    repo = root / CATALOG_REPO
-    repo.mkdir(parents=True)
-    shutil.copy(TINY_ASSETS / "model.onnx", repo / "model.onnx")
-    shutil.copy(TINY_ASSETS / "tokenizer.json", repo / "tokenizer.json")
-    multi_repo = root / MULTIFILE_REPO
-    multi_repo.mkdir(parents=True)
-    for asset in sorted(MULTIFILE_ASSETS.iterdir()):
-        shutil.copy(asset, multi_repo / asset.name)
+    stage_catalog_repos(root)
     with files_vendor(root) as vendor:
         yield vendor
 

@@ -5,7 +5,7 @@ from uuid import UUID  # noqa: TC003
 from sqlalchemy.ext.asyncio import AsyncSession  # noqa: TC002
 
 from app.capabilities.chat.prompts import CHAT_KEY, sources_block
-from app.kernel.embeddings import EmbeddingProvider, require_embedding_provider
+from app.kernel.embeddings import EmbeddingProvider, active_generation, require_embedding_provider
 from app.kernel.prompts import render
 from app.kernel.retrieval import Passage, PassageRepository
 
@@ -32,7 +32,10 @@ class ChatService:
         """
         embeddings = require_embedding_provider(self.embeddings)
         [vector] = await embeddings.embed([question], role="query")
-        passages = await self.passages.search(vector, limit)
+        # The same generation the knowledge base reads: chat cites exactly
+        # the corpus the active profile (or the environment) serves.
+        generation = await active_generation(self.session, self.user_id)
+        passages = await self.passages.search(vector, limit, generation)
         prompt = await render(
             self.session,
             self.user_id,

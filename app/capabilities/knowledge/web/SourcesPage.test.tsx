@@ -82,6 +82,7 @@ function docRow(overrides: Partial<KnowledgeDocument> & { id: string; title: str
     created_at: "2026-10-14T10:00:00Z",
     byte_size: 4_200_000,
     chunk_count: 142,
+    stale: false,
     ...overrides,
   };
 }

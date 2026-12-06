@@ -37,7 +37,6 @@ from app.capabilities.knowledge.schemas import (
     EntityUpdate,
     EvidenceRead,
     FindingRead,
-    ReembedResult,
     RelationPatch,
     Resolution,
 )
@@ -55,8 +54,22 @@ from app.kernel.contracts.models import (
     User,
 )
 from app.kernel.db.sqlstate import FOREIGN_KEY_VIOLATION, UNIQUE_VIOLATION
-from app.kernel.embeddings import EmbeddingProvider, require_embedding_provider
-from app.kernel.jobs import Job, JobLaneBusyError, active_job, enqueue, lock_enqueue_lane
+from app.kernel.embeddings import (
+    EmbeddingProvider,
+    active_generation,
+    require_embedding_provider,
+)
+from app.kernel.embeddings.state import REEMBED_JOB_KIND, EmbeddingState
+from app.kernel.embeddings.state import embedding_state as read_embedding_state
+from app.kernel.errors import ErrorCode, NotConfiguredError
+from app.kernel.jobs import (
+    Job,
+    JobLaneBusyError,
+    active_job,
+    enqueue,
+    enqueue_once,
+    lock_enqueue_lane,
+)
 from app.kernel.jobs.models import RUNNING
 from app.kernel.llm.resolution import require_provider
 from app.kernel.retrieval import EmbeddingMismatchError, Passage, PassageRepository
@@ -75,6 +88,11 @@ class EmptyDocumentError(Exception):
 
 class DocumentTooLargeError(Exception):
     """The upload is larger than MAX_UPLOAD_BYTES."""
+
+
+class NothingStaleError(Exception):
+    """Every document already sits inside the active generation; there is
+    nothing for the re-embed job to move."""
 
 
 class NotFoundError(Exception):
@@ -292,10 +310,15 @@ class KnowledgeService:
         embeddings = require_embedding_provider(self.embeddings)
         vectors = await embeddings.embed(chunks)
         width = len(vectors[0])
-        stored = await self.passages.stored_width()
+        # The stamp decides the generation before the width guard runs: the
+        # new document joins the active generation, so only that generation's
+        # own width can refuse it — another generation's corpus is not this
+        # document's corpus, whatever its width.
+        generation = await active_generation(self.session, self.user_id)
+        stored = await self.passages.stored_width(generation)
         if stored is not None and stored != width:
             raise EmbeddingMismatchError(stored, width)
-        document = await self.documents.create(title, width, byte_size)
+        document = await self.documents.create(title, width, byte_size, generation)
         await self.chunks.create_many(document.id, chunks, vectors)
         await self.session.commit()
         return document
@@ -319,31 +342,50 @@ class KnowledgeService:
     async def search(self, query: str, limit: int) -> Sequence[Passage]:
         embeddings = require_embedding_provider(self.embeddings)
         [vector] = await embeddings.embed([query], role="query")
-        return await self.passages.search(vector, limit)
+        generation = await active_generation(self.session, self.user_id)
+        return await self.passages.search(vector, limit, generation)
 
-    async def reembed(self) -> ReembedResult:
-        """Re-embed every chunk through the configured model.
+    async def embedding_state(self) -> EmbeddingState:
+        """The corpus's position: which generation serves, what is stale,
+        what the last re-embed job did. The kernel's read — no provider is
+        built, so the answer costs a few queries and never loads a model."""
+        return await read_embedding_state(self.session, self.user_id)
 
-        The fix the mismatch refusal asks for: chunk texts are stored, so this
-        is a pure data operation — no upload, no schema change. The corpus ends
-        at one width again, the one the configured model answers with.
+    async def enqueue_reembed(self) -> Job:
+        """Enqueue the job that moves the corpus into the active generation.
+
+        Nothing more (D14): the request computes the stale count, refuses a
+        whole corpus, and enqueues once under the user's lane. The payload
+        freezes the generation the job moves *to* — ``profile_id`` and the
+        ``total_documents`` the progress percentage divides by — so a
+        profile switched mid-job is the handler's re-read verdict, not this
+        payload's drift. One job runs per user (subjects empty, the lane is
+        the user's own), and ``enqueue_once`` commits either way.
+
+        Commit and return the job. Raise SetupRequiredError if the user is
+        missing, NotConfiguredError when no embedding boundary serves at
+        all, or NothingStaleError when nothing is stale.
         """
         if await self.session.get(User, self.user_id) is None:
             raise SetupRequiredError
-        embeddings = require_embedding_provider(self.embeddings)
-        documents = await self.documents.list()
-        chunk_count = 0
-        for document in documents:
-            chunks = await self.chunks.of_document(document.id)
-            if not chunks:
-                continue
-            vectors = await embeddings.embed([chunk.text for chunk in chunks])
-            for chunk, vector in zip(chunks, vectors, strict=True):
-                chunk.embedding = list(vector)
-            document.embedding_width = len(vectors[0])
-            chunk_count += len(chunks)
-        await self.session.commit()
-        return ReembedResult(documents=len(documents), chunks=chunk_count)
+        state = await read_embedding_state(self.session, self.user_id)
+        if state.source == "none":
+            # No boundary serves the move — the refusal the upload answers
+            # too, before the lane ever sees the row.
+            raise NotConfiguredError(ErrorCode.EMBEDDING_NOT_CONFIGURED)
+        if state.stale_documents == 0:
+            raise NothingStaleError
+        return await enqueue_once(
+            self.session,
+            self.user_id,
+            REEMBED_JOB_KIND,
+            {
+                "profile_id": str(state.generation) if state.generation else None,
+                "total_documents": state.stale_documents,
+            },
+            lane=f"knowledge-reembed:{self.user_id}",
+            subjects={},
+        )
 
     async def _own_novel(self, novel_id: UUID) -> Novel:
         """The novel or NotFoundError — every list below answers per novel.
