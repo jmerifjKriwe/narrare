@@ -230,12 +230,11 @@ export function useActivateEmbeddingProfile(): UseMutationResult<EmbeddingProfil
     mutationFn: async ({ id }) => {
       const { data, error, response } = await client.PATCH("/api/settings/embedding-profiles/{profile_id}", {
         params: { path: { profile_id: id } },
-        // The body carries the activity change ONLY: an explicitly supplied
-        // api_key — even the empty string — rides model_fields_set onto the
-        // wire, and an onnx profile refuses any carried key field (a
-        // downloaded model's row would 422). The field's omission is the
-        // wire's own "keep the stored one".
-        body: { is_active: true } as unknown as { api_key: string; is_active: boolean },
+        // The body carries the activity change ONLY: an explicitly carried
+        // non-empty api_key would ride model_fields_set onto the wire, and
+        // an onnx profile refuses a carried key field. The field's omission
+        // (or null, or empty) is the wire's own "keep the stored one".
+        body: { is_active: true },
       });
       if (!response.ok || !data) throw enrich({ response, error }, "embedding activation");
       return data;

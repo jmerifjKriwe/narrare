@@ -591,7 +591,8 @@ class EmbeddingProfileUpdate(BaseModel):
     body carried to refuse it by name — a snapshot's hashed column gets the
     snapshot's sentence, any other unknown field its own 422 — where
     ``extra="forbid"`` would fold both into a generic validation error. An
-    absent or empty ``api_key`` keeps the stored one; ``is_active`` flips,
+    absent, empty or null ``api_key`` keeps the stored one (a non-empty
+    string replaces it, endpoint profiles only); ``is_active`` flips,
     ``false`` refused with the document count while documents embed.
     """
 
@@ -599,7 +600,7 @@ class EmbeddingProfileUpdate(BaseModel):
 
     name: str | None = Field(default=None, min_length=1, max_length=120)
     base_url: str | None = Field(default=None, max_length=500)
-    api_key: str = ""
+    api_key: str | None = None
     is_active: bool | None = None
 
 

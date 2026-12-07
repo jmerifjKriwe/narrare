@@ -2552,15 +2552,13 @@ export interface components {
          *     body carried to refuse it by name — a snapshot's hashed column gets the
          *     snapshot's sentence, any other unknown field its own 422 — where
          *     ``extra="forbid"`` would fold both into a generic validation error. An
-         *     absent or empty ``api_key`` keeps the stored one; ``is_active`` flips,
+         *     absent, empty or null ``api_key`` keeps the stored one (a non-empty
+         *     string replaces it, endpoint profiles only); ``is_active`` flips,
          *     ``false`` refused with the document count while documents embed.
          */
         EmbeddingProfileUpdate: {
-            /**
-             * Api Key
-             * @default
-             */
-            api_key: string;
+            /** Api Key */
+            api_key?: string | null;
             /** Base Url */
             base_url?: string | null;
             /** Is Active */

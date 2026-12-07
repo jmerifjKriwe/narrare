@@ -551,8 +551,82 @@ async def test_an_onnx_row_refuses_the_endpoint_fields(client: AsyncClient) -> N
         )
         assert response.status_code == 422
         assert response.json()["detail"][0]["loc"] == ["body", field]
+    # The normalization strips only a falsy api_key: a non-empty carried
+    # string beside the activity change still refuses, by field name.
+    combined = await client.patch(
+        f"/api/settings/embedding-profiles/{profile_id}",
+        json={"is_active": True, "api_key": "sk-test-secret"},
+    )
+    assert combined.status_code == 422
+    assert combined.json()["detail"][0]["loc"] == ["body", "api_key"]
     body = (await _list(client))[0]
     assert body["has_key"] is False and body["base_url"] is None
+
+
+async def test_an_onnx_row_keeps_on_a_null_or_empty_carried_key(
+    client: AsyncClient,
+) -> None:
+    """A carried null or empty api_key means keep, not a key field: the
+    snapshot gate refuses only a NON-empty carried string for an onnx
+    profile, and the keep leaves the row untouched while the flip lands."""
+    for key_value in (None, ""):
+        async with Session() as session:
+            row = await create_profile(session, LOCAL_USER_ID, _onnx_values())
+            await session.commit()
+            profile_id = row.id
+        payload: dict[str, Any] = {"is_active": True}
+        if key_value is None:
+            payload["api_key"] = None
+        else:
+            payload["api_key"] = key_value
+        response = await client.patch(
+            f"/api/settings/embedding-profiles/{profile_id}", json=payload
+        )
+        assert response.status_code == 200, response.text
+        body = response.json()
+        assert body["is_active"] is True
+        assert body["has_key"] is False
+        rows = await _list(client)
+        assert rows[0]["has_key"] is False
+
+
+async def test_an_endpoint_row_keeps_its_stored_key_on_an_empty_patch_key(
+    client: AsyncClient, profile: EmbeddingProfile
+) -> None:
+    """Today's truth, pinned: an explicitly empty api_key keeps the stored
+    one — a stored key survives the keep, it is not cleared."""
+    stored = await client.patch(
+        f"/api/settings/embedding-profiles/{profile.id}", json={"api_key": "sk-stored-secret"}
+    )
+    assert stored.status_code == 200
+    assert (await _list(client))[0]["has_key"] is True
+    keep = await client.patch(
+        f"/api/settings/embedding-profiles/{profile.id}", json={"api_key": ""}
+    )
+    assert keep.status_code == 200
+    assert (await _list(client))[0]["has_key"] is True
+
+
+async def test_an_endpoint_row_keeps_its_stored_key_on_a_null_patch_key(
+    client: AsyncClient, profile: EmbeddingProfile
+) -> None:
+    """The null keep beside the activity change: the falsy normalization
+    mirrors the onnx pin on the endpoint surface — the stored key survives
+    the flip's combined patch."""
+    stored = await client.patch(
+        f"/api/settings/embedding-profiles/{profile.id}", json={"api_key": "sk-stored-secret"}
+    )
+    assert stored.status_code == 200
+    assert (await _list(client))[0]["has_key"] is True
+    keep_and_flip = await client.patch(
+        f"/api/settings/embedding-profiles/{profile.id}",
+        json={"is_active": True, "api_key": None},
+    )
+    assert keep_and_flip.status_code == 200
+    body = keep_and_flip.json()
+    assert body["is_active"] is True
+    assert body["has_key"] is True
+    assert (await _list(client))[0]["has_key"] is True
 
 
 async def test_the_test_answers_a_refused_onnx_construction_as_data(
