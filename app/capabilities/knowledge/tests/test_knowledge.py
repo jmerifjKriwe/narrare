@@ -15,7 +15,7 @@ from app.capabilities.knowledge import jobs as knowledge_jobs
 from app.capabilities.knowledge.chunking import chunk_text
 from app.capabilities.knowledge.service import KnowledgeService
 from app.kernel.auth import LOCAL_USER_ID
-from app.kernel.contracts.models import Document, User
+from app.kernel.contracts.models import Chapter, Document, Novel, User
 from app.kernel.db.session import Session
 from app.kernel.db.testsupport import seed_user
 from app.kernel.embeddings import (
@@ -788,13 +788,72 @@ async def test_a_disabled_user_ends_the_reembed_as_failed_naming_the_switch(
     profile's activation makes it stale, and only then does the switch
     stand — so the handler, not the enqueue, is what meets the sentinel."""
     await activate(profile)
+    await _switch_ai_off()
+
+    job = await service.enqueue_reembed()
+    job = await run_job(job.id)
+
+    assert job.status == "failed"
+    assert "switched off" in str(job.error)
+    assert job.retry_count == 1  # the lane's one re-run stayed unspent
+
+
+async def _seed_novel() -> Novel:
+    """A novel row, straight through the session — the consistency job's subject."""
+    async with Session() as session:
+        novel = Novel(user_id=LOCAL_USER_ID, title="Der Nebel")
+        session.add(novel)
+        await session.commit()
+        return novel
+
+
+async def _seed_chapter(novel: Novel) -> Chapter:
+    """One chapter of the novel — the extraction job's subject."""
+    async with Session() as session:
+        chapter = Chapter(novel_id=novel.id, title="Ankunft", position=1, user_id=LOCAL_USER_ID)
+        session.add(chapter)
+        await session.commit()
+        return chapter
+
+
+async def _switch_ai_off() -> None:
+    """The user's own switch, on: the suite's seeded local user is the row."""
     async with Session() as session:
         user = await session.get(User, LOCAL_USER_ID)
         assert user is not None
         user.ai_disabled = True
         await session.commit()
 
-    job = await service.enqueue_reembed()
+
+async def test_a_disabled_user_ends_the_extraction_as_failed_naming_the_switch(
+    service: KnowledgeService,
+) -> None:
+    """A job enqueued before the switch stands meets the sentinel at run
+    time — the race the enqueue pre-check cannot cover. The refusal is a
+    choice no retry can fix: the job ends failed naming the switch, and the
+    lane's re-run stays unspent (spec §5.2's named race guard, for the new
+    code)."""
+    novel = await _seed_novel()
+    chapter = await _seed_chapter(novel)
+    job = await service.enqueue_extraction(novel.id, chapter.id)
+    await _switch_ai_off()
+
+    job = await run_job(job.id)
+
+    assert job.status == "failed"
+    assert "switched off" in str(job.error)
+    assert job.retry_count == 1  # the lane's one re-run stayed unspent
+
+
+async def test_a_disabled_user_ends_the_consistency_check_as_failed_naming_the_switch(
+    service: KnowledgeService,
+) -> None:
+    """The consistency runner's twin: enqueued with AI on, run with it off —
+    the job ends failed naming the switch, the re-run unspent."""
+    novel = await _seed_novel()
+    job = await service.enqueue_consistency(novel.id)
+    await _switch_ai_off()
+
     job = await run_job(job.id)
 
     assert job.status == "failed"
