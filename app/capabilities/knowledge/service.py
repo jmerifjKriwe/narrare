@@ -55,6 +55,7 @@ from app.kernel.contracts.models import (
 )
 from app.kernel.db.sqlstate import FOREIGN_KEY_VIOLATION, UNIQUE_VIOLATION
 from app.kernel.embeddings import (
+    AiDisabled,
     EmbeddingProvider,
     active_generation,
     require_embedding_provider,
@@ -270,7 +271,10 @@ def job_lane(user_id: UUID, kind: str, novel_id: UUID) -> str:
 
 class KnowledgeService:
     def __init__(
-        self, session: AsyncSession, user_id: UUID, embeddings: EmbeddingProvider | None
+        self,
+        session: AsyncSession,
+        user_id: UUID,
+        embeddings: EmbeddingProvider | AiDisabled | None,
     ) -> None:
         """Bind knowledge operations to this user's session and embedding provider."""
         self.session = session

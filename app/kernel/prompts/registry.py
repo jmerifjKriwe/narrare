@@ -31,7 +31,7 @@ from uuid import UUID  # noqa: TC003  the dataclass fields evaluate
 from sqlalchemy.ext.asyncio import AsyncSession  # noqa: TC002  the context's field evaluates
 
 from app.kernel.embeddings.contract import EmbeddingProvider  # noqa: TC001  the context's field
-from app.kernel.llm.resolution import ResolvedProvider  # noqa: TC001  the context's field
+from app.kernel.llm.resolution import AiDisabled, ResolvedProvider  # noqa: TC001  the context's field
 
 REASONS: tuple[str, ...] = (
     "syntax",
@@ -92,7 +92,7 @@ class LiveTestContext:
     novel_id: UUID | None
     source: str | None
     resolved: ResolvedProvider
-    embeddings: EmbeddingProvider | None
+    embeddings: EmbeddingProvider | AiDisabled | None
 
 
 @dataclass(frozen=True)

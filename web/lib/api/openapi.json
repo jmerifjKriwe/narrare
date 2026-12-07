@@ -751,7 +751,7 @@
         "type": "object"
       },
       "DriverRead": {
-        "description": "The instance's driver kind as one word: what actually answers.\n\n``unconfigured`` while no assignable task is served; ``fake`` while every\nserving tier is the local fake adapter — the cascade's floor or a stored\nfake row; ``configured`` once any provider adapter serves one.\n``fakeAllowed`` carries the development switch's own answer, so no face\nhas to guess whether a fake is a development choice or an absence. The\noffline card claims a local driver only on ``fake``, and a stored fake\nrow without the switch reads ``unconfigured``. The read is the tasks\nread's own resolution reduced to this word, never a second derivation,\nso it can never disagree with the task list's rows — and it fails as the\ntasks read fails: a provider whose key its tier can no longer produce is\nthe 502 the router maps.",
+        "description": "The instance's driver kind as one word: what actually answers.\n\n``unconfigured`` while no assignable task is served; ``fake`` while every\nserving tier is the local fake adapter — the cascade's floor or a stored\nfake row; ``configured`` once any provider adapter serves one;\n``disabled`` while the user's own AI switch stands — the row read before\nthe cascade, because what may answer shadows every tier's word.\n``fakeAllowed`` carries the development switch's own answer, so no face\nhas to guess whether a fake is a development choice or an absence. The\noffline card claims a local driver only on ``fake``, and a stored fake\nrow without the switch reads ``unconfigured``. The read is the tasks\nread's own resolution reduced to this word, never a second derivation,\nso it can never disagree with the task list's rows — and it fails as the\ntasks read fails: a provider whose key its tier can no longer produce is\nthe 502 the router maps.",
         "properties": {
           "fakeAllowed": {
             "title": "Fakeallowed",
@@ -761,7 +761,8 @@
             "enum": [
               "fake",
               "configured",
-              "unconfigured"
+              "unconfigured",
+              "disabled"
             ],
             "title": "Kind",
             "type": "string"
@@ -4839,6 +4840,17 @@
       },
       "SettingsRead": {
         "properties": {
+          "ai_disabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ai Disabled"
+          },
           "ai_role": {
             "anyOf": [
               {
@@ -4960,7 +4972,8 @@
           "author_typology",
           "dramatic_form",
           "ai_role",
-          "canon_strictness"
+          "canon_strictness",
+          "ai_disabled"
         ],
         "title": "SettingsRead",
         "type": "object"
@@ -5007,6 +5020,17 @@
       },
       "SettingsUpdate": {
         "properties": {
+          "ai_disabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ai Disabled"
+          },
           "ai_role": {
             "anyOf": [
               {
@@ -9065,7 +9089,7 @@
         ]
       },
       "patch": {
-        "description": "The preference row's write in one transaction: the locale is always\ncarried (present-and-nullable — a ``null`` hands it back to the browser,\nan absent one is the schema's refusal); the author name, the daily goal\nand the atelier's four wizard defaults are partial — a carried ``null``\nclears, an absent field keeps.",
+        "description": "The preference row's write in one transaction: the locale is always\ncarried (present-and-nullable — a ``null`` hands it back to the browser,\nan absent one is the schema's refusal); the author name, the daily goal\nand the atelier's four wizard defaults are partial — a carried ``null``\nclears, an absent field keeps. The AI switch is partial without the\nnull: a carried boolean sets it, an absent field keeps it, and a carried\n``null`` is the schema's refusal — a switch has no third state.",
         "operationId": "update_settings_api_settings_patch",
         "requestBody": {
           "content": {
@@ -9187,7 +9211,7 @@
     },
     "/api/settings/driver": {
       "get": {
-        "description": "The instance's driver kind as one word, and whether fakes are allowed:\n``unconfigured`` while nothing serves, ``fake`` while every serving tier\nis the fake adapter, else ``configured``.\n\nThe offline card's one-word truth, the tasks read's own resolution\nreduced — so its failure is the tasks read's failure: a provider whose\nkey its tier can no longer produce fails the read by name (502, the\nsame mapping as the tasks read), and the card claims nothing. The\nswitch's own answer rides beside the word.",
+        "description": "The instance's driver kind as one word, and whether fakes are allowed:\n``unconfigured`` while nothing serves, ``fake`` while every serving tier\nis the fake adapter, ``disabled`` while the user's own AI switch stands,\nelse ``configured``.\n\nThe offline card's one-word truth, the tasks read's own resolution\nreduced — so its failure is the tasks read's failure: a provider whose\nkey its tier can no longer produce fails the read by name (502, the\nsame mapping as the tasks read), and the card claims nothing. The\nswitch's own answer rides beside the word.",
         "operationId": "get_driver_api_settings_driver_get",
         "responses": {
           "200": {

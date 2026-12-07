@@ -39,9 +39,11 @@ class SettingsService:
         ``model_fields_set`` tells a carried ``null`` (the cleared state)
         from an absent field (no change — the language switchers carry the
         locale alone). The atelier's four wizard defaults follow the same
-        rule. What the body carries lands together or not at all. The theme
-        keeps its own door (``write_theme``), and the write touches only the
-        row of the user this service was built for.
+        rule, and the AI switch too: absent keeps, a carried boolean sets —
+        a carried ``null`` is refused by the schema, never stored. What the
+        body carries lands together or not at all. The theme keeps its own
+        door (``write_theme``), and the write touches only the row of the
+        user this service was built for.
         """
         user = await self.session.get(User, self.user_id)
         if user is None:
@@ -69,6 +71,12 @@ class SettingsService:
             user.ai_role = update.ai_role
         if "canon_strictness" in update.model_fields_set:
             user.canon_strictness = update.canon_strictness
+        # The AI switch (PR 3a), the same partial rule minus the null: the
+        # schema refuses a carried ``null`` (a switch has no third state), so
+        # a carried value is always a bool here.
+        if "ai_disabled" in update.model_fields_set:
+            assert update.ai_disabled is not None  # the schema refuses the carried null
+            user.ai_disabled = update.ai_disabled
         await self.session.commit()
         return user
 

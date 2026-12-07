@@ -954,7 +954,9 @@ export interface paths {
          *     carried (present-and-nullable — a ``null`` hands it back to the browser,
          *     an absent one is the schema's refusal); the author name, the daily goal
          *     and the atelier's four wizard defaults are partial — a carried ``null``
-         *     clears, an absent field keeps.
+         *     clears, an absent field keeps. The AI switch is partial without the
+         *     null: a carried boolean sets it, an absent field keeps it, and a carried
+         *     ``null`` is the schema's refusal — a switch has no third state.
          */
         patch: operations["update_settings_api_settings_patch"];
         trace?: never;
@@ -1014,7 +1016,8 @@ export interface paths {
          * Get Driver
          * @description The instance's driver kind as one word, and whether fakes are allowed:
          *     ``unconfigured`` while nothing serves, ``fake`` while every serving tier
-         *     is the fake adapter, else ``configured``.
+         *     is the fake adapter, ``disabled`` while the user's own AI switch stands,
+         *     else ``configured``.
          *
          *     The offline card's one-word truth, the tasks read's own resolution
          *     reduced — so its failure is the tasks read's failure: a provider whose
@@ -2353,7 +2356,9 @@ export interface components {
          *
          *     ``unconfigured`` while no assignable task is served; ``fake`` while every
          *     serving tier is the local fake adapter — the cascade's floor or a stored
-         *     fake row; ``configured`` once any provider adapter serves one.
+         *     fake row; ``configured`` once any provider adapter serves one;
+         *     ``disabled`` while the user's own AI switch stands — the row read before
+         *     the cascade, because what may answer shadows every tier's word.
          *     ``fakeAllowed`` carries the development switch's own answer, so no face
          *     has to guess whether a fake is a development choice or an absence. The
          *     offline card claims a local driver only on ``fake``, and a stored fake
@@ -2370,7 +2375,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "fake" | "configured" | "unconfigured";
+            kind: "fake" | "configured" | "unconfigured" | "disabled";
         };
         /**
          * EmbeddingActivationRequest
@@ -4188,6 +4193,8 @@ export interface components {
         };
         /** SettingsRead */
         SettingsRead: {
+            /** Ai Disabled */
+            ai_disabled: boolean | null;
             /** Ai Role */
             ai_role: string | null;
             /** Author Name */
@@ -4221,6 +4228,8 @@ export interface components {
         };
         /** SettingsUpdate */
         SettingsUpdate: {
+            /** Ai Disabled */
+            ai_disabled?: boolean | null;
             /** Ai Role */
             ai_role?: string | null;
             /** Author Name */

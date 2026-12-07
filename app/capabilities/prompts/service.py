@@ -372,7 +372,7 @@ class PromptService:
         key: str,
         content: str | None,
         novel_id: UUID | None,
-        embeddings: EmbeddingProvider | None,
+        embeddings: EmbeddingProvider | AiDisabled | None,
     ) -> LiveTestPrepared:
         """Gate the draft, resolve the key's task, assemble the real context.
 

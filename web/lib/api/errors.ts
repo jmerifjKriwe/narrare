@@ -89,10 +89,7 @@ export function isNetworkFailure(error: unknown): boolean {
  * Exhaustive by type: a new code cannot arrive without a sentence.
  */
 export const CODE_KEY: Record<ErrorCode, MessageKey> = {
-  // The kernel can already send `ai-disabled` (PR 3a Task 2), but no surface
-  // can set the flag yet, so it rides the generic sentence here; Task 3 gives
-  // it `errors.aiDisabled`, its own texts and the setup path.
-  "ai-disabled": "errors.refused",
+  "ai-disabled": "errors.aiDisabled",
   archive_invalid: "errors.refused",
   "budget-refused": "errors.budgetRefused",
   "default-profile": "errors.defaultProfile",
@@ -128,11 +125,13 @@ export const CODE_KEY: Record<ErrorCode, MessageKey> = {
   unknown: "errors.unexpected",
 };
 
-/** The path to the AI rules for the two codes a missing model raises. A
- *  surface shows its notice with a link here; every other code has no setup
- *  door of its own (`null`). */
+/** The path to the AI rules for the codes a missing or switched-off AI
+ *  raises. A surface shows its notice with a link here; every other code has
+ *  no setup door of its own (`null`). */
 export function aiSetupPath(code: ErrorCode): string | null {
-  return code === "llm-not-configured" || code === "embedding-not-configured"
+  return code === "ai-disabled" ||
+    code === "llm-not-configured" ||
+    code === "embedding-not-configured"
     ? "/settings/ai-regeln"
     : null;
 }

@@ -49,7 +49,7 @@ SSE_HEADERS = {"Cache-Control": "no-cache"}
 
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
 UserDep = Annotated[UUID, Depends(current_user_id)]
-EmbeddingsDep = Annotated[EmbeddingProvider | None, Depends(get_embedding_provider)]
+EmbeddingsDep = Annotated[EmbeddingProvider | AiDisabled | None, Depends(get_embedding_provider)]
 
 
 def _service(session: SessionDep, user_id: UserDep, embeddings: EmbeddingsDep) -> ChatService:

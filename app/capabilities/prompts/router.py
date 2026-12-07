@@ -46,7 +46,7 @@ from app.capabilities.prompts.service import (
 )
 from app.kernel.auth import current_user_id
 from app.kernel.db.session import get_session
-from app.kernel.embeddings import EmbeddingProvider, get_embedding_provider
+from app.kernel.embeddings import AiDisabled, EmbeddingProvider, get_embedding_provider
 from app.kernel.errors import ErrorCode, NotConfiguredError, coded_detail
 from app.kernel.llm.audit import audited_stream
 from app.kernel.llm.contract import CompletionEvent, CompletionRequest, Message, error_code
@@ -63,7 +63,7 @@ SSE_HEADERS = {"Cache-Control": "no-cache"}
 
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
 UserDep = Annotated[UUID, Depends(current_user_id)]
-EmbeddingsDep = Annotated[EmbeddingProvider | None, Depends(get_embedding_provider)]
+EmbeddingsDep = Annotated[EmbeddingProvider | AiDisabled | None, Depends(get_embedding_provider)]
 
 
 def _service(session: SessionDep, user_id: UserDep) -> PromptService:

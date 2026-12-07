@@ -45,7 +45,7 @@ from app.capabilities.knowledge.service import (
 )
 from app.kernel.auth import SetupRequiredError, current_user_id
 from app.kernel.db.session import get_session
-from app.kernel.embeddings import EmbeddingProvider, get_embedding_provider
+from app.kernel.embeddings import AiDisabled, EmbeddingProvider, get_embedding_provider
 from app.kernel.errors import ErrorCode, NotConfiguredError, coded, coded_detail
 from app.kernel.jobs import JobLaneBusyError
 from app.kernel.retrieval import EmbeddingMismatchError
@@ -55,7 +55,7 @@ router = APIRouter(prefix="/api/knowledge", tags=["knowledge"])
 
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
 UserDep = Annotated[UUID, Depends(current_user_id)]
-EmbeddingsDep = Annotated[EmbeddingProvider | None, Depends(get_embedding_provider)]
+EmbeddingsDep = Annotated[EmbeddingProvider | AiDisabled | None, Depends(get_embedding_provider)]
 
 
 def _service(session: SessionDep, user_id: UserDep) -> KnowledgeService:

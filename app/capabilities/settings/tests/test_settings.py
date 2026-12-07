@@ -8,7 +8,9 @@ carried ``null`` clears them back to the email label and no goal, and an
 absent field keeps the stored answer — the language switchers carry the
 locale alone, and their body stays the contract it always was. The atelier's
 four wizard defaults (#905) ride the same row under the same rule: absent
-keeps, a carried ``null`` clears.
+keeps, a carried ``null`` clears. The AI switch (PR 3a) rides the row too,
+but it is a boolean: absent keeps, carried ``true`` or ``false`` sets, and a
+carried ``null`` is refused — a switch has no third state to clear into.
 """
 
 from uuid import UUID
@@ -51,8 +53,9 @@ UNSET = {
     "dramatic_form": None,
     "ai_role": None,
     "canon_strictness": None,
+    "ai_disabled": False,
 }
-FRESH = UNSET | {"update_check_interval_days": None}
+FRESH = UNSET | {"update_check_interval_days": None, "ai_disabled": None}
 
 # One of each atelier answer (the wizard's own values), written and cleared
 # together by the tests below.
@@ -360,6 +363,31 @@ async def test_an_absent_update_check_interval_keeps_the_stored_answer() -> None
         switched = await client.patch("/api/settings", json={"locale": "de"})
         assert switched.status_code == 200
         assert switched.json()["update_check_interval_days"] == 3
+
+
+async def test_the_ai_switch_round_trips_and_a_carried_null_is_refused() -> None:
+    """The AI switch (PR 3a) is the row's boolean: carried ``true`` or
+    ``false`` sets it, an absent field keeps the stored answer, and a carried
+    ``null`` is the schema's refusal — a switch has no third state to clear
+    into, and a refusal changes nothing."""
+    async with _client() as client:
+        written = await client.patch("/api/settings", json={"locale": None, "ai_disabled": True})
+        assert written.status_code == 200
+        assert written.json() == UNSET | {"ai_disabled": True}
+        assert (await client.get("/api/settings")).json() == UNSET | {"ai_disabled": True}
+
+        kept = await client.patch("/api/settings", json={"locale": None})
+        assert kept.status_code == 200
+        assert kept.json()["ai_disabled"] is True
+
+        refused = await client.patch("/api/settings", json={"locale": None, "ai_disabled": None})
+        assert refused.status_code == 422
+        assert any(entry["loc"] == ["body", "ai_disabled"] for entry in refused.json()["detail"])
+        assert (await client.get("/api/settings")).json() == UNSET | {"ai_disabled": True}
+
+        off = await client.patch("/api/settings", json={"locale": None, "ai_disabled": False})
+        assert off.status_code == 200
+        assert off.json() == UNSET
 
 
 async def test_the_read_carries_an_unanswered_atelier_as_null() -> None:

@@ -28,6 +28,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession  # noqa: TC002
 
 from app.kernel.configuration import fakes_allowed
+from app.kernel.contracts.models import User
 from app.kernel.llm.audit import audited_stream
 from app.kernel.llm.catalog import ModelInfo, effective_info
 from app.kernel.llm.contract import CompletionRequest
@@ -578,18 +579,24 @@ class ModelService:
             )
         return rows
 
-    async def driver(self) -> Literal["fake", "configured", "unconfigured"]:
+    async def driver(self) -> Literal["fake", "configured", "unconfigured", "disabled"]:
         """The instance's driver kind: the tasks read's own answer, reduced.
 
         ``"unconfigured"`` while nothing serves any assignable task,
         ``"fake"`` while every serving tier is the fake adapter — the
-        cascade's floor or a stored fake row — else ``"configured"``. The
-        reduction runs over :meth:`tasks`, the one resolution path: no
-        second cascade exists to drift from it, and a provider whose key its
-        tier can no longer produce fails here as it fails there, before the
-        word is spoken. Audit-only keys name no driver and are skipped, as
-        there.
+        cascade's floor or a stored fake row — else ``"configured"``.
+        ``"disabled"`` while the user's own AI switch stands: the row is
+        read before the reduction, because a switched-off user's rows all
+        read ``none`` and would speak ``"unconfigured"`` — the word names
+        what may answer, and the switch shadows every tier. The reduction
+        runs over :meth:`tasks`, the one resolution path: no second cascade
+        exists to drift from it, and a provider whose key its tier can no
+        longer produce fails here as it fails there, before the word is
+        spoken. Audit-only keys name no driver and are skipped, as there.
         """
+        user = await self.session.get(User, self.user_id)
+        if user is not None and user.ai_disabled:
+            return "disabled"
         kinds = {row.kind for row in await self.tasks() if row.assignable}
         if kinds <= {"none"}:
             return "unconfigured"

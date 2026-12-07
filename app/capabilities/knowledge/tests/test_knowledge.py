@@ -28,6 +28,7 @@ from app.kernel.embeddings.provision import activate as activate_generation
 from app.kernel.embeddings.provision import create_profile
 from app.kernel.jobs.models import Job
 from app.kernel.jobs.worker import Worker
+from app.kernel.llm.resolution import AiDisabled
 from app.kernel.retrieval import EmbeddingMismatchError
 from app.kernel.testing.streams import RecordingEmbeddings
 
@@ -531,7 +532,7 @@ async def test_the_stamp_pairs_with_the_generation_that_made_the_vectors(
     second = await _new_profile("Zweites")
     await activate(profile)
     embeddings = service.embeddings
-    assert embeddings is not None
+    assert embeddings is not None and not isinstance(embeddings, AiDisabled)
     monkeypatch.setattr(service, "embeddings", _FlipsActiveOnEmbed(embeddings, second.id))
     document = await service.ingest("Neu", "eins zwei drei")
     assert document.embedding_profile_id == profile.id
