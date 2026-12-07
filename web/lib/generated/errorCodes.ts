@@ -5,6 +5,7 @@
 // unnoticed.
 
 export const ERROR_CODES = [
+  "ai-disabled",
   "archive_invalid",
   "budget-refused",
   "default-profile",

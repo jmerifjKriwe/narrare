@@ -2717,7 +2717,7 @@ export interface components {
          *     serializes as itself.
          * @enum {string}
          */
-        ErrorCode: "archive_invalid" | "budget-refused" | "default-profile" | "document-empty" | "embedding-mismatch" | "embedding-not-configured" | "entity-invalid" | "entity-type-required" | "entity-type-unknown" | "extraction-failed" | "job-lane-busy" | "key-unavailable" | "llm-not-configured" | "mode-unknown" | "model-not-found" | "no-context" | "not-found" | "order_mismatch" | "output-profile" | "prompt-refused" | "provider-auth" | "provider-error" | "provider-has-models" | "provider-unavailable" | "rate-limited" | "relation-duplicate" | "relation-limit" | "relation-target-invalid" | "scene_conflict" | "session-closed" | "suggestion-mismatch" | "target_not_empty" | "unknown";
+        ErrorCode: "ai-disabled" | "archive_invalid" | "budget-refused" | "default-profile" | "document-empty" | "embedding-mismatch" | "embedding-not-configured" | "entity-invalid" | "entity-type-required" | "entity-type-unknown" | "extraction-failed" | "job-lane-busy" | "key-unavailable" | "llm-not-configured" | "mode-unknown" | "model-not-found" | "no-context" | "not-found" | "order_mismatch" | "output-profile" | "prompt-refused" | "provider-auth" | "provider-error" | "provider-has-models" | "provider-unavailable" | "rate-limited" | "relation-duplicate" | "relation-limit" | "relation-target-invalid" | "scene_conflict" | "session-closed" | "suggestion-mismatch" | "target_not_empty" | "unknown";
         /**
          * EvidenceRead
          * @description One finding's quote, as the read model answers it: the reading and its

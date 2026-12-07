@@ -1543,6 +1543,7 @@
       "ErrorCode": {
         "description": "Every code a failure can carry, in one list both trees read.\n\nThe generator writes these members to ``web/lib/generated/errorCodes.ts``,\nso the backend's refusals and the web's exhaustive mapping cannot name\ndifferent vocabularies. A member's value is the wire's own string and\nserializes as itself.",
         "enum": [
+          "ai-disabled",
           "archive_invalid",
           "budget-refused",
           "default-profile",

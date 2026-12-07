@@ -24,7 +24,7 @@ from app.kernel.llm.contract import (
 )
 from app.kernel.llm.openai_chat import DEFAULT_BASE_URL, OpenAIChatProvider
 from app.kernel.llm.repositories import ProfileRepository, ProviderRepository
-from app.kernel.llm.resolution import resolve_provider
+from app.kernel.llm.resolution import AiDisabled, resolve_provider
 from app.kernel.testing.vendor import CHAT_DELTAS, CHAT_USAGE, chat_vendor
 
 EXPECTED_EVENTS = [
@@ -112,6 +112,7 @@ async def test_the_stored_request_timeout_reaches_the_socket_through_resolution(
         async with Session() as session:
             resolved = await resolve_provider(session, owner, "writing.continuation")
             assert resolved is not None
+            assert not isinstance(resolved, AiDisabled)
             assert resolved.request_timeout == 0.2
             with pytest.raises(APITimeoutError):
                 [event async for event in resolved.provider.stream(CompletionRequest.user("Hi"))]

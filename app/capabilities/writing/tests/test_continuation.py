@@ -41,7 +41,7 @@ from app.kernel.auth import LOCAL_USER_ID
 from app.kernel.content import project_text
 from app.kernel.content.profiles import SCENE_PROFILE_ID
 from app.kernel.context import BudgetImpossibleError, ContextBudgets, allocate
-from app.kernel.contracts.models import Entity, Novel
+from app.kernel.contracts.models import Entity, Novel, User
 from app.kernel.db.session import Session
 from app.kernel.db.testsupport import seed_user
 from app.kernel.llm.contract import (
@@ -1603,6 +1603,31 @@ async def test_a_continuation_without_a_provider_ends_the_stream_with_the_code(
     assert response.status_code == 200
     assert event_names(response.text) == ["error"]
     assert response.text == 'event: error\ndata: {"code": "llm-not-configured"}\n\n'
+    async with Session() as session:
+        assert await session.scalar(text("SELECT count(*) FROM llm_calls")) == 0
+
+
+async def test_a_disabled_user_ends_the_stream_with_the_ai_disabled_code() -> None:
+    """AI switched off outranks every tier: the one coded frame names it.
+
+    The user's own choice is not the missing-model state — the frame carries
+    ``ai-disabled``, no prompt assembly runs and no audit row claims a call
+    that never happened."""
+    async with Session() as session:
+        user = await session.get(User, LOCAL_USER_ID)
+        assert user is not None
+        user.ai_disabled = True
+        await session.commit()
+
+    async with _client() as client:
+        scene_id = await _create_scene(client)
+        response = await client.post(
+            f"/api/writing/scenes/{scene_id}/continue", json={"prompt": "weiter"}
+        )
+
+    assert response.status_code == 200
+    assert event_names(response.text) == ["error"]
+    assert response.text == 'event: error\ndata: {"code": "ai-disabled"}\n\n'
     async with Session() as session:
         assert await session.scalar(text("SELECT count(*) FROM llm_calls")) == 0
 

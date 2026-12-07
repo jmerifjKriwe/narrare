@@ -19,6 +19,7 @@ class ErrorCode(StrEnum):
     serializes as itself.
     """
 
+    AI_DISABLED = "ai-disabled"
     ARCHIVE_INVALID = "archive_invalid"
     BUDGET_REFUSED = "budget-refused"
     DEFAULT_PROFILE = "default-profile"
@@ -60,11 +61,12 @@ class NotConfiguredError(Exception):
     ``code`` is the wire code the surface answers with —
     :attr:`ErrorCode.LLM_NOT_CONFIGURED` when no language model serves the
     task, :attr:`ErrorCode.EMBEDDING_NOT_CONFIGURED` when no embedding model
-    serves retrieval. ``detail`` names the cause when one exists — the model
-    file's name — and the exception text is ``detail or str(code)``, so
-    ``str(error)`` carries the file name as well as the 409 payload does; a
-    job lane that records the handler's failure still carries the name it
-    renders, not a traceback sentence.
+    serves retrieval, :attr:`ErrorCode.AI_DISABLED` when the user's own
+    switch stands — a choice, not an absence. ``detail`` names the cause
+    when one exists — the model file's name — and the exception text is
+    ``detail or str(code)``, so ``str(error)`` carries the file name as well
+    as the 409 payload does; a job lane that records the handler's failure
+    still carries the name it renders, not a traceback sentence.
     """
 
     def __init__(self, code: ErrorCode, detail: str = "") -> None:

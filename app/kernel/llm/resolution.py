@@ -1,6 +1,9 @@
 """The resolution cascade: which provider serves one task for one user.
 
-Five tiers, first hit wins: the task's own assignment, an assignment standing
+The user's own switch reads before every tier: ``users.ai_disabled``
+standing answers the frozen :data:`AI_DISABLED` sentinel — the one state no
+tier may cross. Otherwise five tiers, first hit wins: the task's own
+assignment, an assignment standing
 in for the task's capability segment (its first dot-separated name), the
 user's default model, the environment tier, and the fake. The environment
 tier reads the same ``NARRE_LLM_PROVIDER`` the process-wide choice always
@@ -31,6 +34,7 @@ from uuid import UUID  # noqa: TC003
 
 from sqlalchemy.ext.asyncio import AsyncSession  # noqa: TC002
 
+from app.kernel.contracts.user import User
 from app.kernel.errors import ErrorCode, NotConfiguredError
 from app.kernel.llm.anthropic_messages import AnthropicMessagesProvider
 from app.kernel.llm.catalog import ModelInfo, effective_info
@@ -165,10 +169,35 @@ class ResolvedProvider:
     resolved_output_tokens: int = OUTPUT_PROFILES[DEFAULT_OUTPUT_PROFILE]
 
 
+@dataclass(frozen=True)
+class AiDisabled:
+    """The user's own answer to "should AI write here?": off.
+
+    Resolution returns the one instance :data:`AI_DISABLED` when
+    ``users.ai_disabled`` stands — read before any tier, so neither a stored
+    model nor the environment can shadow the choice. The sentinel is
+    neither ``None`` (no tier serves — the missing-model answer) nor a
+    provider, so a call site that consumes it as one or dismisses it as the
+    other fails loudly instead of calling out. The JSON faces map it
+    through :func:`require_provider` to
+    :attr:`ErrorCode.AI_DISABLED`; the streaming faces answer the same
+    code as an SSE error frame.
+    """
+
+
+AI_DISABLED = AiDisabled()
+"""The one AI-off answer every resolver shares."""
+
+
 async def resolve_provider(
     session: AsyncSession, user_id: UUID, task_key: str
-) -> ResolvedProvider | None:
+) -> ResolvedProvider | AiDisabled | None:
     """Resolve the provider for one user's task, down the five-tier cascade.
+
+    The user's own switch reads first (PR 3): ``users.ai_disabled`` standing
+    answers the frozen :data:`AI_DISABLED` sentinel before any tier is
+    consulted — the one state no stored model or environment choice can
+    shadow, because it is the user's, not the configuration's.
 
     Reads only, on the caller's session: resolution never writes, so the
     request's own transaction stays the only one. A task assignment whose
@@ -188,6 +217,10 @@ async def resolve_provider(
     # Imported here: configuration imports this module, so a module-level
     # import would close the cycle.
     from app.kernel.configuration import fakes_allowed
+
+    user = await session.get(User, user_id)
+    if user is not None and user.ai_disabled:
+        return AI_DISABLED
 
     assignments = AssignmentRepository(session, user_id)
     exact = await assignments.for_task(task_key)
@@ -218,18 +251,23 @@ async def resolve_provider(
 
 
 async def require_provider(session: AsyncSession, user_id: UUID, task_key: str) -> ResolvedProvider:
-    """Resolve the provider, refusing by name when no tier serves.
+    """Resolve the provider, refusing by name when no tier serves or AI is off.
 
     The JSON faces' half of the cascade: they cannot answer anything when
     :func:`resolve_provider` returns ``None``, so the missing model becomes
     :class:`app.kernel.errors.NotConfiguredError` with
     :attr:`ErrorCode.LLM_NOT_CONFIGURED` and each router maps it to its own
-    coded 409. The streaming faces keep the raw cascade because they answer
-    the same condition as an SSE error frame.
+    coded 409. The user's own switch — the :class:`AiDisabled` sentinel —
+    becomes the same refusal with :attr:`ErrorCode.AI_DISABLED`, so a
+    switched-off user and a not-configured one are two answers with two
+    remedies. The streaming faces keep the raw cascade because they answer
+    the same conditions as SSE error frames.
     """
     resolved = await resolve_provider(session, user_id, task_key)
     if resolved is None:
         raise NotConfiguredError(ErrorCode.LLM_NOT_CONFIGURED)
+    if isinstance(resolved, AiDisabled):
+        raise NotConfiguredError(ErrorCode.AI_DISABLED)
     return resolved
 
 

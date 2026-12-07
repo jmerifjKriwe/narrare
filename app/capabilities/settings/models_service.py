@@ -43,6 +43,7 @@ from app.kernel.llm.repositories import AssignmentRepository, ProfileRepository,
 from app.kernel.llm.resolution import (
     AUDIT_ONLY_TASK_KEYS,
     KNOWN_TASK_KEYS,
+    AiDisabled,
     OutputProfile,
     assignment_output_profile,
     from_profile,
@@ -517,15 +518,18 @@ class ModelService:
         next call will get: the exact assignment, a sibling's segment
         assignment, the default model, or the environment tier. When no tier
         serves — no assignment, no default model, no environment choice and
-        no fake without the switch — the row reads ``kind="none"``.
-        ``profile_name`` is ``None`` exactly when no model serves. The row's
-        ``resolved_output_tokens`` is the same number the next call reserves
-        — one truth, never a second derivation. Audit-only keys
-        (:data:`AUDIT_ONLY_TASK_KEYS`) are never routed — the settings probe
-        audits its call under ``settings.test`` but tests the clicked model —
-        so they report ``kind="audit"`` and are not assignable, without
-        consulting the cascade. Resolution never writes, so reading the list
-        creates no assignment and audits no call.
+        no fake without the switch — the row reads ``kind="none"``. The
+        user's own switch reads the same way: ``users.ai_disabled`` standing
+        means the cascade answers the sentinel, and the row reads ``none``
+        as well, because the row names what serves, and the switch names
+        what may. ``profile_name`` is ``None`` exactly when no model serves.
+        The row's ``resolved_output_tokens`` is the same number the next
+        call reserves — one truth, never a second derivation. Audit-only
+        keys (:data:`AUDIT_ONLY_TASK_KEYS`) are never routed — the settings
+        probe audits its call under ``settings.test`` but tests the clicked
+        model — so they report ``kind="audit"`` and are not assignable,
+        without consulting the cascade. Resolution never writes, so reading
+        the list creates no assignment and audits no call.
         """
         names = {profile.id: profile.name for profile, _ in await self.list()}
         rows: list[TaskEffective] = []
@@ -544,11 +548,11 @@ class ModelService:
                 )
                 continue
             resolved = await resolve_provider(self.session, self.user_id, task_key)
-            if resolved is None:
-                # No tier serves: no assignment, no default model, no
-                # environment choice and no fake without the switch. The
-                # row states the absence; it names no model and reserves no
-                # number.
+            if resolved is None or isinstance(resolved, AiDisabled):
+                # No tier serves, or the user's own switch stands: the row
+                # states the absence — it names no model and reserves no
+                # number. A switched-off user's rows read ``none`` too; the
+                # driver's disabled face is the read above this one.
                 rows.append(
                     TaskEffective(
                         task_key=task_key,

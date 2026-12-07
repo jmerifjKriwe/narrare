@@ -31,7 +31,7 @@ from app.kernel.embeddings import EmbeddingProvider, get_embedding_provider
 from app.kernel.errors import ErrorCode, NotConfiguredError, coded, coded_detail
 from app.kernel.llm.audit import audited_stream
 from app.kernel.llm.contract import CompletionRequest
-from app.kernel.llm.resolution import ResolvedProvider, resolve_provider
+from app.kernel.llm.resolution import AiDisabled, ResolvedProvider, resolve_provider
 from app.kernel.llm.streaming import (
     FinalizingStreamingResponse,
     answer_events,
@@ -165,6 +165,14 @@ async def ask(
         logger.exception("chat provider resolution failed")
         return FinalizingStreamingResponse(
             error_events(ErrorCode.KEY_UNAVAILABLE),
+            media_type="text/event-stream",
+            headers=SSE_HEADERS,
+        )
+    if isinstance(resolved, AiDisabled):
+        # The user's own switch: the one coded frame names the choice. The
+        # stream is the surface, so this is not a 409 like the JSON faces.
+        return FinalizingStreamingResponse(
+            error_events(ErrorCode.AI_DISABLED),
             media_type="text/event-stream",
             headers=SSE_HEADERS,
         )

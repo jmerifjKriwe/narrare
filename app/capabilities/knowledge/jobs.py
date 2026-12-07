@@ -52,7 +52,7 @@ from app.kernel.errors import NotConfiguredError
 from app.kernel.evidence import MAX_QUOTE_LENGTH, Resolved, resolve_quote
 from app.kernel.jobs import JobFailed
 from app.kernel.llm.audit import record_call
-from app.kernel.llm.resolution import require_provider
+from app.kernel.llm.resolution import AiDisabled, require_provider
 from app.kernel.llm.structured import AuditedCall, MalformedAnswerError, ask_structured
 from app.kernel.prompts import prompt_fingerprint, prompt_sources, render
 from app.kernel.secrets import KeyUnavailableError
@@ -890,6 +890,11 @@ async def reembed_documents(
     except KeyUnavailableError as error:
         # Equally deterministic: the key tier cannot produce the key.
         raise JobFailed(f"the re-embed cannot read its key: {error}") from None
+    if isinstance(provider, AiDisabled):
+        # Deterministic and chosen: AI is switched off, so no boundary may
+        # serve. The job ends terminally naming it, and the lane's re-run
+        # stays unspent.
+        raise JobFailed("the re-embed cannot serve its model: AI is switched off")
     if provider is None:
         # Deterministic: no retry serves a boundary that is not there.
         raise JobFailed("no embedding model serves the re-embed; configure one and start it again")

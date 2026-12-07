@@ -14,7 +14,7 @@ kernel conftest keeps only the schema and the empty tables.
 
 import json
 from typing import TYPE_CHECKING
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import select
@@ -26,6 +26,7 @@ from app.kernel.db.session import Session
 from app.kernel.db.testsupport import seed_user
 from app.kernel.embeddings import (
     FakeEmbeddingProvider,
+    OnnxEmbeddingProvider,
     OpenAICompatibleEmbeddingProvider,
     require_embedding_provider,
     resolve_embedding_provider,
@@ -38,7 +39,8 @@ from app.kernel.embeddings.provision import (
     configuration_hash,
     create_profile,
 )
-from app.kernel.errors import NotConfiguredError
+from app.kernel.errors import ErrorCode, NotConfiguredError
+from app.kernel.llm.resolution import AI_DISABLED, AiDisabled
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
@@ -120,7 +122,8 @@ async def test_resolution_prefers_the_active_profile(
     profile.is_active = True
     await session.commit()
     provider = await resolve_embedding_provider(session, user.id)
-    assert provider is not None
+    # The active row serves — the adapter, not the sentinel and not None.
+    assert isinstance(provider, OnnxEmbeddingProvider)
     assert provider.describe().startswith("onnx model=")
 
 
@@ -131,6 +134,59 @@ async def test_a_stored_fake_profile_serves_nothing(
     profile.is_active = True
     await session.commit()
     assert await resolve_embedding_provider(session, user.id) is None
+
+
+async def _set_ai_disabled(session: AsyncSession, user_id: UUID, *, disabled: bool) -> None:
+    """Flip the user's own switch: the fixture's ``user`` row is not this
+    session's, so the stored row is fetched and written on it."""
+    stored = await session.get(User, user_id)
+    assert stored is not None
+    stored.ai_disabled = disabled
+    await session.commit()
+
+
+async def test_a_disabled_user_resolves_the_sentinel_not_the_active_profile(
+    session: AsyncSession, user: User, profile: EmbeddingProfile
+) -> None:
+    """The switch outranks the active row: the sentinel is the answer.
+
+    Neither ``None`` (nothing serves) nor a provider — the same shape the
+    text cascade answers, so every consumer maps one refusal instead of two.
+    """
+    profile.is_active = True
+    await _set_ai_disabled(session, user.id, disabled=True)
+    resolved = await resolve_embedding_provider(session, user.id)
+    assert isinstance(resolved, AiDisabled)
+    assert resolved is AI_DISABLED
+
+
+async def test_a_disabled_user_resolves_the_sentinel_not_the_environment(
+    session: AsyncSession, user: User
+) -> None:
+    """No active profile, environment naming the fake: the switch still wins."""
+    await _set_ai_disabled(session, user.id, disabled=True)
+    resolved = await resolve_embedding_provider(session, user.id)
+    assert isinstance(resolved, AiDisabled)
+    assert resolved is AI_DISABLED
+
+
+async def test_the_disabled_sentinel_is_refused_as_ai_disabled(
+    session: AsyncSession, user: User
+) -> None:
+    """``require_embedding_provider`` maps the sentinel to ``ai-disabled``."""
+    await _set_ai_disabled(session, user.id, disabled=True)
+    resolved = await resolve_embedding_provider(session, user.id)
+    with pytest.raises(NotConfiguredError) as refused:
+        require_embedding_provider(resolved)
+    assert refused.value.code is ErrorCode.AI_DISABLED
+
+
+async def test_a_missing_boundary_keeps_the_embedding_code() -> None:
+    """``None`` still means ``embedding-not-configured``: a missing boundary
+    and a switched-off user are two conditions with two remedies."""
+    with pytest.raises(NotConfiguredError) as refused:
+        require_embedding_provider(None)
+    assert refused.value.code is ErrorCode.EMBEDDING_NOT_CONFIGURED
 
 
 async def test_an_openai_compatible_profile_serves_its_endpoint(

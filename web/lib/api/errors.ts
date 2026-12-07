@@ -89,6 +89,10 @@ export function isNetworkFailure(error: unknown): boolean {
  * Exhaustive by type: a new code cannot arrive without a sentence.
  */
 export const CODE_KEY: Record<ErrorCode, MessageKey> = {
+  // The kernel can already send `ai-disabled` (PR 3a Task 2), but no surface
+  // can set the flag yet, so it rides the generic sentence here; Task 3 gives
+  // it `errors.aiDisabled`, its own texts and the setup path.
+  "ai-disabled": "errors.refused",
   archive_invalid: "errors.refused",
   "budget-refused": "errors.budgetRefused",
   "default-profile": "errors.defaultProfile",

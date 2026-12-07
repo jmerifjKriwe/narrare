@@ -34,18 +34,23 @@ from app.kernel.secrets import KeyUnavailableError
 
 if TYPE_CHECKING:
     from app.kernel.embeddings.contract import EmbeddingProvider
+    from app.kernel.llm.resolution import AiDisabled
 
 
 async def get_embedding_provider(
     session: Annotated[AsyncSession, Depends(get_session)],
     user_id: Annotated[UUID, Depends(current_user_id)],
-) -> EmbeddingProvider | None:
-    """The provider the active profile names, else the environment's.
+) -> EmbeddingProvider | AiDisabled | None:
+    """The provider the active profile names, else the environment's — or the
+    :class:`AiDisabled` sentinel when the user's own switch stands.
 
     Resolution's named refusals are the coded wire answers, raised here so
     no route 500s on a profile that cannot serve: the not-configured
     problem is the 409 family's coded ``embedding-not-configured`` (with
-    its sentence), the lost key the coded ``key-unavailable`` 503.
+    its sentence), the lost key the coded ``key-unavailable`` 503. The
+    sentinel rides as a value: the consumers go through
+    :func:`app.kernel.embeddings.require_embedding_provider`, which maps it
+    to the coded ``ai-disabled`` 409.
     """
     # Imported here: the package's ``__init__`` re-exports this function,
     # so a module-level import would close the cycle (see the docstring).
