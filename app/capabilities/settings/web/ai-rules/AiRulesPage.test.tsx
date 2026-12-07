@@ -60,7 +60,7 @@ let models: unknown[];
 let tasks: unknown[];
 let assignments: unknown[];
 let novels: unknown[];
-let driverKind: "fake" | "configured" | "unconfigured" | { fail: true };
+let driverKind: "fake" | "configured" | "unconfigured" | "disabled" | { fail: true };
 let embeddingCatalog: unknown[];
 let embeddingProfiles: unknown[];
 let embeddingState: Record<string, unknown>;
@@ -1851,6 +1851,23 @@ describe("the system diagnose — only what the reads answer", () => {
     renderPage();
     await screen.findAllByTestId("task-row");
     await waitFor(() => expect(screen.queryByTestId("driver-card")).toBeNull());
+  });
+
+  it("disabled: the card names the switch and promises nothing", async () => {
+    driverKind = "disabled";
+    renderPage();
+    await screen.findAllByTestId("task-row");
+
+    const card = await screen.findByTestId("driver-card");
+    expect(card.getAttribute("data-driver-kind")).toBe("disabled");
+    // The honest face: the user's own switch stands, so the configured
+    // claim would lie while every AI action refuses.
+    expect(card.textContent).toContain(de["settings.ai.diag.disabledTitle"]);
+    expect(card.textContent).toContain(de["errors.aiDisabled"]);
+    expect(card.textContent).not.toContain(de["settings.ai.diag.configuredTitle"]);
+    // Warning styling, no action: no provider link, no „no action required“.
+    expect(within(card).queryByRole("link")).toBeNull();
+    expect(within(card).queryByText(de["settings.ai.diag.noAction"])).toBeNull();
   });
 
   it("a model's stored failure gets its card, with the code and the real retest", async () => {
