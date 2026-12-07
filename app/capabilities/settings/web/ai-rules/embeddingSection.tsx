@@ -94,10 +94,6 @@ function entryName(entry: CatalogEntry, t: (key: MessageKey, params?: Record<str
   return entry.label_key !== null && isCatalogKey(entry.label_key) ? t(entry.label_key) : entry.id;
 }
 
-/** The activation refusal's sentence is the localized family — the helper
- *  above is gone; the notice-form face the section renders speaks the
- *  code's own name (the sources page's nameRefusal pattern). */
-
 /** One check's stamp (A6): the wire's pair answers, never a badge. */
 function CheckStamp({ profile }: { profile: EmbeddingProfile }) {
   const t = useTranslation();
@@ -597,11 +593,14 @@ function EndpointFormCard() {
             type="password"
             value={apiKey}
             autoComplete="off"
+            aria-describedby="embedding-endpoint-api-key-hint"
             onChange={(event) => setApiKey(event.target.value)}
             className={INPUT}
           />
         </label>
-        <span className="block text-[11px] text-muted">{t("settings.ai.embedding.endpoint.apiKeyHint")}</span>
+        <span id="embedding-endpoint-api-key-hint" className="block text-[11px] text-muted">
+          {t("settings.ai.embedding.endpoint.apiKeyHint")}
+        </span>
         <label className="block space-y-1">
           <span className="block text-label font-medium text-foreground">{t("settings.ai.embedding.endpoint.model")}</span>
           <input
@@ -701,12 +700,11 @@ export function EmbeddingSection() {
   const nameRefusal = useLocalizedError();
 
   const [deleteTarget, setDeleteTarget] = useState<EmbeddingProfile | null>(null);
-  // The refusals name the row that asked — keyed by id, so one refused
-  // delete or test never paints a neighbour (the notice form on the row
-  // itself). The activation refusal is the section's own face: the flip
-  // moves the generation, not one card's fate.
+  // The refusals name the row that asked — keyed by id AND surface, so one
+  // refused delete or test never paints a neighbour (the notice form on the
+  // row itself) and an active profile's card and row stay one alert apart.
   const [deleteError, setDeleteError] = useState<{ id: string; error: WireError } | null>(null);
-  const [testError, setTestError] = useState<{ id: string; error: WireError } | null>(null);
+  const [testError, setTestError] = useState<{ id: string; surface: "card" | "row"; error: WireError } | null>(null);
   const [activationRefusal, setActivationRefusal] = useState<WireError | null>(null);
 
   const data =
@@ -902,7 +900,7 @@ export function EmbeddingSection() {
                     setTestError(null);
                     test.mutate(
                       { id: active.id },
-                      { onError: (cause) => setTestError({ id: active.id, error: cause }) },
+                      { onError: (cause) => setTestError({ id: active.id, surface: "card", error: cause }) },
                     );
                   }}
                   className={BUTTON}
@@ -916,7 +914,7 @@ export function EmbeddingSection() {
                 </button>
                 <CheckStamp profile={active} />
               </div>
-              {testError?.id === active.id && (
+              {testError?.id === active.id && testError.surface === "card" && (
                 <div className="w-full">
                   <TestRefusalFace error={testError.error} />
                 </div>
@@ -991,7 +989,7 @@ export function EmbeddingSection() {
                     setTestError(null);
                     test.mutate(
                       { id },
-                      { onError: (cause) => setTestError({ id, error: cause }) },
+                      { onError: (cause) => setTestError({ id, surface: "row", error: cause }) },
                     );
                   }}
                   onActivate={(id) => {
@@ -1005,7 +1003,7 @@ export function EmbeddingSection() {
                     setDeleteTarget(profile);
                   }}
                   deleteError={deleteError?.id === profile.id ? deleteError.error : null}
-                  testError={testError?.id === profile.id ? testError.error : null}
+                  testError={testError?.id === profile.id && testError.surface === "row" ? testError.error : null}
                 />
               ))}
               <div

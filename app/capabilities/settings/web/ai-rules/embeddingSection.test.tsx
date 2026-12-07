@@ -405,6 +405,26 @@ describe("the profile rows — the delete question and its refusals", () => {
     }
   });
 
+  it("an active profile's failed test answers on ONE surface — the card's", async () => {
+    profiles = [profile({ last_checked_at: null, last_check_ok: null })];
+    embeddingState = freshState({ source: "profile", profile_id: "prof-1", profile_name: "Lokales Modell", generation: "g-1" });
+    api.POST.mockImplementation(async (path: string) => {
+      if (path === "/api/settings/embedding-profiles/{profile_id}/test") {
+        return { error: { detail: "profile not found" }, response: new Response(null, { status: 404 }) };
+      }
+      throw new Error(`unexpected POST: ${path}`);
+    });
+    await renderSection();
+    fireEvent.click(screen.getByTestId("embedding-active-test"));
+    const card = await screen.findByTestId("embedding-active-card");
+    expect(within(card).getByTestId("embedding-test-refusal")).toBeTruthy();
+    // The row mirrors the same profile — the keyed surface keeps the
+    // section at exactly one alert for the one failed action.
+    const row = screen.getByTestId("embedding-profile-prof-1");
+    expect(within(row).queryByTestId("embedding-test-refusal")).toBeNull();
+    expect(within(screen.getByTestId("embedding-section")).getAllByRole("alert")).toHaveLength(1);
+  });
+
   it("a refused row test wears the notice form on the row that asked", async () => {
     profiles = [
       profile({ id: "prof-1", is_active: false, last_checked_at: null, last_check_ok: null }),
@@ -897,7 +917,14 @@ describe("the form's optional fields and the section's retry", () => {
     fireEvent.change(within(form).getByLabelText(de["settings.ai.embedding.endpoint.name"]), { target: { value: "Mit allem" } });
     fireEvent.change(within(form).getByLabelText(de["settings.ai.embedding.endpoint.baseUrl"]), { target: { value: "http://127.0.0.1:11434/v1" } });
     fireEvent.change(within(form).getByLabelText(de["settings.ai.embedding.endpoint.model"]), { target: { value: "nomic-embed-text" } });
-    fireEvent.change(within(form).getByLabelText(de["settings.ai.embedding.endpoint.apiKey"]), { target: { value: "sk-secret-1" } });
+    // The key hint is the input's own described-by: the association rides
+    // the id, not the (moved) label wrap.
+    const keyInput = within(form).getByLabelText(de["settings.ai.embedding.endpoint.apiKey"]);
+    expect(keyInput.getAttribute("aria-describedby")).toBe("embedding-endpoint-api-key-hint");
+    expect(document.getElementById("embedding-endpoint-api-key-hint")?.textContent).toBe(
+      de["settings.ai.embedding.endpoint.apiKeyHint"],
+    );
+    fireEvent.change(keyInput, { target: { value: "sk-secret-1" } });
     fireEvent.change(within(form).getByLabelText(de["settings.ai.embedding.endpoint.dimensions"]), { target: { value: "384" } });
     fireEvent.click(within(form).getByTestId("endpoint-submit"));
     await waitFor(() => expect(posts().length).toBe(1));
