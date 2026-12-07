@@ -450,6 +450,19 @@ async def prose_by_chapter(
     return projected_prose(scenes)
 
 
+def owner(job: Job) -> UUID:
+    """The job's owning user — never absent for a knowledge kind.
+
+    The jobs table's CHECK fences ownerless rows to the download kind (the
+    wizard's installation work), so a knowledge job always carries the user
+    whose request enqueued it; this narrow is the model's ``UUID | None``
+    meeting that fact, typed once instead of asserted at every use.
+    """
+    user_id = job.user_id
+    assert user_id is not None
+    return user_id
+
+
 async def extract_entities(
     session: AsyncSession, job: Job, report: ProgressReport
 ) -> dict[str, object]:
@@ -475,14 +488,14 @@ async def extract_entities(
     except KeyError as error:
         raise ValueError(f"job {job.id} carries no chapter_id") from error
     chapter = await session.scalar(
-        select(Chapter).where(Chapter.id == chapter_id, Chapter.user_id == job.user_id)
+        select(Chapter).where(Chapter.id == chapter_id, Chapter.user_id == owner(job))
     )
     if chapter is None:
         # Loud, not skipped: a queued job whose chapter vanished must surface
         # as a failed row the user can see, not disappear from the lane.
         raise ValueError(f"chapter {chapter_id} is gone or not the job owner's")
 
-    body = (await prose_by_chapter(session, job.user_id, [chapter.id])).get(chapter.id, "")
+    body = (await prose_by_chapter(session, owner(job), [chapter.id])).get(chapter.id, "")
     truncated = len(body) > BODY_LIMIT
     # The prompt renders through the registry's effective chain — the novel's
     # override, else the user's global one, else the bundled template. The cut
@@ -491,13 +504,13 @@ async def extract_entities(
     # a MalformedAnswerError does — a failed, named job, nothing written.
     prompt = await render(
         session,
-        job.user_id,
+        owner(job),
         EXTRACTION_KEY,
         extraction_variables(chapter_title=chapter.title, body=body[:BODY_LIMIT]),
         novel_id=chapter.novel_id,
     )
     try:
-        resolved = await require_provider(session, job.user_id, "knowledge.extract-entities")
+        resolved = await require_provider(session, owner(job), "knowledge.extract-entities")
     except NotConfiguredError as error:
         if error.code is not ErrorCode.AI_DISABLED:
             # A provider removed between enqueue and run: the race the lane's
@@ -518,7 +531,7 @@ async def extract_entities(
         # the run's link, so the audit joins the run record later.
         await record_call(
             session,
-            user_id=job.user_id,
+            user_id=owner(job),
             task_key="knowledge.extract-entities",
             provider_kind=resolved.kind,
             model=resolved.model,
@@ -544,7 +557,7 @@ async def extract_entities(
         audit=audit,
     )
 
-    suggestions = EntitySuggestionRepository(session, job.user_id)
+    suggestions = EntitySuggestionRepository(session, owner(job))
     await suggestions.create_many(chapter.novel_id, chapter_id, entities)
     # Progress is the lane's to persist through the report callback — never
     # this session — so the handler's terminal commit stays the only commit
@@ -644,7 +657,7 @@ async def check_consistency(
     # The idempotency look: the run's committed outcome is the answer (§9.1).
     # A committed run always carries its outcome — ``finish_run`` wrote it in
     # the same transaction; a run without one is a defect that fails loudly.
-    existing = await run_for_job(session, job.user_id, job.id)
+    existing = await run_for_job(session, owner(job), job.id)
     if existing is not None:
         stored = existing.outcome
         if stored is None:
@@ -655,7 +668,7 @@ async def check_consistency(
     except KeyError as error:
         raise ValueError(f"job {job.id} carries no novel_id") from error
     novel = await session.scalar(
-        select(Novel).where(Novel.id == novel_id, Novel.user_id == job.user_id)
+        select(Novel).where(Novel.id == novel_id, Novel.user_id == owner(job))
     )
     if novel is None:
         # Loud, not skipped: a queued job whose novel vanished must surface
@@ -664,11 +677,11 @@ async def check_consistency(
     chapters = (
         await session.scalars(
             select(Chapter)
-            .where(Chapter.novel_id == novel_id, Chapter.user_id == job.user_id)
+            .where(Chapter.novel_id == novel_id, Chapter.user_id == owner(job))
             .order_by(Chapter.position)
         )
     ).all()
-    entities = await EntityRepository(session, job.user_id).list_for_novel(novel_id)
+    entities = await EntityRepository(session, owner(job)).list_for_novel(novel_id)
 
     canon = [(entity.name, entity.type) for entity in entities]
 
@@ -683,7 +696,7 @@ async def check_consistency(
             select(Scene)
             .where(
                 Scene.chapter_id.in_([chapter.id for chapter in chapters]),
-                Scene.user_id == job.user_id,
+                Scene.user_id == owner(job),
             )
             .order_by(Scene.chapter_id, Scene.position)
         )
@@ -701,7 +714,7 @@ async def check_consistency(
     scene_sources = [
         source for chapter in sent for source in sources_by_chapter.get(chapter.id, [])
     ]
-    versions = await materialise_scenes(session, job.user_id, scene_sources)
+    versions = await materialise_scenes(session, owner(job), scene_sources)
     # The scene a finding's quote resolved in: versions and sources share the
     # order, so the map answers the walk's lookups once, before the loop.
     version_by_scene = dict(
@@ -709,7 +722,7 @@ async def check_consistency(
     )
 
     try:
-        resolved = await require_provider(session, job.user_id, "knowledge.check-consistency")
+        resolved = await require_provider(session, owner(job), "knowledge.check-consistency")
     except NotConfiguredError as error:
         if error.code is not ErrorCode.AI_DISABLED:
             # A provider removed between enqueue and run: the race the lane's
@@ -723,14 +736,14 @@ async def check_consistency(
     # saved between groups cannot move the provider prompt away from the
     # recorded ``prompt_version`` (READ COMMITTED — the re-read would land on
     # the newer row). The hash is computed over the same map the renders use.
-    sources = await prompt_sources(session, job.user_id, CONSISTENCY_KEY, novel_id)
+    sources = await prompt_sources(session, owner(job), CONSISTENCY_KEY, novel_id)
     identity = PromptIdentity(
         CONSISTENCY_KEY,
-        await prompt_fingerprint(session, job.user_id, CONSISTENCY_KEY, novel_id, sources=sources),
+        await prompt_fingerprint(session, owner(job), CONSISTENCY_KEY, novel_id, sources=sources),
     )
     run = await start_run(
         session,
-        job.user_id,
+        owner(job),
         job=job,
         analysis="knowledge.check-consistency",
         novel_id=novel_id,
@@ -747,7 +760,7 @@ async def check_consistency(
         # key, so the audit joins the run record in one hop.
         await record_call(
             session,
-            user_id=job.user_id,
+            user_id=owner(job),
             task_key="knowledge.check-consistency",
             provider_kind=resolved.kind,
             model=resolved.model,
@@ -788,7 +801,7 @@ async def check_consistency(
         # re-read the effective rows and could drift mid-run.)
         rendered = await render(
             session,
-            job.user_id,
+            owner(job),
             CONSISTENCY_KEY,
             consistency_variables(
                 entities=canon,
@@ -820,7 +833,7 @@ async def check_consistency(
         done += len(group)
         await report(round(done / total * 100))
 
-    repository = ConsistencyFindingRepository(session, job.user_id)
+    repository = ConsistencyFindingRepository(session, owner(job))
     filed = await repository.create_many(
         novel_id, [entry.parsed for entry in findings], run_id=run.id
     )
@@ -834,7 +847,7 @@ async def check_consistency(
             deduplicated_quotes += len(entry.parsed.quotes)
             continue
         spans = [
-            await attach_evidence(session, job.user_id, quote.version, quote.hit)
+            await attach_evidence(session, owner(job), quote.version, quote.hit)
             for quote in entry.evidence
         ]
         if spans:
@@ -901,7 +914,7 @@ async def reembed_documents(
     documents_total = job.payload.get("total_documents")
     total = int(documents_total) if isinstance(documents_total, int) else 0
     try:
-        provider = await resolve_embedding_provider(session, job.user_id)
+        provider = await resolve_embedding_provider(session, owner(job))
     except NotConfiguredError as error:
         # Deterministic: the profile's snapshot no longer serves — a moved
         # catalog pin, an entry that left the catalog. No retry can fix it,
@@ -919,21 +932,21 @@ async def reembed_documents(
     if provider is None:
         # Deterministic: no retry serves a boundary that is not there.
         raise JobFailed("no embedding model serves the re-embed; configure one and start it again")
-    documents = DocumentRepository(session, job.user_id)
-    chunks_of = ChunkRepository(session, job.user_id)
+    documents = DocumentRepository(session, owner(job))
+    chunks_of = ChunkRepository(session, owner(job))
     moved = 0
     while True:
         active = (
             await session.execute(
                 select(EmbeddingProfile.id, EmbeddingProfile.name).where(
-                    EmbeddingProfile.user_id == job.user_id, EmbeddingProfile.is_active
+                    EmbeddingProfile.user_id == owner(job), EmbeddingProfile.is_active
                 )
             )
         ).first()
         active_id = active[0] if active else None
         if active_id != generation:
-            was = await _generation_name(session, job.user_id, generation)
-            now = await _generation_name(session, job.user_id, active_id)
+            was = await _generation_name(session, owner(job), generation)
+            now = await _generation_name(session, owner(job), active_id)
             raise JobFailed(
                 "the active generation changed while the re-embed ran:"
                 f" the job was moving the corpus to {was},"

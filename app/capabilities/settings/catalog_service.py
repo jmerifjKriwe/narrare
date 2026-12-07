@@ -14,7 +14,6 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Literal
 from uuid import UUID  # noqa: TC003
 
-from app.capabilities.settings.jobs import KIND
 from app.kernel.embeddings.catalog import (
     CatalogEntry,
     catalog_entry,
@@ -26,6 +25,7 @@ from app.kernel.embeddings.catalog import (
     model_dir,
 )
 from app.kernel.embeddings.download import DownloadRefusedError
+from app.kernel.embeddings.jobs import KIND
 from app.kernel.jobs import Job, enqueue_once
 
 if TYPE_CHECKING:

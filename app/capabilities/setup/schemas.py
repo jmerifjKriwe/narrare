@@ -86,3 +86,26 @@ class SetupResult(BaseModel):
     ai_role: str | None
     canon_strictness: int | None
     chapters: int
+
+
+class DownloadAsk(BaseModel):
+    """The wizard's download ask: the licence acceptance, for gated entries."""
+
+    accept_license: bool = False
+
+
+class DownloadAccepted(BaseModel):
+    """The 202's answer: the job the wizard polls for progress."""
+
+    job_id: UUID
+
+
+class DownloadJobRead(BaseModel):
+    """What the wizard polls: the installation job's state, not its payload."""
+
+    id: UUID
+    kind: str
+    status: str
+    progress: int | None
+    error: str | None
+    result: dict[str, object] | None

@@ -16,6 +16,7 @@ from app.kernel.jobs.models import (
     JobLaneBusyError,
     active_job,
     enqueue,
+    enqueue_installation_once,
     enqueue_once,
     lock_enqueue_lane,
 )
@@ -30,6 +31,7 @@ __all__ = [
     "Worker",
     "active_job",
     "enqueue",
+    "enqueue_installation_once",
     "enqueue_once",
     "lock_enqueue_lane",
 ]

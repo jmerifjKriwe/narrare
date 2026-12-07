@@ -27,13 +27,13 @@ from sqlalchemy import select
 
 from app.api.main import app
 from app.capabilities.settings.embedding_service import EmbeddingService
-from app.capabilities.settings.jobs import handlers
 from app.capabilities.settings.schemas import EmbeddingProfileCreate, EmbeddingProfileUpdate
 from app.kernel.auth import LOCAL_USER_ID
 from app.kernel.contracts.knowledge import Document
 from app.kernel.db.session import Session
 from app.kernel.embeddings import onnx as onnx_embeddings
 from app.kernel.embeddings.catalog import load_catalog
+from app.kernel.embeddings.jobs import handlers
 from app.kernel.embeddings.models import EmbeddingProfile
 from app.kernel.embeddings.provision import create_profile
 from app.kernel.jobs.models import Job
