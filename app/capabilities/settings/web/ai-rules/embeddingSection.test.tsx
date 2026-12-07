@@ -363,6 +363,20 @@ describe("the profile rows — the delete question and its refusals", () => {
     expect(within(second).queryByText(expected)).toBeNull();
     expect(within(second).queryByRole("alert")).toBeNull();
   });
+
+  it("a landed delete removes the row and re-asks the family", async () => {
+    profiles = [profile({ id: "prof-1", is_active: false, embedded_documents: 0 })];
+    embeddingState = freshState({ source: "none" });
+    api.DELETE.mockImplementation(async () => ({ response: ok(204) }));
+    await renderSection();
+    fireEvent.click(within(screen.getByTestId("embedding-profile-prof-1")).getByRole("button", { name: de["settings.ai.embedding.profiles.delete"] }));
+    // The read's next answer is pre-scripted: the write's invalidation
+    // refetch is what the pin asserts on, and it outruns a later assignment.
+    profiles = [];
+    confirmDelete();
+    await waitFor(() => expect(api.DELETE).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.queryByTestId("embedding-profile-prof-1")).toBeNull());
+  });
 });
 
 describe("the stale and job faces — the one collected ask", () => {
@@ -601,5 +615,266 @@ describe("the state read's poll — the job face progresses in place", () => {
       await vi.advanceTimersByTimeAsync(5000);
     });
     expect(asks()).toBe(asksOnMount);
+  });
+});
+
+describe("the download ask and its poll — the card's own story", () => {
+  /** The four reads' router with the jobs read answering from a mutable
+   *  row, so a test flips the job's fate mid-flight. */
+  function scriptWithJob(jobAnswer: () => Record<string, unknown>) {
+    api.GET.mockImplementation(async (path: string) => {
+      if (path === "/api/settings/embedding-catalog") return { data: catalog, response: ok() };
+      if (path === "/api/settings/embedding-profiles") return { data: profiles, response: ok() };
+      if (path === "/api/knowledge/embedding") return { data: embeddingState, response: ok() };
+      if (path === "/api/jobs/{job_id}") return { data: jobAnswer(), response: ok() };
+      throw new Error(`unexpected GET: ${path}`);
+    });
+  }
+
+  it("the ask arms the poll and the settled job flips the card to verified", async () => {
+    catalog = [entry()];
+    let job: Record<string, unknown> = { id: "j-1", kind: "embedding-download", status: "running", progress: 40, error: null, result: {} };
+    api.POST.mockImplementation(async (path: string) => {
+      if (path === "/api/settings/embedding-catalog/{entry_id}/download") return { data: { job_id: "j-1" }, response: ok(202) };
+      throw new Error(`unexpected POST: ${path}`);
+    });
+    scriptWithJob(() => job);
+    await renderSection();
+    const card = screen.getByTestId("embedding-catalog-gemma-test");
+    fireEvent.click(within(card).getByRole("checkbox", { name: de["settings.ai.embedding.catalog.acceptLicense"] }));
+    fireEvent.click(within(card).getByRole("button", { name: de["settings.ai.embedding.catalog.download"] }));
+
+    // While the job runs, the card IS downloading: the state line and the
+    // percent stand (the spinner rides the pending ask).
+    const busy = await screen.findByTestId("embedding-downloading-gemma-test");
+    expect(busy.textContent).toContain(de["settings.ai.embedding.catalog.downloading"]);
+    await waitFor(() => expect(busy.textContent).toContain("40 %"));
+
+    // The job settles and the catalog re-asks ready: the card flips.
+    catalog = [entry({ state: "ready", license_accepted_at: "2026-12-05T10:00:00Z", downloaded_bytes: 329_781_810 })];
+    job = { ...job, status: "done", progress: 100 };
+    await waitFor(() => expect(within(card).getByText(/Verifiziert/)).toBeTruthy());
+    expect(within(card).getByRole("button", { name: de["settings.ai.embedding.catalog.activate"] })).toBeTruthy();
+    expect(screen.queryByTestId("embedding-downloading-gemma-test")).toBeNull();
+    // The settled ask re-asked the listing (the write's settle and the
+    // effect's invalidation), never a stale absent face.
+    expect(api.GET.mock.calls.filter(([path]) => path === "/api/settings/embedding-catalog").length).toBeGreaterThan(1);
+  });
+
+  it("a failed job turns the card to „Fehlgeschlagen“ with „Erneut versuchen“", async () => {
+    catalog = [entry()];
+    api.POST.mockImplementation(async (path: string) => {
+      if (path === "/api/settings/embedding-catalog/{entry_id}/download") return { data: { job_id: "j-1" }, response: ok(202) };
+      throw new Error(`unexpected POST: ${path}`);
+    });
+    scriptWithJob(() => ({ id: "j-1", kind: "embedding-download", status: "failed", progress: 60, error: "checksum mismatch", result: {} }));
+    await renderSection();
+    const card = screen.getByTestId("embedding-catalog-gemma-test");
+    fireEvent.click(within(card).getByRole("checkbox", { name: de["settings.ai.embedding.catalog.acceptLicense"] }));
+    fireEvent.click(within(card).getByRole("button", { name: de["settings.ai.embedding.catalog.download"] }));
+    await screen.findByTestId("embedding-downloading-gemma-test");
+    expect(await within(card).findByText(de["settings.ai.embedding.catalog.failed"])).toBeTruthy();
+    expect(within(card).getByRole("button", { name: de["settings.ai.embedding.catalog.retry"] })).toBeTruthy();
+    expect(screen.queryByTestId("embedding-downloading-gemma-test")).toBeNull();
+  });
+
+  it("a refused download names itself in the usual notice form", async () => {
+    catalog = [entry({ license_requires_acceptance: false, license_id: "Apache-2.0", license_key: "settings.ai.embedding.license.apache" })];
+    api.POST.mockImplementation(async (path: string) => {
+      if (path === "/api/settings/embedding-catalog/{entry_id}/download") {
+        return { error: { detail: { code: "job-lane-busy", job_id: "j-9" } }, response: new Response(null, { status: 409 }) };
+      }
+      throw new Error(`unexpected POST: ${path}`);
+    });
+    scriptWithJob(() => ({ id: "j-1", kind: "embedding-download", status: "done", progress: 100, error: null, result: {} }));
+    await renderSection();
+    const card = screen.getByTestId("embedding-catalog-gemma-test");
+    fireEvent.click(within(card).getByRole("button", { name: de["settings.ai.embedding.catalog.download"] }));
+    // The code's own sentence, the wire's English out — a dead click is not
+    // an answer, the same rule the collected re-embed ask obeys.
+    const face = await screen.findByTestId("embedding-download-refusal-gemma-test");
+    expect(face.textContent).toBe(de["errors.jobLaneBusy"]);
+    expect(screen.queryByTestId("embedding-downloading-gemma-test")).toBeNull();
+  });
+
+  it("a job read that answers nothing keeps the ask honest — downloading stands", async () => {
+    catalog = [entry({ license_requires_acceptance: false })];
+    api.POST.mockImplementation(async (path: string) => {
+      if (path === "/api/settings/embedding-catalog/{entry_id}/download") return { data: { job_id: "j-1" }, response: ok(202) };
+      throw new Error(`unexpected POST: ${path}`);
+    });
+    api.GET.mockImplementation(async (path: string) => {
+      if (path === "/api/settings/embedding-catalog") return { data: catalog, response: ok() };
+      if (path === "/api/settings/embedding-profiles") return { data: profiles, response: ok() };
+      if (path === "/api/knowledge/embedding") return { data: embeddingState, response: ok() };
+      if (path === "/api/jobs/{job_id}") return { data: undefined, response: new Response(null, { status: 500 }) };
+      throw new Error(`unexpected GET: ${path}`);
+    });
+    await renderSection();
+    const card = screen.getByTestId("embedding-catalog-gemma-test");
+    fireEvent.click(within(card).getByRole("button", { name: de["settings.ai.embedding.catalog.download"] }));
+    await screen.findByTestId("embedding-downloading-gemma-test");
+    // The ask is outstanding and the card says so — no invented state, no
+    // verified claim the poll never delivered.
+    await waitFor(() => expect(api.GET.mock.calls.some(([path]) => path === "/api/jobs/{job_id}")).toBe(true));
+    expect(screen.getByTestId("embedding-downloading-gemma-test")).toBeTruthy();
+    expect(within(card).queryByText(/Verifiziert/)).toBeNull();
+  });
+});
+
+describe("the rows' asks — test, flip, and the family's re-asks", () => {
+  const patches = () => api.PATCH.mock.calls as unknown as Array<[string, { body?: Record<string, unknown> }]>;
+
+  it("the row's test stamps, the flip activates, both re-ask the family", async () => {
+    // The reads answer what the asks will land: the stamp and the flip are
+    // pre-scripted, because the writes' invalidation refetch is what the
+    // pins assert on.
+    profiles = [profile({ id: "prof-1", is_active: false, last_checked_at: new Date(Date.now() - 60_000).toISOString(), last_check_ok: true })];
+    embeddingState = freshState({ source: "none" });
+    api.POST.mockImplementation(async (path: string) => {
+      if (path === "/api/settings/embedding-profiles/{profile_id}/test") {
+        return { data: { ok: true, dimension: 768, latency_ms: 120, error: null }, response: ok() };
+      }
+      throw new Error(`unexpected POST: ${path}`);
+    });
+    api.PATCH.mockImplementation(async (path: string) => {
+      if (path === "/api/settings/embedding-profiles/{profile_id}") {
+        return { data: profile({ id: "prof-1", is_active: true }), response: ok() };
+      }
+      throw new Error(`unexpected PATCH: ${path}`);
+    });
+    await renderSection();
+    const row = screen.getByTestId("embedding-profile-prof-1");
+
+    // The stamp: the ask lands, the invalidated read answers it stamped.
+    fireEvent.click(within(row).getByTestId("embedding-test-prof-1"));
+    await waitFor(() => expect(posts().some(([path]) => path === "/api/settings/embedding-profiles/{profile_id}/test")).toBe(true));
+    await waitFor(() => expect(within(row).getByText(/geprüft vor/)).toBeTruthy());
+
+    // The flip: the PATCH carries the wire's no-change key and the row
+    // renders active; the environment row turns „Nicht in Benutzung“.
+    profiles = [profile({ id: "prof-1", is_active: true, last_checked_at: new Date(Date.now() - 60_000).toISOString(), last_check_ok: true })];
+    fireEvent.click(within(row).getByRole("button", { name: de["settings.ai.embedding.profiles.activate"] }));
+    await waitFor(() => expect(patches().length).toBe(1));
+    expect(patches()[0][0]).toBe("/api/settings/embedding-profiles/{profile_id}");
+    expect(patches()[0][1]?.body).toEqual({ api_key: "", is_active: true });
+    await waitFor(() => expect(within(row).getByText(de["settings.ai.embedding.profiles.active"])).toBeTruthy());
+    expect(within(screen.getByTestId("embedding-environment-row")).getByText(de["settings.ai.embedding.profiles.environmentUnused"])).toBeTruthy();
+  });
+
+  it("the active card's test stamps beside it", async () => {
+    profiles = [profile({ last_checked_at: new Date(Date.now() - 60_000).toISOString(), last_check_ok: true })];
+    embeddingState = freshState({ source: "profile", profile_id: "prof-1", profile_name: "Lokales Modell", generation: "g-1" });
+    api.POST.mockImplementation(async (path: string) => {
+      if (path === "/api/settings/embedding-profiles/{profile_id}/test") {
+        return { data: { ok: true, dimension: 768, latency_ms: 90, error: null }, response: ok() };
+      }
+      throw new Error(`unexpected POST: ${path}`);
+    });
+    await renderSection();
+    fireEvent.click(screen.getByTestId("embedding-active-test"));
+    await waitFor(() => expect(posts().some(([path]) => path === "/api/settings/embedding-profiles/{profile_id}/test")).toBe(true));
+    await waitFor(() => expect(screen.getByTestId("embedding-active-card").textContent).toContain("geprüft vor"));
+  });
+
+  it("the activation refusal rides the wire's sentence, else its own word", async () => {
+    catalog = [entry({ state: "ready", license_accepted_at: "2026-12-05T10:00:00Z" })];
+    let refusal: { error: unknown; response: Response } = {
+      error: { detail: "the probe failed: wrong vector width" },
+      response: new Response(null, { status: 422 }),
+    };
+    api.POST.mockImplementation(async (path: string) => {
+      if (path === "/api/settings/embedding-catalog/{entry_id}/activate") return refusal;
+      throw new Error(`unexpected POST: ${path}`);
+    });
+    await renderSection();
+    const card = screen.getByTestId("embedding-catalog-gemma-test");
+    fireEvent.click(within(card).getByRole("button", { name: de["settings.ai.embedding.catalog.activate"] }));
+    // The probe's 422 carries the backend's own sentence: it rides inside
+    // the localized frame (the models test face's precedent).
+    expect(await within(card).findByText(/Aktivieren fehlgeschlagen: the probe failed: wrong vector width/)).toBeTruthy();
+
+    // A refusal that carries nothing speakable falls back to the enriched
+    // error's own word — never an empty face.
+    refusal = { error: { detail: { detail: "structured", state: "partial" } }, response: new Response(null, { status: 409 }) };
+    fireEvent.click(within(card).getByRole("button", { name: de["settings.ai.embedding.catalog.activate"] }));
+    await waitFor(() => expect(within(card).getByText(/Aktivieren fehlgeschlagen: embedding activation refused: 409/)).toBeTruthy());
+  });
+});
+
+describe("the form's optional fields and the section's retry", () => {
+  it("the optional key and dimensions ride the create body", async () => {
+    api.POST.mockImplementation(async (path: string) => {
+      if (path === "/api/settings/embedding-profiles") return { data: profile({ id: "prof-9", name: "Mit allem" }), response: ok(201) };
+      throw new Error(`unexpected POST: ${path}`);
+    });
+    await renderSection();
+    const form = screen.getByTestId("embedding-endpoint-form");
+    fireEvent.change(within(form).getByLabelText(de["settings.ai.embedding.endpoint.name"]), { target: { value: "Mit allem" } });
+    fireEvent.change(within(form).getByLabelText(de["settings.ai.embedding.endpoint.baseUrl"]), { target: { value: "http://127.0.0.1:11434/v1" } });
+    fireEvent.change(within(form).getByLabelText(de["settings.ai.embedding.endpoint.model"]), { target: { value: "nomic-embed-text" } });
+    fireEvent.change(within(form).getByLabelText(de["settings.ai.embedding.endpoint.apiKey"]), { target: { value: "sk-secret-1" } });
+    fireEvent.change(within(form).getByLabelText(de["settings.ai.embedding.endpoint.dimensions"]), { target: { value: "384" } });
+    fireEvent.click(within(form).getByTestId("endpoint-submit"));
+    await waitFor(() => expect(posts().length).toBe(1));
+    expect(posts()[0][1]?.body).toEqual({
+      name: "Mit allem",
+      kind: "openai-compatible",
+      base_url: "http://127.0.0.1:11434/v1",
+      api_key: "sk-secret-1",
+      model: "nomic-embed-text",
+      dimensions: 384,
+    });
+  });
+
+  it("the section's error face re-asks its own failed reads", async () => {
+    let fail = true;
+    api.GET.mockImplementation(async (path: string) => {
+      if (path === "/api/settings/embedding-catalog") {
+        if (fail) return { data: undefined, response: new Response(null, { status: 500 }) };
+        return { data: catalog, response: ok() };
+      }
+      if (path === "/api/settings/embedding-profiles") return { data: profiles, response: ok() };
+      if (path === "/api/knowledge/embedding") return { data: embeddingState, response: ok() };
+      throw new Error(`unexpected GET: ${path}`);
+    });
+    await renderSection();
+    const errorFace = await screen.findByTestId("embedding-error");
+    fail = false;
+    fireEvent.click(within(errorFace).getByRole("button", { name: de["settings.retry"] }));
+    expect(await screen.findByTestId("embedding-active-none")).toBeTruthy();
+    expect(screen.queryByTestId("embedding-error")).toBeNull();
+  });
+
+  it("the stopped face's „Erneut starten“ re-asks the corpus move", async () => {
+    embeddingState = freshState({
+      source: "profile",
+      profile_id: "prof-1",
+      stale_documents: 24,
+      total_documents: 36,
+      job: { id: "j-2", status: "failed", progress: 33, error: "the active generation changed", total_documents: 36 },
+    });
+    api.POST.mockImplementation(async (path: string) => {
+      if (path === "/api/knowledge/reembed") return { data: { job_id: "j-3" }, response: ok(202) };
+      throw new Error(`unexpected POST: ${path}`);
+    });
+    scriptReads();
+    profiles = [profile()];
+    await renderSection();
+    fireEvent.click(screen.getByTestId("embedding-restart"));
+    await waitFor(() => expect(posts().some(([path]) => path === "/api/knowledge/reembed")).toBe(true));
+    expect(posts().filter(([path]) => path === "/api/knowledge/reembed")).toHaveLength(1);
+  });
+
+  it("cancelling the delete question writes nothing and closes", async () => {
+    profiles = [profile({ is_active: false, embedded_documents: 2 })];
+    embeddingState = freshState({ source: "none" });
+    scriptReads();
+    await renderSection();
+    fireEvent.click(within(screen.getByTestId("embedding-profile-prof-1")).getByRole("button", { name: de["settings.ai.embedding.profiles.delete"] }));
+    await screen.findByRole("alertdialog");
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(api.DELETE).not.toHaveBeenCalled();
   });
 });

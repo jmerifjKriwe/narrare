@@ -186,6 +186,7 @@ function CatalogCard({
   const wasPartial = useRef(false);
   const download = useEmbeddingDownload();
   const activate = useEmbeddingActivateEntry();
+  const nameRefusal = useLocalizedError();
   const job = useEmbeddingDownloadJob(jobId);
 
   useEffect(() => {
@@ -391,6 +392,17 @@ function CatalogCard({
           </button>
         </div>
       )}
+      {download.isError && (
+        /* The enqueue's refusal in the usual notice form — a dead click is
+           not an answer, the same rule the collected re-embed ask obeys. */
+        <div
+          role="alert"
+          data-testid={`embedding-download-refusal-${entry.id}`}
+          className="rounded border border-danger/40 bg-panel px-3 py-2"
+        >
+          <p className="text-meta text-danger">{nameRefusal(download.error)}</p>
+        </div>
+      )}
     </article>
   );
 }
@@ -569,8 +581,8 @@ function EndpointFormCard() {
             onChange={(event) => setApiKey(event.target.value)}
             className={INPUT}
           />
-          <span className="block text-[11px] text-muted">{t("settings.ai.embedding.endpoint.apiKeyHint")}</span>
         </label>
+        <span className="block text-[11px] text-muted">{t("settings.ai.embedding.endpoint.apiKeyHint")}</span>
         <label className="block space-y-1">
           <span className="block text-label font-medium text-foreground">{t("settings.ai.embedding.endpoint.model")}</span>
           <input
