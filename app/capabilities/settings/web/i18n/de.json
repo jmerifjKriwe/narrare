@@ -78,7 +78,7 @@
   "settings.ai.embedding.job.done": "Neu einbetten abgeschlossen",
   "settings.ai.embedding.job.doneBody": "{total, plural, one {# von # Dokument ist} other {# von # Dokumenten sind}} auf dem neuen Stand.",
   "settings.ai.embedding.job.restart": "Erneut starten",
-  "settings.ai.embedding.job.running": "Neu einbetten läuft — {moved, plural, one {# von {total} Dokument} other {# von {total} Dokumenten}}",
+  "settings.ai.embedding.job.running": "Neu einbetten läuft — {moved} von {total, plural, one {# Dokument} other {# Dokumenten}}",
   "settings.ai.embedding.job.runningBody": "Umgestellte Dokumente sind sofort durchsuchbar.",
   "settings.ai.embedding.job.stopped": "Neu einbetten gestoppt",
   "settings.ai.embedding.job.stoppedBody": "{moved, plural, one {Stopp bei „{title}“. Das umgestellte Dokument bleibt umgestellt; der Rest wartet.} other {Stopp bei „{title}“. Die # umgestellten Dokumente bleiben umgestellt; der Rest wartet.}}",

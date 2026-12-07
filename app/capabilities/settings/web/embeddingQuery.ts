@@ -153,7 +153,10 @@ export function useEmbeddingDownload(): UseMutationResult<
 
 /** The card's one-click activation: create-or-reuse, probe, flip — never a
  *  job. On success the whole family re-asks: the rows, the state (its
- *  stale count is the face the section shows) and the driver beside them. */
+ *  stale count is the face the section shows), the driver beside them —
+ *  and the corpus's own caches (the documents list carries the rows' stale
+ *  flags and the passages are the corpus the cached search answers were
+ *  drawn from; a flip moves the generation both follow). */
 export function useEmbeddingActivateEntry(): UseMutationResult<
   EmbeddingActivationResult,
   WireError,
@@ -170,6 +173,7 @@ export function useEmbeddingActivateEntry(): UseMutationResult<
     },
     onSuccess: () => {
       invalidate(EMBEDDING_KEYS);
+      invalidate([["knowledge", "documents"], ["knowledge", "passages"]]);
     },
   });
 }
@@ -226,15 +230,22 @@ export function useActivateEmbeddingProfile(): UseMutationResult<EmbeddingProfil
     mutationFn: async ({ id }) => {
       const { data, error, response } = await client.PATCH("/api/settings/embedding-profiles/{profile_id}", {
         params: { path: { profile_id: id } },
-        // The empty key is the wire's "no change" (an absent or empty
-        // api_key keeps the stored one) — the flip rides is_active alone.
-        body: { api_key: "", is_active: true },
+        // The body carries the activity change ONLY: an explicitly supplied
+        // api_key — even the empty string — rides model_fields_set onto the
+        // wire, and an onnx profile refuses any carried key field (a
+        // downloaded model's row would 422). The field's omission is the
+        // wire's own "keep the stored one".
+        body: { is_active: true } as unknown as { api_key: string; is_active: boolean },
       });
       if (!response.ok || !data) throw enrich({ response, error }, "embedding activation");
       return data;
     },
     onSuccess: () => {
       invalidate(EMBEDDING_KEYS);
+      // The flip moves the generation: the documents list's stale flags and
+      // the passages the cached search answers were drawn from follow it,
+      // exactly as the card activation's own success does.
+      invalidate([["knowledge", "documents"], ["knowledge", "passages"]]);
     },
   });
 }

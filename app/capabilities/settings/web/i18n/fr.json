@@ -78,7 +78,7 @@
   "settings.ai.embedding.job.done": "Réintégration terminée",
   "settings.ai.embedding.job.doneBody": "{total, plural, one {# sur # document est} other {# sur # documents sont}} sur la nouvelle génération.",
   "settings.ai.embedding.job.restart": "Relancer",
-  "settings.ai.embedding.job.running": "Réintégration en cours — {moved, plural, one {# sur {total} document} other {# sur {total} documents}}",
+  "settings.ai.embedding.job.running": "Réintégration en cours — {moved} sur {total, plural, one {# document} other {# documents}}",
   "settings.ai.embedding.job.runningBody": "Les documents déplacés sont immédiatement interrogeables.",
   "settings.ai.embedding.job.stopped": "Réintégration interrompue",
   "settings.ai.embedding.job.stoppedBody": "{moved, plural, one {Arrêt à « {title} ». Le document déplacé reste déplacé ; le reste attend.} other {Arrêt à « {title} ». Les # documents déplacés restent déplacés ; le reste attend.}}",

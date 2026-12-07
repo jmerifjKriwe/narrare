@@ -78,7 +78,7 @@
   "settings.ai.embedding.job.done": "Re-embedding finished",
   "settings.ai.embedding.job.doneBody": "{total, plural, one {# of # document is} other {# of # documents are}} on the new generation.",
   "settings.ai.embedding.job.restart": "Start again",
-  "settings.ai.embedding.job.running": "Re-embedding is running — {moved, plural, one {# of {total} document} other {# of {total} documents}}",
+  "settings.ai.embedding.job.running": "Re-embedding is running — {moved} of {total, plural, one {# document} other {# documents}}",
   "settings.ai.embedding.job.runningBody": "Moved documents are searchable immediately.",
   "settings.ai.embedding.job.stopped": "Re-embedding stopped",
   "settings.ai.embedding.job.stoppedBody": "{moved, plural, one {Stopped at “{title}”. The moved document stays moved; the rest waits.} other {Stopped at “{title}”. The # moved documents stay moved; the rest waits.}}",

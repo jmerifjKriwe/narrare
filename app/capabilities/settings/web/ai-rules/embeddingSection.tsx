@@ -94,14 +94,9 @@ function entryName(entry: CatalogEntry, t: (key: MessageKey, params?: Record<str
   return entry.label_key !== null && isCatalogKey(entry.label_key) ? t(entry.label_key) : entry.id;
 }
 
-/** The activation refusal's sentence: the backend's own detail when the
- *  probe's 422 carried one (the models test face's precedent — the wire's
- *  sentence rides inside the localized frame), the enriched error's own
- *  word otherwise. */
-function activationError(error: WireError): string {
-  if (typeof error.detail === "string" && error.detail.trim() !== "") return error.detail;
-  return error.message;
-}
+/** The activation refusal's sentence is the localized family — the helper
+ *  above is gone; the notice-form face the section renders speaks the
+ *  code's own name (the sources page's nameRefusal pattern). */
 
 /** One check's stamp (A6): the wire's pair answers, never a badge. */
 function CheckStamp({ profile }: { profile: EmbeddingProfile }) {
@@ -138,20 +133,38 @@ function CheckStamp({ profile }: { profile: EmbeddingProfile }) {
   );
 }
 
-/** The delete guards' refusal family: the coded count names the sentence
- *  with its number, a plain-string 409 is the active guard (owner decision
- *  3) — both in the app's usual notice form, never a board card. */
+/** The delete guards' refusal family, discriminated by the wire's own
+ *  shapes (embedding_service.py / router.py): the count object is the
+ *  in-use guard's coded 409; the active guard answers the plain-string 409
+ *  (owner decision 3's fixed sentence); everything else — the 404, the key
+ *  store's 503, the FK backstop's countless object — wears its localized
+ *  family, never a guessed sentence. */
 function DeleteRefusalFace({ error }: { error: WireError }) {
   const t = useTranslation();
+  const nameRefusal = useLocalizedError();
   const detail = error.detail as { count?: unknown } | undefined;
   const count = typeof detail === "object" && detail !== null && typeof detail.count === "number" ? detail.count : null;
+  const activeGuard = error.status === 409 && typeof error.detail === "string";
   return (
     <div role="alert" data-testid="embedding-delete-refusal" className="rounded border border-danger/40 bg-panel px-3 py-2">
       <p className="text-meta text-danger">
         {count !== null
           ? t("settings.ai.embedding.profiles.deleteRefused", { count })
-          : t("settings.ai.embedding.profiles.deleteActive")}
+          : activeGuard
+            ? t("settings.ai.embedding.profiles.deleteActive")
+            : nameRefusal(error)}
       </p>
+    </div>
+  );
+}
+
+/** A stored-profile test's refusal: the notice form on the row that asked,
+ *  named by the same localized reader as every other family. */
+function TestRefusalFace({ error }: { error: WireError }) {
+  const nameRefusal = useLocalizedError();
+  return (
+    <div role="alert" data-testid="embedding-test-refusal" className="rounded border border-danger/40 bg-panel px-3 py-2">
+      <p className="text-meta text-danger">{nameRefusal(error)}</p>
     </div>
   );
 }
@@ -163,15 +176,21 @@ function Spinner() {
 }
 
 /** One catalogue card: the entry's facts, its state's footer, and the
- *  section's own download ask with its job poll. */
+ *  section's own download ask with its job poll. An activation refusal
+ *  bubbles to the section's notice form — one face for the family, fed by
+ *  the localized reader (the sources page's pattern). */
 function CatalogCard({
   entry,
   position,
   activeModel,
+  onActivateAsk,
 }: {
   entry: CatalogEntry;
   position: number;
   activeModel: string | null;
+  /** The ask's own answer, null when a new attempt starts: a refusal names
+   *  the failure of THE attempt, and the next attempt replaces it. */
+  onActivateAsk: (error: WireError | null) => void;
 }) {
   const t = useTranslation();
   const [licence, setLicence] = useState(false);
@@ -296,13 +315,6 @@ function CatalogCard({
             <span className={`${CHIP} bg-success/10 text-success`}>{t("settings.ai.embedding.catalog.adopted")}</span>
           </p>
         )}
-        {activate.isError && (
-          <div role="alert" className="pt-1.5">
-            <p className="text-meta text-danger">
-              {t("settings.ai.embedding.errors.activation", { error: activationError(activate.error) })}
-            </p>
-          </div>
-        )}
       </div>
 
       <div className="flex items-center justify-between gap-3 border-t border-rule pt-3">
@@ -359,12 +371,16 @@ function CatalogCard({
                 data-testid={`embedding-activate-${entry.id}`}
                 disabled={busy}
                 aria-busy={busy}
-                onClick={() =>
+                onClick={() => {
+                  // The new ask retires the standing refusal before the wire
+                  // answers it — a refusal names THE attempt, the next
+                  // attempt replaces it.
+                  onActivateAsk(null);
                   activate.mutate(
                     { entryId: entry.id, name },
-                    { onSuccess: () => setAdopted(false) },
-                  )
-                }
+                    { onSuccess: () => setAdopted(false), onError: (cause) => onActivateAsk(cause) },
+                  );
+                }}
                 className={PRIMARY_BUTTON}
               >
                 {busy && <Spinner />}
@@ -416,6 +432,7 @@ function ProfileRow({
   onActivate,
   onDelete,
   deleteError,
+  testError,
   activatingId,
 }: {
   profile: EmbeddingProfile;
@@ -424,6 +441,7 @@ function ProfileRow({
   onActivate: (id: string) => void;
   onDelete: (profile: EmbeddingProfile) => void;
   deleteError: WireError | null;
+  testError: WireError | null;
   activatingId: string | null;
 }) {
   const t = useTranslation();
@@ -439,7 +457,7 @@ function ProfileRow({
     <div
       data-testid={`embedding-profile-${profile.id}`}
       className={`flex flex-col justify-between gap-3 rounded-[var(--radius-surface)] border bg-card px-4 py-3.5 sm:flex-row sm:items-center ${
-        deleteError !== null ? "border-danger/40" : "border-border"
+        deleteError !== null || testError !== null ? "border-danger/40" : "border-border"
       }`}
     >
       <div className="min-w-0 space-y-1">
@@ -452,6 +470,7 @@ function ProfileRow({
         </div>
         <p className="text-meta tabular-nums text-muted">{metaSegments.join(" · ")}</p>
         {deleteError !== null && <DeleteRefusalFace error={deleteError} />}
+        {testError !== null && <TestRefusalFace error={testError} />}
       </div>
       <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
         <button
@@ -682,9 +701,13 @@ export function EmbeddingSection() {
   const nameRefusal = useLocalizedError();
 
   const [deleteTarget, setDeleteTarget] = useState<EmbeddingProfile | null>(null);
-  // The refusal names the row that asked — keyed by id, so one refused
-  // delete never paints a neighbour (the notice form on the row itself).
+  // The refusals name the row that asked — keyed by id, so one refused
+  // delete or test never paints a neighbour (the notice form on the row
+  // itself). The activation refusal is the section's own face: the flip
+  // moves the generation, not one card's fate.
   const [deleteError, setDeleteError] = useState<{ id: string; error: WireError } | null>(null);
+  const [testError, setTestError] = useState<{ id: string; error: WireError } | null>(null);
+  const [activationRefusal, setActivationRefusal] = useState<WireError | null>(null);
 
   const data =
     catalog.data !== undefined && profiles.data !== undefined && state.data !== undefined
@@ -704,6 +727,19 @@ export function EmbeddingSection() {
   const job = data?.state.job ?? null;
   const jobTotal = job?.total_documents ?? 0;
   const jobMoved = job !== null && jobTotal > 0 ? Math.round(((job.progress ?? 0) * jobTotal) / 100) : 0;
+
+  // A settled re-embed retires its effect once per completion: the rows'
+  // embedded_documents are computed live per read, so they went stale while
+  // the walk ran (the sources page's own settle pattern — the job id is the
+  // once-guard, the profiles key the re-ask).
+  const settledJobRef = useRef<string | null>(null);
+  useEffect(() => {
+    const settled = state.data?.job ?? null;
+    if (settled === null || (settled.status !== "done" && settled.status !== "failed")) return;
+    if (settledJobRef.current === settled.id) return;
+    settledJobRef.current = settled.id;
+    void queryClient.invalidateQueries({ queryKey: ["settings-embedding-profiles"] });
+  }, [state.data?.job]);
 
   return (
     <section id="sektion-einbettung" aria-labelledby="ai-rules-embedding-heading" data-testid="embedding-section" className="space-y-4">
@@ -769,7 +805,7 @@ export function EmbeddingSection() {
                     <Spinner />
                   </span>
                   <h3 className="text-emph font-semibold text-foreground">
-                    {t("settings.ai.embedding.job.running", { moved: jobMoved, total: jobTotal })}
+                    {t("settings.ai.embedding.job.running", { moved: formatNumber(jobMoved), total: jobTotal })}
                   </h3>
                 </div>
               </div>
@@ -862,7 +898,13 @@ export function EmbeddingSection() {
                   type="button"
                   data-testid="embedding-active-test"
                   disabled={test.isPending && test.variables?.id === active.id}
-                  onClick={() => test.mutate({ id: active.id })}
+                  onClick={() => {
+                    setTestError(null);
+                    test.mutate(
+                      { id: active.id },
+                      { onError: (cause) => setTestError({ id: active.id, error: cause }) },
+                    );
+                  }}
                   className={BUTTON}
                 >
                   {test.isPending && test.variables?.id === active.id && <Spinner />}
@@ -874,6 +916,11 @@ export function EmbeddingSection() {
                 </button>
                 <CheckStamp profile={active} />
               </div>
+              {testError?.id === active.id && (
+                <div className="w-full">
+                  <TestRefusalFace error={testError.error} />
+                </div>
+              )}
             </div>
           ) : data.state.source === "environment" ? (
             <div data-testid="embedding-active-environment" className="space-y-2 rounded-[var(--radius-surface)] border border-outline-variant bg-card p-5 shadow-sm">
@@ -907,9 +954,26 @@ export function EmbeddingSection() {
             </div>
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
               {data.catalog.map((entry, index) => (
-                <CatalogCard key={entry.id} entry={entry} position={index} activeModel={active?.model ?? null} />
+                <CatalogCard
+                  key={entry.id}
+                  entry={entry}
+                  position={index}
+                  activeModel={active?.model ?? null}
+                  onActivateAsk={setActivationRefusal}
+                />
               ))}
             </div>
+            {activationRefusal !== null && (
+              /* The activation ask's refusal — the section's own notice
+                 form, the localized family (a flip moves the generation). */
+              <div
+                role="alert"
+                data-testid="embedding-activation-refusal"
+                className="rounded border border-danger/40 bg-panel px-3 py-2"
+              >
+                <p className="text-meta text-danger">{nameRefusal(activationRefusal)}</p>
+              </div>
+            )}
           </div>
 
           {/* 3. The profile rows, the environment row last — read-only,
@@ -923,16 +987,25 @@ export function EmbeddingSection() {
                   profile={profile}
                   testingId={test.isPending ? test.variables?.id ?? null : null}
                   activatingId={activateProfile.isPending ? activateProfile.variables?.id ?? null : null}
-                  onTest={(id) => test.mutate({ id })}
+                  onTest={(id) => {
+                    setTestError(null);
+                    test.mutate(
+                      { id },
+                      { onError: (cause) => setTestError({ id, error: cause }) },
+                    );
+                  }}
                   onActivate={(id) => {
                     setDeleteError(null);
+                    setTestError(null);
                     activateProfile.mutate({ id });
                   }}
                   onDelete={(profile) => {
                     setDeleteError(null);
+                    setTestError(null);
                     setDeleteTarget(profile);
                   }}
                   deleteError={deleteError?.id === profile.id ? deleteError.error : null}
+                  testError={testError?.id === profile.id ? testError.error : null}
                 />
               ))}
               <div
