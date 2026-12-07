@@ -31,7 +31,7 @@ from app.api.main import app
 from app.capabilities.prompts import service as prompts_service
 from app.capabilities.prompts.router import live_test_prompt
 from app.kernel.auth import LOCAL_USER_ID
-from app.kernel.contracts.models import Chapter, Chunk, Document, Entity, Novel, Scene
+from app.kernel.contracts.models import Chapter, Chunk, Document, Entity, Novel, Scene, User
 from app.kernel.db.session import Session
 from app.kernel.db.testsupport import seed_user
 from app.kernel.embeddings import FakeEmbeddingProvider, get_embedding_provider
@@ -903,6 +903,24 @@ async def test_a_live_test_without_a_provider_is_a_named_409(
 
     assert response.status_code == 409
     assert response.json()["detail"]["code"] == "llm-not-configured"
+    assert await _audit_rows() == []
+
+
+async def test_a_live_test_for_a_disabled_user_is_a_named_409() -> None:
+    """The user's own switch is not the missing model: the same door answers
+    the new code, before any context assembly and with no audit row."""
+
+    async with Session() as session:
+        user = await session.get(User, LOCAL_USER_ID)
+        assert user is not None
+        user.ai_disabled = True
+        await session.commit()
+
+    async with _client() as client:
+        response = await client.post(f"/api/prompts/{CONTINUATION}/live-test")
+
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == "ai-disabled"
     assert await _audit_rows() == []
 
 

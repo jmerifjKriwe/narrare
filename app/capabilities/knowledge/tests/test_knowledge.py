@@ -15,7 +15,7 @@ from app.capabilities.knowledge import jobs as knowledge_jobs
 from app.capabilities.knowledge.chunking import chunk_text
 from app.capabilities.knowledge.service import KnowledgeService
 from app.kernel.auth import LOCAL_USER_ID
-from app.kernel.contracts.models import Document
+from app.kernel.contracts.models import Document, User
 from app.kernel.db.session import Session
 from app.kernel.db.testsupport import seed_user
 from app.kernel.embeddings import (
@@ -772,4 +772,30 @@ async def test_a_deterministic_refusal_ends_the_reembed_as_failed(
     job = await run_job(job.id)
     assert job.status == "failed"
     assert "sha256" in str(job.error)
+    assert job.retry_count == 1  # the lane's one re-run stayed unspent
+
+
+async def test_a_disabled_user_ends_the_reembed_as_failed_naming_the_switch(
+    service: KnowledgeService,
+    env_docs: list[Document],
+    profile: EmbeddingProfile,
+) -> None:
+    """AI switched off is a choice, not an outage: no retry can fix it, the
+    job ends failed naming the switch, and the lane's re-run stays unspent.
+
+    The corpus is built first (the ingest door refuses a disabled user), the
+    profile's activation makes it stale, and only then does the switch
+    stand — so the handler, not the enqueue, is what meets the sentinel."""
+    await activate(profile)
+    async with Session() as session:
+        user = await session.get(User, LOCAL_USER_ID)
+        assert user is not None
+        user.ai_disabled = True
+        await session.commit()
+
+    job = await service.enqueue_reembed()
+    job = await run_job(job.id)
+
+    assert job.status == "failed"
+    assert "switched off" in str(job.error)
     assert job.retry_count == 1  # the lane's one re-run stayed unspent
