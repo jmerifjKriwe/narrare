@@ -23,8 +23,10 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession  # noqa: TC002
 
+from app.kernel.contracts.models import User
 from app.kernel.db.session import Session
 from app.kernel.db.testsupport import seed_user
+from app.kernel.errors import ErrorCode, NotConfiguredError
 from app.kernel.llm import catalog
 from app.kernel.llm.anthropic_messages import AnthropicMessagesProvider
 from app.kernel.llm.audit import audited_stream
@@ -40,10 +42,13 @@ from app.kernel.llm.models import (
 from app.kernel.llm.openai_chat import OpenAIChatProvider
 from app.kernel.llm.repositories import AssignmentRepository, ProfileRepository, ProviderRepository
 from app.kernel.llm.resolution import (
+    AI_DISABLED,
     ANTHROPIC_DEFAULT_BASE_URL,
     KNOWN_TASK_KEYS,
+    AiDisabled,
     ResolvedProvider,
     environment_provider,
+    require_provider,
     resolve_provider,
 )
 from app.kernel.secrets import KeyUnavailableError, save_key
@@ -136,7 +141,7 @@ async def _resolve(user_id: UUID, task_key: str) -> ResolvedProvider:
     """
     async with Session() as session:
         resolved = await resolve_provider(session, user_id, task_key)
-    assert resolved is not None
+    assert isinstance(resolved, ResolvedProvider)
     return resolved
 
 
@@ -290,6 +295,83 @@ async def test_without_models_and_environment_nothing_serves(
     async with Session() as session:
         assert await resolve_provider(session, OWNER, "writing.continuation") is None
     assert environment_provider() is None
+
+
+async def _set_ai_disabled(user_id: UUID, *, disabled: bool) -> None:
+    """Flip the user's own switch on a session of the test's own."""
+    async with Session() as session:
+        user = await session.get(User, user_id)
+        assert user is not None
+        user.ai_disabled = disabled
+        await session.commit()
+
+
+@pytest.mark.usefixtures("two_users")
+async def test_a_disabled_user_resolves_the_sentinel_before_any_tier() -> None:
+    """The switch outranks every tier: a stored default model changes nothing.
+
+    The sentinel is neither ``None`` (nothing serves — the missing-model
+    answer) nor a provider, so a call site that consumes it as one or
+    dismisses it as the other fails loudly instead of calling out.
+    """
+    async with Session() as session:
+        await _fake_profile(session, OWNER, name="Default", model="m", is_default=True)
+        await session.commit()
+    await _set_ai_disabled(OWNER, disabled=True)
+
+    async with Session() as session:
+        resolved = await resolve_provider(session, OWNER, "writing.continuation")
+
+    assert isinstance(resolved, AiDisabled)
+    assert resolved is AI_DISABLED
+
+
+@pytest.mark.usefixtures("two_users")
+async def test_a_disabled_user_is_refused_by_the_new_code() -> None:
+    """``require_provider`` maps the sentinel to ``ai-disabled``, by name."""
+    async with Session() as session:
+        await _fake_profile(session, OWNER, name="Default", model="m", is_default=True)
+        await session.commit()
+    await _set_ai_disabled(OWNER, disabled=True)
+
+    async with Session() as session:
+        with pytest.raises(NotConfiguredError) as refused:
+            await require_provider(session, OWNER, "writing.continuation")
+
+    assert refused.value.code is ErrorCode.AI_DISABLED
+    # The exception text is the code when no detail rides: the sentence the
+    # job lanes and logs read is the wire's own name.
+    assert str(refused.value) == "ai-disabled"
+
+
+@pytest.mark.usefixtures("two_users")
+async def test_nothing_serving_keeps_the_missing_model_code(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The two refusals stay distinct: no tier at all is still the old code.
+
+    The switch is off (the suite's own floor would serve the fake), no model
+    is stored and no environment name stands: the cascade answers ``None``,
+    and ``require_provider`` refuses with ``llm-not-configured`` — not the
+    new code, which names a choice, not an absence.
+    """
+    monkeypatch.delenv("NARRE_ALLOW_FAKE", raising=False)
+    monkeypatch.delenv("NARRE_LLM_PROVIDER", raising=False)
+
+    async with Session() as session:
+        with pytest.raises(NotConfiguredError) as refused:
+            await require_provider(session, OWNER, "writing.continuation")
+
+    assert refused.value.code is ErrorCode.LLM_NOT_CONFIGURED
+
+
+@pytest.mark.usefixtures("two_users")
+async def test_a_user_who_never_answered_resolves_the_cascade() -> None:
+    """The column's default: a seeded user without an answer has AI on."""
+    async with Session() as session:
+        user = await session.get(User, OWNER)
+        assert user is not None
+        assert user.ai_disabled is False
 
 
 @pytest.mark.usefixtures("two_users")

@@ -28,6 +28,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession  # noqa: TC002
 
 from app.kernel.configuration import fakes_allowed
+from app.kernel.contracts.models import User
 from app.kernel.llm.audit import audited_stream
 from app.kernel.llm.catalog import ModelInfo, effective_info
 from app.kernel.llm.contract import CompletionRequest
@@ -43,6 +44,7 @@ from app.kernel.llm.repositories import AssignmentRepository, ProfileRepository,
 from app.kernel.llm.resolution import (
     AUDIT_ONLY_TASK_KEYS,
     KNOWN_TASK_KEYS,
+    AiDisabled,
     OutputProfile,
     assignment_output_profile,
     from_profile,
@@ -517,15 +519,18 @@ class ModelService:
         next call will get: the exact assignment, a sibling's segment
         assignment, the default model, or the environment tier. When no tier
         serves — no assignment, no default model, no environment choice and
-        no fake without the switch — the row reads ``kind="none"``.
-        ``profile_name`` is ``None`` exactly when no model serves. The row's
-        ``resolved_output_tokens`` is the same number the next call reserves
-        — one truth, never a second derivation. Audit-only keys
-        (:data:`AUDIT_ONLY_TASK_KEYS`) are never routed — the settings probe
-        audits its call under ``settings.test`` but tests the clicked model —
-        so they report ``kind="audit"`` and are not assignable, without
-        consulting the cascade. Resolution never writes, so reading the list
-        creates no assignment and audits no call.
+        no fake without the switch — the row reads ``kind="none"``. The
+        user's own switch reads the same way: ``users.ai_disabled`` standing
+        means the cascade answers the sentinel, and the row reads ``none``
+        as well, because the row names what serves, and the switch names
+        what may. ``profile_name`` is ``None`` exactly when no model serves.
+        The row's ``resolved_output_tokens`` is the same number the next
+        call reserves — one truth, never a second derivation. Audit-only
+        keys (:data:`AUDIT_ONLY_TASK_KEYS`) are never routed — the settings
+        probe audits its call under ``settings.test`` but tests the clicked
+        model — so they report ``kind="audit"`` and are not assignable,
+        without consulting the cascade. Resolution never writes, so reading
+        the list creates no assignment and audits no call.
         """
         names = {profile.id: profile.name for profile, _ in await self.list()}
         rows: list[TaskEffective] = []
@@ -544,11 +549,11 @@ class ModelService:
                 )
                 continue
             resolved = await resolve_provider(self.session, self.user_id, task_key)
-            if resolved is None:
-                # No tier serves: no assignment, no default model, no
-                # environment choice and no fake without the switch. The
-                # row states the absence; it names no model and reserves no
-                # number.
+            if resolved is None or isinstance(resolved, AiDisabled):
+                # No tier serves, or the user's own switch stands: the row
+                # states the absence — it names no model and reserves no
+                # number. A switched-off user's rows read ``none`` too; the
+                # driver's disabled face is the read above this one.
                 rows.append(
                     TaskEffective(
                         task_key=task_key,
@@ -574,18 +579,24 @@ class ModelService:
             )
         return rows
 
-    async def driver(self) -> Literal["fake", "configured", "unconfigured"]:
+    async def driver(self) -> Literal["fake", "configured", "unconfigured", "disabled"]:
         """The instance's driver kind: the tasks read's own answer, reduced.
 
         ``"unconfigured"`` while nothing serves any assignable task,
         ``"fake"`` while every serving tier is the fake adapter — the
-        cascade's floor or a stored fake row — else ``"configured"``. The
-        reduction runs over :meth:`tasks`, the one resolution path: no
-        second cascade exists to drift from it, and a provider whose key its
-        tier can no longer produce fails here as it fails there, before the
-        word is spoken. Audit-only keys name no driver and are skipped, as
-        there.
+        cascade's floor or a stored fake row — else ``"configured"``.
+        ``"disabled"`` while the user's own AI switch stands: the row is
+        read before the reduction, because a switched-off user's rows all
+        read ``none`` and would speak ``"unconfigured"`` — the word names
+        what may answer, and the switch shadows every tier. The reduction
+        runs over :meth:`tasks`, the one resolution path: no second cascade
+        exists to drift from it, and a provider whose key its tier can no
+        longer produce fails here as it fails there, before the word is
+        spoken. Audit-only keys name no driver and are skipped, as there.
         """
+        user = await self.session.get(User, self.user_id)
+        if user is not None and user.ai_disabled:
+            return "disabled"
         kinds = {row.kind for row in await self.tasks() if row.assignable}
         if kinds <= {"none"}:
             return "unconfigured"

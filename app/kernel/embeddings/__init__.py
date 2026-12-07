@@ -36,6 +36,7 @@ from uuid import UUID  # noqa: TC003
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession  # noqa: TC002
 
+from app.kernel.contracts.user import User
 from app.kernel.embeddings.catalog import catalog_entry, load_catalog, model_dir
 from app.kernel.embeddings.contract import EmbeddingProvider
 from app.kernel.embeddings.dependency import get_embedding_provider
@@ -45,6 +46,7 @@ from app.kernel.embeddings.onnx import OnnxEmbeddingProvider
 from app.kernel.embeddings.openai_compat import OpenAICompatibleEmbeddingProvider
 from app.kernel.embeddings.provision import active_generation
 from app.kernel.errors import ErrorCode, NotConfiguredError
+from app.kernel.llm.resolution import AI_DISABLED, AiDisabled
 
 
 def _from_catalog() -> OnnxEmbeddingProvider:
@@ -114,19 +116,26 @@ def get_embedding_provider_from_environment() -> EmbeddingProvider | None:
 
 async def resolve_embedding_provider(
     session: AsyncSession, user_id: UUID
-) -> EmbeddingProvider | None:
+) -> EmbeddingProvider | AiDisabled | None:
     """The embedding provider this request serves: the active profile, else env.
 
     Framework-free on purpose (build fact 1): the session and the user id
     are arguments, not FastAPI machinery — the per-request door is
     :func:`get_embedding_provider` in ``dependency.py``, and jobs and
-    scripts call this directly. The active row decides: an ``onnx`` row
-    serves its catalog entry through the pin-checked adapter, an
+    scripts call this directly. The user's own switch reads first (PR 3):
+    ``users.ai_disabled`` standing answers the frozen
+    :data:`app.kernel.llm.resolution.AI_DISABLED` sentinel before the active
+    profile or the environment is consulted — the one state no
+    configuration can shadow. The active row decides otherwise: an ``onnx``
+    row serves its catalog entry through the pin-checked adapter, an
     ``openai-compatible`` row its endpoint, and a stored ``fake`` — or any
     kind no adapter knows — serves nothing, without resurrecting the
     environment behind it. With no active row the environment builder
     answers, exactly as before profiles existed.
     """
+    user = await session.get(User, user_id)
+    if user is not None and user.ai_disabled:
+        return AI_DISABLED
     profile = await session.scalar(
         select(EmbeddingProfile).where(
             EmbeddingProfile.user_id == user_id, EmbeddingProfile.is_active
@@ -141,16 +150,22 @@ async def resolve_embedding_provider(
     return get_embedding_provider_from_environment()
 
 
-def require_embedding_provider(provider: EmbeddingProvider | None) -> EmbeddingProvider:
+def require_embedding_provider(
+    provider: EmbeddingProvider | AiDisabled | None,
+) -> EmbeddingProvider:
     """The provider, or the named refusal that no embedding model serves.
 
     The consumers that embed text — ingest, search, re-embed, chat retrieval,
     the prompts live test — cannot proceed without a boundary; each maps
-    :class:`app.kernel.errors.NotConfiguredError` carrying
-    :attr:`ErrorCode.EMBEDDING_NOT_CONFIGURED` to its 409 or SSE error frame.
-    A surface that never embeds (listing documents, entity CRUD) never calls
-    this, so a missing embedding boundary does not close it.
+    :class:`app.kernel.errors.NotConfiguredError` — carrying
+    :attr:`ErrorCode.AI_DISABLED` for the user's own switch (the sentinel),
+    :attr:`ErrorCode.EMBEDDING_NOT_CONFIGURED` when nothing serves at all —
+    to its 409 or SSE error frame. A surface that never embeds (listing
+    documents, entity CRUD) never calls this, so a missing embedding
+    boundary does not close it.
     """
+    if isinstance(provider, AiDisabled):
+        raise NotConfiguredError(ErrorCode.AI_DISABLED)
     if provider is None:
         raise NotConfiguredError(ErrorCode.EMBEDDING_NOT_CONFIGURED)
     return provider

@@ -2,11 +2,12 @@
 
 ``unconfigured`` while nothing serves any assignable task, ``fake`` while
 every serving tier is the local fake adapter, ``configured`` once any
-provider adapter serves one — the tasks read's own resolution reduced to
-one word, never a second derivation, so the offline card's claim can never
-disagree with the task list's rows. The read also names whether the
-development switch permits fakes. The read is resolution only: it writes
-nothing and contacts no endpoint.
+provider adapter serves one, ``disabled`` while the user's own AI switch
+stands — the tasks read's own resolution reduced to one word, never a second
+derivation, so the offline card's claim can never disagree with the task
+list's rows. The read also names whether the development switch permits
+fakes. The read is resolution only: it writes nothing and contacts no
+endpoint.
 """
 
 import pytest
@@ -161,6 +162,27 @@ async def test_one_anthropic_provider_answers_configured_too() -> None:
 
     assert response.status_code == 200
     assert response.json() == {"kind": "configured", "fakeAllowed": True}
+
+
+async def test_a_switched_off_user_answers_disabled_even_when_configured() -> None:
+    """The user's own AI switch stands above the cascade's word: even with a
+    configured provider stored, the read names ``disabled`` — the row is read
+    before the reduction, because what may answer shadows what would. The
+    switch off again, the configured word returns."""
+    async with _client() as client:
+        await _create_model(client, "Cloud", kind="openai-chat", model="vendor-mini")
+        switched = await client.patch("/api/settings", json={"locale": None, "ai_disabled": True})
+        assert switched.status_code == 200, switched.text
+        response = await client.get("/api/settings/driver")
+        assert response.status_code == 200
+        assert response.json() == {"kind": "disabled", "fakeAllowed": True}
+
+        cleared = await client.patch("/api/settings", json={"locale": None, "ai_disabled": False})
+        assert cleared.status_code == 200, cleared.text
+        assert (await client.get("/api/settings/driver")).json() == {
+            "kind": "configured",
+            "fakeAllowed": True,
+        }
 
 
 async def test_a_configured_environment_tier_answers_configured(

@@ -3,7 +3,7 @@
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
-from sqlalchemy import DateTime, String, Text
+from sqlalchemy import DateTime, String, Text, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.kernel.db.base import Base
@@ -37,6 +37,13 @@ class User(Base):
     dramatic_form: Mapped[str | None] = mapped_column(String(80))
     ai_role: Mapped[str | None] = mapped_column(String(40))
     canon_strictness: Mapped[int | None] = mapped_column()
+    # The user's own answer to "should AI write here?" (PR 3, spec §5.2 as
+    # amended 2026-12-07): when it stands, resolution answers the frozen
+    # ``AiDisabled`` sentinel before any tier is consulted — no stored model
+    # and no environment tier can shadow the choice. Server default false:
+    # an installation that predates the column has AI on, exactly as it
+    # behaved before the column existed.
+    ai_disabled: Mapped[bool] = mapped_column(default=False, server_default=text("false"))
     # The update check's state (design 2026-11-24): how often the app asks, when
     # it last did, and what it last heard. The interval is the user's answer;
     # seven days is the product default. The last-known fields keep the answer

@@ -13,6 +13,7 @@
   "docs.table.nav": "Navigation",
   "docs.table.needs": "Needs",
   "docs.table.path": "Path",
+  "errors.aiDisabled": "AI is switched off for this account. The way back runs through Settings → AI rules.",
   "errors.aiSetup": "Open AI rules",
   "errors.answerUnreadable": "The answer could not be read.",
   "errors.budgetRefused": "The request does not fit the model's context window. Lower the output profile or shorten the instruction (or the prompt override).",

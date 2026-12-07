@@ -13,6 +13,7 @@
   "docs.table.nav": "Navigation",
   "docs.table.needs": "Benötigt",
   "docs.table.path": "Pfad",
+  "errors.aiDisabled": "KI ist für dieses Konto ausgeschaltet. Der Weg zurück führt über Einstellungen → KI-Regeln.",
   "errors.aiSetup": "KI-Regeln öffnen",
   "errors.answerUnreadable": "Die Antwort war nicht lesbar.",
   "errors.budgetRefused": "Die Anfrage passt nicht in das Kontextfenster des Modells. Verringere das Ausgabe-Profil oder kürze die Anweisung (oder den Prompt-Override).",

@@ -19,6 +19,7 @@
   "settings.ai.deleteConfirm": "Löschen",
   "settings.ai.diag.configuredBody": "Mindestens eine Aufgabe wird über einen hinterlegten Provider bedient. Aufgaben ohne eigene Zuweisung folgen der Kaskade.",
   "settings.ai.diag.configuredTitle": "Konfigurierter Treiber aktiv",
+  "settings.ai.diag.disabledTitle": "KI ist ausgeschaltet",
   "settings.ai.diag.errorBody": "Die letzte Prüfung dieses Modells schlug fehl. Prüfe Schlüssel und Endpunkt.",
   "settings.ai.diag.errorTitle": "Letzter Test fehlgeschlagen ({code})",
   "settings.ai.diag.fakeBody": "Du kannst sofort schreiben. Narrare nutzt den lokalen Offline-Treiber ohne jedwede API-Kosten.",

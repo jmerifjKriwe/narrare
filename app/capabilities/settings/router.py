@@ -209,6 +209,7 @@ def _settings(user: User | None) -> SettingsRead:
             dramatic_form=None,
             ai_role=None,
             canon_strictness=None,
+            ai_disabled=None,
         )
     return SettingsRead(
         locale=user.locale,
@@ -221,6 +222,7 @@ def _settings(user: User | None) -> SettingsRead:
         dramatic_form=user.dramatic_form,
         ai_role=user.ai_role,
         canon_strictness=user.canon_strictness,
+        ai_disabled=user.ai_disabled,
     )
 
 
@@ -390,7 +392,9 @@ async def update_settings(payload: SettingsUpdate, service: ServiceDep) -> Setti
     carried (present-and-nullable — a ``null`` hands it back to the browser,
     an absent one is the schema's refusal); the author name, the daily goal
     and the atelier's four wizard defaults are partial — a carried ``null``
-    clears, an absent field keeps."""
+    clears, an absent field keeps. The AI switch is partial without the
+    null: a carried boolean sets it, an absent field keeps it, and a carried
+    ``null`` is the schema's refusal — a switch has no third state."""
     try:
         user = await service.write(payload)
     except SetupRequiredError:
@@ -616,7 +620,8 @@ async def list_tasks(service: ModelServiceDep) -> list[TaskEffectiveRead]:
 async def get_driver(service: ModelServiceDep) -> DriverRead:
     """The instance's driver kind as one word, and whether fakes are allowed:
     ``unconfigured`` while nothing serves, ``fake`` while every serving tier
-    is the fake adapter, else ``configured``.
+    is the fake adapter, ``disabled`` while the user's own AI switch stands,
+    else ``configured``.
 
     The offline card's one-word truth, the tasks read's own resolution
     reduced — so its failure is the tasks read's failure: a provider whose

@@ -15,7 +15,7 @@ from app.capabilities.knowledge import jobs as knowledge_jobs
 from app.capabilities.knowledge.chunking import chunk_text
 from app.capabilities.knowledge.service import KnowledgeService
 from app.kernel.auth import LOCAL_USER_ID
-from app.kernel.contracts.models import Document
+from app.kernel.contracts.models import Chapter, Document, Novel, User
 from app.kernel.db.session import Session
 from app.kernel.db.testsupport import seed_user
 from app.kernel.embeddings import (
@@ -28,6 +28,7 @@ from app.kernel.embeddings.provision import activate as activate_generation
 from app.kernel.embeddings.provision import create_profile
 from app.kernel.jobs.models import Job
 from app.kernel.jobs.worker import Worker
+from app.kernel.llm.resolution import AiDisabled
 from app.kernel.retrieval import EmbeddingMismatchError
 from app.kernel.testing.streams import RecordingEmbeddings
 
@@ -531,7 +532,7 @@ async def test_the_stamp_pairs_with_the_generation_that_made_the_vectors(
     second = await _new_profile("Zweites")
     await activate(profile)
     embeddings = service.embeddings
-    assert embeddings is not None
+    assert embeddings is not None and not isinstance(embeddings, AiDisabled)
     monkeypatch.setattr(service, "embeddings", _FlipsActiveOnEmbed(embeddings, second.id))
     document = await service.ingest("Neu", "eins zwei drei")
     assert document.embedding_profile_id == profile.id
@@ -773,3 +774,109 @@ async def test_a_deterministic_refusal_ends_the_reembed_as_failed(
     assert job.status == "failed"
     assert "sha256" in str(job.error)
     assert job.retry_count == 1  # the lane's one re-run stayed unspent
+
+
+async def test_a_disabled_user_ends_the_reembed_as_failed_naming_the_switch(
+    service: KnowledgeService,
+    env_docs: list[Document],
+    profile: EmbeddingProfile,
+) -> None:
+    """AI switched off is a choice, not an outage: no retry can fix it, the
+    job ends failed naming the switch, and the lane's re-run stays unspent.
+
+    The corpus is built first (the ingest door refuses a disabled user), the
+    profile's activation makes it stale, and only then does the switch
+    stand — so the handler, not the enqueue, is what meets the sentinel."""
+    await activate(profile)
+    await _switch_ai_off()
+
+    job = await service.enqueue_reembed()
+    job = await run_job(job.id)
+
+    assert job.status == "failed"
+    assert "switched off" in str(job.error)
+    assert job.retry_count == 1  # the lane's one re-run stayed unspent
+
+
+async def _seed_novel() -> Novel:
+    """A novel row, straight through the session — the consistency job's subject."""
+    async with Session() as session:
+        novel = Novel(user_id=LOCAL_USER_ID, title="Der Nebel")
+        session.add(novel)
+        await session.commit()
+        return novel
+
+
+async def _seed_chapter(novel: Novel) -> Chapter:
+    """One chapter of the novel — the extraction job's subject."""
+    async with Session() as session:
+        chapter = Chapter(novel_id=novel.id, title="Ankunft", position=1, user_id=LOCAL_USER_ID)
+        session.add(chapter)
+        await session.commit()
+        return chapter
+
+
+async def _switch_ai_off() -> None:
+    """The user's own switch, on: the suite's seeded local user is the row."""
+    async with Session() as session:
+        user = await session.get(User, LOCAL_USER_ID)
+        assert user is not None
+        user.ai_disabled = True
+        await session.commit()
+
+
+async def test_a_disabled_user_ends_the_extraction_as_failed_naming_the_switch(
+    service: KnowledgeService,
+) -> None:
+    """A job enqueued before the switch stands meets the sentinel at run
+    time — the race the enqueue pre-check cannot cover. The refusal is a
+    choice no retry can fix: the job ends failed naming the switch, and the
+    lane's re-run stays unspent (spec §5.2's named race guard, for the new
+    code)."""
+    novel = await _seed_novel()
+    chapter = await _seed_chapter(novel)
+    job = await service.enqueue_extraction(novel.id, chapter.id)
+    await _switch_ai_off()
+
+    job = await run_job(job.id)
+
+    assert job.status == "failed"
+    assert "switched off" in str(job.error)
+    assert job.retry_count == 1  # the lane's one re-run stayed unspent
+
+
+async def test_a_disabled_user_ends_the_consistency_check_as_failed_naming_the_switch(
+    service: KnowledgeService,
+) -> None:
+    """The consistency runner's twin: enqueued with AI on, run with it off —
+    the job ends failed naming the switch, the re-run unspent."""
+    novel = await _seed_novel()
+    job = await service.enqueue_consistency(novel.id)
+    await _switch_ai_off()
+
+    job = await run_job(job.id)
+
+    assert job.status == "failed"
+    assert "switched off" in str(job.error)
+    assert job.retry_count == 1  # the lane's one re-run stayed unspent
+
+
+async def test_a_disabled_user_cannot_enqueue_the_reembed(
+    service: KnowledgeService,
+    env_docs: list[Document],
+    profile: EmbeddingProfile,
+) -> None:
+    """The switch stands at the door: the reembed answers the coded 409 and
+    no job row lands — stale documents and an active profile change nothing,
+    because the boundary read comes first (spec §5.2: ingest stops with the
+    flag; the reembed door is one of the 409 doors)."""
+    await activate(profile)  # the env corpus becomes stale
+    await _switch_ai_off()
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.post("/api/knowledge/reembed")
+
+    assert response.status_code == 409
+    assert response.json()["detail"] == {"code": "ai-disabled"}
+    async with Session() as session:
+        assert await session.scalar(sql("SELECT count(*) FROM jobs")) == 0

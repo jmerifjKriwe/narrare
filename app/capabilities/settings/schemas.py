@@ -71,6 +71,12 @@ class SettingsRead(BaseModel):
     dramatic_form: str | None
     ai_role: str | None
     canon_strictness: int | None
+    # The user's own AI switch (PR 3a): True while the user has switched AI
+    # off, False while AI may answer. None only when the instance is
+    # uninstalled — an installed row always carries the switch's answer
+    # (the server default False), the same D14 shape the update interval
+    # reads with.
+    ai_disabled: bool | None
 
 
 class SettingsUpdate(BaseModel):
@@ -115,6 +121,23 @@ class SettingsUpdate(BaseModel):
     canon_strictness: int | None = Field(
         default=None, ge=CANON_STRICTNESS_MIN, le=CANON_STRICTNESS_MAX
     )
+    # The user's own AI switch (PR 3a), partial like the profile fields: an
+    # absent field keeps the stored answer, a carried ``true`` or ``false``
+    # sets it. A carried ``null`` is refused (the validator below) — the
+    # flag is a boolean, and a switch has no third state to clear into;
+    # ``false`` is the honest off.
+    ai_disabled: bool | None = None
+
+    @field_validator("ai_disabled")
+    @classmethod
+    def _a_carried_null_is_no_answer(cls, value: bool | None) -> bool | None:
+        # The switch is a boolean, carried or absent. ``locale`` is nullable
+        # because "no opinion" hands the choice to the browser; the AI switch
+        # has no such third state — a carried ``null`` would silently read as
+        # "keep", and the carried-null rule says refuse, never guess.
+        if value is None:
+            raise ValueError("ai_disabled is a boolean: carry true or false, or omit the field")
+        return value
 
     @field_validator("locale")
     @classmethod
@@ -489,7 +512,9 @@ class DriverRead(BaseModel):
 
     ``unconfigured`` while no assignable task is served; ``fake`` while every
     serving tier is the local fake adapter — the cascade's floor or a stored
-    fake row; ``configured`` once any provider adapter serves one.
+    fake row; ``configured`` once any provider adapter serves one;
+    ``disabled`` while the user's own AI switch stands — the row read before
+    the cascade, because what may answer shadows every tier's word.
     ``fakeAllowed`` carries the development switch's own answer, so no face
     has to guess whether a fake is a development choice or an absence. The
     offline card claims a local driver only on ``fake``, and a stored fake
@@ -500,7 +525,7 @@ class DriverRead(BaseModel):
     the 502 the router maps.
     """
 
-    kind: Literal["fake", "configured", "unconfigured"]
+    kind: Literal["fake", "configured", "unconfigured", "disabled"]
     fakeAllowed: bool  # noqa: N815 — the wire names this field in camelCase
 
 

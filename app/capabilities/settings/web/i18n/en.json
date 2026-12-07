@@ -19,6 +19,7 @@
   "settings.ai.deleteConfirm": "Delete",
   "settings.ai.diag.configuredBody": "At least one task is served through a configured provider. Tasks without their own assignment follow the cascade.",
   "settings.ai.diag.configuredTitle": "Configured driver active",
+  "settings.ai.diag.disabledTitle": "AI is switched off",
   "settings.ai.diag.errorBody": "The last check of this model failed. Check the key and the endpoint.",
   "settings.ai.diag.errorTitle": "Last test failed ({code})",
   "settings.ai.diag.fakeBody": "You can start writing at once. Narrare answers with the local offline driver, without any API cost.",

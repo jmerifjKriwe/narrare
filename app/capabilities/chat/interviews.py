@@ -58,7 +58,7 @@ from app.kernel.llm import (
     single_line,
 )
 from app.kernel.llm.audit import record_call
-from app.kernel.llm.resolution import ResolvedProvider, resolve_provider
+from app.kernel.llm.resolution import AiDisabled, ResolvedProvider, resolve_provider
 from app.kernel.prompts import PromptRenderError, render
 
 if TYPE_CHECKING:
@@ -830,7 +830,7 @@ class InterviewService:
         self.session.expunge_all()
 
         calls: list[AuditedCall] = []
-        resolved: ResolvedProvider | None = None
+        resolved: ResolvedProvider | AiDisabled | None = None
         answer: InterviewAnswer | None = None
         if model_act:
             try:
@@ -841,6 +841,10 @@ class InterviewService:
                 resolved = await resolve_provider(self.session, self.user_id, CHAT_KEY)
                 if resolved is None:
                     raise NotConfiguredError(ErrorCode.LLM_NOT_CONFIGURED)
+                if isinstance(resolved, AiDisabled):
+                    # The user's own switch, not a missing model: the router's
+                    # coded 409 names it, and no call ran.
+                    raise NotConfiguredError(ErrorCode.AI_DISABLED)
             except NotConfiguredError:
                 # A missing model is the router's coded 409, not the generic
                 # 502: the writer can fix it in Settings, and no call ran.

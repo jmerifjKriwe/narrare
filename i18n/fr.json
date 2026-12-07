@@ -13,6 +13,7 @@
   "docs.table.nav": "Navigation",
   "docs.table.needs": "Nécessite",
   "docs.table.path": "Chemin",
+  "errors.aiDisabled": "L'IA est désactivée pour ce compte. Le chemin du retour passe par Paramètres → Règles d'IA.",
   "errors.aiSetup": "Ouvrir les règles IA",
   "errors.answerUnreadable": "La réponse n'a pas pu être lue.",
   "errors.budgetRefused": "La requête ne tient pas dans la fenêtre de contexte du modèle. Réduis le profil de sortie ou raccourcis l'instruction (ou l'override du prompt).",

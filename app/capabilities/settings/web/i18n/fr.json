@@ -19,6 +19,7 @@
   "settings.ai.deleteConfirm": "Supprimer",
   "settings.ai.diag.configuredBody": "Au moins une tâche est servie par un fournisseur configuré. Les tâches sans affectation propre suivent la cascade.",
   "settings.ai.diag.configuredTitle": "Pilote configuré actif",
+  "settings.ai.diag.disabledTitle": "L'IA est désactivée",
   "settings.ai.diag.errorBody": "Le dernier test de ce modèle a échoué. Vérifie la clé et le point de terminaison.",
   "settings.ai.diag.errorTitle": "Dernier test échoué ({code})",
   "settings.ai.diag.fakeBody": "Tu peux écrire tout de suite. Narrare répond avec le pilote hors ligne local, sans aucun coût d'API.",

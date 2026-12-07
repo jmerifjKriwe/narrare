@@ -21,7 +21,7 @@ from app.capabilities.chat.prompts import ROSTER_CUT_LINE
 from app.capabilities.chat.repository import AssistantSessionRepository
 from app.capabilities.chat.schemas import TurnCreate
 from app.kernel.auth import LOCAL_USER_ID
-from app.kernel.contracts.models import MAX_RELATIONS, Entity, Novel
+from app.kernel.contracts.models import MAX_RELATIONS, Entity, Novel, User
 from app.kernel.db.session import Session
 from app.kernel.db.testsupport import seed_user
 from app.kernel.llm.contract import (
@@ -2317,6 +2317,31 @@ async def test_a_turn_without_a_provider_answers_409_llm_not_configured(
 
     assert response.status_code == 409
     assert response.json()["detail"] == {"code": "llm-not-configured"}
+    assert detail.json()["turns"] == []
+    assert await _audit_rows() == []
+
+
+@pytest.mark.usefixtures("two_users")
+async def test_a_turn_for_a_disabled_user_answers_409_ai_disabled() -> None:
+    """The user's own switch is not the missing model: the same door answers
+    the new code, and nothing was written here either."""
+
+    novel = await _seed_novel()
+    session_id = await _seed_session(novel)
+    async with Session() as session:
+        user = await session.get(User, LOCAL_USER_ID)
+        assert user is not None
+        user.ai_disabled = True
+        await session.commit()
+
+    async with _client() as client:
+        response = await client.post(
+            f"/api/chat/sessions/{session_id}/turns", json={"text": "Sie heißt Mira."}
+        )
+        detail = await client.get(f"/api/chat/sessions/{session_id}")
+
+    assert response.status_code == 409
+    assert response.json()["detail"] == {"code": "ai-disabled"}
     assert detail.json()["turns"] == []
     assert await _audit_rows() == []
 

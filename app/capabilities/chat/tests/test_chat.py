@@ -35,7 +35,7 @@ from app.kernel.llm.contract import (
     TextProvider,
 )
 from app.kernel.llm.repositories import ProfileRepository, ProviderRepository
-from app.kernel.llm.resolution import ResolvedProvider
+from app.kernel.llm.resolution import AI_DISABLED, AiDisabled, ResolvedProvider
 from app.kernel.llm.streaming import FinalizingStreamingResponse
 from app.kernel.testing.streams import (
     RecordingEmbeddings,
@@ -484,6 +484,26 @@ async def test_a_chat_without_a_provider_ends_the_stream_with_the_code(
 
     assert response.status_code == 200
     assert response.text == 'event: error\ndata: {"code": "llm-not-configured"}\n\n'
+
+
+async def test_a_chat_for_a_disabled_user_ends_the_stream_with_the_code(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The user's own switch: the one error frame names the choice, byte for
+    byte — the same door, the new code, never the missing model's."""
+    # The ask door resolves the embedding boundary first, so a real disabled
+    # user is refused there (the sweep pins that half); this twin pins the
+    # language-model half's own branch — the sentinel in, the coded frame out.
+
+    async def _off(session: AsyncSession, user_id: UUID, task_key: str) -> AiDisabled:
+        return AI_DISABLED
+
+    monkeypatch.setattr(chat_router, "resolve_provider", _off)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.post("/api/chat/ask", json={"question": "Wo war er?"})
+
+    assert response.status_code == 200
+    assert response.text == 'event: error\ndata: {"code": "ai-disabled"}\n\n'
 
 
 async def test_a_chat_without_an_embedding_provider_ends_the_stream_with_the_code() -> None:

@@ -6,8 +6,10 @@
  *   draft's offline card, true as written; on `configured` it states exactly
  *   what the word means; on `unconfigured` it says no model serves and links
  *   to the provider section — no endpoint is named, nothing claimed beyond
- *   the read. A pending or failed read shows no card at all (the offline
- *   card's own precedent: no answer, no claim).
+ *   the read. On `disabled` it names the user's own switch, in the warning
+ *   styling, and promises nothing: no action, no success word — every AI
+ *   action refuses while it stands. A pending or failed read shows no card
+ *   at all (the offline card's own precedent: no answer, no claim).
  * - One danger card per model whose newest audit failed: the stored
  *   `last_error_code`, the model's name, and „Erneut testen“ — the real
  *   re-ask, the same write the model card's test face runs. The draft's
@@ -33,6 +35,8 @@ export function DiagnoseSection({ models }: { models: Model[] }) {
   const showDriverCard = driver.isSuccess;
   const kind = driver.data?.kind;
   const unconfigured = kind === "unconfigured";
+  const disabled = kind === "disabled";
+  const warned = unconfigured || disabled;
 
   return (
     <section id="sektion-diagnose" aria-labelledby="ai-rules-diagnose-heading" className="space-y-4">
@@ -53,28 +57,32 @@ export function DiagnoseSection({ models }: { models: Model[] }) {
             <div className="space-y-2">
               <div className="flex items-center justify-between">
                 <div
-                  className={`flex items-center gap-2 ${unconfigured ? "text-warning" : "text-success"}`}
+                  className={`flex items-center gap-2 ${warned ? "text-warning" : "text-success"}`}
                 >
-                  <Icon name={unconfigured ? "warning" : "checkCircle"} size={18} />
+                  <Icon name={warned ? "warning" : "checkCircle"} size={18} />
                   <span className="text-emph font-semibold">
-                    {unconfigured
-                      ? t("settings.ai.diag.unconfiguredTitle")
-                      : kind === "fake"
-                        ? t("settings.ai.diag.fakeTitle")
-                        : t("settings.ai.diag.configuredTitle")}
+                    {disabled
+                      ? t("settings.ai.diag.disabledTitle")
+                      : unconfigured
+                        ? t("settings.ai.diag.unconfiguredTitle")
+                        : kind === "fake"
+                          ? t("settings.ai.diag.fakeTitle")
+                          : t("settings.ai.diag.configuredTitle")}
                   </span>
                 </div>
                 <span
                   aria-hidden="true"
-                  className={`h-2 w-2 rounded-full ${unconfigured ? "bg-warning" : "bg-success"}`}
+                  className={`h-2 w-2 rounded-full ${warned ? "bg-warning" : "bg-success"}`}
                 />
               </div>
               <p className="text-meta leading-relaxed text-muted">
-                {unconfigured
-                  ? t("settings.ai.diag.unconfiguredBody")
-                  : kind === "fake"
-                    ? t("settings.ai.diag.fakeBody")
-                    : t("settings.ai.diag.configuredBody")}
+                {disabled
+                  ? t("errors.aiDisabled")
+                  : unconfigured
+                    ? t("settings.ai.diag.unconfiguredBody")
+                    : kind === "fake"
+                      ? t("settings.ai.diag.fakeBody")
+                      : t("settings.ai.diag.configuredBody")}
               </p>
             </div>
             {unconfigured ? (
@@ -84,7 +92,7 @@ export function DiagnoseSection({ models }: { models: Model[] }) {
               >
                 {t("settings.ai.section.providers")}
               </a>
-            ) : (
+            ) : disabled ? null : (
               <div className="rounded bg-surface px-3 py-1.5 text-center text-meta font-medium text-success">
                 {t("settings.ai.diag.noAction")}
               </div>

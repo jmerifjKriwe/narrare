@@ -5,14 +5,22 @@ from uuid import UUID  # noqa: TC003
 from sqlalchemy.ext.asyncio import AsyncSession  # noqa: TC002
 
 from app.capabilities.chat.prompts import CHAT_KEY, sources_block
-from app.kernel.embeddings import EmbeddingProvider, active_generation, require_embedding_provider
+from app.kernel.embeddings import (
+    AiDisabled,
+    EmbeddingProvider,
+    active_generation,
+    require_embedding_provider,
+)
 from app.kernel.prompts import render
 from app.kernel.retrieval import Passage, PassageRepository
 
 
 class ChatService:
     def __init__(
-        self, session: AsyncSession, user_id: UUID, embeddings: EmbeddingProvider | None
+        self,
+        session: AsyncSession,
+        user_id: UUID,
+        embeddings: EmbeddingProvider | AiDisabled | None,
     ) -> None:
         self.session = session
         self.user_id = user_id

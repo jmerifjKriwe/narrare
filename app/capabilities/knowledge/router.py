@@ -45,7 +45,7 @@ from app.capabilities.knowledge.service import (
 )
 from app.kernel.auth import SetupRequiredError, current_user_id
 from app.kernel.db.session import get_session
-from app.kernel.embeddings import EmbeddingProvider, get_embedding_provider
+from app.kernel.embeddings import AiDisabled, EmbeddingProvider, get_embedding_provider
 from app.kernel.errors import ErrorCode, NotConfiguredError, coded, coded_detail
 from app.kernel.jobs import JobLaneBusyError
 from app.kernel.retrieval import EmbeddingMismatchError
@@ -55,7 +55,7 @@ router = APIRouter(prefix="/api/knowledge", tags=["knowledge"])
 
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
 UserDep = Annotated[UUID, Depends(current_user_id)]
-EmbeddingsDep = Annotated[EmbeddingProvider | None, Depends(get_embedding_provider)]
+EmbeddingsDep = Annotated[EmbeddingProvider | AiDisabled | None, Depends(get_embedding_provider)]
 
 
 def _service(session: SessionDep, user_id: UserDep) -> KnowledgeService:
@@ -155,7 +155,7 @@ async def delete_document(document_id: UUID, service: ServiceDep) -> None:
 
 
 @router.post("/reembed", response_model=ReembedAccepted, status_code=202)
-async def reembed(service: ServiceDep) -> ReembedAccepted:
+async def reembed(service: EmbeddingServiceDep) -> ReembedAccepted:
     """Enqueue the re-embed: the job moves the corpus into the active
     generation; poll ``GET /api/jobs/{job_id}`` — the row's state and the
     embedding state read are the answers.
@@ -164,7 +164,9 @@ async def reembed(service: ServiceDep) -> ReembedAccepted:
     the answer is HTTP 409 with the coded ``job-lane-busy`` detail naming
     it. Nothing stale answers HTTP 409 too — the corpus already sits inside
     the active generation — and without an embedding boundary at all the
-    answer is the named ``embedding-not-configured`` 409, no job lands.
+    answer is the named ``embedding-not-configured`` 409, no job lands. The
+    user's own switch refuses the same way before the lane: the coded
+    ``ai-disabled`` 409, no job row.
     """
     try:
         job = await service.enqueue_reembed()

@@ -13,6 +13,8 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy import text
 
 from app.api.main import app
+from app.kernel.auth import LOCAL_USER_ID
+from app.kernel.contracts.models import User
 from app.kernel.db.session import Session
 from app.kernel.llm.resolution import KNOWN_TASK_KEYS
 from app.kernel.secrets import KeyUnavailableError
@@ -76,6 +78,37 @@ async def test_a_task_without_any_tier_reads_none(monkeypatch: pytest.MonkeyPatc
     routed key says so, names no model and reserves no number."""
     monkeypatch.delenv("NARRE_LLM_PROVIDER", raising=False)
     monkeypatch.delenv("NARRE_ALLOW_FAKE", raising=False)
+    async with _client() as client:
+        rows = (await client.get("/api/settings/tasks")).json()
+
+    routed = [row for row in rows if row["assignable"]]
+    assert routed
+    assert {row["kind"] for row in routed} == {"none"}
+    assert all(
+        row["profile_id"] is None
+        and row["profile_name"] is None
+        and row["output_profile"] is None
+        and row["resolved_output_tokens"] is None
+        for row in routed
+    )
+
+
+async def test_a_disabled_user_reads_none_for_every_routed_task() -> None:
+    """The user's own switch stands: no row names a model, because no tier
+    may serve — a stored default model changes nothing.
+
+    The rows answer ``none``, not the stored model: a regression here would
+    have the settings page name a model every generation refuses (Review
+    Focus 5; the plan's Task 2 pins this read)."""
+    async with _client() as client:
+        await _create_model(client, "Default")
+
+    async with Session() as session:
+        user = await session.get(User, LOCAL_USER_ID)
+        assert user is not None
+        user.ai_disabled = True
+        await session.commit()
+
     async with _client() as client:
         rows = (await client.get("/api/settings/tasks")).json()
 

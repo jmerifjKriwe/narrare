@@ -55,6 +55,7 @@ from app.kernel.contracts.models import (
 )
 from app.kernel.db.sqlstate import FOREIGN_KEY_VIOLATION, UNIQUE_VIOLATION
 from app.kernel.embeddings import (
+    AiDisabled,
     EmbeddingProvider,
     active_generation,
     require_embedding_provider,
@@ -270,7 +271,10 @@ def job_lane(user_id: UUID, kind: str, novel_id: UUID) -> str:
 
 class KnowledgeService:
     def __init__(
-        self, session: AsyncSession, user_id: UUID, embeddings: EmbeddingProvider | None
+        self,
+        session: AsyncSession,
+        user_id: UUID,
+        embeddings: EmbeddingProvider | AiDisabled | None,
     ) -> None:
         """Bind knowledge operations to this user's session and embedding provider."""
         self.session = session
@@ -362,14 +366,20 @@ class KnowledgeService:
         ``total_documents`` the progress percentage divides by — so a
         profile switched mid-job is the handler's re-read verdict, not this
         payload's drift. One job runs per user (subjects empty, the lane is
-        the user's own), and ``enqueue_once`` commits either way.
+        the user's own), and ``enqueue_once`` commits either way. The
+        embedding boundary reads first, exactly as ingest's and search's
+        doors do: a switched-off user is refused here, so no job lands in a
+        lane it cannot survive.
 
         Commit and return the job. Raise SetupRequiredError if the user is
         missing, NotConfiguredError when no embedding boundary serves at
-        all, or NothingStaleError when nothing is stale.
+        all — or when the user's own switch stands, carrying
+        :attr:`ErrorCode.AI_DISABLED` — or NothingStaleError when nothing
+        is stale.
         """
         if await self.session.get(User, self.user_id) is None:
             raise SetupRequiredError
+        require_embedding_provider(self.embeddings)
         state = await read_embedding_state(self.session, self.user_id)
         if state.source == "none":
             # No boundary serves the move — the refusal the upload answers

@@ -48,11 +48,11 @@ from app.kernel.contracts.models import ENTITY_TYPES, Chapter, Novel, Scene
 from app.kernel.embeddings import resolve_embedding_provider
 from app.kernel.embeddings.models import EmbeddingProfile
 from app.kernel.embeddings.state import REEMBED_JOB_KIND
-from app.kernel.errors import NotConfiguredError
+from app.kernel.errors import ErrorCode, NotConfiguredError
 from app.kernel.evidence import MAX_QUOTE_LENGTH, Resolved, resolve_quote
 from app.kernel.jobs import JobFailed
 from app.kernel.llm.audit import record_call
-from app.kernel.llm.resolution import require_provider
+from app.kernel.llm.resolution import AiDisabled, require_provider
 from app.kernel.llm.structured import AuditedCall, MalformedAnswerError, ask_structured
 from app.kernel.prompts import prompt_fingerprint, prompt_sources, render
 from app.kernel.secrets import KeyUnavailableError
@@ -496,7 +496,18 @@ async def extract_entities(
         extraction_variables(chapter_title=chapter.title, body=body[:BODY_LIMIT]),
         novel_id=chapter.novel_id,
     )
-    resolved = await require_provider(session, job.user_id, "knowledge.extract-entities")
+    try:
+        resolved = await require_provider(session, job.user_id, "knowledge.extract-entities")
+    except NotConfiguredError as error:
+        if error.code is not ErrorCode.AI_DISABLED:
+            # A provider removed between enqueue and run: the race the lane's
+            # re-run exists for — the generic path keeps it, as pinned.
+            raise
+        # Deterministic and chosen: AI switched off between enqueue and run
+        # is a choice no retry can fix. The job ends terminally naming it,
+        # and the lane's re-run stays unspent (spec §5.2's race guard, for
+        # the new code).
+        raise JobFailed("extraction cannot run: AI is switched off") from None
 
     async def audit(call: AuditedCall) -> None:
         # The audit row rides the handler's terminal commit with the rows it
@@ -697,7 +708,17 @@ async def check_consistency(
         zip([source.scene_id for source in scene_sources], versions, strict=True)
     )
 
-    resolved = await require_provider(session, job.user_id, "knowledge.check-consistency")
+    try:
+        resolved = await require_provider(session, job.user_id, "knowledge.check-consistency")
+    except NotConfiguredError as error:
+        if error.code is not ErrorCode.AI_DISABLED:
+            # A provider removed between enqueue and run: the race the lane's
+            # re-run exists for — the generic path keeps it, as pinned.
+            raise
+        # Deterministic and chosen: the extraction runner's twin — the
+        # switch stands at run time, the job ends terminally naming it, and
+        # the lane's re-run stays unspent.
+        raise JobFailed("the consistency check cannot run: AI is switched off") from None
     # One snapshot for the fingerprint and every group's render: an override
     # saved between groups cannot move the provider prompt away from the
     # recorded ``prompt_version`` (READ COMMITTED — the re-read would land on
@@ -890,6 +911,11 @@ async def reembed_documents(
     except KeyUnavailableError as error:
         # Equally deterministic: the key tier cannot produce the key.
         raise JobFailed(f"the re-embed cannot read its key: {error}") from None
+    if isinstance(provider, AiDisabled):
+        # Deterministic and chosen: AI is switched off, so no boundary may
+        # serve. The job ends terminally naming it, and the lane's re-run
+        # stays unspent.
+        raise JobFailed("the re-embed cannot serve its model: AI is switched off")
     if provider is None:
         # Deterministic: no retry serves a boundary that is not there.
         raise JobFailed("no embedding model serves the re-embed; configure one and start it again")

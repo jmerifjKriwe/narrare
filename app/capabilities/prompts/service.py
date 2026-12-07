@@ -55,7 +55,7 @@ from app.kernel.llm import (
     TYPE_PREFIX,
     USER_PREFIX,
 )
-from app.kernel.llm.resolution import ResolvedProvider, resolve_provider
+from app.kernel.llm.resolution import AiDisabled, ResolvedProvider, resolve_provider
 from app.kernel.prompts import (
     REASONS,
     LiveContextMissingError,
@@ -372,7 +372,7 @@ class PromptService:
         key: str,
         content: str | None,
         novel_id: UUID | None,
-        embeddings: EmbeddingProvider | None,
+        embeddings: EmbeddingProvider | AiDisabled | None,
     ) -> LiveTestPrepared:
         """Gate the draft, resolve the key's task, assemble the real context.
 
@@ -417,6 +417,10 @@ class PromptService:
             # No tier serves: the live test cannot exist, and the face is the
             # named missing model rather than a generic provider failure.
             raise NotConfiguredError(ErrorCode.LLM_NOT_CONFIGURED)
+        if isinstance(resolved, AiDisabled):
+            # The user's own switch: the same named refusal, the new code —
+            # the live test cannot exist while AI is off.
+            raise NotConfiguredError(ErrorCode.AI_DISABLED)
         assemble = spec.assemble
         if assemble is None:
             # Every bundled key registers one; a key without its assembly is
