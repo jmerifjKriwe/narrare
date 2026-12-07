@@ -290,7 +290,7 @@
   "knowledge.sources.embedding.running": "Réintégration en cours — {moved} sur {total, plural, one {# document} other {# documents}}",
   "knowledge.sources.embedding.runningBody": "Les documents déplacés sont de nouveau interrogeables immédiatement.",
   "knowledge.sources.embedding.stale": "Sur l'ancienne génération",
-  "knowledge.sources.embedding.stateUnavailable": "Une erreur est survenue lors de la lecture de l'état d'embedding. Les lignes restent visibles ; le traitement n'est pas en cours.",
+  "knowledge.sources.embedding.stateUnavailable": "Une erreur est survenue lors de la lecture de l'état d'embedding. Les lignes restent visibles.",
   "knowledge.sources.embedding.stopped": "{moved, plural, one {Arrêt à « {title} » — # document est déplacé et le reste.} other {Arrêt à « {title} » — # documents sont déplacés et le restent.}}",
   "knowledge.sources.empty": "Pas encore de documents",
   "knowledge.sources.emptyNote": "Téléverse ton premier document pour pouvoir le rechercher.",

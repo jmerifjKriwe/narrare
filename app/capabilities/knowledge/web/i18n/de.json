@@ -290,7 +290,7 @@
   "knowledge.sources.embedding.running": "Neu einbetten läuft — {moved} von {total, plural, one {# Dokument} other {# Dokumenten}}",
   "knowledge.sources.embedding.runningBody": "Umgestellte Dokumente sind sofort wieder durchsuchbar.",
   "knowledge.sources.embedding.stale": "Auf altem Stand",
-  "knowledge.sources.embedding.stateUnavailable": "Bei der Abfrage des Einbettungs-Zustands ist etwas schiefgegangen. Die Zeilen bleiben sichtbar; der Vorgang läuft nicht.",
+  "knowledge.sources.embedding.stateUnavailable": "Bei der Abfrage des Einbettungs-Zustands ist etwas schiefgegangen. Die Zeilen bleiben sichtbar.",
   "knowledge.sources.embedding.stopped": "{moved, plural, one {Gestoppt bei „{title}“ — # Dokument ist umgestellt und bleibt es.} other {Gestoppt bei „{title}“ — # Dokumente sind umgestellt und bleiben es.}}",
   "knowledge.sources.empty": "Noch keine Dokumente",
   "knowledge.sources.emptyNote": "Lade dein erstes Dokument hoch, um es durchsuchen zu können.",
