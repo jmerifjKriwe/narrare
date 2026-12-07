@@ -7542,7 +7542,7 @@
     },
     "/api/knowledge/reembed": {
       "post": {
-        "description": "Enqueue the re-embed: the job moves the corpus into the active\ngeneration; poll ``GET /api/jobs/{job_id}`` — the row's state and the\nembedding state read are the answers.\n\nOne re-embed runs per user: a queued or running job holds the lane, and\nthe answer is HTTP 409 with the coded ``job-lane-busy`` detail naming\nit. Nothing stale answers HTTP 409 too — the corpus already sits inside\nthe active generation — and without an embedding boundary at all the\nanswer is the named ``embedding-not-configured`` 409, no job lands.",
+        "description": "Enqueue the re-embed: the job moves the corpus into the active\ngeneration; poll ``GET /api/jobs/{job_id}`` — the row's state and the\nembedding state read are the answers.\n\nOne re-embed runs per user: a queued or running job holds the lane, and\nthe answer is HTTP 409 with the coded ``job-lane-busy`` detail naming\nit. Nothing stale answers HTTP 409 too — the corpus already sits inside\nthe active generation — and without an embedding boundary at all the\nanswer is the named ``embedding-not-configured`` 409, no job lands. The\nuser's own switch refuses the same way before the lane: the coded\n``ai-disabled`` 409, no job row.",
         "operationId": "reembed_api_knowledge_reembed_post",
         "responses": {
           "202": {

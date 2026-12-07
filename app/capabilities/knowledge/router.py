@@ -155,7 +155,7 @@ async def delete_document(document_id: UUID, service: ServiceDep) -> None:
 
 
 @router.post("/reembed", response_model=ReembedAccepted, status_code=202)
-async def reembed(service: ServiceDep) -> ReembedAccepted:
+async def reembed(service: EmbeddingServiceDep) -> ReembedAccepted:
     """Enqueue the re-embed: the job moves the corpus into the active
     generation; poll ``GET /api/jobs/{job_id}`` — the row's state and the
     embedding state read are the answers.
@@ -164,7 +164,9 @@ async def reembed(service: ServiceDep) -> ReembedAccepted:
     the answer is HTTP 409 with the coded ``job-lane-busy`` detail naming
     it. Nothing stale answers HTTP 409 too — the corpus already sits inside
     the active generation — and without an embedding boundary at all the
-    answer is the named ``embedding-not-configured`` 409, no job lands.
+    answer is the named ``embedding-not-configured`` 409, no job lands. The
+    user's own switch refuses the same way before the lane: the coded
+    ``ai-disabled`` 409, no job row.
     """
     try:
         job = await service.enqueue_reembed()

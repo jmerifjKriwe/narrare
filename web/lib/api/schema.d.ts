@@ -530,7 +530,9 @@ export interface paths {
          *     the answer is HTTP 409 with the coded ``job-lane-busy`` detail naming
          *     it. Nothing stale answers HTTP 409 too — the corpus already sits inside
          *     the active generation — and without an embedding boundary at all the
-         *     answer is the named ``embedding-not-configured`` 409, no job lands.
+         *     answer is the named ``embedding-not-configured`` 409, no job lands. The
+         *     user's own switch refuses the same way before the lane: the coded
+         *     ``ai-disabled`` 409, no job row.
          */
         post: operations["reembed_api_knowledge_reembed_post"];
         delete?: never;

@@ -366,14 +366,20 @@ class KnowledgeService:
         ``total_documents`` the progress percentage divides by — so a
         profile switched mid-job is the handler's re-read verdict, not this
         payload's drift. One job runs per user (subjects empty, the lane is
-        the user's own), and ``enqueue_once`` commits either way.
+        the user's own), and ``enqueue_once`` commits either way. The
+        embedding boundary reads first, exactly as ingest's and search's
+        doors do: a switched-off user is refused here, so no job lands in a
+        lane it cannot survive.
 
         Commit and return the job. Raise SetupRequiredError if the user is
         missing, NotConfiguredError when no embedding boundary serves at
-        all, or NothingStaleError when nothing is stale.
+        all — or when the user's own switch stands, carrying
+        :attr:`ErrorCode.AI_DISABLED` — or NothingStaleError when nothing
+        is stale.
         """
         if await self.session.get(User, self.user_id) is None:
             raise SetupRequiredError
+        require_embedding_provider(self.embeddings)
         state = await read_embedding_state(self.session, self.user_id)
         if state.source == "none":
             # No boundary serves the move — the refusal the upload answers

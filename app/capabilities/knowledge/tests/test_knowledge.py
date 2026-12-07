@@ -859,3 +859,24 @@ async def test_a_disabled_user_ends_the_consistency_check_as_failed_naming_the_s
     assert job.status == "failed"
     assert "switched off" in str(job.error)
     assert job.retry_count == 1  # the lane's one re-run stayed unspent
+
+
+async def test_a_disabled_user_cannot_enqueue_the_reembed(
+    service: KnowledgeService,
+    env_docs: list[Document],
+    profile: EmbeddingProfile,
+) -> None:
+    """The switch stands at the door: the reembed answers the coded 409 and
+    no job row lands — stale documents and an active profile change nothing,
+    because the boundary read comes first (spec §5.2: ingest stops with the
+    flag; the reembed door is one of the 409 doors)."""
+    await activate(profile)  # the env corpus becomes stale
+    await _switch_ai_off()
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.post("/api/knowledge/reembed")
+
+    assert response.status_code == 409
+    assert response.json()["detail"] == {"code": "ai-disabled"}
+    async with Session() as session:
+        assert await session.scalar(sql("SELECT count(*) FROM jobs")) == 0
