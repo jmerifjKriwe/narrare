@@ -3,10 +3,10 @@
 One home for the paths the catalog legs stage and the one function that
 stages them, so every suite that downloads a test entry serves the same
 committed bytes. The catalogue is the shipped ``test-catalog.json`` asset —
-three pinned entries (the single-file embedder, the sentence-output embedder,
-the three-file embedder) — and each entry's committed asset tree is copied
-under its repo path into a mirror directory that ``files_vendor`` serves in
-the Hub shape.
+four pinned entries (the single-file embedder, the sentence-output embedder,
+the three-file embedder, the licence-gated embedder) — and each entry's
+committed asset tree is copied under its repo path into a mirror directory
+that ``files_vendor`` serves in the Hub shape.
 """
 
 import shutil
@@ -32,6 +32,15 @@ SENTENCE_ASSETS = ASSETS / "tiny-sentence-embedder"
 SENTENCE_REPO = "test/tiny-sentence-embedder"
 """The repo path the catalog pins the sentence-output entry's files under."""
 
+LICENSED_REPO = "test/tiny-licensed-embedder"
+"""The repo path the catalog pins the licence-gated entry's files under.
+
+The gated entry pins the single-file entry's two committed files — the
+licence gate is the entry's own ``license_requires_acceptance`` row, not
+other bytes — so one asset tree stages two repos: ``TINY_ASSETS`` copies
+under both paths, and a download of either fetches exactly the pinned
+checksums."""
+
 
 def stage_catalog_repos(root: Path) -> None:
     """Copy every pinned entry's files under its repo path inside ``root``.
@@ -44,6 +53,7 @@ def stage_catalog_repos(root: Path) -> None:
         (TINY_ASSETS, TINY_REPO),
         (MULTIFILE_ASSETS, MULTIFILE_REPO),
         (SENTENCE_ASSETS, SENTENCE_REPO),
+        (TINY_ASSETS, LICENSED_REPO),
     ):
         target = root / repo
         target.mkdir(parents=True, exist_ok=True)

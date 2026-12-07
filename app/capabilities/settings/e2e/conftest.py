@@ -416,15 +416,16 @@ def catalog_model_dir(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
 @pytest.fixture(scope="session")
 def catalog_vendor(tmp_path_factory: pytest.TempPathFactory) -> Iterator[FilesVendor]:
-    """The Hub-shaped file server serving both pinned entries' committed files.
+    """The Hub-shaped file server serving the pinned entries' committed files.
 
     The unit suite's vendor fixture shape, lifted to the E2E's scale: the
     single-file entry's two assets and every file of the multi-file entry
     (graph, external weight file, tokenizer) are copied under their repos'
-    paths, and the vendor's bare origin is what ``NARRE_EMBEDDING_MODEL_SOURCE``
-    names — the exact shape the downloader builds its URLs from. Session
-    scope: the process tears the server down with itself, the download job's
-    whole lifetime included.
+    paths — the licence-gated entry pins the single-file entry's bytes and
+    stages under its own repo beside them — and the vendor's bare origin is
+    what ``NARRE_EMBEDDING_MODEL_SOURCE`` names — the exact shape the
+    downloader builds its URLs from. Session scope: the process tears the
+    server down with itself, the download job's whole lifetime included.
     """
     root = tmp_path_factory.mktemp("catalog-hub")
     stage_catalog_repos(root)

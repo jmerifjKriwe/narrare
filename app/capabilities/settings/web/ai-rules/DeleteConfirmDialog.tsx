@@ -26,7 +26,7 @@ export function DeleteConfirmDialog({
   onClose,
   onConfirm,
 }: {
-  kind: "provider" | "model";
+  kind: "provider" | "model" | "profile";
   name: string;
   openerId: string;
   onClose: () => void;
@@ -51,12 +51,16 @@ export function DeleteConfirmDialog({
   const title = t(
     kind === "provider"
       ? "settings.ai.provider.deleteTitle"
-      : "settings.ai.models.deleteTitle",
+      : kind === "model"
+        ? "settings.ai.models.deleteTitle"
+        : "settings.ai.embedding.profiles.deleteTitle",
   );
   const body = t(
     kind === "provider"
       ? "settings.ai.provider.deleteBody"
-      : "settings.ai.models.deleteBody",
+      : kind === "model"
+        ? "settings.ai.models.deleteBody"
+        : "settings.ai.embedding.profiles.deleteBody",
     { name },
   );
 

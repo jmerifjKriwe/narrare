@@ -59,6 +59,25 @@
       "license_id": "test",
       "license_requires_acceptance": false,
       "languages": ["de"]
+    },
+    {
+      "id": "tiny-licensed-test",
+      "repo": "test/tiny-licensed-embedder",
+      "model_file": "model.onnx",
+      "tokenizer_file": "tokenizer.json",
+      "files": [
+        {"path": "tokenizer.json", "sha256": "5402555cb30d0db0f12a42a2b0c56677e7b6ecb84111b04c81083b6c6252b323", "bytes": 820},
+        {"path": "model.onnx", "sha256": "5c1ab9576e04783b33634f70e530a8c855010964a35c2e84a1b432df138af3d4", "bytes": 1388}
+      ],
+      "dimensions": 8,
+      "pooling": "mean",
+      "normalize": true,
+      "role_rules": {},
+      "max_tokens": 16,
+      "batch_size": 4,
+      "license_id": "test-terms",
+      "license_requires_acceptance": true,
+      "languages": ["de"]
     }
   ]
 }

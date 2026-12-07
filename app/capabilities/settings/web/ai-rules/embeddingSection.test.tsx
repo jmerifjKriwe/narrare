@@ -1,0 +1,538 @@
+// @vitest-environment jsdom
+/**
+ * The Einbettung section — the third section on the AI-Regeln surface,
+ * driven over its own three reads with the API client mocked at its module
+ * boundary; the queries and the query client are real.
+ *
+ * The pins hold the board round's contract (PR 2b, owner checkpoint
+ * 2026-12-06): the licence gate on a licence-accepting entry (the download
+ * frees itself only with the acceptance), the verified card's one-click
+ * „Aktivieren“ — and the ACTIVE entry's card showing „Aktiv“ disabled
+ * instead (owner decision 3, over the main board's button), the A6 stamp
+ * variants („Noch nicht geprüft“, „Nicht erreicht · vor …“), the delete
+ * question and its two refusal families (the count guard, the active
+ * guard), the collected re-embed with no per-document button (decision 5),
+ * the probe that tests by value and never stores, and the create that
+ * posts once and re-asks its read.
+ */
+import { QueryClientProvider } from "@tanstack/react-query";
+import { act, cleanup, configure, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ReactNode } from "react";
+
+vi.mock("@shell/lib/api/client", () => ({
+  client: { GET: vi.fn(), POST: vi.fn(), PATCH: vi.fn(), PUT: vi.fn(), DELETE: vi.fn() },
+}));
+
+import { client } from "@shell/lib/api/client";
+import { applyLocale } from "@shell/lib/locale";
+import { queryClient } from "@shell/lib/query";
+import { de } from "@shell/lib/test/catalogs";
+
+import { useEmbeddingState } from "../embeddingQuery";
+import { EmbeddingSection } from "./embeddingSection";
+
+const api = client as unknown as Record<
+  "GET" | "POST" | "PATCH" | "PUT" | "DELETE",
+  ReturnType<typeof vi.fn>
+>;
+
+configure({ asyncUtilTimeout: 15_000 });
+vi.setConfig({ testTimeout: 25_000 });
+
+function ok(status = 200): Response {
+  return new Response(null, { status });
+}
+
+/** The mock instance's rows — the three reads' baselines, overwritten per
+ *  case. The shapes mirror the wire (the generated schema's reads). */
+let catalog: unknown[];
+let profiles: unknown[];
+let embeddingState: Record<string, unknown>;
+
+function entry(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    id: "gemma-test",
+    dimensions: 768,
+    bytes: 329_781_810,
+    languages: [],
+    license_id: "Gemma Terms of Use",
+    license_requires_acceptance: true,
+    batch_size: 4,
+    state: "absent",
+    downloaded_bytes: null,
+    license_accepted_at: null,
+    label_key: "settings.ai.embedding.catalog.embeddinggemma.name",
+    languages_key: "settings.ai.embedding.catalog.embeddinggemma.languages",
+    variant: "int8",
+    license_key: "settings.ai.embedding.license.gemma",
+    license_url: "https://example.com/gemma/terms",
+    min_ram_mb: 2304,
+    min_disk_mb: 571,
+    ...overrides,
+  };
+}
+
+function profile(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    id: "prof-1",
+    name: "Lokales Modell",
+    kind: "onnx",
+    base_url: null,
+    model: "gemma-test",
+    model_revision: "abc",
+    dimensions: 768,
+    normalisation: "l2",
+    language_range: "",
+    batch_size: 4,
+    is_active: true,
+    license_accepted_at: "2026-12-05T10:00:00Z",
+    last_checked_at: null,
+    last_check_ok: null,
+    embedded_documents: 36,
+    has_key: false,
+    api_key_hint: null,
+    ...overrides,
+  };
+}
+
+function freshState(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    source: "none",
+    profile_id: null,
+    profile_name: null,
+    generation: null,
+    stale_documents: 0,
+    total_documents: 0,
+    job: null,
+    ...overrides,
+  };
+}
+
+/** The three reads' router: every path the section's hooks ask, answered
+ *  from the baselines above. */
+function scriptReads() {
+  api.GET.mockImplementation(async (path: string, init?: { params?: { path?: Record<string, string> } }) => {
+    if (path === "/api/settings/embedding-catalog") return { data: catalog, response: ok() };
+    if (path === "/api/settings/embedding-profiles") return { data: profiles, response: ok() };
+    if (path === "/api/knowledge/embedding") return { data: embeddingState, response: ok() };
+    if (path === "/api/jobs/{job_id}") return { data: { id: init?.params?.path?.job_id, kind: "embedding-download", status: "done", progress: 100, error: null, result: {} }, response: ok() };
+    throw new Error(`unexpected GET: ${path}`);
+  });
+}
+
+const posts = () => api.POST.mock.calls as unknown as Array<[string, { body?: Record<string, unknown> }]>;
+
+/** Renders and waits for the section's body: the three reads answered,
+ *  the loading line retired — the cards stand before any query runs. */
+async function renderSection() {
+  render(
+    <QueryClientProvider client={queryClient}>
+      <EmbeddingSection />
+    </QueryClientProvider>,
+  );
+  await screen.findByTestId("embedding-section");
+  await waitFor(() => expect(screen.queryByTestId("embedding-loading")).toBeNull());
+}
+
+/** The confirm step: the remove click opens the alertdialog, and the write
+ *  rides only its confirm answer. */
+function confirmDelete() {
+  fireEvent.click(
+    within(screen.getByRole("alertdialog")).getByRole("button", { name: de["settings.ai.deleteConfirm"] }),
+  );
+}
+
+beforeEach(() => {
+  api.GET.mockReset();
+  api.POST.mockReset();
+  api.PATCH.mockReset();
+  api.PUT.mockReset();
+  api.DELETE.mockReset();
+  catalog = [entry()];
+  profiles = [];
+  embeddingState = freshState();
+  scriptReads();
+  localStorage.clear();
+  queryClient.clear();
+  vi.stubGlobal("navigator", { language: "de-DE", languages: ["de-DE"] });
+  applyLocale("de");
+});
+
+afterEach(() => {
+  cleanup();
+  queryClient.clear();
+  vi.clearAllMocks();
+  vi.unstubAllGlobals();
+  applyLocale(null);
+  localStorage.clear();
+});
+
+describe("the licence gate and the catalogue cards", () => {
+  it("the licensed card's download frees itself only with the acceptance", async () => {
+    await renderSection();
+    await screen.findByTestId("embedding-section");
+    const card = screen.getByTestId("embedding-catalog-gemma-test");
+    const checkbox = within(card).getByRole("checkbox", { name: de["settings.ai.embedding.catalog.acceptLicense"] });
+    expect((checkbox as HTMLInputElement).checked).toBe(false);
+    const download = within(card).getByRole("button", { name: de["settings.ai.embedding.catalog.download"] });
+    expect((download as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(checkbox);
+    expect((download as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("an open-licence card carries no checkbox and an enabled download", async () => {
+    catalog = [entry({ id: "granite-test", license_requires_acceptance: false, license_id: "Apache-2.0", license_key: "settings.ai.embedding.license.apache", variant: "fp32", bytes: 1_121_495_276, min_ram_mb: 2560, min_disk_mb: 1326 })];
+    scriptReads();
+    await renderSection();
+    await screen.findByTestId("embedding-section");
+    const card = screen.getByTestId("embedding-catalog-granite-test");
+    expect(within(card).queryByRole("checkbox")).toBeNull();
+    expect((within(card).getByRole("button", { name: de["settings.ai.embedding.catalog.download"] }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("the verified card shows „Aktivieren“", async () => {
+    catalog = [entry({ state: "ready", license_accepted_at: "2026-12-05T10:00:00Z", downloaded_bytes: 329_781_810 })];
+    scriptReads();
+    await renderSection();
+    await screen.findByTestId("embedding-section");
+    const card = screen.getByTestId("embedding-catalog-gemma-test");
+    expect(within(card).getByText(de["settings.ai.embedding.catalog.verified"].replace("{size}", "330 MB"))).toBeTruthy();
+    expect(within(card).getByRole("button", { name: de["settings.ai.embedding.catalog.activate"] })).toBeTruthy();
+    expect(within(card).queryByRole("checkbox")).toBeNull();
+  });
+
+  it("the active entry's card shows „Aktiv“, disabled — no second activation (decision 3)", async () => {
+    catalog = [entry({ state: "ready", license_accepted_at: "2026-12-05T10:00:00Z" })];
+    profiles = [profile()];
+    embeddingState = freshState({ source: "profile", profile_id: "prof-1", profile_name: "Lokales Modell", generation: "g-1" });
+    scriptReads();
+    await renderSection();
+    await screen.findByTestId("embedding-section");
+    const card = screen.getByTestId("embedding-catalog-gemma-test");
+    const active = within(card).getByRole("button", { name: de["settings.ai.embedding.catalog.active"] });
+    expect((active as HTMLButtonElement).disabled).toBe(true);
+    expect(within(card).queryByRole("button", { name: de["settings.ai.embedding.catalog.activate"] })).toBeNull();
+  });
+
+  it("an activation post rides the entry activate path and carries the localised card name", async () => {
+    catalog = [entry({ state: "ready", license_accepted_at: "2026-12-05T10:00:00Z" })];
+    api.POST.mockImplementation(async (path: string) => {
+      if (path === "/api/settings/embedding-catalog/{entry_id}/activate") {
+        return { data: { profile: profile(), stale_documents: 0 }, response: ok() };
+      }
+      throw new Error(`unexpected POST: ${path}`);
+    });
+    await renderSection();
+    await screen.findByTestId("embedding-section");
+    fireEvent.click(within(screen.getByTestId("embedding-catalog-gemma-test")).getByRole("button", { name: de["settings.ai.embedding.catalog.activate"] }));
+    await waitFor(() => expect(posts().length).toBe(1));
+    const [path, init] = posts()[0];
+    expect(path).toBe("/api/settings/embedding-catalog/{entry_id}/activate");
+    expect(init?.body).toEqual({ name: de["settings.ai.embedding.catalog.embeddinggemma.name"] });
+  });
+});
+
+describe("the A6 stamp — one check's truth, never a health badge", () => {
+  beforeEach(() => {
+    profiles = [profile()];
+    embeddingState = freshState({ source: "profile", profile_id: "prof-1", profile_name: "Lokales Modell", generation: "g-1" });
+    scriptReads();
+  });
+
+  it("a never-checked row renders „Noch nicht geprüft“", async () => {
+    await renderSection();
+    await screen.findByTestId("embedding-section");
+    const row = screen.getByTestId("embedding-profile-prof-1");
+    expect(within(row).getByText(de["settings.ai.embedding.profiles.neverChecked"])).toBeTruthy();
+  });
+
+  it("a failed test renders „Nicht erreicht“ with its time", async () => {
+    profiles = [profile({ last_checked_at: new Date(Date.now() - 2 * 60_000).toISOString(), last_check_ok: false })];
+    scriptReads();
+    await renderSection();
+    await screen.findByTestId("embedding-section");
+    const row = screen.getByTestId("embedding-profile-prof-1");
+    expect(within(row).getByText(de["settings.ai.embedding.profiles.lastCheckFailed"].replace("{time}", "vor 2 Minuten"))).toBeTruthy();
+  });
+
+  it("a passed test renders „geprüft vor …“", async () => {
+    profiles = [profile({ last_checked_at: new Date(Date.now() - 2 * 60_000).toISOString(), last_check_ok: true })];
+    scriptReads();
+    await renderSection();
+    await screen.findByTestId("embedding-section");
+    const row = screen.getByTestId("embedding-profile-prof-1");
+    expect(within(row).getByText(de["settings.ai.embedding.profiles.lastChecked"].replace("{time}", "vor 2 Minuten"))).toBeTruthy();
+  });
+});
+
+describe("the profile rows — the delete question and its refusals", () => {
+  beforeEach(() => {
+    profiles = [profile({ is_active: false, embedded_documents: 2 })];
+    embeddingState = freshState({ source: "none" });
+    scriptReads();
+  });
+
+  it("the delete asks first — the dialog names it and no DELETE rides the click", async () => {
+    await renderSection();
+    await screen.findByTestId("embedding-section");
+    fireEvent.click(within(screen.getByTestId("embedding-profile-prof-1")).getByRole("button", { name: de["settings.ai.embedding.profiles.delete"] }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(within(dialog).getByText(de["settings.ai.embedding.profiles.deleteTitle"])).toBeTruthy();
+    expect(within(dialog).getByText(de["settings.ai.embedding.profiles.deleteBody"].replace("{name}", "Lokales Modell"))).toBeTruthy();
+    expect(api.DELETE).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole("button", { name: de["settings.ai.deleteConfirm"] }));
+    await waitFor(() => expect(api.DELETE).toHaveBeenCalledTimes(1));
+  });
+
+  it("a count-guard 409 wears the refusal family with the number", async () => {
+    api.DELETE.mockImplementation(async () => ({
+      error: { detail: { detail: "2 documents still embed with this profile", count: 2 } },
+      response: new Response(null, { status: 409 }),
+    }));
+    await renderSection();
+    await screen.findByTestId("embedding-section");
+    fireEvent.click(within(screen.getByTestId("embedding-profile-prof-1")).getByRole("button", { name: de["settings.ai.embedding.profiles.delete"] }));
+    confirmDelete();
+    const expected = de["settings.ai.embedding.profiles.deleteRefused"]
+      .replace("{count, plural, one {# eingebettetes Dokument} other {# eingebettete Dokumente}}", "2 eingebettete Dokumente");
+    expect(await screen.findByText(expected)).toBeTruthy();
+  });
+
+  it("the active guard 409 names the fixed sentence (owner decision 3)", async () => {
+    api.DELETE.mockImplementation(async () => ({
+      error: { detail: "the profile is active; activate another profile before deleting it" },
+      response: new Response(null, { status: 409 }),
+    }));
+    await renderSection();
+    await screen.findByTestId("embedding-section");
+    fireEvent.click(within(screen.getByTestId("embedding-profile-prof-1")).getByRole("button", { name: de["settings.ai.embedding.profiles.delete"] }));
+    confirmDelete();
+    expect(await screen.findByText(de["settings.ai.embedding.profiles.deleteActive"])).toBeTruthy();
+  });
+
+  it("a non-active row carries „Aktivieren“; the environment row never does", async () => {
+    await renderSection();
+    await screen.findByTestId("embedding-section");
+    const row = screen.getByTestId("embedding-profile-prof-1");
+    expect(within(row).getByRole("button", { name: de["settings.ai.embedding.profiles.activate"] })).toBeTruthy();
+    const environment = screen.getByTestId("embedding-environment-row");
+    expect(within(environment).queryByRole("button")).toBeNull();
+  });
+});
+
+describe("the stale and job faces — the one collected ask", () => {
+  it("stale documents stand on the warning card with the one re-embed button — never a per-document control", async () => {
+    embeddingState = freshState({ source: "profile", profile_id: "prof-1", profile_name: "Lokales Modell", stale_documents: 36, total_documents: 36 });
+    scriptReads();
+    profiles = [profile()];
+    await renderSection();
+    await screen.findByTestId("embedding-section");
+    const stale = screen.getByTestId("embedding-stale");
+    expect(stale.textContent).toContain("Das Einbettungsprofil hat gewechselt.");
+    const buttons = within(stale).getAllByRole("button", { name: "Neu einbetten (36)" });
+    expect(buttons.length).toBe(1);
+    // No per-document button anywhere in the section (decision 5).
+    expect(within(screen.getByTestId("embedding-section")).queryAllByTestId("embedding-document-row")).toHaveLength(0);
+  });
+
+  it("a re-embed click posts once to the sources page's own endpoint", async () => {
+    embeddingState = freshState({ source: "profile", profile_id: "prof-1", stale_documents: 36, total_documents: 36 });
+    api.POST.mockImplementation(async (path: string) => {
+      if (path === "/api/knowledge/reembed") return { data: { job_id: "j-1" }, response: ok(202) };
+      throw new Error(`unexpected POST: ${path}`);
+    });
+    scriptReads();
+    profiles = [profile()];
+    await renderSection();
+    await screen.findByTestId("embedding-section");
+    fireEvent.click(screen.getByRole("button", { name: "Neu einbetten (36)" }));
+    await waitFor(() => expect(posts().length).toBe(1));
+    expect(posts()[0][0]).toBe("/api/knowledge/reembed");
+  });
+
+  it("no stale card stands while nothing is stale", async () => {
+    await renderSection();
+    await screen.findByTestId("embedding-section");
+    expect(screen.queryByTestId("embedding-stale")).toBeNull();
+  });
+});
+
+describe("the endpoint form — probe by value, create once", () => {
+  function fillForm() {
+    fireEvent.change(screen.getByLabelText(de["settings.ai.embedding.endpoint.name"]), { target: { value: "Lokaler Ollama-Server" } });
+    fireEvent.change(screen.getByLabelText(de["settings.ai.embedding.endpoint.baseUrl"]), { target: { value: "http://127.0.0.1:11434/v1" } });
+    fireEvent.change(screen.getByLabelText(de["settings.ai.embedding.endpoint.model"]), { target: { value: "nomic-embed-text" } });
+  }
+
+  it("the probe tests by value: the probe path only, no profile POST", async () => {
+    api.POST.mockImplementation(async (path: string) => {
+      if (path === "/api/settings/embedding-profiles/probe") {
+        return { data: { ok: true, dimension: 768, latency_ms: 240, error: null }, response: ok() };
+      }
+      throw new Error(`unexpected POST: ${path}`);
+    });
+    await renderSection();
+    await screen.findByTestId("embedding-section");
+    fillForm();
+    fireEvent.click(screen.getByTestId("endpoint-probe"));
+    await waitFor(() => expect(posts().length).toBe(1));
+    expect(posts()[0][0]).toBe("/api/settings/embedding-profiles/probe");
+    expect(screen.getByTestId("endpoint-probe-result").textContent).toContain(de["settings.ai.embedding.profiles.reached"]);
+    expect(posts().some(([path]) => path === "/api/settings/embedding-profiles")).toBe(false);
+  });
+
+  it("a create posts once and the profiles read re-asks (the invalidation)", async () => {
+    const created = profile({ id: "prof-9", name: "Lokaler Ollama-Server", kind: "openai-compatible", base_url: "http://127.0.0.1:11434/v1", model: "nomic-embed-text", is_active: false, embedded_documents: 0 });
+    api.POST.mockImplementation(async (path: string) => {
+      if (path === "/api/settings/embedding-profiles") return { data: created, response: ok(201) };
+      throw new Error(`unexpected POST: ${path}`);
+    });
+    await renderSection();
+    await screen.findByTestId("embedding-section");
+    const asksBefore = api.GET.mock.calls.filter(([path]) => path === "/api/settings/embedding-profiles").length;
+    fillForm();
+    fireEvent.click(screen.getByTestId("endpoint-submit"));
+    await waitFor(() => expect(posts().filter(([path]) => path === "/api/settings/embedding-profiles")).toHaveLength(1));
+    const [_path, init] = posts().find(([callPath]) => callPath === "/api/settings/embedding-profiles") as [
+      string,
+      { body: Record<string, unknown> },
+    ];
+    expect(init.body).toEqual({
+      name: "Lokaler Ollama-Server",
+      kind: "openai-compatible",
+      base_url: "http://127.0.0.1:11434/v1",
+      api_key: "",
+      model: "nomic-embed-text",
+      dimensions: null,
+    });
+    // The write invalidates the three keys plus the driver read: the
+    // profiles read is re-asked by its live observer.
+    await waitFor(() => expect(
+      api.GET.mock.calls.filter(([callPath]) => callPath === "/api/settings/embedding-profiles").length,
+    ).toBeGreaterThan(asksBefore));
+  });
+});
+
+describe("the active faces", () => {
+  it("no profile and no environment: the honest empty card", async () => {
+    await renderSection();
+    await screen.findByTestId("embedding-section");
+    expect(screen.getByTestId("embedding-active-none").textContent).toContain(de["settings.ai.embedding.active.none"]);
+    expect(screen.getByTestId("embedding-active-none").textContent).toContain(de["settings.ai.embedding.active.noneBody"]);
+  });
+
+  it("the environment serving: the read-only card and the row's „Nicht in Benutzung“ once a profile is active", async () => {
+    embeddingState = freshState({ source: "environment" });
+    profiles = [profile()];
+    scriptReads();
+    await renderSection();
+    await screen.findByTestId("embedding-section");
+    expect(screen.getByTestId("embedding-active-environment").textContent).toContain(de["settings.ai.embedding.active.environmentNote"]);
+    const row = screen.getByTestId("embedding-environment-row");
+    expect(within(row).getByText(de["settings.ai.embedding.profiles.environmentUnused"])).toBeTruthy();
+  });
+
+  it("the environment without a profile: no „Nicht in Benutzung“ — it serves", async () => {
+    embeddingState = freshState({ source: "environment" });
+    scriptReads();
+    await renderSection();
+    await screen.findByTestId("embedding-section");
+    const row = screen.getByTestId("embedding-environment-row");
+    expect(within(row).queryByText(de["settings.ai.embedding.profiles.environmentUnused"])).toBeNull();
+  });
+});
+
+describe("the state read's poll — the job face progresses in place", () => {
+  /** renderHook needs the provider; the queries and query client are real,
+   *  exactly as in the section renders above. */
+  function renderState() {
+    return renderHook(() => useEmbeddingState(), {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+      ),
+    });
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("a running re-embed re-asks a second by second; a settled row retires the poll", async () => {
+    // The wire carries a running job — the face that must not freeze.
+    embeddingState = freshState({
+      source: "profile",
+      profile_id: "prof-1",
+      stale_documents: 24,
+      total_documents: 36,
+      job: { id: "j-1", status: "running", progress: 33, error: null, total_documents: 36 },
+    });
+    api.GET.mockImplementation(async (path: string) => {
+      if (path === "/api/knowledge/embedding") return { data: embeddingState, response: ok() };
+      throw new Error(`unexpected GET: ${path}`);
+    });
+    const asks = () => api.GET.mock.calls.filter(([path]) => path === "/api/knowledge/embedding").length;
+
+    const { result } = renderState();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(asks()).toBeGreaterThanOrEqual(1);
+    expect(result.current.data?.job?.status).toBe("running");
+
+    // The interval is armed: one tick asks the read again.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+    const asksWhileRunning = asks();
+    expect(asksWhileRunning).toBeGreaterThan(1);
+
+    // The job settles on the wire: the settle tick's refetch answers done,
+    // and the poll's own next answer disarms it — the commit lands on the
+    // following act boundary, so this block is both flush and proof.
+    embeddingState = freshState({
+      source: "profile",
+      profile_id: "prof-1",
+      stale_documents: 0,
+      total_documents: 36,
+      job: { id: "j-1", status: "done", progress: 100, error: null, total_documents: 36 },
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+    expect(asks()).toBeGreaterThan(asksWhileRunning);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+    expect(result.current.data?.job?.status).toBe("done");
+    const asksAfterSettle = asks();
+
+    // No timer outlives the answer: five quiet seconds ask nothing.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+    });
+    expect(asks()).toBe(asksAfterSettle);
+  });
+
+  it("a read without a job never arms the poll", async () => {
+    embeddingState = freshState({ source: "none" });
+    api.GET.mockImplementation(async (path: string) => {
+      if (path === "/api/knowledge/embedding") return { data: embeddingState, response: ok() };
+      throw new Error(`unexpected GET: ${path}`);
+    });
+    const asks = () => api.GET.mock.calls.filter(([path]) => path === "/api/knowledge/embedding").length;
+    renderState();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    const asksOnMount = asks();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+    });
+    expect(asks()).toBe(asksOnMount);
+  });
+});

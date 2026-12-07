@@ -41,6 +41,7 @@ import { Icon } from "@shell/ui/icons";
 import { useAssignments, useModels, usePresets, useProviders } from "../aiRulesQuery";
 import { useSettingsTasksQuery } from "../tasksQuery";
 import { DiagnoseSection } from "./diagnoseSection";
+import { EmbeddingSection } from "./embeddingSection";
 import { ModelsSection } from "./modelsSection";
 import { ProvidersSection } from "./providersSection";
 import { TasksSection } from "./tasksSection";
@@ -195,6 +196,12 @@ export function AiRulesPage() {
                 <span>{t("settings.ai.nav.models", { count: data.models.length })}</span>
               </a>
               <a
+                href="#sektion-einbettung"
+                className={`inline-flex items-center gap-1.5 rounded bg-panel px-3 py-1.5 text-label text-muted shadow-sm transition-colors hover:bg-soft hover:text-foreground ${FOCUS}`}
+              >
+                <span>{t("settings.ai.nav.embedding")}</span>
+              </a>
+              <a
                 href="#sektion-aufgaben"
                 className={`inline-flex items-center gap-1.5 rounded bg-panel px-3 py-1.5 text-label text-muted shadow-sm transition-colors hover:bg-soft hover:text-foreground ${FOCUS}`}
               >
@@ -215,6 +222,10 @@ export function AiRulesPage() {
               presets={data.presets}
               assignments={data.assignments}
             />
+            {/* The Einbettung section owns its own three reads and gates
+                its rendering on them — the conjunction above stays the four
+                shipped sections', so the new section never delays them. */}
+            <EmbeddingSection />
             <TasksSection tasks={data.tasks} assignments={data.assignments} models={data.models} />
             <DiagnoseSection models={data.models} />
           </>
