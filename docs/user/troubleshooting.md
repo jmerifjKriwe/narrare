@@ -151,7 +151,11 @@ The error text usually names which of these happened:
 
 - **"The endpoint is unreachable."** Check the base URL and that the service is
   running. If Narrare runs in a container and the model runs on the host,
-  `localhost` points at the container; use an address the container can reach.
+  `localhost` points at the container; use an address the container can reach —
+  the shipped installs map the host as `host.docker.internal`, and on Unraid an
+  existing container keeps its stored `ExtraParams` across image updates, so
+  that name resolves only once the container is recreated from the updated
+  template.
 - **"The AI provider did not accept the stored key."** Replace the provider's
   key in **Settings → AI rules**. The stored key is never shown again.
 - **"No key is stored for the AI provider this task uses."** The key was
@@ -196,18 +200,25 @@ rate-limit refusal.
 
 ## The embedding model changed
 
-Search and upload refuse with a message that the embedding model has changed and
-the corpus must be embedded again. This is deliberate: vectors made by one
-model cannot be compared with vectors made by another. The knowledge base and
-the sources are still there.
+The sources page says "The embedding profile has changed." and marks the
+documents it affects "on the old generation": they are excluded from search and
+chat until they are moved. This is deliberate — vectors made by one model
+cannot be compared with vectors made by another — and nothing is lost: the
+documents and their texts are still there, and upload keeps working.
 
-The safe route back is to keep using the embedding model the corpus was built
-with. Embedding the corpus again with a different model is an operator step:
-change the configured model and recreate the service first — in a container
-with `docker compose up -d`, because `docker restart` keeps the old environment
-— then `POST /api/knowledge/reembed` re-embeds the stored texts. There is no
-re-upload and no button in the interface. Until the corpus is embedded again,
-search still compares against the old vectors: a width change is refused
+When the switch was a profile activated in the app, the fix is the app's own:
+press **Re-embed (n)** on the sources page — or **Start again** in the
+Einbettung section after a stop — and the background job re-embeds the stale
+documents into the active profile's generation, one at a time, each moved
+document searchable again immediately. Nothing is re-uploaded.
+
+A changed environment model is the exception. *(2026-12-06: the installation
+makes that swap on its own.)* The app does not manage a model set through
+`NARRE_EMBEDDING_*` — changing it marks no document and starts no job. The
+repair path is still the app: activate a profile under **Settings → AI rules →
+Einbettung** — every environment document then counts stale, and the
+background job moves the corpus into that profile's generation. Left at the
+environment tier, the old rules hold: a width change refuses search and upload
 outright, and a same-width change mixes two models silently. The rest of the
 application is unaffected.
 

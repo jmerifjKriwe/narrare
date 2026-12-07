@@ -162,6 +162,15 @@ ships 18 for backups). They are needed before the first upgrade of a populated
 database: its pre-upgrade copy is `pg_dump`'s to take and `pg_restore`'s to
 bring back.
 
+The embedding models are not part of that toolchain. They are set up in the app,
+under **Settings → AI rules → Einbettung**, and downloaded into the model
+directory — in a dev checkout `~/.cache/narrare/models` (`NARRE_MODEL_DIR`
+moves it), in the shipped image the `models` volume. Each catalogue entry
+carries its own measured minimum, and the download refuses a disk that cannot
+hold it: EmbeddingGemma 300M int8 wants 2.4 GB of RAM and 599 MB of disk,
+Granite Embedding 278M wants 2.7 GB and 1.4 GB. The derivation is recorded with
+the [embedding bench](docs/superpowers/reports/embedding-eval/minimums.md).
+
 ### Quick start
 
 ```bash

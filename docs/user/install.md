@@ -104,6 +104,7 @@ extension; it does not run half-configured.
 
 ```bash
 docker run -d --name narrare --restart unless-stopped -p 8000:8000 \
+  --add-host=host.docker.internal:host-gateway \
   -e NARRE_DB_HOST=192.168.1.10 \
   -e NARRE_DB_NAME=narrare \
   -e NARRE_DB_USER=narrare \
@@ -137,10 +138,14 @@ and one hour as their defaults.
 ## Embeddings
 
 Document search and chat citations are ranked by an embedding model. It is
-optional: without `NARRE_EMBEDDING_PROVIDER` Narrare starts, and search, upload
-and chat citations say that no embedding model is configured and link to
-**Settings → AI rules**. Name the variable to configure one from the
-environment.
+optional: without one Narrare starts, and search, upload and chat citations say
+that no embedding model is configured and link to **Settings → AI rules**. The
+normal path is a profile in the app: **Settings → AI rules → Einbettung** lists
+the catalogue, downloads an entry into the model directory — each card names
+its RAM and disk minimum first, and the download refuses a disk that cannot
+hold it — and activates the profile. The environment variables below are the
+headless alternative: an install configured before the first start, or without
+a browser at hand.
 
 - `fake` is a development tool for tests and keyless demos. It needs no key and
   is deterministic, but it matches words, not meaning; it serves only with
@@ -177,17 +182,25 @@ Without `NARRE_EMBEDDING_PROVIDER`, the instance starts unconfigured and the AI
 surfaces that embed say so.
 
 The compose installation forwards all six settings from `.env`; the single
-container takes them as `-e` flags. The vectors of one instance belong to one
-model. Switching to a model of a different width is refused until the corpus is
-re-embedded. Two models of the same width are indistinguishable to that guard,
-so the switch would silently mix their vectors: change the configured model and
-recreate the service first — in a container with `docker compose up -d`,
-because `docker restart` keeps the old environment — then re-embed the corpus
-through the API — `POST /api/knowledge/reembed` re-embeds the stored texts;
-there is no re-upload and no button in the interface. Until that re-embed
-completes, a same-width switch leaves search comparing the new model's query
-vector with the old model's stored vectors; a width change refuses search and
-upload outright.
+container takes them as `-e` flags. A corpus belongs to one generation, and a
+profile switch in the app is the move between generations: activating another
+profile marks every document of the old one stale — excluded from search and
+chat, counted in the section's stale count — and the background re-embed job
+moves them into the new generation, one document at a time, each moved
+document searchable again immediately. The job starts in the app, from the
+sources page's **Re-embed (n)** button or the Einbettung section itself;
+nothing is re-uploaded.
+
+*(2026-12-06: a changed environment model is the installation's own swap.)*
+The app does not manage a model set through `NARRE_EMBEDDING_*` — no profile
+covers it and no job follows a change. The repair path is still the app:
+activate a profile under **Settings → AI rules → Einbettung**, every
+environment document counts stale, and the background job moves the corpus
+into that profile's generation. Left at the environment tier, the old rules
+hold: a width change refuses search and upload outright, and two models of the
+same width are indistinguishable to the guard, so a same-width swap mixes
+their vectors silently — the profile path has no such blind spot, because
+every profile is a generation of its own.
 
 ## Chat models from the environment
 
@@ -240,7 +253,11 @@ cover. On a new install, enter the exact origin you browse, for example
 IPv6 hosts keep their brackets). On upgrade from an earlier release, set the
 same field to the address you actually open; until it matches, setup and every
 browser write are refused with 403. A reverse proxy uses its own `https://…`
-origin.
+origin. The container's stored `ExtraParams` follow the same upgrade rule: an
+existing container keeps the ones it was created with across image updates, so
+the `--add-host=host.docker.internal:host-gateway` mapping this template
+carries appears only when the container is recreated from the updated
+template.
 
 The database is *not* part of the template: point `NARRE_DB_HOST` at the
 container name of your Postgres (both containers on the same Docker network)
@@ -265,6 +282,7 @@ again with the flags it already had:
 docker pull ghcr.io/jmerifjkriwe/narrare:latest
 docker rm -f narrare
 docker run -d --name narrare --restart unless-stopped -p 8000:8000 \
+  --add-host=host.docker.internal:host-gateway \
   -e NARRE_DB_HOST=… \
   -e NARRE_DB_NAME=narrare \
   -e NARRE_DB_USER=narrare \
