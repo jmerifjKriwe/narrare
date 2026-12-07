@@ -42,14 +42,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.capabilities.settings.catalog_service import CatalogService
 from app.capabilities.settings.embedding_service import (
-    EmbeddingEntryRefusedError,
-    EmbeddingLicenseMissingError,
-    EmbeddingModelNotReadyError,
-    EmbeddingProbeFailedError,
     EmbeddingProfileActiveError,
     EmbeddingProfileInUseError,
     EmbeddingProfileNotFoundError,
-    EmbeddingProfileRefusedError,
     EmbeddingService,
     EmbeddingSnapshotRefusedError,
 )
@@ -107,6 +102,13 @@ from app.kernel.contracts.models import User
 from app.kernel.db.session import get_session
 from app.kernel.embeddings.download import DownloadRefusedError
 from app.kernel.embeddings.models import EmbeddingProfile
+from app.kernel.embeddings.provision import (
+    EmbeddingEntryRefusedError,
+    EmbeddingLicenseMissingError,
+    EmbeddingModelNotReadyError,
+    EmbeddingProbeFailedError,
+    EmbeddingProvisionRefusedError,
+)
 from app.kernel.errors import ErrorCode, coded, coded_detail
 from app.kernel.jobs import JobLaneBusyError
 from app.kernel.llm.models import (
@@ -323,7 +325,7 @@ def _embedding_masked(profile: EmbeddingProfile, embedded_documents: int) -> Emb
     )
 
 
-def _embedding_refusal(error: EmbeddingProfileRefusedError) -> HTTPException:
+def _embedding_refusal(error: EmbeddingProvisionRefusedError) -> HTTPException:
     """The gate's refusal as a 422 naming each missing or refused field, the
     provider field-list's shape — the cleartext rule keeps its machine
     readable type, so no client needs a new schema."""
@@ -354,7 +356,7 @@ def _embedding_errors(error: Exception) -> HTTPException:
         if error.reason == "unknown":
             return HTTPException(status_code=404, detail=error.message)
         return HTTPException(status_code=422, detail=error.message)
-    if isinstance(error, EmbeddingProfileRefusedError):
+    if isinstance(error, EmbeddingProvisionRefusedError):
         return _embedding_refusal(error)
     if isinstance(error, EmbeddingSnapshotRefusedError):
         return HTTPException(status_code=422, detail={"detail": str(error), "field": error.field})
@@ -758,7 +760,7 @@ async def create_embedding_profile(
     """
     try:
         profile = await service.create(payload)
-    except (EmbeddingProfileRefusedError, NoKeyStoreError) as error:
+    except (EmbeddingProvisionRefusedError, NoKeyStoreError) as error:
         raise _embedding_errors(error) from None
     return _embedding_masked(profile, 0)
 
@@ -775,7 +777,7 @@ async def probe_embedding_endpoint(
     """
     try:
         outcome = await service.probe(payload)
-    except EmbeddingProfileRefusedError as error:
+    except EmbeddingProvisionRefusedError as error:
         raise _embedding_refusal(error) from None
     return EmbeddingTestResult(
         ok=outcome.ok,
@@ -801,7 +803,7 @@ async def update_embedding_profile(
         profile, embedded = await service.update(profile_id, payload)
     except (
         EmbeddingProfileNotFoundError,
-        EmbeddingProfileRefusedError,
+        EmbeddingProvisionRefusedError,
         EmbeddingSnapshotRefusedError,
         EmbeddingProfileInUseError,
         NoKeyStoreError,

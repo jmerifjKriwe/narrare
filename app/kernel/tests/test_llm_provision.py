@@ -21,10 +21,10 @@ from sqlalchemy.exc import IntegrityError
 from app.kernel.contracts.models import User
 from app.kernel.db.session import Session
 from app.kernel.db.testsupport import seed_user
+from app.kernel.errors import CLEARTEXT_REFUSAL_TYPE
 from app.kernel.llm.models import LlmCall, LLMProvider, ProviderProfile
 from app.kernel.llm.openai_chat import OpenAIChatProvider
 from app.kernel.llm.provision import (
-    CLEARTEXT_REFUSAL_TYPE,
     REMOTE_KINDS,
     ProviderProvisionRefusedError,
     adapter_for,

@@ -35,6 +35,7 @@ from uuid import UUID  # noqa: TC003  the functions' parameter annotations name 
 import httpx
 from sqlalchemy.ext.asyncio import AsyncSession  # noqa: TC002
 
+from app.kernel.errors import CLEARTEXT_REFUSAL_TYPE
 from app.kernel.llm.anthropic_messages import AnthropicMessagesProvider
 from app.kernel.llm.contract import CompletionRequest, TextProvider
 from app.kernel.llm.fake import FakeProvider
@@ -71,25 +72,16 @@ _PRIVATE_NETWORKS = tuple(
 _PRIVATE_NAME_SUFFIXES = (".lan", ".local", ".internal", ".home.arpa")
 """The name endings a homelab DNS uses; matched on a label boundary, folded."""
 
-CLEARTEXT_REFUSAL_TYPE = "value_error.cleartext_refused"
-"""The 422 detail ``type`` a cleartext scheme refusal carries.
-
-The field list keeps its shape — ``loc``, ``msg`` and ``type`` — so no client
-needs a new schema, while a consumer can tell the cleartext refusal from every
-other field refusal without rendering the wire's English sentence. The
-``msg`` stays the explaining sentence for API users.
-"""
-
-PROBE_PROMPT = "Reply with a single word: ok."
-"""The probe's one short ask: enough to prove the endpoint answers, cheap
-enough to stay a check and not a bill."""
-
 _PROBE_KEY_STORE_MESSAGE = (
     "the API key has nowhere to be stored yet: no OS keychain is available and"
     " NARRE_SECRET_KEY is not set — set NARRE_SECRET_KEY, or make a keychain"
     " available, and probe again"
 )
 """The probe problem a carried key meets when neither tier is configured."""
+
+PROBE_PROMPT = "Reply with a single word: ok."
+"""The probe's one short ask: enough to prove the endpoint answers, cheap
+enough to stay a check and not a bill."""
 
 
 def _is_private_endpoint(host: str | None) -> bool:
