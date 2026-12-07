@@ -34,6 +34,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 
 import { queryClient } from "@shell/lib/query";
+import { useLocalizedError } from "@shell/lib/api/errors";
 import { formatDate, formatNumber } from "@shell/lib/format";
 import { formatRelative } from "@shell/lib/time";
 import { catalogs } from "@shell/lib/generated/catalogs";
@@ -233,7 +234,7 @@ function CatalogCard({
         <div className="flex items-start justify-between gap-2">
           <h3 className="text-emph font-semibold text-foreground">{name}</h3>
           {position === 0 && (
-            <span className={`shrink-0 rounded bg-secondary-container px-2 py-0.5 text-meta font-medium text-secondary-container-foreground ${CHIP}`}>
+            <span className={`shrink-0 bg-secondary-container text-secondary-container-foreground ${CHIP}`}>
               {t("settings.ai.embedding.catalog.recommended")}
             </span>
           )}
@@ -305,20 +306,26 @@ function CatalogCard({
 
       <div className="flex items-center justify-between gap-3 border-t border-rule pt-3">
         {downloading ? (
-          <div className="flex w-full items-center gap-2.5" data-testid={`embedding-downloading-${entry.id}`}>
-            <span className="text-primary">
-              <Spinner />
-            </span>
-            <div className="h-2 flex-1 overflow-hidden rounded-full bg-surface-container">
-              <div className="h-full rounded-full bg-primary" style={{ width: `${job.data?.progress ?? 0}%` }} />
+          <div className="w-full space-y-1.5" data-testid={`embedding-downloading-${entry.id}`}>
+            {/* The state line — the card IS downloading while its job runs. */}
+            <div className="flex items-center gap-2">
+              <span className="text-primary">
+                <Spinner />
+              </span>
+              <span className="text-meta text-muted">{t("settings.ai.embedding.catalog.downloading")}</span>
             </div>
-            <span className="text-meta font-medium tabular-nums text-foreground">
-              {t("settings.ai.embedding.catalog.progress", {
-                percent: formatNumber(job.data?.progress ?? 0),
-                done: Math.round((entry.bytes * (job.data?.progress ?? 0)) / 100 / 1_000_000),
-                total: Math.round(entry.bytes / 1_000_000),
-              })}
-            </span>
+            <div className="flex items-center gap-2.5">
+              <div className="h-2 flex-1 overflow-hidden rounded-full bg-surface-container">
+                <div className="h-full rounded-full bg-primary" style={{ width: `${job.data?.progress ?? 0}%` }} />
+              </div>
+              <span className="text-meta font-medium tabular-nums text-foreground">
+                {t("settings.ai.embedding.catalog.progress", {
+                  percent: formatNumber(job.data?.progress ?? 0),
+                  done: Math.round((entry.bytes * (job.data?.progress ?? 0)) / 100 / 1_000_000),
+                  total: Math.round(entry.bytes / 1_000_000),
+                })}
+              </span>
+            </div>
           </div>
         ) : (
           <>
@@ -660,9 +667,12 @@ export function EmbeddingSection() {
   const activateProfile = useActivateEmbeddingProfile();
   const deleteProfile = useDeleteEmbeddingProfile();
   const reembed = useReembed();
+  const nameRefusal = useLocalizedError();
 
   const [deleteTarget, setDeleteTarget] = useState<EmbeddingProfile | null>(null);
-  const [deleteError, setDeleteError] = useState<WireError | null>(null);
+  // The refusal names the row that asked — keyed by id, so one refused
+  // delete never paints a neighbour (the notice form on the row itself).
+  const [deleteError, setDeleteError] = useState<{ id: string; error: WireError } | null>(null);
 
   const data =
     catalog.data !== undefined && profiles.data !== undefined && state.data !== undefined
@@ -729,6 +739,7 @@ export function EmbeddingSection() {
                   type="button"
                   data-testid="embedding-reembed"
                   disabled={reembed.isPending}
+                  aria-busy={reembed.isPending}
                   onClick={() => reembed.mutate()}
                   className={PRIMARY_BUTTON}
                 >
@@ -778,11 +789,33 @@ export function EmbeddingSection() {
               {/* The stopped document's title is the draft's line — no read
                   answers it; the standing stale card names the consequence. */}
               <div className="flex justify-end">
-                <button type="button" data-testid="embedding-restart" disabled={reembed.isPending} onClick={() => reembed.mutate()} className={BUTTON}>
+                <button
+                  type="button"
+                  data-testid="embedding-restart"
+                  disabled={reembed.isPending}
+                  aria-busy={reembed.isPending}
+                  onClick={() => reembed.mutate()}
+                  className={BUTTON}
+                >
                   {reembed.isPending && <Spinner />}
                   {t("settings.ai.embedding.job.restart")}
                 </button>
               </div>
+            </div>
+          )}
+          {reembed.isError && (
+            /* The ask's refusal in the usual notice form (decision 3's
+               precedent): the coded 409 families the sources page names the
+               same way — a dead click is not an answer. */
+            <div
+              role="alert"
+              data-testid="embedding-reembed-refusal"
+              className="flex items-start gap-1.5 rounded-[var(--radius-surface)] border border-rule border-l-2 border-l-danger bg-surface-container-lowest p-3"
+            >
+              <span className="mt-0.5 shrink-0 text-danger">
+                <Icon name="warning" size={14} />
+              </span>
+              <p className="text-meta leading-tight text-danger">{nameRefusal(reembed.error)}</p>
             </div>
           )}
 
@@ -887,7 +920,7 @@ export function EmbeddingSection() {
                     setDeleteError(null);
                     setDeleteTarget(profile);
                   }}
-                  deleteError={deleteError}
+                  deleteError={deleteError?.id === profile.id ? deleteError.error : null}
                 />
               ))}
               <div
@@ -932,7 +965,7 @@ export function EmbeddingSection() {
             setDeleteError(null);
             deleteProfile.mutate(
               { id: target.id },
-              { onError: (cause) => setDeleteError(cause) },
+              { onError: (cause) => setDeleteError({ id: target.id, error: cause }) },
             );
           }}
         />

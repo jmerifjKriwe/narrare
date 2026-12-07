@@ -264,6 +264,27 @@ describe("the A6 stamp — one check's truth, never a health badge", () => {
     const row = screen.getByTestId("embedding-profile-prof-1");
     expect(within(row).getByText(de["settings.ai.embedding.profiles.lastChecked"].replace("{time}", "vor 2 Minuten"))).toBeTruthy();
   });
+
+  it("older than 24 h the stamp answers absolute — „geprüft am …“", async () => {
+    const stamp = new Date(Date.now() - 48 * 60 * 60 * 1000);
+    profiles = [profile({ last_checked_at: stamp.toISOString(), last_check_ok: true })];
+    scriptReads();
+    await renderSection();
+    await screen.findByTestId("embedding-section");
+    const row = screen.getByTestId("embedding-profile-prof-1");
+    // The same call the stamp makes: the reader's regional absolute form.
+    const expected = de["settings.ai.embedding.profiles.lastCheckedAt"].replace(
+      "{date}",
+      new Intl.DateTimeFormat("de-DE", {
+        day: "2-digit",
+        month: "2-digit",
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+      }).format(stamp),
+    );
+    expect(within(row).getByText(expected)).toBeTruthy();
+  });
 });
 
 describe("the profile rows — the delete question and its refusals", () => {
@@ -319,6 +340,29 @@ describe("the profile rows — the delete question and its refusals", () => {
     const environment = screen.getByTestId("embedding-environment-row");
     expect(within(environment).queryByRole("button")).toBeNull();
   });
+
+  it("a refused delete names its own row — a neighbour stays clean", async () => {
+    profiles = [
+      profile({ id: "prof-1", name: "Erstes", embedded_documents: 2, is_active: false }),
+      profile({ id: "prof-2", name: "Zweites", embedded_documents: 0, is_active: false }),
+    ];
+    api.DELETE.mockImplementation(async () => ({
+      error: { detail: { detail: "2 documents still embed with this profile", count: 2 } },
+      response: new Response(null, { status: 409 }),
+    }));
+    await renderSection();
+    const first = screen.getByTestId("embedding-profile-prof-1");
+    const second = screen.getByTestId("embedding-profile-prof-2");
+    fireEvent.click(within(first).getByRole("button", { name: de["settings.ai.embedding.profiles.delete"] }));
+    confirmDelete();
+    const expected = de["settings.ai.embedding.profiles.deleteRefused"]
+      .replace("{count, plural, one {# eingebettetes Dokument} other {# eingebettete Dokumente}}", "2 eingebettete Dokumente");
+    // The asking row carries the refusal; the neighbour renders neither the
+    // sentence nor any alert of its own.
+    expect(await within(first).findByText(expected)).toBeTruthy();
+    expect(within(second).queryByText(expected)).toBeNull();
+    expect(within(second).queryByRole("alert")).toBeNull();
+  });
 });
 
 describe("the stale and job faces — the one collected ask", () => {
@@ -349,6 +393,29 @@ describe("the stale and job faces — the one collected ask", () => {
     fireEvent.click(screen.getByRole("button", { name: "Neu einbetten (36)" }));
     await waitFor(() => expect(posts().length).toBe(1));
     expect(posts()[0][0]).toBe("/api/knowledge/reembed");
+  });
+
+  it("a refused re-embed wears the notice form — the coded 409 is not a dead click", async () => {
+    embeddingState = freshState({ source: "profile", profile_id: "prof-1", stale_documents: 36, total_documents: 36 });
+    api.POST.mockImplementation(async (path: string) => {
+      if (path === "/api/knowledge/reembed") {
+        return {
+          error: { detail: { code: "job-lane-busy", job_id: "j-9" } },
+          response: new Response(null, { status: 409 }),
+        };
+      }
+      throw new Error(`unexpected POST: ${path}`);
+    });
+    scriptReads();
+    profiles = [profile()];
+    await renderSection();
+    await screen.findByTestId("embedding-section");
+    fireEvent.click(screen.getByRole("button", { name: "Neu einbetten (36)" }));
+    await waitFor(() => expect(posts().length).toBe(1));
+    // The face names the code's own sentence — the wire's English stays out,
+    // the same nameRefusal the sources page feeds.
+    const face = await screen.findByTestId("embedding-reembed-refusal");
+    expect(face.textContent).toBe(de["errors.jobLaneBusy"]);
   });
 
   it("no stale card stands while nothing is stale", async () => {
