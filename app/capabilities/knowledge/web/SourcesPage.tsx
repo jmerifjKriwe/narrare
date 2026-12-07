@@ -41,7 +41,10 @@
  *   with the state key's own poll, never a timer. The stopped-at document
  *   is the walk's own order read from the archive (the walk takes stale
  *   rows oldest first, the list answers newest first) — no read names it
- *   outright, and nothing is invented.
+ *   outright, and nothing is invented. A failed state read is the page's
+ *   own loadFailed notice naming the outage (2026-12-07, owner decision):
+ *   no embedding face of its own, and the rows' chips keep standing —
+ *   the marks come from the documents read, not the state read.
  * - The subbar's sibling doors connect the three surfaces (graph, dossiers,
  *   sources) — one consistent mechanism, the Tasks 3/5 door extended.
  *   Documents are the library's, never an entity's (D8), so no selection
@@ -534,6 +537,22 @@ export function SourcesPage() {
           {/* The corpus's embedding faces (PR 2b Task 7) — the board's order:
               the two alerts, the job face, then the archive. Both alerts and
               the faces answer the state read, whose poll follows the job. */}
+          {embedding.isError && !embedding.data && (
+            <div
+              role="alert"
+              data-testid="sources-state-error"
+              className="space-y-1.5 rounded-[var(--radius-surface)] border border-danger/40 bg-panel p-4 text-center"
+            >
+              <p className="text-meta text-danger">{t("knowledge.sources.embedding.stateUnavailable")}</p>
+              <button
+                type="button"
+                onClick={() => void embedding.refetch()}
+                className={`rounded border border-border bg-surface-container-low px-2.5 py-1 text-meta font-medium text-foreground transition-colors hover:bg-surface-container ${FOCUS}`}
+              >
+                {t("knowledge.graph.retry")}
+              </button>
+            </div>
+          )}
           {notConfigured && (
             <div
               role="alert"

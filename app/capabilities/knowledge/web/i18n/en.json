@@ -290,6 +290,7 @@
   "knowledge.sources.embedding.running": "Re-embedding is running — {moved} of {total, plural, one {# document} other {# documents}}",
   "knowledge.sources.embedding.runningBody": "Moved documents are searchable again immediately.",
   "knowledge.sources.embedding.stale": "On the old generation",
+  "knowledge.sources.embedding.stateUnavailable": "Something went wrong while reading the embedding state. The rows stay visible; the job is not running.",
   "knowledge.sources.embedding.stopped": "{moved, plural, one {Stopped at “{title}” — # document is moved and stays moved.} other {Stopped at “{title}” — # documents are moved and stay moved.}}",
   "knowledge.sources.empty": "No documents yet",
   "knowledge.sources.emptyNote": "Upload your first document to make it searchable.",

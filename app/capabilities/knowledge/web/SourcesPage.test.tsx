@@ -994,6 +994,48 @@ describe("decision 4 — the sources page asks and lands, nothing to save", () =
   });
 });
 
+describe("the embedding-state outage keeps the rows speaking", () => {
+  it("a failed state read shows the notice in the loadFailed pattern; the stale chips stay standing", async () => {
+    documents = [docRow({ id: "d1", title: "Erstes.md", stale: true })];
+    api.GET.mockImplementation((path: string) => {
+      if (path === "/api/knowledge/embedding") {
+        return Promise.resolve({ data: undefined, response: ok(500) });
+      }
+      return baseGet(path);
+    });
+    await renderSources();
+    const notice = await screen.findByTestId("sources-state-error");
+    expect(within(notice).getByText(de["knowledge.sources.embedding.stateUnavailable"])).toBeTruthy();
+    // The pattern's own retry is the only door — the read re-asks itself.
+    const stateReads = () => api.GET.mock.calls.filter(([p]) => p === "/api/knowledge/embedding").length;
+    const before = stateReads();
+    fireEvent.click(within(notice).getByRole("button", { name: de["knowledge.graph.retry"] }));
+    await waitFor(() => expect(stateReads()).toBeGreaterThan(before));
+    // The rows' own mark does not depend on the state read.
+    expect(await screen.findAllByTestId("sources-document")).toHaveLength(1);
+    expect(screen.getByTestId("sources-stale-chip")).toBeTruthy();
+    // No face answers what the read could not say.
+    expect(screen.queryByTestId("sources-reembed-alert")).toBeNull();
+    expect(screen.queryByTestId("sources-not-configured")).toBeNull();
+    expect(screen.queryByTestId("sources-job-running")).toBeNull();
+    expect(screen.queryByTestId("sources-job-stopped")).toBeNull();
+  });
+
+  it("the three catalogs carry the embedding keys in parity, sorted and translated", () => {
+    const keys = Object.keys(de).filter((key) => key.startsWith("knowledge.sources.embedding."));
+    expect(keys.length).toBeGreaterThan(0);
+    expect(keys).toEqual([...keys].sort());
+    for (const locale of ["en", "fr"] as const) {
+      const localeKeys = Object.keys(merged[locale]).filter((key) => key.startsWith("knowledge.sources.embedding."));
+      expect(localeKeys, locale).toEqual(keys);
+      expect(localeKeys, `${locale} sorted`).toEqual([...localeKeys].sort());
+    }
+    const key = "knowledge.sources.embedding.stateUnavailable" as const;
+    expect(en[key]).not.toBe(de[key]);
+    expect(fr[key]).not.toBe(de[key]);
+  });
+});
+
 describe("the subbar stands in every state — the sibling doors never vanish (PR #923 pin)", () => {
   /** The view label stands beside the page's own h1 — the bar's pill and
    *  the heading speak the title, so both faces count it. */
