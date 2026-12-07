@@ -22,7 +22,8 @@ Six surfaces are real, with a backend and a browser test behind each:
 the shelf, welcome and setup, the scene-centric workspace, knowledge
 (dock, graph, dossiers, sources), planning (chronology, storyboard,
 causality strip), and the settings hub — General, AI rules
-(providers, keys, models, per-task assignment with output profiles) and
+(providers, keys, models, the embedding catalogue and profiles,
+per-task assignment with output profiles) and
 the Prompts page with its preview and live test. Chat answers a single
 question and does not remember it; the lore graph now interviews the author
 about a new entity and saves the answer as an entity (W9), and the free chat
@@ -83,12 +84,15 @@ the app is usable without touching an API or a `.env` file.
   handover into the create dialog) landed in W9; the free chat with streaming
   and the prose sink in the workspace dock is next. The design is
   [`2026-11-20-assistant-sessions-design.md`](docs/superpowers/specs/2026-11-20-assistant-sessions-design.md).
-- **The rebuild's three loose doors.** The re-embed action the embedding-mismatch
-  face still owes, the activity reading — `GET /api/writing/activity` answers
-  words per day, the streak and the goal, and no surface shows it — and the
-  Structure view (PLAN-003), a read-only view over the storyboard whose structures
-  registry and API remain but which has no surface and no E2E leg. It is not a
-  Phase 0 delivery and not an AI feature. One small wave each, no new contract.
+- **The rebuild's two loose doors.** The third one is closed: the re-embed
+  action the embedding-mismatch face owed became the embedding profile itself —
+  an app setting with generations, the corpus moved by the background job
+  (2026-12-06). The two left: the activity reading — `GET /api/writing/activity`
+  answers words per day, the streak and the goal, and no surface shows it — and
+  the Structure view (PLAN-003), a read-only view over the storyboard whose
+  structures registry and API remain but which has no surface and no E2E leg.
+  It is not a Phase 0 delivery and not an AI feature. One small wave each, no
+  new contract.
 
 **Not in this phase, though it looked like it:** the command palette and the help
 centre. The palette draft is universal search — scenes, canon and events beside the
@@ -102,7 +106,7 @@ their own. Each round is a task in its wave.
 
 **Exit:** configure a model, run an interview that creates an entity, and edit
 the interview's prompt — all in the UI. That is reachable since W9; the phase's
-three loose doors are still open.
+two remaining loose doors are still open.
 
 ## Phase 2 — Contracts
 

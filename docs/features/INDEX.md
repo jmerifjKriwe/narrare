@@ -100,7 +100,7 @@ roadmap's design-debt section.
 | Proactive suggestions (KB-005) | Entries offered while writing, not only on extraction | `idea` | `3` |
 | Journey back to the manuscript | Which scene mentions this entry, and a door to it | `idea` | `3` |
 | Original-document view | Read the page a source passage came from | `designed` | `2` |
-| Re-embed door | The one action the mismatch face still owes | `backend` | `1` |
+| Re-embed door | Switching the active embedding profile marks the corpus stale; the background job moves it, started from the sources page and the settings section | `live` | `1` |
 
 ## Planning
 
@@ -178,7 +178,7 @@ roadmap's design-debt section.
 
 | Feature | What it is | State | Phase |
 |---|---|---|---|
-| Settings screen (SET-001) | The hub the gear opens: Allgemein (Sprache & Aussehen, Autoren-Profil, Atelier-Standard — the four answers new books inherit, offline card) and AI-Regeln (providers, keys, models, per-task assignment with output profiles, System-Diagnose, the unconfigured face) under one hub chrome | `live` | `1` |
+| Settings screen (SET-001) | The hub the gear opens: Allgemein (Sprache & Aussehen, Autoren-Profil, Atelier-Standard — the four answers new books inherit, offline card) and AI-Regeln (providers, keys, models, Einbettung — the catalogue, profiles and the re-embed job, per-task assignment with output profiles, System-Diagnose, the unconfigured face) under one hub chrome | `live` | `1` |
 | Provider profiles and presets | Several endpoints, keys in the OS keychain or encrypted | `live` | `1` |
 | Per-task model (SET-003) | Each task pointed at its own model, with its output profile | `live` | `1` |
 | Theme and language | Light, dark or system; three languages | `live` | `0` |
