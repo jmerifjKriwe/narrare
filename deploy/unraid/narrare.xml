@@ -24,7 +24,9 @@
   <WebUI>http://[IP]:[PORT:8000]/</WebUI>
   <TemplateURL>https://raw.githubusercontent.com/jmerifjKriwe/narrare/main/deploy/unraid/narrare.xml</TemplateURL>
   <Icon>https://raw.githubusercontent.com/jmerifjKriwe/narrare/main/assets/logo/icon.svg</Icon>
-  <ExtraParams>--restart=unless-stopped</ExtraParams>
+  <!-- host-gateway so the container reaches a model served on the host as
+       host.docker.internal, where 127.0.0.1 would be the container itself. -->
+  <ExtraParams>--restart=unless-stopped --add-host=host.docker.internal:host-gateway</ExtraParams>
   <PostArgs/>
   <CPUset/>
   <DateInstalled/>
