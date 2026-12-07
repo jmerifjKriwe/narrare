@@ -897,6 +897,26 @@ describe("the job faces render from the state key", () => {
     expect(screen.queryByTestId("sources-job-stopped")).toBeNull();
   });
 
+  it("the running face pluralizes the noun from the total — moved=1 total=12 reads the plural (en)", async () => {
+    applyLocale("en");
+    embeddingState = {
+      ...EMBEDDING_CLEAN,
+      source: "profile",
+      profile_id: "p-1",
+      profile_name: "Tiny Embedder",
+      generation: "g-1",
+      stale_documents: 11,
+      total_documents: 12,
+      job: { id: "j-2", status: "running", progress: 8, error: null, total_documents: 12 },
+    };
+    await renderSources();
+    const face = await screen.findByTestId("sources-job-running");
+    // The noun follows the TOTAL (12 documents), moved stays the count (1) —
+    // „1 of 12 document" would read the noun off the wrong number.
+    expect(within(face).getByText("Re-embedding is running — 1 of 12 documents")).toBeTruthy();
+    expect(within(face).queryByText(/1 of 12 document$/)).toBeNull();
+  });
+
   it("a stopped job names where it stands and offers the restart, which re-asks", async () => {
     documents = [
       // The list is newest first; the walk takes stale rows oldest first —

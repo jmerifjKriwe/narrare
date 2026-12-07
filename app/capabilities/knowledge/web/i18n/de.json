@@ -287,7 +287,7 @@
   "knowledge.sources.embedding.notConfiguredTitle": "Es ist kein Einbettungsmodell eingerichtet.",
   "knowledge.sources.embedding.reembed": "Neu einbetten ({count})",
   "knowledge.sources.embedding.restart": "Erneut starten",
-  "knowledge.sources.embedding.running": "Neu einbetten läuft — {moved, plural, one {# von {total} Dokument} other {# von {total} Dokumenten}}",
+  "knowledge.sources.embedding.running": "Neu einbetten läuft — {moved} von {total, plural, one {# Dokument} other {# Dokumenten}}",
   "knowledge.sources.embedding.runningBody": "Umgestellte Dokumente sind sofort wieder durchsuchbar.",
   "knowledge.sources.embedding.stale": "Auf altem Stand",
   "knowledge.sources.embedding.stopped": "{moved, plural, one {Gestoppt bei „{title}“ — # Dokument ist umgestellt und bleibt es.} other {Gestoppt bei „{title}“ — # Dokumente sind umgestellt und bleiben es.}}",

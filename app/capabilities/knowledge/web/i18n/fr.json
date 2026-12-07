@@ -287,7 +287,7 @@
   "knowledge.sources.embedding.notConfiguredTitle": "Aucun modèle d'embedding n'est configuré.",
   "knowledge.sources.embedding.reembed": "Réintégrer ({count})",
   "knowledge.sources.embedding.restart": "Relancer",
-  "knowledge.sources.embedding.running": "Réintégration en cours — {moved, plural, one {# sur {total} document} other {# sur {total} documents}}",
+  "knowledge.sources.embedding.running": "Réintégration en cours — {moved} sur {total, plural, one {# document} other {# documents}}",
   "knowledge.sources.embedding.runningBody": "Les documents déplacés sont de nouveau interrogeables immédiatement.",
   "knowledge.sources.embedding.stale": "Sur l'ancienne génération",
   "knowledge.sources.embedding.stopped": "{moved, plural, one {Arrêt à « {title} » — # document est déplacé et le reste.} other {Arrêt à « {title} » — # documents sont déplacés et le restent.}}",

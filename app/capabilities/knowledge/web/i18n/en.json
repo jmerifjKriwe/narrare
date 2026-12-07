@@ -287,7 +287,7 @@
   "knowledge.sources.embedding.notConfiguredTitle": "No embedding model is set up.",
   "knowledge.sources.embedding.reembed": "Re-embed ({count})",
   "knowledge.sources.embedding.restart": "Start again",
-  "knowledge.sources.embedding.running": "Re-embedding is running — {moved, plural, one {# of {total} document} other {# of {total} documents}}",
+  "knowledge.sources.embedding.running": "Re-embedding is running — {moved} of {total, plural, one {# document} other {# documents}}",
   "knowledge.sources.embedding.runningBody": "Moved documents are searchable again immediately.",
   "knowledge.sources.embedding.stale": "On the old generation",
   "knowledge.sources.embedding.stopped": "{moved, plural, one {Stopped at “{title}” — # document is moved and stays moved.} other {Stopped at “{title}” — # documents are moved and stay moved.}}",

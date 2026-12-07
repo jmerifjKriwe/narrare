@@ -59,7 +59,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { client, isModelChange, type KnowledgeDocument } from "@shell/lib/api/client";
 import { ApiError, aiSetupPath, codeOf, useLocalizedError } from "@shell/lib/api/errors";
 import type { components } from "@shell/lib/api/schema";
-import { formatDate } from "@shell/lib/format";
+import { formatDate, formatNumber } from "@shell/lib/format";
 import { useTranslation, type MessageKey } from "@shell/lib/i18n";
 import { usePageTitle } from "@shell/lib/pageTitle";
 import {
@@ -616,7 +616,7 @@ export function SourcesPage() {
                   <Spinner />
                 </span>
                 <h2 className="text-emph font-semibold text-foreground">
-                  {t("knowledge.sources.embedding.running", { moved: jobMoved, total: jobTotal })}
+                  {t("knowledge.sources.embedding.running", { moved: formatNumber(jobMoved), total: jobTotal })}
                 </h2>
               </div>
               <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-container">
