@@ -30,6 +30,18 @@
  *   no fake content rides them. The view doors (Ansehen / Im Originaldokument
  *   anzeigen) are disabled with the same gap note: no endpoint serves the
  *   original document's bytes.
+ * - The corpus's embedding faces (PR 2b Task 7) render from the embedding
+ *   state read — the same endpoint the settings section's Einbettung
+ *   watches, under the same cache key, so an activation there and a
+ *   re-embed here re-ask one cache. A switched profile is the red alert
+ *   with the one collective „Neu einbetten (n)“ (round decision 5: rows
+ *   carry only the „Auf altem Stand“ mark — no per-document button, no
+ *   „Aktuell“ chip, no embedded-at meta); a missing model is the gray gap
+ *   naming the catalogue door; the last job's running/stopped faces move
+ *   with the state key's own poll, never a timer. The stopped-at document
+ *   is the walk's own order read from the archive (the walk takes stale
+ *   rows oldest first, the list answers newest first) — no read names it
+ *   outright, and nothing is invented.
  * - The subbar's sibling doors connect the three surfaces (graph, dossiers,
  *   sources) — one consistent mechanism, the Tasks 3/5 door extended.
  *   Documents are the library's, never an entity's (D8), so no selection
@@ -40,15 +52,25 @@
  * answer with their own honest face; the empty archive IS the upload
  * invitation.
  */
+import { useMutation, useQuery, type UseMutationResult, type UseQueryResult } from "@tanstack/react-query";
 import { useNavigate, useParams } from "@tanstack/react-router";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
-import { aiSetupPath, codeOf } from "@shell/lib/api/errors";
-import { isModelChange, type KnowledgeDocument } from "@shell/lib/api/client";
+import { client, isModelChange, type KnowledgeDocument } from "@shell/lib/api/client";
+import { ApiError, aiSetupPath, codeOf, useLocalizedError } from "@shell/lib/api/errors";
+import type { components } from "@shell/lib/api/schema";
 import { formatDate } from "@shell/lib/format";
 import { useTranslation, type MessageKey } from "@shell/lib/i18n";
 import { usePageTitle } from "@shell/lib/pageTitle";
-import { useDocumentsQuery, useNovelQuery, useSourceSearch, invalidateSourceSearch, useUploadDocument } from "@shell/lib/query";
+import {
+  invalidateSourceSearch,
+  queryClient,
+  refused,
+  useDocumentsQuery,
+  useNovelQuery,
+  useSourceSearch,
+  useUploadDocument,
+} from "@shell/lib/query";
 import { CARD_EYEBROW, FOCUS } from "@shell/ui/card";
 import { Icon } from "@shell/ui/icons";
 
@@ -93,6 +115,55 @@ function Spinner() {
   return (
     <span aria-hidden="true" className="h-3.5 w-3.5 shrink-0 animate-spin rounded-full border border-primary-foreground border-t-transparent" />
   );
+}
+
+type EmbeddingState = components["schemas"]["EmbeddingStateRead"];
+
+/** The corpus's embedding position (PR 2b Task 7): which generation serves,
+ *  how many documents sit outside it, where the last re-embed job stands —
+ *  the same server read the settings section's Einbettung watches, under
+ *  the same cache key, so an activation there and a re-embed here re-ask
+ *  one cache, never two. The poll is the state key's own: a queued or
+ *  running job re-asks a second by second and stops the moment the job
+ *  settles (the settings section's shape), so the faces move with the job,
+ *  never a timer of their own. */
+function useEmbeddingState(): UseQueryResult<EmbeddingState> {
+  return useQuery({
+    queryKey: ["knowledge-embedding-state"],
+    refetchOnWindowFocus: false,
+    refetchInterval: (query) => {
+      const status = query.state.data?.job?.status;
+      return status === "queued" || status === "running" ? 1_000 : false;
+    },
+    queryFn: async () => {
+      const { data, response } = await client.GET("/api/knowledge/embedding");
+      if (!response.ok || !data) {
+        throw new Error(`embedding state unavailable: ${response.status}`);
+      }
+      return data;
+    },
+  });
+}
+
+/** The one collective re-embed ask (round decision 5): the 202 enqueue —
+ *  the lane in the API process moves the corpus. The settle re-asks the
+ *  state (the job faces live on it), the documents (the chips ride the
+ *  rows' stale flags) and the passages (the corpus every cached search
+ *  answer was drawn from) — on a refusal too, the delete family's
+ *  discipline: a 409 may mean the server moved underneath. */
+function useReembed(): UseMutationResult<{ job_id: string }, ApiError> {
+  return useMutation({
+    mutationFn: async () => {
+      const { data, error, response } = await client.POST("/api/knowledge/reembed");
+      if (!response.ok || !data) throw refused("re-embed refused", response, error);
+      return data;
+    },
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: ["knowledge-embedding-state"] });
+      void queryClient.invalidateQueries({ queryKey: ["knowledge", "documents"] });
+      void queryClient.invalidateQueries({ queryKey: ["knowledge", "passages"] });
+    },
+  });
 }
 
 export function SourcesPage() {
@@ -152,6 +223,44 @@ export function SourcesPage() {
   const [deleting, setDeleting] = useState<KnowledgeDocument | null>(null);
 
   const documentList = useMemo(() => documents.data ?? [], [documents.data]);
+
+  // --- The corpus's embedding faces -----------------------------------------
+  const embedding = useEmbeddingState();
+  const state = embedding.data ?? null;
+  const reembed = useReembed();
+  const nameRefusal = useLocalizedError();
+
+  const staleCount = state?.stale_documents ?? 0;
+  const notConfigured = state?.source === "none";
+  const job = state?.job ?? null;
+  const jobTotal = job?.total_documents ?? 0;
+  // The board's own arithmetic: the read's percentage against its total —
+  // the same derivation the settings section's job faces render.
+  const jobMoved = job !== null && jobTotal > 0 ? Math.round(((job.progress ?? 0) * jobTotal) / 100) : 0;
+  // The stopped-at document: the walk takes the stale rows oldest first,
+  // and the archive lists them newest first — the last stale row is the one
+  // the stopped job stands at. The page's own reads answer it; no read
+  // names it outright, so with no stale row in the list no sentence is
+  // rendered and only the restart stands.
+  const stoppedTitle = useMemo(() => {
+    const staleRows = documentList.filter((row) => row.stale);
+    return staleRows.length > 0 ? (staleRows[staleRows.length - 1]?.title ?? null) : null;
+  }, [documentList]);
+
+  // A settled job retires its effects once: the rows' stale flags and the
+  // passages the search answers from must follow the corpus the lane just
+  // moved. The state read carries the job; when its status lands, the list
+  // and the passages re-ask their own keys (the chips clear, the search
+  // answers from the moved corpus).
+  const settledJobRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (job === null || (job.status !== "done" && job.status !== "failed")) return;
+    if (settledJobRef.current === job.id) return;
+    settledJobRef.current = job.id;
+    void queryClient.invalidateQueries({ queryKey: ["knowledge", "documents"] });
+    void queryClient.invalidateQueries({ queryKey: ["knowledge", "passages"] });
+  }, [job]);
+
   const extensions = useMemo(() => titleExtensions(documentList.map((row) => row.title)), [documentList]);
 
   const uploadBusy = upload.isPending;
@@ -422,6 +531,130 @@ export function SourcesPage() {
             </div>
           </section>
 
+          {/* The corpus's embedding faces (PR 2b Task 7) — the board's order:
+              the two alerts, the job face, then the archive. Both alerts and
+              the faces answer the state read, whose poll follows the job. */}
+          {notConfigured && (
+            <div
+              role="alert"
+              data-testid="sources-not-configured"
+              className="flex items-start gap-2.5 rounded-[var(--radius-surface)] border border-rule bg-surface-container-low/70 p-4"
+            >
+              <span className="mt-0.5 shrink-0 text-muted">
+                <Icon name="info" size={18} />
+              </span>
+              <div className="min-w-0">
+                <h2 className="text-emph font-semibold text-foreground">
+                  {t("knowledge.sources.embedding.notConfiguredTitle")}
+                </h2>
+                <p className="text-body text-muted">
+                  {t("knowledge.sources.embedding.notConfiguredBody")}{" "}
+                  <a
+                    href="/settings/ai-regeln#sektion-einbettung"
+                    className={`inline-block text-meta font-medium text-primary underline underline-offset-2 transition-colors hover:text-foreground ${FOCUS}`}
+                  >
+                    {t("knowledge.sources.embedding.chooseModel")}
+                  </a>
+                </p>
+              </div>
+            </div>
+          )}
+          {staleCount > 0 && (
+            <div
+              role="alert"
+              data-testid="sources-reembed-alert"
+              className="flex flex-col gap-3 rounded-[var(--radius-surface)] border border-danger/40 bg-danger/5 p-4 sm:flex-row sm:items-center sm:justify-between"
+            >
+              <div className="flex items-start gap-2.5">
+                <span className="mt-0.5 shrink-0 text-danger">
+                  <Icon name="warning" size={18} />
+                </span>
+                <div className="min-w-0">
+                  <h2 className="text-emph font-semibold text-foreground">
+                    {t("knowledge.sources.embedding.mismatchTitle")}
+                  </h2>
+                  <p className="text-body text-foreground/80">
+                    {t("knowledge.sources.embedding.mismatchBody", { count: staleCount })}
+                  </p>
+                </div>
+              </div>
+              {/* Decision 5: the ONE collective ask — it lives here, never
+                  on a row. The 202's lane moves the corpus in the API
+                  process; the state read's poll carries the progress. */}
+              <button
+                type="button"
+                data-testid="sources-reembed"
+                disabled={reembed.isPending}
+                aria-busy={reembed.isPending}
+                onClick={() => reembed.mutate()}
+                className={`flex shrink-0 items-center gap-1.5 self-start rounded-[var(--radius-control)] bg-primary px-4 py-2 text-label font-semibold text-primary-foreground shadow-sm transition-all hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-60 sm:self-center ${FOCUS}`}
+              >
+                {reembed.isPending && <Spinner />}
+                {t("knowledge.sources.embedding.reembed", { count: staleCount })}
+              </button>
+            </div>
+          )}
+          {reembed.isError && (
+            <div
+              role="alert"
+              data-testid="sources-reembed-error"
+              className="flex items-start gap-1.5 rounded-[var(--radius-surface)] border border-rule border-l-2 border-l-danger bg-surface-container-lowest p-3"
+            >
+              <span className="mt-0.5 shrink-0 text-danger">
+                <Icon name="warning" size={14} />
+              </span>
+              <p className="text-meta leading-tight text-danger">{nameRefusal(reembed.error)}</p>
+            </div>
+          )}
+          {job !== null && (job.status === "running" || job.status === "queued") && (
+            <div
+              data-testid="sources-job-running"
+              className="space-y-2.5 rounded-[var(--radius-surface)] border border-rule bg-card p-4 shadow-card"
+            >
+              <div className="flex items-center gap-2.5">
+                <span className="text-primary">
+                  <Spinner />
+                </span>
+                <h2 className="text-emph font-semibold text-foreground">
+                  {t("knowledge.sources.embedding.running", { moved: jobMoved, total: jobTotal })}
+                </h2>
+              </div>
+              <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-container">
+                <div
+                  data-testid="sources-job-progress"
+                  className="h-full rounded-full bg-primary"
+                  style={{ width: `${job.progress ?? 0}%` }}
+                />
+              </div>
+              <p className="text-meta text-muted">{t("knowledge.sources.embedding.runningBody")}</p>
+            </div>
+          )}
+          {job !== null && job.status === "failed" && (
+            <div
+              data-testid="sources-job-stopped"
+              className="space-y-2.5 rounded-[var(--radius-surface)] border border-danger/40 border-t-2 border-t-danger bg-card p-4 shadow-card"
+            >
+              {stoppedTitle !== null && (
+                <p className="text-body text-foreground">
+                  {t("knowledge.sources.embedding.stopped", { moved: jobMoved, title: stoppedTitle })}
+                </p>
+              )}
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  data-testid="sources-restart"
+                  disabled={reembed.isPending}
+                  aria-busy={reembed.isPending}
+                  onClick={() => reembed.mutate()}
+                  className={`flex items-center gap-1.5 rounded-[var(--radius-control)] border border-rule bg-card px-3 py-1.5 text-label font-medium text-foreground transition-colors hover:bg-surface-container disabled:cursor-not-allowed disabled:opacity-60 ${FOCUS}`}
+                >
+                  {reembed.isPending ? <Spinner /> : <Icon name="refresh" size={14} />}
+                  {t("knowledge.sources.embedding.restart")}
+                </button>
+              </div>
+            </div>
+          )}
+
           {/* The archive — the real rows, the honest states apart. */}
           <section aria-label={t("knowledge.sources.documentsTitle")} className="flex flex-col gap-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -509,6 +742,18 @@ export function SourcesPage() {
                         </div>
                       </div>
                       <div className="flex shrink-0 items-center gap-1.5 self-end sm:self-center">
+                        {/* Decision 5: the row's whole embedding word is the
+                            mark — no per-document button, no „Aktuell“ chip,
+                            no embedded-at meta beside it. */}
+                        {document.stale && (
+                          <span
+                            data-testid="sources-stale-chip"
+                            className="inline-flex items-center gap-1.5 rounded bg-warning/15 px-2 py-0.5 text-meta font-medium text-foreground/80"
+                          >
+                            <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-warning" />
+                            {t("knowledge.sources.embedding.stale")}
+                          </span>
+                        )}
                         {/* No endpoint serves the original's bytes — the
                             view door stands an honest disabled gap. */}
                         <button
