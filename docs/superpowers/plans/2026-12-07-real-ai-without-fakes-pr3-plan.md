@@ -795,15 +795,18 @@ then `just test-e2e setup` (alone — one stack).
 **The leg proves (spec §7 rows "No AI is explicit" and the phone floor):**
 - [ ] The same walk; a red probe (a dead endpoint) — the confirmation is the
       only way past it; one checkbox; provisioning ends with `ai_disabled`.
-- [ ] Every door answers `ai-disabled`: `GET /api/settings/driver` →
-      `disabled`; `POST /api/knowledge/documents` (`knowledge/router.py:108`),
+- [ ] Every door answers `ai-disabled`: the driver read answers `disabled`
+      (`GET /api/settings/driver`); the 409 doors are
+      `POST /api/knowledge/documents` (`knowledge/router.py:108`),
       `POST /api/knowledge/reembed` (`:157`), `POST /api/knowledge/search`
       (`:185`), `POST /api/knowledge/extraction/{novel_id}` (`:208`),
-      `POST /api/knowledge/consistency/{novel_id}` (`:334`),
-      `POST /api/prompts/{key}/preview` (`prompts/router.py:180`) and the
-      live test (`:266`), the chat ask (`chat/router.py:107`) — all 409 with
-      `code: "ai-disabled"`; the writing continuation answers the coded SSE
-      frame (`writing/router.py:817`).
+      `POST /api/knowledge/consistency/{novel_id}` (`:334`) and the prompts
+      live test (`prompts/router.py:266`) — all with `code: "ai-disabled"`;
+      the writing continuation (`writing/router.py:817`) AND the chat ask
+      (`chat/router.py:107`) answer the coded SSE error frame (HTTP 200).
+      The prompts **preview** (`prompts/router.py:180`) is provider-free
+      and stays out of the door list. (2026-12-07, HeyDeer review of PR 3a:
+      preview and chat ask corrected here.)
 - [ ] AI rules: the diagnose card shows "KI ist ausgeschaltet"; the switch
       turns AI on → `driver` = `unconfigured` with the provider-form link;
       switching off re-opens the confirmation.
