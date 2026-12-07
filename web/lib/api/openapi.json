@@ -812,6 +812,80 @@
         "title": "EmbeddingActivationResult",
         "type": "object"
       },
+      "EmbeddingCatalogProbeRequest": {
+        "additionalProperties": false,
+        "description": "The probe's catalogue branch: the entry's id, by value — nothing else.\n\nThe body is exactly ``{\"catalog_id\": str}``: the check is the\nactivation's own (:func:`app.kernel.embeddings.provision\n.probe_catalog_entry` — the refusals, then load and embed one short\ntext), the answer carries the entry's dimension, and nothing is stored.",
+        "properties": {
+          "catalog_id": {
+            "minLength": 1,
+            "title": "Catalog Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "catalog_id"
+        ],
+        "title": "EmbeddingCatalogProbeRequest",
+        "type": "object"
+      },
+      "EmbeddingEndpointProbeRequest": {
+        "description": "The probe's endpoint branch: the create form's fields, exactly as today.\n\nThe same shape the create takes, because the form probes before it\nsaves; the answer is a test result by value and no row ever appears.\nThe branch declares no ``catalog_id`` field: the union's discriminator\nreads the raw body, and a body without a non-null ``catalog_id`` is\nthis branch — so no marker column reaches the generated client type.",
+        "properties": {
+          "api_key": {
+            "default": "",
+            "title": "Api Key",
+            "type": "string"
+          },
+          "base_url": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Url"
+          },
+          "dimensions": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dimensions"
+          },
+          "kind": {
+            "const": "openai-compatible",
+            "default": "openai-compatible",
+            "title": "Kind",
+            "type": "string"
+          },
+          "model": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Model",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "model"
+        ],
+        "title": "EmbeddingEndpointProbeRequest",
+        "type": "object"
+      },
       "EmbeddingJobRead": {
         "description": "The last re-embed job, as the state read carries it.",
         "properties": {
@@ -897,64 +971,6 @@
           "detail"
         ],
         "title": "EmbeddingMismatchRead",
-        "type": "object"
-      },
-      "EmbeddingProbeRequest": {
-        "description": "The by-value probe: the create form's fields, nothing stored.\n\nThe same shape the create takes, because the form probes before it\nsaves; the answer is a test result by value and no row ever appears.",
-        "properties": {
-          "api_key": {
-            "default": "",
-            "title": "Api Key",
-            "type": "string"
-          },
-          "base_url": {
-            "anyOf": [
-              {
-                "maxLength": 500,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Base Url"
-          },
-          "dimensions": {
-            "anyOf": [
-              {
-                "exclusiveMinimum": 0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Dimensions"
-          },
-          "kind": {
-            "const": "openai-compatible",
-            "default": "openai-compatible",
-            "title": "Kind",
-            "type": "string"
-          },
-          "model": {
-            "maxLength": 200,
-            "minLength": 1,
-            "title": "Model",
-            "type": "string"
-          },
-          "name": {
-            "maxLength": 120,
-            "minLength": 1,
-            "title": "Name",
-            "type": "string"
-          }
-        },
-        "required": [
-          "name",
-          "model"
-        ],
-        "title": "EmbeddingProbeRequest",
         "type": "object"
       },
       "EmbeddingProfileCreate": {
@@ -9520,13 +9536,21 @@
     },
     "/api/settings/embedding-profiles/probe": {
       "post": {
-        "description": "One short probe against the endpoint the form names, by value.\n\nStores nothing — no row, no stamp, no keyring write — so the form can\ntest before it saves. The gate's refusals are the create's 422s; the\nprobe's own failure is the 200 that carries it, because the probe ran.",
+        "description": "One short probe by value: the form's endpoint, or a catalogue entry.\n\nThe endpoint branch is the create form's fields — the gate's refusals\nare the create's 422s, the probe's own failure is the 200 that carries\nit, because the probe ran. A catalogue body runs the activation's own\ncheck (:func:`app.kernel.embeddings.provision.probe_catalog_entry`):\nthe refusals keep the activation's status codes and detail shapes, then\nthe model loads and embeds one short text — the answer carries the\nentry's dimension and the latency, and nothing is stored. The wizard's\ngreen embedding face is this door (spec §5.4, Frage 4, 2026-12-07,\nrecommendation a).",
         "operationId": "probe_embedding_endpoint_api_settings_embedding_profiles_probe_post",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/EmbeddingProbeRequest"
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/EmbeddingCatalogProbeRequest"
+                  },
+                  {
+                    "$ref": "#/components/schemas/EmbeddingEndpointProbeRequest"
+                  }
+                ],
+                "title": "Payload"
               }
             }
           },

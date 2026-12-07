@@ -1164,11 +1164,17 @@ export interface paths {
         put?: never;
         /**
          * Probe Embedding Endpoint
-         * @description One short probe against the endpoint the form names, by value.
+         * @description One short probe by value: the form's endpoint, or a catalogue entry.
          *
-         *     Stores nothing — no row, no stamp, no keyring write — so the form can
-         *     test before it saves. The gate's refusals are the create's 422s; the
-         *     probe's own failure is the 200 that carries it, because the probe ran.
+         *     The endpoint branch is the create form's fields — the gate's refusals
+         *     are the create's 422s, the probe's own failure is the 200 that carries
+         *     it, because the probe ran. A catalogue body runs the activation's own
+         *     check (:func:`app.kernel.embeddings.provision.probe_catalog_entry`):
+         *     the refusals keep the activation's status codes and detail shapes, then
+         *     the model loads and embeds one short text — the answer carries the
+         *     entry's dimension and the latency, and nothing is stored. The wizard's
+         *     green embedding face is this door (spec §5.4, Frage 4, 2026-12-07,
+         *     recommendation a).
          */
         post: operations["probe_embedding_endpoint_api_settings_embedding_profiles_probe_post"];
         delete?: never;
@@ -2432,6 +2438,50 @@ export interface components {
             stale_documents: number;
         };
         /**
+         * EmbeddingCatalogProbeRequest
+         * @description The probe's catalogue branch: the entry's id, by value — nothing else.
+         *
+         *     The body is exactly ``{"catalog_id": str}``: the check is the
+         *     activation's own (:func:`app.kernel.embeddings.provision
+         *     .probe_catalog_entry` — the refusals, then load and embed one short
+         *     text), the answer carries the entry's dimension, and nothing is stored.
+         */
+        EmbeddingCatalogProbeRequest: {
+            /** Catalog Id */
+            catalog_id: string;
+        };
+        /**
+         * EmbeddingEndpointProbeRequest
+         * @description The probe's endpoint branch: the create form's fields, exactly as today.
+         *
+         *     The same shape the create takes, because the form probes before it
+         *     saves; the answer is a test result by value and no row ever appears.
+         *     The branch declares no ``catalog_id`` field: the union's discriminator
+         *     reads the raw body, and a body without a non-null ``catalog_id`` is
+         *     this branch — so no marker column reaches the generated client type.
+         */
+        EmbeddingEndpointProbeRequest: {
+            /**
+             * Api Key
+             * @default
+             */
+            api_key: string;
+            /** Base Url */
+            base_url?: string | null;
+            /** Dimensions */
+            dimensions?: number | null;
+            /**
+             * Kind
+             * @default openai-compatible
+             * @constant
+             */
+            kind: "openai-compatible";
+            /** Model */
+            model: string;
+            /** Name */
+            name: string;
+        };
+        /**
          * EmbeddingJobRead
          * @description The last re-embed job, as the state read carries it.
          */
@@ -2471,34 +2521,6 @@ export interface components {
          */
         EmbeddingMismatchRead: {
             detail: components["schemas"]["EmbeddingMismatchDetail"];
-        };
-        /**
-         * EmbeddingProbeRequest
-         * @description The by-value probe: the create form's fields, nothing stored.
-         *
-         *     The same shape the create takes, because the form probes before it
-         *     saves; the answer is a test result by value and no row ever appears.
-         */
-        EmbeddingProbeRequest: {
-            /**
-             * Api Key
-             * @default
-             */
-            api_key: string;
-            /** Base Url */
-            base_url?: string | null;
-            /** Dimensions */
-            dimensions?: number | null;
-            /**
-             * Kind
-             * @default openai-compatible
-             * @constant
-             */
-            kind: "openai-compatible";
-            /** Model */
-            model: string;
-            /** Name */
-            name: string;
         };
         /**
          * EmbeddingProfileCreate
@@ -6907,7 +6929,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["EmbeddingProbeRequest"];
+                "application/json": components["schemas"]["EmbeddingCatalogProbeRequest"] | components["schemas"]["EmbeddingEndpointProbeRequest"];
             };
         };
         responses: {

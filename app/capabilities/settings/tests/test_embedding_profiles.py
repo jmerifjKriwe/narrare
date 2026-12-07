@@ -809,3 +809,99 @@ async def test_a_failed_commit_restores_a_keychain_backed_profiles_key(
         assert row is not None
         assert row.api_key == ""  # still keychain-backed
         assert row.api_key_hint == PRIOR_KEY[-4:]
+
+
+# The catalogue branch of the probe door: the activation's own check, by
+# value — nothing stored, the refusals in the activation's own codes.
+
+
+async def test_a_ready_catalogue_entry_probes_green_by_value(
+    client: AsyncClient,
+    tmp_model_dir: Path,
+    test_catalog: None,
+    vendor: FilesVendor,
+    profile: EmbeddingProfile,
+) -> None:
+    """A downloaded entry answers the entry's own dimension by value — and
+    nothing is written: no profile, no stamp, no job beyond the download."""
+    await _download(client, ENTRY_ID)
+    jobs_before = [job.id for job in await _job_rows()]
+    rows_before = await _list(client)
+
+    response = await client.post(
+        "/api/settings/embedding-profiles/probe", json={"catalog_id": ENTRY_ID}
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["ok"] is True
+    assert body["dimension"] == _PINNED["dimensions"]
+    assert body["error"] is None
+    assert isinstance(body["latency_ms"], int)
+
+    assert await _list(client) == rows_before  # no row, no stamp
+    assert [job.id for job in await _job_rows()] == jobs_before  # no job either
+
+
+async def test_an_unknown_catalogue_entry_answers_404(
+    client: AsyncClient, test_catalog: None
+) -> None:
+    """An entry no catalog carries is the activation's scoped absence."""
+    response = await client.post(
+        "/api/settings/embedding-profiles/probe", json={"catalog_id": "nope"}
+    )
+    assert response.status_code == 404
+    assert "nope" in response.text
+
+
+async def test_an_unpinned_catalogue_entry_refuses_naming_the_catalog(
+    client: AsyncClient, unpinned_catalog: None
+) -> None:
+    """A blank pin is the operator's catalog to repair, by name."""
+    response = await client.post(
+        "/api/settings/embedding-profiles/probe", json={"catalog_id": "unpinned-test"}
+    )
+    assert response.status_code == 422
+    assert "NARRE_EMBEDDING_CATALOG" in response.text
+
+
+async def test_a_gated_catalogue_entry_refuses_the_licence(
+    client: AsyncClient, licence_catalog: None
+) -> None:
+    """The licence refusal is the activation's own: the id names the checkbox."""
+    response = await client.post(
+        "/api/settings/embedding-profiles/probe", json={"catalog_id": GATED_ENTRY_ID}
+    )
+    assert response.status_code == 422
+    assert response.json()["detail"]["license_id"] == "gated"
+
+
+async def test_a_not_downloaded_catalogue_entry_refuses_not_ready(
+    client: AsyncClient, test_catalog: None
+) -> None:
+    """Nothing under the model directory: the 409 names the state and the files."""
+    response = await client.post(
+        "/api/settings/embedding-profiles/probe", json={"catalog_id": ENTRY_ID}
+    )
+    assert response.status_code == 409
+    detail = response.json()["detail"]
+    assert detail["state"] == "absent"
+    assert "model.onnx" in detail["problems"][1] and "tokenizer.json" in detail["problems"][0]
+
+
+async def test_a_broken_graph_refuses_the_catalogue_probe_as_a_422(
+    client: AsyncClient,
+    tmp_model_dir: Path,
+    test_catalog: None,
+    vendor: FilesVendor,
+) -> None:
+    """A ready install whose graph cannot load fails the check with the
+    provider's own sentence — the activation's 422, nothing stored."""
+    await _download(client, ENTRY_ID)
+    (tmp_model_dir / ENTRY_ID / "model.onnx").write_bytes(b"not a graph")
+    response = await client.post(
+        "/api/settings/embedding-profiles/probe", json={"catalog_id": ENTRY_ID}
+    )
+    assert response.status_code == 422
+    assert isinstance(response.json()["detail"], str) and response.json()["detail"]
+    rows = await _list(client)
+    assert rows == []

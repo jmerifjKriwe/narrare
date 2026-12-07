@@ -23,7 +23,7 @@ import { useMutation, useQuery, type UseMutationResult, type UseQueryResult } fr
 import { client } from "@shell/lib/api/client";
 import { formatNumber } from "@shell/lib/format";
 import { queryClient } from "@shell/lib/query";
-import type { components } from "@shell/lib/api/schema";
+import type { components, operations } from "@shell/lib/api/schema";
 
 export type CatalogEntry = components["schemas"]["CatalogEntryRead"];
 export type EmbeddingProfile = components["schemas"]["EmbeddingProfileRead"];
@@ -31,7 +31,12 @@ export type EmbeddingTestResult = components["schemas"]["EmbeddingTestResult"];
 export type EmbeddingActivationResult = components["schemas"]["EmbeddingActivationResult"];
 export type EmbeddingState = components["schemas"]["EmbeddingStateRead"];
 export type EmbeddingProfileBody = components["schemas"]["EmbeddingProfileCreate"];
-export type EmbeddingProbeBody = components["schemas"]["EmbeddingProbeRequest"];
+// The probe request is a discriminated union on the wire (the endpoint form's
+// fields, or a catalogue entry's id), so the generated schema carries no
+// `EmbeddingProbeRequest` name — the body type is the operation's own
+// requestBody, the two branch schemas beside it.
+export type EmbeddingProbeBody =
+  operations["probe_embedding_endpoint_api_settings_embedding_profiles_probe_post"]["requestBody"]["content"]["application/json"];
 export type DownloadJob = components["schemas"]["JobRead"];
 
 /** The wire's failure, enriched for the faces: the status picks the copy

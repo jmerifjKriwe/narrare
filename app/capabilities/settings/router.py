@@ -33,6 +33,7 @@ stamps the row (A6), where the by-value probe stores nothing.
 """
 
 from logging import getLogger
+from time import monotonic
 from typing import Annotated
 from uuid import UUID
 
@@ -73,6 +74,7 @@ from app.capabilities.settings.schemas import (
     DriverRead,
     EmbeddingActivationRequest,
     EmbeddingActivationResult,
+    EmbeddingCatalogProbeRequest,
     EmbeddingProbeRequest,
     EmbeddingProfileCreate,
     EmbeddingProfileRead,
@@ -108,6 +110,7 @@ from app.kernel.embeddings.provision import (
     EmbeddingModelNotReadyError,
     EmbeddingProbeFailedError,
     EmbeddingProvisionRefusedError,
+    probe_catalog_entry,
 )
 from app.kernel.errors import ErrorCode, coded, coded_detail
 from app.kernel.jobs import JobLaneBusyError
@@ -769,12 +772,35 @@ async def create_embedding_profile(
 async def probe_embedding_endpoint(
     payload: EmbeddingProbeRequest, service: EmbeddingServiceDep
 ) -> EmbeddingTestResult:
-    """One short probe against the endpoint the form names, by value.
+    """One short probe by value: the form's endpoint, or a catalogue entry.
 
-    Stores nothing — no row, no stamp, no keyring write — so the form can
-    test before it saves. The gate's refusals are the create's 422s; the
-    probe's own failure is the 200 that carries it, because the probe ran.
+    The endpoint branch is the create form's fields — the gate's refusals
+    are the create's 422s, the probe's own failure is the 200 that carries
+    it, because the probe ran. A catalogue body runs the activation's own
+    check (:func:`app.kernel.embeddings.provision.probe_catalog_entry`):
+    the refusals keep the activation's status codes and detail shapes, then
+    the model loads and embeds one short text — the answer carries the
+    entry's dimension and the latency, and nothing is stored. The wizard's
+    green embedding face is this door (spec §5.4, Frage 4, 2026-12-07,
+    recommendation a).
     """
+    if isinstance(payload, EmbeddingCatalogProbeRequest):
+        started = monotonic()
+        try:
+            entry = await probe_catalog_entry(payload.catalog_id)
+        except (
+            EmbeddingEntryRefusedError,
+            EmbeddingLicenseMissingError,
+            EmbeddingModelNotReadyError,
+            EmbeddingProbeFailedError,
+        ) as error:
+            raise _embedding_errors(error) from None
+        return EmbeddingTestResult(
+            ok=True,
+            dimension=entry.dimensions,
+            latency_ms=round((monotonic() - started) * 1000),
+            error=None,
+        )
     try:
         outcome = await service.probe(payload)
     except EmbeddingProvisionRefusedError as error:

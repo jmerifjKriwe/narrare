@@ -49,9 +49,11 @@ from app.kernel.embeddings.provision import (
     ProvisionOutcome,
     activate,
     create_profile,
+    embedded_documents,
     gate_endpoint,
     provision_catalog_profile,
 )
+from app.kernel.llm.provision import store_key
 from app.kernel.secrets import NoKeyStoreError, erase_key, load_key, save_key
 
 if TYPE_CHECKING:
@@ -191,7 +193,7 @@ class EmbeddingService:
                 "batch_size": None,
             },
         )
-        column, hint = self._store_key(profile.id, payload.api_key)
+        column, hint = store_key(profile.id, payload.api_key)
         if hint is not None:
             profile.api_key = column
             profile.api_key_hint = hint
@@ -304,7 +306,7 @@ class EmbeddingService:
             profile.base_url = base_url
         await self.session.flush()
         if payload.api_key:
-            column, hint = self._store_key(profile.id, payload.api_key)
+            column, hint = store_key(profile.id, payload.api_key)
             profile.api_key = column
             profile.api_key_hint = hint
         try:
@@ -484,32 +486,4 @@ class EmbeddingService:
 
     async def _document_count(self, profile_id: UUID) -> int:
         """The user's documents that embed with this profile — the guards' count."""
-        return int(
-            await self.session.scalar(
-                select(func.count())
-                .select_from(Document)
-                .where(
-                    Document.user_id == self.user_id,
-                    Document.embedding_profile_id == profile_id,
-                )
-            )
-            or 0
-        )
-
-    def _store_key(self, profile_id: UUID, plaintext: str) -> tuple[str, str | None]:
-        """Store the key in the best tier; return the column value and the hint.
-
-        The provider service's mapping, unchanged: the raw exceptions a
-        keyring backend can raise between its probe and its write land in
-        the closed vocabulary — the caller names a refusal, never a
-        traceback.
-        """
-        if not plaintext:
-            return "", None
-        try:
-            column = save_key(profile_id, plaintext)
-        except NoKeyStoreError:
-            raise
-        except Exception as failure:
-            raise NoKeyStoreError(f"the key store failed while saving: {failure}") from failure
-        return column, plaintext[-4:]
+        return await embedded_documents(self.session, self.user_id, profile_id)

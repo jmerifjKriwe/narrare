@@ -393,38 +393,18 @@ def entry_values(entry: CatalogEntry, name: str | None) -> dict[str, object]:
     }
 
 
-async def probe_catalog_entry(entry: CatalogEntry, directory: Path) -> None:
-    """Load the entry's model and embed one short text — nothing stored.
+def _refused_entry(entry_id: str) -> tuple[CatalogEntry, Path, datetime | None]:
+    """The activation's refusals in A3's order, before anything loads.
 
-    A file that cannot load, a missing file or a wrong graph output is
-    the provider's own sentence as the refusal; the caller has written
-    nothing yet, so the previously active profile stays exactly as it
-    was. ``directory`` is the model directory the provider reads its
-    files under.
-    """
-    provider = OnnxEmbeddingProvider(entry, directory)
-    try:
-        await provider.embed([PROBE_TEXT])
-    except Exception as failure:
-        raise EmbeddingProbeFailedError(str(failure)) from failure
-
-
-async def provision_catalog_profile(
-    session: AsyncSession, user_id: UUID, entry_id: str, *, name: str | None
-) -> ProvisionOutcome:
-    """The catalogue activation's core, in A3's order — and never a commit.
-
-    The refusals run before anything loads: an unknown entry is the scoped
-    404, an unpinned entry names ``NARRE_EMBEDDING_CATALOG``, a
-    licence-accepting entry whose manifest records no acceptance names the
-    licence, and a state that is not ``ready`` names the state and every
-    missing file. Then the probe — load and one short text — runs *before*
-    anything is written, so a failure leaves the previous profile active
-    and unstamped. Only on success does the caller's transaction
-    create-or-reuse by ``configuration_hash``, copy the manifest's
-    acceptance onto the profile, stamp the passed check and flip the active
-    row old-false before new-true — the flip the caller commits with
-    everything else.
+    One prefix, two callers: the catalogue probe door runs it before its
+    one-text check, and :func:`provision_catalog_profile` runs it before
+    its write. An unknown entry is the scoped 404, an unpinned entry names
+    ``NARRE_EMBEDDING_CATALOG``, a licence-accepting entry whose manifest
+    records no acceptance names the licence, and a state that is not
+    ``ready`` names the state and every missing file. The answer carries
+    the verified entry, its model directory and the manifest's acceptance
+    — read unconditionally, so a reused profile does not lose it to a bare
+    re-activation; only a licence-accepting entry *refuses* on its absence.
     """
     entry = catalog_entry(entry_id)
     if entry is None:
@@ -437,11 +417,6 @@ async def provision_catalog_profile(
             reason="unpinned",
         )
     directory = model_dir()
-    # The manifest's acceptance is read unconditionally: a non-gated
-    # entry's download records an acceptance whenever the request
-    # carried one, and a reused profile must not lose it to a bare
-    # re-activation. Only a licence-accepting entry *refuses* on its
-    # absence — the gate A3 names.
     accepted = manifest_license_accepted_at(entry, directory)
     if entry.license_requires_acceptance and accepted is None:
         raise EmbeddingLicenseMissingError(
@@ -457,7 +432,54 @@ async def provision_catalog_profile(
             problems,
             f"entry {entry.id} is {state}, not ready: {'; '.join(problems) or state}",
         )
+    return entry, directory, accepted
 
+
+async def _load_and_embed(entry: CatalogEntry, directory: Path) -> None:
+    """The probe's own act: load the model and embed one short text.
+
+    A file that cannot load, a missing file or a wrong graph output is
+    the provider's own sentence as the refusal; the caller has written
+    nothing yet, so the previously active profile stays exactly as it
+    was.
+    """
+    provider = OnnxEmbeddingProvider(entry, directory)
+    try:
+        await provider.embed([PROBE_TEXT])
+    except Exception as failure:
+        raise EmbeddingProbeFailedError(str(failure)) from failure
+
+
+async def probe_catalog_entry(entry_id: str) -> CatalogEntry:
+    """The activation's own check, by value — the catalogue probe door.
+
+    The refusals run first (:func:`_refused_entry`, the exact sequence the
+    activation runs), then the model loads and embeds one short text —
+    nothing is stored: no row, no stamp, no keyring write. The answer is
+    the verified entry, whose ``dimensions`` the by-value answer carries
+    beside the latency. A failed check raises the activation's own
+    refusals and :class:`EmbeddingProbeFailedError` with the provider's
+    own sentence.
+    """
+    entry, directory, _accepted = _refused_entry(entry_id)
+    await _load_and_embed(entry, directory)
+    return entry
+
+
+async def provision_catalog_profile(
+    session: AsyncSession, user_id: UUID, entry_id: str, *, name: str | None
+) -> ProvisionOutcome:
+    """The catalogue activation's core, in A3's order — and never a commit.
+
+    The refusals run before anything loads and the probe — load and one
+    short text — runs *before* anything is written, so a failure leaves
+    the previous profile active and unstamped. Only on success does the
+    caller's transaction create-or-reuse by ``configuration_hash``, copy
+    the manifest's acceptance onto the profile, stamp the passed check and
+    flip the active row old-false before new-true — the flip the caller
+    commits with everything else.
+    """
+    entry, directory, accepted = _refused_entry(entry_id)
     values = entry_values(entry, name)
     digest = configuration_hash(
         kind=str(values["kind"]),
@@ -471,7 +493,7 @@ async def provision_catalog_profile(
     # The probe precedes every write: a failed probe finds no row to
     # leave half-created, and the previously active profile stays
     # active and unstamped.
-    await probe_catalog_entry(entry, directory)
+    await _load_and_embed(entry, directory)
     profile = await profile_for_hash(session, user_id, digest)
     if profile is None:
         profile = await create_profile(session, user_id, values)
@@ -485,7 +507,7 @@ async def provision_catalog_profile(
     return ProvisionOutcome(
         profile=profile,
         stale_documents=stale,
-        embedded_documents=await _embedded_documents(session, user_id, profile.id),
+        embedded_documents=await embedded_documents(session, user_id, profile.id),
     )
 
 
@@ -510,8 +532,13 @@ async def provision_endpoint_profile(
     return profile
 
 
-async def _embedded_documents(session: AsyncSession, user_id: UUID, profile_id: UUID) -> int:
-    """The user's documents that embed with the provisioned profile."""
+async def embedded_documents(session: AsyncSession, user_id: UUID, profile_id: UUID) -> int:
+    """The user's documents that embed with one profile — the guards' count.
+
+    The one count the activation's outcome answers and the settings
+    surface's guards refuse with: a document no profile embeds with is
+    outside every count, and the user scope is the rule's own.
+    """
     count = await session.scalar(
         select(func.count())
         .select_from(Document)
