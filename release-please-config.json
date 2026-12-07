@@ -19,6 +19,7 @@
         {"type": "test", "section": "🧪 Tests", "hidden": true},
         {"type": "ci", "section": "👷 CI/CD", "hidden": true}
       ],
+      "include-commit-authors": true,
       "extra-files": [
         {"type": "json", "path": "package.json", "jsonpath": "$.version"},
         {"type": "json", "path": "web/package.json", "jsonpath": "$.version"},
