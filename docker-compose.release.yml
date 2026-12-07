@@ -17,6 +17,12 @@ services:
       # Change NARRE_PORT when 8000 is taken. Everything is same-origin, so
       # this is also the address the shell is served from.
       - "${NARRE_PORT:-8000}:8000"
+    extra_hosts:
+      # Names the host machine inside the container, so an embedding or chat
+      # model served on the host itself is http://host.docker.internal:<port>/v1
+      # — 127.0.0.1 would be the container. Linux maps the name only when the
+      # runtime is told to; Docker Desktop knows it anyway.
+      - "host.docker.internal:host-gateway"
     environment:
       NARRE_DB_HOST: postgres
       NARRE_DB_PORT: "5432"

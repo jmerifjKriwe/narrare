@@ -1169,12 +1169,18 @@
       },
       "EmbeddingProfileUpdate": {
         "additionalProperties": true,
-        "description": "What a patch may change: name, base URL, key, activity — nothing else.\n\n``extra=\"allow\"`` is deliberate: the service must see *which* extra the\nbody carried to refuse it by name — a snapshot's hashed column gets the\nsnapshot's sentence, any other unknown field its own 422 — where\n``extra=\"forbid\"`` would fold both into a generic validation error. An\nabsent or empty ``api_key`` keeps the stored one; ``is_active`` flips,\n``false`` refused with the document count while documents embed.",
+        "description": "What a patch may change: name, base URL, key, activity — nothing else.\n\n``extra=\"allow\"`` is deliberate: the service must see *which* extra the\nbody carried to refuse it by name — a snapshot's hashed column gets the\nsnapshot's sentence, any other unknown field its own 422 — where\n``extra=\"forbid\"`` would fold both into a generic validation error. An\nabsent, empty or null ``api_key`` keeps the stored one (a non-empty\nstring replaces it, endpoint profiles only); ``is_active`` flips,\n``false`` refused with the document count while documents embed.",
         "properties": {
           "api_key": {
-            "default": "",
-            "title": "Api Key",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Api Key"
           },
           "base_url": {
             "anyOf": [

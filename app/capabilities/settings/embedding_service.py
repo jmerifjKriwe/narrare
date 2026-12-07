@@ -448,13 +448,18 @@ class EmbeddingService:
                 " name, base_url, api_key and is_active are the editable ones",
             )
         set_fields = payload.model_fields_set
+        # An explicitly carried null or empty api_key means keep — it is not
+        # a key field for the snapshot gate below (value-blind `in
+        # set_fields` would refuse the keep on an onnx profile); only a
+        # non-empty carried string is.
+        carried = set_fields - ({"api_key"} if not payload.api_key else set())
         if profile.kind != ENDPOINT_KIND:
-            carried = [field for field in ("api_key", "base_url") if field in set_fields]
-            if carried:
+            keyed = [field for field in ("api_key", "base_url") if field in carried]
+            if keyed:
                 raise EmbeddingProfileRefusedError(
-                    tuple(carried),
+                    tuple(keyed),
                     "an onnx profile has no endpoint and stores no key;"
-                    f" {', '.join(carried)} belongs to an endpoint profile",
+                    f" {', '.join(keyed)} belongs to an endpoint profile",
                 )
         if "name" in set_fields and payload.name is None:
             raise EmbeddingProfileRefusedError(

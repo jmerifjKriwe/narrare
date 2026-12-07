@@ -126,10 +126,32 @@ let documents: KnowledgeDocument[];
 let hits: Hit[];
 let searchStatus: number;
 let searchDetail: unknown;
+/** The corpus's embedding state, as GET /api/knowledge/embedding answers.
+ *  The default is the healthy environment face the archive's own tests
+ *  assume: nothing stale, no job, the fake environment serving. */
+const EMBEDDING_CLEAN = {
+  source: "environment",
+  profile_id: null,
+  profile_name: null,
+  generation: null,
+  job: null,
+};
+let embeddingState: {
+  source: string;
+  profile_id: string | null;
+  profile_name: string | null;
+  generation: string | null;
+  stale_documents: number;
+  total_documents: number;
+  job: { id: string; status: string; progress: number | null; error: string | null; total_documents: number } | null;
+};
 
 function baseGet(path: string): Promise<{ data: unknown; response: Response }> {
   if (path === "/api/knowledge/documents") {
     return Promise.resolve({ data: documents, response: ok() });
+  }
+  if (path === "/api/knowledge/embedding") {
+    return Promise.resolve({ data: embeddingState, response: ok() });
   }
   if (path === "/api/writing/novels/{novel_id}") {
     return Promise.resolve({
@@ -209,6 +231,7 @@ beforeEach(() => {
   hits = [H1, H2];
   searchStatus = 200;
   searchDetail = undefined;
+  embeddingState = { ...EMBEDDING_CLEAN, stale_documents: 0, total_documents: 3 };
   api.GET.mockImplementation(baseGet);
   api.POST.mockImplementation(basePost);
   api.DELETE.mockImplementation(() => Promise.resolve({ response: ok(204) }));
@@ -722,6 +745,294 @@ describe("the honest states", () => {
     api.GET.mockImplementation(baseGet);
     fireEvent.click(within(alert).getByRole("button", { name: de["knowledge.graph.retry"] }));
     expect(await screen.findAllByTestId("sources-document")).toHaveLength(3);
+  });
+});
+
+describe("the mismatch alert counts the stale corpus", () => {
+  function profileState(stale: number, total: number, job: typeof embeddingState.job = null) {
+    embeddingState = {
+      ...EMBEDDING_CLEAN,
+      source: "profile",
+      profile_id: "p-1",
+      profile_name: "Tiny Embedder",
+      generation: "g-1",
+      stale_documents: stale,
+      total_documents: total,
+      job,
+    };
+  }
+
+  it("one document on the old stand speaks the singular and carries the one collective button", async () => {
+    documents = [docRow({ id: "d1", title: "Erstes.md", stale: true })];
+    profileState(1, 1);
+    await renderSources();
+    const alert = await screen.findByTestId("sources-reembed-alert");
+    expect(within(alert).getByText(de["knowledge.sources.embedding.mismatchTitle"])).toBeTruthy();
+    // The ICU plural's one category — the count is the state read's number.
+    expect(within(alert).getByText(
+      "1 Dokument steht auf dem alten Stand und wird von Suche und Chat ausgeschlossen.",
+    )).toBeTruthy();
+    // Decision 5: the one collective ask lives in the alert, never on a row.
+    const button = within(alert).getByRole("button", { name: "Neu einbetten (1)" });
+    expect(button).toBeTruthy();
+    expect(screen.getAllByTestId("sources-reembed")).toHaveLength(1);
+  });
+
+  it("several documents speak the plural and the button counts them", async () => {
+    documents = [
+      docRow({ id: "d1", title: "Erstes.md", stale: true }),
+      docRow({ id: "d2", title: "Zweites.md", stale: true }),
+    ];
+    profileState(2, 2);
+    await renderSources();
+    const alert = await screen.findByTestId("sources-reembed-alert");
+    expect(within(alert).getByText(
+      "2 Dokumente stehen auf dem alten Stand und werden von Suche und Chat ausgeschlossen.",
+    )).toBeTruthy();
+    expect(within(alert).getByRole("button", { name: "Neu einbetten (2)" })).toBeTruthy();
+  });
+
+  it("the button POSTs the real reembed and the settle re-asks the state, the list and the passages", async () => {
+    documents = [
+      docRow({ id: "d1", title: "Erstes.md", stale: true }),
+      docRow({ id: "d2", title: "Zweites.md", stale: true }),
+    ];
+    profileState(2, 2);
+    api.POST.mockImplementation((path: string) => {
+      if (path === "/api/knowledge/reembed") {
+        return Promise.resolve({ data: { job_id: "j-9" }, response: ok(202) });
+      }
+      return basePost(path);
+    });
+    await renderSources();
+    await screen.findByTestId("sources-reembed-alert");
+    const documentsReads = () => api.GET.mock.calls.filter(([p]) => p === "/api/knowledge/documents").length;
+    const stateReads = () => api.GET.mock.calls.filter(([p]) => p === "/api/knowledge/embedding").length;
+    const listBefore = documentsReads();
+    const stateBefore = stateReads();
+    fireEvent.click(screen.getByTestId("sources-reembed"));
+    await waitFor(() =>
+      expect(api.POST.mock.calls.some(([p]) => p === "/api/knowledge/reembed")).toBe(true),
+    );
+    // The settle's re-ask: the job face lives on the state read, the chips
+    // ride the rows' stale flags, the search answers from the passages.
+    await waitFor(() => expect(documentsReads()).toBeGreaterThan(listBefore));
+    await waitFor(() => expect(stateReads()).toBeGreaterThan(stateBefore));
+  });
+
+  it("a refused reembed names the wire's own refusal, not an outage", async () => {
+    documents = [docRow({ id: "d1", title: "Erstes.md", stale: true })];
+    profileState(1, 1);
+    api.POST.mockImplementation((path: string) => {
+      if (path === "/api/knowledge/reembed") {
+        return Promise.resolve({
+          data: undefined,
+          error: { detail: { code: "job-lane-busy", job_id: "j-1" } },
+          response: ok(409),
+        });
+      }
+      return basePost(path);
+    });
+    await renderSources();
+    await screen.findByTestId("sources-reembed-alert");
+    fireEvent.click(screen.getByTestId("sources-reembed"));
+    const refusal = await screen.findByTestId("sources-reembed-error");
+    expect(within(refusal).getByText(de["errors.jobLaneBusy"])).toBeTruthy();
+  });
+
+  it("nothing stale answers no alert at all", async () => {
+    await renderSources();
+    await screen.findAllByTestId("sources-document");
+    expect(screen.queryByTestId("sources-reembed-alert")).toBeNull();
+  });
+});
+
+describe("the stale row carries only the mark", () => {
+  it("the chip names the old stand — no per-row button, no Aktuell chip, no embedded-at meta", async () => {
+    documents = [
+      docRow({ id: "d1", title: "Erstes.md", stale: false }),
+      docRow({ id: "d2", title: "Zweites.md", stale: true, created_at: "2026-10-18T10:00:00Z" }),
+    ];
+    embeddingState = {
+      ...EMBEDDING_CLEAN,
+      source: "profile",
+      profile_id: "p-1",
+      profile_name: "Tiny Embedder",
+      generation: "g-1",
+      stale_documents: 1,
+      total_documents: 2,
+    };
+    await renderSources();
+    const rows = await screen.findAllByTestId("sources-document");
+    expect(within(rows[0]).queryByText(de["knowledge.sources.embedding.stale"])).toBeNull();
+    const marked = within(rows[1]).getByText(de["knowledge.sources.embedding.stale"]);
+    expect(marked).toBeTruthy();
+    // Decision 5's negatives: no per-document re-embed button, no „Aktuell“
+    // chip, no „eingebettet vor …“ meta — the mark is the row's whole word.
+    expect(within(rows[1]).queryByText(/Aktuell/)).toBeNull();
+    expect(within(rows[1]).queryByText(/eingebettet/)).toBeNull();
+    expect(within(rows[1]).queryByTestId("sources-reembed")).toBeNull();
+    expect(screen.getAllByTestId("sources-reembed")).toHaveLength(1);
+  });
+});
+
+describe("the job faces render from the state key", () => {
+  it("a running job shows its face with the progress arithmetic and the body note", async () => {
+    embeddingState = {
+      ...EMBEDDING_CLEAN,
+      source: "profile",
+      profile_id: "p-1",
+      profile_name: "Tiny Embedder",
+      generation: "g-1",
+      stale_documents: 2,
+      total_documents: 4,
+      job: { id: "j-1", status: "running", progress: 50, error: null, total_documents: 4 },
+    };
+    await renderSources();
+    const face = await screen.findByTestId("sources-job-running");
+    // The board's own arithmetic: the read's percentage against its total.
+    expect(within(face).getByText("Neu einbetten läuft — 2 von 4 Dokumenten")).toBeTruthy();
+    expect(within(face).getByText(de["knowledge.sources.embedding.runningBody"])).toBeTruthy();
+    expect(face.querySelector('[data-testid="sources-job-progress"]')?.getAttribute("style")).toContain("50%");
+    expect(screen.queryByTestId("sources-job-stopped")).toBeNull();
+  });
+
+  it("the running face pluralizes the noun from the total — moved=1 total=12 reads the plural (en)", async () => {
+    applyLocale("en");
+    embeddingState = {
+      ...EMBEDDING_CLEAN,
+      source: "profile",
+      profile_id: "p-1",
+      profile_name: "Tiny Embedder",
+      generation: "g-1",
+      stale_documents: 11,
+      total_documents: 12,
+      job: { id: "j-2", status: "running", progress: 8, error: null, total_documents: 12 },
+    };
+    await renderSources();
+    const face = await screen.findByTestId("sources-job-running");
+    // The noun follows the TOTAL (12 documents), moved stays the count (1) —
+    // „1 of 12 document" would read the noun off the wrong number.
+    expect(within(face).getByText("Re-embedding is running — 1 of 12 documents")).toBeTruthy();
+    expect(within(face).queryByText(/1 of 12 document$/)).toBeNull();
+  });
+
+  it("a stopped job names where it stands and offers the restart, which re-asks", async () => {
+    documents = [
+      // The list is newest first; the walk takes stale rows oldest first —
+      // the last stale row is the one the stopped job stands at.
+      docRow({ id: "d2", title: "Zweites.md", stale: true, created_at: "2026-10-21T10:00:00Z" }),
+      docRow({ id: "d1", title: "Erstes.md", stale: true, created_at: "2026-10-14T10:00:00Z" }),
+    ];
+    embeddingState = {
+      ...EMBEDDING_CLEAN,
+      source: "profile",
+      profile_id: "p-1",
+      profile_name: "Tiny Embedder",
+      generation: "g-1",
+      stale_documents: 2,
+      total_documents: 4,
+      job: { id: "j-1", status: "failed", progress: 50, error: "boom", total_documents: 4 },
+    };
+    api.POST.mockImplementation((path: string) => {
+      if (path === "/api/knowledge/reembed") {
+        return Promise.resolve({ data: { job_id: "j-9" }, response: ok(202) });
+      }
+      return basePost(path);
+    });
+    await renderSources();
+    const face = await screen.findByTestId("sources-job-stopped");
+    expect(within(face).getByText(
+      "Gestoppt bei „Erstes.md“ — 2 Dokumente sind umgestellt und bleiben es.",
+    )).toBeTruthy();
+    fireEvent.click(within(face).getByRole("button", { name: de["knowledge.sources.embedding.restart"] }));
+    await waitFor(() =>
+      expect(api.POST.mock.calls.some(([p]) => p === "/api/knowledge/reembed")).toBe(true),
+    );
+    expect(screen.queryByTestId("sources-job-running")).toBeNull();
+  });
+
+  it("a done job leaves no face behind — the cleared chips carry the outcome", async () => {
+    embeddingState = {
+      ...EMBEDDING_CLEAN,
+      source: "profile",
+      profile_id: "p-1",
+      profile_name: "Tiny Embedder",
+      generation: "g-1",
+      stale_documents: 0,
+      total_documents: 4,
+      job: { id: "j-1", status: "done", progress: 100, error: null, total_documents: 4 },
+    };
+    await renderSources();
+    await screen.findAllByTestId("sources-document");
+    expect(screen.queryByTestId("sources-job-running")).toBeNull();
+    expect(screen.queryByTestId("sources-job-stopped")).toBeNull();
+    expect(screen.queryByTestId("sources-reembed-alert")).toBeNull();
+  });
+});
+
+describe("the not-configured alert links the catalogue", () => {
+  it("a corpus without an embedding model names the gap and the door", async () => {
+    embeddingState = { ...EMBEDDING_CLEAN, source: "none", stale_documents: 0, total_documents: 3 };
+    await renderSources();
+    const alert = await screen.findByTestId("sources-not-configured");
+    expect(within(alert).getByText(de["knowledge.sources.embedding.notConfiguredTitle"])).toBeTruthy();
+    expect(within(alert).getByText(de["knowledge.sources.embedding.notConfiguredBody"])).toBeTruthy();
+    const link = within(alert).getByRole("link", { name: de["knowledge.sources.embedding.chooseModel"] });
+    expect(link.getAttribute("href")).toBe("/settings/ai-regeln#sektion-einbettung");
+    expect(screen.queryByTestId("sources-reembed-alert")).toBeNull();
+  });
+});
+
+describe("decision 4 — the sources page asks and lands, nothing to save", () => {
+  it("no Verwerfen and no Speichern exists", async () => {
+    await renderSources();
+    await screen.findAllByTestId("sources-document");
+    expect(screen.queryByRole("button", { name: "Speichern" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Verwerfen" })).toBeNull();
+    expect(screen.queryByText("Verwerfen")).toBeNull();
+  });
+});
+
+describe("the embedding-state outage keeps the rows speaking", () => {
+  it("a failed state read shows the notice in the loadFailed pattern; the stale chips stay standing", async () => {
+    documents = [docRow({ id: "d1", title: "Erstes.md", stale: true })];
+    api.GET.mockImplementation((path: string) => {
+      if (path === "/api/knowledge/embedding") {
+        return Promise.resolve({ data: undefined, response: ok(500) });
+      }
+      return baseGet(path);
+    });
+    await renderSources();
+    const notice = await screen.findByTestId("sources-state-error");
+    expect(within(notice).getByText(de["knowledge.sources.embedding.stateUnavailable"])).toBeTruthy();
+    // The pattern's own retry is the only door — the read re-asks itself.
+    const stateReads = () => api.GET.mock.calls.filter(([p]) => p === "/api/knowledge/embedding").length;
+    const before = stateReads();
+    fireEvent.click(within(notice).getByRole("button", { name: de["knowledge.graph.retry"] }));
+    await waitFor(() => expect(stateReads()).toBeGreaterThan(before));
+    // The rows' own mark does not depend on the state read.
+    expect(await screen.findAllByTestId("sources-document")).toHaveLength(1);
+    expect(screen.getByTestId("sources-stale-chip")).toBeTruthy();
+    // No face answers what the read could not say.
+    expect(screen.queryByTestId("sources-reembed-alert")).toBeNull();
+    expect(screen.queryByTestId("sources-not-configured")).toBeNull();
+    expect(screen.queryByTestId("sources-job-running")).toBeNull();
+    expect(screen.queryByTestId("sources-job-stopped")).toBeNull();
+  });
+
+  it("the three catalogs carry the embedding keys in parity, sorted and translated", () => {
+    const keys = Object.keys(de).filter((key) => key.startsWith("knowledge.sources.embedding."));
+    expect(keys.length).toBeGreaterThan(0);
+    expect(keys).toEqual([...keys].sort());
+    for (const locale of ["en", "fr"] as const) {
+      const localeKeys = Object.keys(merged[locale]).filter((key) => key.startsWith("knowledge.sources.embedding."));
+      expect(localeKeys, locale).toEqual(keys);
+      expect(localeKeys, `${locale} sorted`).toEqual([...localeKeys].sort());
+    }
+    const key = "knowledge.sources.embedding.stateUnavailable" as const;
+    expect(en[key]).not.toBe(de[key]);
+    expect(fr[key]).not.toBe(de[key]);
   });
 });
 

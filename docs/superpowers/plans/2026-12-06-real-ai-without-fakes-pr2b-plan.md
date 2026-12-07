@@ -1077,6 +1077,7 @@ count keys are ICU plurals after rule 5, the `hitCount` pattern):
 | `knowledge.sources.embedding.stopped` | {moved, plural, one {Gestoppt bei „{title}" — # Dokument ist umgestellt und bleibt es.} other {Gestoppt bei „{title}" — # Dokumente sind umgestellt und bleiben es.}} |
 | `knowledge.sources.embedding.restart` | Erneut starten |
 | `knowledge.sources.embedding.stale` | Auf altem Stand |
+| `knowledge.sources.embedding.stateUnavailable` | Bei der Abfrage des Einbettungs-Zustands ist etwas schiefgegangen. Die Zeilen bleiben sichtbar. *(2026-12-07, owner decision: outage face added; job-state claim dropped 2026-12-07 — a failed state read does not stop a running job.)* |
 
 The existing `knowledge.sources.deleteBody` already says only that the document
 and its chunks are deleted; the draft's sentence about embedded documents

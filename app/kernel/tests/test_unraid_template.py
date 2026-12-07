@@ -155,6 +155,22 @@ def test_the_model_directory_is_a_named_volume_and_a_path_field() -> None:
     assert (models.get("Type"), models.get("Required")) == ("Path", "false")
 
 
+def test_the_container_reaches_a_host_endpoint_by_name() -> None:
+    """The host-gateway mapping is the deploy half of the settings hint.
+
+    An embedding or chat model served on the host is reachable from inside
+    the container as ``host.docker.internal`` — on Linux the name resolves
+    only when the runtime maps it to the host's gateway address, where
+    ``127.0.0.1`` would be the container itself. Both shipped install paths
+    carry the mapping, so the endpoint form's hint
+    (``http://host.docker.internal:<port>/v1``) holds on every install.
+    """
+    compose: Any = yaml.safe_load(COMPOSE.read_text(encoding="utf-8"))
+    assert compose["services"]["app"]["extra_hosts"] == ["host.docker.internal:host-gateway"]
+    extra_params = _root().findtext("ExtraParams") or ""
+    assert "--add-host=host.docker.internal:host-gateway" in extra_params
+
+
 def test_the_container_is_the_published_image_and_not_privileged() -> None:
     root = _root()
     image = root.findtext("Repository")

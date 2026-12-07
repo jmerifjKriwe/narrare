@@ -130,10 +130,16 @@ def test_the_provider_create_keeps_the_key_exactly_once(page: Page, installed: S
     goto_ai_rules(page)
 
     # The create form's answers: the preset fills the endpoint, the name and
-    # the key ride the save.
-    page.get_by_label("Name des Providers").fill("Cloud E2E")
-    page.get_by_label("API-Schlüssel", exact=True).fill(KEY)
-    page.get_by_role("button", name=CREATE_SUBMIT).click()
+    # the key ride the save. The lookups scope to the provider section's own
+    # structural anchor — the Einbettung section's endpoint form carries an
+    # „API-Schlüssel“ field of its own, and a page-global label answers both
+    # whenever that section has mounted (the strict-mode refusal the CI run
+    # caught). The section id is the page's own region, never a position and
+    # never a wait.
+    provider_section = page.locator("#sektion-provider")
+    provider_section.get_by_label("Name des Providers").fill("Cloud E2E")
+    provider_section.get_by_label("API-Schlüssel", exact=True).fill(KEY)
+    provider_section.get_by_role("button", name=CREATE_SUBMIT).click()
 
     # The face holds the plaintext — exactly once on the whole page.
     face = page.get_by_test_id("created-key")

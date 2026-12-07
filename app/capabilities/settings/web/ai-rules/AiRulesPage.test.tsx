@@ -61,6 +61,9 @@ let tasks: unknown[];
 let assignments: unknown[];
 let novels: unknown[];
 let driverKind: "fake" | "configured" | "unconfigured" | { fail: true };
+let embeddingCatalog: unknown[];
+let embeddingProfiles: unknown[];
+let embeddingState: Record<string, unknown>;
 
 function provider(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
@@ -160,7 +163,8 @@ function novel(overrides: Record<string, unknown> = {}): Record<string, unknown>
 }
 
 /** The five reads' router: every path the page's hooks ask, answered from
- *  the baselines above. */
+ *  the baselines above — the Einbettung section's own three reads included
+ *  (the section owns them; the page's conjunction stays untouched). */
 function scriptReads() {
   api.GET.mockImplementation(async (path: string) => {
     if (path === "/api/settings/providers") return { data: providers, response: ok() };
@@ -175,6 +179,9 @@ function scriptReads() {
       return { data: { kind: driverKind, fakeAllowed: driverKind !== "unconfigured" }, response: ok() };
     }
     if (path === "/api/writing/novels") return { data: novels, response: ok() };
+    if (path === "/api/settings/embedding-catalog") return { data: embeddingCatalog, response: ok() };
+    if (path === "/api/settings/embedding-profiles") return { data: embeddingProfiles, response: ok() };
+    if (path === "/api/knowledge/embedding") return { data: embeddingState, response: ok() };
     throw new Error(`unexpected GET: ${path}`);
   });
 }
@@ -222,6 +229,15 @@ function taskRow(taskKey: string): HTMLElement {
   return row;
 }
 
+/** The register form's own box: its Modell-ID label shares its text with
+ *  the Einbettung endpoint form's, and its title with the toggle button —
+ *  the lookups scope to the form through its own subtitle. */
+function registerForm(): HTMLElement {
+  const form = screen.getByText(de["settings.ai.models.registerSub"]).closest("form");
+  if (form === null) throw new Error("the register form is not open");
+  return form;
+}
+
 /** The confirm step every destructive card now asks: the remove click opens
  *  the alertdialog, and the write rides only its confirm answer. */
 function confirmDelete() {
@@ -245,6 +261,9 @@ beforeEach(() => {
   assignments = [];
   novels = [];
   driverKind = "fake";
+  embeddingCatalog = [];
+  embeddingProfiles = [];
+  embeddingState = { source: "none", profile_id: null, profile_name: null, generation: null, stale_documents: 0, total_documents: 0, job: null };
   scriptReads();
   localStorage.clear();
   queryClient.clear();
@@ -315,6 +334,9 @@ describe("the honest gates — loading, outage, retry", () => {
       if (path === "/api/settings/assignments") return { data: [], response: ok() };
       if (path === "/api/settings/tasks") return { data: tasks, response: ok() };
       if (path === "/api/settings/driver") return { data: { kind: "fake", fakeAllowed: true }, response: ok() };
+      if (path === "/api/settings/embedding-catalog") return { data: embeddingCatalog, response: ok() };
+      if (path === "/api/settings/embedding-profiles") return { data: embeddingProfiles, response: ok() };
+      if (path === "/api/knowledge/embedding") return { data: embeddingState, response: ok() };
       throw new Error(`unexpected GET: ${path}`);
     });
     renderPage();
@@ -327,6 +349,9 @@ describe("the honest gates — loading, outage, retry", () => {
       if (path === "/api/settings/assignments") return { data: [], response: ok() };
       if (path === "/api/settings/tasks") return { data: tasks, response: ok() };
       if (path === "/api/settings/driver") return { data: { kind: "fake", fakeAllowed: true }, response: ok() };
+      if (path === "/api/settings/embedding-catalog") return { data: embeddingCatalog, response: ok() };
+      if (path === "/api/settings/embedding-profiles") return { data: embeddingProfiles, response: ok() };
+      if (path === "/api/knowledge/embedding") return { data: embeddingState, response: ok() };
       throw new Error(`unexpected GET: ${path}`);
     });
     fireEvent.click(screen.getByRole("button", { name: de["settings.retry"] }));
@@ -346,6 +371,9 @@ describe("the honest gates — loading, outage, retry", () => {
       if (path === "/api/settings/tasks") return { data: tasks, response: ok() };
       if (path === "/api/settings/driver") return { data: { kind: driverKind, fakeAllowed: true }, response: ok() };
       if (path === "/api/writing/novels") return { data: novels, response: ok() };
+      if (path === "/api/settings/embedding-catalog") return { data: embeddingCatalog, response: ok() };
+      if (path === "/api/settings/embedding-profiles") return { data: embeddingProfiles, response: ok() };
+      if (path === "/api/knowledge/embedding") return { data: embeddingState, response: ok() };
       throw new Error(`unexpected GET: ${path}`);
     });
     renderPage();
@@ -402,6 +430,41 @@ describe("the segment pills — the real counters", () => {
     expect(screen.getByText(t("settings.ai.nav.providers", { count: 1 }))).toBeTruthy();
     expect(screen.getByText(t("settings.ai.nav.models", { count: 1 }))).toBeTruthy();
     expect(screen.getByText(t("settings.ai.nav.assignments", { count: 1 }))).toBeTruthy();
+  });
+});
+
+describe("the Einbettung section's place on the page", () => {
+  it("the five section headings stand in the round's order", async () => {
+    renderPage();
+    await screen.findAllByTestId("task-row");
+    // The section headings are the page's numbered h2s — the tasks' own
+    // numbered card titles are h3s and never enter this list.
+    const headings = screen
+      .getAllByRole("heading")
+      .filter((heading) => heading.tagName === "H2" && /^\d\. /.test(heading.textContent ?? ""))
+      .map((heading) => heading.textContent);
+    expect(headings).toEqual([
+      de["settings.ai.section.providers"],
+      de["settings.ai.section.models"],
+      de["settings.ai.section.embedding"],
+      de["settings.ai.section.tasks"],
+      de["settings.ai.section.diagnose"],
+    ]);
+  });
+
+  it("the nav pill walks to the section's anchor", async () => {
+    renderPage();
+    await screen.findAllByTestId("task-row");
+    const pill = screen.getByRole("link", { name: de["settings.ai.nav.embedding"] });
+    expect(pill.getAttribute("href")).toBe("#sektion-einbettung");
+  });
+
+  it("no Verwerfen and no Speichern exists — every ask lands at once (decision 4)", async () => {
+    renderPage();
+    await screen.findAllByTestId("task-row");
+    expect(screen.queryByText(de["settings.discard"])).toBeNull();
+    expect(screen.queryByText(de["settings.save"])).toBeNull();
+    expect(screen.queryByRole("button", { name: de["settings.save"] })).toBeNull();
   });
 });
 
@@ -929,6 +992,9 @@ describe("the modelle section — defaults, test faces, discovery, the delete", 
       if (path === "/api/settings/tasks") return { data: tasks, response: ok() };
       if (path === "/api/settings/driver") return { data: { kind: "fake", fakeAllowed: true }, response: ok() };
       if (path === "/api/writing/novels") return { data: novels, response: ok() };
+      if (path === "/api/settings/embedding-catalog") return { data: embeddingCatalog, response: ok() };
+      if (path === "/api/settings/embedding-profiles") return { data: embeddingProfiles, response: ok() };
+      if (path === "/api/knowledge/embedding") return { data: embeddingState, response: ok() };
       throw new Error(`unexpected GET: ${path}`);
     });
     renderPage();
@@ -950,6 +1016,9 @@ describe("the modelle section — defaults, test faces, discovery, the delete", 
       if (path === "/api/settings/tasks") return { data: tasks, response: ok() };
       if (path === "/api/settings/driver") return { data: { kind: "fake", fakeAllowed: true }, response: ok() };
       if (path === "/api/writing/novels") return { data: novels, response: ok() };
+      if (path === "/api/settings/embedding-catalog") return { data: embeddingCatalog, response: ok() };
+      if (path === "/api/settings/embedding-profiles") return { data: embeddingProfiles, response: ok() };
+      if (path === "/api/knowledge/embedding") return { data: embeddingState, response: ok() };
       throw new Error(`unexpected GET: ${path}`);
     });
     fireEvent.click(screen.getByRole("button", { name: de["settings.ai.models.discover"] }));
@@ -968,6 +1037,9 @@ describe("the modelle section — defaults, test faces, discovery, the delete", 
       if (path === "/api/settings/tasks") return { data: tasks, response: ok() };
       if (path === "/api/settings/driver") return { data: { kind: "fake", fakeAllowed: true }, response: ok() };
       if (path === "/api/writing/novels") return { data: novels, response: ok() };
+      if (path === "/api/settings/embedding-catalog") return { data: embeddingCatalog, response: ok() };
+      if (path === "/api/settings/embedding-profiles") return { data: embeddingProfiles, response: ok() };
+      if (path === "/api/knowledge/embedding") return { data: embeddingState, response: ok() };
       throw new Error(`unexpected GET: ${path}`);
     });
     fireEvent.click(screen.getByRole("button", { name: de["settings.ai.models.discover"] }));
@@ -984,7 +1056,7 @@ describe("the modelle section — defaults, test faces, discovery, the delete", 
     await screen.findAllByTestId("task-row");
     fireEvent.click(screen.getByRole("button", { name: de["settings.ai.models.register"] }));
     fireEvent.change(screen.getByLabelText(de["settings.ai.models.registerName"]), { target: { value: "Neu" } });
-    fireEvent.change(screen.getByLabelText(de["settings.ai.models.registerModel"]), { target: { value: "gpt-5.4" } });
+    fireEvent.change(within(registerForm()).getByLabelText(de["settings.ai.models.registerModel"]), { target: { value: "gpt-5.4" } });
     fireEvent.click(screen.getByRole("button", { name: de["settings.ai.models.registerSubmit"] }));
     await waitFor(() => expect(posts().some(([path]) => path === "/api/settings/models")).toBe(true));
     const entry = posts().find(([path]) => path === "/api/settings/models") as [
@@ -1005,7 +1077,7 @@ describe("the modelle section — defaults, test faces, discovery, the delete", 
     await screen.findAllByTestId("task-row");
     fireEvent.click(screen.getByRole("button", { name: de["settings.ai.models.register"] }));
     fireEvent.change(screen.getByLabelText(de["settings.ai.models.registerName"]), { target: { value: "Neu" } });
-    fireEvent.change(screen.getByLabelText(de["settings.ai.models.registerModel"]), { target: { value: "gpt-5.4" } });
+    fireEvent.change(within(registerForm()).getByLabelText(de["settings.ai.models.registerModel"]), { target: { value: "gpt-5.4" } });
     fireEvent.click(screen.getByRole("button", { name: de["settings.ai.models.registerSubmit"] }));
     expect(await screen.findByText(de["settings.refused"])).toBeTruthy();
     expect((screen.getByLabelText(de["settings.ai.models.registerName"]) as HTMLInputElement).value).toBe("Neu");
@@ -1040,7 +1112,7 @@ describe("the modelle section — defaults, test faces, discovery, the delete", 
     // the face this surface does not wear.
     await waitFor(() => expect(screen.getByText(de["settings.ai.models.registerProvider"])).toBeTruthy());
     fireEvent.change(screen.getByLabelText(de["settings.ai.models.registerName"]), { target: { value: "Erstes Modell" } });
-    fireEvent.change(screen.getByLabelText(de["settings.ai.models.registerModel"]), { target: { value: "gpt-5.4" } });
+    fireEvent.change(within(registerForm()).getByLabelText(de["settings.ai.models.registerModel"]), { target: { value: "gpt-5.4" } });
     fireEvent.click(screen.getByRole("button", { name: de["settings.ai.models.registerSubmit"] }));
     await waitFor(() => expect(posts().some(([path]) => path === "/api/settings/models")).toBe(true));
     const entry = posts().find(([path]) => path === "/api/settings/models") as [
