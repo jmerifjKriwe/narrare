@@ -80,6 +80,18 @@ def _fernet() -> Fernet | None:
     return Fernet(secret.encode())
 
 
+def can_store_key() -> bool:
+    """Whether a plaintext key can be stored at all: one of the two tiers is there.
+
+    The probe asks this before provisioning does: a form that carries a key
+    and finds no store learns it at the probe — as the probe problem naming
+    the remedy (a usable keychain or ``NARRE_SECRET_KEY``) — while the save's
+    own :class:`NoKeyStoreError` stays the 503 that guards the race between
+    probe and commit.
+    """
+    return _keyring_usable() or _fernet() is not None
+
+
 def save_key(profile_id: UUID, plaintext: str) -> str:
     """Store the key in the best available tier and name what it returned.
 

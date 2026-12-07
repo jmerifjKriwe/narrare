@@ -1356,6 +1356,35 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/settings/providers/probe": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Probe Provider Endpoint
+         * @description One short completion against the endpoint the form names, by value.
+         *
+         *     The wizard's "Verbindung prüfen": stores nothing — no row, no audit row,
+         *     no keyring write — so the step can test before anything is saved. The
+         *     user dependency rides every settings route; storing nothing removes the
+         *     session from this one, not the user. The gate's refusals keep the
+         *     create's 422 field detail; a carried key with no place to be stored is
+         *     the probe problem naming the remedy (the 503 stays provisioning's race
+         *     guard); the probe's own failure is the 200 that carries it, because the
+         *     probe ran.
+         */
+        post: operations["probe_provider_endpoint_api_settings_providers_probe_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/settings/providers/{provider_id}": {
         parameters: {
             query?: never;
@@ -3562,6 +3591,40 @@ export interface components {
             name: string;
             /** Vendor */
             vendor: string | null;
+        };
+        /**
+         * ProviderProbeRequest
+         * @description The by-value probe: the endpoint facts the form holds, nothing stored.
+         *
+         *     The wizard's "Verbindung prüfen" posts this before anything is saved —
+         *     the gate's refusals are the create's 422s, a carried key with no place
+         *     to be stored is the probe problem naming the remedy (not a 503), and the
+         *     endpoint's own answer is the outcome. ``name`` rides along for the
+         *     provisioning step's later display; the probe itself never stores.
+         */
+        ProviderProbeRequest: {
+            /** Api Key */
+            api_key?: string | null;
+            /** Base Url */
+            base_url?: string | null;
+            /** Kind */
+            kind: string;
+            /** Model */
+            model: string;
+            /** Name */
+            name?: string | null;
+        };
+        /**
+         * ProviderProbeResult
+         * @description What one connection probe found: it ran, and it either answered or named why.
+         */
+        ProviderProbeResult: {
+            /** Error */
+            error: string | null;
+            /** Latency Ms */
+            latency_ms: number;
+            /** Ok */
+            ok: boolean;
         };
         /**
          * ProviderRead
@@ -7171,6 +7234,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProviderCreated"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    probe_provider_endpoint_api_settings_providers_probe_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProviderProbeRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProviderProbeResult"];
                 };
             };
             /** @description Validation Error */

@@ -9,31 +9,35 @@ could never answer, and the delete guard that names the models still pointed
 at the provider instead of a count.
 """
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 from uuid import UUID, uuid4
 
 import pytest
 from cryptography.fernet import Fernet
 from httpx import ASGITransport, AsyncClient
 from keyring.errors import KeyringError
-from sqlalchemy import text
+from sqlalchemy import func, select, text
 
 from app.api.main import app
 from app.capabilities.settings import providers_service
+from app.capabilities.settings.router import router as settings_router
 from app.capabilities.settings.schemas import ProviderUpdate
-from app.kernel.auth import LOCAL_USER_ID
+from app.kernel.auth import LOCAL_USER_ID, current_user_id
 from app.kernel.db.session import Session
 from app.kernel.db.testsupport import seed_user
 from app.kernel.llm.anthropic_messages import ANTHROPIC_VERSION
 from app.kernel.llm.catalog import load_catalog, snapshot_date, vendor_models
-from app.kernel.llm.models import LLMProvider, ProviderProfile
+from app.kernel.llm.models import LlmCall, LLMProvider, ProviderProfile
 from app.kernel.llm.presets import PRESETS
+from app.kernel.llm.provision import _is_private_endpoint  # pyright: ignore[reportPrivateUsage]
 from app.kernel.llm.repositories import ProfileRepository, ProviderRepository
 from app.kernel.secrets import load_key
 from app.kernel.testing.vendor import chat_vendor, list_vendor, messages_vendor
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
+
+    from fastapi.routing import APIRoute
 
 pytestmark = pytest.mark.timeout(30)
 
@@ -653,7 +657,7 @@ def test_the_private_target_check_reads_literals_and_name_suffixes(
     host: str | None, private: bool
 ) -> None:
     """The definition is explicit: these blocks and endings, nothing resolved."""
-    assert providers_service._is_private_endpoint(host) is private  # pyright: ignore[reportPrivateUsage]
+    assert _is_private_endpoint(host) is private  # pyright: ignore[reportPrivateUsage]
 
 
 async def test_a_public_cleartext_endpoint_names_the_cleartext_reason(
@@ -1178,12 +1182,12 @@ async def test_a_raw_keyring_failure_becomes_the_named_refusal_not_a_500(
     client: AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A keyring backend that dies mid-save surfaces as the closed 503 vocabulary."""
-    from app.capabilities.settings import providers_service
+    import app.kernel.llm.provision as provision
 
     def broken_save(provider_id: object, plaintext: str) -> str:
         raise KeyringError("the backend died between probe and write")
 
-    monkeypatch.setattr(providers_service, "save_key", broken_save)
+    monkeypatch.setattr(provision, "save_key", broken_save)
     response = await client.post(
         "/api/settings/providers",
         json={"name": "Kaputt", "kind": "openai-chat", "base_url": REMOTE, "api_key": SECRET},
@@ -1253,3 +1257,153 @@ async def test_the_preset_join_is_built_once_per_process(
     assert first.status_code == second.status_code == 200
     assert second.json() == first.json()
     assert reads == len(PRESETS)  # the first read built the join; the second walked the cache
+
+
+# The by-value probe: the wizard's "Verbindung prüfen", storing nothing.
+
+
+async def test_the_probe_answers_green_against_a_serving_endpoint(
+    client: AsyncClient,
+) -> None:
+    """The values build the adapter, one completion runs, the outcome is green."""
+    with chat_vendor() as vendor:
+        response = await client.post(
+            "/api/settings/providers/probe",
+            json={
+                "kind": "openai-chat",
+                "base_url": vendor.base_url,
+                "api_key": SECRET,
+                "model": "vendor-max",
+            },
+        )
+        assert response.status_code == 200, response.text
+        body = response.json()
+
+    assert body["ok"] is True
+    assert body["error"] is None
+    assert isinstance(body["latency_ms"], int)
+    assert body["latency_ms"] >= 0
+    [request] = vendor.received
+    assert request["path"] == "/v1/chat/completions"
+    assert request["headers"]["authorization"] == f"Bearer {SECRET}"
+    assert request["body"]["model"] == "vendor-max"
+
+
+async def test_a_probe_against_a_dead_endpoint_answers_red_not_an_error_status(
+    client: AsyncClient,
+) -> None:
+    """A probe that cannot reach the endpoint is a 200 carrying the failure."""
+    response = await client.post(
+        "/api/settings/providers/probe",
+        json={"kind": "openai-chat", "base_url": LOCAL, "model": "vendor-max"},
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["ok"] is False
+    assert body["error"]
+    assert body["latency_ms"] >= 0
+
+
+async def test_a_probe_with_a_key_and_no_key_store_names_the_remedy(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A carried key with nowhere to store it is the probe problem, not the 503.
+
+    The wizard says it at the probe so the environment is fixed before
+    provisioning; the save's own 503 stays the race guard for a store that
+    vanishes between probe and commit.
+    """
+    monkeypatch.delenv("NARRE_SECRET_KEY", raising=False)  # NARRE_KEYRING=off from the fixture
+    response = await client.post(
+        "/api/settings/providers/probe",
+        json={"kind": "openai-chat", "base_url": LOCAL, "api_key": SECRET, "model": "vendor-max"},
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["ok"] is False
+    assert "NARRE_SECRET_KEY" in body["error"]
+    assert "keychain" in body["error"]
+
+
+async def test_a_probe_keeps_the_gates_field_refusals(client: AsyncClient) -> None:
+    """The gate's 422s are the create's: the field list, the cleartext type."""
+    cleartext = await client.post(
+        "/api/settings/providers/probe",
+        json={
+            "kind": "openai-chat",
+            "base_url": "http://api.vendor.example/v1",
+            "api_key": SECRET,
+            "model": "vendor-max",
+        },
+    )
+    assert cleartext.status_code == 422
+    detail = cleartext.json()["detail"]
+    assert [entry["loc"] for entry in detail] == [["body", "base_url"]]
+    assert detail[0]["type"] == "value_error.cleartext_refused"
+    assert "cleartext" in detail[0]["msg"]
+
+    missing = await client.post(
+        "/api/settings/providers/probe",
+        json={"kind": "openai-chat", "model": "vendor-max"},
+    )
+    assert missing.status_code == 422
+    assert missing.json()["detail"] == [
+        {
+            "loc": ["body", "base_url"],
+            "msg": (
+                "a half-configured openai-chat provider is refused; missing or unusable: base_url"
+            ),
+            "type": "value_error",
+        }
+    ]
+
+
+async def test_a_probe_refuses_an_unknown_kind(client: AsyncClient) -> None:
+    """The kind vocabulary gates the probe like the create."""
+    response = await client.post(
+        "/api/settings/providers/probe",
+        json={"kind": "mistral", "base_url": REMOTE, "api_key": SECRET, "model": "vendor-max"},
+    )
+    assert response.status_code == 422
+    assert "kind" in response.text
+
+
+async def test_a_probe_stores_nothing(client: AsyncClient) -> None:
+    """A green probe leaves no provider, no profile, no audit row anywhere."""
+    with chat_vendor() as vendor:
+        green = await client.post(
+            "/api/settings/providers/probe",
+            json={
+                "kind": "openai-chat",
+                "base_url": vendor.base_url,
+                "api_key": SECRET,
+                "model": "vendor-max",
+            },
+        )
+    assert green.status_code == 200 and green.json()["ok"] is True
+
+    assert (await client.get("/api/settings/providers")).json() == []
+    async with Session() as session:
+        for model in (LLMProvider, ProviderProfile, LlmCall):
+            count = await session.scalar(select(func.count()).select_from(model))
+            assert (count or 0) == 0
+
+
+def test_the_probe_route_rides_the_user_dependency() -> None:
+    """The probe's signature carries the user dependency, like every sibling.
+
+    Storing nothing removes the session from this route, not the user: the
+    kernel auth boundary's contract is that routers receive a user id, and
+    when real auth lands this must not be the one settings door that
+    triggers outbound model calls without one.
+    """
+    route = cast(
+        "APIRoute",
+        next(
+            entry
+            for entry in settings_router.routes
+            if getattr(entry, "path", "") == "/api/settings/providers/probe"
+        ),
+    )
+    calls = [dependency.call for dependency in route.dependant.dependencies]
+    assert current_user_id in calls

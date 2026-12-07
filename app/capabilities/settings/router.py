@@ -66,7 +66,6 @@ from app.capabilities.settings.providers_service import (
     NoEndpointError,
     ProviderHasModelsError,
     ProviderNotFoundError,
-    ProviderRefusedError,
     ProviderService,
 )
 from app.capabilities.settings.schemas import (
@@ -91,6 +90,8 @@ from app.capabilities.settings.schemas import (
     PresetRead,
     ProviderCreate,
     ProviderCreated,
+    ProviderProbeRequest,
+    ProviderProbeResult,
     ProviderRead,
     ProviderUpdate,
     SettingsRead,
@@ -113,6 +114,7 @@ from app.kernel.llm.models import (
     LLMProvider,
     ProviderProfile,
 )
+from app.kernel.llm.provision import ProviderProvisionRefusedError, probe_provider
 from app.kernel.secrets import KeyUnavailableError, NoKeyStoreError
 
 router = APIRouter(prefix="/api/settings", tags=["settings"])
@@ -226,7 +228,7 @@ def _settings(user: User | None) -> SettingsRead:
     )
 
 
-def _refusal(error: ProfileRefusedError | ProviderRefusedError) -> HTTPException:
+def _refusal(error: ProfileRefusedError | ProviderProvisionRefusedError) -> HTTPException:
     """The gate's refusal as a 422 naming each missing or refused field.
 
     An assignment's output choice is the one refusal a surface must explain:
@@ -250,12 +252,12 @@ def _refusal(error: ProfileRefusedError | ProviderRefusedError) -> HTTPException
                 "loc": ["body", field],
                 "msg": (
                     error.message_for(field)
-                    if isinstance(error, ProviderRefusedError)
+                    if isinstance(error, ProviderProvisionRefusedError)
                     else str(error)
                 ),
                 "type": (
                     error.type_for(field)
-                    if isinstance(error, ProviderRefusedError)
+                    if isinstance(error, ProviderProvisionRefusedError)
                     else "value_error"
                 ),
             }
@@ -281,7 +283,7 @@ def _provider_errors(error: Exception) -> HTTPException:
     """The provider service vocabulary's mapping, shared by every provider route."""
     if isinstance(error, ProviderNotFoundError):
         return HTTPException(status_code=404, detail="provider not found")
-    if isinstance(error, ProviderRefusedError):
+    if isinstance(error, ProviderProvisionRefusedError):
         return _refusal(error)
     if isinstance(error, ProviderHasModelsError):
         return HTTPException(
@@ -482,11 +484,38 @@ async def create_provider(payload: ProviderCreate, service: ProviderServiceDep) 
     """Store one provider endpoint; the full key returns once."""
     try:
         provider, api_key = await service.create(payload)
-    except ProviderRefusedError as error:
+    except ProviderProvisionRefusedError as error:
         raise _refusal(error) from None
     except NoKeyStoreError as error:
         raise HTTPException(status_code=503, detail=str(error)) from None
     return ProviderCreated(**_provider_masked(provider).model_dump(), api_key=api_key)
+
+
+@router.post("/providers/probe", response_model=ProviderProbeResult)
+async def probe_provider_endpoint(
+    payload: ProviderProbeRequest, user_id: UserDep
+) -> ProviderProbeResult:
+    """One short completion against the endpoint the form names, by value.
+
+    The wizard's "Verbindung prüfen": stores nothing — no row, no audit row,
+    no keyring write — so the step can test before anything is saved. The
+    user dependency rides every settings route; storing nothing removes the
+    session from this one, not the user. The gate's refusals keep the
+    create's 422 field detail; a carried key with no place to be stored is
+    the probe problem naming the remedy (the 503 stays provisioning's race
+    guard); the probe's own failure is the 200 that carries it, because the
+    probe ran.
+    """
+    try:
+        outcome = await probe_provider(
+            kind=payload.kind,
+            base_url=payload.base_url,
+            api_key=payload.api_key,
+            model=payload.model,
+        )
+    except ProviderProvisionRefusedError as error:
+        raise _refusal(error) from None
+    return ProviderProbeResult(ok=outcome.ok, latency_ms=outcome.latency_ms, error=outcome.error)
 
 
 @router.patch("/providers/{provider_id}", response_model=ProviderRead)
@@ -496,7 +525,7 @@ async def update_provider(
     """Apply the patch; an empty ``api_key`` keeps the stored one."""
     try:
         provider = await service.update(provider_id, payload)
-    except (ProviderNotFoundError, ProviderRefusedError, NoKeyStoreError) as error:
+    except (ProviderNotFoundError, ProviderProvisionRefusedError, NoKeyStoreError) as error:
         raise _provider_errors(error) from None
     return _provider_masked(provider)
 

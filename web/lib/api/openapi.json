@@ -3605,6 +3605,93 @@
         "title": "ProviderCreated",
         "type": "object"
       },
+      "ProviderProbeRequest": {
+        "description": "The by-value probe: the endpoint facts the form holds, nothing stored.\n\nThe wizard's \"Verbindung prüfen\" posts this before anything is saved —\nthe gate's refusals are the create's 422s, a carried key with no place\nto be stored is the probe problem naming the remedy (not a 503), and the\nendpoint's own answer is the outcome. ``name`` rides along for the\nprovisioning step's later display; the probe itself never stores.",
+        "properties": {
+          "api_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Api Key"
+          },
+          "base_url": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Url"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "model": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Model",
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          }
+        },
+        "required": [
+          "kind",
+          "model"
+        ],
+        "title": "ProviderProbeRequest",
+        "type": "object"
+      },
+      "ProviderProbeResult": {
+        "description": "What one connection probe found: it ran, and it either answered or named why.",
+        "properties": {
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "latency_ms": {
+            "title": "Latency Ms",
+            "type": "integer"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok",
+          "latency_ms",
+          "error"
+        ],
+        "title": "ProviderProbeResult",
+        "type": "object"
+      },
       "ProviderRead": {
         "description": "A provider as every read shows it: the mask, never the key.",
         "properties": {
@@ -9892,6 +9979,48 @@
           }
         },
         "summary": "Create Provider",
+        "tags": [
+          "settings"
+        ]
+      }
+    },
+    "/api/settings/providers/probe": {
+      "post": {
+        "description": "One short completion against the endpoint the form names, by value.\n\nThe wizard's \"Verbindung prüfen\": stores nothing — no row, no audit row,\nno keyring write — so the step can test before anything is saved. The\nuser dependency rides every settings route; storing nothing removes the\nsession from this one, not the user. The gate's refusals keep the\ncreate's 422 field detail; a carried key with no place to be stored is\nthe probe problem naming the remedy (the 503 stays provisioning's race\nguard); the probe's own failure is the 200 that carries it, because the\nprobe ran.",
+        "operationId": "probe_provider_endpoint_api_settings_providers_probe_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProviderProbeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderProbeResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Probe Provider Endpoint",
         "tags": [
           "settings"
         ]

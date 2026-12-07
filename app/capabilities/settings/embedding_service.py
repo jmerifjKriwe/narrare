@@ -41,7 +41,6 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession  # noqa: TC002
 
 from app.capabilities.settings.catalog_service import manifest_license_accepted_at
-from app.capabilities.settings.providers_service import CLEARTEXT_REFUSAL_TYPE
 from app.kernel.contracts.knowledge import Document
 from app.kernel.embeddings.catalog import (
     CatalogEntry,
@@ -63,6 +62,7 @@ from app.kernel.embeddings.provision import (
     create_profile,
     profile_for_hash,
 )
+from app.kernel.llm.provision import CLEARTEXT_REFUSAL_TYPE
 from app.kernel.secrets import NoKeyStoreError, erase_key, load_key, save_key
 from app.kernel.vendor import needs_api_key
 

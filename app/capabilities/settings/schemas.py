@@ -278,6 +278,24 @@ class ModelRead(BaseModel):
     updated_at: datetime
 
 
+def _kind_in_the_provider_vocabulary(value: str) -> str:
+    """The provider-kind gate every request schema shares.
+
+    A closed vocabulary in code, like ENTITY_TYPES; a typo must fail at the
+    gate, not at the first call that resolves the provider. A fake is a
+    development tool, not a provider kind for users: without the switch it is
+    refused here, where every create and probe passes.
+    """
+    if value == "fake" and not fakes_allowed():
+        raise ValueError(
+            "provider kind 'fake' is a development tool; set NARRE_ALLOW_FAKE=1 to use it"
+        )
+    if value not in PROVIDER_KINDS:
+        known = "|".join(PROVIDER_KINDS)
+        raise ValueError(f"unknown provider kind {value!r}; known: {known}")
+    return value
+
+
 class ProviderCreate(BaseModel):
     """One new provider: the saved endpoint its models hang off.
 
@@ -294,18 +312,37 @@ class ProviderCreate(BaseModel):
     @field_validator("kind")
     @classmethod
     def _kind_is_in_the_vocabulary(cls, value: str) -> str:
-        # A closed vocabulary in code, like ENTITY_TYPES; a typo must fail at
-        # the gate, not at the first call that resolves the provider. A fake
-        # is a development tool, not a provider kind for users: without the
-        # switch it is refused here, where every create passes.
-        if value == "fake" and not fakes_allowed():
-            raise ValueError(
-                "provider kind 'fake' is a development tool; set NARRE_ALLOW_FAKE=1 to use it"
-            )
-        if value not in PROVIDER_KINDS:
-            known = "|".join(PROVIDER_KINDS)
-            raise ValueError(f"unknown provider kind {value!r}; known: {known}")
-        return value
+        return _kind_in_the_provider_vocabulary(value)
+
+
+class ProviderProbeRequest(BaseModel):
+    """The by-value probe: the endpoint facts the form holds, nothing stored.
+
+    The wizard's "Verbindung prüfen" posts this before anything is saved —
+    the gate's refusals are the create's 422s, a carried key with no place
+    to be stored is the probe problem naming the remedy (not a 503), and the
+    endpoint's own answer is the outcome. ``name`` rides along for the
+    provisioning step's later display; the probe itself never stores.
+    """
+
+    name: str | None = Field(default=None, max_length=120)
+    kind: str
+    base_url: str | None = Field(default=None, max_length=500)
+    api_key: str | None = None
+    model: str = Field(min_length=1, max_length=200)
+
+    @field_validator("kind")
+    @classmethod
+    def _kind_is_in_the_vocabulary(cls, value: str) -> str:
+        return _kind_in_the_provider_vocabulary(value)
+
+
+class ProviderProbeResult(BaseModel):
+    """What one connection probe found: it ran, and it either answered or named why."""
+
+    ok: bool
+    latency_ms: int
+    error: str | None
 
 
 class ProviderUpdate(BaseModel):

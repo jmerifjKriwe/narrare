@@ -2,20 +2,21 @@
 
 The row is the endpoint facts — base URL, models URL, vendor, key — that a
 profile names instead of repeating them. Everything the rows cannot say for
-themselves lives here: the half-configuration gate that refuses a provider
-which could never answer, the masked-key rules — the plaintext reaches
+themselves lives in the kernel's provision module: the half-configuration
+gate (:func:`app.kernel.llm.provision.gate_endpoint`) runs there, and this
+service keeps the reads, the patch, the delete guard that names the models
+still pointed at the provider instead of a count, and the commit — the one
+thing the kernel never does. The masked-key rules — the plaintext reaches
 exactly one response (the create's), the column holds what
 :mod:`app.kernel.secrets` returned, the hint holds the last four characters —
-and the delete guard that names the models still pointed at the provider
-instead of a count. Discovery asks the provider's own list URL over plain
-httpx — the wire headers its kind speaks, the key held to the endpoint's
-own origin (scheme, host and port).
+stay here. Discovery asks the provider's own list URL over plain httpx — the
+wire headers its kind speaks, the key held to the endpoint's own origin
+(scheme, host and port).
 
 No side effect beyond the request's own transaction: each method commits once.
 """
 
 import contextlib
-import ipaddress
 from collections.abc import Sequence  # noqa: TC003
 from typing import TYPE_CHECKING
 from uuid import UUID  # noqa: TC003  the service's parameter annotations name it
@@ -28,6 +29,14 @@ from app.kernel.llm.anthropic_messages import ANTHROPIC_VERSION
 from app.kernel.llm.catalog import snapshot_date, vendor_models
 from app.kernel.llm.models import LLMProvider  # noqa: TC001
 from app.kernel.llm.presets import PRESETS
+from app.kernel.llm.provision import (
+    ProviderProvisionRefusedError,
+    gate_endpoint,
+    store_key,
+)
+from app.kernel.llm.provision import (
+    create_provider as kernel_create_provider,
+)
 from app.kernel.llm.repositories import ProfileRepository, ProviderRepository
 from app.kernel.secrets import NoKeyStoreError, erase_key, load_key, save_key
 from app.kernel.vendor import needs_api_key
@@ -39,68 +48,6 @@ if TYPE_CHECKING:
 DISCOVERY_TIMEOUT = 30.0
 """Listing models is request/response: half a minute is generous."""
 
-REMOTE_KINDS = ("openai-chat", "anthropic")
-"""The kinds whose row is an endpoint: the gate vets them as one family —
-a base URL required (there is a vendor default at resolution, but a saved
-provider that names none is a configuration nobody can read), a key required
-when the endpoint is remote, and ``https://`` whenever the key would cross the
-network — except to a private target, where plain http is the normal homelab
-layout (see :func:`_is_private_endpoint`). The fake — no endpoint, no secret —
-is the only other kind today."""
-
-_PRIVATE_NETWORKS = tuple(
-    ipaddress.ip_network(network)
-    for network in (
-        "10.0.0.0/8",
-        "172.16.0.0/12",
-        "192.168.0.0/16",
-        "127.0.0.0/8",
-        "169.254.0.0/16",
-        "::1/128",
-        "fc00::/7",
-        "fe80::/10",
-    )
-)
-"""The address blocks a model server in the user's own network lives in."""
-
-_PRIVATE_NAME_SUFFIXES = (".lan", ".local", ".internal", ".home.arpa")
-"""The name endings a homelab DNS uses; matched on a label boundary, folded."""
-
-CLEARTEXT_REFUSAL_TYPE = "value_error.cleartext_refused"
-"""The 422 detail ``type`` a cleartext scheme refusal carries.
-
-The field list keeps its shape — ``loc``, ``msg`` and ``type`` — so no client
-needs a new schema, while a consumer can tell the cleartext refusal from every
-other field refusal without rendering the wire's English sentence. The
-``msg`` stays the explaining sentence for API users.
-"""
-
-
-def _is_private_endpoint(host: str | None) -> bool:
-    """Whether ``host`` is a private target the cleartext rule spares.
-
-    Address literals are compared in :mod:`ipaddress` against explicit
-    RFC1918, loopback, link-local and unique-local blocks; names are matched
-    against :data:`_PRIVATE_NAME_SUFFIXES` on an exact suffix boundary. The
-    check deliberately never resolves a name: a validator must not gain a
-    network side effect (and its latency) in the request path, and a name is
-    private by the suffix its owner chose, not by what it resolves to today.
-    """
-    if not host:
-        return False
-    name = host.rstrip(".").lower()
-    try:
-        address = ipaddress.ip_address(name)
-    except ValueError:
-        return any(name == suffix[1:] or name.endswith(suffix) for suffix in _PRIVATE_NAME_SUFFIXES)
-    if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped is not None:
-        # ``::ffff:192.168.1.1`` is the same host as its IPv4 spelling; unwrap
-        # it before the block comparison so the homelab form is not "public".
-        address = address.ipv4_mapped
-    return any(
-        address.version == network.version and address in network for network in _PRIVATE_NETWORKS
-    )
-
 
 _preset_cache: tuple[tuple[ProviderPreset, tuple[str, ...], str | None], ...] | None = None
 """The presets joined with their catalog vocabulary and the snapshot's date.
@@ -109,25 +56,6 @@ The catalog is static, so the join is built once per process: a settings
 visit must not re-walk the 2.5 MB snapshot per request. Everything in it is
 frozen data; the reads return fresh schema copies of the rows.
 """
-
-
-def _missing_field(kind: str, field: str) -> str:
-    """The refusal sentence for a field that is absent or unusable as a URL."""
-    return f"a half-configured {kind} provider is refused; missing or unusable: {field}"
-
-
-def _cleartext_message(kind: str, *, has_key: bool) -> str:
-    """The scheme refusal for a public target, naming the actual consequence."""
-    consequence = (
-        "plain http is cleartext and would carry the API key unprotected"
-        if has_key
-        else "plain http is cleartext"
-    )
-    return (
-        f"a {kind} provider at a non-local endpoint refuses http://: {consequence}; "
-        "use an https:// base_url, or an endpoint on this machine "
-        "or in your local network"
-    )
 
 
 def _preset_catalog() -> tuple[tuple[ProviderPreset, tuple[str, ...], str | None], ...]:
@@ -141,38 +69,6 @@ def _preset_catalog() -> tuple[tuple[ProviderPreset, tuple[str, ...], str | None
 
 class ProviderNotFoundError(LookupError):
     """No provider of the user's carries the id."""
-
-
-class ProviderRefusedError(ValueError):
-    """The gate refuses this create or update; ``fields`` names the columns.
-
-    ``field_messages`` names a field's own reason when the shared sentence
-    would be wrong for it — a present, syntactically valid ``base_url``
-    refused for its scheme is not "missing or unusable". ``cleartext_fields``
-    marks the fields whose refusal is the cleartext scheme rule; the router
-    gives them the machine-readable detail type.
-    """
-
-    def __init__(
-        self,
-        fields: tuple[str, ...],
-        message: str,
-        *,
-        field_messages: dict[str, str] | None = None,
-        cleartext_fields: tuple[str, ...] = (),
-    ) -> None:
-        super().__init__(message)
-        self.fields = fields
-        self.field_messages = field_messages or {}
-        self.cleartext_fields = cleartext_fields
-
-    def message_for(self, field: str) -> str:
-        """The refusal to show for one field; the shared sentence when it has none."""
-        return self.field_messages.get(field, str(self))
-
-    def type_for(self, field: str) -> str:
-        """The 422 detail type for one field; the cleartext rule has its own."""
-        return CLEARTEXT_REFUSAL_TYPE if field in self.cleartext_fields else "value_error"
 
 
 class ProviderHasModelsError(RuntimeError):
@@ -236,27 +132,25 @@ class ProviderService:
         Returns the row and the plaintext key exactly once — the one response
         that may carry it is the create's.
 
-        The keyring write precedes the commit: ``_store_key`` runs on the
-        flushed row, so a key tier that fails there aborts before anything a
-        reader could see is committed. The reverse order would let a visible
+        The kernel's :func:`app.kernel.llm.provision.create_provider` owns the
+        rule: the gate runs there, the row is flushed, and the keyring write
+        precedes the commit, so a key tier that fails aborts before anything a
+        reader could see is committed — the reverse order would let a visible
         row point at a key that was never written. A commit that fails after
         the write rolls the keyring write back with ``erase_key``, so no
         orphaned secret survives a failed save. The profile create documents
         the same ordering (F-10).
         """
-        base_url = payload.base_url.rstrip("/") if payload.base_url else None
-        self._gate(kind=payload.kind, base_url=base_url, has_key=bool(payload.api_key))
-        providers = self._providers()
-        provider = await providers.create(
+        provider = await kernel_create_provider(
+            self.session,
+            self.user_id,
             name=payload.name,
             kind=payload.kind,
-            base_url=base_url,
+            base_url=payload.base_url,
             models_url=payload.models_url,
             vendor=payload.vendor,
+            api_key=payload.api_key or "",
         )
-        column, hint = self._store_key(provider.id, payload.api_key or "")
-        if hint is not None:
-            await providers.update(provider, api_key=column, api_key_hint=hint)
         try:
             await self.session.commit()
         except Exception:
@@ -287,7 +181,7 @@ class ProviderService:
             raise ProviderNotFoundError(f"no provider {provider_id}")
         set_fields = payload.model_fields_set
         if "name" in set_fields and payload.name is None:
-            raise ProviderRefusedError(("name",), "a provider name cannot be cleared")
+            raise ProviderProvisionRefusedError(("name",), "a provider name cannot be cleared")
 
         base_url = (
             (payload.base_url.rstrip("/") if payload.base_url else None)
@@ -295,7 +189,7 @@ class ProviderService:
             else provider.base_url
         )
         stored_a_key = bool(provider.api_key) or provider.api_key_hint is not None
-        self._gate(
+        gate_endpoint(
             kind=provider.kind,
             base_url=base_url,
             has_key=bool(payload.api_key) or stored_a_key,
@@ -315,7 +209,7 @@ class ProviderService:
             with contextlib.suppress(Exception):
                 prior_plaintext = load_key(provider.id, prior_column)
         if payload.api_key:
-            column, hint = self._store_key(provider.id, payload.api_key)
+            column, hint = store_key(provider.id, payload.api_key)
             updates["api_key"] = column
             updates["api_key_hint"] = hint
         if updates:
@@ -449,64 +343,3 @@ class ProviderService:
             response = await client.get(url, headers=headers)
         response.raise_for_status()
         return sorted({str(entry["id"]) for entry in response.json()["data"]})
-
-    def _gate(self, *, kind: str, base_url: str | None, has_key: bool) -> None:
-        """Refuse a configuration that could never answer, naming the fields.
-
-        A remote-kind provider (:data:`REMOTE_KINDS`) needs a ``base_url`` —
-        the row *is* the endpoint — an ``api_key`` when the endpoint is remote
-        (a local server may answer without one), and an ``https://`` endpoint
-        whenever the key would cross the network — a public ``http://`` address
-        would carry the bearer credential in cleartext. A private target is the
-        exception: a model server on the LAN speaks plain http as the normal
-        layout, so cleartext is allowed there even with a key. A fake has no
-        endpoint and needs nothing. Broken config never reaches a model call.
-
-        The scheme refusal carries its own sentence: the URL is present and
-        well-formed, so the shared "missing or unusable" wording would name
-        the wrong fault. A present but unsupported scheme keeps that wording,
-        and so does a scheme without an authority — ``https:host`` and
-        ``https://`` have no endpoint to call, whatever their scheme.
-        """
-        if kind not in REMOTE_KINDS:
-            return
-        messages: dict[str, str] = {}
-        cleartext_fields: list[str] = []
-        if not base_url:
-            messages["base_url"] = _missing_field(kind, "base_url")
-        elif needs_api_key(base_url):
-            if not has_key:
-                messages["api_key"] = _missing_field(kind, "api_key")
-            url = httpx.URL(base_url)
-            if not url.host:
-                messages["base_url"] = _missing_field(kind, "base_url")
-            elif url.scheme == "http":
-                if not _is_private_endpoint(url.host):
-                    messages["base_url"] = _cleartext_message(kind, has_key=has_key)
-                    cleartext_fields.append("base_url")
-            elif url.scheme != "https":
-                messages["base_url"] = _missing_field(kind, "base_url")
-        if messages:
-            raise ProviderRefusedError(
-                tuple(messages),
-                "; ".join(messages.values()),
-                field_messages=messages,
-                cleartext_fields=tuple(cleartext_fields),
-            )
-
-    def _store_key(self, provider_id: UUID, plaintext: str) -> tuple[str, str | None]:
-        """Store the key in the best tier; return the column value and the hint.
-
-        The raw exceptions a keyring backend can raise between its probe and
-        its write are mapped into the closed vocabulary — the caller names a
-        refusal, never a traceback.
-        """
-        if not plaintext:
-            return "", None
-        try:
-            column = save_key(provider_id, plaintext)
-        except NoKeyStoreError:
-            raise
-        except Exception as failure:
-            raise NoKeyStoreError(f"the key store failed while saving: {failure}") from failure
-        return column, plaintext[-4:]
