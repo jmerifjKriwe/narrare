@@ -3,11 +3,29 @@
 The kernel's sentinel is pinned by the kernel suites (the resolvers,
 ``require_*``); the byte-exact stream pins live in their own capability
 suites (writing, chat); the job lane's terminal refusal lives in
-``test_knowledge.py``. This file is the plan's Review Focus 5 sweep: every
-wire door of PR 3a driven through the *real* flag — the user's own switch,
-never a monkeypatched resolver — must name ``ai-disabled`` and never
-``llm-not-configured``. A door that grows a second resolution path cannot
-quietly keep the old code.
+``test_knowledge.py``. This file is the plan's Review Focus 5 sweep: the
+wire doors of PR 3a, driven through the *real* flag — the user's own
+switch, never a monkeypatched resolver — must name ``ai-disabled`` and
+never ``llm-not-configured``. A door that grows a second resolution path
+cannot quietly keep the old code.
+
+The doors live in their own capability folders — one capability is one
+folder, and this sweep imports none of the others — so the pin is
+distributed, and this map is what keeps every call site auditable:
+
+- ``writing.continuation`` — here, and byte-exact in the writing suite
+  (``test_continuation.py``).
+- ``chat.ask`` — here for the real flag's embedding half; the model half's
+  own branch is the chat suite's twin (``test_chat.py``).
+- ``chat.interview-turn``, ``knowledge.upload``, ``knowledge.search``,
+  ``knowledge.extract-enqueue``, ``knowledge.check-enqueue``,
+  ``settings.tasks`` — here.
+- ``prompts.live-test`` — the prompts folder's own pin
+  (``test_prompts_preview_live.py``:
+  ``test_a_live_test_for_a_disabled_user_is_a_named_409``), which clears
+  the live test's rate-limit window only as its own capability may.
+- the job lane (no wire door) — ``test_knowledge.py``:
+  ``test_a_disabled_user_ends_the_reembed_as_failed_naming_the_switch``.
 
 The switch outranks every tier, so the doors need no configured model and no
 seeded corpus: setup is novels, chapters, a scene and an interview — none of
@@ -20,7 +38,6 @@ import pytest
 from httpx import ASGITransport, AsyncClient
 
 from app.api.main import app
-from app.capabilities.prompts import service as prompts_service
 from app.kernel.auth import LOCAL_USER_ID
 from app.kernel.contracts.models import User
 from app.kernel.db.session import Session
@@ -35,18 +52,17 @@ DOORS: list[tuple[str, str]] = [
     ("writing.continuation", SSE),
     ("chat.ask", SSE),
     ("chat.interview-turn", JSON),
-    ("prompts.live-test", JSON),
     ("knowledge.upload", JSON),
     ("knowledge.search", JSON),
     ("knowledge.extract-enqueue", JSON),
     ("knowledge.check-enqueue", JSON),
     ("settings.tasks", ROWS),
 ]
-"""Every wire door the sentinel can reach, with the shape its answer takes.
+"""Every wire door this folder may drive, with the shape its answer takes.
 
-The job lane is not a wire door: its ``JobFailed`` refusal is the knowledge
-suite's own pin (``test_a_disabled_user_ends_the_reembed_as_failed_naming_
-the_switch``).
+The prompts live-test door is pinned in its own folder (see the map above);
+the job lane is not a wire door — its ``JobFailed`` refusal is the
+knowledge suite's own pin (``test_knowledge.py``).
 """
 
 
@@ -100,12 +116,6 @@ async def _drive(client: AsyncClient, door: str) -> Any:
         return await client.post(
             f"/api/chat/sessions/{session['id']}/turns", json={"text": "Sie heißt Mira."}
         )
-    if door == "prompts.live-test":
-        # The window is the live test's own cost guard, not this door's
-        # answer: a warm window from a sibling suite's call would answer 429
-        # and hide the refusal under test.
-        prompts_service._LIVE_TEST_LAST.clear()  # pyright: ignore[reportPrivateUsage]
-        return await client.post("/api/prompts/writing.continuation/live-test")
     if door == "knowledge.upload":
         return await client.post(
             "/api/knowledge/documents",
