@@ -179,14 +179,21 @@ just dev-setup         # python env, web deps, git hooks, Postgres, schema
 just dev               # API on :8000, web on :3100
 ```
 
-Open <http://localhost:3100>. A fresh database lands on the setup page, where a demo
-novel is one click away and a blank one is a title field. The copied `.env` sets
-no AI provider, so a first start is unconfigured: every AI action says that no
-model is configured and links to **Settings → AI rules**.
+Open <http://localhost:3100>. A fresh database lands on the five-step setup
+wizard, where a demo novel is one click away and a blank one is a title field.
+Its fourth step, the connection step („Verbindung"), asks for the language model
+that writes with you — a preset or your own endpoint entry — and the embedding
+model that powers source search: a catalogue download that unlocks behind the
+Gemma licence checkbox, or your own endpoint. Both connections are tested
+before the wizard continues.
+The explicit way past is „Ohne KI fortfahren": after a confirmation it sets up
+the instance without AI, and every AI action stays switched off until you turn
+AI back on under **Settings → AI rules**.
 
-To write with a real model, open **Settings → AI rules**, add an OpenAI-compatible
-endpoint as a provider profile, and point each task at the profile it should use. A
-local endpoint needs no key. Environment variables stay optional.
+To write with a real model later, open **Settings → AI rules**, add an
+OpenAI-compatible endpoint as a provider profile, and point each task at the
+profile it should use. A local endpoint needs no key. Environment variables stay
+optional.
 
 ## Status
 

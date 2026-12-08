@@ -170,6 +170,27 @@ The error text usually names which of these happened:
 latency or the failure code. A failed test means the address, the key or the
 provider, not the manuscript.
 
+## AI is switched off
+
+**"AI is switched off for this account. The way back runs through Settings →
+AI rules."** The continuation chip reads „KI ist ausgeschaltet" (AI is
+switched off); the AI rules card carries the same title. This is the user's
+own switch, not a broken configuration: every AI action refuses with the same
+message — continuation, extraction, the consistency check, the interview and
+the source search are switched off until you turn them back on.
+
+The fix is the switch itself. Open **Settings → AI rules**; the driver card in
+the **System diagnostics** section reads **Turn AI back on**
+(„KI wieder einschalten"). Switching on needs no confirmation. If no provider
+is configured yet, the card then reads **No model configured** and links to
+the provider section, where a provider and a model are added. Switching AI off
+again goes through the same confirmation as the project setup
+(„Ohne KI fortfahren?").
+
+A fresh install reaches this state deliberately: the setup wizard's
+**Continue without AI** link („Ohne KI fortfahren") sets the instance up
+without AI after a confirmation, and the same switch is its way back.
+
 ## A model or task is not configured
 
 - **"No AI provider is configured for this task yet."** Assign a model to the
