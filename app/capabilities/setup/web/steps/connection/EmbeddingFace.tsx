@@ -37,8 +37,11 @@ import type { WizardPatch, WizardState } from "../../wizardState";
  * Honest states throughout (the settings section's rules, same boards'
  * authority): a download the face never asked is not drawn; the download
  * board's „aktuelle Datei" line is not ported — no wire answer serves the
- * current file; failures and the failed presets-style reads appear in the
- * app's usual notice form.
+ * current file; the catalogue read's failure notice belongs to the
+ * catalogue mode — the own endpoint form stays usable whatever the read
+ * answered; a running download is its entry's own face, and the other
+ * cards keep theirs while it runs; failures and the failed presets-style
+ * reads appear in the app's usual notice form.
  */
 
 /** The shell's focus ring, every control this face offers. */
@@ -102,13 +105,16 @@ export function EmbeddingFace({
   const [catalog, setCatalog] = useState<CatalogEntry[] | null>(null);
   const [catalogFailed, setCatalogFailed] = useState(false);
   const [probe, setProbe] = useState<Probe>(IDLE);
-  const [jobId, setJobId] = useState<string | null>(null);
-  const [jobFailed, setJobFailed] = useState(false);
+  // The running download is anchored to its entry — id and the entry it is
+  // about — so the progress face renders on that card, selected or not,
+  // with that entry's bytes; selection stays free during the job.
+  const [job, setJob] = useState<{ id: string; entryId: string } | null>(null);
+  const [failedEntryId, setFailedEntryId] = useState<string | null>(null);
   const [progress, setProgress] = useState(0);
-  // The download ask's own in-flight flag: the button closes the moment the
-  // ask fires, so a double click cannot enqueue two jobs — the poll takes
-  // over once the 202 names the job.
-  const [downloadBusy, setDownloadBusy] = useState(false);
+  // The download ask's own in-flight flag, anchored the same way: the clicked
+  // button closes the moment its ask fires, so a double click cannot enqueue
+  // two jobs — the poll takes over once the 202 names the job.
+  const [busyEntryId, setBusyEntryId] = useState<string | null>(null);
   const [licence, setLicence] = useState(false);
   const mountedRef = useRef(true);
   const probeSeq = useRef(0);
@@ -186,7 +192,9 @@ export function EmbeddingFace({
   const catalogMode = state.embedMode === "catalog";
   const gated = selected !== null && selected.license_requires_acceptance && selected.license_accepted_at === null;
   const downloadBlocked = gated && !licence;
-  const downloading = jobId !== null || downloadBusy;
+  // One download at a time: every download button closes behind any ask or
+  // running job. The faces themselves are per-entry (see `downloadingHere`).
+  const downloading = job !== null || busyEntryId !== null;
 
   /** The by-value probe. Catalogue mode posts the entry's id — the check is
    *  the activation's own; endpoint mode posts the form by value. The key
@@ -239,12 +247,13 @@ export function EmbeddingFace({
   }
 
   /** The wizard's own download: the acceptance rides the ask, the 202 hands
-   *  back the job, and the card polls it until it settles. The ask closes
-   *  the button behind itself; a settled job re-asks the catalogue, so the
-   *  card's chip tells the fresh truth. */
+   *  back the job — anchored to the entry it installs — and the card polls
+   *  it until it settles. The ask closes the button behind itself; a failed
+   *  ask names itself on that entry's card; a settled job re-asks the
+   *  catalogue, so the card's chip tells the fresh truth. */
   function askDownload(entry: CatalogEntry) {
-    setJobFailed(false);
-    setDownloadBusy(true);
+    setFailedEntryId(null);
+    setBusyEntryId(entry.id);
     void (async () => {
       try {
         const { data, response } = await client.POST("/api/setup/embeddings/{entry_id}/download", {
@@ -252,50 +261,50 @@ export function EmbeddingFace({
           body: { accept_license: licence || entry.license_accepted_at !== null },
         });
         if (!mountedRef.current) return;
-        if (response.ok && data) setJobId(data.job_id);
-        else setJobFailed(true);
+        if (response.ok && data) setJob({ id: data.job_id, entryId: entry.id });
+        else setFailedEntryId(entry.id);
       } catch {
-        if (mountedRef.current) setJobFailed(true);
+        if (mountedRef.current) setFailedEntryId(entry.id);
       } finally {
-        if (mountedRef.current) setDownloadBusy(false);
+        if (mountedRef.current) setBusyEntryId(null);
       }
     })();
   }
 
   // The installation job's poll: one ask on set, then on a timer, until the
   // job settles. done re-asks the catalogue (the state flips to ready);
-  // failed names itself on the card and keeps the card's own story. A poll
-  // that outlives the face is dropped.
+  // failed names itself on the job's own card and keeps the card's story. A
+  // poll that outlives the face is dropped.
   useEffect(() => {
-    if (jobId === null) return;
+    if (job === null) return;
     let gone = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
     const poll = async () => {
       try {
         const { data, response } = await client.GET("/api/setup/embeddings/downloads/{job_id}", {
-          params: { path: { job_id: jobId } },
+          params: { path: { job_id: job.id } },
         });
         if (gone) return;
         if (!response.ok || !data) {
-          setJobId(null);
-          setJobFailed(true);
+          setJob(null);
+          setFailedEntryId(job.entryId);
           return;
         }
         if (data.status === "done") {
-          setJobId(null);
+          setJob(null);
           setProgress(100);
           void reload();
         } else if (data.status === "failed") {
-          setJobId(null);
-          setJobFailed(true);
+          setJob(null);
+          setFailedEntryId(job.entryId);
         } else {
           if (data.progress !== null) setProgress(data.progress);
           timer = setTimeout(() => void poll(), POLL_MS);
         }
       } catch {
         if (!gone) {
-          setJobId(null);
-          setJobFailed(true);
+          setJob(null);
+          setFailedEntryId(job.entryId);
         }
       }
     };
@@ -304,7 +313,7 @@ export function EmbeddingFace({
       gone = true;
       if (timer !== null) clearTimeout(timer);
     };
-  }, [jobId, reload]);
+  }, [job, reload]);
 
   return (
     <div className="space-y-4">
@@ -339,8 +348,10 @@ export function EmbeddingFace({
         </button>
       </div>
 
-      {catalogFailed ? (
-        // The catalogue read failed: the app's usual notice, not silence.
+      {catalogMode && catalogFailed ? (
+        // The catalogue read failed: the app's usual notice, not silence —
+        // in catalogue mode. The own endpoint form below stays usable
+        // regardless of the read's outcome.
         <div role="alert" className="rounded border border-danger/40 bg-panel px-3 py-2">
           <p className="text-meta text-danger">{t("setup.connection.embed.readFailed")}</p>
         </div>
@@ -355,6 +366,12 @@ export function EmbeddingFace({
             const licensed = entry.license_accepted_at !== null;
             const entryGated = entry.license_requires_acceptance && !licensed;
             const downloadable = entry.state === "absent" || entry.state === "partial";
+            // The faces are the entry's own: the progress block and the
+            // failure chip belong to the card they are about, selected or
+            // not — selection stays free while a download runs.
+            const downloadingHere =
+              (job !== null && job.entryId === entry.id) || busyEntryId === entry.id;
+            const failedHere = failedEntryId === entry.id;
             return (
               <article
                 key={entry.id}
@@ -364,7 +381,7 @@ export function EmbeddingFace({
                   isSelected
                     ? "border-primary ring-1 ring-primary/15"
                     : "border-border hover:bg-panel"
-                } ${downloading && isSelected ? "cursor-default" : ""}`}
+                } ${downloadingHere ? "cursor-default" : ""}`}
               >
                 <div className="space-y-1.5">
                   <div className="flex items-start justify-between gap-2">
@@ -490,7 +507,7 @@ export function EmbeddingFace({
                 </div>
 
                 <div className="flex flex-col items-start gap-1.5 border-t border-rule pt-3">
-                  {isSelected && downloading ? (
+                  {downloadingHere ? (
                     <div className="w-full space-y-1.5" data-testid={`embed-downloading-${entry.id}`}>
                       <div className="flex items-center gap-2.5">
                         <div className="h-2 flex-1 overflow-hidden rounded-full bg-surface-container">
@@ -512,7 +529,7 @@ export function EmbeddingFace({
                     </div>
                   ) : (
                     <>
-                      {jobFailed && isSelected && (
+                      {failedHere && (
                         <span className={`${CHIP} bg-danger/10 text-danger`}>
                           {t("setup.connection.embed.downloadFailed")}
                         </span>
@@ -568,8 +585,9 @@ export function EmbeddingFace({
                   )}
 
                   {/* The probe strip on the selected card — the boards'
-                      three states; the entry must be on disk to be probed. */}
-                  {isSelected && !downloading && (
+                      three states; the entry must be on disk to be probed.
+                      An unrelated card's download does not close it. */}
+                  {isSelected && !downloadingHere && (
                     <div className="mt-1 flex w-full items-center border-t border-rule pt-3">
                       {probe.status === "failed" ? (
                         <div className="flex w-full flex-col gap-3 rounded-lg border border-danger/35 bg-danger/10 px-3.5 py-2.5 sm:flex-row sm:items-center sm:justify-between">

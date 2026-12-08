@@ -504,6 +504,57 @@ describe("the connection step — the embedding face", () => {
     expect(address(router).embedMode).toBeUndefined();
   });
 
+  it("keeps the own endpoint usable when the catalogue read fails", async () => {
+    // The read failure's notice belongs to the catalogue mode — the own
+    // endpoint form is the independent way through, so a user whose endpoint
+    // works can complete the step whatever the catalogue answered.
+    api.GET.mockImplementation(async (path: string) => {
+      if (path === "/api/settings") {
+        return { data: { locale: null, theme: null }, response: ok() };
+      }
+      if (path === "/api/setup/status") {
+        return { data: { complete: false }, response: ok() };
+      }
+      if (path === "/api/settings/presets") {
+        return { data: PRESETS, response: ok() };
+      }
+      if (path === "/api/settings/embedding-catalog") {
+        return { error: { detail: "boom" }, response: new Response(null, { status: 500 }) };
+      }
+      throw new Error(`unexpected request: ${path}`);
+    });
+    renderConnection();
+
+    // Catalogue mode: the notice says so.
+    expect(await screen.findByText(de["setup.connection.embed.readFailed"])).toBeTruthy();
+
+    // The own entry: the notice goes, the form is typeable and the probe
+    // answers by value.
+    fireEvent.click(endpointTab());
+    await waitFor(
+      () =>
+        expect(
+          document.querySelector("section[aria-labelledby='connection-embed-title']")?.textContent,
+        ).toContain(de["setup.connection.embed.endpoint.baseUrl"]),
+      { timeout: 10000 },
+    );
+    expect(screen.queryByText(de["setup.connection.embed.readFailed"])).toBeNull();
+    const embedUrl = embedSection().getByLabelText(
+      de["setup.connection.embed.endpoint.baseUrl"],
+    ) as HTMLInputElement;
+    fireEvent.change(embedUrl, { target: { value: "http://127.0.0.1:11434/v1" } });
+    const embedModel = embedSection().getByLabelText(
+      de["setup.connection.embed.endpoint.model"],
+    ) as HTMLInputElement;
+    fireEvent.change(embedModel, { target: { value: "nomic-embed-text" } });
+    scriptEmbedProbe({ ok: true, dim: 1024 });
+    const probe = screen.getByTestId("embed-endpoint-probe") as HTMLButtonElement;
+    await waitFor(() => expect(probe.hasAttribute("disabled")).toBe(false));
+    fireEvent.click(probe);
+    expect(await screen.findByText(t("setup.connection.embed.ok", { dim: 1024, ms: 186 })))
+      .toBeTruthy();
+  });
+
   it("gates the download behind the acceptance checkbox — D2's always-shown gate", async () => {
     const router = renderConnection();
     await waitFor(() => expect(address(router)).toMatchObject({ catalog: GEMMA }), {
@@ -595,6 +646,69 @@ describe("the connection step — the embedding face", () => {
     await screen.findByText(t("setup.connection.embed.verified", { size: "330 MB" }));
     await waitFor(() => expect(embedProbe().hasAttribute("disabled")).toBe(false));
     expect(polls).toBeGreaterThanOrEqual(2);
+  });
+
+  it("keeps the running download on its own card while the selection moves", async () => {
+    // The progress is the job entry's face — its own card, its own bytes,
+    // selected or not — and the other card keeps its normal states while
+    // the job runs.
+    api.POST.mockImplementation(async (path: string) => {
+      if (path === "/api/setup/embeddings/{entry_id}/download") {
+        return { data: { job_id: "job-anchor" }, response: new Response(null, { status: 202 }) };
+      }
+      throw new Error(`unexpected POST: ${path}`);
+    });
+    api.GET.mockImplementation(async (path: string) => {
+      if (path === "/api/settings/embedding-catalog") {
+        return { data: catalogFixture, response: ok() };
+      }
+      if (path === "/api/settings") {
+        return { data: { locale: null, theme: null }, response: ok() };
+      }
+      if (path === "/api/setup/status") {
+        return { data: { complete: false }, response: ok() };
+      }
+      if (path === "/api/settings/presets") {
+        return { data: PRESETS, response: ok() };
+      }
+      if (path === "/api/setup/embeddings/downloads/{job_id}") {
+        // Running for the test's whole budget: the face stays on the job's
+        // card whatever the selection does.
+        return {
+          data: { id: "job-anchor", kind: "embedding-download", status: "running", progress: 40, error: null, result: null },
+          response: ok(),
+        };
+      }
+      throw new Error(`unexpected request: ${path}`);
+    });
+    const router = renderConnection();
+    await waitFor(() => expect(address(router)).toMatchObject({ catalog: GEMMA }), {
+      timeout: 10000,
+    });
+    await screen.findByTestId(`embed-card-${GEMMA}`, undefined, { timeout: 10000 });
+
+    fireEvent.click(embedLicence());
+    fireEvent.click(embedDownload());
+
+    // The job runs on the gated entry; its face carries GEMMA's own bytes.
+    await screen.findByTestId(`embed-downloading-${GEMMA}`);
+    await screen.findByText(t("setup.connection.embed.progress", { done: 132, total: 330 }));
+
+    // The selection moves while the job runs: the downloading face stays on
+    // GEMMA with its own numbers, and GRANITE keeps its normal states — its
+    // own chip and its download button (closed while any job runs), no
+    // progress block.
+    fireEvent.click(screen.getByTestId(`embed-card-${GRANITE}`));
+    await waitFor(() => expect(address(router)).toMatchObject({ catalog: GRANITE }), {
+      timeout: 10000,
+    });
+    expect(screen.getByTestId(`embed-downloading-${GEMMA}`)).toBeTruthy();
+    expect(screen.getByText(t("setup.connection.embed.progress", { done: 132, total: 330 })))
+      .toBeTruthy();
+    expect(screen.queryByTestId(`embed-downloading-${GRANITE}`)).toBeNull();
+    expect(screen.getByText(de["setup.connection.embed.notDownloaded"])).toBeTruthy();
+    const graniteDownload = screen.getByTestId(`embed-download-${GRANITE}`) as HTMLButtonElement;
+    expect(graniteDownload.hasAttribute("disabled")).toBe(true);
   });
 
   it("probes the catalogue entry by value and shows the green face", async () => {
