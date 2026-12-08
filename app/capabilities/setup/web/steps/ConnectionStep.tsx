@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 
 import { useTranslation } from "@shell/lib/i18n";
 import { usePageTitle } from "@shell/lib/pageTitle";
+import { AiOffDialog } from "@shell/ui/aiOffDialog";
 import { Icon } from "@shell/ui/icons";
 
 import { resetSecrets, setSecrets } from "../connectionSecrets";
@@ -42,6 +43,7 @@ export function ConnectionStep() {
   const { state, update } = useWizardState("/setup/connection");
   const [llmGreen, setLlmGreen] = useState(false);
   const [embedGreen, setEmbedGreen] = useState(false);
+  const [aiOffOpen, setAiOffOpen] = useState(false);
   usePageTitle(t("setup.connection"));
   const complete = llmGreen && embedGreen;
 
@@ -56,11 +58,26 @@ export function ConnectionStep() {
 
   /** The gate opened: provisioning may take the keys. The store carries
    *  them across the route change; nothing of them ever touches the
-   *  address. „Ohne KI fortfahren" (Task 9) records `ready: false` instead
-   *  — there is nothing to take. */
+   *  address — and a stale „ohne KI" flag is cleared, so the provisioning
+   *  step provisions the connection this gate just verified. */
   function proceed() {
     setSecrets({ ready: true });
-    void navigate({ to: "/setup/provisioning", search: true });
+    void navigate({
+      to: "/setup/provisioning",
+      search: (prev: Record<string, unknown>) => ({ ...prev, "ohne-ki": undefined }),
+    });
+  }
+
+  /** The explicit way out (board 8's confirmation): the acknowledged
+   *  checkbox answered, the flag rides the address and the store says not
+   *  ready — the provisioning step provisions with `ai_disabled`. */
+  function proceedWithoutAi() {
+    setAiOffOpen(false);
+    setSecrets({ ready: false });
+    void navigate({
+      to: "/setup/provisioning",
+      search: (prev: Record<string, unknown>) => ({ ...prev, "ohne-ki": 1 }),
+    });
   }
 
   return (
@@ -91,28 +108,39 @@ export function ConnectionStep() {
             the by-value probe (LlmFace). */}
         <LlmFace state={state} update={update} onGreen={setLlmGreen} />
 
-        {/* The embedding half's shell; the face inside is Task 9's and
-            reports its green through the gate's second half. */}
+        {/* The embedding half's card — the boards' section shell with the
+            face inside (catalogue cards or the endpoint form, the download
+            with its progress, the by-value probe). */}
         <section
           aria-labelledby="connection-embed-title"
           className="rounded-xl border border-border bg-card p-6 shadow-sm"
         >
-          <div>
-            <h2
-              id="connection-embed-title"
-              className="text-title font-semibold tracking-tight text-foreground"
-            >
-              {t("setup.connection.embed.title")}
-            </h2>
-            <p className="mt-0.5 text-body text-muted">{t("setup.connection.embed.body")}</p>
+          <div className="mb-4 flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <h2
+                id="connection-embed-title"
+                className="text-title font-semibold tracking-tight text-foreground"
+              >
+                {t("setup.connection.embed.title")}
+              </h2>
+              <p className="mt-0.5 text-body text-muted">{t("setup.connection.embed.body")}</p>
+            </div>
           </div>
-          <EmbeddingFace onGreen={setEmbedGreen} />
+          <EmbeddingFace state={state} update={update} onGreen={setEmbedGreen} />
         </section>
 
-        {/* 3. The action row — the boards': the explicit way out arrives
-            with Task 9 at the left; until then the gated "Weiter" stands at
-            the right alone. */}
-        <div className="flex flex-col items-start justify-end gap-4 sm:flex-row sm:items-start">
+        {/* 3. The action row — the boards': the explicit way out at the
+            left, the gated "Weiter" at the right. */}
+        <div className="flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-start">
+          <button
+            type="button"
+            id="without-ai"
+            data-testid="without-ai"
+            onClick={() => setAiOffOpen(true)}
+            className={`py-1 text-label font-medium text-muted transition-colors hover:text-foreground ${FOCUS}`}
+          >
+            {t("setup.connection.withoutAi")}
+          </button>
           <div className="flex w-full flex-col items-start gap-1.5 sm:w-auto sm:items-end">
             <button
               type="button"
@@ -135,6 +163,16 @@ export function ConnectionStep() {
           </div>
         </div>
       </div>
+
+      {/* The explicit exception's confirmation — board 8, one shared text
+          with the AI-rules switch that arrives with PR 3d. */}
+      {aiOffOpen && (
+        <AiOffDialog
+          openerId="without-ai"
+          onClose={() => setAiOffOpen(false)}
+          onContinue={proceedWithoutAi}
+        />
+      )}
 
       {/* 4. The grounded literary footer, the wizard's shared chrome */}
       <footer className="mt-auto w-full border-t border-border bg-surface-container-low py-4">

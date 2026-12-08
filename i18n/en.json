@@ -1,4 +1,11 @@
 {
+  "app.aiOff.acknowledge": "I understand which features stay switched off without AI.",
+  "app.aiOff.back": "Back",
+  "app.aiOff.continue": "Continue",
+  "app.aiOff.continueHint": "Continue unlocks with the check mark.",
+  "app.aiOff.title": "Continue without AI?",
+  "app.aiOff.warning": "Without a language model, continuation, extraction, the consistency checks and the interview do not work. Without an embedding model, source search does not work. Narrare is then a tool for writing, planning and knowledge only.",
+  "app.aiOff.wayBack": "You can turn AI back on any time in the AI rules.",
   "app.title": "Narrare",
   "cover.anonymous": "Anonymous",
   "cover.genre.fallback": "Tabula Rasa",

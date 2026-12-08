@@ -71,9 +71,12 @@ export interface WizardState {
   llmKind: LlmKind | null;
   llmUrl: string;
   llmModel: string;
-  /** The embedding endpoint's fields, for the `endpoint` mode. */
+  /** The embedding endpoint's fields, for the `endpoint` mode. The key is
+   *  *not* here: keys ride `connectionSecrets.ts`, never the address. */
   embedUrl: string;
   embedModel: string;
+  /** The endpoint's optional truncation hint (the wire's `dimensions`). */
+  embedDimensions: number | null;
 }
 
 /**
@@ -173,6 +176,10 @@ export function readWizardState(search: Record<string, unknown>): WizardState {
 
   const words = toInt(search.words);
   const canon = toInt(search.canon);
+  // The endpoint's truncation hint: a positive integer (the wire's own
+  // bound), or null — the field is optional.
+  const parsedDimensions = toInt(search.embedDimensions);
+  const dimensions = parsedDimensions !== null && parsedDimensions >= 1 ? parsedDimensions : null;
 
   return {
     title: typeof search.title === "string" ? search.title : "",
@@ -196,6 +203,7 @@ export function readWizardState(search: Record<string, unknown>): WizardState {
     llmModel: typeof search.llmModel === "string" ? search.llmModel : "",
     embedUrl: typeof search.embedUrl === "string" ? search.embedUrl : "",
     embedModel: typeof search.embedModel === "string" ? search.embedModel : "",
+    embedDimensions: dimensions,
   };
 }
 
@@ -231,6 +239,7 @@ export function wizardSearch(state: WizardState): Record<string, string | number
     llmModel: state.llmModel.trim() === "" ? undefined : state.llmModel,
     embedUrl: state.embedUrl.trim() === "" ? undefined : state.embedUrl,
     embedModel: state.embedModel.trim() === "" ? undefined : state.embedModel,
+    embedDimensions: state.embedDimensions ?? undefined,
   };
 }
 
