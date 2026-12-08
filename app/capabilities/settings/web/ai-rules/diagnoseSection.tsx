@@ -25,7 +25,7 @@
  *   static 401/502 examples are faces of these cards, rendered only when a
  *   real failure stands behind them.
  */
-import { useState } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 
 import type { Model } from "@shell/lib/api/client";
 import { failureKey } from "@shell/lib/api/errors";
@@ -41,13 +41,16 @@ const FOCUS =
 
 /** The board's toggle row: the label with its hint sentence, and the switch
  *  that mirrors the flag. `on` is the flag's truth; the track and the knob
- *  take the board's two states (`p3-ki-aus`, its script's own classes). */
+ *  take the board's two states (`p3-ki-aus`, its script's own classes). The
+ *  control's ref rides out to the card: a landed toggle re-mounts the row on
+ *  the other card branch, and the keyboard comes back to the new switch. */
 function MasterSwitchRow({
   labelKey,
   hintKey,
   on,
   busy,
   error,
+  controlRef,
   onToggle,
 }: {
   labelKey: MessageKey;
@@ -58,6 +61,7 @@ function MasterSwitchRow({
    *  app's usual notice form: the mapped sentence, standing under the row it
    *  came from. */
   error: WireError | null;
+  controlRef: RefObject<HTMLButtonElement | null>;
   onToggle: () => void;
 }) {
   const t = useTranslation();
@@ -78,6 +82,7 @@ function MasterSwitchRow({
           type="button"
           role="switch"
           data-testid="ai-master-switch"
+          ref={controlRef}
           aria-checked={on}
           disabled={busy}
           onClick={onToggle}
@@ -105,6 +110,27 @@ export function DiagnoseSection({ models }: { models: Model[] }) {
   const testModel = useTestModel();
   const setAiDisabled = useSetAiDisabled();
   const [confirmOffOpen, setConfirmOffOpen] = useState(false);
+  // The toggle's keyboard hand-back: the word the write left behind, held
+  // until the driver read answers it. The card swap then re-mounts the
+  // switch row, and the focus lands on the new control — a keyboard user
+  // keeps their place across the state change (no focus on first mount:
+  // only a toggle sets the wait). A refused write clears the wait — nothing
+  // moves, so nothing should take the focus.
+  const switchControlRef = useRef<HTMLButtonElement | null>(null);
+  const [awaitedKind, setAwaitedKind] = useState<string | null>(null);
+
+  function toggleAi(next: boolean) {
+    setAwaitedKind(kind ?? null);
+    setAiDisabled.mutate({ ai_disabled: next }, { onError: () => setAwaitedKind(null) });
+  }
+
+  useEffect(() => {
+    if (awaitedKind === null) return;
+    const landed = driver.data?.kind;
+    if (landed === undefined || landed === awaitedKind) return;
+    switchControlRef.current?.focus();
+    setAwaitedKind(null);
+  }, [awaitedKind, driver.data?.kind]);
 
   const failing = models.filter((model) => model.last_error_code !== null);
   const showDriverCard = driver.isSuccess;
@@ -146,7 +172,8 @@ export function DiagnoseSection({ models }: { models: Model[] }) {
                   on={false}
                   busy={setAiDisabled.isPending}
                   error={setAiDisabled.error}
-                  onToggle={() => setAiDisabled.mutate({ ai_disabled: false })}
+                  controlRef={switchControlRef}
+                  onToggle={() => toggleAi(false)}
                 />
               </div>
             </div>
@@ -206,6 +233,7 @@ export function DiagnoseSection({ models }: { models: Model[] }) {
               on
               busy={setAiDisabled.isPending}
               error={setAiDisabled.error}
+              controlRef={switchControlRef}
               onToggle={() => setConfirmOffOpen(true)}
             />
           </article>
@@ -249,7 +277,7 @@ export function DiagnoseSection({ models }: { models: Model[] }) {
           onClose={() => setConfirmOffOpen(false)}
           onContinue={() => {
             setConfirmOffOpen(false);
-            setAiDisabled.mutate({ ai_disabled: true });
+            toggleAi(true);
           }}
         />
       )}

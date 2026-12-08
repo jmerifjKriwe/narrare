@@ -177,6 +177,8 @@ def test_the_diagnose_card_switches_ai_on_at_once_and_off_through_the_dialog(
         "href", "#sektion-provider"
     )
     expect(card.get_by_role("switch", name=SWITCH_OFF)).to_have_attribute("aria-checked", "true")
+    # The card swap re-mounted the row; the keyboard keeps its place.
+    expect(card.get_by_role("switch", name=SWITCH_OFF)).to_be_focused()
     with _api() as client:
         driver = client.get("/api/settings/driver")
         assert driver.status_code == 200, driver.text
@@ -206,6 +208,8 @@ def test_the_diagnose_card_switches_ai_on_at_once_and_off_through_the_dialog(
     card = page.get_by_test_id("driver-card")
     expect(card).to_have_attribute("data-driver-kind", "disabled")
     expect(card.get_by_role("heading", name=OFF_FACE_TITLE)).to_be_visible()
+    # Same hand-back on the way off: the new switch owns the focus.
+    expect(card.get_by_role("switch", name=SWITCH_ON)).to_be_focused()
     assert _rows("SELECT ai_disabled FROM users") == [(True,)]
     assert_accessible(page)
 

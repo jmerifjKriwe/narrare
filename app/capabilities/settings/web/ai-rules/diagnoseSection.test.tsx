@@ -136,8 +136,11 @@ describe("the switch's two directions", () => {
     expect(within(card).getByText(de["settings.ai.diag.unconfiguredTitle"])).toBeTruthy();
     const link = within(card).getByRole("link");
     expect(link.getAttribute("href")).toBe("#sektion-provider");
-    // The switch followed the flag: on.
-    expect(within(card).getByTestId("ai-master-switch").getAttribute("aria-checked")).toBe("true");
+    // The switch followed the flag: on. And the keyboard keeps its place:
+    // the new row's control owns the focus the old one lost to the swap.
+    const mountedSwitch = within(card).getByTestId("ai-master-switch");
+    expect(mountedSwitch.getAttribute("aria-checked")).toBe("true");
+    expect(document.activeElement).toBe(mountedSwitch);
   });
 
   it("on→off opens the shared confirmation and patches nothing until it stands", async () => {
@@ -165,7 +168,11 @@ describe("the switch's two directions", () => {
     await waitFor(() =>
       expect(screen.getByTestId("driver-card").getAttribute("data-driver-kind")).toBe("disabled"),
     );
-    expect(within(screen.getByTestId("driver-card")).getByTestId("ai-master-switch").getAttribute("aria-checked")).toBe("false");
+    const card = screen.getByTestId("driver-card");
+    const mountedSwitch = within(card).getByTestId("ai-master-switch");
+    expect(mountedSwitch.getAttribute("aria-checked")).toBe("false");
+    // The card swap re-mounted the row; the keyboard stays on the switch.
+    expect(document.activeElement).toBe(mountedSwitch);
     // The dialog answered: it is gone.
     expect(screen.queryByRole("dialog")).toBeNull();
   });
