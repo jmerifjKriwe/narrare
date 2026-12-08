@@ -14,7 +14,10 @@ import type { WizardPatch, WizardState } from "../../wizardState";
  * The connection step's embedding face (spec §5.6, boards 1–4 and 7 of the
  * `narrare-connection-step` round): the catalogue cards from
  * `GET /api/settings/embedding-catalog` — the catalogue's first entry is the
- * preselected card —, the acceptance checkbox that always shows on a gated,
+ * preselected card, its radio riding the selection dot (a radio that wrapped
+ * the whole card would nest the licence link, the acceptance checkbox and
+ * the buttons inside an interactive role; the card itself stays the pointer
+ * click surface) —, the acceptance checkbox that always shows on a gated,
  * selected card (owner decision 2026-12-07, D2 — face 2 is the canonical
  * gate drawing), the download through the wizard's own doors
  * (`POST /api/setup/embeddings/{entry_id}/download`, progress polled on
@@ -352,34 +355,47 @@ export function EmbeddingFace({
               <article
                 key={entry.id}
                 data-testid={`embed-card-${entry.id}`}
-                role="radio"
-                aria-checked={isSelected}
-                aria-labelledby={`embed-card-${entry.id}-name`}
                 onClick={() => choose(entry.id)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter" || event.key === " ") {
-                    event.preventDefault();
-                    choose(entry.id);
-                  }
-                }}
-                tabIndex={0}
                 className={`flex cursor-pointer flex-col justify-between gap-3 rounded-xl border bg-card p-4 shadow-sm transition-colors ${
                   isSelected
                     ? "border-primary ring-1 ring-primary/15"
-                    : `border-border hover:bg-panel ${FOCUS}`
+                    : "border-border hover:bg-panel"
                 } ${downloading && isSelected ? "cursor-default" : ""}`}
               >
                 <div className="space-y-1.5">
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex items-center gap-2">
-                      <span
-                        aria-hidden="true"
-                        className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full border ${
+                      {/* The selection control is the card's radio — the dot,
+                          named by the card title — not the whole card: a radio
+                          wrapping the card would nest the licence link, the
+                          acceptance checkbox and the download/probe buttons
+                          inside an interactive role (axe nested-interactive).
+                          The card stays the pointer click surface; this is its
+                          keyboard-reachable radio. */}
+                      <div
+                        role="radio"
+                        aria-checked={isSelected}
+                        aria-labelledby={`embed-card-${entry.id}-name`}
+                        tabIndex={0}
+                        data-testid={`embed-choice-${entry.id}`}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          choose(entry.id);
+                        }}
+                        onKeyDown={(event) => {
+                          if (event.key === "Enter" || event.key === " ") {
+                            event.preventDefault();
+                            choose(entry.id);
+                          }
+                        }}
+                        className={`flex h-4 w-4 shrink-0 cursor-pointer items-center justify-center rounded-full border ${FOCUS} ${
                           isSelected ? "border-primary" : "border-outline-variant"
                         }`}
                       >
-                        {isSelected && <span className="h-2 w-2 rounded-full bg-primary" />}
-                      </span>
+                        {isSelected && (
+                          <span aria-hidden="true" className="h-2 w-2 rounded-full bg-primary" />
+                        )}
+                      </div>
                       <h3
                         id={`embed-card-${entry.id}-name`}
                         className="text-emph font-semibold text-foreground"
