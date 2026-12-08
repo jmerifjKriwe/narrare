@@ -180,6 +180,9 @@ describe("the provisioning step — the one POST", () => {
       body: {
         novel_title: "Der Klang des Eises",
         demo: undefined,
+        // The way forward is stated explicitly (Task 7's contract); Tasks
+        // 8/9 replace it with the connection payload the step collects.
+        ai_disabled: true,
         genre: "Science Fiction & Speculative, Mystery & Noir",
         target_words: 80000,
         author_typology: "plantser",
@@ -215,6 +218,8 @@ describe("the provisioning step — the one POST", () => {
         dramatic_form: "three-act",
         ai_role: "lektor",
         canon_strictness: 3,
+        // The explicit no-AI way forward, as the component posts it.
+        ai_disabled: true,
       },
       signal: expect.any(AbortSignal),
     });

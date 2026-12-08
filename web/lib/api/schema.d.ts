@@ -1494,6 +1494,59 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/setup/embeddings/downloads/{job_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Installation Download
+         * @description The installation job's state, for the wizard's progress poll.
+         *
+         *     Only an ownerless download answers: a user's own job is the generic
+         *     jobs read's business and any other id is the scoped 404. The closed
+         *     door stands before the look — after setup the wizard no longer polls
+         *     here, and the answer is the same 409 the enqueue gives.
+         */
+        get: operations["read_installation_download_api_setup_embeddings_downloads__job_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/setup/embeddings/{entry_id}/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Download Embedding Model
+         * @description Enqueue the wizard's installation download and answer 202 with its job.
+         *
+         *     The request only enqueues (D14): the download runs in the job lane, its
+         *     progress on the job the wizard polls. The refusals are the catalog
+         *     download's own — unknown 404, licence and unpinned 422, a busy lane the
+         *     coded 409 naming the holder — and the closed door stands before them:
+         *     once a user row exists, setup already ran, and the settings surface's
+         *     download is the door (409 ``setup already complete``, the same answer
+         *     the setup call gives).
+         */
+        post: operations["download_embedding_model_api_setup_embeddings__entry_id__download_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/setup/status": {
         parameters: {
             query?: never;
@@ -2334,6 +2387,49 @@ export interface components {
             reason: string;
         };
         /**
+         * ConnectionLLM
+         * @description The connection's language-model half: the endpoint facts, the typed model.
+         *
+         *     The model is typed, never discovered — no user exists to discover for.
+         *     ``preset_id`` names the preset the form was filled from; the service
+         *     uses its label for the display name when ``name`` is absent (Frage 3:
+         *     never a raw preset id on the screen). ``api_key`` is write-only, like
+         *     every key field; the column holds what the two-tier store returned.
+         */
+        ConnectionLLM: {
+            /**
+             * Api Key
+             * @default
+             */
+            api_key: string;
+            /** Base Url */
+            base_url?: string | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "openai-chat" | "anthropic";
+            /** Model */
+            model: string;
+            /** Models Url */
+            models_url?: string | null;
+            /** Name */
+            name?: string | null;
+            /** Preset Id */
+            preset_id?: string | null;
+            /** Vendor */
+            vendor?: string | null;
+        };
+        /**
+         * ConnectionRequest
+         * @description The wizard's connection: the language-model half and the embedding half.
+         */
+        ConnectionRequest: {
+            /** Embedding */
+            embedding: components["schemas"]["EmbeddingCatalogConnection"] | components["schemas"]["EmbeddingEndpointConnection"];
+            llm: components["schemas"]["ConnectionLLM"];
+        };
+        /**
          * ConsistencyAccepted
          * @description The check's enqueue answer: what to poll.
          */
@@ -2366,15 +2462,38 @@ export interface components {
             title: string;
         };
         /**
-         * DownloadAccepted
-         * @description The 202's answer: the job the UI polls for progress.
+         * DownloadAsk
+         * @description The wizard's download ask: the licence acceptance, for gated entries.
          */
-        DownloadAccepted: {
+        DownloadAsk: {
             /**
-             * Job Id
+             * Accept License
+             * @default false
+             */
+            accept_license: boolean;
+        };
+        /**
+         * DownloadJobRead
+         * @description What the wizard polls: the installation job's state, not its payload.
+         */
+        DownloadJobRead: {
+            /** Error */
+            error: string | null;
+            /**
+             * Id
              * Format: uuid
              */
-            job_id: string;
+            id: string;
+            /** Kind */
+            kind: string;
+            /** Progress */
+            progress: number | null;
+            /** Result */
+            result: {
+                [key: string]: unknown;
+            } | null;
+            /** Status */
+            status: string;
         };
         /**
          * DownloadRequest
@@ -2438,6 +2557,20 @@ export interface components {
             stale_documents: number;
         };
         /**
+         * EmbeddingCatalogConnection
+         * @description The connection's catalogue branch: the entry's id, the optional name.
+         *
+         *     The entry's acceptance rides its download's manifest (the download ask
+         *     carried it), so the provisioning re-prove reads it from there — the
+         *     connection carries no licence field of its own.
+         */
+        EmbeddingCatalogConnection: {
+            /** Catalog Id */
+            catalog_id: string;
+            /** Name */
+            name?: string | null;
+        };
+        /**
          * EmbeddingCatalogProbeRequest
          * @description The probe's catalogue branch: the entry's id, by value — nothing else.
          *
@@ -2449,6 +2582,28 @@ export interface components {
         EmbeddingCatalogProbeRequest: {
             /** Catalog Id */
             catalog_id: string;
+        };
+        /**
+         * EmbeddingEndpointConnection
+         * @description The connection's endpoint branch: the form's fields, nothing discovered.
+         *
+         *     ``dimensions`` is the optional truncation hint the endpoint may honour —
+         *     the same field the settings create form carries.
+         */
+        EmbeddingEndpointConnection: {
+            /**
+             * Api Key
+             * @default
+             */
+            api_key: string;
+            /** Base Url */
+            base_url: string;
+            /** Dimensions */
+            dimensions?: number | null;
+            /** Model */
+            model: string;
+            /** Name */
+            name?: string | null;
         };
         /**
          * EmbeddingEndpointProbeRequest
@@ -4336,12 +4491,18 @@ export interface components {
         };
         /** SetupRequest */
         SetupRequest: {
+            /**
+             * Ai Disabled
+             * @default false
+             */
+            ai_disabled: boolean;
             /** Ai Role */
             ai_role?: string | null;
             /** Author Typology */
             author_typology?: string | null;
             /** Canon Strictness */
             canon_strictness?: number | null;
+            connection?: components["schemas"]["ConnectionRequest"] | null;
             /** Demo */
             demo?: string | null;
             /** Dramatic Form */
@@ -4816,6 +4977,28 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+        };
+        /**
+         * DownloadAccepted
+         * @description The 202's answer: the job the UI polls for progress.
+         */
+        app__capabilities__settings__schemas__DownloadAccepted: {
+            /**
+             * Job Id
+             * Format: uuid
+             */
+            job_id: string;
+        };
+        /**
+         * DownloadAccepted
+         * @description The 202's answer: the job the wizard polls for progress.
+         */
+        app__capabilities__setup__schemas__DownloadAccepted: {
+            /**
+             * Job Id
+             * Format: uuid
+             */
+            job_id: string;
         };
         /** SceneRead */
         app__capabilities__writing__schemas__SceneRead: {
@@ -6853,7 +7036,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["DownloadAccepted"];
+                    "application/json": components["schemas"]["app__capabilities__settings__schemas__DownloadAccepted"];
                 };
             };
             /** @description Validation Error */
@@ -7470,6 +7653,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SetupResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_installation_download_api_setup_embeddings_downloads__job_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DownloadJobRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    download_embedding_model_api_setup_embeddings__entry_id__download_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                entry_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DownloadAsk"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["app__capabilities__setup__schemas__DownloadAccepted"];
                 };
             };
             /** @description Validation Error */

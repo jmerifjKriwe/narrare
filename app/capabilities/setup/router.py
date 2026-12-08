@@ -15,11 +15,20 @@ from app.capabilities.setup.schemas import (
     SetupResult,
     SetupStatus,
 )
-from app.capabilities.setup.service import AlreadySetUpError, SetupService
+from app.capabilities.setup.service import AlreadySetUpError, ConnectionRefusedError, SetupService
 from app.kernel.db.session import get_session
 from app.kernel.embeddings.download import DownloadRefusedError
+from app.kernel.embeddings.provision import (
+    EmbeddingEntryRefusedError,
+    EmbeddingLicenseMissingError,
+    EmbeddingModelNotReadyError,
+    EmbeddingProbeFailedError,
+    EmbeddingProvisionRefusedError,
+)
 from app.kernel.errors import ErrorCode, coded
 from app.kernel.jobs import JobLaneBusyError
+from app.kernel.llm.provision import ProviderProvisionRefusedError
+from app.kernel.secrets import NoKeyStoreError
 
 router = APIRouter(prefix="/api/setup", tags=["setup"])
 
@@ -57,9 +66,50 @@ async def complete(payload: SetupRequest, service: ServiceDep) -> SetupResult:
             dramatic_form=payload.dramatic_form,
             ai_role=payload.ai_role,
             canon_strictness=payload.canon_strictness,
+            connection=payload.connection,
+            ai_disabled=payload.ai_disabled,
         )
     except AlreadySetUpError:
         raise HTTPException(status_code=409, detail="setup already complete") from None
+    except NoKeyStoreError as error:
+        # Call 14: the race guard the probe cannot replace — the store may
+        # vanish between the wizard's green probe and this commit. The 503
+        # names the remedy, the same shape the settings create answers.
+        raise HTTPException(status_code=503, detail=str(error)) from None
+    except (ProviderProvisionRefusedError, EmbeddingProvisionRefusedError) as error:
+        raise HTTPException(
+            status_code=422,
+            detail=[
+                {
+                    "loc": ["body", field],
+                    "msg": error.message_for(field),
+                    "type": error.type_for(field),
+                }
+                for field in error.fields
+            ],
+        ) from None
+    except EmbeddingEntryRefusedError as error:
+        if error.reason == "unknown":
+            raise HTTPException(status_code=404, detail=error.message) from None
+        raise HTTPException(status_code=422, detail=error.message) from None
+    except EmbeddingLicenseMissingError as error:
+        raise HTTPException(
+            status_code=422,
+            detail={"detail": str(error), "license_id": error.license_id},
+        ) from None
+    except EmbeddingModelNotReadyError as error:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "detail": str(error),
+                "state": error.state,
+                "problems": list(error.problems),
+            },
+        ) from None
+    except EmbeddingProbeFailedError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from None
+    except ConnectionRefusedError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from None
 
 
 @router.post(

@@ -211,6 +211,11 @@ export function ProvisioningStep() {
           body: {
             novel_title: archive !== null ? archive.title : state.title.trim(),
             demo: archive !== null ? archive.slug : undefined,
+            // The way forward, stated explicitly (Task 7's contract: never
+            // neither). Tasks 8/9 replace this with the real connection
+            // payload the connection step collected — until then the
+            // instance's first run continues without AI.
+            ai_disabled: true,
             genre:
               archive !== null
                 ? undefined

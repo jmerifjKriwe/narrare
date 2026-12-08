@@ -45,6 +45,11 @@ from app.kernel.embeddings.catalog import (
 )
 from app.kernel.embeddings.models import EmbeddingProfile
 from app.kernel.embeddings.onnx import OnnxEmbeddingProvider
+from app.kernel.embeddings.openai_compat import (
+    DEFAULT_BATCH_SIZE,
+    OpenAICompatibleEmbeddingProvider,
+    OpenAIEmbeddingSettings,
+)
 from app.kernel.errors import CLEARTEXT_REFUSAL_TYPE
 from app.kernel.vendor import needs_api_key
 
@@ -464,6 +469,35 @@ async def probe_catalog_entry(entry_id: str) -> CatalogEntry:
     entry, directory, _accepted = _refused_entry(entry_id)
     await _load_and_embed(entry, directory)
     return entry
+
+
+async def probe_endpoint(
+    *, base_url: str, api_key: str, model: str, dimensions: int | None = None
+) -> bool:
+    """One short embed against the endpoint by value — nothing stored.
+
+    The provisioning re-prove for the endpoint branch (spec §5.6: the
+    wizard proved it, the server says so too): the gate runs first — the
+    same refusal the create answers with — then one short text goes to the
+    endpoint the form names. The answer is whether it answered; an
+    endpoint's failure raises nothing, the caller carries the sentence.
+    """
+    resolved = base_url.rstrip("/") if base_url else None
+    gate_endpoint(base_url=resolved, has_key=bool(api_key))
+    provider = OpenAICompatibleEmbeddingProvider(
+        OpenAIEmbeddingSettings(
+            base_url=resolved or "",
+            model=model,
+            api_key=api_key,
+            dimensions=dimensions,
+            batch_size=DEFAULT_BATCH_SIZE,
+        )
+    )
+    try:
+        await provider.embed([PROBE_TEXT])
+    except Exception:
+        return False
+    return True
 
 
 async def provision_catalog_profile(

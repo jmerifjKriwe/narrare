@@ -661,6 +661,121 @@
         "title": "ConflictRead",
         "type": "object"
       },
+      "ConnectionLLM": {
+        "description": "The connection's language-model half: the endpoint facts, the typed model.\n\nThe model is typed, never discovered — no user exists to discover for.\n``preset_id`` names the preset the form was filled from; the service\nuses its label for the display name when ``name`` is absent (Frage 3:\nnever a raw preset id on the screen). ``api_key`` is write-only, like\nevery key field; the column holds what the two-tier store returned.",
+        "properties": {
+          "api_key": {
+            "default": "",
+            "title": "Api Key",
+            "type": "string"
+          },
+          "base_url": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Url"
+          },
+          "kind": {
+            "enum": [
+              "openai-chat",
+              "anthropic"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "model": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Model",
+            "type": "string"
+          },
+          "models_url": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Models Url"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "preset_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preset Id"
+          },
+          "vendor": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vendor"
+          }
+        },
+        "required": [
+          "kind",
+          "model"
+        ],
+        "title": "ConnectionLLM",
+        "type": "object"
+      },
+      "ConnectionRequest": {
+        "description": "The wizard's connection: the language-model half and the embedding half.",
+        "properties": {
+          "embedding": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EmbeddingCatalogConnection"
+              },
+              {
+                "$ref": "#/components/schemas/EmbeddingEndpointConnection"
+              }
+            ],
+            "title": "Embedding"
+          },
+          "llm": {
+            "$ref": "#/components/schemas/ConnectionLLM"
+          }
+        },
+        "required": [
+          "llm",
+          "embedding"
+        ],
+        "title": "ConnectionRequest",
+        "type": "object"
+      },
       "ConsistencyAccepted": {
         "description": "The check's enqueue answer: what to poll.",
         "properties": {
@@ -723,19 +838,78 @@
         "title": "DocumentRead",
         "type": "object"
       },
-      "DownloadAccepted": {
-        "description": "The 202's answer: the job the UI polls for progress.",
+      "DownloadAsk": {
+        "description": "The wizard's download ask: the licence acceptance, for gated entries.",
         "properties": {
-          "job_id": {
+          "accept_license": {
+            "default": false,
+            "title": "Accept License",
+            "type": "boolean"
+          }
+        },
+        "title": "DownloadAsk",
+        "type": "object"
+      },
+      "DownloadJobRead": {
+        "description": "What the wizard polls: the installation job's state, not its payload.",
+        "properties": {
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "id": {
             "format": "uuid",
-            "title": "Job Id",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "progress": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Progress"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result"
+          },
+          "status": {
+            "title": "Status",
             "type": "string"
           }
         },
         "required": [
-          "job_id"
+          "id",
+          "kind",
+          "status",
+          "progress",
+          "error",
+          "result"
         ],
-        "title": "DownloadAccepted",
+        "title": "DownloadJobRead",
         "type": "object"
       },
       "DownloadRequest": {
@@ -812,6 +986,34 @@
         "title": "EmbeddingActivationResult",
         "type": "object"
       },
+      "EmbeddingCatalogConnection": {
+        "additionalProperties": false,
+        "description": "The connection's catalogue branch: the entry's id, the optional name.\n\nThe entry's acceptance rides its download's manifest (the download ask\ncarried it), so the provisioning re-prove reads it from there — the\nconnection carries no licence field of its own.",
+        "properties": {
+          "catalog_id": {
+            "minLength": 1,
+            "title": "Catalog Id",
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          }
+        },
+        "required": [
+          "catalog_id"
+        ],
+        "title": "EmbeddingCatalogConnection",
+        "type": "object"
+      },
       "EmbeddingCatalogProbeRequest": {
         "additionalProperties": false,
         "description": "The probe's catalogue branch: the entry's id, by value — nothing else.\n\nThe body is exactly ``{\"catalog_id\": str}``: the check is the\nactivation's own (:func:`app.kernel.embeddings.provision\n.probe_catalog_entry` — the refusals, then load and embed one short\ntext), the answer carries the entry's dimension, and nothing is stored.",
@@ -826,6 +1028,58 @@
           "catalog_id"
         ],
         "title": "EmbeddingCatalogProbeRequest",
+        "type": "object"
+      },
+      "EmbeddingEndpointConnection": {
+        "description": "The connection's endpoint branch: the form's fields, nothing discovered.\n\n``dimensions`` is the optional truncation hint the endpoint may honour —\nthe same field the settings create form carries.",
+        "properties": {
+          "api_key": {
+            "default": "",
+            "title": "Api Key",
+            "type": "string"
+          },
+          "base_url": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Base Url",
+            "type": "string"
+          },
+          "dimensions": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dimensions"
+          },
+          "model": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Model",
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          }
+        },
+        "required": [
+          "base_url",
+          "model"
+        ],
+        "title": "EmbeddingEndpointConnection",
         "type": "object"
       },
       "EmbeddingEndpointProbeRequest": {
@@ -5240,6 +5494,11 @@
       },
       "SetupRequest": {
         "properties": {
+          "ai_disabled": {
+            "default": false,
+            "title": "Ai Disabled",
+            "type": "boolean"
+          },
           "ai_role": {
             "anyOf": [
               {
@@ -5274,6 +5533,16 @@
               }
             ],
             "title": "Canon Strictness"
+          },
+          "connection": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ConnectionRequest"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "demo": {
             "anyOf": [
@@ -6364,6 +6633,36 @@
           "updated_at"
         ],
         "title": "SceneRead",
+        "type": "object"
+      },
+      "app__capabilities__settings__schemas__DownloadAccepted": {
+        "description": "The 202's answer: the job the UI polls for progress.",
+        "properties": {
+          "job_id": {
+            "format": "uuid",
+            "title": "Job Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id"
+        ],
+        "title": "DownloadAccepted",
+        "type": "object"
+      },
+      "app__capabilities__setup__schemas__DownloadAccepted": {
+        "description": "The 202's answer: the job the wizard polls for progress.",
+        "properties": {
+          "job_id": {
+            "format": "uuid",
+            "title": "Job Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id"
+        ],
+        "title": "DownloadAccepted",
         "type": "object"
       },
       "app__capabilities__writing__schemas__SceneRead": {
@@ -9445,7 +9744,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DownloadAccepted"
+                  "$ref": "#/components/schemas/app__capabilities__settings__schemas__DownloadAccepted"
                 }
               }
             },
@@ -10290,6 +10589,104 @@
           }
         },
         "summary": "Complete",
+        "tags": [
+          "setup"
+        ]
+      }
+    },
+    "/api/setup/embeddings/downloads/{job_id}": {
+      "get": {
+        "description": "The installation job's state, for the wizard's progress poll.\n\nOnly an ownerless download answers: a user's own job is the generic\njobs read's business and any other id is the scoped 404. The closed\ndoor stands before the look — after setup the wizard no longer polls\nhere, and the answer is the same 409 the enqueue gives.",
+        "operationId": "read_installation_download_api_setup_embeddings_downloads__job_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DownloadJobRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Installation Download",
+        "tags": [
+          "setup"
+        ]
+      }
+    },
+    "/api/setup/embeddings/{entry_id}/download": {
+      "post": {
+        "description": "Enqueue the wizard's installation download and answer 202 with its job.\n\nThe request only enqueues (D14): the download runs in the job lane, its\nprogress on the job the wizard polls. The refusals are the catalog\ndownload's own — unknown 404, licence and unpinned 422, a busy lane the\ncoded 409 naming the holder — and the closed door stands before them:\nonce a user row exists, setup already ran, and the settings surface's\ndownload is the door (409 ``setup already complete``, the same answer\nthe setup call gives).",
+        "operationId": "download_embedding_model_api_setup_embeddings__entry_id__download_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "entry_id",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Entry Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DownloadAsk"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/app__capabilities__setup__schemas__DownloadAccepted"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Download Embedding Model",
         "tags": [
           "setup"
         ]

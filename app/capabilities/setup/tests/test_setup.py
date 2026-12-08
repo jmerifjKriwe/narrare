@@ -25,7 +25,9 @@ async def test_a_fresh_instance_is_not_set_up() -> None:
 
 async def test_setup_creates_the_local_user_and_the_first_novel() -> None:
     async with _client() as client:
-        completed = await client.post("/api/setup", json={"novel_title": "Der Nebel"})
+        completed = await client.post(
+            "/api/setup", json={"novel_title": "Der Nebel", "ai_disabled": True}
+        )
         assert completed.status_code == 201
         assert completed.json()["novel_title"] == "Der Nebel"
 
@@ -40,10 +42,12 @@ async def test_setup_creates_the_local_user_and_the_first_novel() -> None:
 async def test_setup_runs_only_once() -> None:
     async with _client() as client:
         assert (
-            await client.post("/api/setup", json={"novel_title": "Der Nebel"})
+            await client.post("/api/setup", json={"novel_title": "Der Nebel", "ai_disabled": True})
         ).status_code == 201
 
-        again = await client.post("/api/setup", json={"novel_title": "Zweiter"})
+        again = await client.post(
+            "/api/setup", json={"novel_title": "Zweiter", "ai_disabled": True}
+        )
         assert again.status_code == 409
 
     async with Session() as session:
@@ -54,6 +58,7 @@ async def test_setup_runs_only_once() -> None:
 async def test_setup_stores_the_wizard_settings() -> None:
     payload = {
         "novel_title": "Der Nebel",
+        "ai_disabled": True,
         "genre": "Literary",
         "target_words": 65000,
         "author_typology": "plantser",
@@ -99,6 +104,7 @@ async def test_setup_stores_the_wizard_settings() -> None:
 async def test_setup_demo_path_stores_the_wizard_settings_on_both_rows() -> None:
     payload = {
         "novel_title": "Der verworfene Titel",
+        "ai_disabled": True,
         "demo": "im-stillen-wald",
         "genre": "Ignored",
         "target_words": 70000,
@@ -134,7 +140,9 @@ async def test_setup_demo_path_stores_the_wizard_settings_on_both_rows() -> None
 
 async def test_setup_settings_are_optional() -> None:
     async with _client() as client:
-        completed = await client.post("/api/setup", json={"novel_title": "Der Nebel"})
+        completed = await client.post(
+            "/api/setup", json={"novel_title": "Der Nebel", "ai_disabled": True}
+        )
         assert completed.status_code == 201
         novel_id = completed.json()["novel_id"]
 
@@ -173,7 +181,9 @@ async def test_setup_settings_are_optional() -> None:
 )
 async def test_setup_rejects_invalid_settings(field: str, value: object) -> None:
     async with _client() as client:
-        response = await client.post("/api/setup", json={"novel_title": "Der Nebel", field: value})
+        response = await client.post(
+            "/api/setup", json={"novel_title": "Der Nebel", "ai_disabled": True, field: value}
+        )
         assert response.status_code == 422
         detail = response.json()["detail"]
         assert any(entry.get("loc") == ["body", field] for entry in detail)
@@ -185,7 +195,12 @@ async def test_setup_rejects_invalid_settings(field: str, value: object) -> None
 async def test_setup_accepts_the_largest_word_goal_the_column_holds() -> None:
     async with _client() as client:
         completed = await client.post(
-            "/api/setup", json={"novel_title": "Der Nebel", "target_words": 2_147_483_647}
+            "/api/setup",
+            json={
+                "novel_title": "Der Nebel",
+                "ai_disabled": True,
+                "target_words": 2_147_483_647,
+            },
         )
         assert completed.status_code == 201
         novel_id = completed.json()["novel_id"]

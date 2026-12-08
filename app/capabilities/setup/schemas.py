@@ -1,8 +1,17 @@
 """First-run shapes: is the instance set up, and the one call that sets it up."""
 
+from typing import Annotated, Any, Literal, cast
 from uuid import UUID  # noqa: TC003  Pydantic resolves annotations at runtime
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Discriminator,
+    Field,
+    Tag,
+    field_validator,
+    model_validator,
+)
 
 from app.kernel.contracts.models import (
     AI_ROLES,
@@ -66,6 +75,107 @@ class SetupRequest(BaseModel):
             known = "|".join(AI_ROLES)
             raise ValueError(f"unknown ai_role {value!r}; known: {known}")
         return value
+
+    connection: ConnectionRequest | None = None
+    """The wizard's fifth step's answer: the models to provision. ``None``
+    is the no-AI way, which must then say so through ``ai_disabled``."""
+    ai_disabled: bool = False
+    """The explicit exception: continue without AI. The model validator
+    admits exactly one of the two ways forward."""
+
+    @model_validator(mode="after")
+    def _exactly_one_way_forward(self) -> SetupRequest:
+        """Neither, or both, is a refusal naming the two fields.
+
+        A connection provisions the models; ``ai_disabled`` continues
+        without them. Carrying both is a contradiction — the flag would
+        switch off what the connection just provisioned — and carrying
+        neither leaves the instance's AI state unstated, which the wizard
+        must never do.
+        """
+        ways = (self.connection is not None) + self.ai_disabled
+        if ways != 1:
+            raise ValueError(
+                "exactly one of connection or ai_disabled is required:"
+                " a connection provisions the models, ai_disabled continues without AI"
+            )
+        return self
+
+
+class ConnectionLLM(BaseModel):
+    """The connection's language-model half: the endpoint facts, the typed model.
+
+    The model is typed, never discovered — no user exists to discover for.
+    ``preset_id`` names the preset the form was filled from; the service
+    uses its label for the display name when ``name`` is absent (Frage 3:
+    never a raw preset id on the screen). ``api_key`` is write-only, like
+    every key field; the column holds what the two-tier store returned.
+    """
+
+    preset_id: str | None = None
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    kind: Literal["openai-chat", "anthropic"]
+    base_url: str | None = Field(default=None, max_length=500)
+    api_key: str = ""
+    models_url: str | None = Field(default=None, max_length=500)
+    vendor: str | None = Field(default=None, max_length=40)
+    model: str = Field(min_length=1, max_length=200)
+
+
+class EmbeddingCatalogConnection(BaseModel):
+    """The connection's catalogue branch: the entry's id, the optional name.
+
+    The entry's acceptance rides its download's manifest (the download ask
+    carried it), so the provisioning re-prove reads it from there — the
+    connection carries no licence field of its own.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    catalog_id: str = Field(min_length=1)
+    name: str | None = Field(default=None, max_length=120)
+
+
+class EmbeddingEndpointConnection(BaseModel):
+    """The connection's endpoint branch: the form's fields, nothing discovered.
+
+    ``dimensions`` is the optional truncation hint the endpoint may honour —
+    the same field the settings create form carries.
+    """
+
+    name: str | None = Field(default=None, max_length=120)
+    base_url: str = Field(min_length=1, max_length=500)
+    api_key: str = ""
+    model: str = Field(min_length=1, max_length=200)
+    dimensions: int | None = Field(default=None, gt=0)
+    """The endpoint branch declares no ``catalog_id`` field: the union's
+    discriminator reads the raw body, and a body without a non-null
+    ``catalog_id`` is this branch — so no marker column reaches the
+    generated client type."""
+
+
+def _connection_branch(value: object) -> str:
+    """The union's discriminator: the presence of ``catalog_id`` decides."""
+    if isinstance(value, dict) and cast("dict[Any, Any]", value).get("catalog_id") is not None:
+        return "catalog"
+    return "endpoint"
+
+
+ConnectionEmbedding = Annotated[
+    Annotated[EmbeddingCatalogConnection, Tag("catalog")]
+    | Annotated[EmbeddingEndpointConnection, Tag("endpoint")],
+    Discriminator(_connection_branch),
+]
+"""The connection's embedding half: a catalogue entry's id, or an endpoint
+by value — discriminated on the presence of ``catalog_id``, the style the
+settings probe request established."""
+
+
+class ConnectionRequest(BaseModel):
+    """The wizard's connection: the language-model half and the embedding half."""
+
+    llm: ConnectionLLM
+    embedding: ConnectionEmbedding
 
 
 class SetupResult(BaseModel):
