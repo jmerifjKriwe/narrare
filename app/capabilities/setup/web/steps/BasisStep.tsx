@@ -602,8 +602,8 @@ export function BasisStep() {
             />
             <span>
               {complete
-                ? t("setup.basis.status.configured", { step: 1, total: 4 })
-                : t("setup.basis.status.incomplete", { step: 1, total: 4 })}
+                ? t("setup.basis.status.configured", { step: 1, total: 5 })
+                : t("setup.basis.status.incomplete", { step: 1, total: 5 })}
             </span>
           </div>
           <button

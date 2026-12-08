@@ -248,7 +248,7 @@ export function StructureStep() {
             <span aria-hidden="true" className="text-outline-variant">
               •
             </span>
-            <span className="text-muted">{t("setup.structure.stepOf", { step: 2, total: 4 })}</span>
+            <span className="text-muted">{t("setup.structure.stepOf", { step: 2, total: 5 })}</span>
           </div>
           <h1
             className={`${SERIF} text-3xl font-normal leading-snug tracking-tight text-foreground sm:text-4xl`}
@@ -606,8 +606,8 @@ export function StructureStep() {
           <div className="flex w-full flex-col items-center justify-end gap-4 sm:w-auto sm:flex-row">
             <span className={`${SERIF} text-center text-meta italic text-muted sm:text-right`}>
               {complete
-                ? t("setup.basis.status.configured", { step: 2, total: 4 })
-                : t("setup.basis.status.incomplete", { step: 2, total: 4 })}
+                ? t("setup.basis.status.configured", { step: 2, total: 5 })
+                : t("setup.basis.status.incomplete", { step: 2, total: 5 })}
             </span>
             <button
               type="button"

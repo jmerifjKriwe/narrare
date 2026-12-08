@@ -362,15 +362,20 @@ describe("the provisioning step — the checklist renders the response's facts",
     expect(screen.getAllByText("—")).toHaveLength(2);
   });
 
-  it("marks step four active and steps one to three done in the stepper", async () => {
+  it("marks step five active and steps one to four done in the stepper", async () => {
     renderProvisioning(DEMO_ENTRY);
     await screen.findByText(de["setup.provisioning.bound.item1"]);
 
     const stepper = screen.getByRole("navigation", { name: de["setup.wizard.progress"] });
     expect(
-      within(stepper).getByText(de["setup.wizard.step4"]).closest("[aria-current]")?.getAttribute("aria-current"),
+      within(stepper).getByText(de["setup.wizard.step5"]).closest("[aria-current]")?.getAttribute("aria-current"),
     ).toBe("step");
-    for (const key of ["setup.wizard.step1", "setup.wizard.step2", "setup.wizard.step3"] as const) {
+    for (const key of [
+      "setup.wizard.step1",
+      "setup.wizard.step2",
+      "setup.wizard.step3",
+      "setup.wizard.step4",
+    ] as const) {
       const done = within(stepper).getByText(de[key]);
       expect(done.closest("[aria-current]")).toBeNull();
       expect(done.closest("a")).not.toBeNull();
@@ -461,7 +466,12 @@ describe("the provisioning step — the header locks while the book binds", () =
     // The POST commits the answers: walking back to edit them must wait.
     // The done steps keep their check and label but stop being links.
     expect(within(stepper).queryAllByRole("link")).toHaveLength(0);
-    for (const key of ["setup.wizard.step1", "setup.wizard.step2", "setup.wizard.step3"] as const) {
+    for (const key of [
+      "setup.wizard.step1",
+      "setup.wizard.step2",
+      "setup.wizard.step3",
+      "setup.wizard.step4",
+    ] as const) {
       const done = within(stepper).getByText(de[key]);
       expect(done.closest("[aria-disabled]")?.getAttribute("aria-disabled")).toBe("true");
     }
@@ -473,7 +483,7 @@ describe("the provisioning step — the header locks while the book binds", () =
     resolvePost({ data: RESULT, response: new Response(null, { status: 201 }) });
     await screen.findByText(de["setup.provisioning.bound.item1"]);
     const unlocked = screen.getByRole("navigation", { name: de["setup.wizard.progress"] });
-    expect(within(unlocked).getAllByRole("link")).toHaveLength(3);
+    expect(within(unlocked).getAllByRole("link")).toHaveLength(4);
   });
 
   it("a refused binding unlocks the stepper again — the way back stays real", async () => {
@@ -484,7 +494,7 @@ describe("the provisioning step — the header locks while the book binds", () =
 
     await screen.findByRole("alert");
     const stepper = screen.getByRole("navigation", { name: de["setup.wizard.progress"] });
-    expect(within(stepper).getAllByRole("link")).toHaveLength(3);
+    expect(within(stepper).getAllByRole("link")).toHaveLength(4);
   });
 });
 

@@ -124,9 +124,15 @@ describe("the basis step — the blank path", () => {
       expect(document.title).toBe(`${de["setup.basis"]} — ${t("app.title")}`),
     );
 
-    // The stepper: step one active, the other three named and waiting.
+    // The stepper: step one active, the other four named and waiting.
     const stepper = screen.getByRole("navigation", { name: de["setup.wizard.progress"] });
-    for (const key of ["setup.wizard.step1", "setup.wizard.step2", "setup.wizard.step3", "setup.wizard.step4"] as const) {
+    for (const key of [
+      "setup.wizard.step1",
+      "setup.wizard.step2",
+      "setup.wizard.step3",
+      "setup.wizard.step4",
+      "setup.wizard.step5",
+    ] as const) {
       expect(within(stepper).getByText(de[key])).toBeTruthy();
     }
     expect(within(stepper).getByText(de["setup.wizard.step1"]).closest("[aria-current]")?.getAttribute("aria-current")).toBe("step");
@@ -192,13 +198,13 @@ describe("the basis step — the blank path", () => {
     // Panel 1 of the states reference: the missing title is named at once.
     expect(screen.getByText(de["setup.basis.titleError"])).toBeTruthy();
     expect(continueButton().hasAttribute("disabled")).toBe(true);
-    expect(screen.getByText(t("setup.basis.status.incomplete", { step: 1, total: 4 }))).toBeTruthy();
+    expect(screen.getByText(t("setup.basis.status.incomplete", { step: 1, total: 5 }))).toBeTruthy();
     expect(titleField().getAttribute("aria-invalid")).toBe("true");
 
     fireEvent.change(titleField(), { target: { value: "Ein Titel" } });
     await waitFor(() => expect(continueButton().hasAttribute("disabled")).toBe(false));
     expect(screen.queryByText(de["setup.basis.titleError"])).toBeNull();
-    expect(screen.getByText(t("setup.basis.status.configured", { step: 1, total: 4 }))).toBeTruthy();
+    expect(screen.getByText(t("setup.basis.status.configured", { step: 1, total: 5 }))).toBeTruthy();
 
     // Whitespace is not a title: the lock returns.
     fireEvent.change(titleField(), { target: { value: "   " } });
@@ -363,7 +369,7 @@ describe("the basis step — the demo path", () => {
     expect(screen.getByText(t("setup.basis.banner.title", { title: demo.title }))).toBeTruthy();
     expect(screen.getByText(t("setup.basis.banner.meta", { genre: demo.genre, count: demo.chapters }))).toBeTruthy();
     expect(continueButton().hasAttribute("disabled")).toBe(false);
-    expect(screen.getByText(t("setup.basis.status.configured", { step: 1, total: 4 }))).toBeTruthy();
+    expect(screen.getByText(t("setup.basis.status.configured", { step: 1, total: 5 }))).toBeTruthy();
 
     // The selected card wears the badge and the active button.
     const card = document.getElementById(`demo-${demo.slug}`) as HTMLElement;

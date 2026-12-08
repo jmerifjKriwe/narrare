@@ -6,9 +6,9 @@ import { LanguageSwitcher } from "@shell/lib/language";
 import { Icon } from "@shell/ui/icons";
 
 /**
- * The wizard's shared header chrome — one home for the bar the four ported
+ * The wizard's shared header chrome — one home for the bar the five ported
  * steps repeat. The review found three copies diverging, with the narrow-
- * screen wrap fix landed in only one; the brand and context line, the four-
+ * screen wrap fix landed in only one; the brand and context line, the five-
  * step progress stepper, the DE|EN|FR switcher and the honestly disabled
  * help button now live here once, and each step mounts the header with its
  * own number. The switcher is the shared language contract's wizard face
@@ -24,10 +24,10 @@ import { Icon } from "@shell/ui/icons";
  * The stepper speaks the drafts' three states: the steps before the active
  * one are done (the check, success, a Link back that keeps the wizard's
  * search), the active step wears `aria-current="step"` — step one keeps the
- * first draft's numbered-badge face, steps two and three the primary pulse
- * face, step four the binding draft's calm pill (a ringed chip with the
- * pulsing primary dot) — and the rest wait with their number. The last step
- * never links forward: nothing follows the binding.
+ * first draft's numbered-badge face, steps two, three and four the primary
+ * pulse face, step five the binding draft's calm pill (a ringed chip with
+ * the pulsing primary dot) — and the rest wait with their number. The last
+ * step never links forward: nothing follows the binding.
  *
  * While the binding POST is in flight the step locks the header (`locked`):
  * the done steps keep their check and label but stop being Links — disabled
@@ -43,20 +43,21 @@ const SERIF = "[font-family:var(--font-serif)]";
 const FOCUS =
   "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus";
 
-/** The four steps in the drafts' order; the done ones link back, keeping
+/** The five steps in the drafts' order; the done ones link back, keeping
  *  the search. The const keeps each `to` a literal the router checks. */
 const STEPS = [
   { key: "setup.wizard.step1", to: "/setup/basis" },
   { key: "setup.wizard.step2", to: "/setup/structure" },
   { key: "setup.wizard.step3", to: "/setup/ai-rules" },
-  { key: "setup.wizard.step4", to: "/setup/provisioning" },
+  { key: "setup.wizard.step4", to: "/setup/connection" },
+  { key: "setup.wizard.step5", to: "/setup/provisioning" },
 ] as const satisfies readonly { key: MessageKey; to: string }[];
 
 export function WizardHeader({
   activeStep,
   locked = false,
 }: {
-  activeStep: 1 | 2 | 3 | 4;
+  activeStep: 1 | 2 | 3 | 4 | 5;
   /** True while the binding POST is in flight: the done steps stop
    *  navigating, so the answers cannot be edited mid-commit. */
   locked?: boolean;
@@ -141,8 +142,8 @@ export function WizardHeader({
                       </span>
                       <span>{t(entry.key)}</span>
                     </div>
-                  ) : activeStep === 4 ? (
-                    // Step four wears the binding draft's calm pill: the
+                  ) : activeStep === 5 ? (
+                    // Step five wears the binding draft's calm pill: the
                     // work is underway, the chip rings it rather than
                     // flooding it — the pulse is the only movement.
                     <div

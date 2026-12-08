@@ -340,9 +340,9 @@ export function ProvisioningStep() {
     // The draft's body: full-bleed, pinned ends, the selection pair in tokens.
     // The shell owns the one <main> landmark; this is its content.
     <div className="flex min-h-screen w-full flex-col justify-between selection:bg-secondary-container selection:text-secondary-container-foreground">
-      {/* 1. Header & stepper — the wizard's shared chrome, step four active;
+      {/* 1. Header & stepper — the wizard's shared chrome, step five active;
           the lock rides the same phase that disables the CTAs below */}
-      <WizardHeader activeStep={4} locked={phase === "binding"} />
+      <WizardHeader activeStep={5} locked={phase === "binding"} />
 
       {/* 2. The book stage: context pill, cover + meta column, the actions */}
       <div className="mx-auto flex w-full max-w-5xl flex-1 flex-col items-center justify-center px-6 py-8">

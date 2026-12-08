@@ -24,6 +24,10 @@ const AiRulesStep = lazy(async () => {
   const page = await import("./steps/AiRulesStep");
   return { default: page.AiRulesStep };
 });
+const ConnectionStep = lazy(async () => {
+  const page = await import("./steps/ConnectionStep");
+  return { default: page.ConnectionStep };
+});
 const ProvisioningStep = lazy(async () => {
   const page = await import("./steps/ProvisioningStep");
   return { default: page.ProvisioningStep };
@@ -59,9 +63,10 @@ const setupRoute = createRoute({
   component: WelcomePage,
 });
 
-// The four steps, addressable each on its own — a refresh mid-wizard lands
-// on the same step. All four are the ported drafts: basis, structure,
-// AI-rules and the provisioning step that posts the one setup write. Each
+// The five steps, addressable each on its own — a refresh mid-wizard lands
+// on the same step. All five are the ported drafts: basis, structure,
+// AI-rules, the connection step that probes the model and embedding by
+// value, and the provisioning step that posts the one setup write. Each
 // carries the inverse gate: a post-setup deep link redirects to the shelf
 // (the 409 story in the provisioning step covers re-runs that race the gate).
 const basisRoute = createRoute({
@@ -85,6 +90,13 @@ const aiRulesRoute = createRoute({
   component: AiRulesStep,
 });
 
+const connectionRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/setup/connection",
+  beforeLoad: redirectIfSetUp,
+  component: ConnectionStep,
+});
+
 const provisioningRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/setup/provisioning",
@@ -105,5 +117,6 @@ export const routes = [
   basisRoute,
   structureRoute,
   aiRulesRoute,
+  connectionRoute,
   provisioningRoute,
 ] as const;

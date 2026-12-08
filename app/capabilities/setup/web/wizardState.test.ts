@@ -37,6 +37,14 @@ describe("readWizardState", () => {
     expect(s.aiRole).toBeNull();
     expect(s.canon).toBeNull();
     expect(s.demo).toBeNull();
+    expect(s.catalog).toBeNull();
+    expect(s.embedMode).toBe("catalog");
+    expect(s.preset).toBeNull();
+    expect(s.llmKind).toBeNull();
+    expect(s.llmUrl).toBe("");
+    expect(s.llmModel).toBe("");
+    expect(s.embedUrl).toBe("");
+    expect(s.embedModel).toBe("");
   });
 
   it("reads every answer back from the address", () => {
@@ -49,6 +57,14 @@ describe("readWizardState", () => {
       role: "lektor",
       canon: "4",
       demo: demos[0].slug,
+      catalog: "embeddinggemma-300m-int8",
+      embedMode: "endpoint",
+      preset: "openai",
+      llmKind: "openai-chat",
+      llmUrl: "https://api.openai.com/v1",
+      llmModel: "gpt-5.4",
+      embedUrl: "http://127.0.0.1:11434/v1",
+      embedModel: "nomic-embed-text",
     });
     expect(s.title).toBe("Die Winterchronik");
     expect(s.genrePills).toEqual(["Mystery & Noir", "Historischer Roman"]);
@@ -58,6 +74,14 @@ describe("readWizardState", () => {
     expect(s.aiRole).toBe("lektor");
     expect(s.canon).toBe(4);
     expect(s.demo).toBe(demos[0].slug);
+    expect(s.catalog).toBe("embeddinggemma-300m-int8");
+    expect(s.embedMode).toBe("endpoint");
+    expect(s.preset).toBe("openai");
+    expect(s.llmKind).toBe("openai-chat");
+    expect(s.llmUrl).toBe("https://api.openai.com/v1");
+    expect(s.llmModel).toBe("gpt-5.4");
+    expect(s.embedUrl).toBe("http://127.0.0.1:11434/v1");
+    expect(s.embedModel).toBe("nomic-embed-text");
   });
 
   it("refuses unknown demos, genres, enums and out-of-range numbers", () => {
@@ -69,6 +93,8 @@ describe("readWizardState", () => {
       form: "nine-act",
       role: "ghost",
       canon: "9",
+      embedMode: "hybrid",
+      llmKind: "fake",
     });
     expect(s.demo).toBeNull();
     // Lyrik is outside the five pills; the duplicate collapses.
@@ -78,6 +104,21 @@ describe("readWizardState", () => {
     expect(s.form).toBeNull();
     expect(s.aiRole).toBeNull();
     expect(s.canon).toBeNull();
+    // The connection fields answer with the honest defaults, never a bogus
+    // mode or the development fake.
+    expect(s.embedMode).toBe("catalog");
+    expect(s.llmKind).toBeNull();
+  });
+
+  it("keeps the connection ids only when they are clean words", () => {
+    expect(readWizardState({ catalog: "  embeddinggemma-300m-int8  " }).catalog).toBe(
+      "embeddinggemma-300m-int8",
+    );
+    expect(readWizardState({ catalog: "   " }).catalog).toBeNull();
+    expect(readWizardState({ catalog: 42 }).catalog).toBeNull();
+    expect(readWizardState({ preset: "zai-coding-plan" }).preset).toBe("zai-coding-plan");
+    expect(readWizardState({ preset: "custom" }).preset).toBe("custom");
+    expect(readWizardState({ preset: "  " }).preset).toBeNull();
   });
 
   it("clamps the word target to the Integer column's own bounds", () => {
@@ -108,6 +149,14 @@ describe("wizardSearch", () => {
         aiRole: "archivar",
         canon: 3,
         demo: demos[0].slug,
+        catalog: "granite-embedding-278m-multilingual",
+        embedMode: "endpoint",
+        preset: "custom",
+        llmKind: "anthropic",
+        llmUrl: "https://api.anthropic.com/v1",
+        llmModel: "claude-sonnet-5-5",
+        embedUrl: "http://127.0.0.1:11434/v1",
+        embedModel: "nomic-embed-text",
       }),
     );
     expect(search).toEqual({
@@ -119,6 +168,14 @@ describe("wizardSearch", () => {
       role: "archivar",
       canon: 3,
       demo: demos[0].slug,
+      catalog: "granite-embedding-278m-multilingual",
+      embedMode: "endpoint",
+      preset: "custom",
+      llmKind: "anthropic",
+      llmUrl: "https://api.anthropic.com/v1",
+      llmModel: "claude-sonnet-5-5",
+      embedUrl: "http://127.0.0.1:11434/v1",
+      embedModel: "nomic-embed-text",
     });
     // The default state leaves the address clean.
     expect(wizardSearch(state())).toEqual({
@@ -130,6 +187,14 @@ describe("wizardSearch", () => {
       role: undefined,
       canon: undefined,
       demo: undefined,
+      catalog: undefined,
+      embedMode: undefined,
+      preset: undefined,
+      llmKind: undefined,
+      llmUrl: undefined,
+      llmModel: undefined,
+      embedUrl: undefined,
+      embedModel: undefined,
     });
   });
 
@@ -143,6 +208,14 @@ describe("wizardSearch", () => {
       aiRole: "sparring",
       canon: 5,
       demo: null,
+      catalog: "embeddinggemma-300m-int8",
+      embedMode: "catalog",
+      preset: "openai",
+      llmKind: "openai-chat",
+      llmUrl: " https://api.openai.com/v1 ",
+      llmModel: "gpt-5.4",
+      embedUrl: "",
+      embedModel: "",
     });
     const search = wizardSearch(original);
     const back = readWizardState(search as Record<string, unknown>);

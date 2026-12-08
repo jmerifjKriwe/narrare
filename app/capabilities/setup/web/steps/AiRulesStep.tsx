@@ -414,13 +414,13 @@ export function AiRulesStep() {
           <div className="flex w-full flex-col items-center justify-end gap-4 sm:w-auto sm:flex-row">
             <span className={`${SERIF} text-center text-meta italic text-muted sm:text-right`}>
               {complete
-                ? t("setup.basis.status.configured", { step: 3, total: 4 })
-                : t("setup.basis.status.incomplete", { step: 3, total: 4 })}
+                ? t("setup.basis.status.configured", { step: 3, total: 5 })
+                : t("setup.basis.status.incomplete", { step: 3, total: 5 })}
             </span>
             <button
               type="button"
               disabled={!complete}
-              onClick={() => void navigate({ to: "/setup/provisioning", search: true })}
+              onClick={() => void navigate({ to: "/setup/connection", search: true })}
               className={`group flex w-full items-center justify-center gap-2 rounded-lg px-5 py-2.5 text-label font-semibold tracking-wide shadow-sm transition-all sm:w-auto ${FOCUS} ${
                 complete
                   ? "cursor-pointer bg-primary text-primary-foreground hover:opacity-95 hover:shadow"
