@@ -128,6 +128,16 @@ export function DiagnoseSection({ models }: { models: Model[] }) {
     if (awaitedKind === null) return;
     const landed = driver.data?.kind;
     if (landed === undefined || landed === awaitedKind) return;
+    // The keyboard comes home only if nobody moved while the write was out:
+    // after the swap the old switch is unmounted, so "nobody moved" reads as
+    // the body holding the focus — any live target is a deliberate move, and
+    // a forced restore would interrupt it (the dialog's own hand-back to the
+    // old opener died with the swap the same way).
+    const owner = document.activeElement;
+    if (owner !== null && owner !== document.body) {
+      setAwaitedKind(null);
+      return;
+    }
     switchControlRef.current?.focus();
     setAwaitedKind(null);
   }, [awaitedKind, driver.data?.kind]);

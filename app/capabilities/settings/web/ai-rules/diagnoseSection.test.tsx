@@ -143,6 +143,29 @@ describe("the switch's two directions", () => {
     expect(document.activeElement).toBe(mountedSwitch);
   });
 
+  it("a move to another control while the write is out keeps the focus there", async () => {
+    // The hand-back is for the keyboard user who waited; one who tabbed or
+    // clicked elsewhere while the write was out keeps their place — a forced
+    // restore would interrupt the new interaction.
+    driverKind = "disabled";
+    renderSection();
+    fireEvent.click(await screen.findByTestId("ai-master-switch"));
+    // A deliberate target outside the section, focused before any await.
+    const elsewhere = document.createElement("input");
+    elsewhere.id = "focus-elsewhere";
+    document.body.appendChild(elsewhere);
+    elsewhere.focus();
+    expect(document.activeElement).toBe(elsewhere);
+
+    driverKind = "unconfigured";
+    await waitFor(() =>
+      expect(screen.getByTestId("driver-card").getAttribute("data-driver-kind")).toBe("unconfigured"),
+    );
+    expect(document.activeElement).toBe(elsewhere);
+    expect(document.activeElement).not.toBe(screen.getByTestId("ai-master-switch"));
+    elsewhere.remove();
+  });
+
   it("on→off opens the shared confirmation and patches nothing until it stands", async () => {
     renderSection();
     fireEvent.click(await screen.findByTestId("ai-master-switch"));
