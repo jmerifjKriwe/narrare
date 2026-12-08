@@ -14,6 +14,7 @@ never landed. Continuing without AI is the explicit exception (``ai_disabled``).
 import contextlib
 from typing import TYPE_CHECKING
 
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession  # noqa: TC002
 
 from app.capabilities.setup.repository import NovelRepository
@@ -49,6 +50,22 @@ if TYPE_CHECKING:
     from uuid import UUID
 
 
+NAME_COLUMN_WIDTH = 120
+"""The name columns' width (``String(120)`` on the provider, profile and
+embedding rows): derived display names are truncated to it, so a long
+model identifier cannot kill the provisioning flush."""
+
+
+def _bounded_name(value: str) -> str:
+    """A derived display name, truncated to the name columns' width.
+
+    Only derived names run through here — a user-supplied name keeps its
+    own schema validation, and the model string itself is never
+    truncated: it flows to the adapter in full.
+    """
+    return value[:NAME_COLUMN_WIDTH]
+
+
 class AlreadySetUpError(Exception):
     """The instance has a local user; setup runs once."""
 
@@ -75,16 +92,20 @@ class SetupService:
 
         Frage 3 (2026-12-07): the name is a sentence on the screen, never a
         raw preset id; an absent name falls back to the preset's label when
-        the form named one, else the typed model string.
+        the form named one, else the typed model string. A derived name is
+        bounded to the name column's width — a 200-character identifier is
+        a legal model string and must provision, with the screen name
+        truncated and the adapter still receiving the identifier whole. A
+        user-supplied name keeps its own schema validation.
         """
         if llm.name is not None:
             return llm.name
         if llm.preset_id is not None:
             for preset in PRESETS:
                 if preset.id == llm.preset_id:
-                    return preset.label
+                    return _bounded_name(preset.label)
             raise ConnectionRefusedError(f"unknown preset: {llm.preset_id!r} is not a preset")
-        return llm.model
+        return _bounded_name(llm.model)
 
     async def _prove_llm(self, llm: ConnectionLLM) -> None:
         """The language-model half, proven by value before any row exists.
@@ -163,9 +184,21 @@ class SetupService:
             await self._prove_embedding(connection.embedding)
         user = User(id=LOCAL_USER_ID, ai_disabled=ai_disabled)
         self.session.add(user)
-        # Flush the user first: the novel's key reaches it, and the insert
-        # order is a fact of this transaction, not of the unit of work's sort.
-        await self.session.flush()
+        try:
+            # Flush the user first: the novel's key reaches it, and the insert
+            # order is a fact of this transaction, not of the unit of work's sort.
+            await self.session.flush()
+        except IntegrityError as error:
+            # A concurrent complete() passed its own is_complete() and
+            # committed the fixed-id user first: the loser's insert dies on
+            # the primary key — the instance is set up, which is the named
+            # 409, not an unhandled 500. The constraint name (asyncpg
+            # carries it in the message text, not as an attribute) keeps
+            # unrelated database failures unmasked.
+            await self.session.rollback()
+            if "pk_users" in str(error.orig):
+                raise AlreadySetUpError from None
+            raise
         try:
             # The guarded span opens before the provider's creation: from the
             # flush on, a failure rolls the transaction back — and once
@@ -246,7 +279,7 @@ class SetupService:
                         self.session,
                         LOCAL_USER_ID,
                         {
-                            "name": branch.name or branch.model,
+                            "name": branch.name or _bounded_name(branch.model),
                             "kind": "openai-compatible",
                             "base_url": branch.base_url,
                             "model": branch.model,

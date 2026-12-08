@@ -23,12 +23,14 @@ from keyring.backend import KeyringBackend
 from keyring.compat import properties
 from keyring.errors import PasswordDeleteError
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.main import app
 from app.kernel.auth import LOCAL_USER_ID
 from app.kernel.contracts.models import Novel, User
 from app.kernel.db.session import Session
+from app.kernel.db.testsupport import seed_user
 from app.kernel.embeddings import onnx as onnx_embeddings
 from app.kernel.embeddings.jobs import handlers as download_handlers
 from app.kernel.embeddings.models import EmbeddingProfile
@@ -674,3 +676,150 @@ async def test_a_failed_commit_erases_both_stored_keys(
     assert (await _rows_of(User)) == 0
     assert (await _rows_of(LLMProvider)) == 0
     assert (await _rows_of(EmbeddingProfile)) == 0
+
+
+# HeyDeer 079dde64: derived display names are bounded to the name column —
+# the model string itself never is.
+
+
+async def test_long_derived_names_are_bounded_and_the_model_stays_whole(
+    source: FilesVendor, chat: ChatVendor
+) -> None:
+    """A 200-character model identifier with no name provisions: the derived
+    display names are truncated to the column's width while the full model
+    string reaches the adapter and lands whole on the profile."""
+    long_model = "m" * 200
+    await _make_ready(source)
+    async with _client() as client:
+        response = await client.post(
+            "/api/setup",
+            json={
+                "novel_title": "Der Nebel",
+                "connection": {
+                    "llm": {
+                        "kind": "openai-chat",
+                        "base_url": chat.base_url,
+                        "api_key": SECRET,
+                        "model": long_model,
+                    },
+                    "embedding": {"catalog_id": ENTRY_ID},
+                },
+            },
+        )
+        assert response.status_code == 201, response.text
+
+    # The adapter ran with the full identifier — the vendor saw it whole.
+    assert chat.received[-1]["body"]["model"] == long_model
+    async with Session() as session:
+        provider = (
+            (await session.execute(select(LLMProvider).where(LLMProvider.user_id == LOCAL_USER_ID)))
+            .scalars()
+            .one()
+        )
+        assert provider.name == long_model[:120]  # the derived name, bounded
+        profile = (
+            (
+                await session.execute(
+                    select(ProviderProfile).where(ProviderProfile.user_id == LOCAL_USER_ID)
+                )
+            )
+            .scalars()
+            .one()
+        )
+        assert profile.name == long_model[:120]  # bounded too…
+        assert profile.model == long_model  # …the model string never is
+        assert len(provider.name) <= 120 and len(profile.name) <= 120
+
+
+async def test_the_endpoint_name_fallback_is_bounded_too(
+    source: FilesVendor, embeddings: EmbeddingsVendor, chat: ChatVendor
+) -> None:
+    """The embedding branch's ``model`` fallback is bounded the same way."""
+    long_model = "e" * 200
+    async with _client() as client:
+        response = await client.post(
+            "/api/setup",
+            json={
+                "novel_title": "Der Nebel",
+                "connection": {
+                    "llm": {
+                        "kind": "openai-chat",
+                        "base_url": chat.base_url,
+                        "api_key": SECRET,
+                        "model": "vendor-max",
+                    },
+                    "embedding": {
+                        "base_url": embeddings.base_url,
+                        "model": long_model,
+                    },
+                },
+            },
+        )
+        assert response.status_code == 201, response.text
+
+    async with Session() as session:
+        embedding = (
+            (
+                await session.execute(
+                    select(EmbeddingProfile).where(EmbeddingProfile.user_id == LOCAL_USER_ID)
+                )
+            )
+            .scalars()
+            .one()
+        )
+        assert embedding.name == long_model[:120]
+        assert embedding.model == long_model  # the endpoint embeds the whole string
+
+
+# HeyDeer 61defc88: the concurrent-setup loser is the named 409, not a 500 —
+# and an unrelated database failure keeps its own error.
+
+
+async def test_a_concurrent_setup_answers_409_not_500(
+    source: FilesVendor, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two overlapping setups both pass ``is_complete()``; the loser's
+    fixed-id insert dies on the primary key — which is the instance saying
+    it is already set up (the 409), not an unhandled 500."""
+    from app.capabilities.setup.service import SetupService
+
+    async def lying_is_complete(self: SetupService) -> bool:
+        # The concurrent winner commits its user while this loser is past
+        # its own check.
+        await seed_user(LOCAL_USER_ID)
+        return False
+
+    monkeypatch.setattr(SetupService, "is_complete", lying_is_complete)
+    async with _client() as client:
+        response = await client.post(
+            "/api/setup", json={"novel_title": "Der Nebel", "ai_disabled": True}
+        )
+        assert response.status_code == 409, response.text
+        assert response.json()["detail"] == "setup already complete"
+
+    async with Session() as session:
+        assert await session.get(User, LOCAL_USER_ID) is not None  # the winner's row stands
+        assert (await _rows_of(Novel)) == 0  # the loser wrote nothing
+
+
+async def test_an_unrelated_database_failure_is_not_masked(
+    source: FilesVendor, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The narrow catch names the race only: a different database failure at
+    the user's flush surfaces as itself, never dressed as setup-already-complete."""
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    async def dead_flush(self: AsyncSession) -> None:
+        from sqlalchemy.exc import IntegrityError
+
+        raise IntegrityError(
+            "insert or update on table users violates some other constraint",
+            None,
+            Exception("some_other_constraint"),
+        )
+
+    monkeypatch.setattr(AsyncSession, "flush", dead_flush)
+    with pytest.raises(IntegrityError, match="some other constraint"):
+        async with _client() as client:
+            await client.post("/api/setup", json={"novel_title": "Der Nebel", "ai_disabled": True})
+    assert (await _rows_of(User)) == 0
