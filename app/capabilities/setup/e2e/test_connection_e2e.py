@@ -38,6 +38,7 @@ from app.kernel.testing.a11y import assert_accessible
 from app.kernel.testing.db_rows import reset
 from app.kernel.testing.db_rows import rows as _shared_rows
 from app.kernel.testing.stack import API_URL, WEB_URL
+from app.kernel.testing.viewport import assert_page_fits
 
 if TYPE_CHECKING:
     from app.kernel.testing.stack import Stack
@@ -251,6 +252,15 @@ def test_the_wizard_connects_a_provider_and_a_downloaded_model_end_to_end(
     # the loaded face, never a half-rendered one.
     expect(page.get_by_test_id(f"embed-card-{FIRST_ENTRY}")).to_be_visible()
     assert_accessible(page)
+    # The floor the gap doc's F4 row promises for these boards, at a narrow
+    # phone viewport. The wizard is a chrome-less standalone route that
+    # scrolls at document level by design (no shell #main scroll container),
+    # so the height face is the caller's to waive — both width faces run
+    # unchanged. Restored afterwards, so the walk's later faces keep the
+    # desktop view.
+    page.set_viewport_size({"width": 360, "height": 800})
+    assert_page_fits(page, document_scrolls=True)
+    page.set_viewport_size({"width": 1280, "height": 720})
 
     _connect_llm(page, chat_vendor, key=LLM_KEY)
     _download_the_licensed_entry(page, files_vendor)
@@ -389,8 +399,11 @@ def test_a_reload_asks_for_the_key_again(
 
     # The guard sent the wizard back to the connection step: key asked again
     # (the field is empty, the strip is back on the probe), the model not
-    # re-asked (the address kept it), nothing posted.
+    # re-asked (the address kept it) — and the key is not in the address the
+    # reload landed on either (spec §7: never, also after the reload) —,
+    # nothing posted.
     expect(page).to_have_url(re.compile(r"/setup/connection"))
+    assert LLM_KEY not in page.url
     expect(page.get_by_role("heading", name=CONNECTION_HERO)).to_be_visible()
     llm = _llm_section(page)
     expect(llm.get_by_label("API-Schlüssel")).to_have_value("")

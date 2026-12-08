@@ -72,6 +72,28 @@ def test_the_height_face_fails_when_chrome_manufactures_a_scrollbar() -> None:
         viewport.assert_page_fits(_page(documentScrollHeight=773))
 
 
+def test_the_height_face_still_fails_when_the_waiver_is_absent() -> None:
+    # The document_scrolls waiver (owner ruling, whole-branch fix wave) is
+    # opt-in: with the parameter at its default, today's contract stands —
+    # an over-tall document still fails the height face.
+    with pytest.raises(pytest.fail.Exception, match=r"scrollHeight 773px > viewport 720px"):
+        viewport.assert_page_fits(_page(documentScrollHeight=773), document_scrolls=False)
+
+
+def test_document_scrolls_waives_only_the_height_face() -> None:
+    # The waiver's other side: with document_scrolls=True the same over-tall
+    # document passes — and the waiver reaches the height face ONLY. Both
+    # width faces still fail an overflowing document, so every face keeps
+    # its check-can-fail property.
+    viewport.assert_page_fits(_page(documentScrollHeight=773), document_scrolls=True)
+    with pytest.raises(pytest.fail.Exception, match=r"scrollWidth 601 > 360px"):
+        viewport.assert_page_fits(_page(documentScrollWidth=601), document_scrolls=True)
+    with pytest.raises(pytest.fail.Exception, match=r"main scrollWidth 600px > clientWidth 360px"):
+        viewport.assert_page_fits(
+            _page(main={"scrollWidth": 600, "clientWidth": 360}), document_scrolls=True
+        )
+
+
 def test_the_measurement_carries_no_unused_viewport_width() -> None:
     # The viewport comes from ``page.viewport_size``; a second copy in the
     # evaluate result was dead weight and could disagree with the real one.

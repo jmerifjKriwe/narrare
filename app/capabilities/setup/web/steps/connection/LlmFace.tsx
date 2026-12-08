@@ -6,7 +6,13 @@ import { catalogs } from "@shell/lib/generated/catalogs";
 import { Icon } from "@shell/ui/icons";
 
 import { peekSecrets, setSecrets } from "../../connectionSecrets";
-import { CUSTOM_PRESET, type LlmKind, type WizardPatch, type WizardState } from "../../wizardState";
+import {
+  CUSTOM_PRESET,
+  LLM_KINDS,
+  type LlmKind,
+  type WizardPatch,
+  type WizardState,
+} from "../../wizardState";
 
 /**
  * The connection step's language-model face (spec §5.6, boards 1, 5 and 6 of
@@ -61,6 +67,23 @@ type Probe =
 
 const IDLE: Probe = { status: "idle" };
 
+/** The wizard's kind vocabulary (wizardState's `LLM_KINDS`, the kernel's
+ *  closed list minus the fake) — the kinds the step's answers and the POST
+ *  carry. */
+function isLlmKind(value: string): value is LlmKind {
+  return (LLM_KINDS as readonly string[]).includes(value);
+}
+
+/** A preset the wizard can answer with: the wire's row, its kind inside the
+ *  vocabulary. A preset outside it is dropped from the select — structurally,
+ *  not by a cast that silently trusted the wire's kinds. A list whose every
+ *  entry falls outside degrades to the own entry (the failed read's path). */
+type KnownPreset = Preset & { kind: LlmKind };
+
+function knownPresets(data: Preset[]): KnownPreset[] {
+  return data.filter((entry): entry is KnownPreset => isLlmKind(entry.kind));
+}
+
 export function LlmFace({
   state,
   update,
@@ -72,7 +95,7 @@ export function LlmFace({
   onGreen: (green: boolean) => void;
 }) {
   const t = useTranslation();
-  const [presets, setPresets] = useState<Preset[] | null>(null);
+  const [presets, setPresets] = useState<KnownPreset[] | null>(null);
   const [presetsFailed, setPresetsFailed] = useState(false);
   const [probe, setProbe] = useState<Probe>(IDLE);
   const mountedRef = useRef(true);
@@ -95,8 +118,11 @@ export function LlmFace({
       .GET("/api/settings/presets")
       .then(({ data, response }) => {
         if (gone) return;
-        if (response.ok && data && data.length > 0) setPresets(data);
-        else setPresetsFailed(true);
+        if (response.ok && data && data.length > 0) {
+          const known = knownPresets(data);
+          if (known.length > 0) setPresets(known);
+          else setPresetsFailed(true);
+        } else setPresetsFailed(true);
       })
       .catch(() => {
         if (!gone) setPresetsFailed(true);
@@ -122,7 +148,7 @@ export function LlmFace({
       // along, and everything stays editable (kernel/llm/presets.py).
       update({
         preset: first.id,
-        llmKind: first.kind as LlmKind,
+        llmKind: first.kind,
         llmUrl: first.base_url,
         llmModel: first.model,
       });
@@ -139,7 +165,7 @@ export function LlmFace({
    *  closed vocabulary (`PROVIDER_KINDS` minus the development fake). */
   function currentKind(): LlmKind {
     if (custom) return "openai-chat";
-    if (chosen !== null) return chosen.kind as LlmKind;
+    if (chosen !== null) return chosen.kind;
     return state.llmKind ?? "openai-chat";
   }
 
@@ -241,7 +267,7 @@ export function LlmFace({
                   if (preset === undefined) return;
                   update({
                     preset: preset.id,
-                    llmKind: preset.kind as LlmKind,
+                    llmKind: preset.kind,
                     llmUrl: preset.base_url,
                     llmModel: preset.model,
                   });

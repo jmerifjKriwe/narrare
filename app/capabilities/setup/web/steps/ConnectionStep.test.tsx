@@ -262,6 +262,7 @@ const withoutAiButton = () => screen.getByTestId("without-ai");
 
 /** The embedding face's controls, per the fixture's ids. */
 const GEMMA = "embeddinggemma-300m";
+const GRANITE = "granite-embedding-278m";
 const embedDownload = (id = GEMMA) =>
   screen.getByTestId(`embed-download-${id}`) as HTMLButtonElement;
 const embedLicence = (id = GEMMA) => screen.getByTestId(`embed-licence-${id}`) as HTMLInputElement;
@@ -338,6 +339,55 @@ describe("the connection step — the frame", () => {
       llmUrl: "https://api.openai.com/v1",
       llmModel: "gpt-5.4",
     });
+  });
+
+  it("drops a preset whose kind the wizard does not speak — structurally, not by cast", async () => {
+    // The wire's preset kinds are data; the step's answers and the POST
+    // carry the closed vocabulary (LLM_KINDS). A preset outside it never
+    // reaches the select, so no kind can enter the address unfiltered.
+    api.GET.mockImplementation(async (path: string) => {
+      if (path === "/api/settings") {
+        return { data: { locale: null, theme: null }, response: ok() };
+      }
+      if (path === "/api/setup/status") {
+        return { data: { complete: false }, response: ok() };
+      }
+      if (path === "/api/settings/presets") {
+        return {
+          data: [
+            ...PRESETS,
+            {
+              id: "vendor-weird",
+              label: "Weird",
+              kind: "vendor-weird",
+              base_url: "https://weird.example/v1",
+              models: ["weird-1"],
+              models_url: null,
+              note_key: null,
+              snapshot_date: "2026-12-01",
+              vendor: "weird",
+              model: "weird-1",
+            },
+          ],
+          response: ok(),
+        };
+      }
+      if (path === "/api/settings/embedding-catalog") {
+        return { data: catalogFixture, response: ok() };
+      }
+      throw new Error(`unexpected request: ${path}`);
+    });
+    const router = renderConnection();
+
+    await waitFor(() => expect(address(router)).toMatchObject({ preset: "openai" }), {
+      timeout: 10000,
+    });
+    expect(providerSelect().options).toHaveLength(PRESETS.length + 1);
+    expect(
+      Array.from(providerSelect().options).map((option) => option.value),
+    ).not.toContain("vendor-weird");
+    // The known presets keep their kinds as the wire named them.
+    expect(address(router)).toMatchObject({ llmKind: "openai-chat" });
   });
 
   it("choosing the own entry clears the filled fields and records it as custom", async () => {
@@ -468,6 +518,17 @@ describe("the connection step — the embedding face", () => {
     expect(embedDownload().hasAttribute("disabled")).toBe(true);
     expect(screen.getByText(de["setup.connection.embed.licenceHint"])).toBeTruthy();
 
+    fireEvent.click(embedLicence());
+    expect(embedDownload().hasAttribute("disabled")).toBe(false);
+
+    // The tick is consent to one entry's terms: choosing another entry drops
+    // it, and coming back starts unticked — the download waits for a fresh
+    // consent instead of riding the old one to a different entry's gate.
+    fireEvent.click(screen.getByTestId(`embed-card-${GRANITE}`));
+    expect(screen.queryByTestId(`embed-licence-${GRANITE}`)).toBeNull();
+    fireEvent.click(screen.getByTestId(`embed-card-${GEMMA}`));
+    expect((embedLicence() as HTMLInputElement).checked).toBe(false);
+    expect(embedDownload().hasAttribute("disabled")).toBe(true);
     fireEvent.click(embedLicence());
     expect(embedDownload().hasAttribute("disabled")).toBe(false);
   });

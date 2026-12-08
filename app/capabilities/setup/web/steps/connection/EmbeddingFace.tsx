@@ -162,6 +162,10 @@ export function EmbeddingFace({
   }
 
   function choose(entryId: string) {
+    // The tick is consent to one entry's licence terms — it must not ride
+    // the selection to another gated entry's download, so a different
+    // choice starts unticked.
+    if (entryId !== state.catalog) setLicence(false);
     clearProbe();
     update({ catalog: entryId });
   }
