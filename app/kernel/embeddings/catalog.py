@@ -60,6 +60,7 @@ image it is ``/var/lib/narrare/models``.
 import json
 from collections.abc import Sequence  # noqa: TC003
 from dataclasses import dataclass
+from datetime import datetime
 from os import environ
 from pathlib import Path, PurePosixPath
 from typing import Any, Literal, cast
@@ -494,3 +495,55 @@ def entry_state(entry: CatalogEntry, model_dir: Path) -> Literal["absent", "part
     if partial.is_dir() and any(partial.iterdir()):
         return "partial"
     return "absent"
+
+
+def manifest_license_accepted_at(entry: CatalogEntry, directory: Path) -> datetime | None:
+    """The entry manifest's ``license_accepted_at``, or ``None``.
+
+    The acceptance must survive the job (spec §5.7, 2026-12-06 amendment):
+    the download wrote it as a top-level key beside ``downloaded_at``, and
+    this is the read both consumers share — the listing's licence mark and
+    the activation's copy onto the profile. Everything a manifest can be
+    wrong about (missing, unreadable, not an object, a missing or
+    non-ISO value) is ``None``, never a guess: :func:`manifest_pins` reads
+    the file records only, so the top-level key belongs to this reader alone.
+    """
+    path = directory / entry.id / "manifest.json"
+    if not path.is_file():
+        return None
+    try:
+        manifest = json.loads(path.read_text(encoding="utf-8"))
+    except OSError, ValueError:
+        return None
+    if not isinstance(manifest, dict):
+        return None
+    value = cast("dict[Any, Any]", manifest).get("license_accepted_at")
+    if not isinstance(value, str) or not value.strip():
+        return None
+    try:
+        return datetime.fromisoformat(value)
+    except ValueError:
+        return None
+
+
+def downloaded_bytes(entry: CatalogEntry, directory: Path) -> int | None:
+    """The bytes on disk over the entry's files: landed or partial, summed.
+
+    Each file counts once — the moved file's size once it landed, the
+    partial's while the download still runs. ``None`` when nothing of this
+    entry is there at all; the listing never hashes, so a hand-placed set
+    counts by size alone until a run verifies it.
+    """
+    total = 0
+    present = False
+    for file in entry.files:
+        landed = directory / entry.id / file.path
+        if landed.is_file():
+            total += landed.stat().st_size
+            present = True
+            continue
+        partial = directory / entry.id / ".partial" / file.path
+        if partial.is_file():
+            total += partial.stat().st_size
+            present = True
+    return total if present else None

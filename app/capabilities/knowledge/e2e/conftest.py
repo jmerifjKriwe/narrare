@@ -74,8 +74,14 @@ def api_client() -> httpx.Client:
 def complete_setup() -> dict[str, Any]:
     """The one POST that installs the instance; return the provisioning facts."""
     with _client() as client:
-        response = client.post("/api/setup", json=SETUP_ANSWERS)
-    response.raise_for_status()
+        # Task 7's exactly-one contract: the seeding states the no-AI way
+        # forward, then switches it off — restoring the pre-3b state (flag
+        # false, no provider) every suite family assumes. A suite wanting
+        # the disabled state PATCHes true itself.
+        response = client.post("/api/setup", json={**SETUP_ANSWERS, "ai_disabled": True})
+        response.raise_for_status()
+        switched = client.patch("/api/settings", json={"locale": None, "ai_disabled": False})
+        switched.raise_for_status()
     result: dict[str, Any] = response.json()
     assert result["novel_title"] == SETUP_ANSWERS["novel_title"]
     return result

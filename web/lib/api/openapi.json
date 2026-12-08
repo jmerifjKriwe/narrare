@@ -661,6 +661,121 @@
         "title": "ConflictRead",
         "type": "object"
       },
+      "ConnectionLLM": {
+        "description": "The connection's language-model half: the endpoint facts, the typed model.\n\nThe model is typed, never discovered — no user exists to discover for.\n``preset_id`` names the preset the form was filled from; the service\nuses its label for the display name when ``name`` is absent (Frage 3:\nnever a raw preset id on the screen). ``api_key`` is write-only, like\nevery key field; the column holds what the two-tier store returned.",
+        "properties": {
+          "api_key": {
+            "default": "",
+            "title": "Api Key",
+            "type": "string"
+          },
+          "base_url": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Url"
+          },
+          "kind": {
+            "enum": [
+              "openai-chat",
+              "anthropic"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "model": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Model",
+            "type": "string"
+          },
+          "models_url": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Models Url"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "preset_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preset Id"
+          },
+          "vendor": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vendor"
+          }
+        },
+        "required": [
+          "kind",
+          "model"
+        ],
+        "title": "ConnectionLLM",
+        "type": "object"
+      },
+      "ConnectionRequest": {
+        "description": "The wizard's connection: the language-model half and the embedding half.",
+        "properties": {
+          "embedding": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EmbeddingCatalogConnection"
+              },
+              {
+                "$ref": "#/components/schemas/EmbeddingEndpointConnection"
+              }
+            ],
+            "title": "Embedding"
+          },
+          "llm": {
+            "$ref": "#/components/schemas/ConnectionLLM"
+          }
+        },
+        "required": [
+          "llm",
+          "embedding"
+        ],
+        "title": "ConnectionRequest",
+        "type": "object"
+      },
       "ConsistencyAccepted": {
         "description": "The check's enqueue answer: what to poll.",
         "properties": {
@@ -723,19 +838,78 @@
         "title": "DocumentRead",
         "type": "object"
       },
-      "DownloadAccepted": {
-        "description": "The 202's answer: the job the UI polls for progress.",
+      "DownloadAsk": {
+        "description": "The wizard's download ask: the licence acceptance, for gated entries.",
         "properties": {
-          "job_id": {
+          "accept_license": {
+            "default": false,
+            "title": "Accept License",
+            "type": "boolean"
+          }
+        },
+        "title": "DownloadAsk",
+        "type": "object"
+      },
+      "DownloadJobRead": {
+        "description": "What the wizard polls: the installation job's state, not its payload.",
+        "properties": {
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "id": {
             "format": "uuid",
-            "title": "Job Id",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "progress": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Progress"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result"
+          },
+          "status": {
+            "title": "Status",
             "type": "string"
           }
         },
         "required": [
-          "job_id"
+          "id",
+          "kind",
+          "status",
+          "progress",
+          "error",
+          "result"
         ],
-        "title": "DownloadAccepted",
+        "title": "DownloadJobRead",
         "type": "object"
       },
       "DownloadRequest": {
@@ -810,6 +984,160 @@
           "stale_documents"
         ],
         "title": "EmbeddingActivationResult",
+        "type": "object"
+      },
+      "EmbeddingCatalogConnection": {
+        "additionalProperties": false,
+        "description": "The connection's catalogue branch: the entry's id, the optional name.\n\nThe entry's acceptance rides its download's manifest (the download ask\ncarried it), so the provisioning re-prove reads it from there — the\nconnection carries no licence field of its own.",
+        "properties": {
+          "catalog_id": {
+            "minLength": 1,
+            "title": "Catalog Id",
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          }
+        },
+        "required": [
+          "catalog_id"
+        ],
+        "title": "EmbeddingCatalogConnection",
+        "type": "object"
+      },
+      "EmbeddingCatalogProbeRequest": {
+        "additionalProperties": false,
+        "description": "The probe's catalogue branch: the entry's id, by value — nothing else.\n\nThe body is exactly ``{\"catalog_id\": str}``: the check is the\nactivation's own (:func:`app.kernel.embeddings.provision\n.probe_catalog_entry` — the refusals, then load and embed one short\ntext), the answer carries the entry's dimension, and nothing is stored.",
+        "properties": {
+          "catalog_id": {
+            "minLength": 1,
+            "title": "Catalog Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "catalog_id"
+        ],
+        "title": "EmbeddingCatalogProbeRequest",
+        "type": "object"
+      },
+      "EmbeddingEndpointConnection": {
+        "description": "The connection's endpoint branch: the form's fields, nothing discovered.\n\n``dimensions`` is the optional truncation hint the endpoint may honour —\nthe same field the settings create form carries.",
+        "properties": {
+          "api_key": {
+            "default": "",
+            "title": "Api Key",
+            "type": "string"
+          },
+          "base_url": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Base Url",
+            "type": "string"
+          },
+          "dimensions": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dimensions"
+          },
+          "model": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Model",
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          }
+        },
+        "required": [
+          "base_url",
+          "model"
+        ],
+        "title": "EmbeddingEndpointConnection",
+        "type": "object"
+      },
+      "EmbeddingEndpointProbeRequest": {
+        "description": "The probe's endpoint branch: the create form's fields, exactly as today.\n\nThe same shape the create takes, because the form probes before it\nsaves; the answer is a test result by value and no row ever appears.\nThe branch declares no ``catalog_id`` field: the union's discriminator\nreads the raw body, and a body without a non-null ``catalog_id`` is\nthis branch — so no marker column reaches the generated client type.",
+        "properties": {
+          "api_key": {
+            "default": "",
+            "title": "Api Key",
+            "type": "string"
+          },
+          "base_url": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Url"
+          },
+          "dimensions": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dimensions"
+          },
+          "kind": {
+            "const": "openai-compatible",
+            "default": "openai-compatible",
+            "title": "Kind",
+            "type": "string"
+          },
+          "model": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Model",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "model"
+        ],
+        "title": "EmbeddingEndpointProbeRequest",
         "type": "object"
       },
       "EmbeddingJobRead": {
@@ -897,64 +1225,6 @@
           "detail"
         ],
         "title": "EmbeddingMismatchRead",
-        "type": "object"
-      },
-      "EmbeddingProbeRequest": {
-        "description": "The by-value probe: the create form's fields, nothing stored.\n\nThe same shape the create takes, because the form probes before it\nsaves; the answer is a test result by value and no row ever appears.",
-        "properties": {
-          "api_key": {
-            "default": "",
-            "title": "Api Key",
-            "type": "string"
-          },
-          "base_url": {
-            "anyOf": [
-              {
-                "maxLength": 500,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Base Url"
-          },
-          "dimensions": {
-            "anyOf": [
-              {
-                "exclusiveMinimum": 0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Dimensions"
-          },
-          "kind": {
-            "const": "openai-compatible",
-            "default": "openai-compatible",
-            "title": "Kind",
-            "type": "string"
-          },
-          "model": {
-            "maxLength": 200,
-            "minLength": 1,
-            "title": "Model",
-            "type": "string"
-          },
-          "name": {
-            "maxLength": 120,
-            "minLength": 1,
-            "title": "Name",
-            "type": "string"
-          }
-        },
-        "required": [
-          "name",
-          "model"
-        ],
-        "title": "EmbeddingProbeRequest",
         "type": "object"
       },
       "EmbeddingProfileCreate": {
@@ -3605,6 +3875,93 @@
         "title": "ProviderCreated",
         "type": "object"
       },
+      "ProviderProbeRequest": {
+        "description": "The by-value probe: the endpoint facts the form holds, nothing stored.\n\nThe wizard's \"Verbindung prüfen\" posts this before anything is saved —\nthe gate's refusals are the create's 422s, a carried key with no place\nto be stored is the probe problem naming the remedy (not a 503), and the\nendpoint's own answer is the outcome. ``name`` rides along for the\nprovisioning step's later display; the probe itself never stores.",
+        "properties": {
+          "api_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Api Key"
+          },
+          "base_url": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Url"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "model": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Model",
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          }
+        },
+        "required": [
+          "kind",
+          "model"
+        ],
+        "title": "ProviderProbeRequest",
+        "type": "object"
+      },
+      "ProviderProbeResult": {
+        "description": "What one connection probe found: it ran, and it either answered or named why.",
+        "properties": {
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "latency_ms": {
+            "title": "Latency Ms",
+            "type": "integer"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok",
+          "latency_ms",
+          "error"
+        ],
+        "title": "ProviderProbeResult",
+        "type": "object"
+      },
       "ProviderRead": {
         "description": "A provider as every read shows it: the mask, never the key.",
         "properties": {
@@ -5137,6 +5494,11 @@
       },
       "SetupRequest": {
         "properties": {
+          "ai_disabled": {
+            "default": false,
+            "title": "Ai Disabled",
+            "type": "boolean"
+          },
           "ai_role": {
             "anyOf": [
               {
@@ -5171,6 +5533,16 @@
               }
             ],
             "title": "Canon Strictness"
+          },
+          "connection": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ConnectionRequest"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "demo": {
             "anyOf": [
@@ -6261,6 +6633,36 @@
           "updated_at"
         ],
         "title": "SceneRead",
+        "type": "object"
+      },
+      "app__capabilities__settings__schemas__DownloadAccepted": {
+        "description": "The 202's answer: the job the UI polls for progress.",
+        "properties": {
+          "job_id": {
+            "format": "uuid",
+            "title": "Job Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id"
+        ],
+        "title": "DownloadAccepted",
+        "type": "object"
+      },
+      "app__capabilities__setup__schemas__DownloadAccepted": {
+        "description": "The 202's answer: the job the wizard polls for progress.",
+        "properties": {
+          "job_id": {
+            "format": "uuid",
+            "title": "Job Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id"
+        ],
+        "title": "DownloadAccepted",
         "type": "object"
       },
       "app__capabilities__writing__schemas__SceneRead": {
@@ -9342,7 +9744,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DownloadAccepted"
+                  "$ref": "#/components/schemas/app__capabilities__settings__schemas__DownloadAccepted"
                 }
               }
             },
@@ -9433,13 +9835,21 @@
     },
     "/api/settings/embedding-profiles/probe": {
       "post": {
-        "description": "One short probe against the endpoint the form names, by value.\n\nStores nothing — no row, no stamp, no keyring write — so the form can\ntest before it saves. The gate's refusals are the create's 422s; the\nprobe's own failure is the 200 that carries it, because the probe ran.",
+        "description": "One short probe by value: the form's endpoint, or a catalogue entry.\n\nThe endpoint branch is the create form's fields — the gate's refusals\nare the create's 422s, the probe's own failure is the 200 that carries\nit, because the probe ran. A catalogue body runs the activation's own\ncheck (:func:`app.kernel.embeddings.provision.probe_catalog_entry`):\nthe refusals keep the activation's status codes and detail shapes, then\nthe model loads and embeds one short text — the answer carries the\nentry's dimension and the latency, and nothing is stored. The wizard's\ngreen embedding face is this door (spec §5.4, Frage 4, 2026-12-07,\nrecommendation a).",
         "operationId": "probe_embedding_endpoint_api_settings_embedding_profiles_probe_post",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/EmbeddingProbeRequest"
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/EmbeddingCatalogProbeRequest"
+                  },
+                  {
+                    "$ref": "#/components/schemas/EmbeddingEndpointProbeRequest"
+                  }
+                ],
+                "title": "Payload"
               }
             }
           },
@@ -9897,6 +10307,48 @@
         ]
       }
     },
+    "/api/settings/providers/probe": {
+      "post": {
+        "description": "One short completion against the endpoint the form names, by value.\n\nThe wizard's \"Verbindung prüfen\": stores nothing — no row, no audit row,\nno keyring write — so the step can test before anything is saved. The\nuser dependency rides every settings route; storing nothing removes the\nsession from this one, not the user. The gate's refusals keep the\ncreate's 422 field detail; a carried key with no place to be stored is\nthe probe problem naming the remedy (the 503 stays provisioning's race\nguard); the probe's own failure is the 200 that carries it, because the\nprobe ran.",
+        "operationId": "probe_provider_endpoint_api_settings_providers_probe_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProviderProbeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderProbeResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Probe Provider Endpoint",
+        "tags": [
+          "settings"
+        ]
+      }
+    },
     "/api/settings/providers/{provider_id}": {
       "delete": {
         "description": "Delete a provider no model points at; the guard names the models otherwise.",
@@ -10137,6 +10589,104 @@
           }
         },
         "summary": "Complete",
+        "tags": [
+          "setup"
+        ]
+      }
+    },
+    "/api/setup/embeddings/downloads/{job_id}": {
+      "get": {
+        "description": "The installation job's state, for the wizard's progress poll.\n\nOnly an ownerless download answers: a user's own job is the generic\njobs read's business and any other id is the scoped 404. The closed\ndoor stands before the look — after setup the wizard no longer polls\nhere, and the answer is the same 409 the enqueue gives.",
+        "operationId": "read_installation_download_api_setup_embeddings_downloads__job_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DownloadJobRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Installation Download",
+        "tags": [
+          "setup"
+        ]
+      }
+    },
+    "/api/setup/embeddings/{entry_id}/download": {
+      "post": {
+        "description": "Enqueue the wizard's installation download and answer 202 with its job.\n\nThe request only enqueues (D14): the download runs in the job lane, its\nprogress on the job the wizard polls. The refusals are the catalog\ndownload's own — unknown 404, licence and unpinned 422, a busy lane the\ncoded 409 naming the holder — and the closed door stands before them:\nonce a user row exists, setup already ran, and the settings surface's\ndownload is the door (409 ``setup already complete``, the same answer\nthe setup call gives).",
+        "operationId": "download_embedding_model_api_setup_embeddings__entry_id__download_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "entry_id",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Entry Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DownloadAsk"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/app__capabilities__setup__schemas__DownloadAccepted"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Download Embedding Model",
         "tags": [
           "setup"
         ]

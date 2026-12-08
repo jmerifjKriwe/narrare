@@ -33,6 +33,7 @@ stamps the row (A6), where the by-value probe stores nothing.
 """
 
 from logging import getLogger
+from time import monotonic
 from typing import Annotated
 from uuid import UUID
 
@@ -42,14 +43,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.capabilities.settings.catalog_service import CatalogService
 from app.capabilities.settings.embedding_service import (
-    EmbeddingEntryRefusedError,
-    EmbeddingLicenseMissingError,
-    EmbeddingModelNotReadyError,
-    EmbeddingProbeFailedError,
     EmbeddingProfileActiveError,
     EmbeddingProfileInUseError,
     EmbeddingProfileNotFoundError,
-    EmbeddingProfileRefusedError,
     EmbeddingService,
     EmbeddingSnapshotRefusedError,
 )
@@ -66,7 +62,6 @@ from app.capabilities.settings.providers_service import (
     NoEndpointError,
     ProviderHasModelsError,
     ProviderNotFoundError,
-    ProviderRefusedError,
     ProviderService,
 )
 from app.capabilities.settings.schemas import (
@@ -79,6 +74,7 @@ from app.capabilities.settings.schemas import (
     DriverRead,
     EmbeddingActivationRequest,
     EmbeddingActivationResult,
+    EmbeddingCatalogProbeRequest,
     EmbeddingProbeRequest,
     EmbeddingProfileCreate,
     EmbeddingProfileRead,
@@ -91,6 +87,8 @@ from app.capabilities.settings.schemas import (
     PresetRead,
     ProviderCreate,
     ProviderCreated,
+    ProviderProbeRequest,
+    ProviderProbeResult,
     ProviderRead,
     ProviderUpdate,
     SettingsRead,
@@ -106,6 +104,14 @@ from app.kernel.contracts.models import User
 from app.kernel.db.session import get_session
 from app.kernel.embeddings.download import DownloadRefusedError
 from app.kernel.embeddings.models import EmbeddingProfile
+from app.kernel.embeddings.provision import (
+    EmbeddingEntryRefusedError,
+    EmbeddingLicenseMissingError,
+    EmbeddingModelNotReadyError,
+    EmbeddingProbeFailedError,
+    EmbeddingProvisionRefusedError,
+    probe_catalog_entry,
+)
 from app.kernel.errors import ErrorCode, coded, coded_detail
 from app.kernel.jobs import JobLaneBusyError
 from app.kernel.llm.models import (
@@ -113,6 +119,7 @@ from app.kernel.llm.models import (
     LLMProvider,
     ProviderProfile,
 )
+from app.kernel.llm.provision import ProviderProvisionRefusedError, probe_provider
 from app.kernel.secrets import KeyUnavailableError, NoKeyStoreError
 
 router = APIRouter(prefix="/api/settings", tags=["settings"])
@@ -226,7 +233,7 @@ def _settings(user: User | None) -> SettingsRead:
     )
 
 
-def _refusal(error: ProfileRefusedError | ProviderRefusedError) -> HTTPException:
+def _refusal(error: ProfileRefusedError | ProviderProvisionRefusedError) -> HTTPException:
     """The gate's refusal as a 422 naming each missing or refused field.
 
     An assignment's output choice is the one refusal a surface must explain:
@@ -250,12 +257,12 @@ def _refusal(error: ProfileRefusedError | ProviderRefusedError) -> HTTPException
                 "loc": ["body", field],
                 "msg": (
                     error.message_for(field)
-                    if isinstance(error, ProviderRefusedError)
+                    if isinstance(error, ProviderProvisionRefusedError)
                     else str(error)
                 ),
                 "type": (
                     error.type_for(field)
-                    if isinstance(error, ProviderRefusedError)
+                    if isinstance(error, ProviderProvisionRefusedError)
                     else "value_error"
                 ),
             }
@@ -281,7 +288,7 @@ def _provider_errors(error: Exception) -> HTTPException:
     """The provider service vocabulary's mapping, shared by every provider route."""
     if isinstance(error, ProviderNotFoundError):
         return HTTPException(status_code=404, detail="provider not found")
-    if isinstance(error, ProviderRefusedError):
+    if isinstance(error, ProviderProvisionRefusedError):
         return _refusal(error)
     if isinstance(error, ProviderHasModelsError):
         return HTTPException(
@@ -321,7 +328,7 @@ def _embedding_masked(profile: EmbeddingProfile, embedded_documents: int) -> Emb
     )
 
 
-def _embedding_refusal(error: EmbeddingProfileRefusedError) -> HTTPException:
+def _embedding_refusal(error: EmbeddingProvisionRefusedError) -> HTTPException:
     """The gate's refusal as a 422 naming each missing or refused field, the
     provider field-list's shape — the cleartext rule keeps its machine
     readable type, so no client needs a new schema."""
@@ -352,7 +359,7 @@ def _embedding_errors(error: Exception) -> HTTPException:
         if error.reason == "unknown":
             return HTTPException(status_code=404, detail=error.message)
         return HTTPException(status_code=422, detail=error.message)
-    if isinstance(error, EmbeddingProfileRefusedError):
+    if isinstance(error, EmbeddingProvisionRefusedError):
         return _embedding_refusal(error)
     if isinstance(error, EmbeddingSnapshotRefusedError):
         return HTTPException(status_code=422, detail={"detail": str(error), "field": error.field})
@@ -482,11 +489,38 @@ async def create_provider(payload: ProviderCreate, service: ProviderServiceDep) 
     """Store one provider endpoint; the full key returns once."""
     try:
         provider, api_key = await service.create(payload)
-    except ProviderRefusedError as error:
+    except ProviderProvisionRefusedError as error:
         raise _refusal(error) from None
     except NoKeyStoreError as error:
         raise HTTPException(status_code=503, detail=str(error)) from None
     return ProviderCreated(**_provider_masked(provider).model_dump(), api_key=api_key)
+
+
+@router.post("/providers/probe", response_model=ProviderProbeResult)
+async def probe_provider_endpoint(
+    payload: ProviderProbeRequest, user_id: UserDep
+) -> ProviderProbeResult:
+    """One short completion against the endpoint the form names, by value.
+
+    The wizard's "Verbindung prüfen": stores nothing — no row, no audit row,
+    no keyring write — so the step can test before anything is saved. The
+    user dependency rides every settings route; storing nothing removes the
+    session from this one, not the user. The gate's refusals keep the
+    create's 422 field detail; a carried key with no place to be stored is
+    the probe problem naming the remedy (the 503 stays provisioning's race
+    guard); the probe's own failure is the 200 that carries it, because the
+    probe ran.
+    """
+    try:
+        outcome = await probe_provider(
+            kind=payload.kind,
+            base_url=payload.base_url,
+            api_key=payload.api_key,
+            model=payload.model,
+        )
+    except ProviderProvisionRefusedError as error:
+        raise _refusal(error) from None
+    return ProviderProbeResult(ok=outcome.ok, latency_ms=outcome.latency_ms, error=outcome.error)
 
 
 @router.patch("/providers/{provider_id}", response_model=ProviderRead)
@@ -496,7 +530,7 @@ async def update_provider(
     """Apply the patch; an empty ``api_key`` keeps the stored one."""
     try:
         provider = await service.update(provider_id, payload)
-    except (ProviderNotFoundError, ProviderRefusedError, NoKeyStoreError) as error:
+    except (ProviderNotFoundError, ProviderProvisionRefusedError, NoKeyStoreError) as error:
         raise _provider_errors(error) from None
     return _provider_masked(provider)
 
@@ -729,7 +763,7 @@ async def create_embedding_profile(
     """
     try:
         profile = await service.create(payload)
-    except (EmbeddingProfileRefusedError, NoKeyStoreError) as error:
+    except (EmbeddingProvisionRefusedError, NoKeyStoreError) as error:
         raise _embedding_errors(error) from None
     return _embedding_masked(profile, 0)
 
@@ -738,15 +772,38 @@ async def create_embedding_profile(
 async def probe_embedding_endpoint(
     payload: EmbeddingProbeRequest, service: EmbeddingServiceDep
 ) -> EmbeddingTestResult:
-    """One short probe against the endpoint the form names, by value.
+    """One short probe by value: the form's endpoint, or a catalogue entry.
 
-    Stores nothing — no row, no stamp, no keyring write — so the form can
-    test before it saves. The gate's refusals are the create's 422s; the
-    probe's own failure is the 200 that carries it, because the probe ran.
+    The endpoint branch is the create form's fields — the gate's refusals
+    are the create's 422s, the probe's own failure is the 200 that carries
+    it, because the probe ran. A catalogue body runs the activation's own
+    check (:func:`app.kernel.embeddings.provision.probe_catalog_entry`):
+    the refusals keep the activation's status codes and detail shapes, then
+    the model loads and embeds one short text — the answer carries the
+    entry's dimension and the latency, and nothing is stored. The wizard's
+    green embedding face is this door (spec §5.4, Frage 4, 2026-12-07,
+    recommendation a).
     """
+    if isinstance(payload, EmbeddingCatalogProbeRequest):
+        started = monotonic()
+        try:
+            entry = await probe_catalog_entry(payload.catalog_id)
+        except (
+            EmbeddingEntryRefusedError,
+            EmbeddingLicenseMissingError,
+            EmbeddingModelNotReadyError,
+            EmbeddingProbeFailedError,
+        ) as error:
+            raise _embedding_errors(error) from None
+        return EmbeddingTestResult(
+            ok=True,
+            dimension=entry.dimensions,
+            latency_ms=round((monotonic() - started) * 1000),
+            error=None,
+        )
     try:
         outcome = await service.probe(payload)
-    except EmbeddingProfileRefusedError as error:
+    except EmbeddingProvisionRefusedError as error:
         raise _embedding_refusal(error) from None
     return EmbeddingTestResult(
         ok=outcome.ok,
@@ -772,7 +829,7 @@ async def update_embedding_profile(
         profile, embedded = await service.update(profile_id, payload)
     except (
         EmbeddingProfileNotFoundError,
-        EmbeddingProfileRefusedError,
+        EmbeddingProvisionRefusedError,
         EmbeddingSnapshotRefusedError,
         EmbeddingProfileInUseError,
         NoKeyStoreError,

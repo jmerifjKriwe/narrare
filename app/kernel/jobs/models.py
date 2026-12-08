@@ -11,11 +11,22 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 from uuid import UUID, uuid4
 
-from sqlalchemy import JSON, DateTime, Integer, String, Text, select, text
+from sqlalchemy import (
+    JSON,
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+    Uuid,
+    select,
+    text,
+)
 from sqlalchemy.ext.asyncio import AsyncSession  # noqa: TC002
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.kernel.db.base import UserOwned
+from app.kernel.db.base import Base
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -27,11 +38,39 @@ RUNNING = "running"
 DONE = "done"
 FAILED = "failed"
 
+DOWNLOAD_KIND = "embedding-download"
+"""The one kind a row may carry without an owner.
 
-class Job(UserOwned):
-    """One unit of background work, owned by the user whose request enqueued it."""
+The wizard downloads its model before any user exists (spec §5.6, build
+fact and owner decision 2026-12-07, recommendation A), so ``jobs.user_id``
+is nullable — and the database's own CHECK pins the exception to this kind:
+a row without an owner is a download row, never anything else. The handler
+module (:mod:`app.kernel.embeddings.jobs`) re-exports the constant as
+``KIND``, so one string serves the CHECK, the lane, the doors and the
+handler — and the CHECK's SQL carries it from here, never a second literal.
+"""
+
+
+class Job(Base):
+    """One unit of background work.
+
+    Owned rows carry the user whose request enqueued them; the one
+    exception is the installation download (``DOWNLOAD_KIND``), which the
+    wizard runs before any user exists — its rows are ownerless, and the
+    table's CHECK fences that exception so it cannot widen. The nullable
+    column keeps the users key: an owned row cannot outlive its user, and
+    the generic job read's ``user_id == caller`` filter cannot match a
+    NULL, so an ownerless row is invisible to every user-scoped read by
+    construction (a test pins it, not an assumption).
+    """
 
     __tablename__ = "jobs"
+    __table_args__ = (
+        CheckConstraint(
+            f"user_id IS NOT NULL OR kind = '{DOWNLOAD_KIND}'",
+            name="ownerless_is_download",
+        ),
+    )
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     # What a capability registered: "extract-entities" and friends.
@@ -50,6 +89,13 @@ class Job(UserOwned):
         DateTime(timezone=True),
         default=lambda: datetime.now(UTC),
         onupdate=lambda: datetime.now(UTC),
+    )
+    # The owning user — NULL only for the installation download. The FK and
+    # the index are the owned path's own, exactly as ``UserOwned`` kept them;
+    # the base class is left behind because the column is no longer
+    # not-null-by-construction.
+    user_id: Mapped[UUID | None] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="CASCADE"), index=True
     )
 
 
@@ -167,5 +213,48 @@ async def enqueue_once(
         await session.commit()
         raise JobLaneBusyError(existing)
     job = await enqueue(session, user_id, kind, payload)
+    await session.commit()
+    return job
+
+
+async def enqueue_installation_once(
+    session: AsyncSession,
+    kind: str,
+    payload: dict[str, object],
+    *,
+    lane: str,
+    subjects: Mapping[str, str],
+) -> Job:
+    """Enqueue the installation work: no owner, the same lane lock, one commit.
+
+    The wizard's download runs before any user exists (spec §5.6, build
+    fact 2026-12-07): the row is born ownerless — the table's CHECK admits
+    exactly the download kind — and the lane lock orders two concurrent
+    installation asks for one subject, the first inserting and committing,
+    the second's look seeing it and raising :class:`JobLaneBusyError`. The
+    look is the ownerless slice of this kind and these subjects: a user's
+    own download of the same entry is a different lane (the settings
+    surface's), and the installation door refuses once a user row exists
+    anyway, so no owned row can shadow an installation claim. One commit
+    either way, exactly like :func:`enqueue_once`.
+    """
+    await lock_enqueue_lane(session, lane)
+    existing = await session.scalar(
+        select(Job)
+        .where(
+            Job.user_id.is_(None),
+            Job.kind == kind,
+            Job.status.in_((QUEUED, RUNNING)),
+            *(Job.payload[key].as_string() == value for key, value in subjects.items()),
+        )
+        .order_by(Job.created_at, Job.id)
+        .limit(1)
+    )
+    if existing is not None:
+        await session.commit()
+        raise JobLaneBusyError(existing)
+    job = Job(user_id=None, kind=kind, payload=payload)
+    session.add(job)
+    await session.flush()  # the id exists before the caller commits
     await session.commit()
     return job

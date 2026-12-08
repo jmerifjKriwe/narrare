@@ -15,10 +15,10 @@ all — it names a provider, and the provider holds the secret.
 """
 
 from datetime import datetime  # noqa: TC003  Pydantic resolves these at runtime
-from typing import Literal
+from typing import Annotated, Any, Literal, cast
 from uuid import UUID  # noqa: TC003
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Discriminator, Field, Tag, field_validator
 
 from app.generated.locales import LOCALES
 from app.kernel.configuration import fakes_allowed
@@ -278,6 +278,24 @@ class ModelRead(BaseModel):
     updated_at: datetime
 
 
+def _kind_in_the_provider_vocabulary(value: str) -> str:
+    """The provider-kind gate every request schema shares.
+
+    A closed vocabulary in code, like ENTITY_TYPES; a typo must fail at the
+    gate, not at the first call that resolves the provider. A fake is a
+    development tool, not a provider kind for users: without the switch it is
+    refused here, where every create and probe passes.
+    """
+    if value == "fake" and not fakes_allowed():
+        raise ValueError(
+            "provider kind 'fake' is a development tool; set NARRE_ALLOW_FAKE=1 to use it"
+        )
+    if value not in PROVIDER_KINDS:
+        known = "|".join(PROVIDER_KINDS)
+        raise ValueError(f"unknown provider kind {value!r}; known: {known}")
+    return value
+
+
 class ProviderCreate(BaseModel):
     """One new provider: the saved endpoint its models hang off.
 
@@ -294,18 +312,37 @@ class ProviderCreate(BaseModel):
     @field_validator("kind")
     @classmethod
     def _kind_is_in_the_vocabulary(cls, value: str) -> str:
-        # A closed vocabulary in code, like ENTITY_TYPES; a typo must fail at
-        # the gate, not at the first call that resolves the provider. A fake
-        # is a development tool, not a provider kind for users: without the
-        # switch it is refused here, where every create passes.
-        if value == "fake" and not fakes_allowed():
-            raise ValueError(
-                "provider kind 'fake' is a development tool; set NARRE_ALLOW_FAKE=1 to use it"
-            )
-        if value not in PROVIDER_KINDS:
-            known = "|".join(PROVIDER_KINDS)
-            raise ValueError(f"unknown provider kind {value!r}; known: {known}")
-        return value
+        return _kind_in_the_provider_vocabulary(value)
+
+
+class ProviderProbeRequest(BaseModel):
+    """The by-value probe: the endpoint facts the form holds, nothing stored.
+
+    The wizard's "Verbindung prüfen" posts this before anything is saved —
+    the gate's refusals are the create's 422s, a carried key with no place
+    to be stored is the probe problem naming the remedy (not a 503), and the
+    endpoint's own answer is the outcome. ``name`` rides along for the
+    provisioning step's later display; the probe itself never stores.
+    """
+
+    name: str | None = Field(default=None, max_length=120)
+    kind: str
+    base_url: str | None = Field(default=None, max_length=500)
+    api_key: str | None = None
+    model: str = Field(min_length=1, max_length=200)
+
+    @field_validator("kind")
+    @classmethod
+    def _kind_is_in_the_vocabulary(cls, value: str) -> str:
+        return _kind_in_the_provider_vocabulary(value)
+
+
+class ProviderProbeResult(BaseModel):
+    """What one connection probe found: it ran, and it either answered or named why."""
+
+    ok: bool
+    latency_ms: int
+    error: str | None
 
 
 class ProviderUpdate(BaseModel):
@@ -599,14 +636,52 @@ class EmbeddingProfileCreate(BaseModel):
     dimensions: int | None = Field(default=None, gt=0)
 
 
-class EmbeddingProbeRequest(EmbeddingProfileCreate):
-    """The by-value probe: the create form's fields, nothing stored.
+class EmbeddingEndpointProbeRequest(EmbeddingProfileCreate):
+    """The probe's endpoint branch: the create form's fields, exactly as today.
 
     The same shape the create takes, because the form probes before it
     saves; the answer is a test result by value and no row ever appears.
+    The branch declares no ``catalog_id`` field: the union's discriminator
+    reads the raw body, and a body without a non-null ``catalog_id`` is
+    this branch — so no marker column reaches the generated client type.
     """
 
-    pass
+
+class EmbeddingCatalogProbeRequest(BaseModel):
+    """The probe's catalogue branch: the entry's id, by value — nothing else.
+
+    The body is exactly ``{"catalog_id": str}``: the check is the
+    activation's own (:func:`app.kernel.embeddings.provision
+    .probe_catalog_entry` — the refusals, then load and embed one short
+    text), the answer carries the entry's dimension, and nothing is stored.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    catalog_id: str = Field(min_length=1)
+
+
+def _probe_branch(value: object) -> str:
+    """The union's discriminator: the presence of ``catalog_id`` decides.
+
+    A carried, non-null ``catalog_id`` is the catalogue branch — the body's
+    one field — and every other body is the endpoint form's, so the endpoint
+    branch keeps its today shape untouched.
+    """
+    if isinstance(value, dict) and cast("dict[Any, Any]", value).get("catalog_id") is not None:
+        return "catalog"
+    return "endpoint"
+
+
+EmbeddingProbeRequest = Annotated[
+    Annotated[EmbeddingCatalogProbeRequest, Tag("catalog")]
+    | Annotated[EmbeddingEndpointProbeRequest, Tag("endpoint")],
+    Discriminator(_probe_branch),
+]
+"""The by-value probe request: the endpoint fields as today, or a catalogue
+entry's id. The presence of ``catalog_id`` discriminates — the wizard's
+"Verbindung prüfen" posts one or the other, and nothing is stored either
+way."""
 
 
 class EmbeddingProfileUpdate(BaseModel):

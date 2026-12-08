@@ -111,3 +111,14 @@ def coded_detail(
         payload["field"] = field
     payload.update(facts)
     return payload
+
+
+CLEARTEXT_REFUSAL_TYPE = "value_error.cleartext_refused"
+"""The 422 field-detail ``type`` a cleartext scheme refusal carries.
+
+The field lists the provision gates raise keep their shape — ``loc``,
+``msg`` and ``type`` — so no client needs a new schema, while a consumer can
+tell the cleartext refusal from every other field refusal without rendering
+the wire's English sentence; the ``msg`` stays the explaining sentence for
+API users. One constant, two gates (the language-model and the embedding
+endpoint): the string is defined once, here beside the wire vocabulary."""

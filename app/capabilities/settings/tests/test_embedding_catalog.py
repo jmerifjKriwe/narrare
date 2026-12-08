@@ -24,11 +24,11 @@ import pytest
 from httpx import ASGITransport, AsyncClient
 
 from app.api.main import app
-from app.capabilities.settings.jobs import KIND, handlers
 from app.kernel.auth import LOCAL_USER_ID
 from app.kernel.db.session import Session
 from app.kernel.embeddings import download as embedding_download
 from app.kernel.embeddings.catalog import load_catalog
+from app.kernel.embeddings.jobs import KIND, handlers
 from app.kernel.jobs import Job, enqueue
 from app.kernel.jobs.models import FAILED, QUEUED
 from app.kernel.jobs.worker import Worker

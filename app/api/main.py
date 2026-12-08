@@ -70,18 +70,30 @@ basicConfig(level=INFO, handlers=[_handler])
 
 
 def _job_handlers() -> dict[str, JobHandler]:
-    """Every capability's background handlers, found the way routers are.
+    """The kernel's background handlers, then every capability's.
 
     A capability that wants the lane writes ``jobs.py`` exporting ``handlers``;
-    nothing else changes (spec §12.1). A kind two capabilities register is an
-    assembly bug: the later folder still takes the dict's last word, but the
-    merge says so at startup — a warning naming both sources, not a silent
-    overwrite. A hard exit guards generated output elsewhere; this is a merge
-    of live modules, and one duplicate kind does not outweigh every job.
+    nothing else changes (spec §12.1). The kernel's own handlers are the
+    first source: the download job is the lane's machinery since it became
+    the installation work (spec §5.6, build fact 2026-12-07) — the wizard's
+    pre-user download drives it with no capability folder behind it. A kind
+    two sources register is an assembly bug: the later source still takes
+    the dict's last word, but the merge says so at startup — a warning
+    naming both sources, not a silent overwrite. A hard exit guards
+    generated output elsewhere; this is a merge of live modules, and one
+    duplicate kind does not outweigh every job.
     """
     logger = getLogger("narrare")
     handlers: dict[str, JobHandler] = {}
     sources: dict[str, str] = {}
+    # Imported here: the kernel's handler module imports the lane's models,
+    # and the api app imports both anyway — the explicit local import keeps
+    # the registration order readable (kernel first, capabilities after).
+    from app.kernel.embeddings.jobs import handlers as kernel_handlers
+
+    for kind, handler in kernel_handlers.items():
+        handlers[kind] = handler
+        sources[kind] = "kernel.embeddings"
     for folder in sorted(CAPABILITIES.iterdir()):
         if not (folder / "jobs.py").is_file():
             continue

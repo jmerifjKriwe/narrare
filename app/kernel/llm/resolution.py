@@ -36,7 +36,6 @@ from sqlalchemy.ext.asyncio import AsyncSession  # noqa: TC002
 
 from app.kernel.contracts.user import User
 from app.kernel.errors import ErrorCode, NotConfiguredError
-from app.kernel.llm.anthropic_messages import AnthropicMessagesProvider
 from app.kernel.llm.catalog import ModelInfo, effective_info
 from app.kernel.llm.contract import TextProvider  # noqa: TC001  the dataclass field names it
 from app.kernel.llm.fake import FakeProvider
@@ -50,6 +49,7 @@ from app.kernel.llm.models import (
     TaskAssignment,
 )
 from app.kernel.llm.openai_chat import DEFAULT_BASE_URL, OpenAIChatProvider
+from app.kernel.llm.provision import adapter_for
 from app.kernel.llm.repositories import AssignmentRepository, ProfileRepository, ProviderRepository
 from app.kernel.secrets import load_key
 from app.kernel.vendor import needs_api_key
@@ -353,25 +353,29 @@ def from_profile(
     if provider.kind == "openai-chat":
         base_url = (provider.base_url or DEFAULT_BASE_URL).rstrip("/")
         api_key: str = _provider_key(provider, base_url)
-        adapter: TextProvider = OpenAIChatProvider(
+        model = profile.model or ""
+        adapter = adapter_for(
+            kind="openai-chat",
             base_url=base_url,
-            model=profile.model or "",
             api_key=api_key,
+            model=model,
             request_timeout=profile.request_timeout,
             temperature_default=profile.temperature,
         )
-        kind, model = "openai-chat", profile.model or ""
+        kind = "openai-chat"
     elif provider.kind == "anthropic":
         base_url = (provider.base_url or ANTHROPIC_DEFAULT_BASE_URL).rstrip("/")
         api_key = _provider_key(provider, base_url)
-        adapter = AnthropicMessagesProvider(
+        model = profile.model or ""
+        adapter = adapter_for(
+            kind="anthropic",
             base_url=base_url,
-            model=profile.model or "",
             api_key=api_key,
+            model=model,
             request_timeout=profile.request_timeout,
             temperature_default=profile.temperature,
         )
-        kind, model = "anthropic", profile.model or ""
+        kind = "anthropic"
     elif provider.kind == "fake":
         # A fake stores no key; its model string is free text, ignored for
         # answering and carried through to the audit.

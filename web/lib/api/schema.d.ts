@@ -1164,11 +1164,17 @@ export interface paths {
         put?: never;
         /**
          * Probe Embedding Endpoint
-         * @description One short probe against the endpoint the form names, by value.
+         * @description One short probe by value: the form's endpoint, or a catalogue entry.
          *
-         *     Stores nothing — no row, no stamp, no keyring write — so the form can
-         *     test before it saves. The gate's refusals are the create's 422s; the
-         *     probe's own failure is the 200 that carries it, because the probe ran.
+         *     The endpoint branch is the create form's fields — the gate's refusals
+         *     are the create's 422s, the probe's own failure is the 200 that carries
+         *     it, because the probe ran. A catalogue body runs the activation's own
+         *     check (:func:`app.kernel.embeddings.provision.probe_catalog_entry`):
+         *     the refusals keep the activation's status codes and detail shapes, then
+         *     the model loads and embeds one short text — the answer carries the
+         *     entry's dimension and the latency, and nothing is stored. The wizard's
+         *     green embedding face is this door (spec §5.4, Frage 4, 2026-12-07,
+         *     recommendation a).
          */
         post: operations["probe_embedding_endpoint_api_settings_embedding_profiles_probe_post"];
         delete?: never;
@@ -1356,6 +1362,35 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/settings/providers/probe": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Probe Provider Endpoint
+         * @description One short completion against the endpoint the form names, by value.
+         *
+         *     The wizard's "Verbindung prüfen": stores nothing — no row, no audit row,
+         *     no keyring write — so the step can test before anything is saved. The
+         *     user dependency rides every settings route; storing nothing removes the
+         *     session from this one, not the user. The gate's refusals keep the
+         *     create's 422 field detail; a carried key with no place to be stored is
+         *     the probe problem naming the remedy (the 503 stays provisioning's race
+         *     guard); the probe's own failure is the 200 that carries it, because the
+         *     probe ran.
+         */
+        post: operations["probe_provider_endpoint_api_settings_providers_probe_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/settings/providers/{provider_id}": {
         parameters: {
             query?: never;
@@ -1453,6 +1488,59 @@ export interface paths {
         put?: never;
         /** Complete */
         post: operations["complete_api_setup_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/setup/embeddings/downloads/{job_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Installation Download
+         * @description The installation job's state, for the wizard's progress poll.
+         *
+         *     Only an ownerless download answers: a user's own job is the generic
+         *     jobs read's business and any other id is the scoped 404. The closed
+         *     door stands before the look — after setup the wizard no longer polls
+         *     here, and the answer is the same 409 the enqueue gives.
+         */
+        get: operations["read_installation_download_api_setup_embeddings_downloads__job_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/setup/embeddings/{entry_id}/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Download Embedding Model
+         * @description Enqueue the wizard's installation download and answer 202 with its job.
+         *
+         *     The request only enqueues (D14): the download runs in the job lane, its
+         *     progress on the job the wizard polls. The refusals are the catalog
+         *     download's own — unknown 404, licence and unpinned 422, a busy lane the
+         *     coded 409 naming the holder — and the closed door stands before them:
+         *     once a user row exists, setup already ran, and the settings surface's
+         *     download is the door (409 ``setup already complete``, the same answer
+         *     the setup call gives).
+         */
+        post: operations["download_embedding_model_api_setup_embeddings__entry_id__download_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2299,6 +2387,49 @@ export interface components {
             reason: string;
         };
         /**
+         * ConnectionLLM
+         * @description The connection's language-model half: the endpoint facts, the typed model.
+         *
+         *     The model is typed, never discovered — no user exists to discover for.
+         *     ``preset_id`` names the preset the form was filled from; the service
+         *     uses its label for the display name when ``name`` is absent (Frage 3:
+         *     never a raw preset id on the screen). ``api_key`` is write-only, like
+         *     every key field; the column holds what the two-tier store returned.
+         */
+        ConnectionLLM: {
+            /**
+             * Api Key
+             * @default
+             */
+            api_key: string;
+            /** Base Url */
+            base_url?: string | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "openai-chat" | "anthropic";
+            /** Model */
+            model: string;
+            /** Models Url */
+            models_url?: string | null;
+            /** Name */
+            name?: string | null;
+            /** Preset Id */
+            preset_id?: string | null;
+            /** Vendor */
+            vendor?: string | null;
+        };
+        /**
+         * ConnectionRequest
+         * @description The wizard's connection: the language-model half and the embedding half.
+         */
+        ConnectionRequest: {
+            /** Embedding */
+            embedding: components["schemas"]["EmbeddingCatalogConnection"] | components["schemas"]["EmbeddingEndpointConnection"];
+            llm: components["schemas"]["ConnectionLLM"];
+        };
+        /**
          * ConsistencyAccepted
          * @description The check's enqueue answer: what to poll.
          */
@@ -2331,15 +2462,38 @@ export interface components {
             title: string;
         };
         /**
-         * DownloadAccepted
-         * @description The 202's answer: the job the UI polls for progress.
+         * DownloadAsk
+         * @description The wizard's download ask: the licence acceptance, for gated entries.
          */
-        DownloadAccepted: {
+        DownloadAsk: {
             /**
-             * Job Id
+             * Accept License
+             * @default false
+             */
+            accept_license: boolean;
+        };
+        /**
+         * DownloadJobRead
+         * @description What the wizard polls: the installation job's state, not its payload.
+         */
+        DownloadJobRead: {
+            /** Error */
+            error: string | null;
+            /**
+             * Id
              * Format: uuid
              */
-            job_id: string;
+            id: string;
+            /** Kind */
+            kind: string;
+            /** Progress */
+            progress: number | null;
+            /** Result */
+            result: {
+                [key: string]: unknown;
+            } | null;
+            /** Status */
+            status: string;
         };
         /**
          * DownloadRequest
@@ -2403,6 +2557,86 @@ export interface components {
             stale_documents: number;
         };
         /**
+         * EmbeddingCatalogConnection
+         * @description The connection's catalogue branch: the entry's id, the optional name.
+         *
+         *     The entry's acceptance rides its download's manifest (the download ask
+         *     carried it), so the provisioning re-prove reads it from there — the
+         *     connection carries no licence field of its own.
+         */
+        EmbeddingCatalogConnection: {
+            /** Catalog Id */
+            catalog_id: string;
+            /** Name */
+            name?: string | null;
+        };
+        /**
+         * EmbeddingCatalogProbeRequest
+         * @description The probe's catalogue branch: the entry's id, by value — nothing else.
+         *
+         *     The body is exactly ``{"catalog_id": str}``: the check is the
+         *     activation's own (:func:`app.kernel.embeddings.provision
+         *     .probe_catalog_entry` — the refusals, then load and embed one short
+         *     text), the answer carries the entry's dimension, and nothing is stored.
+         */
+        EmbeddingCatalogProbeRequest: {
+            /** Catalog Id */
+            catalog_id: string;
+        };
+        /**
+         * EmbeddingEndpointConnection
+         * @description The connection's endpoint branch: the form's fields, nothing discovered.
+         *
+         *     ``dimensions`` is the optional truncation hint the endpoint may honour —
+         *     the same field the settings create form carries.
+         */
+        EmbeddingEndpointConnection: {
+            /**
+             * Api Key
+             * @default
+             */
+            api_key: string;
+            /** Base Url */
+            base_url: string;
+            /** Dimensions */
+            dimensions?: number | null;
+            /** Model */
+            model: string;
+            /** Name */
+            name?: string | null;
+        };
+        /**
+         * EmbeddingEndpointProbeRequest
+         * @description The probe's endpoint branch: the create form's fields, exactly as today.
+         *
+         *     The same shape the create takes, because the form probes before it
+         *     saves; the answer is a test result by value and no row ever appears.
+         *     The branch declares no ``catalog_id`` field: the union's discriminator
+         *     reads the raw body, and a body without a non-null ``catalog_id`` is
+         *     this branch — so no marker column reaches the generated client type.
+         */
+        EmbeddingEndpointProbeRequest: {
+            /**
+             * Api Key
+             * @default
+             */
+            api_key: string;
+            /** Base Url */
+            base_url?: string | null;
+            /** Dimensions */
+            dimensions?: number | null;
+            /**
+             * Kind
+             * @default openai-compatible
+             * @constant
+             */
+            kind: "openai-compatible";
+            /** Model */
+            model: string;
+            /** Name */
+            name: string;
+        };
+        /**
          * EmbeddingJobRead
          * @description The last re-embed job, as the state read carries it.
          */
@@ -2442,34 +2676,6 @@ export interface components {
          */
         EmbeddingMismatchRead: {
             detail: components["schemas"]["EmbeddingMismatchDetail"];
-        };
-        /**
-         * EmbeddingProbeRequest
-         * @description The by-value probe: the create form's fields, nothing stored.
-         *
-         *     The same shape the create takes, because the form probes before it
-         *     saves; the answer is a test result by value and no row ever appears.
-         */
-        EmbeddingProbeRequest: {
-            /**
-             * Api Key
-             * @default
-             */
-            api_key: string;
-            /** Base Url */
-            base_url?: string | null;
-            /** Dimensions */
-            dimensions?: number | null;
-            /**
-             * Kind
-             * @default openai-compatible
-             * @constant
-             */
-            kind: "openai-compatible";
-            /** Model */
-            model: string;
-            /** Name */
-            name: string;
         };
         /**
          * EmbeddingProfileCreate
@@ -3564,6 +3770,40 @@ export interface components {
             vendor: string | null;
         };
         /**
+         * ProviderProbeRequest
+         * @description The by-value probe: the endpoint facts the form holds, nothing stored.
+         *
+         *     The wizard's "Verbindung prüfen" posts this before anything is saved —
+         *     the gate's refusals are the create's 422s, a carried key with no place
+         *     to be stored is the probe problem naming the remedy (not a 503), and the
+         *     endpoint's own answer is the outcome. ``name`` rides along for the
+         *     provisioning step's later display; the probe itself never stores.
+         */
+        ProviderProbeRequest: {
+            /** Api Key */
+            api_key?: string | null;
+            /** Base Url */
+            base_url?: string | null;
+            /** Kind */
+            kind: string;
+            /** Model */
+            model: string;
+            /** Name */
+            name?: string | null;
+        };
+        /**
+         * ProviderProbeResult
+         * @description What one connection probe found: it ran, and it either answered or named why.
+         */
+        ProviderProbeResult: {
+            /** Error */
+            error: string | null;
+            /** Latency Ms */
+            latency_ms: number;
+            /** Ok */
+            ok: boolean;
+        };
+        /**
          * ProviderRead
          * @description A provider as every read shows it: the mask, never the key.
          */
@@ -4251,12 +4491,18 @@ export interface components {
         };
         /** SetupRequest */
         SetupRequest: {
+            /**
+             * Ai Disabled
+             * @default false
+             */
+            ai_disabled: boolean;
             /** Ai Role */
             ai_role?: string | null;
             /** Author Typology */
             author_typology?: string | null;
             /** Canon Strictness */
             canon_strictness?: number | null;
+            connection?: components["schemas"]["ConnectionRequest"] | null;
             /** Demo */
             demo?: string | null;
             /** Dramatic Form */
@@ -4731,6 +4977,28 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+        };
+        /**
+         * DownloadAccepted
+         * @description The 202's answer: the job the UI polls for progress.
+         */
+        app__capabilities__settings__schemas__DownloadAccepted: {
+            /**
+             * Job Id
+             * Format: uuid
+             */
+            job_id: string;
+        };
+        /**
+         * DownloadAccepted
+         * @description The 202's answer: the job the wizard polls for progress.
+         */
+        app__capabilities__setup__schemas__DownloadAccepted: {
+            /**
+             * Job Id
+             * Format: uuid
+             */
+            job_id: string;
         };
         /** SceneRead */
         app__capabilities__writing__schemas__SceneRead: {
@@ -6768,7 +7036,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["DownloadAccepted"];
+                    "application/json": components["schemas"]["app__capabilities__settings__schemas__DownloadAccepted"];
                 };
             };
             /** @description Validation Error */
@@ -6844,7 +7112,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["EmbeddingProbeRequest"];
+                "application/json": components["schemas"]["EmbeddingCatalogProbeRequest"] | components["schemas"]["EmbeddingEndpointProbeRequest"];
             };
         };
         responses: {
@@ -7184,6 +7452,39 @@ export interface operations {
             };
         };
     };
+    probe_provider_endpoint_api_settings_providers_probe_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProviderProbeRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProviderProbeResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     delete_provider_api_settings_providers__provider_id__delete: {
         parameters: {
             query?: never;
@@ -7352,6 +7653,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SetupResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_installation_download_api_setup_embeddings_downloads__job_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DownloadJobRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    download_embedding_model_api_setup_embeddings__entry_id__download_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                entry_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DownloadAsk"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["app__capabilities__setup__schemas__DownloadAccepted"];
                 };
             };
             /** @description Validation Error */

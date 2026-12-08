@@ -1,13 +1,20 @@
-"""Settings' background job: download a catalog embedding model (spec §9 D10).
+"""The kernel's background job: download a catalog embedding model (spec §9 D10).
 
-One job kind, one function. The handler re-reads the catalog — it is read per
-call, so a catalog changed between enqueue and run is honoured — and ends
+One job kind, one function — the module the api app registers first, beside
+the models the download fills. The handler re-reads the catalog — it is read
+per call, so a catalog changed between enqueue and run is honoured — and ends
 terminally what no retry can fix: an entry that has left the catalog, a
 checksum the source does not serve, a full disk. An unset source never fails
 the job: the download falls back to the documented default, Hugging Face
 (``NARRE_EMBEDDING_MODEL_SOURCE`` overrides it), and an offline adoption
 consults no source at all. A transient ``httpx`` error propagates as itself
 and earns the lane's one retry, whose partials the downloader resumes.
+
+The kind is the lane's one ownerless-eligible job: the wizard downloads
+before any user exists (spec §5.6, build fact 2026-12-07), so an
+installation row carries no user and the jobs table's CHECK admits exactly
+this kind — the constant is the jobs table's own, re-exported here under
+the lane's historic name so the doors and the handler read one string.
 """
 
 from os import environ
@@ -18,6 +25,7 @@ import httpx
 from app.kernel.embeddings.catalog import catalog_entry, load_catalog, model_dir
 from app.kernel.embeddings.download import DownloadRefusedError, download_entry
 from app.kernel.jobs import JobFailed
+from app.kernel.jobs.models import DOWNLOAD_KIND
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -25,7 +33,7 @@ if TYPE_CHECKING:
     from app.kernel.jobs.models import Job
     from app.kernel.jobs.worker import JobHandler, ProgressReport
 
-KIND = "embedding-download"
+KIND = DOWNLOAD_KIND
 
 
 async def download_model(
@@ -81,6 +89,6 @@ async def download_model(
     }
 
 
-# The annotation is the convention the api app reads (``jobs.py`` exporting
-# ``handlers``); the explicit type keeps dict invariance honest.
+# The annotation is the convention the api app reads (a ``jobs`` module
+# exporting ``handlers``); the explicit type keeps dict invariance honest.
 handlers: dict[str, JobHandler] = {KIND: download_model}

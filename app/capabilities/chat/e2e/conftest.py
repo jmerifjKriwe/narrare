@@ -27,7 +27,13 @@ def installed(stack: Stack) -> Stack:
         return stack
     reset(DATABASE)
     with httpx.Client(base_url=API_URL, timeout=30.0) as client:
-        response = client.post("/api/setup", json=SETUP_ANSWERS)
+        # Task 7's exactly-one contract: the seeding states the no-AI way
+        # forward, then switches it off — restoring the pre-3b state (flag
+        # false, no provider) the chat modes assume. A suite wanting the
+        # disabled state PATCHes true itself.
+        response = client.post("/api/setup", json={**SETUP_ANSWERS, "ai_disabled": True})
         assert response.status_code == 201
         response.raise_for_status()
+        switched = client.patch("/api/settings", json={"locale": None, "ai_disabled": False})
+        switched.raise_for_status()
     return stack
