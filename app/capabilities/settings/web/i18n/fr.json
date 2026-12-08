@@ -8,7 +8,7 @@
   "settings.ai.create.name": "Nom du fournisseur",
   "settings.ai.create.namePlaceholder": "p. ex. Serveur vLLM local ou Mistral AI",
   "settings.ai.create.preset": "Modèle de départ",
-  "settings.ai.create.presetCustom": "Point de terminaison OpenAI-compatible personnel",
+  "settings.ai.create.presetCustom": "Personnalisé",
   "settings.ai.create.sub": "Saisis n'importe quelle interface API OpenAI-compatible ou native.",
   "settings.ai.create.submit": "+ Créer le fournisseur",
   "settings.ai.create.title": "Créer un nouveau fournisseur",

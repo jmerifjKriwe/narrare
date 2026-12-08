@@ -8,7 +8,7 @@
   "settings.ai.create.name": "Provider name",
   "settings.ai.create.namePlaceholder": "e.g. Local vLLM server or Mistral AI",
   "settings.ai.create.preset": "Template",
-  "settings.ai.create.presetCustom": "Own OpenAI-compatible endpoint",
+  "settings.ai.create.presetCustom": "Custom",
   "settings.ai.create.sub": "Enter any OpenAI-compatible or native API interface.",
   "settings.ai.create.submit": "+ Create provider",
   "settings.ai.create.title": "Create a new provider",
