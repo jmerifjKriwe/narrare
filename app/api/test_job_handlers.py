@@ -13,6 +13,7 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
 from app.api import main
+from app.kernel.embeddings.jobs import handlers as kernel_handlers
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -50,7 +51,10 @@ def test_duplicate_job_kinds_warn_naming_both_sources(
     with caplog.at_level(WARNING, logger="narrare"):
         handlers = main._job_handlers()  # pyright: ignore[reportPrivateUsage]
 
-    assert handlers == {"shared": _beta}  # the later folder keeps the last word
+    # The kernel's own handlers (the download) register first, then the
+    # capabilities' — the fake capabilities compose over that base, and the
+    # later folder keeps the last word for the kind they share.
+    assert handlers == {**kernel_handlers, "shared": _beta}
     assert "shared" in caplog.text  # and the merge names the kind…
     assert "alpha" in caplog.text and "beta" in caplog.text  # …and both sources
 
@@ -70,5 +74,6 @@ def test_a_single_registration_stays_silent(
     with caplog.at_level(WARNING, logger="narrare"):
         handlers = main._job_handlers()  # pyright: ignore[reportPrivateUsage]
 
-    assert handlers == {"only": _alpha}
+    # The kernel base rides every assembly; the capability adds its own kind.
+    assert handlers == {**kernel_handlers, "only": _alpha}
     assert caplog.text == ""
