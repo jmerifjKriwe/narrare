@@ -138,7 +138,9 @@ def _widest_main_descendants(fits: dict[str, object]) -> str:
     return line
 
 
-def assert_page_fits(page: Page, *, prose_selector: str | None = None) -> None:
+def assert_page_fits(
+    page: Page, *, document_scrolls: bool = False, prose_selector: str | None = None
+) -> None:
     """Fail unless ``page`` fits its viewport on both scroll faces, its prose column readable.
 
     Two width faces and one height face, each named for the regression that
@@ -158,6 +160,10 @@ def assert_page_fits(page: Page, *, prose_selector: str | None = None) -> None:
       chrome must not manufacture scrollbars. The viewport-tall icon rail
       under the bar (P8 round 1) scrolled every >=1280 page by 53 px while
       both width faces measured clean.
+
+    ``document_scrolls`` waives the scrollHeight face only — for a
+    chrome-less standalone page that scrolls at document level by design;
+    the caller owns the reason. Default is today's contract: all three faces.
 
     The ``+1`` tolerances are sub-pixel rounding, nothing more. With a
     ``prose_selector`` the content box (bounding rect minus computed
@@ -195,18 +201,19 @@ def assert_page_fits(page: Page, *, prose_selector: str | None = None) -> None:
             f"the shell's own box scrolls sideways though the document does not."
             f"{_widest_main_descendants(fits)}"
         )
-    document_scroll_height = fits.get("documentScrollHeight")
-    viewport_height = fits.get("viewportHeight")
-    if not isinstance(document_scroll_height, (int, float)) or not isinstance(
-        viewport_height, (int, float)
-    ):
-        pytest.fail(f"the fit measurement came back malformed on {page.url}: {measured!r}")
-    if float(document_scroll_height) > float(viewport_height) + 1:
-        pytest.fail(
-            f"chrome manufactures a scrollbar on {page.url}: document "
-            f"scrollHeight {document_scroll_height}px > viewport "
-            f"{viewport_height}px"
-        )
+    if not document_scrolls:
+        document_scroll_height = fits.get("documentScrollHeight")
+        viewport_height = fits.get("viewportHeight")
+        if not isinstance(document_scroll_height, (int, float)) or not isinstance(
+            viewport_height, (int, float)
+        ):
+            pytest.fail(f"the fit measurement came back malformed on {page.url}: {measured!r}")
+        if float(document_scroll_height) > float(viewport_height) + 1:
+            pytest.fail(
+                f"chrome manufactures a scrollbar on {page.url}: document "
+                f"scrollHeight {document_scroll_height}px > viewport "
+                f"{viewport_height}px"
+            )
     if prose_selector is None:
         return
     measured: object = page.evaluate(_MEASURE_CONTENT_BOX, prose_selector)

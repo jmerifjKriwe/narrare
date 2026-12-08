@@ -1,4 +1,11 @@
 {
+  "app.aiOff.acknowledge": "Ich verstehe, welche Funktionen ohne KI ausgeschaltet bleiben.",
+  "app.aiOff.back": "Zurück",
+  "app.aiOff.continue": "Weiter",
+  "app.aiOff.continueHint": "Weiter freischaltet sich mit dem Häkchen.",
+  "app.aiOff.title": "Ohne KI fortfahren?",
+  "app.aiOff.warning": "Ohne Sprachmodell funktionieren Fortsetzen, Extraktion, Konsistenzprüfung und Interview nicht. Ohne Einbettungsmodell funktioniert die Quellensuche nicht. Narrare ist dann ein Werkzeug für Schreiben, Planung und Wissen.",
+  "app.aiOff.wayBack": "Du kannst KI jederzeit in den KI-Regeln wieder einschalten.",
   "app.title": "Narrare",
   "cover.anonymous": "Anonymus",
   "cover.genre.fallback": "Tabula Rasa",

@@ -36,6 +36,8 @@ import { applyLocale, chosenLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
 import { rootRoute } from "@shell/routes/__root";
 
+import { peekSecrets, resetSecrets, setSecrets } from "../connectionSecrets";
+
 import { storePreSetupLocale } from "@shell/lib/preSetupLocale";
 import { de, en, fr } from "@shell/lib/test/catalogs";
 
@@ -150,12 +152,19 @@ async function waitForThePost(): Promise<void> {
 
 /** A full blank-path address: raw title with padding, two genre pills, every
  *  setting away from its default so the POST body proves each field. */
-const BLANK_ENTRY = `/setup/provisioning?title=${encodeURIComponent("  Der Klang des Eises  ")}&genres=${encodeURIComponent("Science Fiction & Speculative,Mystery & Noir")}&words=80000&typology=plantser&form=save-the-cat&role=coautor&canon=5`;
-const DEMO_ENTRY = "/setup/provisioning?demo=dead-signal&title=ignored&typology=plotter&form=three-act&role=lektor&canon=3";
+const OHNE_KI = "ohne-ki=1";
+const BLANK_ENTRY = `/setup/provisioning?title=${encodeURIComponent("  Der Klang des Eises  ")}&genres=${encodeURIComponent("Science Fiction & Speculative,Mystery & Noir")}&words=80000&typology=plantser&form=save-the-cat&role=coautor&canon=5&${OHNE_KI}`;
+const DEMO_ENTRY = `/setup/provisioning?demo=dead-signal&title=ignored&typology=plotter&form=three-act&role=lektor&canon=3&${OHNE_KI}`;
+/** A keyed connection's address: the non-secret answers the connection step
+ *  writes, the way the wizard's own URLs carry them. */
+const KEYED = "/setup/provisioning?title=Der%20Klang%20des%20Eises&preset=openai&llmKind=openai-chat&llmUrl=https%3A%2F%2Fapi.openai.com%2Fv1&llmModel=gpt-5.4&catalog=embeddinggemma-300m";
+/** The keyed address with the endpoint branch instead of the catalogue. */
+const KEYED_ENDPOINT = "/setup/provisioning?title=Der%20Klang%20des%20Eises&preset=custom&llmKind=openai-chat&llmUrl=https%3A%2F%2Fapi.openai.com%2Fv1&llmModel=gpt-5.4&embedMode=endpoint&embedUrl=http%3A%2F%2F127.0.0.1%3A11434%2Fv1&embedModel=nomic-embed-text&embedDimensions=1024";
 
 beforeEach(() => {
   instanceComplete = false;
   rowLocale = null;
+  resetSecrets();
   scriptApi();
   localStorage.clear();
   // The German visitor: the mirror is the pre-setup record; the seam must
@@ -169,6 +178,7 @@ afterEach(() => {
   vi.clearAllMocks();
   applyLocale(null);
   localStorage.clear();
+  resetSecrets();
 });
 
 describe("the provisioning step — the one POST", () => {
@@ -180,9 +190,10 @@ describe("the provisioning step — the one POST", () => {
       body: {
         novel_title: "Der Klang des Eises",
         demo: undefined,
-        // The way forward is stated explicitly (Task 7's contract); Tasks
-        // 8/9 replace it with the connection payload the step collects.
+        // The „ohne KI" way: the flag passed the arrival guard, the body
+        // states the exception — and no connection rides beside it.
         ai_disabled: true,
+        connection: undefined,
         genre: "Science Fiction & Speculative, Mystery & Noir",
         target_words: 80000,
         author_typology: "plantser",
@@ -195,6 +206,106 @@ describe("the provisioning step — the one POST", () => {
     });
     // The address keeps the raw title — the trim happens at the POST boundary.
     await screen.findByText(de["setup.provisioning.bound.item1"]);
+  });
+
+  it("the keyed connection posts the connection body — exactly one way forward", async () => {
+    // The gate's ready mark plus the keys in the store: the address carries
+    // the non-secret answers, the store the keys, the body the connection.
+    setSecrets({ llmKey: "sk-llm-test", embedKey: "sk-embed-test", ready: true });
+    renderProvisioning(KEYED);
+
+    await waitFor(() => expect(api.POST).toHaveBeenCalledTimes(1));
+    expect(api.POST).toHaveBeenCalledWith(
+      "/api/setup",
+      expect.objectContaining({
+        body: expect.objectContaining({
+          novel_title: "Der Klang des Eises",
+          connection: {
+            llm: {
+              preset_id: "openai",
+              kind: "openai-chat",
+              base_url: "https://api.openai.com/v1",
+              api_key: "sk-llm-test",
+              model: "gpt-5.4",
+            },
+            embedding: { catalog_id: "embeddinggemma-300m" },
+          },
+        }),
+      }),
+    );
+    // The flag rides as a boolean either way (the wire type has no third
+    // state); the schema's model validator admits exactly one of the two
+    // fields — a connection with the flag false is the keyed way.
+    const body = (api.POST.mock.calls[0]?.[1] as { body: Record<string, unknown> }).body;
+    expect(body.ai_disabled).toBe(false);
+    // The keys are taken (read-and-clear): nothing of the secret outlives
+    // the successful bind.
+    await screen.findByText(de["setup.provisioning.bound.item1"]);
+    expect(peekSecrets()).toEqual({ ready: false });
+  });
+
+  it("the endpoint branch posts the form by value — the key from the store", async () => {
+    setSecrets({ llmKey: "sk-llm-test", embedKey: "sk-embed-test", ready: true });
+    renderProvisioning(KEYED_ENDPOINT);
+
+    await waitFor(() => expect(api.POST).toHaveBeenCalledTimes(1));
+    const body = (api.POST.mock.calls[0]?.[1] as { body: Record<string, unknown> }).body;
+    expect(body.connection).toEqual({
+      llm: {
+        preset_id: undefined,
+        kind: "openai-chat",
+        base_url: "https://api.openai.com/v1",
+        api_key: "sk-llm-test",
+        model: "gpt-5.4",
+      },
+      embedding: {
+        base_url: "http://127.0.0.1:11434/v1",
+        api_key: "sk-embed-test",
+        model: "nomic-embed-text",
+        dimensions: 1024,
+      },
+    });
+    expect(body.ai_disabled).toBe(false);
+  });
+
+  it("the keys survive a refused binding for the retry", async () => {
+    api.POST.mockImplementation(async (path: string) => {
+      if (path !== "/api/setup") throw new Error(`unexpected request: ${path}`);
+      return { error: { detail: "boom" }, response: new Response(null, { status: 500 }) };
+    });
+    setSecrets({ llmKey: "sk-keep", ready: true });
+    renderProvisioning(KEYED);
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain(de["setup.provisioning.failedTitle"]);
+    // The read-and-clear happens on success only: the failed attempt keeps
+    // the keys where the retry's next read finds them.
+    expect(peekSecrets().llmKey).toBe("sk-keep");
+    expect(peekSecrets().ready).toBe(true);
+  });
+
+  it("a keyed connection without the store's ready mark returns to the connection step", async () => {
+    // The reload emptied the store; the URL still says a keyed connection
+    // was chosen. The guard sends the wizard back — it re-asks for the keys
+    // and keeps every non-secret answer in the address.
+    const { router } = renderProvisioning(KEYED);
+
+    await waitFor(() => expect(router.state.location.pathname).toBe("/setup/connection"));
+    expect(api.POST).not.toHaveBeenCalled();
+    // The answers survived the round trip (the search rides along).
+    expect(router.state.location.search).toMatchObject({ preset: "openai", catalog: "embeddinggemma-300m" });
+  });
+
+  it("the ohne-ki flag passes the guard on a reload — nothing to re-ask", async () => {
+    // The store is empty (a reload); the URL carries the explicit exception.
+    // The provisioning proceeds with ai_disabled — there are no keys to
+    // re-ask for.
+    renderProvisioning(DEMO_ENTRY);
+
+    await waitFor(() => expect(api.POST).toHaveBeenCalledTimes(1));
+    const body = (api.POST.mock.calls[0]?.[1] as { body: Record<string, unknown> }).body;
+    expect(body.ai_disabled).toBe(true);
+    expect(body.connection).toBeUndefined();
   });
 
   it("posts exactly once under StrictMode's double effect", async () => {
@@ -220,6 +331,7 @@ describe("the provisioning step — the one POST", () => {
         canon_strictness: 3,
         // The explicit no-AI way forward, as the component posts it.
         ai_disabled: true,
+        connection: undefined,
       },
       signal: expect.any(AbortSignal),
     });
@@ -235,7 +347,7 @@ describe("the provisioning step — the one POST", () => {
     });
     storePreSetupLocale("en");
     renderProvisioning(
-      "/setup/provisioning?demo=im-stillen-wald&title=ignored&typology=plotter&form=three-act&role=lektor&canon=3",
+      "/setup/provisioning?demo=im-stillen-wald&title=ignored&typology=plotter&form=three-act&role=lektor&canon=3&ohne-ki=1",
     );
 
     await screen.findByText(en["setup.provisioning.bound.item1"]);
@@ -350,7 +462,7 @@ describe("the provisioning step — the checklist renders the response's facts",
         response: new Response(null, { status: 201 }),
       };
     });
-    renderProvisioning(`/setup/provisioning?title=${encodeURIComponent("Der Klang des Eises")}`);
+    renderProvisioning(`/setup/provisioning?title=${encodeURIComponent("Der Klang des Eises")}&ohne-ki=1`);
 
     // Await the bound face by its catalog literal first: the step suspends
     // on the status ask, so the mirror's adoption (and with it the catalog
@@ -362,15 +474,20 @@ describe("the provisioning step — the checklist renders the response's facts",
     expect(screen.getAllByText("—")).toHaveLength(2);
   });
 
-  it("marks step four active and steps one to three done in the stepper", async () => {
+  it("marks step five active and steps one to four done in the stepper", async () => {
     renderProvisioning(DEMO_ENTRY);
     await screen.findByText(de["setup.provisioning.bound.item1"]);
 
     const stepper = screen.getByRole("navigation", { name: de["setup.wizard.progress"] });
     expect(
-      within(stepper).getByText(de["setup.wizard.step4"]).closest("[aria-current]")?.getAttribute("aria-current"),
+      within(stepper).getByText(de["setup.wizard.step5"]).closest("[aria-current]")?.getAttribute("aria-current"),
     ).toBe("step");
-    for (const key of ["setup.wizard.step1", "setup.wizard.step2", "setup.wizard.step3"] as const) {
+    for (const key of [
+      "setup.wizard.step1",
+      "setup.wizard.step2",
+      "setup.wizard.step3",
+      "setup.wizard.step4",
+    ] as const) {
       const done = within(stepper).getByText(de[key]);
       expect(done.closest("[aria-current]")).toBeNull();
       expect(done.closest("a")).not.toBeNull();
@@ -433,7 +550,7 @@ describe("the provisioning step — the loading state (states-reference panel 3)
           resolvePost = resolve;
         }),
     );
-    renderProvisioning(`/setup/provisioning?title=${encodeURIComponent("Der Klang des Eises")}`);
+    renderProvisioning(`/setup/provisioning?title=${encodeURIComponent("Der Klang des Eises")}&ohne-ki=1`);
 
     expect(await screen.findByText(de["setup.provisioning.loading.item3Status"])).toBeTruthy();
     // No manifest, no count: the slot answers with a dash, not a guess.
@@ -461,7 +578,12 @@ describe("the provisioning step — the header locks while the book binds", () =
     // The POST commits the answers: walking back to edit them must wait.
     // The done steps keep their check and label but stop being links.
     expect(within(stepper).queryAllByRole("link")).toHaveLength(0);
-    for (const key of ["setup.wizard.step1", "setup.wizard.step2", "setup.wizard.step3"] as const) {
+    for (const key of [
+      "setup.wizard.step1",
+      "setup.wizard.step2",
+      "setup.wizard.step3",
+      "setup.wizard.step4",
+    ] as const) {
       const done = within(stepper).getByText(de[key]);
       expect(done.closest("[aria-disabled]")?.getAttribute("aria-disabled")).toBe("true");
     }
@@ -473,7 +595,7 @@ describe("the provisioning step — the header locks while the book binds", () =
     resolvePost({ data: RESULT, response: new Response(null, { status: 201 }) });
     await screen.findByText(de["setup.provisioning.bound.item1"]);
     const unlocked = screen.getByRole("navigation", { name: de["setup.wizard.progress"] });
-    expect(within(unlocked).getAllByRole("link")).toHaveLength(3);
+    expect(within(unlocked).getAllByRole("link")).toHaveLength(4);
   });
 
   it("a refused binding unlocks the stepper again — the way back stays real", async () => {
@@ -484,7 +606,7 @@ describe("the provisioning step — the header locks while the book binds", () =
 
     await screen.findByRole("alert");
     const stepper = screen.getByRole("navigation", { name: de["setup.wizard.progress"] });
-    expect(within(stepper).getAllByRole("link")).toHaveLength(3);
+    expect(within(stepper).getAllByRole("link")).toHaveLength(4);
   });
 });
 
@@ -493,7 +615,7 @@ describe("the provisioning step — the failure card (states-reference panel 4)"
     api.POST.mockImplementationOnce(async () => {
       throw new Error("offline");
     });
-    renderProvisioning(`/setup/provisioning?title=${encodeURIComponent("Der Klang des Eises")}&role=lektor`);
+    renderProvisioning(`/setup/provisioning?title=${encodeURIComponent("Der Klang des Eises")}&role=lektor&ohne-ki=1`);
 
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain(de["setup.provisioning.failedTitle"]);

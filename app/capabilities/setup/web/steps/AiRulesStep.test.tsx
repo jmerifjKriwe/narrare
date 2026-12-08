@@ -232,7 +232,7 @@ describe("the AI-rules step — selection and the address", () => {
     });
   });
 
-  it("forward to step four carries the state", async () => {
+  it("forward to the connection step carries the state", async () => {
     const router = renderAiRules();
     await screen.findByRole("heading", { level: 1 });
 
@@ -240,7 +240,7 @@ describe("the AI-rules step — selection and the address", () => {
     await waitFor(() => expect(continueButton().hasAttribute("disabled")).toBe(false));
 
     fireEvent.click(continueButton());
-    await waitFor(() => expect(router.state.location.pathname).toBe("/setup/provisioning"));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/setup/connection"));
     expect(router.state.location.search).toMatchObject({ role: "archivar", canon: 3 });
   });
 });

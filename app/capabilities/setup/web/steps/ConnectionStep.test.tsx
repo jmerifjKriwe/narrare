@@ -1,0 +1,1192 @@
+// @vitest-environment jsdom
+/**
+ * The wizard's connection step, driven through the real router over the real
+ * root route (the sibling steps' pattern): the non-secret answers ride search
+ * params, so every assertion about state is an assertion about the address a
+ * refresh would land on — and the key's absence from that address is part of
+ * the contract (spec §5.6: keys never touch the URL). The API client is
+ * mocked at its module boundary — the doors the face and the step speak are
+ * scripted there (presets, embedding catalog, both probes, the wizard's
+ * download and its job), and both halves go green through the real
+ * components: the embedding half is the real `EmbeddingFace` since Task 9,
+ * so the licence gate, the download progress and the probe faces are this
+ * file's own facts.
+ */
+import { QueryClientProvider } from "@tanstack/react-query";
+import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
+import { cleanup, configure, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+
+// Full-suite load: renders RouterProvider; see WorkspacePage.test.tsx.
+configure({ asyncUtilTimeout: 5000 });
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+// The step's tests boot the whole route tree per case and chain several
+// awaits (presets read → materialization → probe → gate); under load — the
+// pre-commit hook's full-suite run is the worst case — the 5s default case
+// budget trips before any wait inside is at fault. This file's own budget,
+// the walk-back test's 20s made file-wide.
+vi.setConfig({ testTimeout: 20000, hookTimeout: 20000 });
+
+vi.mock("@shell/lib/api/client", () => ({
+  client: {
+    GET: vi.fn(),
+    POST: vi.fn(),
+    PATCH: vi.fn(),
+    PUT: vi.fn(),
+    DELETE: vi.fn(),
+  },
+}));
+
+import { client } from "@shell/lib/api/client";
+import { t } from "@shell/lib/i18n";
+import { applyLocale } from "@shell/lib/locale";
+import { queryClient } from "@shell/lib/query";
+import { rootRoute } from "@shell/routes/__root";
+
+import { storePreSetupLocale } from "@shell/lib/preSetupLocale";
+import { de } from "@shell/lib/test/catalogs";
+import { peekSecrets, resetSecrets, setSecrets } from "../connectionSecrets";
+import { routes } from "../routes";
+
+/** The client's methods as plain mocks; the real client's generics stay out. */
+const api = client as unknown as Record<
+  "GET" | "POST" | "PATCH" | "PUT" | "DELETE",
+  ReturnType<typeof vi.fn>
+>;
+
+function ok(): Response {
+  return new Response(null, { status: 200 });
+}
+
+/** The embedding catalogue as the wire carries it (the shipped catalog's
+ *  shape): the gated, not-yet-downloaded EmbeddingGemma first — the
+ *  preselected card — and the open Granite second. Tests mutate the clone
+ *  the mock hands out (a download flips the state; the acceptance rides). */
+function freshCatalog(): Record<string, unknown>[] {
+  return JSON.parse(
+    JSON.stringify([
+      {
+        id: "embeddinggemma-300m",
+        label_key: "settings.ai.embedding.catalog.embeddinggemma.name",
+        languages_key: "settings.ai.embedding.catalog.embeddinggemma.languages",
+        license_key: "settings.ai.embedding.license.gemma",
+        license_url: "https://ai.google.dev/gemma/terms",
+        license_id: "Gemma Terms of Use",
+        license_requires_acceptance: true,
+        license_accepted_at: null,
+        languages: [],
+        variant: "int8",
+        bytes: 330_000_000,
+        dimensions: 768,
+        min_ram_mb: 2304,
+        min_disk_mb: 571,
+        batch_size: 4,
+        state: "absent",
+        downloaded_bytes: null,
+      },
+      {
+        id: "granite-embedding-278m",
+        label_key: "settings.ai.embedding.catalog.granite.name",
+        languages_key: "settings.ai.embedding.catalog.granite.languages",
+        license_key: "settings.ai.embedding.license.apache",
+        license_url: "https://www.apache.org/licenses/LICENSE-2.0",
+        license_id: "Apache-2.0",
+        license_requires_acceptance: false,
+        license_accepted_at: null,
+        languages: [],
+        variant: "fp32",
+        bytes: 1_120_000_000,
+        dimensions: 768,
+        min_ram_mb: 2560,
+        min_disk_mb: 1326,
+        batch_size: 4,
+        state: "absent",
+        downloaded_bytes: null,
+      },
+    ]),
+  ) as Record<string, unknown>[];
+}
+
+let catalogFixture: Record<string, unknown>[];
+
+const PRESETS = [
+  {
+    id: "openai",
+    label: "OpenAI",
+    kind: "openai-chat",
+    base_url: "https://api.openai.com/v1",
+    models: ["gpt-5.4"],
+    models_url: null,
+    note_key: null,
+    snapshot_date: "2026-12-01",
+    vendor: "openai",
+    model: "gpt-5.4",
+  },
+  {
+    id: "zai-coding-plan",
+    label: "Z.ai Coding Plan",
+    kind: "openai-chat",
+    base_url: "https://api.z.ai/api/coding/paas/v4",
+    models: ["glm-5.3"],
+    models_url: null,
+    note_key: "settings.providers.note.zaiCodingPlan",
+    snapshot_date: "2026-12-01",
+    vendor: "zai-coding-plan",
+    model: "glm-5.3",
+  },
+];
+
+function scriptApi(): void {
+  catalogFixture = freshCatalog();
+  api.GET.mockImplementation(async (path: string) => {
+    if (path === "/api/settings") {
+      return { data: { locale: null, theme: null }, response: ok() };
+    }
+    if (path === "/api/setup/status") {
+      return { data: { complete: false }, response: ok() };
+    }
+    if (path === "/api/settings/presets") {
+      return { data: PRESETS, response: ok() };
+    }
+    if (path === "/api/settings/embedding-catalog") {
+      return { data: catalogFixture, response: ok() };
+    }
+    throw new Error(`unexpected request: ${path}`);
+  });
+  api.POST.mockImplementation(async (path: string) => {
+    throw new Error(`unexpected POST: ${path}`);
+  });
+}
+
+/** The LLM probe's by-value answer. */
+function scriptProbe(outcome: { ok: boolean; error?: string | null }): void {
+  api.POST.mockImplementation(async (path: string) => {
+    if (path === "/api/settings/providers/probe") {
+      return {
+        data: { ok: outcome.ok, latency_ms: 214, error: outcome.error ?? null },
+        response: ok(),
+      };
+    }
+    throw new Error(`unexpected POST: ${path}`);
+  });
+}
+
+/** A non-200 LLM probe answer with the refusal's field list — the status is
+ *  the fact under test: the 422 is the designed refusal, any other status a
+ *  server fault. */
+function scriptProbeStatus(status: number): void {
+  api.POST.mockImplementation(async (path: string) => {
+    if (path === "/api/settings/providers/probe") {
+      return {
+        error: {
+          detail: [{ loc: ["body", "base_url"], msg: "missing", type: "value_error" }],
+        },
+        response: new Response(null, { status }),
+      };
+    }
+    throw new Error(`unexpected POST: ${path}`);
+  });
+}
+
+/** The embedding probe's answer for both branches (the body's discriminator
+ *  decides on the wire; here the scripted door is the path's). A previous
+ *  POST script (the LLM probe's) stays in charge of its own path. */
+function scriptEmbedProbe(
+  outcome:
+    | { ok: true; dim?: number }
+    | { ok: false; error: string }
+    | { status: number; detail?: string },
+): void {
+  const previous = api.POST.getMockImplementation() as
+    | ((path: string, init?: { body?: unknown }) => unknown)
+    | undefined;
+  api.POST.mockImplementation(async (path: string, init?: { body?: unknown }) => {
+    if (path === "/api/settings/embedding-profiles/probe") {
+      if ("status" in outcome) {
+        return {
+          error: { detail: outcome.detail ?? "refused" },
+          response: new Response(null, { status: outcome.status }),
+        };
+      }
+      return {
+        data: {
+          ok: outcome.ok,
+          dimension: "dim" in outcome ? (outcome.dim ?? null) : null,
+          latency_ms: 186,
+          error: outcome.ok ? null : outcome.error,
+        },
+        response: ok(),
+      };
+    }
+    if (previous) return previous(path, init);
+    throw new Error(`unexpected POST: ${path}`);
+  });
+}
+
+function renderConnection(entry = "/setup/connection") {
+  const router = createRouter({
+    routeTree: rootRoute.addChildren([...routes]),
+    history: createMemoryHistory({ initialEntries: [entry] }),
+  });
+  render(
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  );
+  return router;
+}
+
+/** The step's controls, named by the German catalog the mirror adopts. */
+/** The two halves both speak „Verbindung prüfen"/„Erneut prüfen" — the LLM
+ *  helpers scope to the LLM section, the endpoint labels to the embedding
+ *  section, so a name is one control's. */
+const llmSection = () =>
+  within(document.querySelector("section[aria-labelledby='connection-llm-title']") as HTMLElement);
+const embedSection = () =>
+  within(document.querySelector("section[aria-labelledby='connection-embed-title']") as HTMLElement);
+const providerSelect = () =>
+  screen.getByLabelText(de["setup.connection.llm.provider"]) as HTMLSelectElement;
+const urlField = () =>
+  screen.getByLabelText(de["setup.connection.llm.baseUrl"]) as HTMLInputElement;
+const keyField = () =>
+  screen.getByLabelText(de["setup.connection.llm.apiKey"]) as HTMLInputElement;
+const modelField = () =>
+  screen.getByLabelText(de["setup.connection.llm.model"]) as HTMLInputElement;
+const probeButton = () =>
+  llmSection().getByRole("button", { name: de["setup.connection.llm.probe"] }) as HTMLButtonElement;
+const retryButton = () =>
+  llmSection().getByRole("button", { name: de["setup.connection.llm.retry"] });
+const continueButton = () =>
+  screen.getByRole("button", { name: de["setup.connection.continue"] }) as HTMLButtonElement;
+const withoutAiButton = () => screen.getByTestId("without-ai");
+
+/** The embedding face's controls, per the fixture's ids. */
+const GEMMA = "embeddinggemma-300m";
+const GRANITE = "granite-embedding-278m";
+const embedDownload = (id = GEMMA) =>
+  screen.getByTestId(`embed-download-${id}`) as HTMLButtonElement;
+const embedLicence = (id = GEMMA) => screen.getByTestId(`embed-licence-${id}`) as HTMLInputElement;
+const embedProbe = (id = GEMMA) => screen.getByTestId(`embed-probe-${id}`) as HTMLButtonElement;
+const endpointTab = () =>
+  screen.getByRole("button", { name: de["setup.connection.embed.mode.endpoint"] });
+
+/** The address as the wizard's seam reads it. */
+function address(router: ReturnType<typeof renderConnection>): Record<string, unknown> {
+  return router.state.location.search as Record<string, unknown>;
+}
+
+beforeEach(() => {
+  scriptApi();
+  localStorage.clear();
+  resetSecrets();
+  // The German visitor: the mirror is the pre-setup record, the row holds
+  // nothing yet — the page adopts it before paint, the welcome's contract.
+  storePreSetupLocale("de");
+});
+
+afterEach(() => {
+  cleanup();
+  queryClient.clear();
+  vi.clearAllMocks();
+  applyLocale(null);
+  localStorage.clear();
+  resetSecrets();
+});
+
+describe("the connection step — the frame", () => {
+  it("renders the boards' intro, the two halves and the five-step stepper", async () => {
+    renderConnection();
+
+    expect(
+      await screen.findByRole("heading", { level: 1, name: de["setup.connection.heroTitle"] }),
+    ).toBeTruthy();
+    expect(screen.getByRole("heading", { name: de["setup.connection.llm.title"] })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: de["setup.connection.embed.title"] })).toBeTruthy();
+
+    // The five steps in the shared stepper: this one is the fourth.
+    const stepper = screen.getByRole("navigation", { name: de["setup.wizard.progress"] });
+    for (const key of [
+      "setup.wizard.step1",
+      "setup.wizard.step2",
+      "setup.wizard.step3",
+      "setup.wizard.step4",
+      "setup.wizard.step5",
+    ] as const) {
+      expect(stepper.textContent).toContain(de[key]);
+    }
+  });
+
+  it("fills the select from the presets read and materializes the first one", async () => {
+    const router = renderConnection();
+
+    // The first preset is materialized into the address (the canon-default
+    // pattern): kind, URL and suggested model ride with it, so a refresh
+    // lands on the same selection. The fill itself is the wire's answer —
+    // here two scripted presets stand in; the point is the fill, not the
+    // count of nine.
+    await waitFor(() => expect(address(router)).toMatchObject({ preset: "openai" }), {
+      timeout: 10000,
+    });
+    expect(providerSelect().options).toHaveLength(PRESETS.length + 1);
+    const own = providerSelect().options[PRESETS.length] as HTMLOptionElement;
+    expect(own.value).toBe("custom");
+    expect(own.text).toBe(de["setup.connection.llm.custom"]);
+    expect(urlField().value).toBe("https://api.openai.com/v1");
+    expect(modelField().value).toBe("gpt-5.4");
+    expect(address(router)).toMatchObject({
+      preset: "openai",
+      llmKind: "openai-chat",
+      llmUrl: "https://api.openai.com/v1",
+      llmModel: "gpt-5.4",
+    });
+  });
+
+  it("drops a preset whose kind the wizard does not speak — structurally, not by cast", async () => {
+    // The wire's preset kinds are data; the step's answers and the POST
+    // carry the closed vocabulary (LLM_KINDS). A preset outside it never
+    // reaches the select, so no kind can enter the address unfiltered.
+    api.GET.mockImplementation(async (path: string) => {
+      if (path === "/api/settings") {
+        return { data: { locale: null, theme: null }, response: ok() };
+      }
+      if (path === "/api/setup/status") {
+        return { data: { complete: false }, response: ok() };
+      }
+      if (path === "/api/settings/presets") {
+        return {
+          data: [
+            ...PRESETS,
+            {
+              id: "vendor-weird",
+              label: "Weird",
+              kind: "vendor-weird",
+              base_url: "https://weird.example/v1",
+              models: ["weird-1"],
+              models_url: null,
+              note_key: null,
+              snapshot_date: "2026-12-01",
+              vendor: "weird",
+              model: "weird-1",
+            },
+          ],
+          response: ok(),
+        };
+      }
+      if (path === "/api/settings/embedding-catalog") {
+        return { data: catalogFixture, response: ok() };
+      }
+      throw new Error(`unexpected request: ${path}`);
+    });
+    const router = renderConnection();
+
+    await waitFor(() => expect(address(router)).toMatchObject({ preset: "openai" }), {
+      timeout: 10000,
+    });
+    expect(providerSelect().options).toHaveLength(PRESETS.length + 1);
+    expect(
+      Array.from(providerSelect().options).map((option) => option.value),
+    ).not.toContain("vendor-weird");
+    // The known presets keep their kinds as the wire named them.
+    expect(address(router)).toMatchObject({ llmKind: "openai-chat" });
+  });
+
+  it("choosing the own entry clears the filled fields and records it as custom", async () => {
+    const router = renderConnection();
+    // Full-suite load (the pre-commit hook runs every file on 112 workers):
+    // the three chained waits — presets, materialized entry, the own-entry
+    // commit — need more headroom than the default 5s waits.
+    await waitFor(() => expect(address(router)).toMatchObject({ preset: "openai" }), {
+      timeout: 10000,
+    });
+
+    fireEvent.change(providerSelect(), { target: { value: "custom" } });
+    await waitFor(() => expect(address(router)).toMatchObject({ preset: "custom" }), {
+      timeout: 10000,
+    });
+
+    expect(urlField().value).toBe("");
+    expect(modelField().value).toBe("");
+    await waitFor(
+      () => expect(address(router)).toMatchObject({ preset: "custom", llmKind: "openai-chat" }),
+      { timeout: 10000 },
+    );
+    expect(address(router).llmUrl).toBeUndefined();
+    expect(address(router).llmModel).toBeUndefined();
+
+    // The probe honestly refuses to run on an empty endpoint.
+    expect(probeButton().hasAttribute("disabled")).toBe(true);
+  });
+
+  it("degrades to the own entry when the presets read fails — with a notice, not silence", async () => {
+    api.GET.mockImplementation(async (path: string) => {
+      if (path === "/api/settings") {
+        return { data: { locale: null, theme: null }, response: ok() };
+      }
+      if (path === "/api/setup/status") {
+        return { data: { complete: false }, response: ok() };
+      }
+      if (path === "/api/settings/presets") {
+        return { error: { detail: "boom" }, response: new Response(null, { status: 500 }) };
+      }
+      if (path === "/api/settings/embedding-catalog") {
+        return { data: catalogFixture, response: ok() };
+      }
+      throw new Error(`unexpected request: ${path}`);
+    });
+    const router = renderConnection();
+
+    await waitFor(
+      () => expect(address(router)).toMatchObject({ preset: "custom", llmKind: "openai-chat" }),
+      { timeout: 10000 },
+    );
+    // The select carries the own entry only — „Benutzerdefiniert" works
+    // without the list; the fields stay typeable.
+    expect(providerSelect().options).toHaveLength(1);
+    expect(providerSelect().value).toBe("custom");
+    // The failure is said, in the app's usual notice form.
+    expect(screen.getByRole("alert").textContent).toBe(
+      de["setup.connection.llm.presetsUnavailable"],
+    );
+  });
+
+  it("writes the key into the secrets store and nowhere else", async () => {
+    const router = renderConnection();
+    await waitFor(() => expect(address(router)).toMatchObject({ preset: "openai" }), {
+      timeout: 10000,
+    });
+
+    fireEvent.change(keyField(), { target: { value: "sk-secret-123" } });
+
+    // The store holds it; the address — the only thing a refresh or a
+    // shared link carries — never saw it.
+    expect(peekSecrets().llmKey).toBe("sk-secret-123");
+    expect(JSON.stringify(address(router))).not.toContain("sk-secret-123");
+    expect(localStorage.getItem("sk-secret-123")).toBeNull();
+  });
+});
+
+describe("the connection step — the embedding face", () => {
+  it("renders the catalogue's real reads; the first entry is the preselected card", async () => {
+    const router = renderConnection();
+
+    // The preselected card: the catalogue's first (owner decision — the
+    // catalogue's order is the face's), materialized into the address.
+    await waitFor(() => expect(address(router)).toMatchObject({ catalog: GEMMA }), {
+      timeout: 10000,
+    });
+    const group = screen.getByRole("radiogroup", { name: de["setup.connection.embed.title"] });
+    // The selection control is the card's own radio — the dot beside the
+    // title, named by it — not the whole card: a radio wrapping the card
+    // would nest the licence link, the acceptance checkbox and the buttons
+    // inside an interactive role (axe nested-interactive). The state is
+    // therefore read off the radio, the facts off the card.
+    const radios = Array.from(group.querySelectorAll("[role='radio']")) as HTMLElement[];
+    const cards = Array.from(
+      group.querySelectorAll("[data-testid^='embed-card-']"),
+    ) as HTMLElement[];
+    expect(radios).toHaveLength(2);
+    expect(cards).toHaveLength(2);
+    expect(radios[0].getAttribute("aria-checked")).toBe("true");
+
+    // The card's facts are the wire's own: the localized label, the variant
+    // line, the languages, the minimums (the formatter reproduces the
+    // boards' „2,4 GB · 599 MB"), the licence link — never draft numbers.
+    expect(cards[0].textContent).toContain("EmbeddingGemma 300M");
+    expect(cards[0].textContent).toContain("100+ Sprachen, darunter Deutsch, Englisch, Französisch");
+    expect(cards[0].textContent).toContain("int8 · 330 MB · 768 Dimensionen");
+    expect(cards[0].textContent).toContain(
+      t("setup.connection.embed.minimums", { ram: "2,4 GB", disk: "599 MB" }),
+    );
+    expect(cards[0].textContent).toContain(de["settings.ai.embedding.license.gemma"]);
+    // The second card waits unselected; the mode's default never reaches the
+    // address (the serialize drops it).
+    expect(radios[1].getAttribute("aria-checked")).toBe("false");
+    expect(address(router).embedMode).toBeUndefined();
+  });
+
+  it("keeps the own endpoint usable when the catalogue read fails", async () => {
+    // The read failure's notice belongs to the catalogue mode — the own
+    // endpoint form is the independent way through, so a user whose endpoint
+    // works can complete the step whatever the catalogue answered.
+    api.GET.mockImplementation(async (path: string) => {
+      if (path === "/api/settings") {
+        return { data: { locale: null, theme: null }, response: ok() };
+      }
+      if (path === "/api/setup/status") {
+        return { data: { complete: false }, response: ok() };
+      }
+      if (path === "/api/settings/presets") {
+        return { data: PRESETS, response: ok() };
+      }
+      if (path === "/api/settings/embedding-catalog") {
+        return { error: { detail: "boom" }, response: new Response(null, { status: 500 }) };
+      }
+      throw new Error(`unexpected request: ${path}`);
+    });
+    renderConnection();
+
+    // Catalogue mode: the notice says so.
+    expect(await screen.findByText(de["setup.connection.embed.readFailed"])).toBeTruthy();
+
+    // The own entry: the notice goes, the form is typeable and the probe
+    // answers by value.
+    fireEvent.click(endpointTab());
+    await waitFor(
+      () =>
+        expect(
+          document.querySelector("section[aria-labelledby='connection-embed-title']")?.textContent,
+        ).toContain(de["setup.connection.embed.endpoint.baseUrl"]),
+      { timeout: 10000 },
+    );
+    expect(screen.queryByText(de["setup.connection.embed.readFailed"])).toBeNull();
+    const embedUrl = embedSection().getByLabelText(
+      de["setup.connection.embed.endpoint.baseUrl"],
+    ) as HTMLInputElement;
+    fireEvent.change(embedUrl, { target: { value: "http://127.0.0.1:11434/v1" } });
+    const embedModel = embedSection().getByLabelText(
+      de["setup.connection.embed.endpoint.model"],
+    ) as HTMLInputElement;
+    fireEvent.change(embedModel, { target: { value: "nomic-embed-text" } });
+    scriptEmbedProbe({ ok: true, dim: 1024 });
+    const probe = screen.getByTestId("embed-endpoint-probe") as HTMLButtonElement;
+    await waitFor(() => expect(probe.hasAttribute("disabled")).toBe(false));
+    fireEvent.click(probe);
+    expect(await screen.findByText(t("setup.connection.embed.ok", { dim: 1024, ms: 186 })))
+      .toBeTruthy();
+  });
+
+  it("gates the download behind the acceptance checkbox — D2's always-shown gate", async () => {
+    const router = renderConnection();
+    await waitFor(() => expect(address(router)).toMatchObject({ catalog: GEMMA }), {
+      timeout: 10000,
+    });
+    await screen.findByTestId(`embed-card-${GEMMA}`, undefined, { timeout: 10000 });
+
+    // The checkbox always shows on a gated, selected card; until it carries
+    // the tick the download is honestly disabled and says so (board 2).
+    const licence = embedLicence();
+    expect(licence).toBeTruthy();
+    expect(embedDownload().hasAttribute("disabled")).toBe(true);
+    expect(screen.getByText(de["setup.connection.embed.licenceHint"])).toBeTruthy();
+
+    fireEvent.click(embedLicence());
+    expect(embedDownload().hasAttribute("disabled")).toBe(false);
+
+    // The tick is consent to one entry's terms: choosing another entry drops
+    // it, and coming back starts unticked — the download waits for a fresh
+    // consent instead of riding the old one to a different entry's gate.
+    fireEvent.click(screen.getByTestId(`embed-card-${GRANITE}`));
+    expect(screen.queryByTestId(`embed-licence-${GRANITE}`)).toBeNull();
+    fireEvent.click(screen.getByTestId(`embed-card-${GEMMA}`));
+    expect((embedLicence() as HTMLInputElement).checked).toBe(false);
+    expect(embedDownload().hasAttribute("disabled")).toBe(true);
+    fireEvent.click(embedLicence());
+    expect(embedDownload().hasAttribute("disabled")).toBe(false);
+  });
+
+  it("downloads through the wizard's own door and follows the job's progress", async () => {
+    let downloadAsk: unknown = null;
+    let polls = 0;
+    api.POST.mockImplementation(async (path: string, init?: { body?: unknown }) => {
+      if (path === "/api/setup/embeddings/{entry_id}/download") {
+        downloadAsk = init?.body;
+        return { data: { job_id: "job-1" }, response: new Response(null, { status: 202 }) };
+      }
+      throw new Error(`unexpected POST: ${path}`);
+    });
+    api.GET.mockImplementation(async (path: string) => {
+      if (path === "/api/settings/embedding-catalog") {
+        return { data: catalogFixture, response: ok() };
+      }
+      if (path === "/api/settings") {
+        return { data: { locale: null, theme: null }, response: ok() };
+      }
+      if (path === "/api/setup/status") {
+        return { data: { complete: false }, response: ok() };
+      }
+      if (path === "/api/settings/presets") {
+        return { data: PRESETS, response: ok() };
+      }
+      if (path === "/api/setup/embeddings/downloads/{job_id}") {
+        polls += 1;
+        if (polls === 1) {
+          return {
+            data: { id: "job-1", kind: "embedding-download", status: "running", progress: 40, error: null, result: null },
+            response: ok(),
+          };
+        }
+        catalogFixture[0].state = "ready";
+        catalogFixture[0].downloaded_bytes = 330_000_000;
+        return {
+          data: { id: "job-1", kind: "embedding-download", status: "done", progress: 100, error: null, result: null },
+          response: ok(),
+        };
+      }
+      throw new Error(`unexpected request: ${path}`);
+    });
+    const router = renderConnection();
+    await waitFor(() => expect(address(router)).toMatchObject({ catalog: GEMMA }), {
+      timeout: 10000,
+    });
+    await screen.findByTestId(`embed-card-${GEMMA}`, undefined, { timeout: 10000 });
+
+    fireEvent.click(embedLicence());
+    fireEvent.click(embedDownload());
+
+    // The acceptance rode the ask (the manifest records it; the connection
+    // carries no licence field of its own).
+    await waitFor(() => expect(downloadAsk).toEqual({ accept_license: true }));
+    // The job's progress is the card's own face: the bar, the percent, the
+    // board's line (real numbers, never the draft's 124).
+    await screen.findByTestId(`embed-downloading-${GEMMA}`);
+    await screen.findByText(t("setup.connection.embed.progress", { done: 132, total: 330 }));
+
+    // The job settled: the catalogue is re-asked, the card's chip tells the
+    // fresh truth, and the probe unlocks.
+    await screen.findByText(t("setup.connection.embed.verified", { size: "330 MB" }));
+    await waitFor(() => expect(embedProbe().hasAttribute("disabled")).toBe(false));
+    expect(polls).toBeGreaterThanOrEqual(2);
+  });
+
+  it("keeps the running download on its own card while the selection moves", async () => {
+    // The progress is the job entry's face — its own card, its own bytes,
+    // selected or not — and the other card keeps its normal states while
+    // the job runs.
+    api.POST.mockImplementation(async (path: string) => {
+      if (path === "/api/setup/embeddings/{entry_id}/download") {
+        return { data: { job_id: "job-anchor" }, response: new Response(null, { status: 202 }) };
+      }
+      throw new Error(`unexpected POST: ${path}`);
+    });
+    api.GET.mockImplementation(async (path: string) => {
+      if (path === "/api/settings/embedding-catalog") {
+        return { data: catalogFixture, response: ok() };
+      }
+      if (path === "/api/settings") {
+        return { data: { locale: null, theme: null }, response: ok() };
+      }
+      if (path === "/api/setup/status") {
+        return { data: { complete: false }, response: ok() };
+      }
+      if (path === "/api/settings/presets") {
+        return { data: PRESETS, response: ok() };
+      }
+      if (path === "/api/setup/embeddings/downloads/{job_id}") {
+        // Running for the test's whole budget: the face stays on the job's
+        // card whatever the selection does.
+        return {
+          data: { id: "job-anchor", kind: "embedding-download", status: "running", progress: 40, error: null, result: null },
+          response: ok(),
+        };
+      }
+      throw new Error(`unexpected request: ${path}`);
+    });
+    const router = renderConnection();
+    await waitFor(() => expect(address(router)).toMatchObject({ catalog: GEMMA }), {
+      timeout: 10000,
+    });
+    await screen.findByTestId(`embed-card-${GEMMA}`, undefined, { timeout: 10000 });
+
+    fireEvent.click(embedLicence());
+    fireEvent.click(embedDownload());
+
+    // The job runs on the gated entry; its face carries GEMMA's own bytes.
+    await screen.findByTestId(`embed-downloading-${GEMMA}`);
+    await screen.findByText(t("setup.connection.embed.progress", { done: 132, total: 330 }));
+
+    // The selection moves while the job runs: the downloading face stays on
+    // GEMMA with its own numbers, and GRANITE keeps its normal states — its
+    // own chip and its download button (closed while any job runs), no
+    // progress block.
+    fireEvent.click(screen.getByTestId(`embed-card-${GRANITE}`));
+    await waitFor(() => expect(address(router)).toMatchObject({ catalog: GRANITE }), {
+      timeout: 10000,
+    });
+    expect(screen.getByTestId(`embed-downloading-${GEMMA}`)).toBeTruthy();
+    expect(screen.getByText(t("setup.connection.embed.progress", { done: 132, total: 330 })))
+      .toBeTruthy();
+    expect(screen.queryByTestId(`embed-downloading-${GRANITE}`)).toBeNull();
+    expect(screen.getByText(de["setup.connection.embed.notDownloaded"])).toBeTruthy();
+    const graniteDownload = screen.getByTestId(`embed-download-${GRANITE}`) as HTMLButtonElement;
+    expect(graniteDownload.hasAttribute("disabled")).toBe(true);
+  });
+
+  it("probes the catalogue entry by value and shows the green face", async () => {
+    catalogFixture[0].state = "ready";
+    catalogFixture[0].license_accepted_at = "2026-12-08T00:00:00Z";
+    let probeAsk: unknown = null;
+    api.POST.mockImplementation(async (path: string, init?: { body?: unknown }) => {
+      if (path === "/api/settings/embedding-profiles/probe") {
+        probeAsk = init?.body;
+        return {
+          data: { ok: true, dimension: 768, latency_ms: 186, error: null },
+          response: ok(),
+        };
+      }
+      throw new Error(`unexpected POST: ${path}`);
+    });
+    const router = renderConnection();
+    await waitFor(() => expect(address(router)).toMatchObject({ catalog: GEMMA }), {
+      timeout: 10000,
+    });
+    await screen.findByTestId(`embed-card-${GEMMA}`, undefined, { timeout: 10000 });
+
+    fireEvent.click(embedProbe());
+
+    // The catalogue branch is exactly the id — the check is the activation's
+    // own, nothing stored.
+    await waitFor(() => expect(probeAsk).toEqual({ catalog_id: GEMMA }));
+    expect(
+      await screen.findByText(t("setup.connection.embed.ok", { dim: 768, ms: 186 })),
+    ).toBeTruthy();
+  });
+
+  it("the red probe names the endpoint's own sentence and offers the retry", async () => {
+    catalogFixture[0].state = "ready";
+    scriptEmbedProbe({ status: 422, detail: "der Eintrag ist nicht bereit" });
+    const router = renderConnection();
+    await waitFor(() => expect(address(router)).toMatchObject({ catalog: GEMMA }), {
+      timeout: 10000,
+    });
+    await screen.findByTestId(`embed-card-${GEMMA}`, undefined, { timeout: 10000 });
+
+    fireEvent.click(embedProbe());
+
+    // The generic sentence rides with the endpoint's own — the probe's real
+    // reason is data, not a guess.
+    expect(await screen.findByText(de["setup.connection.embed.failed"])).toBeTruthy();
+    expect(screen.getByText("der Eintrag ist nicht bereit")).toBeTruthy();
+    expect(screen.getByRole("button", { name: de["setup.connection.embed.retry"] })).toBeTruthy();
+  });
+
+  it("the endpoint form probes by value and its key lives only in the store", async () => {
+    scriptEmbedProbe({ ok: true, dim: 1024 });
+    const router = renderConnection();
+    await waitFor(() => expect(address(router)).toMatchObject({ catalog: GEMMA }), {
+      timeout: 10000,
+    });
+    await screen.findByTestId(`embed-card-${GEMMA}`, undefined, { timeout: 10000 });
+
+    // D4: the own entry is „Benutzerdefiniert" in both halves of this step.
+    fireEvent.click(endpointTab());
+    await waitFor(() =>
+      expect(
+        document.querySelector("section[aria-labelledby='connection-embed-title']")?.textContent,
+      ).toContain("Basis-URL"),
+      { timeout: 10000 },
+    );
+    const embedUrl = embedSection().getByLabelText(
+      de["setup.connection.embed.endpoint.baseUrl"],
+    ) as HTMLInputElement;
+    const embedKey = embedSection().getByLabelText(
+      de["setup.connection.embed.endpoint.apiKey"],
+    ) as HTMLInputElement;
+    const embedModel = embedSection().getByLabelText(
+      de["setup.connection.embed.endpoint.model"],
+    ) as HTMLInputElement;
+    fireEvent.change(embedUrl, { target: { value: "http://127.0.0.1:11434/v1" } });
+    fireEvent.change(embedKey, { target: { value: "sk-embed-9" } });
+    fireEvent.change(embedModel, { target: { value: "nomic-embed-text" } });
+
+    const probe = screen.getByTestId("embed-endpoint-probe") as HTMLButtonElement;
+    await waitFor(() => expect(probe.hasAttribute("disabled")).toBe(false));
+    fireEvent.click(probe);
+
+    // The endpoint branch rides the form by value; the key came from the
+    // store and the address never saw it.
+    await waitFor(() =>
+      expect(api.POST).toHaveBeenCalledWith(
+        "/api/settings/embedding-profiles/probe",
+        expect.objectContaining({
+          body: {
+            kind: "openai-compatible",
+            base_url: "http://127.0.0.1:11434/v1",
+            api_key: "sk-embed-9",
+            model: "nomic-embed-text",
+            // The create schema's name gate demands a non-empty label; the
+            // localized own-entry name rides as the throwaway label.
+            name: de["setup.connection.embed.probeName"],
+          },
+        }),
+      ),
+    );
+    expect(peekSecrets().embedKey).toBe("sk-embed-9");
+    expect(JSON.stringify(address(router))).not.toContain("sk-embed-9");
+    expect(await screen.findByText(t("setup.connection.embed.ok", { dim: 1024, ms: 186 })))
+      .toBeTruthy();
+  });
+
+  it("the ask closes the download button behind itself — a double click enqueues once", async () => {
+    let downloadAsks = 0;
+    // The ask is held open: the 202 lands only when the test releases it, so
+    // both clicks fall inside the pre-202 window the busy flag closes — an
+    // unfixed tree (no flag) answers the second click with a second ask and
+    // this pin fails. The definite-assignment annotation keeps TS from
+    // narrowing the variable to `null` across the mock's closure (the mock
+    // assigns it before the release below runs).
+    let releaseAsk!: () => void;
+    api.POST.mockImplementation(async (path: string) => {
+      if (path === "/api/setup/embeddings/{entry_id}/download") {
+        downloadAsks += 1;
+        return new Promise((resolve) => {
+          releaseAsk = () =>
+            resolve({ data: { job_id: "job-double" }, response: new Response(null, { status: 202 }) });
+        });
+      }
+      throw new Error(`unexpected POST: ${path}`);
+    });
+    api.GET.mockImplementation(async (path: string) => {
+      if (path === "/api/settings/embedding-catalog") {
+        return { data: catalogFixture, response: ok() };
+      }
+      if (path === "/api/settings") {
+        return { data: { locale: null, theme: null }, response: ok() };
+      }
+      if (path === "/api/setup/status") {
+        return { data: { complete: false }, response: ok() };
+      }
+      if (path === "/api/settings/presets") {
+        return { data: PRESETS, response: ok() };
+      }
+      if (path === "/api/setup/embeddings/downloads/{job_id}") {
+        // Running for the test's whole budget: the card keeps its
+        // downloading face, the button stays closed behind the ask.
+        return {
+          data: { id: "job-double", kind: "embedding-download", status: "running", progress: 10, error: null, result: null },
+          response: ok(),
+        };
+      }
+      throw new Error(`unexpected request: ${path}`);
+    });
+    renderConnection();
+    await screen.findByTestId(`embed-card-${GEMMA}`, undefined, { timeout: 10000 });
+
+    fireEvent.click(embedLicence());
+    const download = embedDownload();
+    expect(download.hasAttribute("disabled")).toBe(false);
+
+    // Both clicks land adjacently inside the held-open ask's window: on the
+    // fixed tree the first click's commit swaps the footer to the
+    // downloading face — the button is detached before the second click, so
+    // React's root never delivers it and the queue holds one ask. On a tree
+    // without the flag the button survives attached and enabled, the second
+    // click enqueues again, and the pin fails.
+    fireEvent.click(download);
+    fireEvent.click(download);
+
+    await waitFor(() => expect(downloadAsks).toBe(1));
+    expect(api.POST).toHaveBeenCalledWith(
+      "/api/setup/embeddings/{entry_id}/download",
+      expect.objectContaining({ body: { accept_license: true } }),
+    );
+
+    // Release the ask: the 202 lands, the poll face takes over, the button
+    // stays gone for the download's whole run.
+    releaseAsk?.();
+    await screen.findByTestId(`embed-downloading-${GEMMA}`);
+    expect(download.isConnected).toBe(false);
+  });
+
+  it("a hand-installed ready card owes no licence gate — the probe stays open", async () => {
+    // state ready with no acceptance on record: nothing to download, so no
+    // checkbox and no hint stand waiting on a tick (F6); the card's probe
+    // is the door and it answers.
+    catalogFixture[0].state = "ready";
+    scriptEmbedProbe({ ok: true, dim: 768 });
+    renderConnection();
+    await screen.findByTestId(`embed-card-${GEMMA}`, undefined, { timeout: 10000 });
+
+    expect(screen.queryByTestId(`embed-licence-${GEMMA}`)).toBeNull();
+    expect(screen.queryByText(de["setup.connection.embed.licenceHint"])).toBeNull();
+    const probe = embedProbe();
+    expect(probe.hasAttribute("disabled")).toBe(false);
+    fireEvent.click(probe);
+    expect(
+      await screen.findByText(t("setup.connection.embed.ok", { dim: 768, ms: 186 })),
+    ).toBeTruthy();
+  });
+});
+
+describe("the connection step — the by-value probe", () => {
+  it("sends kind, URL, model and the store's key, and shows the green face", async () => {
+    scriptProbe({ ok: true });
+    const router = renderConnection();
+    await waitFor(() => expect(address(router)).toMatchObject({ preset: "openai" }), {
+      timeout: 10000,
+    });
+
+    fireEvent.change(keyField(), { target: { value: "sk-green-1" } });
+    fireEvent.click(probeButton());
+
+    await waitFor(() =>
+      expect(api.POST).toHaveBeenCalledWith(
+        "/api/settings/providers/probe",
+        expect.objectContaining({
+          body: {
+            kind: "openai-chat",
+            base_url: "https://api.openai.com/v1",
+            model: "gpt-5.4",
+            api_key: "sk-green-1",
+          },
+        }),
+      ),
+    );
+    expect(await screen.findByText(t("setup.connection.llm.ok", { ms: 214 }))).toBeTruthy();
+    // The key stayed in the store; the address never saw it.
+    expect(peekSecrets().llmKey).toBe("sk-green-1");
+    expect(JSON.stringify(address(router))).not.toContain("sk-green-1");
+    // The LLM half is green; the embedding half is not — the gate stays shut.
+    expect(continueButton().hasAttribute("disabled")).toBe(true);
+    expect(screen.getByText(de["setup.connection.gateHint"])).toBeTruthy();
+  });
+
+  it("names a gate refusal as such — a 422 means the endpoint was never contacted", async () => {
+    scriptProbeStatus(422);
+    const router = renderConnection();
+    await waitFor(() => expect(address(router)).toMatchObject({ preset: "openai" }), {
+      timeout: 10000,
+    });
+
+    fireEvent.click(probeButton());
+
+    // The refusal's own sentence, not the unreachable-endpoint claim: the
+    // check could not run, the details are the fault.
+    expect(await screen.findByText(de["setup.connection.llm.refused"])).toBeTruthy();
+    expect(screen.queryByText(de["setup.connection.llm.failed"])).toBeNull();
+    // The retry stays real, the gate stays shut.
+    expect(retryButton()).toBeTruthy();
+    expect(continueButton().hasAttribute("disabled")).toBe(true);
+  });
+
+  it("a server fault is no refusal — a 500 speaks the failure sentence", async () => {
+    scriptProbeStatus(500);
+    const router = renderConnection();
+    await waitFor(() => expect(address(router)).toMatchObject({ preset: "openai" }), {
+      timeout: 10000,
+    });
+
+    fireEvent.click(probeButton());
+
+    // A 500 warrants no remedy clause: the boards' failure sentence is the
+    // honest fallback, retry and shut gate included.
+    expect(await screen.findByText(de["setup.connection.llm.failed"])).toBeTruthy();
+    expect(screen.queryByText(de["setup.connection.llm.refused"])).toBeNull();
+    expect(retryButton()).toBeTruthy();
+    expect(continueButton().hasAttribute("disabled")).toBe(true);
+  });
+
+  it("shows the boards' red face with the endpoint's own sentence and the retry", async () => {
+    scriptProbe({ ok: false, error: "401 from endpoint" });
+    const router = renderConnection();
+    await waitFor(() => expect(address(router)).toMatchObject({ preset: "openai" }), {
+      timeout: 10000,
+    });
+
+    fireEvent.click(probeButton());
+
+    expect(await screen.findByText(de["setup.connection.llm.failed"])).toBeTruthy();
+    expect(screen.getByText("401 from endpoint")).toBeTruthy();
+    expect(retryButton()).toBeTruthy();
+    expect(continueButton().hasAttribute("disabled")).toBe(true);
+
+    // The retry asks again — same strip, a new request, a green answer.
+    scriptProbe({ ok: true });
+    fireEvent.click(retryButton());
+    expect(await screen.findByText(t("setup.connection.llm.ok", { ms: 214 }))).toBeTruthy();
+  });
+
+  it("voids the green verdict the moment an input moves", async () => {
+    scriptProbe({ ok: true });
+    const router = renderConnection();
+    await waitFor(() => expect(address(router)).toMatchObject({ preset: "openai" }), {
+      timeout: 10000,
+    });
+
+    fireEvent.click(probeButton());
+    await screen.findByText(t("setup.connection.llm.ok", { ms: 214 }));
+
+    fireEvent.change(urlField(), { target: { value: "https://api.openai.com/v2" } });
+
+    // The strip is back on the probe button; the gate's LLM half is closed.
+    expect(probeButton()).toBeTruthy();
+    expect(screen.queryByText(t("setup.connection.llm.ok", { ms: 214 }))).toBeNull();
+    expect(address(router).llmUrl).toBe("https://api.openai.com/v2");
+    expect(continueButton().hasAttribute("disabled")).toBe(true);
+  });
+});
+
+describe("the connection step — the walk-back", () => {
+  it("a soft walk-back asks for the key again — the store empties on remount", async () => {
+    scriptProbe({ ok: true });
+    catalogFixture[0].state = "ready";
+    catalogFixture[0].license_accepted_at = "2026-12-08T00:00:00Z";
+    scriptEmbedProbe({ ok: true, dim: 768 });
+    const router = renderConnection();
+    await waitFor(() => expect(address(router)).toMatchObject({ preset: "openai" }), {
+      timeout: 10000,
+    });
+
+    // Fill the key, probe both halves green, proceed: the store holds the
+    // key and says ready while provisioning reads it.
+    fireEvent.change(keyField(), { target: { value: "sk-walk-1" } });
+    fireEvent.click(probeButton());
+    await screen.findByText(t("setup.connection.llm.ok", { ms: 214 }));
+    fireEvent.click(embedProbe());
+    await screen.findByText(t("setup.connection.embed.ok", { dim: 768, ms: 186 }));
+    await waitFor(() => expect(continueButton().hasAttribute("disabled")).toBe(false));
+    fireEvent.click(continueButton());
+    expect(peekSecrets().ready).toBe(true);
+    expect(peekSecrets().llmKey).toBe("sk-walk-1");
+
+    // The walk-back the stepper's done links offer: a soft navigation — no
+    // reload. Wait until the wizard has really left the step and landed on
+    // the next one (React's transition keeps the old tree alive while the
+    // lazy route loads — walking back inside it would visit the same,
+    // still-mounted instance), then walk back to a fresh mount.
+    await waitFor(() => expect(router.state.location.pathname).not.toBe("/setup/connection"));
+    await screen.findByRole("heading", { name: de["setup.basis.heroTitle"] });
+    await router.navigate({ to: "/setup/connection" });
+    await waitFor(() => expect(router.state.location.pathname).toBe("/setup/connection"));
+    await waitFor(
+      () => {
+        expect(peekSecrets().llmKey).toBeUndefined();
+        expect(peekSecrets().ready).toBe(false);
+      },
+      { timeout: 10000 },
+    );
+    // The field and the store agree again: both empty.
+    expect(keyField().value).toBe("");
+  });
+
+  it("a seeded store cannot leak into a fresh mount", async () => {
+    // The reload path empties the store anyway; this pins the mount rule
+    // itself — whatever a caller left behind, arriving at the step clears it.
+    setSecrets({ llmKey: "sk-stale", ready: true });
+    const router = renderConnection();
+    await waitFor(() => expect(address(router)).toMatchObject({ preset: "openai" }), {
+      timeout: 10000,
+    });
+
+    expect(peekSecrets().llmKey).toBeUndefined();
+    expect(peekSecrets().ready).toBe(false);
+    expect(keyField().value).toBe("");
+  });
+});
+
+describe("the connection step — the gate", () => {
+  it("opens Weiter only when both halves are green, and proceeding marks the store ready", async () => {
+    scriptProbe({ ok: true });
+    catalogFixture[0].state = "ready";
+    catalogFixture[0].license_accepted_at = "2026-12-08T00:00:00Z";
+    scriptEmbedProbe({ ok: true, dim: 768 });
+    const router = renderConnection();
+    await waitFor(() => expect(address(router)).toMatchObject({ preset: "openai" }), {
+      timeout: 10000,
+    });
+
+    // Embedding green alone is not enough.
+    fireEvent.click(embedProbe());
+    await screen.findByText(t("setup.connection.embed.ok", { dim: 768, ms: 186 }));
+    expect(continueButton().hasAttribute("disabled")).toBe(true);
+
+    // Both green: the hint is gone, the button answers.
+    fireEvent.click(probeButton());
+    await screen.findByText(t("setup.connection.llm.ok", { ms: 214 }));
+    await waitFor(() => expect(continueButton().hasAttribute("disabled")).toBe(false));
+    expect(screen.queryByText(de["setup.connection.gateHint"])).toBeNull();
+
+    fireEvent.click(continueButton());
+
+    // The store says ready — the provisioning step may take the keys — and
+    // the wizard moved on. The address it lands on carries no basis answers,
+    // so the provisioning step's own guard walks it back to step one (its
+    // own test file's contract); the point here is the handoff. A stale
+    // „ohne KI" flag would contradict the verified connection — it is gone.
+    expect(peekSecrets().ready).toBe(true);
+    await waitFor(() => expect(router.state.location.pathname).not.toBe("/setup/connection"));
+    expect(api.POST).not.toHaveBeenCalledWith("/api/setup", expect.anything());
+    expect(address(router)["ohne-ki"]).toBeUndefined();
+  });
+
+  it("proceeding keyed clears a stale ohne-ki flag — the exception must not ride along", async () => {
+    scriptProbe({ ok: true });
+    catalogFixture[0].state = "ready";
+    catalogFixture[0].license_accepted_at = "2026-12-08T00:00:00Z";
+    scriptEmbedProbe({ ok: true, dim: 768 });
+    const router = renderConnection("/setup/connection?ohne-ki=1");
+    await waitFor(() => expect(address(router)).toMatchObject({ preset: "openai" }), {
+      timeout: 10000,
+    });
+    await screen.findByTestId(`embed-card-${GEMMA}`, undefined, { timeout: 10000 });
+
+    // Both halves green, the gate opens, the wizard proceeds keyed.
+    fireEvent.click(embedProbe());
+    await screen.findByText(t("setup.connection.embed.ok", { dim: 768, ms: 186 }));
+    fireEvent.click(probeButton());
+    await screen.findByText(t("setup.connection.llm.ok", { ms: 214 }));
+    await waitFor(() => expect(continueButton().hasAttribute("disabled")).toBe(false));
+    fireEvent.click(continueButton());
+
+    // The address the provisioning step lands on carries no exception — the
+    // verified connection must not be switched off by a stale flag.
+    await waitFor(() => expect(router.state.location.pathname).not.toBe("/setup/connection"));
+    expect(address(router)["ohne-ki"]).toBeUndefined();
+  });
+});
+
+describe("the connection step — the without-AI way", () => {
+  it("the confirmation opens, the checkbox gates Weiter, and continuing records the flag", async () => {
+    const router = renderConnection();
+    await waitFor(() => expect(address(router)).toMatchObject({ preset: "openai" }), {
+      timeout: 10000,
+    });
+
+    // Board 6's link sits at the step's bottom; it opens board 8's question.
+    fireEvent.click(withoutAiButton());
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toBeTruthy();
+    expect(screen.getByText(de["app.aiOff.title"])).toBeTruthy();
+    expect(screen.getByText(de["app.aiOff.warning"])).toBeTruthy();
+    expect(screen.getByText(de["app.aiOff.wayBack"])).toBeTruthy();
+
+    // The safe answer is on; „Weiter" waits for the acknowledged checkbox.
+    const weiter = screen.getByTestId("ai-off-continue") as HTMLButtonElement;
+    expect(weiter.hasAttribute("disabled")).toBe(true);
+    expect(screen.getByText(de["app.aiOff.continueHint"])).toBeTruthy();
+
+    fireEvent.click(screen.getByTestId("ai-off-acknowledge"));
+    expect(weiter.hasAttribute("disabled")).toBe(false);
+    fireEvent.click(weiter);
+
+    // The store says not ready, the flag rides the address, and the
+    // provisioning step's own guard — passed because of the flag — walks the
+    // answerless address back to step one. The point here is the handoff:
+    // the guard did not bounce to the connection step.
+    expect(peekSecrets().ready).toBe(false);
+    await waitFor(() => expect(router.state.location.pathname).not.toBe("/setup/connection"));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/setup/basis"));
+    const flag = address(router)["ohne-ki"];
+    expect(flag === 1 || flag === "1").toBe(true);
+    expect(api.POST).not.toHaveBeenCalledWith("/api/setup", expect.anything());
+  });
+
+  it("the dialog's way back closes it and stays on the step", async () => {
+    const router = renderConnection();
+    await waitFor(() => expect(address(router)).toMatchObject({ preset: "openai" }), {
+      timeout: 10000,
+    });
+
+    fireEvent.click(withoutAiButton());
+    await screen.findByRole("dialog");
+    fireEvent.click(screen.getByRole("button", { name: de["app.aiOff.back"] }));
+
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(router.state.location.pathname).toBe("/setup/connection");
+    // The wiring hands the dialog the opener's real id: the close returned
+    // the focus to the step's link (the shared component's contract, pinned
+    // here at the wizard's own seam).
+    expect(document.activeElement).toBe(withoutAiButton());
+    // Nothing was decided: the store stays as the mount reset left it.
+    expect(peekSecrets().ready).toBe(false);
+  });
+});

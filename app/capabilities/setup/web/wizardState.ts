@@ -9,7 +9,9 @@ import type { Locale } from "@shell/lib/locale";
  * not on the server. Every step reads and writes the same search params, so a
  * refresh mid-wizard lands on the same step with the same answers (Task 3's
  * `/setup` redirect keeps the search on purpose), and nothing is posted until
- * step 4. This module is the one typed seam over those params: a pure
+ * the provisioning step. The connection step's keys are the one exception to
+ * the address rule: they ride `connectionSecrets.ts`, never these params.
+ * This module is the one typed seam over those params: a pure
  * read/serialize pair the steps share, plus the genre-join rule the backend
  * contract binds (`genre` is a single string, ≤80 chars, the pills joined with
  * ", "). No server writes live here.
@@ -32,6 +34,24 @@ export const DRAMATIC_FORMS = [
 ] as const;
 export type DramaticForm = (typeof DRAMATIC_FORMS)[number];
 
+/**
+ * The connection step's non-secret answers (spec §5.6). The embedding half
+ * reads either the shipped catalog (`catalog`) or the user's own endpoint
+ * (`endpoint`). The language-model kind is the kernel's closed provider
+ * vocabulary (`app/kernel/llm/models.py`, `PROVIDER_KINDS`) minus `fake` —
+ * the fake is a development tool no wizard offers; a preset carries its kind,
+ * and „Benutzerdefiniert" is an OpenAI-compatible endpoint, the settings
+ * form's own rule. The API key is *not* here: keys ride the module-scope
+ * store (`connectionSecrets.ts`), never the address.
+ */
+export type EmbedMode = "catalog" | "endpoint";
+export type LlmKind = "openai-chat" | "anthropic";
+export const EMBED_MODES: readonly EmbedMode[] = ["catalog", "endpoint"];
+export const LLM_KINDS: readonly LlmKind[] = ["openai-chat", "anthropic"];
+/** The state value the provider select's own entry („Benutzerdefiniert")
+ *  carries — a preset id otherwise (owner decision 2026-12-07, D4). */
+export const CUSTOM_PRESET = "custom";
+
 export interface WizardState {
   title: string;
   genrePills: string[];
@@ -41,6 +61,22 @@ export interface WizardState {
   aiRole: AiRole | null;
   canon: number | null;
   demo: string | null;
+  /** The chosen embedding catalog entry id; null until the step materializes
+   *  the catalog's first entry, the canon-default pattern. */
+  catalog: string | null;
+  embedMode: EmbedMode;
+  /** The chosen preset's id, or `custom` for the own entry; null until the
+   *  step materializes the first preset once the presets read answers. */
+  preset: string | null;
+  llmKind: LlmKind | null;
+  llmUrl: string;
+  llmModel: string;
+  /** The embedding endpoint's fields, for the `endpoint` mode. The key is
+   *  *not* here: keys ride `connectionSecrets.ts`, never the address. */
+  embedUrl: string;
+  embedModel: string;
+  /** The endpoint's optional truncation hint (the wire's `dimensions`). */
+  embedDimensions: number | null;
 }
 
 /**
@@ -140,6 +176,10 @@ export function readWizardState(search: Record<string, unknown>): WizardState {
 
   const words = toInt(search.words);
   const canon = toInt(search.canon);
+  // The endpoint's truncation hint: a positive integer (the wire's own
+  // bound), or null — the field is optional.
+  const parsedDimensions = toInt(search.embedDimensions);
+  const dimensions = parsedDimensions !== null && parsedDimensions >= 1 ? parsedDimensions : null;
 
   return {
     title: typeof search.title === "string" ? search.title : "",
@@ -151,7 +191,28 @@ export function readWizardState(search: Record<string, unknown>): WizardState {
     aiRole: oneOf(search.role, AI_ROLES),
     canon: canon !== null && canon >= 1 && canon <= 5 ? canon : null,
     demo: oneOf(search.demo, DEMO_SLUGS),
+    // The connection step's answers: an id or a word the step itself placed
+    // (the catalog list and the presets are runtime reads, so the parse
+    // defends shape, not membership — the probe and the POST refuse an
+    // unknown id server-side).
+    catalog: cleanParam(search.catalog),
+    embedMode: oneOf(search.embedMode, EMBED_MODES) ?? "catalog",
+    preset: cleanParam(search.preset),
+    llmKind: oneOf(search.llmKind, LLM_KINDS),
+    llmUrl: typeof search.llmUrl === "string" ? search.llmUrl : "",
+    llmModel: typeof search.llmModel === "string" ? search.llmModel : "",
+    embedUrl: typeof search.embedUrl === "string" ? search.embedUrl : "",
+    embedModel: typeof search.embedModel === "string" ? search.embedModel : "",
+    embedDimensions: dimensions,
   };
+}
+
+/** A non-empty trimmed string, or null — the shape-defence an id parameter
+ *  gets whose membership only the server knows. */
+function cleanParam(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  return trimmed === "" ? null : trimmed;
 }
 
 /**
@@ -170,6 +231,15 @@ export function wizardSearch(state: WizardState): Record<string, string | number
     role: state.aiRole ?? undefined,
     canon: state.canon ?? undefined,
     demo: state.demo ?? undefined,
+    catalog: state.catalog ?? undefined,
+    embedMode: state.embedMode === "catalog" ? undefined : state.embedMode,
+    preset: state.preset ?? undefined,
+    llmKind: state.llmKind ?? undefined,
+    llmUrl: state.llmUrl.trim() === "" ? undefined : state.llmUrl,
+    llmModel: state.llmModel.trim() === "" ? undefined : state.llmModel,
+    embedUrl: state.embedUrl.trim() === "" ? undefined : state.embedUrl,
+    embedModel: state.embedModel.trim() === "" ? undefined : state.embedModel,
+    embedDimensions: state.embedDimensions ?? undefined,
   };
 }
 
@@ -196,6 +266,7 @@ export type WizardStepPath =
   | "/setup/basis"
   | "/setup/structure"
   | "/setup/ai-rules"
+  | "/setup/connection"
   | "/setup/provisioning";
 
 export function useWizardState(from: WizardStepPath): {

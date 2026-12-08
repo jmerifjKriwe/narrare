@@ -6,10 +6,14 @@ honestly disabled import; the blank path answers every wizard question and
 the persisted novel and user rows carry each answer; the demo path keeps the
 archive's own identity while the settings bind onto it; a missing title
 blocks continue with the drafted message; and the address keeps the wizard's
-state until step four posts it — after which a returning visit, in this
-browser or a fresh one, lands on the shelf. The database assertions are the
+state until step five posts it — after which a returning visit, in this
+browser or a fresh one, lands on the shelf. Every walkthrough traverses the
+connection step honestly: through its real gate, both halves probed green
+against the vendor stand-ins this conftest serves (the deep-link walkthrough
+through the explicit „Ohne KI fortfahren" exception, whose flag is
+address-borne — the subject it walks). The database assertions are the
 honest check: the screen and the row must agree. Every face the wizard shows
-— the welcome, all four steps and the real shelf — also clears the axe WCAG
+— the welcome, all five steps and the real shelf — also clears the axe WCAG
 A/AA floor (``assert_accessible``).
 """
 
@@ -26,6 +30,7 @@ from app.kernel.testing.stack import WEB_URL
 
 if TYPE_CHECKING:
     from app.kernel.testing.stack import Stack
+    from app.kernel.testing.vendor import ChatVendor, EmbeddingsVendor
 
 pytestmark = [pytest.mark.e2e, pytest.mark.timeout(240)]
 
@@ -33,9 +38,11 @@ BASE = WEB_URL
 
 # The wizard's German face (de-DE context, pinned in app/capabilities/conftest.py).
 BASIS_HERO = "Wie möchtest du dein literarisches Werk beginnen?"
+CONNECTION_HERO = "Sprachmodell und Einbettung verbinden"
 CONTINUE_TO_STRUCTURE = "Weiter zu Schritt 2 — Dramaturgie & Struktur"
 CONTINUE_TO_AI_RULES = "Weiter zu Schritt 3 — KI-Partner & Kausalitätsregeln"
-CONTINUE_TO_PROVISIONING = "Weiter zu Schritt 4 — Bereitstellung & Start"
+CONTINUE_TO_CONNECTION = "Weiter zu Schritt 4 — Verbindung & Modelle"
+CONTINUE_TO_PROVISIONING = "Weiter zu Schritt 5 — Bereitstellung & Start"
 TITLE_MISSING = "Ein Arbeitstitel fehlt noch — er trägt dein Werk bis zur ersten Seite."
 BACK_TO_SHELF = "Zurück zur Bibliotheksübersicht"
 LORE_CTA = "Zuerst den Entitäten- & Lore-Graphen erkunden"
@@ -59,6 +66,63 @@ DEMO_RELATION_COUNT = 3
 def _rows(statement: str, params: dict[str, object] | None = None) -> list[tuple[object, ...]]:
     """Thin wrapper over the shared reader (app/kernel/testing/db_rows)."""
     return _shared_rows(DATABASE, statement, params)
+
+
+def _connect_the_stand_ins(
+    page: Page, chat_vendor: ChatVendor, embed_vendor: EmbeddingsVendor
+) -> None:
+    """Traverse the connection step's real gate: both halves green against the
+    stand-ins.
+
+    The honest walkthrough path (Task 8's review finding): the presets read
+    fills the provider select and materializes the first entry, the own entry
+    „Benutzerdefiniert" takes the stand-ins' local URLs, and each half's
+    „Verbindung prüfen" answers green before the step's „Weiter" unlocks.
+    A local stand-in needs no key (127.0.0.1 is private); the key path is the
+    connection leg's own subject.
+    """
+    llm = page.locator("section[aria-labelledby='connection-llm-title']")
+    embed = page.locator("section[aria-labelledby='connection-embed-title']")
+
+    # The presets read answers and the first entry is materialized into the
+    # form: URL and suggested model ride with it.
+    expect(llm.get_by_label("Basis-URL")).to_have_value("https://api.openai.com/v1")
+    page.get_by_label("Anbieter").select_option("custom")
+    llm.get_by_label("Basis-URL").fill(chat_vendor.base_url)
+    llm.get_by_label("Modell").fill("vendor-max")
+    llm_probe = llm.get_by_role("button", name="Verbindung prüfen")
+    expect(llm_probe).to_be_enabled()
+    llm_probe.click()
+    # de-DE groups the milliseconds ("1.234 ms"), so the number part stays
+    # open past three digits.
+    expect(llm.get_by_text(re.compile(r"Verbindung steht · [\d.,]+ ms"))).to_be_visible()
+
+    # The embedding half: the own endpoint, probed by value.
+    embed.get_by_role("button", name="Benutzerdefiniert").click()
+    embed.get_by_label("Basis-URL").fill(embed_vendor.base_url)
+    embed.get_by_label("Modell").fill("vendor-embed")
+    embed_probe = embed.get_by_test_id("embed-endpoint-probe")
+    expect(embed_probe).to_be_enabled()
+    embed_probe.click()
+    expect(embed.get_by_text(re.compile(r"Verbindung steht · 384 Dimensionen"))).to_be_visible()
+
+
+def _continue_into_connection(page: Page) -> None:
+    """Walk from the AI-rules step into the connection step, and axe it.
+
+    The axe floor runs after the catalogue read has answered — the embed
+    cards are the face's own controls, so the check measures the loaded
+    face, never a half-rendered one.
+    """
+    page.get_by_role("button", name=CONTINUE_TO_CONNECTION, exact=True).click()
+    expect(page).to_have_url(re.compile(r"/setup/connection"))
+    expect(page.get_by_role("heading", name=CONNECTION_HERO)).to_be_visible()
+    expect(
+        page.locator("section[aria-labelledby='connection-embed-title']")
+        .locator("[role='radio']")
+        .first
+    ).to_be_visible()
+    assert_accessible(page)
 
 
 def test_welcome_offers_the_three_real_demos_and_an_honest_import(page: Page, stack: Stack) -> None:
@@ -98,11 +162,14 @@ def test_welcome_offers_the_three_real_demos_and_an_honest_import(page: Page, st
     assert_accessible(page)
 
 
-def test_the_blank_path_binds_every_answer_into_the_novel_row(page: Page, stack: Stack) -> None:
+def test_the_blank_path_binds_every_answer_into_the_novel_row(
+    page: Page, stack: Stack, chat_vendor: ChatVendor, embed_vendor: EmbeddingsVendor
+) -> None:
     """Spec (b): title, two genre pills, target, typology, form, role and canon
-    through all four steps — the provisioning checklist shows the facts, the
-    way home leads to the real shelf, and the persisted novel and user rows
-    carry every answer."""
+    through all five steps — the connection gate traversed against the stand-in
+    vendors — the provisioning checklist shows the facts, the way home leads to
+    the real shelf, and the persisted novel and user rows carry every
+    answer."""
     page.goto(BASE + "/")
     expect(page).to_have_url(BASE + "/setup")
     page.get_by_role("link", name="Atelier einrichten").click()
@@ -134,9 +201,14 @@ def test_the_blank_path_binds_every_answer_into_the_novel_row(page: Page, stack:
     canon.press("ArrowRight")
     expect(canon).to_have_value("4")
     assert_accessible(page)
+    _continue_into_connection(page)
+
+    # Step 4 — the connection: its real gate, both halves probed green
+    # against the stand-in vendors (never a bypass, never the old copy).
+    _connect_the_stand_ins(page, chat_vendor, embed_vendor)
     page.get_by_role("button", name=CONTINUE_TO_PROVISIONING, exact=True).click()
 
-    # Step 4 — the one POST lands, and the checklist is the response's facts.
+    # Step 5 — the one POST lands, and the checklist is the response's facts.
     expect(page).to_have_url(re.compile(r"/setup/provisioning"))
     expect(
         page.get_by_role("heading", name="Dein Atelier für „Der Klang des Eises“ wird gebunden.")
@@ -205,12 +277,12 @@ def test_the_blank_path_binds_every_answer_into_the_novel_row(page: Page, stack:
 
 
 def test_the_demo_path_keeps_the_archives_identity_and_binds_the_settings(
-    page: Page, stack: Stack
+    page: Page, stack: Stack, chat_vendor: ChatVendor, embed_vendor: EmbeddingsVendor
 ) -> None:
     """Spec (c): the demo card locks title and genre to the archive; the POST
-    carries the slug, the way home leads to the real shelf, and the
-    settings bind onto the imported novel and the user row — chapters and
-    knowledge included."""
+    carries the slug, the connection gate is traversed against the stand-in
+    vendors, the way home leads to the real shelf, and the settings bind onto
+    the imported novel and the user row — chapters and knowledge included."""
     page.goto(BASE + "/")
     expect(page).to_have_url(BASE + "/setup")
     page.get_by_role("link", name=f"»{DEMO_TITLE}«").click()
@@ -244,6 +316,8 @@ def test_the_demo_path_keeps_the_archives_identity_and_binds_the_settings(
     canon.press("End")
     expect(canon).to_have_value("5")
     assert_accessible(page)
+    _continue_into_connection(page)
+    _connect_the_stand_ins(page, chat_vendor, embed_vendor)
     page.get_by_role("button", name=CONTINUE_TO_PROVISIONING, exact=True).click()
 
     # The bound checklist: the archive's genre, its chapters, the user's settings.
@@ -315,8 +389,9 @@ def test_a_missing_title_blocks_continue_with_the_drafted_message(page: Page, st
 
 
 def test_provisioning_without_a_basis_redirects_and_never_posts(page: Page, stack: Stack) -> None:
-    """Spec (e), the honest redirect: step four with an incomplete wizard state
-    falls back to step one — the search rides along, and no POST happens."""
+    """Spec (e), the honest redirect: the provisioning step with an incomplete
+    wizard state falls back to step one — the search rides along, and no POST
+    happens."""
     page.goto(BASE + "/setup/provisioning")
     expect(page).to_have_url(re.compile(r"/setup/basis$"))
     expect(page.get_by_role("heading", name=BASIS_HERO)).to_be_visible()
@@ -338,10 +413,15 @@ def test_the_wizard_state_survives_deep_links_and_a_returning_visit_shows_the_sh
     page: Page, stack: Stack, browser: Browser
 ) -> None:
     """Spec (e): the address is the wizard's memory — a refresh or a deep link
-    mid-wizard keeps every answer and posts nothing; step four is the trigger.
-    Once bound, `/` shows the real shelf, in this browser and a fresh one;
-    `/setup` and a step deep link redirect back to the shelf (an installed
-    instance has no wizard)."""
+    mid-wizard keeps every answer and posts nothing. The keys are the one
+    exception: a fresh load empties the secrets store, so the provisioning
+    arrival guard sends a bare deep link back to the connection step, which
+    re-asks for the keys while the answers ride the address. The walkthrough's
+    way through is the explicit exception whose flag is address-borne —
+    „Ohne KI fortfahren" — and step five posts once with it. Once bound, `/`
+    shows the real shelf, in this browser and a fresh one; `/setup` and a step
+    deep link redirect back to the shelf (an installed instance has no
+    wizard)."""
     page.goto(BASE + "/setup/basis")
     page.get_by_label("Arbeitstitel des Manuskripts").fill("Die Rückkehrerin")
     page.get_by_role("button", name=CONTINUE_TO_STRUCTURE, exact=True).click()
@@ -368,15 +448,37 @@ def test_the_wizard_state_survives_deep_links_and_a_returning_visit_shows_the_sh
     expect(page.get_by_role("radio", name="Save the Cat Beat-Sheet")).to_be_checked()
     assert _rows("SELECT id FROM novels") == []
 
-    # Step four is the trigger: arriving with a complete basis posts once.
+    # A bare deep link to step five no longer binds: without the store's ready
+    # mark (a fresh load holds no keys) the arrival guard asks at the
+    # connection step — the answers ride along.
     search = page.url.split("?", 1)[1]
     page.goto(f"{BASE}/setup/provisioning?{search}")
+    expect(page).to_have_url(re.compile(r"/setup/connection"))
+    expect(page.get_by_role("heading", name=CONNECTION_HERO)).to_be_visible()
+    assert _rows("SELECT id FROM users") == []
+    assert _rows("SELECT id FROM novels") == []
+
+    # The walkthrough's way through is the address-borne exception: board 8's
+    # question, the acknowledged checkbox, and „Weiter" with the flag.
+    page.get_by_test_id("without-ai").click()
+    dialog = page.get_by_role("dialog")
+    expect(dialog.get_by_text("Ohne KI fortfahren?")).to_be_visible()
+    expect(dialog.get_by_test_id("ai-off-continue")).to_be_disabled()
+    dialog.get_by_test_id("ai-off-acknowledge").check()
+    expect(dialog.get_by_test_id("ai-off-continue")).to_be_enabled()
+    dialog.get_by_test_id("ai-off-continue").click()
+
+    # Step five is the trigger: arriving with a complete basis and the flag
+    # posts once, provisioning without AI (ai_disabled).
+    expect(page).to_have_url(re.compile(r"/setup/provisioning"))
     expect(
         page.get_by_role("heading", name="Dein Atelier für „Die Rückkehrerin“ wird gebunden.")
     ).to_be_visible()
     assert _rows(
         "SELECT title, author_typology, dramatic_form, ai_role, canon_strictness FROM novels"
     ) == [("Die Rückkehrerin", "pantser", "save-the-cat", "coautor", 3)]
+    assert _rows("SELECT ai_disabled FROM users") == [(True,)]
+    assert _rows("SELECT id FROM embedding_profiles") == []
 
     # The returning visit: the instance remembers, not the browser. The shelf
     # takes the root, and its hero speaks the bound novel on every load.
@@ -408,14 +510,15 @@ def test_the_wizard_state_survives_deep_links_and_a_returning_visit_shows_the_sh
 
 
 def test_the_language_contract_rides_one_home_and_the_chrome_frames_only_the_shelf(
-    page: Page, stack: Stack
+    page: Page, stack: Stack, chat_vendor: ChatVendor, embed_vendor: EmbeddingsVendor
 ) -> None:
     """W4 Task 10 (D17 / D15, shelf rows 12 / 20): the welcome's and the
     wizard's switchers are the shared contract's pre-setup faces — the
     choice applies at once, the structural 409 keeps the mirror, a refresh
     speaks it without a write — and the guided flows stand chrome-less.
-    Once bound, the shelf wears the app-wide chrome, the provisioning seam
-    carries the mirror into the row, and the row is the language's record."""
+    The demo path binds through the connection step's real gate, traversed
+    in German against the stand-in vendors; the provisioning seam carries
+    the mirror into the row, and the row is the language's record."""
     page.goto(BASE + "/")
     expect(page).to_have_url(BASE + "/setup")
 
@@ -461,6 +564,8 @@ def test_the_language_contract_rides_one_home_and_the_chrome_frames_only_the_she
     page.get_by_role("button", name=CONTINUE_TO_AI_RULES, exact=True).click()
     expect(page).to_have_url(re.compile(r"/setup/ai-rules"))
     page.get_by_role("radio", name="Stiller Archivar & Faktenchecker").check()
+    _continue_into_connection(page)
+    _connect_the_stand_ins(page, chat_vendor, embed_vendor)
     page.get_by_role("button", name=CONTINUE_TO_PROVISIONING, exact=True).click()
     expect(page).to_have_url(re.compile(r"/setup/provisioning"))
     expect(page.get_by_text("Bereit (100 %)")).to_be_visible()

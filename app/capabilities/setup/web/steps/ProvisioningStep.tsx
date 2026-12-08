@@ -1,4 +1,4 @@
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 
 import { client, type SetupResult } from "@shell/lib/api/client";
@@ -12,6 +12,7 @@ import { Icon } from "@shell/ui/icons";
 import { readPreSetupLocale, storePreSetupLocale } from "@shell/lib/preSetupLocale";
 import { setupStatusQueryKey } from "@shell/lib/setupStatus";
 
+import { peekSecrets, takeSecrets } from "../connectionSecrets";
 import { useSetupStatus } from "../useSetupStatus";
 import { WizardHeader } from "../WizardHeader";
 import {
@@ -137,6 +138,12 @@ export function ProvisioningStep() {
   const t = useTranslation();
   const navigate = useNavigate();
   const { state } = useWizardState("/setup/provisioning");
+  // The hand-off flag the connection step's „Ohne KI fortfahren" wrote: not
+  // an answer, a marker — read raw from the address, never through the
+  // wizard's answer seam. The router's key is the flag's own spelling.
+  const search = useSearch({ strict: false }) as Record<string, unknown>;
+  const rawFlag = search["ohne-ki"];
+  const withoutKi = rawFlag === 1 || rawFlag === "1";
   // `useTranslation` subscribes to the locale store, so this render-time read
   // follows a language switch; the POST below still binds the archive's title.
   const locale = activeLocale();
@@ -147,6 +154,21 @@ export function ProvisioningStep() {
   const [phase, setPhase] = useState<Phase>("binding");
   const [result, setResult] = useState<SetupResult | null>(null);
   const [cause, setCause] = useState<Cause | null>(null);
+  // The arrival decision, frozen once at mount — the lazy initializer runs
+  // during the first render, before any paint, so a bounce never paints the
+  // binding face and neither admit path can ever re-read the store: the
+  // take-on-success empties it mid-bind, and a guard that re-read it would
+  // bounce the user off the very face that just said their book exists.
+  // `keyed` (the gate's ready mark) provisions the models; `ohneKi` (the
+  // flag) continues without them — different bodies, both admitted.
+  const [decision] = useState<"basis" | "connection" | "keyed" | "ohneKi">(() => {
+    if (!basisComplete(state)) return "basis";
+    if (peekSecrets().ready) return "keyed";
+    if (withoutKi) return "ohneKi";
+    return "connection";
+  });
+  // The bind-once guard: refs survive StrictMode's simulated remount, so the
+  // dev double-mount still posts exactly once.
   const postedRef = useRef(false);
   // The attempt's abort seam lives in refs so the unmount cleanup can reach
   // it; `mountedRef` drops a settlement that arrives after the step is gone.
@@ -206,16 +228,48 @@ export function ProvisioningStep() {
     /** The POST with the deadline cleared as soon as it settles — a landed
      *  answer leaves no timer behind to abort anything later. */
     const post = async () => {
+      // The keys ride the store, never the address: read for the body, and
+      // taken (read-and-clear) only when the POST commits — a refused
+      // binding keeps them for the retry, a landed one leaves nothing of
+      // the secret behind.
+      const secrets = peekSecrets();
+      // The connection step's answer, stated exactly one way — the arrival
+      // decision admitted a keyed connection, so the body provisions the
+      // models from the address's answers and the store's keys; otherwise
+      // the body states the „ohne KI" exception. The flag rides as a
+      // boolean either way (the wire type has no third state); the schema's
+      // model validator admits exactly one of the two fields.
+      const connection =
+        decision === "keyed"
+          ? ({
+              llm: {
+                preset_id: state.preset !== null && state.preset !== "custom" ? state.preset : undefined,
+                kind: state.llmKind ?? "openai-chat",
+                base_url: state.llmUrl.trim() === "" ? null : state.llmUrl.trim(),
+                api_key: secrets.llmKey ?? "",
+                model: state.llmModel.trim(),
+              },
+              embedding:
+                state.embedMode === "catalog"
+                  ? { catalog_id: state.catalog ?? "" }
+                  : {
+                      base_url: state.embedUrl.trim(),
+                      api_key: secrets.embedKey ?? "",
+                      model: state.embedModel.trim(),
+                      dimensions: state.embedDimensions ?? undefined,
+                    },
+            } as const)
+          : undefined;
       try {
         return await client.POST("/api/setup", {
           body: {
             novel_title: archive !== null ? archive.title : state.title.trim(),
             demo: archive !== null ? archive.slug : undefined,
             // The way forward, stated explicitly (Task 7's contract: never
-            // neither). Tasks 8/9 replace this with the real connection
-            // payload the connection step collected — until then the
-            // instance's first run continues without AI.
-            ai_disabled: true,
+            // neither) — the flag rides as a boolean either way, and the
+            // schema's model validator admits exactly one of the two fields.
+            ai_disabled: connection === undefined,
+            connection,
             genre:
               archive !== null
                 ? undefined
@@ -242,7 +296,9 @@ export function ProvisioningStep() {
         // The instance is already complete: the landing, never a re-post.
         // Publish the fresh answer the `/` gate reads, refresh in the
         // background, and leave — never await a roundtrip the user has no
-        // face for.
+        // face for. The keys' story ends here too: nothing of the secret
+        // outlives the store's read-and-clear.
+        takeSecrets();
         queryClient.setQueryData(setupStatusQueryKey, true);
         void queryClient.invalidateQueries({ queryKey: setupStatusQueryKey });
         void queryClient.invalidateQueries({ queryKey: ["novels"] });
@@ -250,15 +306,19 @@ export function ProvisioningStep() {
         return;
       }
       if (!response.ok || !data) {
+        // The binding was refused, the keys were not consumed: the store
+        // keeps them for the retry's next read.
         setCause({ kind: "status", status: response.status });
         setPhase("failed");
         return;
       }
-      // The POST committed the instance: publish the answer the doors' gates
-      // read before they render, then refresh the shelf and the status in the
-      // background. `setQueryData` is the bounded way — awaiting a stalled
-      // refetch here would hold the user on a locked spinner after the book
-      // already exists.
+      // The POST committed the instance: the keys are taken (read-and-clear
+      // — nothing of the secret outlives a successful bind), then the
+      // answer the doors' gates read is published and the shelf and the
+      // status refresh in the background. `setQueryData` is the bounded way
+      // — awaiting a stalled refetch here would hold the user on a locked
+      // spinner after the book already exists.
+      takeSecrets();
       queryClient.setQueryData(setupStatusQueryKey, true);
       void queryClient.invalidateQueries({ queryKey: setupStatusQueryKey });
       void queryClient.invalidateQueries({ queryKey: ["novels"] });
@@ -284,11 +344,17 @@ export function ProvisioningStep() {
       setCause(timedOut ? { kind: "timeout" } : { kind: "network" });
       setPhase("failed");
     }
-  }, [state, navigate]);
+  }, [state, navigate, decision]);
 
-  // Post once on arrival. An empty deep link has no basis to bind, so it
-  // falls back to step one with the search intact — never a POST. The ref
-  // guard keeps StrictMode's double effect to a single POST.
+  // The frozen decision drives the arrival, before any paint: the two
+  // bounce targets navigate with the search intact (the answers ride along),
+  // the admit path posts once. An empty deep link has no basis to bind, so
+  // it falls back to step one — never a POST. A keyed connection without the
+  // store's ready mark lost its keys (a reload emptied the store) — it
+  // returns to the connection step, which re-asks for the keys and keeps
+  // every non-secret answer in the address ("a reload asks for keys again,
+  // not for the model", literally). The „ohne KI" flag passes — there are
+  // no keys to re-ask.
   //
   // Binding automatically on arrival is BY DRAFT, and accepted by design:
   // in the local-first single-user model the URL is the user's own state —
@@ -296,16 +362,20 @@ export function ProvisioningStep() {
   // wizard's own URLs don't. The 409 path guards repeats, and db-reset is
   // the local escape hatch.
   useEffect(() => {
-    if (!basisComplete(state)) {
+    if (decision === "basis") {
       void navigate({ to: "/setup/basis", search: true, replace: true });
+      return;
+    }
+    if (decision === "connection") {
+      void navigate({ to: "/setup/connection", search: true, replace: true });
       return;
     }
     if (postedRef.current) return;
     postedRef.current = true;
     void bind();
-  }, [state, navigate, bind]);
+  }, [decision, navigate, bind]);
 
-  if (!basisComplete(state)) return null;
+  if (decision === "basis" || decision === "connection") return null;
 
   const archive = findDemo(state.demo);
   const facts = phase === "bound" ? result : null;
@@ -340,9 +410,9 @@ export function ProvisioningStep() {
     // The draft's body: full-bleed, pinned ends, the selection pair in tokens.
     // The shell owns the one <main> landmark; this is its content.
     <div className="flex min-h-screen w-full flex-col justify-between selection:bg-secondary-container selection:text-secondary-container-foreground">
-      {/* 1. Header & stepper — the wizard's shared chrome, step four active;
+      {/* 1. Header & stepper — the wizard's shared chrome, step five active;
           the lock rides the same phase that disables the CTAs below */}
-      <WizardHeader activeStep={4} locked={phase === "binding"} />
+      <WizardHeader activeStep={5} locked={phase === "binding"} />
 
       {/* 2. The book stage: context pill, cover + meta column, the actions */}
       <div className="mx-auto flex w-full max-w-5xl flex-1 flex-col items-center justify-center px-6 py-8">

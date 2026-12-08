@@ -1,4 +1,11 @@
 {
+  "app.aiOff.acknowledge": "Je comprends quelles fonctions restent désactivées sans IA.",
+  "app.aiOff.back": "Retour",
+  "app.aiOff.continue": "Continuer",
+  "app.aiOff.continueHint": "Continuer se déverrouille avec la case cochée.",
+  "app.aiOff.title": "Continuer sans IA ?",
+  "app.aiOff.warning": "Sans modèle de langage, la continuation, l'extraction, les contrôles de cohérence et l'entretien ne fonctionnent pas. Sans modèle d'embedding, la recherche de sources ne fonctionne pas. Narrare est alors un outil d'écriture, de planification et de savoir.",
+  "app.aiOff.wayBack": "Tu peux réactiver l'IA à tout moment dans les règles IA.",
   "app.title": "Narrare",
   "cover.anonymous": "Anonyme",
   "cover.genre.fallback": "Tabula Rasa",

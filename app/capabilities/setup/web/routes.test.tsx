@@ -115,7 +115,13 @@ describe("the /setup door — the inverse gate", () => {
 describe("the wizard's steps — the inverse gate", () => {
   it("a post-setup deep link to any step redirects to the shelf", async () => {
     scriptStatus(async () => ({ data: { complete: true }, response: ok() }));
-    for (const path of ["/setup/basis", "/setup/structure", "/setup/ai-rules", "/setup/provisioning"]) {
+    for (const path of [
+      "/setup/basis",
+      "/setup/structure",
+      "/setup/ai-rules",
+      "/setup/connection",
+      "/setup/provisioning",
+    ]) {
       const router = renderTree(path);
       expect(
         await screen.findByRole("heading", { level: 1, name: t("writing.shelf.title") }),
