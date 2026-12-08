@@ -41,6 +41,7 @@ from app.kernel.llm.provision import (
     erase_provisioned_key,
     gate_endpoint,
     probe_provider,
+    store_key,
 )
 from app.kernel.secrets import NoKeyStoreError, can_store_key
 
@@ -120,20 +121,21 @@ class SetupService:
         (:func:`app.kernel.embeddings.provision.probe_catalog_entry` — the
         refusals, then load and embed; Frage 2: the server re-proves the
         entry); its kernel errors carry the activation's own statuses. The
-        endpoint branch runs the kernel gate and one short embed by value.
+        endpoint branch runs the kernel gate, the key store's remedy (the
+        same sentence the language model's probe names) and one short embed
+        by value.
         """
         if isinstance(embedding, EmbeddingCatalogConnection):
             await probe_catalog_entry(embedding.catalog_id)
             return
-        if not await probe_endpoint(
+        problem = await probe_endpoint(
             base_url=embedding.base_url,
             api_key=embedding.api_key,
             model=embedding.model,
             dimensions=embedding.dimensions,
-        ):
-            raise ConnectionRefusedError(
-                f"the embedding endpoint did not answer: {embedding.base_url}"
-            )
+        )
+        if problem is not None:
+            raise ConnectionRefusedError(problem)
 
     async def complete(
         self,
@@ -155,6 +157,7 @@ class SetupService:
         # cannot trade a red answer for a half-provisioned instance, and a
         # failure here leaves the instance exactly as it was.
         provider_id: UUID | None = None
+        embedding_key_id: UUID | None = None
         if connection is not None:
             await self._prove_llm(connection.llm)
             await self._prove_embedding(connection.embedding)
@@ -239,7 +242,7 @@ class SetupService:
                     )
                 else:
                     branch = connection.embedding
-                    await provision_endpoint_profile(
+                    endpoint_profile = await provision_endpoint_profile(
                         self.session,
                         LOCAL_USER_ID,
                         {
@@ -252,16 +255,31 @@ class SetupService:
                             "prefix_rules": "",
                             "language_range": "",
                             "batch_size": None,
+                            # The carried key rides the values for the gate's
+                            # has_key; the kernel strips it before the column
+                            # is written, and the two-tier store happens below.
+                            "api_key": branch.api_key,
                         },
                     )
+                    if branch.api_key:
+                        # The carried key is stored on the flushed profile,
+                        # the settings create's own ordering — the column
+                        # holds what the two-tier store returned, the hint
+                        # the last four characters. The id is remembered for
+                        # the failed-commit erasure beside the provider's.
+                        column, hint = store_key(endpoint_profile.id, branch.api_key)
+                        endpoint_profile.api_key = column
+                        endpoint_profile.api_key_hint = hint
+                        embedding_key_id: UUID | None = endpoint_profile.id
             # The one commit: user, provider, default profile, embedding profile,
             # novel and defaults land together or not at all.
             await self.session.commit()
         except Exception:
             await self.session.rollback()
-            if provider_id is not None:
-                with contextlib.suppress(Exception):
-                    erase_provisioned_key(provider_id)
+            for key_id in (provider_id, embedding_key_id):
+                if key_id is not None:
+                    with contextlib.suppress(Exception):
+                        erase_provisioned_key(key_id)
             raise
         return SetupResult(
             novel_id=novel.id,

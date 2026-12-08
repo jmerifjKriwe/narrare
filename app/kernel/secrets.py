@@ -80,6 +80,16 @@ def _fernet() -> Fernet | None:
     return Fernet(secret.encode())
 
 
+PROBE_KEY_STORE_REMEDY = (
+    "the API key has nowhere to be stored yet: no OS keychain is available and"
+    " NARRE_SECRET_KEY is not set — set NARRE_SECRET_KEY, or make a keychain"
+    " available, and probe again"
+)
+"""The probe problem a carried key meets when neither tier is configured:
+one sentence for every probe door (the language model's and the embedding
+endpoint's), so the remedy never drifts between the two faces."""
+
+
 def can_store_key() -> bool:
     """Whether a plaintext key can be stored at all: one of the two tiers is there.
 

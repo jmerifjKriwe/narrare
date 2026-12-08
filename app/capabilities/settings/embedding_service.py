@@ -54,7 +54,14 @@ from app.kernel.embeddings.provision import (
     provision_catalog_profile,
 )
 from app.kernel.llm.provision import store_key
-from app.kernel.secrets import NoKeyStoreError, erase_key, load_key, save_key
+from app.kernel.secrets import (
+    PROBE_KEY_STORE_REMEDY,
+    NoKeyStoreError,
+    can_store_key,
+    erase_key,
+    load_key,
+    save_key,
+)
 
 if TYPE_CHECKING:
     from app.capabilities.settings.schemas import EmbeddingProfileCreate, EmbeddingProfileUpdate
@@ -379,13 +386,25 @@ class EmbeddingService:
         """The form's probe: by value, stores nothing.
 
         The gate vets the configuration first — a probe that could never
-        answer is a refusal naming the field — then one short text goes to
-        the endpoint the form names. No row, no stamp, no keyring write: the
-        key travels in the request only.
+        answer is a refusal naming the field — then the key store stands
+        guard with its remedy (the same sentence every probe door names),
+        and one short text goes to the endpoint the form names. No row, no
+        stamp, no keyring write: the key travels in the request only.
         """
+        started = monotonic()
         base_url = payload.base_url.rstrip("/") if payload.base_url else None
         gate_endpoint(base_url=base_url, has_key=bool(payload.api_key))
         assert base_url is not None  # the gate refuses the absence above
+        if payload.api_key and not can_store_key():
+            # §5.6: a probe that carries a key checks the store first and
+            # reports its absence as the probe problem — not as a 503 the
+            # user meets later at provisioning.
+            return TestOutcome(
+                ok=False,
+                dimension=None,
+                latency_ms=round((monotonic() - started) * 1000),
+                error=PROBE_KEY_STORE_REMEDY,
+            )
         provider = OpenAICompatibleEmbeddingProvider(
             OpenAIEmbeddingSettings(
                 base_url=base_url,

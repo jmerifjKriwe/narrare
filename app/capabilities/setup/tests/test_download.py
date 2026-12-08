@@ -15,6 +15,7 @@ from uuid import uuid4
 
 import pytest
 from httpx import ASGITransport, AsyncClient
+from sqlalchemy import select
 
 from app.api.main import app
 from app.kernel.auth import LOCAL_USER_ID
@@ -22,7 +23,7 @@ from app.kernel.db.session import Session
 from app.kernel.db.testsupport import seed_user
 from app.kernel.embeddings.catalog import entry_state, model_dir
 from app.kernel.embeddings.jobs import KIND, handlers
-from app.kernel.jobs.models import DOWNLOAD_KIND, enqueue
+from app.kernel.jobs.models import DOWNLOAD_KIND, Job, enqueue
 from app.kernel.jobs.worker import Worker
 from app.kernel.testing.catalog import TEST_CATALOG, stage_catalog_repos
 from app.kernel.testing.vendor import FilesVendor, files_vendor
@@ -87,6 +88,12 @@ def _pinned_row() -> dict[str, Any]:
 async def _run_download_to_done() -> None:
     """The lane's one claim: the real handler downloads for real."""
     assert await Worker(Session, handlers).run_once() is True
+
+
+async def _job_rows() -> list[Job]:
+    """Every job row, fresh from the table."""
+    async with Session() as session:
+        return list((await session.execute(select(Job))).scalars().all())
 
 
 async def test_the_wizard_download_runs_to_done_and_polls_ready(
@@ -255,3 +262,33 @@ async def test_an_owned_job_answers_the_generic_read_but_not_the_setup_door(
         refused = await client.get(f"/api/setup/embeddings/downloads/{job_id}")
         assert refused.status_code == 409
         assert refused.json()["detail"] == "setup already complete"
+
+
+# The busy installation lane: the second ask answers the coded 409.
+
+
+async def test_a_second_ask_while_the_first_is_queued_answers_the_coded_409(
+    source: FilesVendor,
+) -> None:
+    """The lane's ownerless look is what the second ask exists for: while the
+    first installation download is queued, a second ask for the same entry
+    answers the coded 409 naming the holder's job id."""
+    async with _client() as client:
+        first = await client.post(
+            f"/api/setup/embeddings/{ENTRY_ID}/download", json={"accept_license": True}
+        )
+        assert first.status_code == 202, first.text
+        holder_id = first.json()["job_id"]
+
+        second = await client.post(
+            f"/api/setup/embeddings/{ENTRY_ID}/download", json={"accept_license": True}
+        )
+        assert second.status_code == 409, second.text
+        detail = second.json()["detail"]
+        assert detail["code"] == "job-lane-busy"
+        assert detail["job_id"] == holder_id
+
+        # The holder is untouched: one queued row, still the first ask's.
+        rows = await _job_rows()
+        assert [str(job.id) for job in rows] == [holder_id]
+        assert rows[0].status == "queued"

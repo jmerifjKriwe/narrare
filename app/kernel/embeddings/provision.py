@@ -24,7 +24,6 @@ calls the same function, so the rule is written once.
 """
 
 import hashlib
-import ipaddress
 import json
 from collections.abc import Sequence  # noqa: TC003
 from dataclasses import dataclass
@@ -51,6 +50,12 @@ from app.kernel.embeddings.openai_compat import (
     OpenAIEmbeddingSettings,
 )
 from app.kernel.errors import CLEARTEXT_REFUSAL_TYPE
+from app.kernel.network import is_private_endpoint
+from app.kernel.secrets import (
+    PROBE_KEY_STORE_REMEDY,
+    NoKeyStoreError,
+    can_store_key,
+)
 from app.kernel.vendor import needs_api_key
 
 if TYPE_CHECKING:
@@ -62,25 +67,6 @@ if TYPE_CHECKING:
 PROBE_TEXT = "A short sentence for the connection test."
 """The one short text every probe embeds: wide enough to answer, cheap enough
 to run on a phone-sized endpoint."""
-
-_PRIVATE_NETWORKS = tuple(
-    ipaddress.ip_network(network)
-    for network in (
-        "10.0.0.0/8",
-        "172.16.0.0/12",
-        "192.168.0.0/16",
-        "127.0.0.0/8",
-        "169.254.0.0/16",
-        "::1/128",
-        "fc00::/7",
-        "fe80::/10",
-    )
-)
-"""The address blocks a model server in the user's own network lives in:
-one locality rule for every saved endpoint, so the two forms cannot drift."""
-
-_PRIVATE_NAME_SUFFIXES = (".lan", ".local", ".internal", ".home.arpa")
-"""The name endings a homelab DNS uses; matched on a label boundary, folded."""
 
 
 def configuration_hash(
@@ -203,30 +189,6 @@ async def active_generation(session: AsyncSession, user_id: UUID) -> UUID | None
     )
 
 
-def _is_private_endpoint(host: str | None) -> bool:
-    """Whether ``host`` is a private target the cleartext rule spares.
-
-    The provider gate's own predicate, one locality rule for every saved
-    endpoint: address literals against the explicit blocks, names against
-    the homelab suffixes, and no DNS resolution — a validator must not gain
-    a network side effect in the request path.
-    """
-    if not host:
-        return False
-    name = host.rstrip(".").lower()
-    try:
-        address = ipaddress.ip_address(name)
-    except ValueError:
-        return any(name == suffix[1:] or name.endswith(suffix) for suffix in _PRIVATE_NAME_SUFFIXES)
-    if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped is not None:
-        # ``::ffff:192.168.1.1`` is the same host as its IPv4 spelling; unwrap
-        # it before the block comparison so the homelab form is not "public".
-        address = address.ipv4_mapped
-    return any(
-        address.version == network.version and address in network for network in _PRIVATE_NETWORKS
-    )
-
-
 def _missing_field(field: str) -> str:
     """The refusal sentence for a field that is absent or unusable as a URL."""
     return f"a half-configured embedding endpoint is refused; missing or unusable: {field}"
@@ -301,7 +263,7 @@ def gate_endpoint(*, base_url: str | None, has_key: bool) -> None:
         if not url.host:
             messages["base_url"] = _missing_field("base_url")
         elif url.scheme == "http":
-            if not _is_private_endpoint(url.host):
+            if not is_private_endpoint(url.host):
                 messages["base_url"] = _cleartext_message(has_key=has_key)
                 cleartext_fields.append("base_url")
         elif url.scheme != "https":
@@ -473,17 +435,23 @@ async def probe_catalog_entry(entry_id: str) -> CatalogEntry:
 
 async def probe_endpoint(
     *, base_url: str, api_key: str, model: str, dimensions: int | None = None
-) -> bool:
+) -> str | None:
     """One short embed against the endpoint by value — nothing stored.
 
     The provisioning re-prove for the endpoint branch (spec §5.6: the
     wizard proved it, the server says so too): the gate runs first — the
-    same refusal the create answers with — then one short text goes to the
-    endpoint the form names. The answer is whether it answered; an
-    endpoint's failure raises nothing, the caller carries the sentence.
+    same refusal the create answers with — then the key store stands
+    guard, and one short text goes to the endpoint the form names. A
+    carried key with no store raises :class:`NoKeyStoreError` — the named
+    error the setup surface maps to its 503 (call 14: provisioning keeps
+    the store as the race guard); the settings probe door answers its own
+    200 ``{ok: false, error: remedy}`` and never runs through here. A red
+    endpoint is the answer's sentence, carried as data.
     """
     resolved = base_url.rstrip("/") if base_url else None
     gate_endpoint(base_url=resolved, has_key=bool(api_key))
+    if api_key and not can_store_key():
+        raise NoKeyStoreError(PROBE_KEY_STORE_REMEDY)
     provider = OpenAICompatibleEmbeddingProvider(
         OpenAIEmbeddingSettings(
             base_url=resolved or "",
@@ -495,9 +463,9 @@ async def probe_endpoint(
     )
     try:
         await provider.embed([PROBE_TEXT])
-    except Exception:
-        return False
-    return True
+    except Exception as failure:
+        return str(failure)
+    return None
 
 
 async def provision_catalog_profile(
@@ -558,9 +526,14 @@ async def provision_endpoint_profile(
     keyring entry names the flushed row's id, so the storing order and the
     failed-commit erase stay with the transaction's owner.
     """
+    values = dict(values)
+    carried_key = str(values.pop("api_key", "") or "")
     base_url = values.get("base_url")
     base_url = base_url.rstrip("/") if isinstance(base_url, str) and base_url else None
-    gate_endpoint(base_url=base_url, has_key=bool(values.get("api_key")))
+    gate_endpoint(base_url=base_url, has_key=bool(carried_key))
+    # The plaintext never reaches the column: the key is the caller's
+    # two-tier write (store_key on the flushed row), exactly as the
+    # settings create orders it.
     profile = await create_profile(session, user_id, {**values, "base_url": base_url})
     await activate(session, user_id, profile)
     return profile

@@ -811,6 +811,35 @@ async def test_a_failed_commit_restores_a_keychain_backed_profiles_key(
         assert row.api_key_hint == PRIOR_KEY[-4:]
 
 
+async def test_the_probe_says_the_store_problem_before_anything_is_stored(
+    client: AsyncClient,
+    embeddings: EmbeddingsVendor,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """§5.6 on the embedding side too: a probe that carries a key checks
+    that a key can be stored and reports its absence as the probe problem —
+    a 200 carrying the remedy (a probe that ran answers 200), the user
+    learns it at the probe and not with a 503 at provisioning. Nothing is
+    stored."""
+    monkeypatch.delenv("NARRE_SECRET_KEY", raising=False)  # keyring off via the fixture
+    response = await client.post(
+        "/api/settings/embedding-profiles/probe",
+        json={
+            "name": "Wolke",
+            "base_url": embeddings.base_url,
+            "api_key": "sk-embedding-secret",
+            "model": "text-embedding-3-small",
+        },
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["ok"] is False
+    assert body["dimension"] is None
+    assert "NARRE_SECRET_KEY" in body["error"]
+    assert "keychain" in body["error"]
+    assert (await _list(client)) == []  # the probe door stores nothing
+
+
 # The catalogue branch of the probe door: the activation's own check, by
 # value — nothing stored, the refusals in the activation's own codes.
 

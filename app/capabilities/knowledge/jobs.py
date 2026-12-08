@@ -456,10 +456,16 @@ def owner(job: Job) -> UUID:
     The jobs table's CHECK fences ownerless rows to the download kind (the
     wizard's installation work), so a knowledge job always carries the user
     whose request enqueued it; this narrow is the model's ``UUID | None``
-    meeting that fact, typed once instead of asserted at every use.
+    meeting that fact, typed once instead of asserted at every use — an
+    explicit named error, not an ``assert`` that ``python -O`` strips into
+    an ``AttributeError``.
     """
     user_id = job.user_id
-    assert user_id is not None
+    if user_id is None:
+        raise RuntimeError(
+            f"job {job.id} of kind {job.kind!r} carries no user:"
+            " only the download kind runs ownerless"
+        )
     return user_id
 
 

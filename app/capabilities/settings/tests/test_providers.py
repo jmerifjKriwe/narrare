@@ -29,8 +29,8 @@ from app.kernel.llm.anthropic_messages import ANTHROPIC_VERSION
 from app.kernel.llm.catalog import load_catalog, snapshot_date, vendor_models
 from app.kernel.llm.models import LlmCall, LLMProvider, ProviderProfile
 from app.kernel.llm.presets import PRESETS
-from app.kernel.llm.provision import _is_private_endpoint  # pyright: ignore[reportPrivateUsage]
 from app.kernel.llm.repositories import ProfileRepository, ProviderRepository
+from app.kernel.network import is_private_endpoint
 from app.kernel.secrets import load_key
 from app.kernel.testing.vendor import chat_vendor, list_vendor, messages_vendor
 
@@ -657,7 +657,7 @@ def test_the_private_target_check_reads_literals_and_name_suffixes(
     host: str | None, private: bool
 ) -> None:
     """The definition is explicit: these blocks and endings, nothing resolved."""
-    assert _is_private_endpoint(host) is private  # pyright: ignore[reportPrivateUsage]
+    assert is_private_endpoint(host) is private
 
 
 async def test_a_public_cleartext_endpoint_names_the_cleartext_reason(

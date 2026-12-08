@@ -27,7 +27,6 @@ commit. Nothing here commits: the caller keeps its transaction, and
 failed commit rolls back with.
 """
 
-import ipaddress
 from dataclasses import dataclass
 from time import monotonic
 from uuid import UUID  # noqa: TC003  the functions' parameter annotations name it
@@ -42,7 +41,14 @@ from app.kernel.llm.fake import FakeProvider
 from app.kernel.llm.models import PROVIDER_KINDS, LLMProvider, ProviderProfile
 from app.kernel.llm.openai_chat import OpenAIChatProvider
 from app.kernel.llm.repositories import ProfileRepository, ProviderRepository
-from app.kernel.secrets import NoKeyStoreError, can_store_key, erase_key, save_key
+from app.kernel.network import is_private_endpoint
+from app.kernel.secrets import (
+    PROBE_KEY_STORE_REMEDY,
+    NoKeyStoreError,
+    can_store_key,
+    erase_key,
+    save_key,
+)
 from app.kernel.vendor import needs_api_key
 
 REMOTE_KINDS = ("openai-chat", "anthropic")
@@ -51,63 +57,12 @@ a base URL required (there is a vendor default at resolution, but a saved
 provider that names none is a configuration nobody can read), a key required
 when the endpoint is remote, and ``https://`` whenever the key would cross the
 network — except to a private target, where plain http is the normal homelab
-layout (see :func:`_is_private_endpoint`). The fake — no endpoint, no secret —
+layout (see :func:`app.kernel.network.is_private_endpoint`). The fake — no endpoint, no secret —
 is the only other kind today."""
-
-_PRIVATE_NETWORKS = tuple(
-    ipaddress.ip_network(network)
-    for network in (
-        "10.0.0.0/8",
-        "172.16.0.0/12",
-        "192.168.0.0/16",
-        "127.0.0.0/8",
-        "169.254.0.0/16",
-        "::1/128",
-        "fc00::/7",
-        "fe80::/10",
-    )
-)
-"""The address blocks a model server in the user's own network lives in."""
-
-_PRIVATE_NAME_SUFFIXES = (".lan", ".local", ".internal", ".home.arpa")
-"""The name endings a homelab DNS uses; matched on a label boundary, folded."""
-
-_PROBE_KEY_STORE_MESSAGE = (
-    "the API key has nowhere to be stored yet: no OS keychain is available and"
-    " NARRE_SECRET_KEY is not set — set NARRE_SECRET_KEY, or make a keychain"
-    " available, and probe again"
-)
-"""The probe problem a carried key meets when neither tier is configured."""
 
 PROBE_PROMPT = "Reply with a single word: ok."
 """The probe's one short ask: enough to prove the endpoint answers, cheap
 enough to stay a check and not a bill."""
-
-
-def _is_private_endpoint(host: str | None) -> bool:
-    """Whether ``host`` is a private target the cleartext rule spares.
-
-    Address literals are compared in :mod:`ipaddress` against explicit
-    RFC1918, loopback, link-local and unique-local blocks; names are matched
-    against :data:`_PRIVATE_NAME_SUFFIXES` on an exact suffix boundary. The
-    check deliberately never resolves a name: a validator must not gain a
-    network side effect (and its latency) in the request path, and a name is
-    private by the suffix its owner chose, not by what it resolves to today.
-    """
-    if not host:
-        return False
-    name = host.rstrip(".").lower()
-    try:
-        address = ipaddress.ip_address(name)
-    except ValueError:
-        return any(name == suffix[1:] or name.endswith(suffix) for suffix in _PRIVATE_NAME_SUFFIXES)
-    if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped is not None:
-        # ``::ffff:192.168.1.1`` is the same host as its IPv4 spelling; unwrap
-        # it before the block comparison so the homelab form is not "public".
-        address = address.ipv4_mapped
-    return any(
-        address.version == network.version and address in network for network in _PRIVATE_NETWORKS
-    )
 
 
 def _missing_field(kind: str, field: str) -> str:
@@ -192,7 +147,7 @@ def gate_endpoint(*, kind: str, base_url: str | None, has_key: bool) -> None:
         if not url.host:
             messages["base_url"] = _missing_field(kind, "base_url")
         elif url.scheme == "http":
-            if not _is_private_endpoint(url.host):
+            if not is_private_endpoint(url.host):
                 messages["base_url"] = _cleartext_message(kind, has_key=has_key)
                 cleartext_fields.append("base_url")
         elif url.scheme != "https":
@@ -275,7 +230,7 @@ async def probe_provider(
     base_url = base_url.rstrip("/") if base_url else None
     gate_endpoint(kind=kind, base_url=base_url, has_key=bool(api_key))
     if api_key and not can_store_key():
-        return ProbeOutcome(ok=False, latency_ms=_latency(started), error=_PROBE_KEY_STORE_MESSAGE)
+        return ProbeOutcome(ok=False, latency_ms=_latency(started), error=PROBE_KEY_STORE_REMEDY)
     adapter = adapter_for(kind=kind, base_url=base_url or "", api_key=api_key or "", model=model)
     try:
         stream = adapter.stream(CompletionRequest.user(PROBE_PROMPT))
@@ -319,9 +274,17 @@ async def create_provider(
         models_url=models_url,
         vendor=vendor,
     )
-    column, hint = store_key(provider.id, api_key)
-    if hint is not None:
-        await providers.update(provider, api_key=column, api_key_hint=hint)
+    try:
+        column, hint = store_key(provider.id, api_key)
+        if hint is not None:
+            await providers.update(provider, api_key=column, api_key_hint=hint)
+    except Exception:
+        # The caller learns the id only when this function returns, so the
+        # store-and-update pair owns its own window: a failure between the
+        # store and the update erases the stored key before re-raising —
+        # nothing orphaned behind a row the caller never saw.
+        erase_key(provider.id)
+        raise
     return provider
 
 

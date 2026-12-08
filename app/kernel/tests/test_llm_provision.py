@@ -13,8 +13,12 @@ refusal and not a 503: that stays provisioning's race guard.
 from typing import TYPE_CHECKING
 from uuid import UUID, uuid4
 
+import keyring
 import pytest
 from cryptography.fernet import Fernet
+from keyring.backend import KeyringBackend
+from keyring.compat import properties
+from keyring.errors import KeyringError
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
@@ -39,7 +43,7 @@ from app.kernel.secrets import NoKeyStoreError, load_key
 from app.kernel.testing.vendor import chat_vendor
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator
+    from collections.abc import AsyncIterator, Iterator
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -492,3 +496,79 @@ async def test_adapter_for_refuses_an_unknown_kind() -> None:
     """An unknown kind has no adapter: the construction refuses by name."""
     with pytest.raises(ValueError, match="unknown kind"):
         adapter_for(kind="mistral", base_url=REMOTE, api_key=SECRET, model="m")
+
+
+# The orphaned-key window: a failure between save_key and the return erases.
+
+
+class _MemoryKeyring(KeyringBackend):
+    """The keychain stand-in: entries in a dict, so the erase is observable."""
+
+    @properties.classproperty
+    def priority(cls) -> float:  # noqa: N805  keyring's class-property idiom
+        return 1.0
+
+    def __init__(self) -> None:
+        self.entries: dict[tuple[str, str], str] = {}
+
+    def set_password(self, service: str, username: str, password: str) -> None:
+        self.entries[(service, username)] = password
+
+    def get_password(self, service: str, username: str) -> str | None:
+        return self.entries.get((service, username))
+
+    def delete_password(self, service: str, username: str) -> None:
+        if (service, username) not in self.entries:
+            raise KeyringError(f"no entry for {username}")
+        del self.entries[(service, username)]
+
+
+@pytest.fixture
+def memory_keyring(
+    monkeypatch: pytest.MonkeyPatch,
+) -> Iterator[_MemoryKeyring]:
+    """The keychain tier for one test, then the real backend back."""
+    monkeypatch.setenv("NARRE_KEYRING", "on")  # the autouse fixture turned it off
+    original = keyring.get_keyring()
+    backend = _MemoryKeyring()
+    keyring.set_keyring(backend)
+    yield backend
+    keyring.set_keyring(original)
+
+
+async def test_a_failure_after_save_key_erases_the_orphaned_key(
+    user: User,
+    session: AsyncSession,
+    memory_keyring: _MemoryKeyring,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A failure between save_key and the return cannot orphan the entry.
+
+    The caller learns the provider id only when create_provider returns, so
+    the function itself owns the window: the store and the row update are
+    one pair, and the update's failure erases the stored key before
+    re-raising.
+    """
+    from app.kernel.llm.repositories import ProviderRepository
+
+    def dead_update(
+        self: ProviderRepository, provider: LLMProvider, **fields: object
+    ) -> LLMProvider:
+        raise RuntimeError("the row update died after the store")
+
+    monkeypatch.setattr(ProviderRepository, "update", dead_update)
+    with pytest.raises(RuntimeError, match="the row update died"):
+        await create_provider(
+            session,
+            OWNER,
+            name="Orphan",
+            kind="openai-chat",
+            base_url=REMOTE,
+            models_url=None,
+            vendor=None,
+            api_key=SECRET,
+        )
+    await session.rollback()
+    assert memory_keyring.entries == {}  # nothing orphaned behind the failure
+    async with Session() as fresh:
+        assert await _count(fresh, LLMProvider) == 0

@@ -23,6 +23,7 @@ from keyring.backend import KeyringBackend
 from keyring.compat import properties
 from keyring.errors import PasswordDeleteError
 from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.main import app
 from app.kernel.auth import LOCAL_USER_ID
@@ -182,6 +183,11 @@ def _stage_gated_install_without_acceptance(model_directory: Path) -> None:
 
 
 # The faces Review Focus 4 pins, one test each.
+
+
+async def _green_endpoint_probe(**kwargs: object) -> None:
+    """The stubbed green probe: the far host is not this test's subject."""
+    return None
 
 
 async def test_the_catalog_path_provisions_in_one_commit(
@@ -495,3 +501,176 @@ async def test_a_failed_commit_erases_the_stored_key(
     assert (await _rows_of(ProviderProfile)) == 0
     assert (await _rows_of(EmbeddingProfile)) == 0
     assert (await _rows_of(Novel)) == 0
+
+
+# Important 1's faces: the endpoint's carried key is probed, provisioned and
+# erased — never dropped, never stored as plaintext.
+
+
+async def test_the_endpoint_path_stores_a_carried_key(
+    source: FilesVendor, embeddings: EmbeddingsVendor, chat: ChatVendor
+) -> None:
+    """A keyed endpoint profile carries the key through the two-tier store:
+    the column holds the ciphertext, the tier produces the plaintext again."""
+    async with _client() as client:
+        response = await client.post(
+            "/api/setup",
+            json={
+                "novel_title": "Der Nebel",
+                "connection": {
+                    "llm": {
+                        "kind": "openai-chat",
+                        "base_url": chat.base_url,
+                        "api_key": SECRET,
+                        "model": "vendor-max",
+                    },
+                    "embedding": {
+                        "base_url": embeddings.base_url,
+                        "api_key": SECRET,
+                        "model": "test-model",
+                    },
+                },
+            },
+        )
+        assert response.status_code == 201, response.text
+
+    async with Session() as session:
+        embedding = (
+            (
+                await session.execute(
+                    select(EmbeddingProfile).where(EmbeddingProfile.user_id == LOCAL_USER_ID)
+                )
+            )
+            .scalars()
+            .one()
+        )
+        assert embedding.api_key != SECRET  # ciphertext in the column
+        assert embedding.api_key_hint == SECRET[-4:]
+        assert load_key(embedding.id, embedding.api_key) == SECRET
+
+
+async def test_a_remote_keyed_endpoint_provisions_without_a_422(
+    source: FilesVendor,
+    chat: ChatVendor,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A remote ``https://`` endpoint with a key is exactly the configuration
+    the wizard sends: the probe is green (the wire stubbed — the contract
+    under test is the key's passage, not the far host), the second gate
+    passes with the carried key, and the profile stores it."""
+    monkeypatch.setattr(
+        "app.capabilities.setup.service.probe_endpoint",
+        _green_endpoint_probe,
+    )
+    async with _client() as client:
+        response = await client.post(
+            "/api/setup",
+            json={
+                "novel_title": "Der Nebel",
+                "connection": {
+                    "llm": {
+                        "kind": "openai-chat",
+                        "base_url": chat.base_url,
+                        "api_key": SECRET,
+                        "model": "vendor-max",
+                    },
+                    "embedding": {
+                        "base_url": "https://embeddings.vendor.example/v1",
+                        "api_key": SECRET,
+                        "model": "text-embedding-3-small",
+                    },
+                },
+            },
+        )
+        assert response.status_code == 201, response.text
+
+    async with Session() as session:
+        embedding = (
+            (
+                await session.execute(
+                    select(EmbeddingProfile).where(EmbeddingProfile.user_id == LOCAL_USER_ID)
+                )
+            )
+            .scalars()
+            .one()
+        )
+        assert embedding.base_url == "https://embeddings.vendor.example/v1"
+        assert load_key(embedding.id, embedding.api_key) == SECRET
+
+
+async def test_a_missing_embedding_key_store_is_the_503(
+    source: FilesVendor,
+    chat: ChatVendor,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Call 14 covers both keys: a carried embedding key with no store
+    answers the same 503 the language model's does — same input, same
+    status, whatever the key family."""
+    monkeypatch.delenv("NARRE_SECRET_KEY", raising=False)
+    await _make_ready(source)
+    async with _client() as client:
+        response = await client.post(
+            "/api/setup",
+            json={
+                "novel_title": "Der Nebel",
+                "connection": {
+                    "llm": {
+                        "kind": "openai-chat",
+                        "base_url": chat.base_url,
+                        "model": "vendor-max",
+                    },
+                    "embedding": {
+                        "base_url": "http://127.0.0.1:9/v1",
+                        "api_key": SECRET,
+                        "model": "test-model",
+                    },
+                },
+            },
+        )
+        assert response.status_code == 503, response.text
+        assert "NARRE_SECRET_KEY" in response.json()["detail"]
+    assert (await _rows_of(User)) == 0
+    assert (await _rows_of(EmbeddingProfile)) == 0
+
+
+async def test_a_failed_commit_erases_both_stored_keys(
+    source: FilesVendor,
+    embeddings: EmbeddingsVendor,
+    chat: ChatVendor,
+    memory_keyring: _MemoryKeyring,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The endpoint branch's key joins the failed-commit erasure beside the
+    provider's: both stored keys are erased, no row lands."""
+    await _make_ready(source)
+
+    async def dead_commit(self: AsyncSession) -> None:
+        raise RuntimeError("the commit died after both keys were stored")
+
+    monkeypatch.setattr(AsyncSession, "commit", dead_commit)
+    async with _client() as client:
+        with pytest.raises(RuntimeError, match="the commit died"):
+            await client.post(
+                "/api/setup",
+                json={
+                    "novel_title": "Der Nebel",
+                    "connection": {
+                        "llm": {
+                            "kind": "openai-chat",
+                            "base_url": chat.base_url,
+                            "api_key": SECRET,
+                            "model": "vendor-max",
+                        },
+                        "embedding": {
+                            "base_url": embeddings.base_url,
+                            "api_key": SECRET,
+                            "model": "test-model",
+                        },
+                    },
+                },
+            )
+
+    assert memory_keyring.entries == {}  # both keys erased
+    assert (await _rows_of(User)) == 0
+    assert (await _rows_of(LLMProvider)) == 0
+    assert (await _rows_of(EmbeddingProfile)) == 0
