@@ -98,9 +98,10 @@ describe("the face follows the session", () => {
     ).toBe("failed");
   });
 
-  it("keeps the two not-configured codes as named turn failures", () => {
+  it("keeps the not-configured codes and the user's own switch as named turn failures", () => {
     expect(isTurnFailure("llm-not-configured")).toBe(true);
     expect(isTurnFailure("embedding-not-configured")).toBe(true);
+    expect(isTurnFailure("ai-disabled")).toBe(true);
     expect(isTurnFailure("not-a-code")).toBe(false);
   });
 

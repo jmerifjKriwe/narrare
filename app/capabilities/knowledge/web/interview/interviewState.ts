@@ -21,6 +21,7 @@ export const TURN_FAILURE_CODES = [
   "provider-unavailable",
   "provider-error",
   "prompt-refused",
+  "ai-disabled",
   "llm-not-configured",
   "embedding-not-configured",
 ] as const;

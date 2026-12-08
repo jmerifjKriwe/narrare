@@ -89,10 +89,20 @@ const SERIF = "[font-family:var(--font-serif)]";
 
 /** The upload's refusals, each named in its own words — the client-side
  *  bounds and the server's answers share the vocabulary (a 413 IS the
- *  size bound the picker mirrors). Only the generic failure offers a
- *  retry: the same file re-sent is the loss-free ask; a bound crossed or
- *  a model changed is not re-asked into a different answer. */
-type UploadRefusal = "tooLarge" | "wrongType" | "empty" | "mismatch" | "notConfigured" | "failed";
+ *  size bound the picker mirrors). The two setup codes — the embedding
+ *  model missing, or the user's own AI switch standing — each speak the
+ *  shared catalogue's sentence and carry the AI-rules door. Only the
+ *  generic failure offers a retry: the same file re-sent is the loss-free
+ *  ask; a bound crossed, a model changed or the switch standing is not
+ *  re-asked into a different answer. */
+type UploadRefusal =
+  | "tooLarge"
+  | "wrongType"
+  | "empty"
+  | "mismatch"
+  | "notConfigured"
+  | "aiOff"
+  | "failed";
 
 const UPLOAD_MESSAGES: Record<UploadRefusal, MessageKey> = {
   tooLarge: "knowledge.sources.uploadTooLarge",
@@ -100,6 +110,7 @@ const UPLOAD_MESSAGES: Record<UploadRefusal, MessageKey> = {
   empty: "knowledge.sources.uploadEmpty",
   mismatch: "knowledge.sources.mismatch",
   notConfigured: "errors.embeddingNotConfigured",
+  aiOff: "errors.aiDisabled",
   failed: "knowledge.sources.uploadFailed",
 };
 
@@ -109,6 +120,7 @@ function classifyUpload(error: unknown): UploadRefusal {
   if (codeOf(error) === "document-empty") return "empty";
   if (isModelChange(error)) return "mismatch";
   if (codeOf(error) === "embedding-not-configured") return "notConfigured";
+  if (codeOf(error) === "ai-disabled") return "aiOff";
   return "failed";
 }
 
@@ -368,14 +380,15 @@ export function SourcesPage() {
               </span>
               <div className="flex-1">
                 <p className="text-meta leading-tight text-foreground">{t(UPLOAD_MESSAGES[uploadRefusal])}</p>
-                {uploadRefusal === "notConfigured" && uploadSetupPath !== null && (
-                  <a
-                    href={uploadSetupPath}
-                    className={`mt-1 inline-block text-meta font-medium text-primary underline underline-offset-2 transition-colors hover:text-foreground ${FOCUS}`}
-                  >
-                    {t("errors.aiSetup")}
-                  </a>
-                )}
+                {(uploadRefusal === "notConfigured" || uploadRefusal === "aiOff") &&
+                  uploadSetupPath !== null && (
+                    <a
+                      href={uploadSetupPath}
+                      className={`mt-1 inline-block text-meta font-medium text-primary underline underline-offset-2 transition-colors hover:text-foreground ${FOCUS}`}
+                    >
+                      {t("errors.aiSetup")}
+                    </a>
+                  )}
                 {uploadRefusal === "failed" && (
                   <button
                     type="button"
@@ -470,18 +483,22 @@ export function SourcesPage() {
                       <p className="text-meta text-danger">
                         {codeOf(search.error) === "embedding-not-configured"
                           ? t("errors.embeddingNotConfigured")
-                          : isModelChange(search.error)
-                            ? t("knowledge.sources.mismatch")
-                            : t("knowledge.sources.searchFailed")}
+                          : codeOf(search.error) === "ai-disabled"
+                            ? t("errors.aiDisabled")
+                            : isModelChange(search.error)
+                              ? t("knowledge.sources.mismatch")
+                              : t("knowledge.sources.searchFailed")}
                       </p>
-                      {codeOf(search.error) === "embedding-not-configured" && searchSetupPath !== null && (
-                        <a
-                          href={searchSetupPath}
-                          className={`inline-block text-meta font-medium text-primary underline underline-offset-2 transition-colors hover:text-foreground ${FOCUS}`}
-                        >
-                          {t("errors.aiSetup")}
-                        </a>
-                      )}
+                      {(codeOf(search.error) === "embedding-not-configured" ||
+                        codeOf(search.error) === "ai-disabled") &&
+                        searchSetupPath !== null && (
+                          <a
+                            href={searchSetupPath}
+                            className={`inline-block text-meta font-medium text-primary underline underline-offset-2 transition-colors hover:text-foreground ${FOCUS}`}
+                          >
+                            {t("errors.aiSetup")}
+                          </a>
+                        )}
                       <button
                         type="button"
                         onClick={() => void search.refetch()}

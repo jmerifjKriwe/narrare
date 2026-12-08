@@ -353,6 +353,7 @@
   "writing.workspace.ghost.errorKeyBody": "Hinterlege einen API-Schlüssel oder wähle ein anderes Modell in den KI-Regeln.",
   "writing.workspace.ghost.errorKeyChip": "KI-Partner nicht eingerichtet",
   "writing.workspace.ghost.errorKeyTitle": "ARIA hat keinen Zugang zum Modell.",
+  "writing.workspace.ghost.errorOffChip": "KI ist ausgeschaltet",
   "writing.workspace.ghost.errorRefusedBody": "Die Anweisung wurde abgelehnt. Prüfe oder kürze den Prompt.",
   "writing.workspace.ghost.errorRefusedChip": "Anfrage abgelehnt",
   "writing.workspace.ghost.errorRefusedTitle": "ARIA konnte die Anfrage nicht annehmen.",

@@ -353,6 +353,7 @@
   "writing.workspace.ghost.errorKeyBody": "Ajoute une clé API ou choisis un autre modèle dans les règles IA.",
   "writing.workspace.ghost.errorKeyChip": "Partenaire IA non configuré",
   "writing.workspace.ghost.errorKeyTitle": "ARIA n'a pas accès au modèle.",
+  "writing.workspace.ghost.errorOffChip": "L'IA est désactivée",
   "writing.workspace.ghost.errorRefusedBody": "La consigne a été refusée. Vérifie-la ou raccourcis le prompt.",
   "writing.workspace.ghost.errorRefusedChip": "Demande refusée",
   "writing.workspace.ghost.errorRefusedTitle": "ARIA n'a pas pu accepter la demande.",
