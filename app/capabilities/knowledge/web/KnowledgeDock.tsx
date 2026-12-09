@@ -364,6 +364,15 @@ function SetupNotice({ code }: { code: ErrorCode }) {
   );
 }
 
+/** The code of the setup family a failure carried — the codes whose fix
+ *  lives in the AI rules, each with its own mapped sentence — or null for
+ *  every other failure (the generic face keeps those). */
+function setupCodeOf(code: ErrorCode | string | null | undefined): ErrorCode | null {
+  return code !== null && code !== undefined && aiSetupPath(code as ErrorCode) !== null
+    ? (code as ErrorCode)
+    : null;
+}
+
 /** The outage face one read wears: the named failure and the retry that
  *  asks again — the findings queue's own geometry, shared by the entity
  *  list, the chapter list and the suggestion queue so every outage reads
@@ -460,8 +469,12 @@ export function KnowledgeDock() {
   // A lane-busy refusal is not a failure: another tab's check is queued or
   // already reading the novel, so the honest face names that wait.
   const checkLaneBusy = codeOf(enqueue.error) === "job-lane-busy";
-  const checkNotConfigured =
-    codeOf(enqueue.error) === "llm-not-configured" || checkJobFailure === "llm-not-configured";
+  // The setup family — the codes whose fix lives in the AI rules — names
+  // its own face, whichever door carried it: the enqueue's 409 or the race
+  // guard's failed job. `ai-disabled` is the user's own switch, and it
+  // speaks its own sentence through the same mapping.
+  const checkSetupCode: ErrorCode | null =
+    setupCodeOf(codeOf(enqueue.error)) ?? setupCodeOf(checkJobFailure);
 
   // The wait's end: when the job the refusal named settles, its result is
   // reloaded into the queue it lands in (findings), then the alert leaves.
@@ -623,9 +636,9 @@ export function KnowledgeDock() {
   // The lane-busy 409 is the same wait the check trigger names: another tab
   // holds the novel's extraction lane; retry after it settles.
   const extractLaneBusy = codeOf(extractEnqueue.error) === "job-lane-busy";
-  const extractNotConfigured =
-    codeOf(extractEnqueue.error) === "llm-not-configured" ||
-    extractJobFailure === "llm-not-configured";
+  // The check lane's setup family, the extraction lane's own read.
+  const extractSetupCode: ErrorCode | null =
+    setupCodeOf(codeOf(extractEnqueue.error)) ?? setupCodeOf(extractJobFailure);
 
   useEffect(() => {
     if (extractBlockedJobId === null) return;
@@ -751,8 +764,8 @@ export function KnowledgeDock() {
             <p role="alert" className="text-meta text-danger">
               {t("errors.jobLaneBusy")}
             </p>
-          ) : checkNotConfigured ? (
-            <SetupNotice code="llm-not-configured" />
+          ) : checkSetupCode !== null ? (
+            <SetupNotice code={checkSetupCode} />
           ) : (
             <p role="alert" className="text-meta text-danger">
               {t("knowledge.dock.checkFailed")}
@@ -908,8 +921,8 @@ export function KnowledgeDock() {
             <p role="alert" className="text-meta text-danger">
               {t("errors.jobLaneBusy")}
             </p>
-          ) : extractNotConfigured ? (
-            <SetupNotice code="llm-not-configured" />
+          ) : extractSetupCode !== null ? (
+            <SetupNotice code={extractSetupCode} />
           ) : (
             <p role="alert" className="text-meta text-danger">
               {t("knowledge.dock.extractFailed")}

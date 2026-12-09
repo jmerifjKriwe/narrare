@@ -39,23 +39,27 @@ function FailureFace({
   // that speak of the field have a second, shorter key for that turn.
   const chip = failure.chip === true;
   const setupPath =
-    failure.code === "llm-not-configured" || failure.code === "embedding-not-configured"
+    failure.code === "ai-disabled" ||
+    failure.code === "llm-not-configured" ||
+    failure.code === "embedding-not-configured"
       ? aiSetupPath(failure.code)
       : null;
   const copy =
     failure.code === "extraction-failed"
       ? t(chip ? "knowledge.interview.failedExtractionChip" : "knowledge.interview.failedExtraction")
-      : failure.code === "llm-not-configured"
-        ? t("errors.llmNotConfigured")
-        : failure.code === "embedding-not-configured"
-          ? t("errors.embeddingNotConfigured")
-          : failure.code === "provider-unavailable"
-            ? t("knowledge.interview.failedUnavailable")
-            : failure.code === "prompt-refused"
-              ? t("knowledge.interview.failedPrompt")
-              : failure.code === "suggestion-mismatch"
-                ? t("knowledge.interview.failure.suggestion-mismatch")
-                : t(chip ? "knowledge.interview.failedProviderChip" : "knowledge.interview.failedProvider");
+      : failure.code === "ai-disabled"
+        ? t("errors.aiDisabled")
+        : failure.code === "llm-not-configured"
+          ? t("errors.llmNotConfigured")
+          : failure.code === "embedding-not-configured"
+            ? t("errors.embeddingNotConfigured")
+            : failure.code === "provider-unavailable"
+              ? t("knowledge.interview.failedUnavailable")
+              : failure.code === "prompt-refused"
+                ? t("knowledge.interview.failedPrompt")
+                : failure.code === "suggestion-mismatch"
+                  ? t("knowledge.interview.failure.suggestion-mismatch")
+                  : t(chip ? "knowledge.interview.failedProviderChip" : "knowledge.interview.failedProvider");
   // A stale suggestion is settled by reading the current one, not by sending
   // the same body again; a refused prompt needs its editor.
   const canRetry = failure.code !== "prompt-refused" && failure.code !== "suggestion-mismatch";

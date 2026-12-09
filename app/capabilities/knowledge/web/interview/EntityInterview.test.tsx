@@ -1335,6 +1335,28 @@ describe("the wire's refusals find their own face", () => {
     expect(screen.getByTestId("entity-interview-retry")).toBeTruthy();
   });
 
+  it("a turn refused for the switched-off AI keeps its code and shows the notice", async () => {
+    // The user's own switch answers the coded 409; the panel speaks the
+    // mapped sentence, not the generic provider face, beside the AI rules
+    // door and the retry.
+    api.POST.mockResolvedValueOnce({
+      data: undefined,
+      error: { detail: { code: "ai-disabled" } },
+      response: new Response(null, { status: 409 }),
+    });
+    renderPanel();
+    await readySession();
+    fireEvent.change(composer(), { target: { value: "Noch eine Antwort." } });
+    fireEvent.click(screen.getByTestId("entity-interview-send"));
+
+    const failure = await screen.findByTestId("entity-interview-failure");
+    expect(within(failure).getByText(de["errors.aiDisabled"])).toBeTruthy();
+    expect(within(failure).queryByText(de["knowledge.interview.failedProvider"])).toBeNull();
+    const link = within(failure).getByRole("link", { name: de["errors.aiSetup"] });
+    expect(link.getAttribute("href")).toBe("/settings/ai-regeln");
+    expect(screen.getByTestId("entity-interview-retry")).toBeTruthy();
+  });
+
   it("a turn refused for a missing embedding model shows its own notice and link", async () => {
     api.POST.mockResolvedValueOnce({
       data: undefined,

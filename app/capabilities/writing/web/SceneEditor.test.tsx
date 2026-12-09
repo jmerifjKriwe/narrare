@@ -1589,6 +1589,22 @@ describe("the ghost's error face — KACHEL 8, the corrected copy", () => {
     expect(link.getAttribute("href")).toBe("/settings/ai-regeln");
   });
 
+  it("a continuation refused for the switched-off AI shows its own notice and the same way", async () => {
+    // The user's own switch: the coded SSE error frame carries
+    // `ai-disabled`, and the mapped sentence — not the fallback — speaks it.
+    // The chip names the switch, not a missing setup: the partner may stand.
+    render(<GhostHarness initialPhase="error" errorCode="ai-disabled" />);
+    await screen.findByRole("textbox");
+    const face = screen.getByRole("alert");
+    expect(face.textContent).toContain(de["errors.aiDisabled"]);
+    expect(face.textContent).toContain(de["writing.workspace.ghost.errorOffChip"]);
+    expect(face.textContent).toContain(de["writing.workspace.ghost.errorKeyTitle"]);
+    expect(face.textContent).not.toContain(de["writing.workspace.ghost.errorKeyChip"]);
+    expect(face.textContent).not.toContain(de["writing.workspace.ghost.errorFallbackBody"]);
+    const link = within(face).getByRole("link", { name: de["errors.aiSetup"] });
+    expect(link.getAttribute("href")).toBe("/settings/ai-regeln");
+  });
+
   it("an unlisted code falls back neutrally, never claiming a lost connection", async () => {
     // `http-500` is an app-side failure; `unknown` also covers malformed
     // answers, so neither may imply a broken connection or a broken config.

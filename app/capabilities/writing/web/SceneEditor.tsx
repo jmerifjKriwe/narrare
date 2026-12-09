@@ -515,6 +515,14 @@ function ghostErrorFace(errorCode: string | null): {
     // named model is gone — carry the same remedy, so they share the face.
     // `unknown` stays neutral: it also covers malformed answers, so it cannot
     // imply a broken configuration.
+    // The user's own switch wears its own chip: the partner may be perfectly
+    // configured, so „nicht eingerichtet" would lie; the cause is the switch.
+    case "ai-disabled":
+      return {
+        chip: "writing.workspace.ghost.errorOffChip",
+        title: "writing.workspace.ghost.errorKeyTitle",
+        body: "errors.aiDisabled",
+      };
     case "llm-not-configured":
       return {
         chip: "writing.workspace.ghost.errorKeyChip",

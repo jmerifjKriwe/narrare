@@ -49,7 +49,7 @@ roadmap's design-debt section.
 | Feature | What it is | State | Phase |
 |---|---|---|---|
 | Shelf as home | Every novel as a card: cover, progress, last edited; search and filter | `live` | `0` |
-| Welcome and setup | Four steps: starting point, dramatic structure, AI rules, provisioning | `live` | `0` |
+| Welcome and setup | Five steps: starting point, dramatic structure, AI rules, connection, provisioning | `live` | `0` |
 | Demo novels | A populated example novel to explore instead of a blank page | `live` | `0` |
 | New-book dialog | Title, genre, cover, series link, in one dialog | `live` | `0` |
 | Onboarding tour (ONBOARD-001) | A guided tour of the AI surfaces for a first-time writer | `designed` | `3` |

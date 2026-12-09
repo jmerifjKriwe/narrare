@@ -353,6 +353,7 @@
   "writing.workspace.ghost.errorKeyBody": "Add an API key or choose another model in the AI rules.",
   "writing.workspace.ghost.errorKeyChip": "AI partner not configured",
   "writing.workspace.ghost.errorKeyTitle": "ARIA has no access to the model.",
+  "writing.workspace.ghost.errorOffChip": "AI is switched off",
   "writing.workspace.ghost.errorRefusedBody": "The instruction was refused. Check or shorten the prompt.",
   "writing.workspace.ghost.errorRefusedChip": "Request refused",
   "writing.workspace.ghost.errorRefusedTitle": "ARIA could not accept the request.",

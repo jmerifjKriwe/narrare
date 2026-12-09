@@ -639,6 +639,53 @@ describe("the consistency trigger rides the job lane honestly", () => {
     expect((trigger as HTMLButtonElement).disabled).toBe(false);
   });
 
+  it("a refused enqueue for the switched-off AI shows its own notice and the same way", async () => {
+    api.POST.mockImplementation(async (path: string) => {
+      if (path === "/api/knowledge/consistency/{novel_id}") {
+        return {
+          data: undefined,
+          error: { detail: { code: "ai-disabled" } },
+          response: new Response(null, { status: 409 }),
+        };
+      }
+      throw new Error(`unexpected POST: ${path}`);
+    });
+    await renderDock();
+    const trigger = await screen.findByRole("button", { name: de["knowledge.dock.check"] });
+    fireEvent.click(trigger);
+    const alert = await screen.findByRole("alert");
+    expect(within(alert).getByText(de["errors.aiDisabled"])).toBeTruthy();
+    expect(within(alert).queryByText(de["knowledge.dock.checkFailed"])).toBeNull();
+    const link = within(alert).getByRole("link", { name: de["errors.aiSetup"] });
+    expect(link.getAttribute("href")).toBe("/settings/ai-regeln");
+    expect((trigger as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("a refused enqueue for a missing embedding model wears its own notice on the lane too", async () => {
+    // `setupCodeOf` reads aiSetupPath's whole family, so the embedding code
+    // rides the same mapped notice beside the AI rules door — pinned here
+    // because no earlier case covered it on the check lane.
+    api.POST.mockImplementation(async (path: string) => {
+      if (path === "/api/knowledge/consistency/{novel_id}") {
+        return {
+          data: undefined,
+          error: { detail: { code: "embedding-not-configured" } },
+          response: new Response(null, { status: 409 }),
+        };
+      }
+      throw new Error(`unexpected POST: ${path}`);
+    });
+    await renderDock();
+    const trigger = await screen.findByRole("button", { name: de["knowledge.dock.check"] });
+    fireEvent.click(trigger);
+    const alert = await screen.findByRole("alert");
+    expect(within(alert).getByText(de["errors.embeddingNotConfigured"])).toBeTruthy();
+    expect(within(alert).queryByText(de["knowledge.dock.checkFailed"])).toBeNull();
+    const link = within(alert).getByRole("link", { name: de["errors.aiSetup"] });
+    expect(link.getAttribute("href")).toBe("/settings/ai-regeln");
+    expect((trigger as HTMLButtonElement).disabled).toBe(false);
+  });
+
   it("a lane-busy check explains the queued or running job", async () => {
     jobStatus = "running";
     api.POST.mockImplementation(async (path: string) => {
@@ -1197,6 +1244,23 @@ describe("the extraction trigger rides the job lane honestly", () => {
     fireEvent.click(trigger);
     const alert = await screen.findByRole("alert");
     expect(within(alert).getByText(de["errors.llmNotConfigured"])).toBeTruthy();
+    expect(within(alert).queryByText(de["knowledge.dock.extractFailed"])).toBeNull();
+    const link = within(alert).getByRole("link", { name: de["errors.aiSetup"] });
+    expect(link.getAttribute("href")).toBe("/settings/ai-regeln");
+    await waitFor(() => expect((trigger as HTMLButtonElement).disabled).toBe(false));
+  });
+
+  it("a failed job that names the switched-off AI shows its own notice and the same way", async () => {
+    // The race guard: the switch stood between enqueue and run, and the
+    // failed job carries the code — the lane speaks it through the mapping.
+    jobKind = "extraction";
+    jobStatus = "failed";
+    jobError = "ai-disabled";
+    await renderDock();
+    const trigger = await screen.findByRole("button", { name: de["knowledge.dock.extract"] });
+    fireEvent.click(trigger);
+    const alert = await screen.findByRole("alert");
+    expect(within(alert).getByText(de["errors.aiDisabled"])).toBeTruthy();
     expect(within(alert).queryByText(de["knowledge.dock.extractFailed"])).toBeNull();
     const link = within(alert).getByRole("link", { name: de["errors.aiSetup"] });
     expect(link.getAttribute("href")).toBe("/settings/ai-regeln");

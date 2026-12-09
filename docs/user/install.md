@@ -17,17 +17,28 @@ a start, a browser write or an upgrade is refused, the
 Every path needs one secret and one writable directory:
 
 ```bash
-# Generate the key once. It encrypts the provider keys you store in the app.
-# A new key makes the old ones unreadable, so keep it with your backups.
+# Generate the key once. It encrypts the provider keys you store in the app —
+# in the setup wizard or under Settings → AI rules. A new key makes the old
+# ones unreadable, so keep it with your backups.
 docker run --rm --entrypoint /app/.venv/bin/python \
   ghcr.io/jmerifjkriwe/narrare:latest \
   -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
 ```
 
-AI is optional: Narrare starts without any model or embedding provider, and
-every AI action then says that no model is configured and links to
-**Settings → AI rules**. The [Embeddings](#embeddings) section explains how to
-give it one.
+AI is optional, and the first start asks about it itself: the setup wizard's
+connection step („Verbindung") takes a language model — a preset or your own
+endpoint entry — and an embedding model for source search: either a catalogue
+download that unlocks behind the Gemma licence checkbox, or your own endpoint.
+Both connections are tested before the wizard continues. The explicit way
+past is „Ohne KI fortfahren":
+after a confirmation it sets the instance up without AI, and every AI action
+stays switched off until you turn AI back on under **Settings → AI rules**. A
+key you enter in the wizard needs a place to be stored: the operating system's
+keychain when one is available, otherwise encryption with `NARRE_SECRET_KEY` —
+with neither, the set-up refuses the key and names what is missing. Models can
+also be added or changed after the first start under **Settings → AI rules**;
+the [Embeddings](#embeddings) section explains the embedding side, and the
+environment variables below stay the headless alternative.
 
 ## The compose installation
 
@@ -40,8 +51,9 @@ NARRE_SECRET_KEY=<the key you generated above>
 # Optional: change the port, or the database credentials.
 # NARRE_PORT=8000
 # NARRE_DB_PASSWORD=narrare
-# AI is optional. Leave it unset and every AI action says that no model is
-# configured; configure a model in Settings → AI rules after the first start.
+# AI is optional. The setup wizard asks for the models on the first start;
+# these variables configure one headlessly instead. Leave them unset and
+# configure a model in Settings → AI rules after the first start.
 # An embedding model can also be named here — see Embeddings below.
 # NARRE_EMBEDDING_PROVIDER=openai-compatible
 # NARRE_EMBEDDING_MODEL=...
@@ -208,7 +220,10 @@ A model configured under **Settings → AI rules** is the normal path. The
 environment tier is an alternative for a headless install: it reads
 `NARRE_LLM_PROVIDER` and, when it names `openai-compatible`, the endpoint below
 it. With neither, the instance starts unconfigured and every AI action says that
-no model is configured and links to **Settings → AI rules**.
+no model is configured and links to **Settings → AI rules**. The user's own
+switch reads before this tier: an instance set up with „Ohne KI fortfahren"
+keeps every model off — an environment-configured one included — until AI is
+switched back on under **Settings → AI rules**.
 
 ```dotenv
 NARRE_LLM_PROVIDER=openai-compatible

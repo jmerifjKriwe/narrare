@@ -419,6 +419,28 @@ describe("the upload fires the real multipart", () => {
     expect(link.getAttribute("href")).toBe("/settings/ai-regeln");
   });
 
+  it("an upload refused by the AI switch reads its own notice with the door, no retry", async () => {
+    api.POST.mockImplementation((path: string) => {
+      if (path === "/api/knowledge/documents") {
+        return Promise.resolve({
+          data: undefined,
+          error: { detail: { code: "ai-disabled" } },
+          response: ok(409),
+        });
+      }
+      return basePost(path);
+    });
+    await renderSources();
+    await screen.findAllByTestId("sources-document");
+    pickFile(textFile());
+    const alert = await screen.findByTestId("sources-upload-error");
+    expect(within(alert).getByText(de["errors.aiDisabled"])).toBeTruthy();
+    expect(within(alert).queryByText(de["knowledge.sources.uploadFailed"])).toBeNull();
+    expect(within(alert).queryByRole("button", { name: de["knowledge.graph.retry"] })).toBeNull();
+    const link = within(alert).getByRole("link", { name: de["errors.aiSetup"] });
+    expect(link.getAttribute("href")).toBe("/settings/ai-regeln");
+  });
+
   it("a failed upload names itself and the retry re-fires the same file", async () => {
     let uploads = 0;
     api.POST.mockImplementation((path: string) => {
@@ -615,6 +637,19 @@ describe("the semantic search round-trips the real query", () => {
     fireEvent.click(screen.getByTestId("sources-search-button"));
     const alert = await screen.findByTestId("sources-search-error");
     expect(within(alert).getByText(de["errors.embeddingNotConfigured"])).toBeTruthy();
+    const link = within(alert).getByRole("link", { name: de["errors.aiSetup"] });
+    expect(link.getAttribute("href")).toBe("/settings/ai-regeln");
+  });
+
+  it("a search while the AI is switched off shows its own notice and the same way", async () => {
+    searchStatus = 409;
+    searchDetail = { code: "ai-disabled" };
+    await renderSources();
+    await screen.findAllByTestId("sources-document");
+    fireEvent.change(screen.getByTestId("sources-search"), { target: { value: "Echo" } });
+    fireEvent.click(screen.getByTestId("sources-search-button"));
+    const alert = await screen.findByTestId("sources-search-error");
+    expect(within(alert).getByText(de["errors.aiDisabled"])).toBeTruthy();
     const link = within(alert).getByRole("link", { name: de["errors.aiSetup"] });
     expect(link.getAttribute("href")).toBe("/settings/ai-regeln");
   });

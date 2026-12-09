@@ -234,6 +234,36 @@ export function useDeleteModel(): UseMutationResult<void, WireError, { id: strin
   });
 }
 
+/** The master switch (PR 3d, Task 10): `users.ai_disabled` through the
+ *  settings PATCH door — the same door that carries locale and theme. The
+ *  diagnose card's switch is its only face: off→on PATCHes at once (no
+ *  confirmation), on→off rides the shared `AiOffDialog` and lands through
+ *  this one write either way. The body carries the stored locale beside the
+ *  flag — the door's contract (present and nullable), and the stored answer
+ *  unchanged, so the switch moves the flag alone, never the atelier's
+ *  language; a read that fails refuses the write rather than guessing. A
+ *  landed write re-asks the flag's own readers: the driver read (the card
+ *  falls back to the unconfigured face with its link), the task rows (a
+ *  switched-off user's rows read `none`) and the settings read the flag
+ *  lives in. */
+export function useSetAiDisabled(): UseMutationResult<void, WireError, { ai_disabled: boolean }> {
+  return useMutation({
+    mutationFn: async ({ ai_disabled }) => {
+      const stored = await client.GET("/api/settings");
+      if (!stored.response.ok || !stored.data) {
+        throw enrich({ response: stored.response, error: stored.error }, "settings read");
+      }
+      const { error, response } = await client.PATCH("/api/settings", {
+        body: { locale: stored.data.locale, ai_disabled },
+      });
+      if (!response.ok) throw enrich({ response, error }, "AI switch");
+    },
+    onSuccess: () => {
+      invalidate([["settings"], ["settings-driver"], ["settings-tasks"]]);
+    },
+  });
+}
+
 /** One cheap completion through the model's provider, audited as
  *  `settings.test`. The answer is never an HTTP refusal — the test ran, and
  *  the 200 carries ok/error/latency. The write invalidates the models read:

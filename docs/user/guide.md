@@ -27,9 +27,11 @@ away from the machine is a configured model provider; with a local endpoint the
 prose stays where it is.
 
 A fresh instance lands on the welcome screen. You do not have to configure a
-model first: Narrare starts without one, and every AI action then says that no
-model is configured and links to **Settings → AI rules**. Configure a real
-provider there when you want the model to write with you;
+model first: the setup wizard's connection step can connect one, and its
+„Ohne KI fortfahren" (continue without AI) way sets Narrare up without one —
+every AI action then reports that AI is switched off and links to
+**Settings → AI rules**. Connect a real provider there when you want the model
+to write with you;
 that is described under [Providers, models, and output profiles](#providers-models-and-output-profiles).
 
 Some controls are visible but disabled and carry a "Not available yet" note.
@@ -41,9 +43,9 @@ This guide leaves those out and never presents them as working.
 
 The welcome screen offers three ways in:
 
-- **Open a new work** starts the four-step setup: the project basis, the
-  dramatic structure, the AI partner rules, and provisioning. It takes a few
-  minutes and ends with a book on the shelf.
+- **Open a new work** starts the five-step setup: the project basis, the
+  dramatic structure, the AI partner rules, the connection, and provisioning.
+  It takes a few minutes and ends with a book on the shelf.
 - **Explore a curated world** opens the same wizard with one of three demo
   novels preselected. A demo arrives with its chapters and cast already in
   place.
@@ -72,10 +74,26 @@ The wizard's steps:
    (zero tolerance). These are project defaults; the same answers are editable
    later in the atelier defaults on **Settings** and per book in the book
    settings.
-4. **Provisioning and start.** This is the only step that writes. It creates the
-   user, the novel and, for a template, its chapters. If the write is refused,
-   the answers stay in place and **Try again** repeats it. When it succeeds, the
-   page offers the writing workspace or the lore graph.
+4. **Connection („Verbindung").** This step asks which models Narrare uses.
+   The **Language model** half takes a preset — its base URL arrives
+   prefilled — or your own endpoint entry („Benutzerdefiniert") with base
+   URL, API key and model id; **Check connection** asks the endpoint
+   and reports the latency or the failure. The **Embedding** half powers the
+   source search: pick an entry from the catalogue and download it — the Gemma
+   entry unlocks once you accept its licence terms — or switch the half to
+   your own endpoint. The step's gate is honest: **Continue to step 5** unlocks
+   only once both checks are green. The explicit way past is the **Continue
+   without AI** link. It opens a confirmation („Ohne KI fortfahren?") that
+   names what stays off — continuation, extraction, the consistency check, the
+   interview and the source search — and its acknowledged **Continue** sets
+   the instance up without AI. Nothing is lost by it: AI can be turned back on
+   at any time under **Settings → AI rules**.
+5. **Provisioning and start.** This is the only step that writes. It creates the
+   user, the novel and, for a template, its chapters — carrying the connection
+   the previous step verified, or, on the without-AI way, the answer that the
+   instance continues without AI. If the write is refused, the answers stay in
+   place and **Try again** repeats it. When it succeeds, the page offers the
+   writing workspace or the lore graph.
 
 A blank manuscript starts with no chapters; create the first chapter in the
 workspace. A template starts with its chapter structure and cast. Setup runs
@@ -176,7 +194,10 @@ saved before the model is asked, so the model continues the text the server
 actually holds. If that save fails, the ask stays home until the save succeeds.
 
 A failed continuation says that the assistant could not continue and offers a
-retry; the existing prose is untouched. The task is served by the model bound
+retry; the existing prose is untouched. When AI is switched off, the notice
+wears the „KI ist ausgeschaltet" chip (AI is switched off) — the cause is the
+switch, not a broken configuration — and its **Open AI rules** link leads to
+**Settings → AI rules**. The task is served by the model bound
 to **Continue text** under **Settings → AI rules**.
 
 ## Zen mode and keyboard shortcuts
@@ -261,6 +282,17 @@ configured and links to **Settings → AI rules**; the instance starts and the
 rest of the application works. Configure a real provider when you want real
 model output. A remote provider receives the text it is asked to work on; a
 local endpoint keeps it on the machine.
+
+The driver card also carries the master switch for AI itself. **Turn AI off**
+(„KI ausschalten") goes through the same confirmation as the project setup:
+the „Ohne KI fortfahren?" dialog names what stays off — continuation,
+extraction, the consistency check, the interview and the source search — and
+only its acknowledged **Continue** switches off. While AI is off, the card
+wears the warning face „KI ist ausgeschaltet" (AI is switched off), every AI
+action reports that AI is switched off, and the card's switch reads **Turn AI
+back on** („KI wieder einschalten"). Switching on needs no confirmation;
+without a configured provider the card then shows **No model configured**
+(„Kein Modell eingerichtet") and links to the provider section.
 
 ## Knowledge, planning, settings, and prompts
 
