@@ -300,11 +300,19 @@ def _seed(api: httpx.Client) -> tuple[str, list[dict[str, object]]]:
     order.
     """
     # A demo carries its own title: the archive's metadata wins over the field.
-    setup = api.post("/api/setup", json={"novel_title": "Dead Signal", "demo": DEMO})
+    # The setup contract demands exactly one way forward; this capture
+    # provisions its models later, so the seed takes the ai_disabled way.
+    setup = api.post(
+        "/api/setup",
+        json={"novel_title": "Dead Signal", "demo": DEMO, "ai_disabled": True},
+    )
     setup.raise_for_status()
     novel_id = str(setup.json()["novel_id"])
-    # After setup: the settings row needs the user that setup creates.
-    api.patch("/api/settings", json={"locale": "en"}).raise_for_status()
+    # After setup: the settings row needs the user that setup creates. The
+    # flag switches back off, because the capture provisions its providers
+    # later: while users.ai_disabled stands, resolve_provider returns
+    # AI_DISABLED before any tier and the model-bearing frames would break.
+    api.patch("/api/settings", json={"locale": "en", "ai_disabled": False}).raise_for_status()
 
     for title, genre, blurb in SHELF:
         created = api.post(
