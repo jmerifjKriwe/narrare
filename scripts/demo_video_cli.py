@@ -242,13 +242,20 @@ def validate_demo(demo: str) -> None:
 
 def _seed(api: httpx.Client, recipe: Recipe) -> str:
     """Install the bundled demo through the product's real setup endpoint."""
+    # The setup contract demands exactly one way forward; the recording
+    # resolves providers from the environment's fake tier, so the seed
+    # takes the ai_disabled way.
     response = api.post(
         "/api/setup",
-        json={"novel_title": "Dead Signal", "demo": recipe.demo},
+        json={"novel_title": "Dead Signal", "demo": recipe.demo, "ai_disabled": True},
     )
     response.raise_for_status()
     novel_id = str(response.json()["novel_id"])
-    api.patch("/api/settings", json={"locale": recipe.locale}).raise_for_status()
+    # The flag switches back off: the interview and continuation resolve a
+    # provider on every turn, and while users.ai_disabled stands,
+    # resolve_provider returns AI_DISABLED before any tier.
+    patch = api.patch("/api/settings", json={"locale": recipe.locale, "ai_disabled": False})
+    patch.raise_for_status()
     api.patch("/api/settings/theme", json={"theme": "light"}).raise_for_status()
     return novel_id
 
