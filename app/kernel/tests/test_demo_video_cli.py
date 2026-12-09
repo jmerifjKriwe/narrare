@@ -334,10 +334,13 @@ def test_default_capture_still_seeds_once(tmp_path: Path, monkeypatch: pytest.Mo
     demo_video_cli.capture(_capture_recipe(False, ("entity_interview", "later")), tmp_path)
 
     assert calls.seed_calls == [
-        ("/api/setup", {"novel_title": "Dead Signal", "demo": "dead-signal"})
+        (
+            "/api/setup",
+            {"novel_title": "Dead Signal", "demo": "dead-signal", "ai_disabled": True},
+        )
     ]
     assert calls.settings_calls == [
-        ("/api/settings", {"locale": "en"}),
+        ("/api/settings", {"locale": "en", "ai_disabled": False}),
         ("/api/settings/theme", {"theme": "light"}),
     ]
     assert package_ids == ["seeded", "seeded"]
