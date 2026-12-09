@@ -136,9 +136,12 @@ test-docs:
 # container gate) runs serially on one database. Issue #776 records the OOM
 # that made the default conservative on a shared host.
 # Run the capability E2E suites in a real browser, real API and real Postgres, for the affected capabilities by default.
+# The per-test timeout is each module's own marker (31 modules at 240 s, 3 at 120 s); the CLI value is the floor for a module without one.
+# Tracing and screenshots keep every failure in test-results/.
 test-e2e scope="affected" workers="":
     #!/usr/bin/env bash
     set -euo pipefail
+    rm -rf test-results
     workers="{{workers}}"
     paths=$(uv run python -m scripts.affected --paths "{{scope}}" --worktree)
     if [ -z "$paths" ]; then
@@ -155,14 +158,19 @@ test-e2e scope="affected" workers="":
     else
       echo "E2E on ${workers} worker(s)"
     fi
-    uv run pytest $paths -v -m e2e --timeout=60 -n "$workers"
+    uv run pytest $paths -v -m e2e --timeout=240 --tracing=retain-on-failure --screenshot=only-on-failure -n "$workers"
 
 # One E2E file, node or `-k` selection with the suite's own marker and timeout
 # (no affected resolver): just test-e2e-file <file> --lf — setup's suite is
 # back; more return with each rebuilt wave.
+# The per-test timeout is each module's own marker (31 modules at 240 s, 3 at 120 s); the CLI value is the floor for a module without one.
+# Tracing and screenshots keep every failure in test-results/.
 [positional-arguments]
 test-e2e-file *args:
-    uv run pytest {{args}} -v -m e2e --timeout=60
+    #!/usr/bin/env bash
+    set -euo pipefail
+    rm -rf test-results
+    exec uv run pytest "$@" -v -m e2e --timeout=240 --tracing=retain-on-failure --screenshot=only-on-failure
 
 # Bounded Atheris run over the interchange parser: just fuzz 60 (seconds).
 # Seeds are fuzz/corpus; new units and a finding land in the gitignored

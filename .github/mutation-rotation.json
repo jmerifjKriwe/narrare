@@ -1,0 +1,216 @@
+[
+  {
+    "name": "db-1",
+    "patterns": [
+      "db.__init__*",
+      "db.base*",
+      "db.migrate.x__c*",
+      "db.migrate.x_ca*",
+      "db.migrations*",
+      "db.session*",
+      "db.sqlstate*",
+      "db.x*"
+    ],
+    "mutants": 298,
+    "predicted_minutes": 39.86
+  },
+  {
+    "name": "db-2",
+    "patterns": [
+      "db.backup*",
+      "db.migrate.x_c[b-z]*",
+      "db.testsupport*"
+    ],
+    "mutants": 506,
+    "predicted_minutes": 38.65
+  },
+  {
+    "name": "db-3",
+    "patterns": [
+      "db.init*",
+      "db.migrate.x__[abefghjklnt]*",
+      "db.url*"
+    ],
+    "mutants": 412,
+    "predicted_minutes": 38.56
+  },
+  {
+    "name": "db-4",
+    "patterns": [
+      "db.migrate.x_[abefghjklnt]*",
+      "db.migrate.x_[dimopqrsuvwxz]*",
+      "db.migrate.x__[dimopqrsuvwxz]*"
+    ],
+    "mutants": 294,
+    "predicted_minutes": 37.9
+  },
+  {
+    "name": "llm-1",
+    "patterns": [
+      "llm.catalog*",
+      "llm.openai_chat*",
+      "llm.provision*",
+      "llm.repositories*",
+      "llm.resolution*"
+    ],
+    "mutants": 981,
+    "predicted_minutes": 39.78
+  },
+  {
+    "name": "llm-2",
+    "patterns": [
+      "llm.anthropic_messages*",
+      "llm.audit*",
+      "llm.data*",
+      "llm.fake*",
+      "llm.models*",
+      "llm.presets*",
+      "llm.x*"
+    ],
+    "mutants": 1033,
+    "predicted_minutes": 39.46
+  },
+  {
+    "name": "llm-3",
+    "patterns": [
+      "llm.contract*",
+      "llm.streaming*",
+      "llm.structured*"
+    ],
+    "mutants": 173,
+    "predicted_minutes": 5.85
+  },
+  {
+    "name": "interchange-1",
+    "patterns": [
+      "interchange.format*",
+      "interchange.tree*"
+    ],
+    "mutants": 1121,
+    "predicted_minutes": 39.8
+  },
+  {
+    "name": "interchange-2",
+    "patterns": [
+      "interchange.demos*",
+      "interchange.engine*",
+      "interchange.x*"
+    ],
+    "mutants": 1028,
+    "predicted_minutes": 36.21
+  },
+  {
+    "name": "content-1",
+    "patterns": [
+      "content.ast*",
+      "content.corpus*",
+      "content.normalize*",
+      "content.parse*",
+      "content.profiles*",
+      "content.serialize*",
+      "content.whitespace*",
+      "content.x*"
+    ],
+    "mutants": 990,
+    "predicted_minutes": 39.67
+  },
+  {
+    "name": "content-2",
+    "patterns": [
+      "content.project*"
+    ],
+    "mutants": 25,
+    "predicted_minutes": 1.01
+  },
+  {
+    "name": "embeddings-1",
+    "patterns": [
+      "embeddings.catalog*",
+      "embeddings.contract*",
+      "embeddings.dependency*",
+      "embeddings.models*",
+      "embeddings.provision*",
+      "embeddings.state*",
+      "embeddings.x*"
+    ],
+    "mutants": 1169,
+    "predicted_minutes": 39.61
+  },
+  {
+    "name": "embeddings-2",
+    "patterns": [
+      "embeddings.download*",
+      "embeddings.fake*",
+      "embeddings.jobs*",
+      "embeddings.onnx*",
+      "embeddings.openai_compat*"
+    ],
+    "mutants": 1017,
+    "predicted_minutes": 35.04
+  },
+  {
+    "name": "jobs",
+    "patterns": [
+      "jobs*"
+    ],
+    "mutants": 346,
+    "predicted_minutes": 12.9
+  },
+  {
+    "name": "prompts",
+    "patterns": [
+      "prompts*"
+    ],
+    "mutants": 465,
+    "predicted_minutes": 14.75
+  },
+  {
+    "name": "updates",
+    "patterns": [
+      "updates*"
+    ],
+    "mutants": 197,
+    "predicted_minutes": 6.3
+  },
+  {
+    "name": "contracts",
+    "patterns": [
+      "contracts*"
+    ],
+    "mutants": 30,
+    "predicted_minutes": 1.08
+  },
+  {
+    "name": "evidence",
+    "patterns": [
+      "evidence*"
+    ],
+    "mutants": 148,
+    "predicted_minutes": 4.57
+  },
+  {
+    "name": "auth",
+    "patterns": [
+      "auth*"
+    ],
+    "mutants": 0,
+    "predicted_minutes": 0.0
+  },
+  {
+    "name": "kernel-small",
+    "patterns": [
+      "configuration*",
+      "context*",
+      "errors*",
+      "language_tag*",
+      "network*",
+      "retrieval*",
+      "secrets*",
+      "vendor*",
+      "version*",
+      "__init__*"
+    ],
+    "mutants": 0,
+    "predicted_minutes": 0.0
+  }
+]

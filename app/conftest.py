@@ -31,6 +31,22 @@ DATABASE = test_database()
 ensure_database(DATABASE)
 os.environ["NARRE_DATABASE_URL"] = url_for(DATABASE)
 
+
+@pytest.fixture(scope="session", autouse=True)
+def _database_created() -> None:
+    """Re-create the run's database at the start of every pytest session.
+
+    mutmut runs several pytest.main sessions in one process — listing the
+    tests, collecting statistics, then the clean pass — and each session's
+    ``pytest_sessionfinish`` drops the recorded name while this module's
+    ``DATABASE`` constant and the session URL survive in ``sys.modules``.
+    Idempotent: ``ensure_database`` creates only what is missing; the drop
+    contract of ``pytest_sessionfinish`` (#611) stays untouched. db/tests'
+    conftest ensures per module fixture for the same reason.
+    """
+    ensure_database(DATABASE)
+
+
 # The suites choose both fakes here, for the whole pytest process and the API
 # stacks the E2E conftests spawn: the seeded relevance is the embedding fake's
 # deterministic word hashing, and the switch restores the LLM fake when no
@@ -59,6 +75,15 @@ async def _dispose_shared_engine() -> AsyncIterator[None]:
     from app.kernel.db.session import engine
 
     await engine.dispose()
+
+
+@pytest.fixture(scope="session", autouse=True)
+def delete_output_dir() -> None:
+    """pytest-playwright's own session fixture removes the whole artifact
+    folder at session start — once per xdist worker, so a late worker would
+    delete the failures an early one already wrote. The E2E recipes clear the
+    folder before pytest starts: one deletion per run, before any worker exists.
+    """
 
 
 @pytest.fixture(scope="session", autouse=True)

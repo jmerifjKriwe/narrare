@@ -121,3 +121,15 @@ jobs:
           # expression in the command line.
           CAPABILITY: ${{ inputs.capability }}
         run: just test-e2e "$CAPABILITY" 2
+      # The recipes keep a trace and a screenshot of every failure in
+      # test-results/ — one folder per run, cleared before pytest starts, so
+      # two workers' failures both survive. `warn`, because a failure before
+      # the browser starts has nothing to upload.
+      - name: Upload E2E artifacts
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-artifacts-${{ inputs.capability }}
+          path: test-results/
+          if-no-files-found: warn
+          retention-days: 7

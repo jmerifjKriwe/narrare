@@ -177,10 +177,62 @@ exclude_lines = [
 ]
 
 [tool.mutmut]
-# mutmut 3 copies source_paths into a mutants/ sandbox and mutates only
-# only_mutate. Copy the whole app package so imports resolve, narrow mutation
-# to the kernel, and run only its tests for fast, representative feedback.
-source_paths = ["app/"]
+# mutmut 3 copies source_paths and also_copy into a mutants/ sandbox and
+# mutates only only_mutate, running pytest there with --rootdir=. — so the
+# sandbox must carry everything the selected tests import or open, and every
+# selected test has to pass inside it: the statistics run requires exit 0 and
+# aborts the sweep before the first mutant otherwise. Copy the whole app
+# package plus scripts (the kernel tests import scripts.*), narrow mutation to
+# the kernel, and run only its tests for fast, representative feedback. Tests
+# and test infrastructure are 79% of the mutants and earn nothing — a
+# surviving mutant there changes no shipped behavior — so they are excluded.
+# `spawn` gives every mutant a fresh interpreter, and so a test database of
+# its own: a forked worker would share the run token's database
+# (testsupport.py:82-90) with its siblings.
+source_paths = ["app/", "scripts/"]
+also_copy = [
+  # The repository paths the four selected test folders read outside app/ and
+  # scripts/. The sandbox probe of 2026-12-09 decided this set: run the four
+  # folders inside a copied sandbox and read what fails to import or open.
+  ".github/",                    # test_ci_contracts, test_check_pins, test_release_pipeline: workflows and composite actions
+  "justfile",                    # test_justfile_contracts, test_ci_contracts; test_stack_ports scans it for global process kills
+  "alembic.ini",                 # test_migrations: %(here)s then resolves inside the sandbox
+  "deploy/",                     # test_unraid_template (deploy/unraid/narrare.xml), test_check_pins
+  "docker-compose.dev.yml",      # test_check_pins: reads every file pin in the tree
+  "docker-compose.release.yml",  # test_release_pipeline, test_check_pins
+  "Dockerfile",                  # test_catalog: the image's declared model directory
+  ".dockerignore",               # test_catalog: the image context's exclusions
+  "release-please-config.json",  # test_release_pipeline
+  "README.md",                   # test_screenshot_assets, test_screenshot_decide, test_screenshot_pr, test_release_pipeline
+  "ROADMAP.md",                  # test_feature_inventory: the phase contracts read the roadmap
+  ".env.example",                # test_unraid_template: the shipped artifacts must not set a switch documented there
+  "docs/",                       # test_feature_inventory, test_ci_contracts, test_unraid_template; docs/demos/*.json for the demo-video tests
+  "assets/",                     # test_screenshot_assets, test_screenshot_manifest, test_onnx_embeddings, the demo-video tests
+  "video/public/fonts/",         # the demo-video tests; video/ itself stays out (node_modules)
+  "web/components/",             # test_screenshot_assets: the captured-UI scan
+  "web/ui/",                     # test_screenshot_assets: the captured-UI scan
+  "web/routes/",                 # test_screenshot_assets: the captured-UI scan
+  "web/public/fonts/",           # test_screenshot_assets: the bundled fontsource cuts and their OFL license
+  # mutmut copies file entries with shutil.copy2, which does not create parent
+  # directories — the web/ directory entries above must come first so the
+  # parent of this file exists by the time it is copied.
+  "web/globals.css",             # test_screenshot_assets: the bundled-font contract
+]
 only_mutate = ["app/kernel/**/*.py"]
-pytest_add_cli_args_test_selection = ["app/kernel/tests"]
+# `app/kernel/**/tests/**` cannot match the folder itself (after
+# `app/kernel/` a `**` would have to match empty and then the literal
+# `/tests/`, but the path continues `tests/`), so the kernel's own tests are
+# named again — without it they mutate into 45207 extra mutants.
+do_not_mutate = [
+  "app/kernel/**/tests/**",
+  "app/kernel/tests/**",
+  "app/kernel/testing/**",
+]
+pytest_add_cli_args_test_selection = [
+  "app/kernel/tests",
+  "app/kernel/db/tests",
+  "app/kernel/updates/tests",
+  "app/kernel/content/tests",
+]
 pytest_add_cli_args = ["-q"]
+process_isolation = "spawn"

@@ -71,7 +71,10 @@ _DIGEST_TOKEN = re.compile(r"(sha256:[0-9a-f]{64})")
 # surface allows it; each entry is an audit trail. None exists today.
 _IGNORED_DIGESTS: dict[tuple[str, str], tuple[int, str, str]] = {}
 
-_IGNORED_DIRS = {".git", ".venv", "node_modules"}
+# `mutants` is mutmut's sandbox (a gitignored build dir this tree's mutation
+# run creates); it copies docker-compose*.yml and would otherwise surface
+# copies of already-pinned digests.
+_IGNORED_DIRS = {".git", ".venv", "node_modules", "mutants"}
 
 
 def _compose_files(root: Path) -> list[Path]:
@@ -180,6 +183,7 @@ def test_the_pgvector_pin_reads_every_live_carrier() -> None:
     """A carrier the pin does not list is drift it cannot see."""
     assert {name for name, _expected in _pgvector_pin().files} == {
         ".github/workflows/_test.yml",
+        ".github/workflows/mutation.yml",
         ".github/workflows/_e2e.yml",
         ".github/workflows/screenshots.yml",
         ".github/workflows/publish.yml",

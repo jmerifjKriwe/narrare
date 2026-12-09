@@ -103,6 +103,9 @@ PINS: tuple[Pin, ...] = (
         name="pgvector",
         files=(
             (".github/workflows/_test.yml", 1),
+            # The rotation's two jobs each carry the same service block,
+            # copied verbatim from _test.yml.
+            (".github/workflows/mutation.yml", 2),
             (".github/workflows/_e2e.yml", 1),
             (".github/workflows/screenshots.yml", 1),
             # Two of three refs in each: the third carries the `# pg18`
