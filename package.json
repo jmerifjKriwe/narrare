@@ -1,6 +1,6 @@
 {
   "name": "narrare-workspace",
-  "version": "0.7.1",
+  "version": "0.8.0",
   "private": true,
   "packageManager": "pnpm@11.5.2",
   "devDependencies": {
