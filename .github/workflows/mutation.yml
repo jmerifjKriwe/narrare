@@ -84,11 +84,13 @@ jobs:
           REQUESTED_SLICE: ${{ inputs.slice }}
         run: |
           set -euo pipefail
-          python3 - <<'PY'
+          # December 2026 is slice 0; the counter advances every month across
+          # years. The `slice` input still overrides.
+          read -r rotation_year rotation_month <<< "$(date -u '+%Y %m')"
+          python3 - "$rotation_year" "$rotation_month" <<'PY'
           import json
           import os
           import sys
-          from datetime import datetime, timezone
 
           # The rotation lives in .github/mutation-rotation.json, one object
           # per slice (name, patterns, and the measured mutants and predicted
@@ -105,8 +107,8 @@ jobs:
                   sys.exit(1)
               chosen = matches[0]
           else:
-              month = datetime.now(timezone.utc).month
-              chosen = rotation[(month - 1) % len(rotation)]
+              year, month = int(sys.argv[1]), int(sys.argv[2])
+              chosen = rotation[((year - 2026) * 12 + (month - 12)) % len(rotation)]
 
           # The entries to cover are read from the checked-out tree, so a
           # kernel that grows cannot silently outgrow the rotation: every
@@ -156,7 +158,8 @@ jobs:
       - name: Run the slice
         run: |
           set -euo pipefail
-          uv run --with 'mutmut>=3,<4' mutmut run $SLICE_PATTERNS --max-children 4
+          read -r -a pattern_args <<< "$SLICE_PATTERNS"
+          uv run --with 'mutmut>=3,<4' mutmut run "${pattern_args[@]}" --max-children 4
       - name: Collect the mutation report
         if: always()
         run: |
