@@ -66,7 +66,7 @@ roadmap's design-debt section.
 | Zen focus | The draft alone, chrome and dock gone | `live` | `0` |
 | Book settings | Genre, target length, series link, per-book AI rules | `live` | `0` |
 | Daily goal and progress | A word target per day and its honest progress | `live` | `0` |
-| Emphasis in scene text | Italic and bold as em/strong markers, with a control in the editor | `designed` | `3` |
+| Emphasis in scene text | Italic and bold as em/strong markers, with a control in the editor | `live` | `3` |
 | Rewrite selection (WRITE-004) | Rewrite a passage in a named tone, accept or discard | `idea` | `2` |
 | Draft variants (WRITE-008) | Two to five drafts of one passage, compared side by side | `later` | `later` |
 | Inline suggestions (WRITE-007) | Ghost text that completes the sentence as you type | `idea` | `3` |

@@ -56,7 +56,7 @@ cannot drift:
 
 ## The image's growth without a model
 
-Both release images are measured from their published registry manifests
+The release images are measured from their published registry manifests
 (`docker manifest inspect`, linux/amd64 manifest, compressed layer sizes
 summed); none carries a model — the model directory is a volume, so the image
 size is the floor any install starts from.
@@ -65,10 +65,13 @@ size is the floor any install starts from.
 | --- | --- | --- | --- |
 | `0.6.2` (v0.6.2) | 2026-11-30 | `sha256:fc577d1fabe07adca1dbedc097c0948a87985b028c1e34ba63f78e9121f0d735` | 91,763,607 B (87.5 MiB) |
 | `0.7.1` (v0.7.1) | 2026-12-02 | `sha256:70dfeba5bc37ca58b3986b9ca2485fcbb45480fd27fd377f890a7fd813adbe4c` | 91,845,477 B (87.6 MiB) |
+| `0.8.0` (v0.8.0) | 2026-12-09 | `sha256:0b5e2139f3ea2480225f7f8498acb8a8747ef24eec15e55348a121dafccb8e67` | 145,639,735 B (138.9 MiB) |
 
-Growth `0.6.2` → `0.7.1`: **+81,870 B (≈ 80 KiB)** — the image grows
-negligibly without any model. These are the two latest release tags on
-`ghcr.io/jmerifjkriwe/narrare` (release tags publish without the `v` prefix);
-no release tag carries PR 2a yet — v0.7.1 was cut 2026-12-02, PR 2a merged
-2026-12-05 — so the bracket around PR 2a's own image is measured when PR 2b's
-deploy task publishes the next tag.
+Growth `0.6.2` → `0.7.1`: **+81,870 B (≈ 80 KiB)**; `0.7.1` → `0.8.0`:
+**+53,794,258 B (≈ 51.3 MiB)**. No row carries a model, and even the largest
+step stays far below the smallest catalog entry's 571 MiB disk minimum, so the
+image remains the floor any install starts from. These are the latest release
+tags on `ghcr.io/jmerifjkriwe/narrare` (release tags publish without the `v`
+prefix); v0.8.0 is the tag that carries PR 2a (v0.7.1 was cut 2026-12-02, PR 2a
+merged 2026-12-05, v0.8.0 published 2026-12-09), so the bracket around PR 2a's
+own image is the `0.8.0` row.

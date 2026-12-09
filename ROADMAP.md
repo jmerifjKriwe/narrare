@@ -136,7 +136,9 @@ gap ledger, one epic of open issues.
 
 The formatting wave — italic and bold in scene text — has its design of
 2026-11-30 approved on 2026-12-02; the Stitch round ran on 2026-12-03 and its
-eight drafts are archived — the wave's first task, done; the port follows.
+eight drafts are archived, and the port landed in 0.8.0 (2026-12-09). The
+wave's index #1194 stays open only for the owner's call on a heavier bold cut
+(#1201).
 
 1. **Assistant modes** — the entity interview's siblings: stub elaboration (the same
    mode, prefilled from the row), the novel interview, the scene and chapter
