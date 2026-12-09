@@ -169,6 +169,7 @@ def test_the_profile_round_trip_lands_on_the_row(page: Page, installed: Stack) -
     # wait would race it (the writing suite's finding).
     expect(_author(page)).to_have_value("Erika Quell")
     expect(_goal(page)).to_have_value("1.000")
+    assert False, "planted failure: evidence run for the E2E artifact upload"
 
     # The server's own row — the browser wrote what the API keeps, and the
     # users row in Postgres is the same truth.
