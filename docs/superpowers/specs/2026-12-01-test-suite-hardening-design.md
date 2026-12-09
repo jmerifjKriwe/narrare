@@ -240,7 +240,8 @@ Library facts, read from the mutmut 3.10.0 sources (`src/mutmut/__main__.py`,
 - A6 A monthly rotation under sixty minutes — chosen on 2026-12-09, after the
   measurement ruled out one job and on the owner's two words: CI measures, and
   no job runs for hours. The kernel is cut into slices of at most 40 predicted
-  minutes; each month's job runs one under a hard limit of 60 minutes and
+  minutes; each month's job runs one, in order, on a counter that advances
+  across years, under a hard limit of 60 minutes and
   writes the map of functions without tests for the whole kernel.
 
 E2E diagnostics:

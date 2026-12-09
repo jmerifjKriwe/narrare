@@ -143,7 +143,8 @@ minutes as a comment on every slice.
   shell (zizmor's template-injection audit).
 - Steps: checkout with `persist-credentials: false`;
   `./.github/actions/setup` with `node: "false"`;
-  - pick: the named slice, or this month's — index `(month − 1) mod length`;
+  - pick: the named slice, or this month's — a counter of months since
+    December 2026, modulo the number of slices, so it advances across years;
     and a completeness check that reads the top-level entries of
     `app/kernel` from the checked-out tree and fails the job when one of them
     is in no slice's patterns ("add it to the rotation");
@@ -300,6 +301,7 @@ def test_a_cache_hit_starts_a_fresh_api_on_the_requested_environment(
 ) -> None:
     cached = _fake_stack(environment={"NARRE_EMBEDDING_MODEL": "named-by-a-test"})
     stack._CAPABILITY_STACKS[stack._cache_key("cap", {"A": "1"}, True)] = cached
+    old_api = cached.api
     reset_mock = mock.MagicMock()
     monkeypatch.setattr(stack, "_reset_cached_stack", reset_mock)
     stop_mock = _no_processes(monkeypatch)
@@ -307,8 +309,8 @@ def test_a_cache_hit_starts_a_fresh_api_on_the_requested_environment(
     result = stack.acquire_stack("cap", database="testdb", seed_user=True, env={"A": "1"})
 
     assert result is cached
-    assert result.api is not cached.api
-    stop_mock.assert_called_once_with(cached.api)
+    assert result.api is not old_api
+    stop_mock.assert_called_once_with(old_api)
     assert result.environment == stack._environment("testdb", {"A": "1"})
     reset_mock.assert_called_once_with("testdb", True)
 ```
@@ -327,13 +329,14 @@ def test_two_environments_of_one_capability_keep_separate_stacks(
     two = _fake_stack(environment={"A": "2"})
     stack._CAPABILITY_STACKS[stack._cache_key("cap", {"A": "1"}, True)] = one
     stack._CAPABILITY_STACKS[stack._cache_key("cap", {"A": "2"}, True)] = two
+    one_old, two_old = one.api, two.api
     monkeypatch.setattr(stack, "_reset_cached_stack", mock.MagicMock())
     stop_mock = _no_processes(monkeypatch)
 
     result = stack.acquire_stack("cap", database="testdb", seed_user=True, env={"A": "1"})
 
     assert result is one
-    assert stop_mock.call_args_list == [mock.call(two.api), mock.call(one.api)]
+    assert stop_mock.call_args_list == [mock.call(two_old), mock.call(one_old)]
 ```
 
 - [ ] **Step 4: Implement**
@@ -341,7 +344,7 @@ def test_two_environments_of_one_capability_keep_separate_stacks(
 In `stack.py`:
 
 - `_cache_key` returns `(capability, frozenset((env or {}).items()), seed_user)`.
-- `acquire_stack`: compute the key; remove every cached stack whose key differs and stop its API if it has one (the port handover, now across environments of one capability too); on a live hit, reset the database as today unless `ATTACH`, then — when the stack has an API — set `cached.environment = _environment(database, env)`, `cached.stop_api()`, `cached.start_api()`, and return it; on a dead hit, delete and start fresh. An attached stack (`api is None`) is neither reset nor restarted.
+- `acquire_stack`: compute the key; remove every cached stack whose key differs and stop its API if it has one (the port handover, now across environments of one capability too); on a live hit, reset the database as today unless `ATTACH`, then — when the stack has an API — set `cached.environment = _environment(database, env)`, `cached.stop_api()`, `cached.start_api()`, and return it; on a dead hit, delete and start fresh. An attached stack (`api is None`) is neither reset nor restarted. `_start_capability_stack` writes the cache under `_cache_key(capability, env, seed_user)` in both of its branches, attached and spawned — `acquire_stack` is not the only writer.
 - Update the four existing tests to `stack._cache_key("cap", None, True)` and give the three that hit the cache a `_no_processes(monkeypatch)` line.
 
 - [ ] **Step 5: Run the stack tests**
