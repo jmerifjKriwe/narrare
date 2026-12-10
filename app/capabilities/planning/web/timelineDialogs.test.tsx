@@ -23,23 +23,20 @@ vi.mock("@shell/lib/api/client", () => ({
   client: { GET: vi.fn(), POST: vi.fn(), PATCH: vi.fn(), PUT: vi.fn(), DELETE: vi.fn() },
 }));
 
-import { client, type Chapter, type TimelineEvent } from "@shell/lib/api/client";
+import type { Chapter, TimelineEvent } from "@shell/lib/api/client";
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
+import { apiMock, reply } from "@shell/lib/test/api";
 import { de } from "@shell/lib/test/catalogs";
 
 import { CreateEventDialog, DeleteEventDialog, EditEventDialog } from "./timelineDialogs";
 
-const api = client as unknown as Record<"GET" | "POST" | "PUT" | "DELETE", ReturnType<typeof vi.fn>>;
+const api = apiMock();
 
 configure({ asyncUtilTimeout: 5000 });
 
 const NOVEL_ID = "11111111-1111-1111-1111-111111111111";
 const CHAPTER_ID = "22222222-2222-2222-2222-222222222222";
-
-function ok(status = 200): Response {
-  return new Response(null, { status });
-}
 
 function chapterRow(overrides: Partial<Chapter> & { id: string }): Chapter {
   return {
@@ -113,9 +110,9 @@ function field(label: string): HTMLInputElement | HTMLTextAreaElement | HTMLSele
 
 beforeEach(() => {
   applyLocale("de");
-  api.POST.mockResolvedValue({ data: EVENT, response: ok(201) });
-  api.PUT.mockResolvedValue({ data: EVENT, response: ok() });
-  api.DELETE.mockResolvedValue({ data: undefined, response: ok(204) });
+  api.POST.mockResolvedValue(reply.post("/api/planning/novels/{novel_id}/timeline-events", 201, EVENT));
+  api.PUT.mockResolvedValue(reply.put("/api/planning/novels/{novel_id}/timeline-events/{event_id}", 200, EVENT));
+  api.DELETE.mockResolvedValue(reply.delete("/api/planning/novels/{novel_id}/timeline-events/{event_id}", 204, undefined));
 });
 
 afterEach(() => {
@@ -252,10 +249,10 @@ describe("CreateEventDialog", () => {
   });
 
   it("holds every close path while busy, then closes on the landing", async () => {
-    let resolvePost!: (answer: { data: TimelineEvent; response: Response }) => void;
+    let resolvePost!: (answer: ReturnType<typeof reply.post<"/api/planning/novels/{novel_id}/timeline-events", 201>>) => void;
     api.POST.mockImplementation(
       () =>
-        new Promise<{ data: TimelineEvent; response: Response }>((resolve) => {
+        new Promise<ReturnType<typeof reply.post<"/api/planning/novels/{novel_id}/timeline-events", 201>>>((resolve) => {
           resolvePost = resolve;
         }),
     );
@@ -275,16 +272,14 @@ describe("CreateEventDialog", () => {
     expect(screen.getByRole("dialog")).toBeTruthy();
     expect(screen.getByTestId("modal-hold").textContent).toBe(de["shell.modal.busyHold"]);
 
-    resolvePost({ data: EVENT, response: ok(201) });
+    resolvePost(reply.post("/api/planning/novels/{novel_id}/timeline-events", 201, EVENT));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
   it("a refusal keeps the answers, names the error, and the retry re-fires the ask", async () => {
-    api.POST.mockResolvedValueOnce({
-      data: undefined,
-      error: { detail: "unknown chapter id: x" },
-      response: ok(422),
-    });
+    api.POST.mockResolvedValueOnce(
+      reply.post("/api/planning/novels/{novel_id}/timeline-events", 422, { detail: "unknown chapter id: x" }),
+    );
     mount(harness((onClose) => (
       <CreateEventDialog novelId={NOVEL_ID} chapters={CHAPTERS} openerId="opener" onClose={onClose} />
     )));
@@ -485,10 +480,10 @@ describe("EditEventDialog", () => {
   });
 
   it("the destructive remove hands off to the page, disabled while busy", async () => {
-    let resolvePut!: (answer: { data: TimelineEvent; response: Response }) => void;
+    let resolvePut!: (answer: ReturnType<typeof reply.put<"/api/planning/novels/{novel_id}/timeline-events/{event_id}", 200>>) => void;
     api.PUT.mockImplementation(
       () =>
-        new Promise<{ data: TimelineEvent; response: Response }>((resolve) => {
+        new Promise<ReturnType<typeof reply.put<"/api/planning/novels/{novel_id}/timeline-events/{event_id}", 200>>>((resolve) => {
           resolvePut = resolve;
         }),
     );
@@ -504,7 +499,7 @@ describe("EditEventDialog", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: de["planning.crud.busy"] })).toBeTruthy());
     expect((remove as HTMLButtonElement).disabled).toBe(true);
 
-    resolvePut({ data: EVENT, response: ok() });
+    resolvePut(reply.put("/api/planning/novels/{novel_id}/timeline-events/{event_id}", 200, EVENT));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     // Idle again on a later mount: the remove hands off.
     cleanup();
@@ -548,7 +543,9 @@ describe("DeleteEventDialog", () => {
   });
 
   it("a refusal keeps the confirm standing and names the error with a retry", async () => {
-    api.DELETE.mockResolvedValueOnce({ data: undefined, response: ok(409) });
+    api.DELETE.mockResolvedValueOnce(
+      reply.delete("/api/planning/novels/{novel_id}/timeline-events/{event_id}", 409, { detail: "setup required" }),
+    );
     mount(harness((onClose) => (
       <DeleteEventDialog
         event={EVENT}

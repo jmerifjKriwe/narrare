@@ -33,16 +33,18 @@ vi.mock("@shell/lib/api/client", () => ({
   client: { GET: vi.fn(), POST: vi.fn(), PATCH: vi.fn(), PUT: vi.fn(), DELETE: vi.fn() },
 }));
 
-import { client, type Chapter, type Novel, type Storyboard } from "@shell/lib/api/client";
+import type { Chapter, Storyboard } from "@shell/lib/api/client";
 import { ApiError } from "@shell/lib/api/errors";
 import { structures } from "@shell/lib/generated/structures";
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient, useSaveChapterScenes } from "@shell/lib/query";
+import { apiMock, reply } from "@shell/lib/test/api";
 import { de, en, fr, merged } from "@shell/lib/test/catalogs";
+import { novel } from "@shell/lib/test/fixtures";
 
 import { StoryboardPage } from "./StoryboardPage";
 
-const api = client as unknown as Record<"GET" | "POST" | "PUT" | "DELETE", ReturnType<typeof vi.fn>>;
+const api = apiMock();
 
 /** A literal string as a regex — the structure labels carry parentheses a
  *  plain `new RegExp` would read as groups. */
@@ -57,10 +59,6 @@ const STORYBOARD_PATH = "/novels/$novelId/planning/storyboard";
 const TIMELINE_PATH = "/novels/$novelId/planning/timeline";
 const CAUSALITY_PATH = "/novels/$novelId/planning/causality";
 const WORKSPACE_PATH = "/novels/$novelId";
-
-function ok(status = 200): Response {
-  return new Response(null, { status });
-}
 
 // The generated registry is the only list: the test derives its ids from
 // the same import the switcher reads (#929), so a structure added or
@@ -106,18 +104,15 @@ const CH2 = chapterRow({ id: "c2", title: "Das Signal im Permafrost", position: 
 const CH3 = chapterRow({ id: "c3", title: "Konfrontation am Relais", position: 2, word_count: 6300 });
 const CHAPTERS = [CH1, CH2, CH3];
 
-const NOVEL: Novel = {
+const NOVEL = novel({
   id: NOVEL_ID,
   title: "Dead Signal",
-  author: null,
-  blurb: null,
-  genre: null,
-  language: null,
   created_at: "2026-11-19T09:00:00Z",
   updated_at: "2026-11-19T10:00:00Z",
   word_count: 18260,
+  chapter_count: 3,
   target_words: 65000,
-} as unknown as Novel;
+});
 
 type BoardChapter = NonNullable<Storyboard["stages"][number]["chapters"]>[number];
 
@@ -261,8 +256,7 @@ let chaptersFail: boolean;
 let scenesFail: boolean;
 let novelFail: boolean;
 let sceneVersion: string;
-let remapStatus: number;
-let remapDetail: unknown;
+let remapFailure: { status: 409 | 422; detail: string } | null;
 let remapForeignEntry: boolean;
 let scenesPutFail: boolean;
 let scenesPutHang: boolean;
@@ -276,36 +270,33 @@ let scenesPutConflict: boolean;
 let scenesHangAfterNext: boolean;
 let scenesHangServed: boolean;
 
-function baseGet(path: string, init?: { params?: { path?: { chapter_id?: string } } }): Promise<{ data: unknown; response: Response }> {
+function baseGet(path: string, init?: { params?: { path?: { chapter_id?: string } } }) {
   if (storyboardFail && path === "/api/planning/novels/{novel_id}/storyboard") {
-    return Promise.resolve({ data: undefined, response: ok(503) });
+    return Promise.resolve(reply.get("/api/planning/novels/{novel_id}/storyboard", 422, { detail: [{ loc: ["query", "novel_id"], msg: "down", type: "value_error" }] }));
   }
   if (path === "/api/planning/novels/{novel_id}/storyboard") {
-    return Promise.resolve({ data: storyboardRow(structure), response: ok() });
+    return Promise.resolve(reply.get("/api/planning/novels/{novel_id}/storyboard", 200, storyboardRow(structure)));
   }
   if (path === "/api/writing/novels/{novel_id}") {
-    if (novelFail) return Promise.resolve({ data: undefined, response: ok(503) });
-    return Promise.resolve({ data: NOVEL, response: ok() });
+    if (novelFail) return Promise.resolve(reply.get("/api/writing/novels/{novel_id}", 422, { detail: [{ loc: ["path", "novel_id"], msg: "down", type: "value_error" }] }));
+    return Promise.resolve(reply.get("/api/writing/novels/{novel_id}", 200, NOVEL));
   }
   if (chaptersFail && path === "/api/writing/novels/{novel_id}/chapters") {
-    return Promise.resolve({ data: undefined, response: ok(503) });
+    return Promise.resolve(reply.get("/api/writing/novels/{novel_id}/chapters", 422, { detail: [{ loc: ["query", "novel_id"], msg: "down", type: "value_error" }] }));
   }
   if (path === "/api/writing/novels/{novel_id}/chapters") {
-    return Promise.resolve({ data: CHAPTERS, response: ok() });
+    return Promise.resolve(reply.get("/api/writing/novels/{novel_id}/chapters", 200, CHAPTERS));
   }
   if (path === "/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes") {
-    if (scenesFail) return Promise.resolve({ data: undefined, response: ok(503) });
+    if (scenesFail) return Promise.resolve(reply.get("/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes", 422, { detail: [{ loc: ["path", "chapter_id"], msg: "down", type: "value_error" }] }));
     if (scenesHangAfterNext) {
       if (scenesHangServed) return new Promise(() => {});
       scenesHangServed = true;
     }
     const chapterId = init?.params?.path?.chapter_id ?? "";
     const aggregate = AGGREGATES.get(chapterId);
-    if (aggregate === undefined) return Promise.resolve({ data: undefined, response: ok(404) });
-    return Promise.resolve({
-      data: { ...aggregate, version_updated_at: sceneVersion },
-      response: ok(),
-    });
+    if (aggregate === undefined) return Promise.resolve(reply.get("/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes", 404, { detail: "chapter not found" }));
+    return Promise.resolve(reply.get("/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes", 200, { ...aggregate, version_updated_at: sceneVersion }));
   }
   throw new Error(`unexpected GET: ${path}`);
 }
@@ -390,8 +381,7 @@ beforeEach(() => {
   scenesFail = false;
   novelFail = false;
   sceneVersion = "2026-11-19T10:00:00Z";
-  remapStatus = 0;
-  remapDetail = undefined;
+  remapFailure = null;
   remapForeignEntry = false;
   scenesPutFail = false;
   scenesPutHang = false;
@@ -406,13 +396,20 @@ beforeEach(() => {
   api.GET.mockImplementation(baseGet);
   api.POST.mockImplementation((_path: string, init?: { body?: { structure_id?: string; confirm?: boolean } }) => {
     if (_path === "/api/planning/novels/{novel_id}/remap") {
-      if (remapStatus !== 0) {
-        return Promise.resolve({ data: { detail: remapDetail }, response: ok(remapStatus) });
+      if (remapFailure !== null) {
+        if (remapFailure.status === 422) {
+          return Promise.resolve(
+            reply.post("/api/planning/novels/{novel_id}/remap", 422, { detail: remapFailure.detail }),
+          );
+        }
+        return Promise.resolve(
+          reply.post("/api/planning/novels/{novel_id}/remap", 409, { detail: remapFailure.detail }),
+        );
       }
       const target = init?.body?.structure_id ?? "three-act";
       const confirm = init?.body?.confirm ?? false;
       if (confirm) structure = target as StructureId;
-      return Promise.resolve({ data: remapAnswer(target, confirm), response: ok() });
+      return Promise.resolve(reply.post("/api/planning/novels/{novel_id}/remap", 200, remapAnswer(target, confirm)));
     }
     throw new Error(`unexpected POST: ${_path}`);
   });
@@ -421,11 +418,17 @@ beforeEach(() => {
       const chapterId = init?.params?.path?.chapter_id ?? "c1";
       const stageKey = init?.body?.stage_key ?? "resolution";
       BOARD_CHAPTERS[chapterId] = { ...BOARD_CHAPTERS[chapterId], stage_key: stageKey, assignment_source: "assigned" };
-      return Promise.resolve({ data: BOARD_CHAPTERS[chapterId], response: ok() });
+      return Promise.resolve(
+        reply.put("/api/planning/novels/{novel_id}/chapters/{chapter_id}/stage", 200, BOARD_CHAPTERS[chapterId]),
+      );
     }
     if (_path === "/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes") {
       if (scenesPutHang) return new Promise(() => {});
-      if (scenesPutFail) return Promise.resolve({ data: { detail: "outage" }, response: ok(503) });
+      if (scenesPutFail) {
+        return Promise.resolve(
+          reply.put("/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes", 422, { detail: "outage" }),
+        );
+      }
       if (scenesPutConflict) {
         const chapterId = init?.params?.path?.chapter_id ?? "";
         const moved = sceneAggregate(chapterId, "2026-11-19T12:00:00Z");
@@ -434,17 +437,18 @@ beforeEach(() => {
         // settle's refetch read the same moved rows.
         sceneVersion = moved.version_updated_at;
         AGGREGATES.set(chapterId, moved);
-        return Promise.resolve({
-          data: undefined,
-          error: { detail: "the chapter changed since it was read", aggregate: moved },
-          response: ok(409),
-        });
+        return Promise.resolve(
+          reply.put("/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes", 409, {
+            detail: "the chapter changed since it was read",
+            aggregate: moved,
+          }),
+        );
       }
       sceneVersion = "2026-11-19T11:00:00Z";
       const chapterId = init?.params?.path?.chapter_id ?? "";
       const body = init?.body as { scenes: { id: string; title: string; purpose: string; conflict: string; resolution: string; beats: string[]; status: string }[] };
-      return Promise.resolve({
-        data: {
+      return Promise.resolve(
+        reply.put("/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes", 200, {
           chapter_id: chapterId,
           version_updated_at: sceneVersion,
           scenes: body.scenes.map((scene, at) => ({
@@ -454,9 +458,8 @@ beforeEach(() => {
             created_at: "2026-11-19T10:00:00Z",
             updated_at: sceneVersion,
           })),
-        },
-        response: ok(),
-      });
+        }),
+      );
     }
     throw new Error(`unexpected PUT: ${_path}`);
   });
@@ -541,10 +544,10 @@ describe("the board stages the novel's real chapters", () => {
   it("a novel without a target names no invented one", async () => {
     cleanup();
     queryClient.clear();
-    const NOVEL_NO_TARGET = { ...NOVEL, target_words: null } as Novel;
+    const NOVEL_NO_TARGET = { ...NOVEL, target_words: null };
     api.GET.mockImplementation((path: string) => {
       if (path === "/api/writing/novels/{novel_id}") {
-        return Promise.resolve({ data: NOVEL_NO_TARGET, response: ok() });
+        return Promise.resolve(reply.get("/api/writing/novels/{novel_id}", 200, NOVEL_NO_TARGET));
       }
       return baseGet(path);
     });
@@ -708,8 +711,7 @@ describe("the structure switcher and the remap", () => {
   });
 
   it("an unknown structure id surfaces the API's refusal — the switcher never bricks", async () => {
-    remapStatus = 422;
-    remapDetail = "unknown structure: heros-journey";
+    remapFailure = { status: 422, detail: "unknown structure: heros-journey" };
     await renderStoryboard();
     await screen.findAllByTestId("storyboard-card");
     fireEvent.click(screen.getByRole("button", { name: literal(de["storyboard.structure.heros-journey"]) }));
@@ -751,13 +753,15 @@ describe("the honest states", () => {
     emptyBoard.stages = emptyBoard.stages.map((stage) => ({ ...stage, chapters: [] }));
     api.GET.mockImplementation((path: string) => {
       if (path === "/api/planning/novels/{novel_id}/storyboard") {
-        return Promise.resolve({ data: emptyBoard, response: ok() });
+        return Promise.resolve(reply.get("/api/planning/novels/{novel_id}/storyboard", 200, emptyBoard));
       }
       if (path === "/api/writing/novels/{novel_id}") {
-        return Promise.resolve({ data: { ...NOVEL, word_count: 0, chapter_count: 0 }, response: ok() });
+        return Promise.resolve(
+          reply.get("/api/writing/novels/{novel_id}", 200, { ...NOVEL, word_count: 0, chapter_count: 0 }),
+        );
       }
       if (path === "/api/writing/novels/{novel_id}/chapters") {
-        return Promise.resolve({ data: [], response: ok() });
+        return Promise.resolve(reply.get("/api/writing/novels/{novel_id}/chapters", 200, []));
       }
       throw new Error(`unexpected GET: ${path}`);
     });
@@ -1448,10 +1452,10 @@ describe("the Codacy re-analysis round", () => {
 
     // The confirm leaves and fails: the retry must re-send CONFIRM, not
     // quietly fall back to a second preview.
-    remapStatus = 503;
+    remapFailure = { status: 409, detail: "setup required" };
     fireEvent.click(within(dialog).getByRole("button", { name: de["planning.storyboard.remapConfirm"] }));
     const failedText = await within(dialog).findByText(de["planning.storyboard.remapError"]);
-    remapStatus = 0;
+    remapFailure = null;
     fireEvent.click(within(failedText.closest('[role="alert"]') as HTMLElement).getByRole("button", { name: de["planning.storyboard.retry"] }));
 
     await waitFor(() =>
@@ -1659,11 +1663,16 @@ describe("the scene save's 409 guard", () => {
     const { result } = renderHook(() => useSaveChapterScenes(NOVEL_ID), { wrapper });
 
     for (const body of [null, "the proxy said no"]) {
-      api.GET.mockResolvedValueOnce({
-        data: { chapter_id: "c2", version_updated_at: "2026-11-19T10:00:00Z", scenes: [] },
-        response: ok(),
-      });
-      api.PUT.mockResolvedValueOnce({ data: undefined, error: body, response: ok(409) });
+      api.GET.mockResolvedValueOnce(
+        reply.get("/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes", 200, {
+          chapter_id: "c2",
+          version_updated_at: "2026-11-19T10:00:00Z",
+          scenes: [],
+        }),
+      );
+      // The malformed body is the subject: reply builds the typed 409
+      // answer, then its error is replaced by the proxy's non-object body.
+      api.PUT.mockResolvedValueOnce({ ...reply.put("/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes", 409, { detail: "the chapter changed since it was read" }), error: body });
 
       const error: unknown = await result.current
         .mutateAsync({ chapterId: "c2", scenes: [], expectedVersion: "2026-11-19T10:00:00Z" })

@@ -34,14 +34,15 @@ vi.mock("@shell/lib/api/client", () => ({
   client: { GET: vi.fn(), POST: vi.fn(), PATCH: vi.fn(), PUT: vi.fn(), DELETE: vi.fn() },
 }));
 
-import { client, type Chapter, type TimelineEvent } from "@shell/lib/api/client";
+import type { Chapter, TimelineEvent } from "@shell/lib/api/client";
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
+import { apiMock, reply } from "@shell/lib/test/api";
 import { de, merged } from "@shell/lib/test/catalogs";
 
 import { TimelinePage } from "./TimelinePage";
 
-const api = client as unknown as Record<"GET" | "POST" | "PUT" | "DELETE", ReturnType<typeof vi.fn>>;
+const api = apiMock();
 
 configure({ asyncUtilTimeout: 5000 });
 
@@ -51,10 +52,6 @@ const TIMELINE_PATH = "/novels/$novelId/planning/timeline";
 const STORYBOARD_PATH = "/novels/$novelId/planning/storyboard";
 const CAUSALITY_PATH = "/novels/$novelId/planning/causality";
 const WORKSPACE_PATH = "/novels/$novelId";
-
-function ok(status = 200): Response {
-  return new Response(null, { status });
-}
 
 // The disabled chapter-order view names its state, not a future drawing
 // schedule (#979).
@@ -161,26 +158,25 @@ let eventsFail: boolean;
 let chaptersFail: boolean;
 let scenesFail: boolean;
 
-function baseGet(
-  path: string,
-  init?: { params?: { path?: { chapter_id?: string } } },
-): Promise<{ data: unknown; response: Response }> {
+function baseGet(path: string, init?: { params?: { path?: { chapter_id?: string } } }) {
   if (eventsFail && path === "/api/planning/novels/{novel_id}/timeline-events") {
-    return Promise.resolve({ data: undefined, response: ok(503) });
+    return Promise.resolve(reply.get("/api/planning/novels/{novel_id}/timeline-events", 422, { detail: [{ loc: ["query", "novel_id"], msg: "down", type: "value_error" }] }));
   }
   if (path === "/api/planning/novels/{novel_id}/timeline-events") {
-    return Promise.resolve({ data: events, response: ok() });
+    return Promise.resolve(reply.get("/api/planning/novels/{novel_id}/timeline-events", 200, events));
   }
   if (chaptersFail && path === "/api/writing/novels/{novel_id}/chapters") {
-    return Promise.resolve({ data: undefined, response: ok(503) });
+    return Promise.resolve(reply.get("/api/writing/novels/{novel_id}/chapters", 422, { detail: [{ loc: ["query", "novel_id"], msg: "down", type: "value_error" }] }));
   }
   if (path === "/api/writing/novels/{novel_id}/chapters") {
-    return Promise.resolve({ data: CHAPTERS, response: ok() });
+    return Promise.resolve(reply.get("/api/writing/novels/{novel_id}/chapters", 200, CHAPTERS));
   }
   if (path === "/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes") {
-    if (scenesFail) return Promise.resolve({ data: undefined, response: ok(503) });
+    if (scenesFail) return Promise.resolve(reply.get("/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes", 422, { detail: [{ loc: ["path", "chapter_id"], msg: "down", type: "value_error" }] }));
     const chapterId = init?.params?.path?.chapter_id ?? "";
-    return Promise.resolve({ data: AGGREGATES.get(chapterId), response: ok() });
+    const aggregate = AGGREGATES.get(chapterId);
+    if (aggregate === undefined) return Promise.resolve(reply.get("/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes", 404, { detail: "chapter not found" }));
+    return Promise.resolve(reply.get("/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes", 200, aggregate));
   }
   throw new Error(`unexpected GET: ${path}`);
 }
@@ -240,9 +236,9 @@ beforeEach(() => {
   chaptersFail = false;
   scenesFail = false;
   api.GET.mockImplementation(baseGet);
-  api.POST.mockResolvedValue({ data: BRUCH, response: ok(201) });
-  api.PUT.mockResolvedValue({ data: BRUCH, response: ok() });
-  api.DELETE.mockResolvedValue({ data: undefined, response: ok(204) });
+  api.POST.mockResolvedValue(reply.post("/api/planning/novels/{novel_id}/timeline-events", 201, BRUCH));
+  api.PUT.mockResolvedValue(reply.put("/api/planning/novels/{novel_id}/timeline-events/{event_id}", 200, BRUCH));
+  api.DELETE.mockResolvedValue(reply.delete("/api/planning/novels/{novel_id}/timeline-events/{event_id}", 204, undefined));
 });
 
 afterEach(() => {
@@ -454,10 +450,10 @@ describe("the scene-status counters", () => {
   });
 
   it("a pending chapters read shows neither counters nor outage face — nothing stands on a guess", async () => {
-    let resolveChapters!: (answer: { data: unknown; response: Response }) => void;
+    let resolveChapters!: (answer: ReturnType<typeof reply.get<"/api/writing/novels/{novel_id}/chapters", 200>>) => void;
     api.GET.mockImplementation((path: string, init?: { params?: { path?: { chapter_id?: string } } }) => {
       if (path === "/api/writing/novels/{novel_id}/chapters") {
-        return new Promise<{ data: unknown; response: Response }>((resolve) => {
+        return new Promise<ReturnType<typeof reply.get<"/api/writing/novels/{novel_id}/chapters", 200>>>((resolve) => {
           resolveChapters = resolve;
         });
       }
@@ -472,15 +468,15 @@ describe("the scene-status counters", () => {
     expect(screen.queryByTestId("timeline-counters-outage")).toBeNull();
 
     // The landing completes the fan: the counters take their place.
-    resolveChapters({ data: CHAPTERS, response: ok() });
+    resolveChapters(reply.get("/api/writing/novels/{novel_id}/chapters", 200, CHAPTERS));
     await waitFor(() => expect(screen.getByTestId("timeline-counters")).toBeTruthy());
   });
 
   it("an events-pending first load never shows the zero line — the wait stands alone", async () => {
-    let resolveEvents!: (answer: { data: unknown; response: Response }) => void;
+    let resolveEvents!: (answer: ReturnType<typeof reply.get<"/api/planning/novels/{novel_id}/timeline-events", 200>>) => void;
     api.GET.mockImplementation((path: string, init?: { params?: { path?: { chapter_id?: string } } }) => {
       if (path === "/api/planning/novels/{novel_id}/timeline-events") {
-        return new Promise<{ data: unknown; response: Response }>((resolve) => {
+        return new Promise<ReturnType<typeof reply.get<"/api/planning/novels/{novel_id}/timeline-events", 200>>>((resolve) => {
           resolveEvents = resolve;
         });
       }
@@ -494,7 +490,7 @@ describe("the scene-status counters", () => {
     expect(screen.queryByTestId("timeline-counters")).toBeNull();
     expect(screen.queryByTestId("timeline-counters-outage")).toBeNull();
 
-    resolveEvents({ data: events, response: ok() });
+    resolveEvents(reply.get("/api/planning/novels/{novel_id}/timeline-events", 200, events));
     await waitFor(() => expect(screen.getByTestId("timeline-counters")).toBeTruthy());
   });
 
@@ -520,10 +516,10 @@ describe("the scene-status counters", () => {
 
 describe("the honest states keep the doors", () => {
   it("pending: the subbar stands, the body waits", async () => {
-    let resolveEvents!: (answer: { data: unknown; response: Response }) => void;
+    let resolveEvents!: (answer: ReturnType<typeof reply.get<"/api/planning/novels/{novel_id}/timeline-events", 200>>) => void;
     api.GET.mockImplementation((path: string) => {
       if (path === "/api/planning/novels/{novel_id}/timeline-events") {
-        return new Promise<{ data: unknown; response: Response }>((resolve) => {
+        return new Promise<ReturnType<typeof reply.get<"/api/planning/novels/{novel_id}/timeline-events", 200>>>((resolve) => {
           resolveEvents = resolve;
         });
       }
@@ -533,7 +529,7 @@ describe("the honest states keep the doors", () => {
     expect(screen.getByRole("status")).toBeTruthy();
     expectSiblingDoors();
 
-    resolveEvents({ data: events, response: ok() });
+    resolveEvents(reply.get("/api/planning/novels/{novel_id}/timeline-events", 200, events));
     await waitFor(() => expect(screen.getAllByTestId("timeline-card")).toHaveLength(3));
     expect(router.state.location.pathname).toContain("/planning/timeline");
   });
@@ -740,8 +736,8 @@ describe("the novel switch", () => {
           path === "/api/planning/novels/{novel_id}/timeline-events" &&
           init?.params?.path?.novel_id === OTHER_NOVEL_ID
         ) {
-          return Promise.resolve({
-            data: [
+          return Promise.resolve(
+            reply.get("/api/planning/novels/{novel_id}/timeline-events", 200, [
               eventRow({
                 id: "ev-other",
                 position: 1,
@@ -750,9 +746,8 @@ describe("the novel switch", () => {
                 character_names: [],
                 date_label: "2290",
               }),
-            ],
-            response: ok(),
-          });
+            ]),
+          );
         }
         return baseGet(path, init);
       },
@@ -780,12 +775,11 @@ describe("the novel switch", () => {
           path === "/api/planning/novels/{novel_id}/timeline-events" &&
           init?.params?.path?.novel_id === OTHER_NOVEL_ID
         ) {
-          return Promise.resolve({
-            data: [
+          return Promise.resolve(
+            reply.get("/api/planning/novels/{novel_id}/timeline-events", 200, [
               eventRow({ id: "ev-other", position: 1, title: "Fremdes Ufer", chapter_id: null, character_names: [] }),
-            ],
-            response: ok(),
-          });
+            ]),
+          );
         }
         return baseGet(path, init);
       },
@@ -810,14 +804,14 @@ describe("the novel switch", () => {
   it("a switch that closes a create opened from the board lands focus on the page survivor", async () => {
     // The other book's answer is held back: the create closes while the
     // loading face stands, its board-anchored opener absent from the DOM.
-    let deliverOther!: (answer: { data: unknown; response: Response }) => void;
+    let deliverOther!: (answer: ReturnType<typeof reply.get<"/api/planning/novels/{novel_id}/timeline-events", 200>>) => void;
     api.GET.mockImplementation(
       (path: string, init?: { params?: { path?: { chapter_id?: string; novel_id?: string } } }) => {
         if (
           path === "/api/planning/novels/{novel_id}/timeline-events" &&
           init?.params?.path?.novel_id === OTHER_NOVEL_ID
         ) {
-          return new Promise<{ data: unknown; response: Response }>((resolve) => {
+          return new Promise<ReturnType<typeof reply.get<"/api/planning/novels/{novel_id}/timeline-events", 200>>>((resolve) => {
             deliverOther = resolve;
           });
         }
@@ -839,10 +833,11 @@ describe("the novel switch", () => {
     // survivor stands to receive it.
     expect(document.activeElement?.id).toBe("timeline-page");
 
-    deliverOther({
-      data: [eventRow({ id: "ev-other", position: 1, title: "Fremdes Ufer", chapter_id: null, character_names: [] })],
-      response: ok(),
-    });
+    deliverOther(
+      reply.get("/api/planning/novels/{novel_id}/timeline-events", 200, [
+        eventRow({ id: "ev-other", position: 1, title: "Fremdes Ufer", chapter_id: null, character_names: [] }),
+      ]),
+    );
     await screen.findByText("Fremdes Ufer");
   });
 });

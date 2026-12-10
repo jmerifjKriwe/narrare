@@ -30,15 +30,16 @@ vi.mock("@shell/lib/api/client", () => ({
   client: { GET: vi.fn(), POST: vi.fn(), PATCH: vi.fn(), PUT: vi.fn(), DELETE: vi.fn() },
 }));
 
-import { client, type Chapter } from "@shell/lib/api/client";
+import type { Chapter } from "@shell/lib/api/client";
 import { applyLocale } from "@shell/lib/locale";
 import { t, type MessageKey } from "@shell/lib/i18n";
 import { queryClient } from "@shell/lib/query";
+import { apiMock, reply } from "@shell/lib/test/api";
 import { de, merged } from "@shell/lib/test/catalogs";
 
 import { CausalityPage } from "./CausalityPage";
 
-const api = client as unknown as Record<"GET" | "POST" | "PUT" | "DELETE", ReturnType<typeof vi.fn>>;
+const api = apiMock();
 
 // The footnote claims only what the strip does; the old build-out promise
 // made unbuilt copy the point of the frame (#979).
@@ -71,10 +72,6 @@ const TIMELINE_PATH = "/novels/$novelId/planning/timeline";
 const STORYBOARD_PATH = "/novels/$novelId/planning/storyboard";
 const CAUSALITY_PATH = "/novels/$novelId/planning/causality";
 const WORKSPACE_PATH = "/novels/$novelId";
-
-function ok(status = 200): Response {
-  return new Response(null, { status });
-}
 
 function chapterRow(overrides: Partial<Chapter> & { id: string }): Chapter {
   return {
@@ -151,20 +148,19 @@ let chapters: Chapter[];
 let chaptersFail: boolean;
 let scenesFail: boolean;
 
-function baseGet(
-  path: string,
-  init?: { params?: { path?: { chapter_id?: string } } },
-): Promise<{ data: unknown; response: Response }> {
+function baseGet(path: string, init?: { params?: { path?: { chapter_id?: string } } }) {
   if (chaptersFail && path === "/api/writing/novels/{novel_id}/chapters") {
-    return Promise.resolve({ data: undefined, response: ok(503) });
+    return Promise.resolve(reply.get("/api/writing/novels/{novel_id}/chapters", 422, { detail: [{ loc: ["query", "novel_id"], msg: "down", type: "value_error" }] }));
   }
   if (path === "/api/writing/novels/{novel_id}/chapters") {
-    return Promise.resolve({ data: chapters, response: ok() });
+    return Promise.resolve(reply.get("/api/writing/novels/{novel_id}/chapters", 200, chapters));
   }
   if (path === "/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes") {
-    if (scenesFail) return Promise.resolve({ data: undefined, response: ok(503) });
+    if (scenesFail) return Promise.resolve(reply.get("/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes", 422, { detail: [{ loc: ["path", "chapter_id"], msg: "down", type: "value_error" }] }));
     const chapterId = init?.params?.path?.chapter_id ?? "";
-    return Promise.resolve({ data: AGGREGATES.get(chapterId), response: ok() });
+    const aggregate = AGGREGATES.get(chapterId);
+    if (aggregate === undefined) return Promise.resolve(reply.get("/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes", 404, { detail: "chapter not found" }));
+    return Promise.resolve(reply.get("/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes", 200, aggregate));
   }
   throw new Error(`unexpected GET: ${path}`);
 }
@@ -224,9 +220,6 @@ beforeEach(() => {
   chaptersFail = false;
   scenesFail = false;
   api.GET.mockImplementation(baseGet);
-  api.POST.mockResolvedValue({ data: undefined, response: ok(201) });
-  api.PUT.mockResolvedValue({ data: undefined, response: ok() });
-  api.DELETE.mockResolvedValue({ data: undefined, response: ok(204) });
 });
 
 afterEach(() => {
@@ -314,14 +307,13 @@ describe("the chain renders the novel's real scenes", () => {
     chapters = [chapterRow({ id: "c3", title: "Leeres Kapitel", position: 0 })];
     api.GET.mockImplementation((path: string, init?: { params?: { path?: { chapter_id?: string } } }) => {
       if (path === "/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes") {
-        return Promise.resolve({
-          data: {
+        return Promise.resolve(
+          reply.get("/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes", 200, {
             chapter_id: "c3",
             version_updated_at: "2026-11-18T10:00:00Z",
             scenes: [sceneRow("c3", { id: "s31", position: 1, status: "planned" })],
-          },
-          response: ok(),
-        });
+          }),
+        );
       }
       return baseGet(path, init);
     });
@@ -348,8 +340,8 @@ describe("the chain renders the novel's real scenes", () => {
     api.GET.mockImplementation((path: string, init?: { params?: { path?: { chapter_id?: string } } }) => {
       if (path === "/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes") {
         const id = init?.params?.path?.chapter_id ?? "";
-        return Promise.resolve({
-          data: {
+        return Promise.resolve(
+          reply.get("/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes", 200, {
             chapter_id: id,
             version_updated_at: "2026-11-18T10:00:00Z",
             scenes:
@@ -364,9 +356,8 @@ describe("the chain renders the novel's real scenes", () => {
                       status: "complete",
                     }),
                   ],
-          },
-          response: ok(),
-        });
+          }),
+        );
       }
       return baseGet(path, init);
     });
@@ -395,8 +386,8 @@ describe("the chain renders the novel's real scenes", () => {
     api.GET.mockImplementation((path: string, init?: { params?: { path?: { chapter_id?: string } } }) => {
       if (path === "/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes") {
         const id = init?.params?.path?.chapter_id ?? "";
-        return Promise.resolve({
-          data: {
+        return Promise.resolve(
+          reply.get("/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes", 200, {
             chapter_id: id,
             version_updated_at: "2026-11-18T10:00:00Z",
             scenes:
@@ -411,9 +402,8 @@ describe("the chain renders the novel's real scenes", () => {
                       status: "complete",
                     }),
                   ],
-          },
-          response: ok(),
-        });
+          }),
+        );
       }
       return baseGet(path, init);
     });
@@ -434,8 +424,8 @@ describe("the chain renders the novel's real scenes", () => {
     api.GET.mockImplementation((path: string, init?: { params?: { path?: { chapter_id?: string } } }) => {
       if (path === "/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes") {
         const id = init?.params?.path?.chapter_id ?? "";
-        return Promise.resolve({
-          data: {
+        return Promise.resolve(
+          reply.get("/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes", 200, {
             chapter_id: id,
             version_updated_at: "2026-11-18T10:00:00Z",
             scenes:
@@ -450,9 +440,8 @@ describe("the chain renders the novel's real scenes", () => {
                       status: "complete",
                     }),
                   ],
-          },
-          response: ok(),
-        });
+          }),
+        );
       }
       return baseGet(path, init);
     });
@@ -513,20 +502,18 @@ describe("the chain renders the novel's real scenes", () => {
   it("a gapless chain reads as closed — the real zero, not a wish", async () => {
     api.GET.mockImplementation((path: string, init?: { params?: { path?: { chapter_id?: string } } }) => {
       if (path === "/api/writing/novels/{novel_id}/chapters") {
-        return Promise.resolve({
-          data: [chapterRow({ id: "c9", title: "Nur Kette", position: 0 })],
-          response: ok(),
-        });
+        return Promise.resolve(
+          reply.get("/api/writing/novels/{novel_id}/chapters", 200, [chapterRow({ id: "c9", title: "Nur Kette", position: 0 })]),
+        );
       }
       if (path === "/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes") {
-        return Promise.resolve({
-          data: {
+        return Promise.resolve(
+          reply.get("/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes", 200, {
             chapter_id: "c9",
             version_updated_at: "2026-11-18T10:00:00Z",
             scenes: [sceneRow("c9", { id: "s91", position: 1, conflict: "A", resolution: "B", status: "complete" })],
-          },
-          response: ok(),
-        });
+          }),
+        );
       }
       throw new Error(`unexpected GET: ${path}`);
     });
@@ -577,10 +564,13 @@ describe("the empty novel doors to the storyboard", () => {
     chapters = [chapterRow({ id: "c-empty", title: "Leeres Kapitel", position: 0 })];
     api.GET.mockImplementation((path: string, init?: { params?: { path?: { chapter_id?: string } } }) => {
       if (path === "/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes") {
-        return Promise.resolve({
-          data: { chapter_id: init?.params?.path?.chapter_id, version_updated_at: "2026-11-18T10:00:00Z", scenes: [] },
-          response: ok(),
-        });
+        return Promise.resolve(
+          reply.get("/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes", 200, {
+            chapter_id: init?.params?.path?.chapter_id ?? "",
+            version_updated_at: "2026-11-18T10:00:00Z",
+            scenes: [],
+          }),
+        );
       }
       return baseGet(path, init);
     });
@@ -633,10 +623,10 @@ describe("the honest outage keeps the doors", () => {
   });
 
   it("pending: the subbar stands, the body waits — no zeros on a guess", async () => {
-    let resolveChapters!: (answer: { data: unknown; response: Response }) => void;
+    let resolveChapters!: (answer: ReturnType<typeof reply.get<"/api/writing/novels/{novel_id}/chapters", 200>>) => void;
     api.GET.mockImplementation((path: string, init?: { params?: { path?: { chapter_id?: string } } }) => {
       if (path === "/api/writing/novels/{novel_id}/chapters") {
-        return new Promise<{ data: unknown; response: Response }>((resolve) => {
+        return new Promise<ReturnType<typeof reply.get<"/api/writing/novels/{novel_id}/chapters", 200>>>((resolve) => {
           resolveChapters = resolve;
         });
       }
@@ -649,7 +639,7 @@ describe("the honest outage keeps the doors", () => {
     expect(screen.queryByTestId("causality-counts")).toBeNull();
     expectSiblingDoors();
 
-    resolveChapters({ data: CHAPTERS, response: ok() });
+    resolveChapters(reply.get("/api/writing/novels/{novel_id}/chapters", 200, CHAPTERS));
     await waitFor(() => expect(screen.getByTestId("causality-track")).toBeTruthy());
   });
 });
