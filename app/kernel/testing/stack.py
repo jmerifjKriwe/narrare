@@ -180,7 +180,7 @@ def _wait_for(
             with urlopen(url, timeout=2) as response:  # noqa: S310  fixed localhost URL
                 if response.status < 500:
                     return
-        except URLError, TimeoutError:
+        except URLError, TimeoutError, ConnectionError:
             time.sleep(0.5)
         if process is not None and process.poll() is not None:
             output = _read_log(process)
