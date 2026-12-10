@@ -75,6 +75,8 @@ from app.capabilities.settings.schemas import (
     EmbeddingActivationRequest,
     EmbeddingActivationResult,
     EmbeddingCatalogProbeRequest,
+    EmbeddingProbeLicenseBody,
+    EmbeddingProbeRefusalBody,
     EmbeddingProbeRequest,
     EmbeddingProfileCreate,
     EmbeddingProfileRead,
@@ -91,10 +93,12 @@ from app.capabilities.settings.schemas import (
     ProviderProbeResult,
     ProviderRead,
     ProviderUpdate,
+    SettingsErrorRead,
     SettingsRead,
     SettingsThemeRead,
     SettingsThemeUpdate,
     SettingsUpdate,
+    SettingsValidationBody,
     TaskEffectiveRead,
 )
 from app.capabilities.settings.service import SettingsService
@@ -393,7 +397,11 @@ async def get_settings(service: ServiceDep) -> SettingsRead:
     return _settings(await service.read())
 
 
-@router.patch("", response_model=SettingsRead)
+@router.patch(
+    "",
+    response_model=SettingsRead,
+    responses={409: {"model": SettingsErrorRead, "description": "Setup required"}},
+)
 async def update_settings(payload: SettingsUpdate, service: ServiceDep) -> SettingsRead:
     """The preference row's write in one transaction. Every field is partial:
     an absent field keeps the stored answer, a carried ``null`` clears it —
@@ -411,7 +419,11 @@ async def update_settings(payload: SettingsUpdate, service: ServiceDep) -> Setti
     return _settings(user)
 
 
-@router.patch("/theme", response_model=SettingsThemeRead)
+@router.patch(
+    "/theme",
+    response_model=SettingsThemeRead,
+    responses={409: {"model": SettingsErrorRead, "description": "Setup required"}},
+)
 async def update_theme(payload: SettingsThemeUpdate, service: ServiceDep) -> SettingsThemeRead:
     try:
         theme = await service.write_theme(payload.theme)
@@ -473,7 +485,11 @@ async def list_providers(service: ProviderServiceDep) -> list[ProviderRead]:
     return [_provider_masked(provider) for provider in await service.list()]
 
 
-@router.get("/presets", response_model=list[PresetRead])
+@router.get(
+    "/presets",
+    response_model=list[PresetRead],
+    responses={500: {"description": "A damaged catalog snapshot surfaces as a 500"}},
+)
 async def list_presets(service: ProviderServiceDep) -> list[PresetRead]:
     """The nine provider presets with their catalog model ids and the date.
 
@@ -498,7 +514,11 @@ async def create_provider(payload: ProviderCreate, service: ProviderServiceDep) 
     return ProviderCreated(**_provider_masked(provider).model_dump(), api_key=api_key)
 
 
-@router.post("/providers/probe", response_model=ProviderProbeResult)
+@router.post(
+    "/providers/probe",
+    response_model=ProviderProbeResult,
+    responses={500: {"description": "A server fault answers 500, with no body the client reads"}},
+)
 async def probe_provider_endpoint(
     payload: ProviderProbeRequest, user_id: UserDep
 ) -> ProviderProbeResult:
@@ -672,7 +692,11 @@ async def get_driver(service: ModelServiceDep) -> DriverRead:
     return DriverRead(kind=kind, fakeAllowed=fakes_allowed())
 
 
-@router.get("/embedding-catalog", response_model=list[CatalogEntryRead])
+@router.get(
+    "/embedding-catalog",
+    response_model=list[CatalogEntryRead],
+    responses={500: {"description": "A damaged catalog or unreadable manifest surfaces as a 500"}},
+)
 async def list_embedding_catalog(service: CatalogServiceDep) -> list[CatalogEntryRead]:
     """The shipped embedding models, in catalog order, each with its state on
     this instance's disk.
@@ -770,7 +794,16 @@ async def create_embedding_profile(
     return _embedding_masked(profile, 0)
 
 
-@router.post("/embedding-profiles/probe", response_model=EmbeddingTestResult)
+@router.post(
+    "/embedding-profiles/probe",
+    response_model=EmbeddingTestResult,
+    responses={
+        422: {
+            "model": SettingsValidationBody | EmbeddingProbeRefusalBody | EmbeddingProbeLicenseBody,
+            "description": "Refused by name — field list, catalogue sentence, or licence facts.",
+        }
+    },
+)
 async def probe_embedding_endpoint(
     payload: EmbeddingProbeRequest, service: EmbeddingServiceDep
 ) -> EmbeddingTestResult:

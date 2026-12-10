@@ -87,6 +87,55 @@ class SettingsRead(BaseModel):
     ai_disabled: bool | None
 
 
+class SettingsErrorRead(BaseModel):
+    """The settings write's refusal body: ``HTTPException`` nests its
+    sentence under ``detail`` — the pre-setup 409 is this shape, never a
+    bare string or a field list."""
+
+    detail: str
+
+
+class SettingsValidationItem(BaseModel):
+    """One of the framework's request-validation failures, mirrored so the
+    embedding probe's documented 422 union covers both bodies the route
+    answers with (the prompts capability's ``ValidationItem`` pattern)."""
+
+    loc: list[str | int]
+    msg: str
+    type: str
+
+
+class SettingsValidationBody(BaseModel):
+    """The framework's own 422 body, mirrored for the probe's union."""
+
+    detail: list[SettingsValidationItem]
+
+
+class EmbeddingProbeRefusalBody(BaseModel):
+    """The catalogue probe branch's refusal body: a failed catalogue check
+    raises ``HTTPException(detail=<sentence>)``, so the wire carries the
+    sentence as a string under ``detail`` — beside the endpoint branch's
+    field list and the licence refusal's facts, one status, three bodies
+    the union declares."""
+
+    detail: str
+
+
+class EmbeddingProbeLicenseRefusal(BaseModel):
+    """The licence refusal's facts: the sentence and the gated entry's id —
+    the id names the checkbox the catalogue card must tick."""
+
+    detail: str
+    license_id: str
+
+
+class EmbeddingProbeLicenseBody(BaseModel):
+    """The licence refusal's wire body: the facts nested under ``detail``,
+    as every ``HTTPException`` body is."""
+
+    detail: EmbeddingProbeLicenseRefusal
+
+
 class SettingsUpdate(BaseModel):
     # Partial like every sibling field: an absent locale keeps the stored
     # answer — the AI switch carries the flag alone, so another tab's language

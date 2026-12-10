@@ -2680,6 +2680,37 @@ export interface components {
             detail: components["schemas"]["EmbeddingMismatchDetail"];
         };
         /**
+         * EmbeddingProbeLicenseBody
+         * @description The licence refusal's wire body: the facts nested under ``detail``,
+         *     as every ``HTTPException`` body is.
+         */
+        EmbeddingProbeLicenseBody: {
+            detail: components["schemas"]["EmbeddingProbeLicenseRefusal"];
+        };
+        /**
+         * EmbeddingProbeLicenseRefusal
+         * @description The licence refusal's facts: the sentence and the gated entry's id —
+         *     the id names the checkbox the catalogue card must tick.
+         */
+        EmbeddingProbeLicenseRefusal: {
+            /** Detail */
+            detail: string;
+            /** License Id */
+            license_id: string;
+        };
+        /**
+         * EmbeddingProbeRefusalBody
+         * @description The catalogue probe branch's refusal body: a failed catalogue check
+         *     raises ``HTTPException(detail=<sentence>)``, so the wire carries the
+         *     sentence as a string under ``detail`` — beside the endpoint branch's
+         *     field list and the licence refusal's facts, one status, three bodies
+         *     the union declares.
+         */
+        EmbeddingProbeRefusalBody: {
+            /** Detail */
+            detail: string;
+        };
+        /**
          * EmbeddingProfileCreate
          * @description One new endpoint profile: the OpenAI-shaped ``/embeddings`` form.
          *
@@ -4444,6 +4475,16 @@ export interface components {
              */
             updated_at: string;
         };
+        /**
+         * SettingsErrorRead
+         * @description The settings write's refusal body: ``HTTPException`` nests its
+         *     sentence under ``detail`` — the pre-setup 409 is this shape, never a
+         *     bare string or a field list.
+         */
+        SettingsErrorRead: {
+            /** Detail */
+            detail: string;
+        };
         /** SettingsRead */
         SettingsRead: {
             /** Ai Disabled */
@@ -4499,6 +4540,60 @@ export interface components {
             locale?: string | null;
             /** Update Check Interval Days */
             update_check_interval_days?: number | null;
+        };
+        /**
+         * SettingsValidationBody
+         * @description The framework's own 422 body, mirrored for the probe's union.
+         */
+        SettingsValidationBody: {
+            /** Detail */
+            detail: components["schemas"]["SettingsValidationItem"][];
+        };
+        /**
+         * SettingsValidationItem
+         * @description One of the framework's request-validation failures, mirrored so the
+         *     embedding probe's documented 422 union covers both bodies the route
+         *     answers with (the prompts capability's ``ValidationItem`` pattern).
+         */
+        SettingsValidationItem: {
+            /** Loc */
+            loc: (string | number)[];
+            /** Msg */
+            msg: string;
+            /** Type */
+            type: string;
+        };
+        /**
+         * SetupErrorRead
+         * @description The setup refusals' wire body: ``HTTPException`` nests its sentence
+         *     under ``detail`` — the already-complete 409 and the key-store 503 are
+         *     this shape, never a bare string.
+         */
+        SetupErrorRead: {
+            /** Detail */
+            detail: string;
+        };
+        /**
+         * SetupNotReadyDetail
+         * @description The not-ready entry's facts: the sentence, the install state and one
+         *     problem per missing file — the 409 names every gap, never a bare word.
+         */
+        SetupNotReadyDetail: {
+            /** Detail */
+            detail: string;
+            /** Problems */
+            problems: string[];
+            /** State */
+            state: string;
+        };
+        /**
+         * SetupNotReadyRead
+         * @description The not-ready 409's wire body: the facts nested under ``detail``, as
+         *     every ``HTTPException`` body is — beside the already-complete sentence
+         *     the same status answers with.
+         */
+        SetupNotReadyRead: {
+            detail: components["schemas"]["SetupNotReadyDetail"];
         };
         /** SetupRequest */
         SetupRequest: {
@@ -6885,6 +6980,15 @@ export interface operations {
                     "application/json": components["schemas"]["SettingsRead"];
                 };
             };
+            /** @description Setup required */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsErrorRead"];
+                };
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -6988,6 +7092,13 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["CatalogEntryRead"][];
                 };
+            };
+            /** @description A damaged catalog or unreadable manifest surfaces as a 500 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -7136,13 +7247,13 @@ export interface operations {
                     "application/json": components["schemas"]["EmbeddingTestResult"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Refused by name — field list, catalogue sentence, or licence facts. */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["SettingsValidationBody"] | components["schemas"]["EmbeddingProbeRefusalBody"] | components["schemas"]["EmbeddingProbeLicenseBody"];
                 };
             };
         };
@@ -7408,6 +7519,13 @@ export interface operations {
                     "application/json": components["schemas"]["PresetRead"][];
                 };
             };
+            /** @description A damaged catalog snapshot surfaces as a 500 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     list_providers_api_settings_providers_get: {
@@ -7493,6 +7611,13 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+            /** @description A server fault answers 500, with no body the client reads */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -7633,6 +7758,15 @@ export interface operations {
                     "application/json": components["schemas"]["SettingsThemeRead"];
                 };
             };
+            /** @description Setup required */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsErrorRead"];
+                };
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -7666,6 +7800,15 @@ export interface operations {
                     "application/json": components["schemas"]["SetupResult"];
                 };
             };
+            /** @description Setup already complete — or the connection's entry is not ready. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SetupErrorRead"] | components["schemas"]["SetupNotReadyRead"];
+                };
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -7673,6 +7816,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description The key store cannot take a key */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SetupErrorRead"];
                 };
             };
         };

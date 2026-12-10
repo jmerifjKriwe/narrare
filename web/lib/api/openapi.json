@@ -1227,6 +1227,52 @@
         "title": "EmbeddingMismatchRead",
         "type": "object"
       },
+      "EmbeddingProbeLicenseBody": {
+        "description": "The licence refusal's wire body: the facts nested under ``detail``,\nas every ``HTTPException`` body is.",
+        "properties": {
+          "detail": {
+            "$ref": "#/components/schemas/EmbeddingProbeLicenseRefusal"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "EmbeddingProbeLicenseBody",
+        "type": "object"
+      },
+      "EmbeddingProbeLicenseRefusal": {
+        "description": "The licence refusal's facts: the sentence and the gated entry's id —\nthe id names the checkbox the catalogue card must tick.",
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "license_id": {
+            "title": "License Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "detail",
+          "license_id"
+        ],
+        "title": "EmbeddingProbeLicenseRefusal",
+        "type": "object"
+      },
+      "EmbeddingProbeRefusalBody": {
+        "description": "The catalogue probe branch's refusal body: a failed catalogue check\nraises ``HTTPException(detail=<sentence>)``, so the wire carries the\nsentence as a string under ``detail`` — beside the endpoint branch's\nfield list and the licence refusal's facts, one status, three bodies\nthe union declares.",
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "EmbeddingProbeRefusalBody",
+        "type": "object"
+      },
       "EmbeddingProfileCreate": {
         "description": "One new endpoint profile: the OpenAI-shaped ``/embeddings`` form.\n\nAn endpoint profile only — an ``onnx`` profile is born by activating a\ncatalog entry, so the create's kind vocabulary is exactly this one\nname (the model column's rule: what a create may store is the schema's\ngate). ``api_key`` is write-only, like every key field; ``dimensions``\nis the optional truncation hint the endpoint may honour.",
         "properties": {
@@ -5208,6 +5254,20 @@
         "title": "SessionSummary",
         "type": "object"
       },
+      "SettingsErrorRead": {
+        "description": "The settings write's refusal body: ``HTTPException`` nests its\nsentence under ``detail`` — the pre-setup 409 is this shape, never a\nbare string or a field list.",
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "SettingsErrorRead",
+        "type": "object"
+      },
       "SettingsRead": {
         "properties": {
           "ai_disabled": {
@@ -5500,6 +5560,111 @@
           }
         },
         "title": "SettingsUpdate",
+        "type": "object"
+      },
+      "SettingsValidationBody": {
+        "description": "The framework's own 422 body, mirrored for the probe's union.",
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/SettingsValidationItem"
+            },
+            "title": "Detail",
+            "type": "array"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "SettingsValidationBody",
+        "type": "object"
+      },
+      "SettingsValidationItem": {
+        "description": "One of the framework's request-validation failures, mirrored so the\nembedding probe's documented 422 union covers both bodies the route\nanswers with (the prompts capability's ``ValidationItem`` pattern).",
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Loc",
+            "type": "array"
+          },
+          "msg": {
+            "title": "Msg",
+            "type": "string"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "SettingsValidationItem",
+        "type": "object"
+      },
+      "SetupErrorRead": {
+        "description": "The setup refusals' wire body: ``HTTPException`` nests its sentence\nunder ``detail`` — the already-complete 409 and the key-store 503 are\nthis shape, never a bare string.",
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "SetupErrorRead",
+        "type": "object"
+      },
+      "SetupNotReadyDetail": {
+        "description": "The not-ready entry's facts: the sentence, the install state and one\nproblem per missing file — the 409 names every gap, never a bare word.",
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "problems": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Problems",
+            "type": "array"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "detail",
+          "state",
+          "problems"
+        ],
+        "title": "SetupNotReadyDetail",
+        "type": "object"
+      },
+      "SetupNotReadyRead": {
+        "description": "The not-ready 409's wire body: the facts nested under ``detail``, as\nevery ``HTTPException`` body is — beside the already-complete sentence\nthe same status answers with.",
+        "properties": {
+          "detail": {
+            "$ref": "#/components/schemas/SetupNotReadyDetail"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "SetupNotReadyRead",
         "type": "object"
       },
       "SetupRequest": {
@@ -9524,6 +9689,16 @@
             },
             "description": "Successful Response"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsErrorRead"
+                }
+              }
+            },
+            "description": "Setup required"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -9661,6 +9836,9 @@
               }
             },
             "description": "Successful Response"
+          },
+          "500": {
+            "description": "A damaged catalog or unreadable manifest surfaces as a 500"
           }
         },
         "summary": "List Embedding Catalog",
@@ -9880,11 +10058,22 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/SettingsValidationBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/EmbeddingProbeRefusalBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/EmbeddingProbeLicenseBody"
+                    }
+                  ],
+                  "title": "Response 422 Probe Embedding Endpoint Api Settings Embedding Profiles Probe Post"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "Refused by name — field list, catalogue sentence, or licence facts."
           }
         },
         "summary": "Probe Embedding Endpoint",
@@ -10243,6 +10432,9 @@
               }
             },
             "description": "Successful Response"
+          },
+          "500": {
+            "description": "A damaged catalog snapshot surfaces as a 500"
           }
         },
         "summary": "List Presets",
@@ -10351,6 +10543,9 @@
               }
             },
             "description": "Validation Error"
+          },
+          "500": {
+            "description": "A server fault answers 500, with no body the client reads"
           }
         },
         "summary": "Probe Provider Endpoint",
@@ -10546,6 +10741,16 @@
             },
             "description": "Successful Response"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsErrorRead"
+                }
+              }
+            },
+            "description": "Setup required"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -10587,6 +10792,24 @@
             },
             "description": "Successful Response"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/SetupErrorRead"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SetupNotReadyRead"
+                    }
+                  ],
+                  "title": "Response 409 Complete Api Setup Post"
+                }
+              }
+            },
+            "description": "Setup already complete — or the connection's entry is not ready."
+          },
           "422": {
             "content": {
               "application/json": {
@@ -10596,6 +10819,16 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetupErrorRead"
+                }
+              }
+            },
+            "description": "The key store cannot take a key"
           }
         },
         "summary": "Complete",
