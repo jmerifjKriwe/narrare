@@ -120,6 +120,9 @@ jobs:
           # name reaches the shell as an env value, never as an expanded
           # expression in the command line.
           CAPABILITY: ${{ inputs.capability }}
+          # The recipes' tracing/screenshot flags are opt-in; CI keeps the
+          # diagnostics on every run.
+          NARRE_E2E_TRACE: "1"
         run: just test-e2e "$CAPABILITY" 2
       # The recipes keep a trace and a screenshot of every failure in
       # test-results/ — one folder per run, cleared before pytest starts, so
