@@ -222,6 +222,8 @@ What is missing, in which order: [ROADMAP.md](ROADMAP.md).
 - [Installing Narrare](docs/user/install.md) — container, database, upgrade, and restore
 - [Reverse proxy and TLS](docs/user/reverse-proxy.md) — putting a TLS-terminating,
   authenticating reverse proxy in front of Narrare, and the origin it needs
+- [Import and export](docs/user/import-export.md) — exporting a book from the
+  shelf, and moving a project archive between instances over the API.
 - [Glossary](docs/user/glossary.md) — the vocabulary the interface and the guide use
 - [Troubleshooting](docs/user/troubleshooting.md) — startup, origins, keys, and provider errors
 - [docs/user/INDEX.md](docs/user/INDEX.md) — the app's surfaces, generated from the

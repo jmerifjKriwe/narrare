@@ -11,13 +11,14 @@ below.
 
 Open a book's quick menu on the bookshelf — from the shelf hero or a book
 card — and choose **Export** (**Exportieren** or **Exporter**, depending on
-the interface language). The book downloads as a ZIP file named after its
-title, and the menu's last-export line advances to the moment of the export.
+the interface language). The book downloads as a ZIP file named
+`<title-slug>.zip` (its title's slug), and the menu's last-export line shows
+the export date.
 
 The archive holds the whole book in Narrare's interchange format: a
-`metadata.json` index (title, author, genre, blurb and language — plus a
-display-only `title_en` when present — the chapters in their order, and the
-relations between knowledge-base entries by name), one Markdown file per
+`metadata.json` index (title, author, genre, blurb and language when present
+— plus a display-only `title_en` when present — the chapters in their order,
+and the relations between knowledge-base entries by name), one Markdown file per
 chapter under `chapters/` whose frontmatter carries the chapter's title and
 position, and its `id` and `updated` stamp when it has them, and one Markdown
 file per knowledge-base entry under `kb/` whose frontmatter carries its type,
