@@ -23,7 +23,10 @@ from scripts.demo_video.packages.writing_continuation import (
 )
 from scripts.demo_video.recorder import Recorder
 from scripts.demo_video_manifest import (
+    CAPTURE_HEIGHT,
+    CAPTURE_WIDTH,
     CaptureError,
+    Focus,
     OutroCopy,
     Recipe,
     build_video_props,
@@ -47,6 +50,30 @@ ROLES: dict[tuple[str, str | None], str] = {
     ("button", "Continue writing"): "continue",
     ("button", "Accept suggestion"): "accept",
 }
+# The instruction bar at the page bottom and the ghost centred above it: the two
+# blocks the review (and, inheriting them, the acceptance) keep the caption clear of.
+PROMPT_BOX = {"x": 320.0, "y": 540.0, "width": 640.0, "height": 90.0}
+GHOST_BOX = {"x": 320.0, "y": 180.0, "width": 640.0, "height": 180.0}
+
+
+def _normalized(box: dict[str, float]) -> Focus:
+    x = max(0.0, min(1.0, box["x"] / CAPTURE_WIDTH))
+    y = max(0.0, min(1.0, box["y"] / CAPTURE_HEIGHT))
+    right = max(0.0, min(1.0, (box["x"] + box["width"]) / CAPTURE_WIDTH))
+    bottom = max(0.0, min(1.0, (box["y"] + box["height"]) / CAPTURE_HEIGHT))
+    return Focus(x=x, y=y, width=right - x, height=bottom - y)
+
+
+def _union(boxes: list[dict[str, float]]) -> Focus:
+    return _normalized(
+        {
+            "x": min(box["x"] for box in boxes),
+            "y": min(box["y"] for box in boxes),
+            "width": max(box["x"] + box["width"] for box in boxes) - min(box["x"] for box in boxes),
+            "height": max(box["y"] + box["height"] for box in boxes)
+            - min(box["y"] for box in boxes),
+        }
+    )
 
 
 def test_bundled_recipe_selects_the_english_writing_continuation_package() -> None:
@@ -70,7 +97,7 @@ def test_bundled_recipe_selects_the_english_writing_continuation_package() -> No
 def test_continuation_copy_is_the_approved_english_film() -> None:
     copy = continuation_copy("en")
 
-    assert tuple(copy) == ("open", "ask", "review", "accept", "saved")
+    assert tuple(copy) == ("open", "ask", "send", "review", "accept", "saved")
     assert copy == {
         "open": (
             "The scene ends on a hook",
@@ -78,7 +105,11 @@ def test_continuation_copy_is_the_approved_english_film() -> None:
         ),
         "ask": (
             "Ask for the next lines",
-            "Type a short instruction, then Continue writing.",
+            "Type a short instruction for the next lines.",
+        ),
+        "send": (
+            "Send the instruction",
+            "Press Continue writing to send it.",
         ),
         "review": (
             "A ghost, not your text",
@@ -90,6 +121,7 @@ def test_continuation_copy_is_the_approved_english_film() -> None:
             "The accepted lines are in the chapter. Autosave does the rest.",
         ),
     }
+    assert all(len(title) <= 32 and len(caption) <= 90 for title, caption in copy.values())
     assert INSTRUCTION == fake_provider.DEMO_CONTINUATION_INSTRUCTION
     assert CONTINUATION == (
         "Somewhere behind the console a relay clicked, once. "
@@ -160,6 +192,8 @@ def _capture_writing_continuation(
     page.text_queries.update({"Automatically saved": "saved-foot", CONTINUATION: "accepted"})
     page.texts.update({"prose": SEED_BODY, "workspace-ribbon": "Chapter 1"})
     page.boxes["accept"] = {"x": 400.0, "y": 300.0, "width": 200.0, "height": 40.0}
+    page.boxes["prompt"] = PROMPT_BOX
+    page.boxes["ghost-preview"] = GHOST_BOX
     page.visible_delays["ghost-preview"] = 0.3
     page.response = FakeResponse(
         url=SCENE_URL, method="PUT", ok=saved_ok, status=200 if saved_ok else 500
@@ -229,12 +263,16 @@ def test_capture_accepts_before_saved_and_returns_no_suggestions(
     assert tab_time < saved_time <= saved_start
     assert "saved-foot" in page.visible
     # Full frame for the review and the acceptance, so the page-bottom band with the
-    # real Tab cap stays inside the shot; the ghost is the caption's keep-clear and
-    # the acceptance inherits both, so the camera does not move.
+    # real Tab cap stays inside the shot; the ghost and the instruction bar are the
+    # caption's keep-clear union and the acceptance inherits both, so neither the
+    # camera nor the caption moves.
     assert chapters["review"].focus is None
-    assert chapters["review"].keep_clear is not None
+    assert chapters["review"].keep_clear == _union([GHOST_BOX, PROMPT_BOX])
     assert chapters["accept"].focus == chapters["review"].focus
     assert chapters["accept"].keep_clear == chapters["review"].keep_clear
+    # Typing and sending frame the same instruction bar, on the same page.
+    assert chapters["ask"].focus == _normalized(PROMPT_BOX)
+    assert chapters["send"].focus == _normalized(PROMPT_BOX)
     assert chapters["review"].camera == "ease"
     assert {chapter.camera for chapter in clip.chapters} == {"ease"}
     # The chapter row is clicked inside its element, by the name the product builds.
@@ -261,10 +299,11 @@ def test_capture_accepts_before_saved_and_returns_no_suggestions(
     assert chapters["open"].focus is not None
     assert chapters["saved"].focus is None
     assert chapters["saved"].keep_clear is not None
-    assert captured.holds == [0.3, 3.0, 0.8, 3.4, 1.6, 3.5]
+    assert captured.holds == [0.3, 3.0, 2.2, 3.4, 1.6, 3.5]
     for identifier, minimum in {
         "open": 3.0,
-        "ask": 2.8,
+        "ask": 3.5,
+        "send": 2.4,
         "review": 3.0,
         "accept": 2.2,
         "saved": 3.2,

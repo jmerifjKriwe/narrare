@@ -38,7 +38,11 @@ def continuation_copy(locale: str) -> dict[str, tuple[str, str]]:
         ),
         "ask": (
             "Ask for the next lines",
-            "Type a short instruction, then Continue writing.",
+            "Type a short instruction for the next lines.",
+        ),
+        "send": (
+            "Send the instruction",
+            "Press Continue writing to send it.",
         ),
         "review": (
             "A ghost, not your text",
@@ -156,15 +160,21 @@ def capture(page: Page, api: httpx.Client, novel_id: str, locale: str) -> Clip:
     with recorder.chapter("ask", prompt) as handle:
         handle.type_text(prompt, INSTRUCTION)
         expect(prompt).to_have_value(INSTRUCTION)
-        handle.hold(0.8)
-        handle.click(continue_writing)
+
+    # The send beat: the typed instruction rests under its caption, then Continue
+    # writing is pressed. The click leaves the bar's form face (the streaming
+    # face replaces it), so it snapshots the instruction bar before pressing.
+    with recorder.chapter("send", prompt) as handle:
+        handle.hold(2.2)
+        handle.click(continue_writing, leaves=True)
         expect(ghost).to_be_visible()
 
     accept = page.get_by_role("button", name="Accept suggestion")
     # Full frame: the smallest framing that keeps the page-bottom band with the real
-    # Tab cap inside the shot. The ghost is the caption's keep-clear, not the camera
-    # target, and the acceptance inherits the same full frame, so the camera is still.
-    with recorder.chapter("review", keep_clear=ghost, scroll=False) as handle:
+    # Tab cap inside the shot. The ghost and the instruction bar below it are the
+    # caption's keep-clear union, not the camera target, and the acceptance inherits
+    # the same full frame, so the camera is still.
+    with recorder.chapter("review", keep_clear=[ghost, prompt], scroll=False) as handle:
         expect(accept).to_be_visible(timeout=10_000)
         expect(ghost).to_contain_text(CONTINUATION)
         expect(prose).to_contain_text("Lila was out there")
@@ -271,7 +281,8 @@ def capture(page: Page, api: httpx.Client, novel_id: str, locale: str) -> Clip:
 
     clip = recorder.clip("writing_continuation")
     # The ghost unmounts on acceptance: the camera and caption stay on the same
-    # block by copying the review's measured rectangles onto the acceptance.
+    # blocks by copying the review's measured rectangles (the ghost and instruction
+    # bar union) onto the acceptance.
     review = next(chapter for chapter in clip.chapters if chapter.id == "review")
     return replace(
         clip,
