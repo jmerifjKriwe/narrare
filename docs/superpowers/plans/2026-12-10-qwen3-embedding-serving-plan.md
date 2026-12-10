@@ -162,7 +162,7 @@ Expected: files under the model dir verify against the candidate pins; `ollama s
 
 - [ ] **Step 3: Run the sweep**
 
-Per candidate, the D4 command shape (`...pr2a-plan.md:1240`, flags at `scripts/embedding_eval/__main__.py:632-645`): `just embed-eval run --provider onnx --cross-check-base-url http://127.0.0.1:11434/v1 --cross-check-model <probe tag> ...` with the candidate entry selected the way D4 selected granite/gemma rows. Capture peak RSS per run following the `.peak.txt` pattern already in `runs/` (see `minimums.md` "The records").
+Per candidate, the D4 command shape (`...pr2a-plan.md:1240`, flags at `scripts/embedding_eval/__main__.py:632-645`): `NARRE_EMBEDDING_PROVIDER=onnx NARRE_EMBEDDING_MODEL=<candidate id> just embed-eval run --cross-check-base-url http://127.0.0.1:11434/v1 --cross-check-model <probe tag> ...` with the candidate entry selected the way D4 selected granite/gemma rows (the bench resolves the app's own provider via env — `build_provider` at `scripts/embedding_eval/__main__.py:601-614`; see the recorded command in `docs/superpowers/reports/embedding-eval/qwen3-measurement.md`). Capture peak RSS per run following the `.peak.txt` pattern already in `runs/` (see `minimums.md` "The records").
 Expected: one JSON record per candidate under `runs/`, each with a `cross_check` block; a reference failure writes nothing and fails the step loudly (`__main__.py:255-261`) — fix the reference, never the threshold.
 
 - [ ] **Step 4: Regenerate the report and write the verdict**
