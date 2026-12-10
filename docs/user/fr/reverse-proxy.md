@@ -27,7 +27,7 @@ NARRE_ALLOWED_ORIGINS=https://narrare.example.com
 
 Quand `NARRE_ALLOWED_ORIGINS` n’est pas défini, le fichier Compose la déduit
 de `NARRE_PORT` pour les deux graphies loopback. Une valeur explicite
-**remplace** cette liste déduite, alors inclue toi-même
+**remplace** cette liste déduite, alors inclus toi-même
 `http://localhost:<NARRE_PORT>` et `http://127.0.0.1:<NARRE_PORT>` lorsque
 l’accès loopback sur un port personnalisé est toujours voulu, à côté de
 l’origine du proxy.

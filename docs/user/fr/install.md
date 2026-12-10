@@ -75,7 +75,7 @@ docker compose -f docker-compose.release.yml up -d
 Quand `NARRE_ALLOWED_ORIGINS` n’est pas défini, le fichier Compose la déduit
 de `NARRE_PORT` pour les deux graphies loopback, pour qu’un port modifié
 garde les écritures locales du navigateur fonctionnelles. Un
-`NARRE_ALLOWED_ORIGINS` explicite **remplace** cette liste déduite : inclue
+`NARRE_ALLOWED_ORIGINS` explicite **remplace** cette liste déduite : inclus
 toi-même `http://localhost:<NARRE_PORT>` et `http://127.0.0.1:<NARRE_PORT>`
 lorsque l’accès loopback sur un port personnalisé est voulu, plus tout nom
 d’hôte non loopback ou toute IP LAN (par exemple

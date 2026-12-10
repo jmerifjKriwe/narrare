@@ -96,7 +96,7 @@ Tout autre schéma, hôte ou port publié doit être nommé exactement :
 - IPv6 : garde les crochets, par exemple `http://[::1]:8000`.
 
 Un `NARRE_ALLOWED_ORIGINS` explicite dans le fichier Compose **remplace** la
-valeur que le fichier Compose déduirait de `NARRE_PORT` ; inclue la graphie
+valeur que le fichier Compose déduirait de `NARRE_PORT` ; inclus la graphie
 loopback que tu utilises toi-même lorsque tu le définis. Sur Unraid, la
 configuration et chaque écriture du navigateur restent refusées tant que le
 champ ne correspond pas à l’adresse que tu ouvres effectivement. Les sections
