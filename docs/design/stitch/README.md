@@ -38,6 +38,10 @@ Each screen is a pair in `screens/<area>/`:
   `workspace-states` remain the workspace's own authority. The round's
   checkpoint decisions and the wave's gap ledger:
   [`gaps/2026-12-03-formatting-wave.md`](gaps/2026-12-03-formatting-wave.md).
+  The 2026-12-07 connection round — the wizard's fifth step,
+  `/setup/connection`, nine faces each light and dark — remains on the Design
+  Chamber canvas; its record and gap ledger:
+  [`gaps/2026-12-07-connection-setup.md`](gaps/2026-12-07-connection-setup.md).
   The 2026-11-14 `cover-system` sheet is a clarification of the cover object, not
   a screen template: Stitch offers it only as a downscaled export (412×1600 of a
   2560×9934 desktop canvas), so its preview is a thumbnail and the HTML is the
