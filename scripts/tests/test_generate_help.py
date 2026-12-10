@@ -250,6 +250,22 @@ class TypescriptHelpTests(HelpRootTestCase):
         self.assertIn("help/en/editor.md?raw", out)
         self.assertIn("help/de/editor.md?raw", out)
 
+    def test_typescript_help_loads_strip_the_frontmatter(self):
+        # The lazy ?raw text still carries the file's YAML frontmatter; the
+        # emitted load must strip it (the scan's own split, mirrored), or
+        # the metadata renders to the reader as a heading.
+        root = self._make(
+            {
+                "en/editor.md": (
+                    "---\ntopic: editor\ntitle: Ed\nsurfaces: [editor]\norder: 5\n---\nbody"
+                )
+            }
+        )
+        out = typescript_help(root)
+        self.assertIn("stripFrontmatter(m.default)", out)
+        self.assertIn("function stripFrontmatter", out)
+        self.assertIn('text.indexOf("\\n---", 3)', out)
+
     def test_typescript_help_escapes_quotes_and_backslashes_in_titles(self):
         root = self._make(
             {

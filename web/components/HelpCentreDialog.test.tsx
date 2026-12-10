@@ -1,0 +1,217 @@
+// @vitest-environment jsdom
+/**
+ * The help centre dialog over the generated registry: the topic list for the
+ * surface it is handed (grouped by capability), the body loaded lazily on
+ * selection and rendered as Markdown, and the honest fallback hint on a
+ * topic that has no translation in the active language. The registry is
+ * mocked at its module boundary with a fixture that filters by surface, so
+ * a topic bound to another surface must never appear; catalogs are real.
+ */
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { createElement, type ReactNode } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const FIXTURES = vi.hoisted(() => [
+  {
+    id: "writing.workspace",
+    capability: "writing",
+    topic: "workspace",
+    title: "The Writing Workspace",
+    surfaces: ["help-centre", "writing-workspace"],
+    locale: "en",
+    fallback: false,
+    load: () => Promise.resolve("# Workspace\n\nWorkspace body text."),
+  },
+  {
+    id: "knowledge.lore-graph",
+    capability: "knowledge",
+    topic: "lore-graph",
+    title: "Lore Graph",
+    surfaces: ["help-centre", "knowledge-graph"],
+    locale: "en",
+    fallback: true,
+    load: () => Promise.resolve("# Lore Graph\n\nLore graph body text."),
+  },
+  {
+    id: "writing.broken",
+    capability: "writing",
+    topic: "broken",
+    title: "Broken Topic",
+    surfaces: ["help-centre"],
+    locale: "en",
+    fallback: false,
+    load: () => Promise.reject(new Error("the chunk is gone")),
+  },
+  {
+    id: "writing.zen-mode",
+    capability: "writing",
+    topic: "zen-mode",
+    title: "Zen Mode",
+    surfaces: ["writing-zen"],
+    locale: "en",
+    fallback: false,
+    load: () => Promise.resolve("Zen body text."),
+  },
+]);
+
+vi.mock("../lib/generated/help", () => ({
+  helpGroups: [],
+  helpFor: vi.fn((surface: string, locale?: string) =>
+    FIXTURES.filter((topic) => topic.surfaces.includes(surface)).map((topic) => ({
+      ...topic,
+      fallback: (locale ?? "en") !== "en" ? true : topic.fallback,
+    })),
+  ),
+}));
+
+import { helpFor } from "../lib/generated/help";
+import { applyLocale } from "../lib/locale";
+import { ShellOverlayProvider } from "../lib/shellOverlays";
+import { HelpCentreDialog } from "./HelpCentreDialog";
+
+const FALLBACK_HINT = "Shown in English — this topic has no translation in your language yet.";
+
+function renderDialog(surface = "help-centre", onClose = vi.fn(), open = true) {
+  const wrapper = ({ children }: { children: ReactNode }) =>
+    createElement(
+      ShellOverlayProvider,
+      null,
+      createElement("main", { id: "main", tabIndex: -1 }),
+      children,
+    );
+  const view = render(
+    createElement(HelpCentreDialog, { surface, open, onClose }),
+    { wrapper },
+  );
+  return { onClose, ...view };
+}
+
+beforeEach(() => {
+  applyLocale("en");
+});
+
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+  applyLocale(null);
+});
+
+describe("HelpCentreDialog — the topic list", () => {
+  it("lists the surface's topics grouped by capability, and no topic from another surface", async () => {
+    renderDialog("help-centre");
+
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByRole("heading", { name: "Help Centre" })).toBeTruthy();
+    // Both help-centre topics render as list buttons, under their capability
+    // group headings.
+    expect(within(dialog).getByRole("button", { name: "The Writing Workspace" })).toBeTruthy();
+    expect(within(dialog).getByRole("button", { name: "Lore Graph" })).toBeTruthy();
+    expect(within(dialog).getByText("Writing")).toBeTruthy();
+    expect(within(dialog).getByText("Knowledge")).toBeTruthy();
+    // Zen Mode is bound to writing-zen only: it never joins this surface.
+    expect(within(dialog).queryByRole("button", { name: "Zen Mode" })).toBeNull();
+  });
+
+  it("loads the first displayed topic's body on open — the Knowledge group's topic, hint included", async () => {
+    renderDialog("help-centre");
+
+    const dialog = await screen.findByRole("dialog");
+    // Groups display alphabetically (Knowledge before Writing), so the
+    // default selection is the Lore Graph — the fallback topic.
+    expect(await within(dialog).findByText("Lore graph body text.")).toBeTruthy();
+    expect(within(dialog).getByText(FALLBACK_HINT)).toBeTruthy();
+  });
+
+  it("the fallback hint stands only on the fallback topic", async () => {
+    renderDialog("help-centre");
+
+    const dialog = await screen.findByRole("dialog");
+    expect(await within(dialog).findByText("Lore graph body text.")).toBeTruthy();
+    expect(within(dialog).getByText(FALLBACK_HINT)).toBeTruthy();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "The Writing Workspace" }));
+
+    expect(await within(dialog).findByText("Workspace body text.")).toBeTruthy();
+    expect(within(dialog).queryByText(FALLBACK_HINT)).toBeNull();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Lore Graph" }));
+
+    expect(await within(dialog).findByText("Lore graph body text.")).toBeTruthy();
+    expect(within(dialog).getByText(FALLBACK_HINT)).toBeTruthy();
+  });
+
+  it("a topic whose load rejects says so in an alert, not a blank pane", async () => {
+    renderDialog("help-centre");
+
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Broken Topic" }));
+
+    const alert = await within(dialog).findByRole("alert");
+    expect(alert.textContent).toBe("The topic could not be loaded.");
+  });
+
+  it("under a non-English locale the registry is asked in that locale and the fallback hint speaks it", async () => {
+    applyLocale("de");
+    renderDialog("help-centre");
+
+    const dialog = await screen.findByRole("dialog");
+    expect(vi.mocked(helpFor).mock.calls).toContainEqual(["help-centre", "de"]);
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "The Writing Workspace" }));
+
+    // The English body passes through (the mock's fallback), the German
+    // hint above it says whose language it is not.
+    expect(await within(dialog).findByText("Workspace body text.")).toBeTruthy();
+    expect(
+      within(dialog).getByText(
+        "Wird auf Englisch gezeigt — für dieses Thema gibt es noch keine Übersetzung in deiner Sprache.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("a surface without topics says so instead of showing an empty list", async () => {
+    renderDialog("no-such-surface");
+
+    const dialog = await screen.findByRole("dialog");
+    expect(
+      within(dialog).getByText("No help topics are available for this screen yet."),
+    ).toBeTruthy();
+    expect(within(dialog).queryAllByRole("button", { name: /body|Graph|Workspace/ })).toHaveLength(0);
+  });
+});
+
+describe("HelpCentreDialog — the modal discipline", () => {
+  it("renders nothing while closed", () => {
+    renderDialog("help-centre", vi.fn(), false);
+
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("Escape closes through onClose, and so does the close button", async () => {
+    const onClose = vi.fn();
+    renderDialog("help-centre", onClose);
+
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(onClose).toHaveBeenCalledTimes(1);
+
+    // The panel's own close (the scrim outside it carries the same name).
+    fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+    expect(onClose).toHaveBeenCalledTimes(2);
+  });
+
+  it("a press on the scrim closes through onClose", async () => {
+    const onClose = vi.fn();
+    renderDialog("help-centre", onClose);
+
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog.getAttribute("aria-modal")).toBe("true");
+    const scrim = screen
+      .getAllByRole("button", { name: "Close" })
+      .find((button) => button.closest("[role='dialog']") === null);
+    expect(scrim).toBeDefined();
+    fireEvent.click(scrim as HTMLElement);
+
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+  });
+});
