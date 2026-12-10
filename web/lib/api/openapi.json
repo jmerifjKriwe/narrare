@@ -12836,6 +12836,9 @@
               }
             },
             "description": "Validation Error"
+          },
+          "500": {
+            "description": "A server fault answers 500, with no body the client reads"
           }
         },
         "summary": "Update Scene",

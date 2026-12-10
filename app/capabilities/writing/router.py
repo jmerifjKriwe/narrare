@@ -675,6 +675,7 @@ async def get_scene(scene_id: UUID, service: ServiceDep) -> SceneRead:
                 "writer saved the prose first; detail.scene carries the copy"
             ),
         },
+        500: {"description": "A server fault answers 500, with no body the client reads"},
     },
 )
 async def update_scene(scene_id: UUID, payload: SceneUpdate, service: ServiceDep) -> SceneRead:
