@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING
 import pytest
 from playwright.sync_api import Page, expect
 
-from app.capabilities.settings.e2e.conftest import (
+from app.capabilities.settings.e2e.helpers import (
     await_settings,
     dismiss_update,
     expect_settings,
