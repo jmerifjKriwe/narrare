@@ -1,15 +1,18 @@
-"""One chat app stack, attached to the image or spawned for local PR runs."""
+"""One chat app stack, attached to the image or spawned for local PR runs.
+
+The non-fixture ``DATABASE`` lives in ``helpers.py``; fixtures here import
+it from there.
+"""
 
 from collections.abc import Iterator  # noqa: TC003
 
 import httpx
 import pytest
 
-from app.kernel.db import testsupport
+from app.capabilities.chat.e2e.helpers import DATABASE
 from app.kernel.testing.db_rows import reset
 from app.kernel.testing.stack import API_URL, ATTACH, Stack, acquire_stack
 
-DATABASE = testsupport.test_database()
 SETUP_ANSWERS: dict[str, str] = {"novel_title": "Das Chat-Buch"}
 
 
