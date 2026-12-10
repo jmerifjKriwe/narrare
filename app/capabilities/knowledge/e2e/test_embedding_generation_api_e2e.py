@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from app.capabilities.knowledge.e2e.conftest import api_client, upload_document
+from app.capabilities.knowledge.e2e.helpers import api_client, upload_document
 from app.kernel.testing.jobs import wait_for_job
 
 if TYPE_CHECKING:
