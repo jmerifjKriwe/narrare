@@ -15,14 +15,14 @@ vi.mock("@shell/lib/api/client", () => ({
   client: { GET: vi.fn(), POST: vi.fn(), PATCH: vi.fn(), PUT: vi.fn(), DELETE: vi.fn() },
 }));
 
-import { client } from "@shell/lib/api/client";
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient, type SceneDraft } from "@shell/lib/query";
+import { apiMock } from "@shell/lib/test/api";
 import { de } from "@shell/lib/test/catalogs";
 
 import { RemapDialog, SceneEditDialog } from "./storyboardDialogs";
 
-const api = client as unknown as Record<"GET" | "POST" | "PUT" | "DELETE", ReturnType<typeof vi.fn>>;
+const api = apiMock();
 
 // The remap preview can take a moment on the real stack; jsdom's budget is
 // only the harness's own settle.
