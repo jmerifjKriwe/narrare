@@ -61,11 +61,11 @@
     {
       "id": "qwen3-embedding-0.6b",
       "repo": "onnx-community/Qwen3-Embedding-0.6B-ONNX",
-      "model_file": "onnx/model.onnx",
+      "model_file": "onnx/model_fp16.onnx",
       "tokenizer_file": "tokenizer.json",
       "files": [
-        {"path": "onnx/model.onnx", "sha256": "bf27b2f3f9ef9c32ca337d75b361fa99439deaeaefe82e4701b2dbd8439197cc", "bytes": 307161415},
-        {"path": "onnx/model.onnx_data", "sha256": "f0a61604465929a27e68aa6217c8c89ec6186572f0209fdb7711adda48a9b9a9", "bytes": 2093436928},
+        {"path": "onnx/model_fp16.onnx", "sha256": "f376cf065d912675dd559270e19361367ebc28c938b9811dd61d5834c78d0834", "bytes": 583522},
+        {"path": "onnx/model_fp16.onnx_data", "sha256": "06fbfded30166e3a33fe5252d7002ed1c370a4ec1bf45aba778cdf6cf7d31439", "bytes": 1199927296},
         {"path": "tokenizer.json", "sha256": "def76fb086971c7867b829c23a26261e38d9d74e02139253b38aeb9df8b4b50a", "bytes": 11423705}
       ],
       "dimensions": 1024,
@@ -81,11 +81,11 @@
       "languages": [],
       "label_key": "settings.ai.embedding.catalog.qwen3.name",
       "languages_key": "settings.ai.embedding.catalog.qwen3.languages",
-      "variant": "fp32",
+      "variant": "fp16",
       "license_key": "settings.ai.embedding.license.apache",
       "license_url": "https://www.apache.org/licenses/LICENSE-2.0",
-      "min_ram_mb": 3328,
-      "min_disk_mb": 2557
+      "min_ram_mb": 3072,
+      "min_disk_mb": 1412
     }
   ]
 }

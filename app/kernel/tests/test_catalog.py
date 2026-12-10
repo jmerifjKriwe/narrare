@@ -83,9 +83,10 @@ def test_the_shipped_catalog_names_exactly_three_entries_in_order(
     EmbeddingGemma first — the higher R@5 is the preselection, and the first
     row is what the wizard screen preselects. Qwen3 returned on 2026-12-10
     (#1208) as the third row: the generic KV/`position_ids` adapter feeds its
-    export and the fp32 variant passed O4 at batch 4 (R@5 0.926), which does
-    not beat EmbeddingGemma's 1.000, so the preselection stays and Qwen3
-    stands third.
+    export and the fp16 variant passed O4 at batch 4 (R@5 0.926) — the
+    smallest accepted file of fp32/fp16/int8 measured in the final-review
+    fix wave — which does not beat EmbeddingGemma's 1.000, so the
+    preselection stays and Qwen3 stands third.
     """
     monkeypatch.delenv("NARRE_EMBEDDING_CATALOG", raising=False)
     catalog = load_catalog()
@@ -111,8 +112,9 @@ def test_the_shipped_catalog_pins_every_field_value(monkeypatch: pytest.MonkeyPa
     ``bytes`` is its files' sum, and ``model_file``/``tokenizer_file`` name
     members of ``files`` — Gemma's int8 graph carries its weights in the
     external ``onnx/model_quantized.onnx_data`` file. Qwen3's pins are the
-    fp32 files the 2026-12-10 O4 measurement accepted (#1208), its weights
-    in ``onnx/model.onnx_data`` beside the graph.
+    fp16 files the 2026-12-10 O4 measurement accepted (#1208; smallest
+    accepted of fp32/fp16/int8 measured), its weights in
+    ``onnx/model_fp16.onnx_data`` beside the graph.
     """
     monkeypatch.delenv("NARRE_EMBEDDING_CATALOG", raising=False)
     gemma, granite, qwen3 = load_catalog().entries
@@ -196,18 +198,18 @@ def test_the_shipped_catalog_pins_every_field_value(monkeypatch: pytest.MonkeyPa
     assert qwen3 == CatalogEntry(
         id="qwen3-embedding-0.6b",
         repo="onnx-community/Qwen3-Embedding-0.6B-ONNX",
-        model_file="onnx/model.onnx",
+        model_file="onnx/model_fp16.onnx",
         tokenizer_file="tokenizer.json",
         files=(
             CatalogFile(
-                path="onnx/model.onnx",
-                sha256="bf27b2f3f9ef9c32ca337d75b361fa99439deaeaefe82e4701b2dbd8439197cc",
-                bytes=307161415,
+                path="onnx/model_fp16.onnx",
+                sha256="f376cf065d912675dd559270e19361367ebc28c938b9811dd61d5834c78d0834",
+                bytes=583522,
             ),
             CatalogFile(
-                path="onnx/model.onnx_data",
-                sha256="f0a61604465929a27e68aa6217c8c89ec6186572f0209fdb7711adda48a9b9a9",
-                bytes=2093436928,
+                path="onnx/model_fp16.onnx_data",
+                sha256="06fbfded30166e3a33fe5252d7002ed1c370a4ec1bf45aba778cdf6cf7d31439",
+                bytes=1199927296,
             ),
             CatalogFile(
                 path="tokenizer.json",
@@ -228,11 +230,11 @@ def test_the_shipped_catalog_pins_every_field_value(monkeypatch: pytest.MonkeyPa
         languages=(),
         label_key="settings.ai.embedding.catalog.qwen3.name",
         languages_key="settings.ai.embedding.catalog.qwen3.languages",
-        variant="fp32",
+        variant="fp16",
         license_key="settings.ai.embedding.license.apache",
         license_url="https://www.apache.org/licenses/LICENSE-2.0",
-        min_ram_mb=3328,
-        min_disk_mb=2557,
+        min_ram_mb=3072,
+        min_disk_mb=1412,
     )
     for entry in (gemma, granite, qwen3):
         assert entry.bytes == sum(file.bytes for file in entry.files)
@@ -272,12 +274,12 @@ def test_the_shipped_entries_name_their_keys_and_minimums(
     assert gemma.license_url == "https://ai.google.dev/gemma/terms"
     assert granite.license_url == "https://www.apache.org/licenses/LICENSE-2.0"
     assert qwen3.license_url == "https://www.apache.org/licenses/LICENSE-2.0"
-    assert gemma.variant == "int8" and granite.variant == "fp32" and qwen3.variant == "fp32"
+    assert gemma.variant == "int8" and granite.variant == "fp32" and qwen3.variant == "fp16"
     assert gemma.min_ram_mb == 2304 and gemma.min_disk_mb == 571
     assert granite.min_ram_mb == 2560 and granite.min_disk_mb == 1326
-    assert qwen3.min_ram_mb == 3328 and qwen3.min_disk_mb == 2557
+    assert qwen3.min_ram_mb == 3072 and qwen3.min_disk_mb == 1412
     assert gemma.bytes == 329_781_810 and granite.bytes == 1_121_495_276
-    assert qwen3.bytes == 2_412_022_048
+    assert qwen3.bytes == 1_211_934_523
 
 
 @pytest.mark.parametrize("entry", load_catalog().entries, ids=lambda e: e.id)
