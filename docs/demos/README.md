@@ -124,7 +124,11 @@ frame. The recorder's action pre-roll waits 1.2 s before the first action of an
 eased chapter and 0.8 s of a cut chapter; the camera's own move is the first
 18 frames (0.6 s), after which it is still until the chapter ends. A page edge
 that lands within **6 %** of the frame edge is **snapped flush**, so no half
-header or margin sliver shows.
+header or margin sliver shows. A focus block that fits at the chosen scale is
+kept at least **48 px** inside the frame where page-cover allows, without
+breaking page-cover or the snap and lowering the scale in small steps if
+needed; a block that does not fit, or that cannot reach the padding within
+page-cover (the relations case), keeps today's framing unchanged.
 
 Captions use the chapter's keep-clear rectangle — its focus, or the block a
 full-frame chapter talks about. A chapter may name **several blocks** to keep
