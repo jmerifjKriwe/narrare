@@ -24,6 +24,7 @@ from app.capabilities.knowledge.schemas import (
     RelationPatch,
     RelationRead,
     SearchHit,
+    SearchRefusalBody,
     SearchRequest,
     SkippedRelationRead,
     SuggestionRead,
@@ -195,7 +196,17 @@ async def reembed(service: EmbeddingServiceDep) -> ReembedAccepted:
     return ReembedAccepted(job_id=job.id)
 
 
-@router.post("/search", response_model=list[SearchHit])
+@router.post(
+    "/search",
+    response_model=list[SearchHit],
+    responses={
+        409: {"model": SearchRefusalBody, "description": "The corpus cannot serve the search"},
+        503: {
+            "model": SearchRefusalBody,
+            "description": "The active profile's key cannot be produced",
+        },
+    },
+)
 async def search(payload: SearchRequest, service: EmbeddingServiceDep) -> list[SearchHit]:
     try:
         hits = await service.search(payload.query, payload.limit)

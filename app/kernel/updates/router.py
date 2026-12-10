@@ -32,7 +32,11 @@ def _service(session: SessionDep, user_id: UserDep) -> UpdateService:
 ServiceDep = Annotated[UpdateService, Depends(_service)]
 
 
-@router.get("", response_model=UpdateRead)
+@router.get(
+    "",
+    response_model=UpdateRead,
+    responses={500: {"description": "A server fault answers 500, with no body the client reads"}},
+)
 async def get_updates(service: ServiceDep, force: bool = False) -> UpdateRead:
     """The last known release.
 

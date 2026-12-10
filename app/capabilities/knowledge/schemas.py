@@ -74,6 +74,32 @@ class JobLaneBusyBody(BaseModel):
     detail: JobLaneBusyDetail
 
 
+class SearchMismatchDetail(BaseModel):
+    """The search refusal's facts when the corpus sits in another model's
+    generation: the code and the two widths — the coded detail the
+    surfaces localize."""
+
+    code: Literal["embedding-mismatch"]
+    stored: int
+    found: int
+
+
+class CodedSentenceDetail(BaseModel):
+    """The coded refusal's facts with their sentence: the code and, when
+    the refusal carries one, its sentence — the not-configured and
+    lost-key answers the search door sends."""
+
+    code: str
+    detail: str | None = None
+
+
+class SearchRefusalBody(BaseModel):
+    """The search door's refusal wire body: the facts nested under
+    ``detail``, as every ``HTTPException`` body is."""
+
+    detail: SearchMismatchDetail | CodedSentenceDetail
+
+
 class EmbeddingJobRead(BaseModel):
     """The last re-embed job, as the state read carries it."""
 

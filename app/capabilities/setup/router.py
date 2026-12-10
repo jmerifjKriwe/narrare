@@ -51,7 +51,11 @@ def _download(session: SessionDep) -> InstallationDownloadService:
 DownloadDep = Annotated[InstallationDownloadService, Depends(_download)]
 
 
-@router.get("/status", response_model=SetupStatus)
+@router.get(
+    "/status",
+    response_model=SetupStatus,
+    responses={500: {"description": "A server fault answers 500, with no body the client reads"}},
+)
 async def status(service: ServiceDep) -> SetupStatus:
     return SetupStatus(complete=await service.is_complete())
 
