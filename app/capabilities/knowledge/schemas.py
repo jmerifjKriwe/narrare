@@ -59,6 +59,21 @@ class ReembedAccepted(BaseModel):
     job_id: UUID
 
 
+class JobLaneBusyDetail(BaseModel):
+    """The re-embed lane's refusal facts: the code and the running job —
+    the coded detail the surfaces localize."""
+
+    code: Literal["job-lane-busy"]
+    job_id: UUID
+
+
+class JobLaneBusyBody(BaseModel):
+    """The re-embed lane's wire body: the facts nested under ``detail``,
+    as every ``HTTPException`` body is."""
+
+    detail: JobLaneBusyDetail
+
+
 class EmbeddingJobRead(BaseModel):
     """The last re-embed job, as the state read carries it."""
 

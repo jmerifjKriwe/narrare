@@ -791,6 +791,39 @@
         "title": "ConsistencyAccepted",
         "type": "object"
       },
+      "DefaultProfileBody": {
+        "description": "The default handover's wire body: the facts nested under\n``detail``, as every ``HTTPException`` body is.",
+        "properties": {
+          "detail": {
+            "$ref": "#/components/schemas/DefaultProfileRefusal"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "DefaultProfileBody",
+        "type": "object"
+      },
+      "DefaultProfileRefusal": {
+        "description": "The default handover's lost race: the code and its sentence — the\nmodels face names the default family from the code alone.",
+        "properties": {
+          "code": {
+            "const": "default-profile",
+            "title": "Code",
+            "type": "string"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "detail"
+        ],
+        "title": "DefaultProfileRefusal",
+        "type": "object"
+      },
       "DocumentRead": {
         "properties": {
           "byte_size": {
@@ -1030,6 +1063,65 @@
         "title": "EmbeddingCatalogProbeRequest",
         "type": "object"
       },
+      "EmbeddingDeleteBackstopBody": {
+        "description": "The FK backstop's wire body: the facts nested under ``detail``,\nas every ``HTTPException`` body is.",
+        "properties": {
+          "detail": {
+            "$ref": "#/components/schemas/EmbeddingDeleteBackstopDetail"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "EmbeddingDeleteBackstopBody",
+        "type": "object"
+      },
+      "EmbeddingDeleteBackstopDetail": {
+        "description": "The FK backstop's facts: the sentence alone — the refusal the\ncount could not see names no count.",
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "EmbeddingDeleteBackstopDetail",
+        "type": "object"
+      },
+      "EmbeddingDeleteGuardBody": {
+        "description": "The in-use guard's wire body: the facts nested under ``detail``,\nas every ``HTTPException`` body is.",
+        "properties": {
+          "detail": {
+            "$ref": "#/components/schemas/EmbeddingDeleteGuardDetail"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "EmbeddingDeleteGuardBody",
+        "type": "object"
+      },
+      "EmbeddingDeleteGuardDetail": {
+        "description": "The in-use guard's facts: the sentence and the document count the\nrefusal names.",
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          }
+        },
+        "required": [
+          "detail",
+          "count"
+        ],
+        "title": "EmbeddingDeleteGuardDetail",
+        "type": "object"
+      },
       "EmbeddingEndpointConnection": {
         "description": "The connection's endpoint branch: the form's fields, nothing discovered.\n\n``dimensions`` is the optional truncation hint the endpoint may honour —\nthe same field the settings create form carries.",
         "properties": {
@@ -1225,6 +1317,46 @@
           "detail"
         ],
         "title": "EmbeddingMismatchRead",
+        "type": "object"
+      },
+      "EmbeddingNotReadyBody": {
+        "description": "The activation refusal's wire body: the facts nested under\n``detail``, as every ``HTTPException`` body is.",
+        "properties": {
+          "detail": {
+            "$ref": "#/components/schemas/EmbeddingNotReadyDetail"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "EmbeddingNotReadyBody",
+        "type": "object"
+      },
+      "EmbeddingNotReadyDetail": {
+        "description": "The activation refusal's facts: the sentence, the entry's state\nand every missing file — the not-ready 409 names the gaps.",
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "problems": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Problems",
+            "type": "array"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "detail",
+          "state",
+          "problems"
+        ],
+        "title": "EmbeddingNotReadyDetail",
         "type": "object"
       },
       "EmbeddingProbeLicenseBody": {
@@ -3932,6 +4064,80 @@
           "api_key_mask"
         ],
         "title": "ProviderCreated",
+        "type": "object"
+      },
+      "ProviderHasModelsBackstopBody": {
+        "description": "The FK backstop's wire body: the facts nested under ``detail``,\nas every ``HTTPException`` body is.",
+        "properties": {
+          "detail": {
+            "$ref": "#/components/schemas/ProviderHasModelsBackstopDetail"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "ProviderHasModelsBackstopBody",
+        "type": "object"
+      },
+      "ProviderHasModelsBackstopDetail": {
+        "description": "The FK backstop's guard facts: the same code and sentence, no\nmodels — the pointer the guard could not see names none.",
+        "properties": {
+          "code": {
+            "const": "provider-has-models",
+            "title": "Code",
+            "type": "string"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "detail"
+        ],
+        "title": "ProviderHasModelsBackstopDetail",
+        "type": "object"
+      },
+      "ProviderHasModelsBody": {
+        "description": "The provider delete guard's wire body: the facts nested under\n``detail``, as every ``HTTPException`` body is.",
+        "properties": {
+          "detail": {
+            "$ref": "#/components/schemas/ProviderHasModelsRefusal"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "ProviderHasModelsBody",
+        "type": "object"
+      },
+      "ProviderHasModelsRefusal": {
+        "description": "The provider delete guard's facts: the blocking models'\nidentifiers beside the sentence.",
+        "properties": {
+          "code": {
+            "const": "provider-has-models",
+            "title": "Code",
+            "type": "string"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "models": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Models",
+            "type": "array"
+          }
+        },
+        "required": [
+          "code",
+          "detail",
+          "models"
+        ],
+        "title": "ProviderHasModelsRefusal",
         "type": "object"
       },
       "ProviderProbeRequest": {
@@ -6740,6 +6946,40 @@
         "title": "WritingErrorRead",
         "type": "object"
       },
+      "app__capabilities__knowledge__schemas__JobLaneBusyBody": {
+        "description": "The re-embed lane's wire body: the facts nested under ``detail``,\nas every ``HTTPException`` body is.",
+        "properties": {
+          "detail": {
+            "$ref": "#/components/schemas/app__capabilities__knowledge__schemas__JobLaneBusyDetail"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "JobLaneBusyBody",
+        "type": "object"
+      },
+      "app__capabilities__knowledge__schemas__JobLaneBusyDetail": {
+        "description": "The re-embed lane's refusal facts: the code and the running job —\nthe coded detail the surfaces localize.",
+        "properties": {
+          "code": {
+            "const": "job-lane-busy",
+            "title": "Code",
+            "type": "string"
+          },
+          "job_id": {
+            "format": "uuid",
+            "title": "Job Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "job_id"
+        ],
+        "title": "JobLaneBusyDetail",
+        "type": "object"
+      },
       "app__capabilities__planning__schemas__SceneRead": {
         "properties": {
           "beats": {
@@ -6823,6 +7063,40 @@
           "job_id"
         ],
         "title": "DownloadAccepted",
+        "type": "object"
+      },
+      "app__capabilities__settings__schemas__JobLaneBusyBody": {
+        "description": "The download lane's wire body: the facts nested under ``detail``,\nas every ``HTTPException`` body is.",
+        "properties": {
+          "detail": {
+            "$ref": "#/components/schemas/app__capabilities__settings__schemas__JobLaneBusyDetail"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "JobLaneBusyBody",
+        "type": "object"
+      },
+      "app__capabilities__settings__schemas__JobLaneBusyDetail": {
+        "description": "The download lane's refusal facts: the code and the running job —\nthe coded detail the surfaces localize (the knowledge capability's\nown copy declares the re-embed door's same shape).",
+        "properties": {
+          "code": {
+            "const": "job-lane-busy",
+            "title": "Code",
+            "type": "string"
+          },
+          "job_id": {
+            "format": "uuid",
+            "title": "Job Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "job_id"
+        ],
+        "title": "JobLaneBusyDetail",
         "type": "object"
       },
       "app__capabilities__setup__schemas__DownloadAccepted": {
@@ -8131,6 +8405,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/app__capabilities__knowledge__schemas__JobLaneBusyBody"
+                }
+              }
+            },
+            "description": "A re-embed already holds the lane, naming its job"
           }
         },
         "summary": "Reembed",
@@ -9788,6 +10072,9 @@
               }
             },
             "description": "A refused field list, or the coded output-profile conflict naming the model's known limit"
+          },
+          "500": {
+            "description": "A server fault answers 500, with no body the client reads"
           }
         },
         "summary": "Put Assignment",
@@ -9810,6 +10097,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsErrorRead"
+                }
+              }
+            },
+            "description": "A provider key its tier cannot produce fails the read by name"
           }
         },
         "summary": "Get Driver",
@@ -9884,6 +10181,26 @@
             },
             "description": "Successful Response"
           },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsErrorRead"
+                }
+              }
+            },
+            "description": "The catalog carries no such entry"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmbeddingNotReadyBody"
+                }
+              }
+            },
+            "description": "The entry is not ready — its state and missing files"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -9937,6 +10254,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/app__capabilities__settings__schemas__JobLaneBusyBody"
+                }
+              }
+            },
+            "description": "A download of the same entry already holds the lane"
           },
           "422": {
             "content": {
@@ -10102,6 +10429,37 @@
           "204": {
             "description": "Successful Response"
           },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsErrorRead"
+                }
+              }
+            },
+            "description": "Profile not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/SettingsErrorRead"
+                    },
+                    {
+                      "$ref": "#/components/schemas/EmbeddingDeleteGuardBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/EmbeddingDeleteBackstopBody"
+                    }
+                  ],
+                  "title": "Response 409 Delete Embedding Profile Api Settings Embedding Profiles  Profile Id  Delete"
+                }
+              }
+            },
+            "description": "The active guard's sentence, or a guard's facts"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -10111,6 +10469,16 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsErrorRead"
+                }
+              }
+            },
+            "description": "The key store cannot take or produce a key"
           }
         },
         "summary": "Delete Embedding Profile",
@@ -10198,6 +10566,16 @@
             },
             "description": "Successful Response"
           },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsErrorRead"
+                }
+              }
+            },
+            "description": "Profile not found"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -10233,6 +10611,9 @@
               }
             },
             "description": "Successful Response"
+          },
+          "500": {
+            "description": "A server fault answers 500, with no body the client reads"
           }
         },
         "summary": "List Models",
@@ -10310,6 +10691,9 @@
               }
             },
             "description": "Validation Error"
+          },
+          "500": {
+            "description": "A server fault answers 500, with no body the client reads"
           }
         },
         "summary": "Delete Model",
@@ -10352,6 +10736,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DefaultProfileBody"
+                }
+              }
+            },
+            "description": "The default handover lost its race"
           },
           "422": {
             "content": {
@@ -10574,6 +10968,24 @@
           "204": {
             "description": "Successful Response"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ProviderHasModelsBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProviderHasModelsBackstopBody"
+                    }
+                  ],
+                  "title": "Response 409 Delete Provider Api Settings Providers  Provider Id  Delete"
+                }
+              }
+            },
+            "description": "Models still point at the provider — guard or FK backstop refused"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -10583,6 +10995,16 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsErrorRead"
+                }
+              }
+            },
+            "description": "The key store cannot take or produce a key"
           }
         },
         "summary": "Delete Provider",
@@ -10674,6 +11096,16 @@
             },
             "description": "Successful Response"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsErrorRead"
+                }
+              }
+            },
+            "description": "The provider has no endpoint to discover on"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -10683,6 +11115,16 @@
               }
             },
             "description": "Validation Error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsErrorRead"
+                }
+              }
+            },
+            "description": "The endpoint did not answer, or its key is gone"
           }
         },
         "summary": "List Provider Models",

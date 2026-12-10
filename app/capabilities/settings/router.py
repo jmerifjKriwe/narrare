@@ -69,12 +69,16 @@ from app.capabilities.settings.schemas import (
     AssignmentRefusalsRead,
     AssignmentUpdate,
     CatalogEntryRead,
+    DefaultProfileBody,
     DownloadAccepted,
     DownloadRequest,
     DriverRead,
     EmbeddingActivationRequest,
     EmbeddingActivationResult,
     EmbeddingCatalogProbeRequest,
+    EmbeddingDeleteBackstopBody,
+    EmbeddingDeleteGuardBody,
+    EmbeddingNotReadyBody,
     EmbeddingProbeLicenseBody,
     EmbeddingProbeRefusalBody,
     EmbeddingProbeRequest,
@@ -82,6 +86,7 @@ from app.capabilities.settings.schemas import (
     EmbeddingProfileRead,
     EmbeddingProfileUpdate,
     EmbeddingTestResult,
+    JobLaneBusyBody,
     ModelCreate,
     ModelRead,
     ModelTestResult,
@@ -89,6 +94,8 @@ from app.capabilities.settings.schemas import (
     PresetRead,
     ProviderCreate,
     ProviderCreated,
+    ProviderHasModelsBackstopBody,
+    ProviderHasModelsBody,
     ProviderProbeRequest,
     ProviderProbeResult,
     ProviderRead,
@@ -432,7 +439,11 @@ async def update_theme(payload: SettingsThemeUpdate, service: ServiceDep) -> Set
     return SettingsThemeRead(theme=theme)
 
 
-@router.get("/models", response_model=list[ModelRead])
+@router.get(
+    "/models",
+    response_model=list[ModelRead],
+    responses={500: {"description": "A server fault answers 500, with no body the client reads"}},
+)
 async def list_models(service: ModelServiceDep) -> list[ModelRead]:
     """The user's models, the default first; every read names its provider."""
     pairs = await service.list()
@@ -450,7 +461,13 @@ async def create_model(payload: ModelCreate, service: ModelServiceDep) -> ModelR
     return _masked(profile, provider.name, await service.state(profile, provider))
 
 
-@router.patch("/models/{model_id}", response_model=ModelRead)
+@router.patch(
+    "/models/{model_id}",
+    response_model=ModelRead,
+    responses={
+        409: {"model": DefaultProfileBody, "description": "The default handover lost its race"}
+    },
+)
 async def update_model(model_id: UUID, payload: ModelUpdate, service: ModelServiceDep) -> ModelRead:
     """Apply the patch; the provider and the model string can both move."""
     try:
@@ -460,7 +477,11 @@ async def update_model(model_id: UUID, payload: ModelUpdate, service: ModelServi
     return _masked(profile, provider.name, await service.state(profile, provider))
 
 
-@router.delete("/models/{model_id}", status_code=204)
+@router.delete(
+    "/models/{model_id}",
+    status_code=204,
+    responses={500: {"description": "A server fault answers 500, with no body the client reads"}},
+)
 async def delete_model(model_id: UUID, service: ModelServiceDep) -> None:
     """Delete a non-default model; its assignments cascade with it."""
     try:
@@ -557,7 +578,20 @@ async def update_provider(
     return _provider_masked(provider)
 
 
-@router.delete("/providers/{provider_id}", status_code=204)
+@router.delete(
+    "/providers/{provider_id}",
+    status_code=204,
+    responses={
+        409: {
+            "model": ProviderHasModelsBody | ProviderHasModelsBackstopBody,
+            "description": "Models still point at the provider — guard or FK backstop refused",
+        },
+        503: {
+            "model": SettingsErrorRead,
+            "description": "The key store cannot take or produce a key",
+        },
+    },
+)
 async def delete_provider(provider_id: UUID, service: ProviderServiceDep) -> None:
     """Delete a provider no model points at; the guard names the models otherwise."""
     try:
@@ -578,7 +612,20 @@ async def delete_provider(provider_id: UUID, service: ProviderServiceDep) -> Non
         ) from None
 
 
-@router.get("/providers/{provider_id}/models", response_model=list[str])
+@router.get(
+    "/providers/{provider_id}/models",
+    response_model=list[str],
+    responses={
+        409: {
+            "model": SettingsErrorRead,
+            "description": "The provider has no endpoint to discover on",
+        },
+        502: {
+            "model": SettingsErrorRead,
+            "description": "The endpoint did not answer, or its key is gone",
+        },
+    },
+)
 async def list_provider_models(provider_id: UUID, service: ProviderServiceDep) -> list[str]:
     """Model discovery against the provider's endpoint."""
     try:
@@ -619,6 +666,7 @@ async def list_assignments(service: ModelServiceDep) -> list[AssignmentRead]:
                 " naming the model's known limit"
             ),
         },
+        500: {"description": "A server fault answers 500, with no body the client reads"},
     },
 )
 async def put_assignment(
@@ -672,7 +720,16 @@ async def list_tasks(service: ModelServiceDep) -> list[TaskEffectiveRead]:
     ]
 
 
-@router.get("/driver", response_model=DriverRead)
+@router.get(
+    "/driver",
+    response_model=DriverRead,
+    responses={
+        502: {
+            "model": SettingsErrorRead,
+            "description": "A provider key its tier cannot produce fails the read by name",
+        }
+    },
+)
 async def get_driver(service: ModelServiceDep) -> DriverRead:
     """The instance's driver kind as one word, and whether fakes are allowed:
     ``unconfigured`` while nothing serves, ``fake`` while every serving tier
@@ -735,6 +792,12 @@ async def list_embedding_catalog(service: CatalogServiceDep) -> list[CatalogEntr
     "/embedding-catalog/{entry_id}/download",
     response_model=DownloadAccepted,
     status_code=202,
+    responses={
+        409: {
+            "model": JobLaneBusyBody,
+            "description": "A download of the same entry already holds the lane",
+        }
+    },
 )
 async def download_embedding_model(
     entry_id: Annotated[str, Path(min_length=1)],
@@ -873,7 +936,21 @@ async def update_embedding_profile(
     return _embedding_masked(profile, embedded)
 
 
-@router.delete("/embedding-profiles/{profile_id}", status_code=204)
+@router.delete(
+    "/embedding-profiles/{profile_id}",
+    status_code=204,
+    responses={
+        404: {"model": SettingsErrorRead, "description": "Profile not found"},
+        409: {
+            "model": SettingsErrorRead | EmbeddingDeleteGuardBody | EmbeddingDeleteBackstopBody,
+            "description": "The active guard's sentence, or a guard's facts",
+        },
+        503: {
+            "model": SettingsErrorRead,
+            "description": "The key store cannot take or produce a key",
+        },
+    },
+)
 async def delete_embedding_profile(profile_id: UUID, service: EmbeddingServiceDep) -> None:
     """Delete a profile that is not active and that no document embeds with.
 
@@ -905,7 +982,11 @@ async def delete_embedding_profile(profile_id: UUID, service: EmbeddingServiceDe
         ) from None
 
 
-@router.post("/embedding-profiles/{profile_id}/test", response_model=EmbeddingTestResult)
+@router.post(
+    "/embedding-profiles/{profile_id}/test",
+    response_model=EmbeddingTestResult,
+    responses={404: {"model": SettingsErrorRead, "description": "Profile not found"}},
+)
 async def test_embedding_profile(
     profile_id: UUID, service: EmbeddingServiceDep
 ) -> EmbeddingTestResult:
@@ -931,6 +1012,13 @@ async def test_embedding_profile(
 @router.post(
     "/embedding-catalog/{entry_id}/activate",
     response_model=EmbeddingActivationResult,
+    responses={
+        404: {"model": SettingsErrorRead, "description": "The catalog carries no such entry"},
+        409: {
+            "model": EmbeddingNotReadyBody,
+            "description": "The entry is not ready — its state and missing files",
+        },
+    },
 )
 async def activate_embedding_entry(
     entry_id: Annotated[str, Path(min_length=1)],
