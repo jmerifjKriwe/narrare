@@ -541,8 +541,8 @@ BGE-M3 is a sensible first candidate, but not yet a decision. Decided on
 catalogue is EmbeddingGemma int8 first, Granite fp32 second, with the per-entry
 minimums in `docs/superpowers/reports/embedding-eval/minimums.md`. (2026-12-10,
 #1208: the catalogue is now three entries — EmbeddingGemma int8 first, Granite
-fp32 second, Qwen3-Embedding-0.6B fp32 third — and the minimums page carries
-Qwen3's derived minimums, 3328 MiB RAM and 2557 MiB disk; the preselection
+fp32 second, Qwen3-Embedding-0.6B fp16 third — and the minimums page carries
+Qwen3's derived minimums, 3072 MiB RAM and 1412 MiB disk; the preselection
 stays EmbeddingGemma.)
 
 ### 10.4 Re-embedding

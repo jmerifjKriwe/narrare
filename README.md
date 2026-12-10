@@ -169,7 +169,7 @@ moves it), in the shipped image the `models` volume. Each catalogue entry
 carries its own measured minimum, and the download refuses a disk that cannot
 hold it: EmbeddingGemma 300M int8 wants 2.4 GB of RAM and 599 MB of disk,
 Granite Embedding 278M wants 2.7 GB and 1.4 GB, Qwen3 Embedding 0.6B wants
-3.5 GB and 2.7 GB. The derivation is recorded with
+3.2 GB and 1.5 GB. The derivation is recorded with
 the [embedding bench](docs/superpowers/reports/embedding-eval/minimums.md).
 
 ### Quick start
