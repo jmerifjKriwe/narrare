@@ -3,6 +3,9 @@
 > **Status:** living document, opened with the assistant sessions wave W9's
 > PR 3 (2026-11-25, the gap ledger landing; PR 1 #956 (`38e1e58a4`) and PR 2
 > #973 (`61f715fae`) merged before it, PR 3 is #974 on `feat/entity-interview`).
+>
+> Status update 2026-12-10: PR 3 #974 merged (`53f462cd5`); the child issues
+> are closed.
 > Keep it current: when a row's trigger lands, update the row in the same
 > commit that replaces the interim. This is the single English list of every
 > element of the wave's surfaces — the lore-graph page's interview panel (the
@@ -36,10 +39,12 @@
 > The wave's index issue is **#975** (the
 > [`follow-ups.md`](../../../superpowers/follow-ups.md) row carries its number).
 > The filed children are **#966** and **#969**; every other finding of the
-> wave was fixed in it — #951–#955, #957 and #958 close when PR 3 merges,
-> #967, #968 and #970–#972 closed with PR 2, #914 closed with PR 1. Rows whose
-> trigger is a later wave, a product or an owner decision record their trigger
-> here and carry no issue — the ledger is their home until that trigger fires.
+> wave was fixed in it — #951–#955, #957 and #958 close when PR 3 merges
+> (Status update 2026-12-10: PR 3 #974 merged as `53f462cd5`; child issues
+> closed), #967, #968 and #970–#972 closed with PR 2, #914 closed with PR 1.
+> Rows whose trigger is a later wave, a product or an owner decision record
+> their trigger here and carry no issue — the ledger is their home until that
+> trigger fires.
 
 ## Why placeholders exist
 
