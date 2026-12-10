@@ -27,8 +27,15 @@ GLOBS = (
     "docs/features/*.md",
     "docs/superpowers/specs/**/*.md",
     "docs/user/*.md",
+    "docs/user/*/*.md",
 )
-FOUND = {path.relative_to(ROOT) for pattern in GLOBS for path in ROOT.glob(pattern)}
+
+
+def _found(root: Path) -> set[Path]:
+    return {path.relative_to(root) for pattern in GLOBS for path in root.glob(pattern)}
+
+
+FOUND = _found(ROOT)
 DOCUMENTS = tuple(sorted({Path(name) for name in EXPLICIT} | FOUND))
 
 # Spec §3 is a target structure. The spec records that these are not built.
@@ -233,6 +240,28 @@ def test_regression_tree_without_parseable_root_is_skipped() -> None:
 def test_regression_inline_code_does_not_cross_paragraphs() -> None:
     text = "First ` paragraph.\n\n[guide](missing.md) and a stray ` tick.\n"
     assert _link_problems(Path("synthetic.md"), text) == ["synthetic.md:3: missing.md"]
+
+
+def test_regression_locale_glob_reaches_user_subfolders(tmp_path: Path) -> None:
+    for relative in (
+        "docs/user/guide.md",
+        "docs/user/de/guide.md",
+        "docs/user/fr/guide.md",
+        "docs/user/de/nested/guide.md",
+    ):
+        path = tmp_path / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("synthetic\n", encoding="utf-8")
+    found = _found(tmp_path)
+    assert Path("docs/user/guide.md") in found
+    assert Path("docs/user/de/guide.md") in found
+    assert Path("docs/user/fr/guide.md") in found
+    assert Path("docs/user/de/nested/guide.md") not in found
+    assert found == {
+        Path("docs/user/guide.md"),
+        Path("docs/user/de/guide.md"),
+        Path("docs/user/fr/guide.md"),
+    }
 
 
 def test_regression_fence_closer_matches_opener() -> None:
