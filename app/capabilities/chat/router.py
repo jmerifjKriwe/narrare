@@ -16,11 +16,17 @@ from app.capabilities.chat.interviews import (
 from app.capabilities.chat.schemas import (
     ChatRequest,
     EmbeddingMismatchRead,
+    InterviewNotConfiguredBody,
+    InterviewValidationBody,
+    ProviderRefusalBody,
+    SessionClosedBody,
     SessionCreate,
     SessionDetail,
     SessionList,
+    SessionNotFoundBody,
     SessionRead,
     SessionSummary,
+    SuggestionMismatchBody,
     TurnCreate,
     TurnReadback,
 )
@@ -194,7 +200,12 @@ async def ask(
     )
 
 
-@router.post("/sessions", status_code=201, response_model=SessionRead)
+@router.post(
+    "/sessions",
+    status_code=201,
+    response_model=SessionRead,
+    responses={404: {"model": SessionNotFoundBody, "description": "Novel not found"}},
+)
 async def open_session(payload: SessionCreate, service: InterviewServiceDep) -> SessionRead:
     """Open an interview: mode, type, novel and any target decide; a coded 404 or 422."""
     try:
@@ -217,7 +228,11 @@ async def list_sessions(novel_id: UUID, service: InterviewServiceDep) -> Session
     return SessionList(items=[SessionSummary.model_validate(session) for session in sessions])
 
 
-@router.get("/sessions/{session_id}", response_model=SessionDetail)
+@router.get(
+    "/sessions/{session_id}",
+    response_model=SessionDetail,
+    responses={404: {"model": SessionNotFoundBody, "description": "Session not found"}},
+)
 async def read_session(session_id: UUID, service: InterviewServiceDep) -> SessionDetail:
     """The session with its transcript, up to ``TRANSCRIPT_READ_LIMIT`` turns, oldest first."""
     try:
@@ -227,7 +242,25 @@ async def read_session(session_id: UUID, service: InterviewServiceDep) -> Sessio
     return SessionDetail.model_validate(session)
 
 
-@router.post("/sessions/{session_id}/turns", response_model=TurnReadback)
+@router.post(
+    "/sessions/{session_id}/turns",
+    response_model=TurnReadback,
+    responses={
+        404: {"model": SessionNotFoundBody, "description": "Session not found"},
+        409: {
+            "model": SessionClosedBody | InterviewNotConfiguredBody,
+            "description": "The interview ended, or no model serves the turn",
+        },
+        422: {
+            "model": InterviewValidationBody | SuggestionMismatchBody,
+            "description": "A framework field list, or a stale suggestion",
+        },
+        502: {
+            "model": ProviderRefusalBody,
+            "description": "The provider could not answer the turn",
+        },
+    },
+)
 async def take_turn(
     session_id: UUID, payload: TurnCreate, service: InterviewServiceDep
 ) -> TurnReadback:
@@ -242,7 +275,14 @@ async def take_turn(
         raise _refusal(error) from None
 
 
-@router.post("/sessions/{session_id}/close", response_model=SessionRead)
+@router.post(
+    "/sessions/{session_id}/close",
+    response_model=SessionRead,
+    responses={
+        404: {"model": SessionNotFoundBody, "description": "Session not found"},
+        500: {"description": "A server fault answers 500, with no body the client reads"},
+    },
+)
 async def close_session(session_id: UUID, service: InterviewServiceDep) -> SessionRead:
     """End the interview; closing an already closed session answers it unchanged."""
     try:

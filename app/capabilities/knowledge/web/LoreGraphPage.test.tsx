@@ -28,25 +28,23 @@ vi.mock("@shell/lib/api/client", () => ({
   client: { GET: vi.fn(), POST: vi.fn(), PATCH: vi.fn(), PUT: vi.fn(), DELETE: vi.fn() },
 }));
 
-import { client, type AssistantSession, type Entity, type Relation } from "@shell/lib/api/client";
+import { type AssistantSession, type Entity, type Relation } from "@shell/lib/api/client";
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
+import { apiMock, reply } from "@shell/lib/test/api";
 import { ToastProvider } from "@shell/ui/toast";
 import { de, en, fr, merged } from "@shell/lib/test/catalogs";
 
 import { fitTransform, graphBounds, layoutGraph } from "./graphLayout";
 import { LoreGraphPage } from "./LoreGraphPage";
 
-const api = client as unknown as Record<"GET" | "POST" | "DELETE", ReturnType<typeof vi.fn>>;
+const api = apiMock();
 
 configure({ asyncUtilTimeout: 5000 });
 
 const NOVEL_ID = "11111111-1111-1111-1111-111111111111";
 const GRAPH_PATH = "/novels/$novelId/knowledge/graph";
 
-function ok(): Response {
-  return new Response(null, { status: 200 });
-}
 
 function entityRow(overrides: Partial<Entity> & { id: string; name: string }): Entity {
   return {
@@ -115,15 +113,15 @@ function sessionWithProposal(id: string, name: string): AssistantSession {
   } as AssistantSession;
 }
 
-function baseGet(path: string): Promise<{ data: unknown; response: Response }> {
+function baseGet(path: string) {
   if (path === "/api/knowledge/novels/{novel_id}/entities") {
-    return Promise.resolve({ data: entities, response: ok() });
+    return Promise.resolve(reply.get("/api/knowledge/novels/{novel_id}/entities", 200, entities));
   }
   if (path === "/api/knowledge/novels/{novel_id}/relations") {
-    return Promise.resolve({ data: relations, response: ok() });
+    return Promise.resolve(reply.get("/api/knowledge/novels/{novel_id}/relations", 200, relations));
   }
   if (path === "/api/chat/sessions") {
-    return Promise.resolve({ data: { items: [] }, response: ok() });
+    return Promise.resolve(reply.get("/api/chat/sessions", 200, { items: [] }));
   }
   throw new Error(`unexpected GET: ${path}`);
 }
@@ -260,7 +258,7 @@ let resizeObservers: ResizeObserverStub[] = [];
  *  resolves it, so the page mounts its loading face first and the canvas
  *  appears only when the data lands. */
 function deferredEntities(): (rows: Entity[]) => void {
-  let resolveEntities: (value: { data: Entity[]; response: Response }) => void = () => {};
+  let resolveEntities: (value: ReturnType<typeof reply.get<"/api/knowledge/novels/{novel_id}/entities", 200>>) => void = () => {};
   api.GET.mockImplementation((path: string) => {
     if (path === "/api/knowledge/novels/{novel_id}/entities") {
       return new Promise((resolve) => {
@@ -269,7 +267,7 @@ function deferredEntities(): (rows: Entity[]) => void {
     }
     return baseGet(path);
   });
-  return (rows: Entity[]) => resolveEntities({ data: rows, response: ok() });
+  return (rows: Entity[]) => resolveEntities(reply.get("/api/knowledge/novels/{novel_id}/entities", 200, rows));
 }
 
 beforeEach(() => {
@@ -485,7 +483,7 @@ describe("the honest states", () => {
   });
 
   it("a pending ask shows the loading face, never an invented web", async () => {
-    let resolveEntities: (value: { data: Entity[]; response: Response }) => void = () => {};
+    let resolveEntities: (value: ReturnType<typeof reply.get<"/api/knowledge/novels/{novel_id}/entities", 200>>) => void = () => {};
     api.GET.mockImplementation((path: string) => {
       if (path === "/api/knowledge/novels/{novel_id}/entities") {
         return new Promise((resolve) => {
@@ -497,14 +495,14 @@ describe("the honest states", () => {
     await renderGraph();
     expect(await screen.findByTestId("graph-loading")).toBeTruthy();
     expect(screen.queryByTestId("graph-node")).toBeNull();
-    resolveEntities({ data: [MAYA], response: ok() });
+    resolveEntities(reply.get("/api/knowledge/novels/{novel_id}/entities", 200, [MAYA]));
     expect(await screen.findByTestId("graph-node")).toBeTruthy();
   });
 
   it("an unavailable web names itself and offers the retry", async () => {
     api.GET.mockImplementation((path: string) => {
       if (path === "/api/knowledge/novels/{novel_id}/entities") {
-        return Promise.resolve({ data: undefined, response: new Response(null, { status: 500 }) });
+        return Promise.resolve(reply.get("/api/knowledge/novels/{novel_id}/entities", 500, undefined));
       }
       return baseGet(path);
     });
@@ -522,7 +520,7 @@ describe("the honest states", () => {
     api.GET.mockImplementation((path: string) => {
       asked.push(path);
       if (path === "/api/knowledge/novels/{novel_id}/relations") {
-        return Promise.resolve({ data: undefined, response: new Response(null, { status: 500 }) });
+        return Promise.resolve(reply.get("/api/knowledge/novels/{novel_id}/relations", 500, undefined));
       }
       return baseGet(path);
     });
@@ -562,7 +560,7 @@ describe("the subbar stands in every state — the sibling doors never vanish (P
   it("the failed face keeps the doors — the outage answer still navigates", async () => {
     api.GET.mockImplementation((path: string) => {
       if (path === "/api/knowledge/novels/{novel_id}/entities") {
-        return Promise.resolve({ data: undefined, response: new Response(null, { status: 500 }) });
+        return Promise.resolve(reply.get("/api/knowledge/novels/{novel_id}/entities", 500, undefined));
       }
       return baseGet(path);
     });
@@ -687,10 +685,7 @@ describe("the edges speak to the keyboard (review fix — the a11y finding)", ()
   it("Tab in the interview composer is not stolen by an open edge popover", async () => {
     api.GET.mockImplementation((path: string) => {
       if (path === "/api/chat/sessions/{session_id}") {
-        return Promise.resolve({
-          data: sessionWithProposal("s1", "Nebelhaus"),
-          response: ok(),
-        });
+        return Promise.resolve(reply.get("/api/chat/sessions/{session_id}", 200, sessionWithProposal("s1", "Nebelhaus")));
       }
       return baseGet(path);
     });
@@ -773,13 +768,10 @@ describe("an unchanged graph keeps your zoom (review fix)", () => {
     // so the cache takes the new identity but the signature does not change).
     api.GET.mockImplementation((path: string) => {
       if (path === "/api/knowledge/novels/{novel_id}/entities") {
-        return Promise.resolve({
-          data: entities.map((row) => ({ ...row, updated_at: "2026-11-19T00:00:00Z" })),
-          response: ok(),
-        });
+        return Promise.resolve(reply.get("/api/knowledge/novels/{novel_id}/entities", 200, entities.map((row) => ({ ...row, updated_at: "2026-11-19T00:00:00Z" }))));
       }
       if (path === "/api/knowledge/novels/{novel_id}/relations") {
-        return Promise.resolve({ data: relations.map((row) => ({ ...row })), response: ok() });
+        return Promise.resolve(reply.get("/api/knowledge/novels/{novel_id}/relations", 200, relations.map((row) => ({ ...row }))));
       }
       return baseGet(path);
     });
@@ -820,7 +812,7 @@ describe("the subbar's CRUD doors (Task 4)", () => {
   it("the door's spoken name carries the open interviews it stands for", async () => {
     api.GET.mockImplementation((path: string) => {
       if (path === "/api/chat/sessions") {
-        return Promise.resolve({ data: { items: [sessionSummary("s1"), sessionSummary("s2")] }, response: ok() });
+        return Promise.resolve(reply.get("/api/chat/sessions", 200, { items: [sessionSummary("s1"), sessionSummary("s2")] }));
       }
       return baseGet(path);
     });
@@ -851,10 +843,7 @@ describe("the subbar's CRUD doors (Task 4)", () => {
   });
 
   it("a saved row confirms in the shell's toast with its landed relation count", async () => {
-    api.POST.mockResolvedValue({
-      data: entityRow({ id: "e9", name: "Nebelhaus", type: "location" }),
-      response: new Response(null, { status: 201 }),
-    });
+    api.POST.mockResolvedValue(reply.post("/api/knowledge/entities", 201, entityRow({ id: "e9", name: "Nebelhaus", type: "location" })));
     await renderGraph();
     await screen.findAllByTestId("graph-node");
     fireEvent.click(screen.getByRole("button", { name: de["knowledge.graph.newEntity"] }));
@@ -876,7 +865,7 @@ describe("the subbar's CRUD doors (Task 4)", () => {
   });
 
   it("the addEdge door opens the create dialog; a save refetches the edges", async () => {
-    api.POST.mockResolvedValue({ data: R1, response: new Response(null, { status: 201 }) });
+    api.POST.mockResolvedValue(reply.post("/api/knowledge/entities/{entity_id}/relations", 201, R1));
     await renderGraph();
     await screen.findAllByTestId("graph-node");
     const before = countGets("/api/knowledge/novels/{novel_id}/relations");
@@ -897,7 +886,7 @@ describe("the subbar's CRUD doors (Task 4)", () => {
   });
 
   it("the merge door opens the merge dialog; a merge refetches the canon and selects the survivor", async () => {
-    api.POST.mockResolvedValue({ data: ARIA, response: new Response(null, { status: 200 }) });
+    api.POST.mockResolvedValue(reply.post("/api/knowledge/entities/{entity_id}/merge", 200, ARIA));
     await renderGraph();
     await screen.findAllByTestId("graph-node");
     const before = countGets("/api/knowledge/novels/{novel_id}/entities");
@@ -971,7 +960,7 @@ describe("the subbar's CRUD doors (Task 4)", () => {
   });
 
   it("an entity delete folds the dossier and lands focus on the graph page (review fix)", async () => {
-    api.DELETE.mockResolvedValue({ data: undefined, response: new Response(null, { status: 204 }) });
+    api.DELETE.mockResolvedValue(reply.delete("/api/knowledge/entities/{entity_id}", 204, undefined));
     await renderGraph();
     const nodes = await screen.findAllByTestId("graph-node");
     fireEvent.click(within(nodes[0]).getByRole("button"));
@@ -993,28 +982,23 @@ describe("the subbar's CRUD doors (Task 4)", () => {
     let closeCalls = 0;
     api.GET.mockImplementation((path: string) => {
       if (path === "/api/chat/sessions/{session_id}") {
-        return Promise.resolve({ data: session, response: ok() });
+        return Promise.resolve(reply.get("/api/chat/sessions/{session_id}", 200, session));
       }
       return baseGet(path);
     });
     api.POST.mockImplementation((path: string) => {
       if (path === "/api/knowledge/entities") {
-        return Promise.resolve({
-          data: entityRow({ id: "e9", name: "Nebelhaus", type: "object" }),
-          response: new Response(null, { status: 201 }),
-        });
+        return Promise.resolve(reply.post("/api/knowledge/entities", 201, entityRow({ id: "e9", name: "Nebelhaus", type: "object" })));
       }
       if (path === "/api/chat/sessions/{session_id}/close") {
         closeCalls += 1;
         if (closeCalls === 1) {
-          return Promise.resolve({
-            data: undefined,
-            error: { detail: { code: "provider-error", detail: "offline" } },
-            response: new Response(null, { status: 500 }),
-          });
+          return Promise.resolve(
+            reply.post("/api/chat/sessions/{session_id}/close", 500, undefined),
+          );
         }
         session = { ...session, closed_at: "2026-11-24T14:30:00Z" };
-        return Promise.resolve({ data: session, response: ok() });
+        return Promise.resolve(reply.post("/api/chat/sessions/{session_id}/close", 200, session));
       }
       throw new Error(`unexpected POST: ${path}`);
     });
@@ -1058,21 +1042,18 @@ describe("the subbar's CRUD doors (Task 4)", () => {
     const session = sessionWithProposal("s1", "Nebelhaus");
     api.GET.mockImplementation((path: string) => {
       if (path === "/api/chat/sessions/{session_id}") {
-        return Promise.resolve({ data: session, response: ok() });
+        return Promise.resolve(reply.get("/api/chat/sessions/{session_id}", 200, session));
       }
       return baseGet(path);
     });
     // The end request stands until the test settles it — exactly once.
-    let releaseClose: (value: unknown) => void = () => {};
+    let releaseClose: (value: ReturnType<typeof reply.post<"/api/chat/sessions/{session_id}/close", 200>>) => void = () => {};
     const heldClose = new Promise((resolve) => {
       releaseClose = resolve;
     });
     api.POST.mockImplementation((path: string) => {
       if (path === "/api/knowledge/entities") {
-        return Promise.resolve({
-          data: entityRow({ id: "e9", name: "Nebelhaus", type: "object" }),
-          response: new Response(null, { status: 201 }),
-        });
+        return Promise.resolve(reply.post("/api/knowledge/entities", 201, entityRow({ id: "e9", name: "Nebelhaus", type: "object" })));
       }
       if (path === "/api/chat/sessions/{session_id}/close") return heldClose;
       throw new Error(`unexpected POST: ${path}`);
@@ -1096,10 +1077,9 @@ describe("the subbar's CRUD doors (Task 4)", () => {
       if (released) return;
       released = true;
       await act(async () => {
-        releaseClose({
-          data: { ...session, closed_at: "2026-11-24T14:30:00Z" },
-          response: ok(),
-        });
+        releaseClose(
+          reply.post("/api/chat/sessions/{session_id}/close", 200, { ...session, closed_at: "2026-11-24T14:30:00Z" }),
+        );
       });
     };
     try {
@@ -1116,26 +1096,19 @@ describe("the subbar's CRUD doors (Task 4)", () => {
     const session = sessionWithProposal("s1", "Nebelhaus");
     api.GET.mockImplementation((path: string) => {
       if (path === "/api/chat/sessions/{session_id}") {
-        return Promise.resolve({ data: session, response: ok() });
+        return Promise.resolve(reply.get("/api/chat/sessions/{session_id}", 200, session));
       }
       if (path === "/api/chat/sessions") {
-        return Promise.resolve({ data: { items: [sessionSummary("s1")] }, response: ok() });
+        return Promise.resolve(reply.get("/api/chat/sessions", 200, { items: [sessionSummary("s1")] }));
       }
       return baseGet(path);
     });
     api.POST.mockImplementation((path: string) => {
       if (path === "/api/knowledge/entities") {
-        return Promise.resolve({
-          data: entityRow({ id: "e9", name: "Nebelhaus", type: "object" }),
-          response: new Response(null, { status: 201 }),
-        });
+        return Promise.resolve(reply.post("/api/knowledge/entities", 201, entityRow({ id: "e9", name: "Nebelhaus", type: "object" })));
       }
       if (path === "/api/chat/sessions/{session_id}/close") {
-        return Promise.resolve({
-          data: undefined,
-          error: { detail: { code: "provider-error", detail: "offline" } },
-          response: new Response(null, { status: 500 }),
-        });
+        return Promise.resolve(reply.post("/api/chat/sessions/{session_id}/close", 500, undefined));
       }
       throw new Error(`unexpected POST: ${path}`);
     });
@@ -1185,13 +1158,12 @@ describe("the subbar's CRUD doors (Task 4)", () => {
     api.GET.mockImplementation(
       (path: string, init?: { params?: { path?: { session_id?: string } } }) => {
         if (path === "/api/chat/sessions/{session_id}") {
-          return Promise.resolve({
-            data: init?.params?.path?.session_id === "s2" ? second : first,
-            response: ok(),
-          });
+          return Promise.resolve(
+            reply.get("/api/chat/sessions/{session_id}", 200, init?.params?.path?.session_id === "s2" ? second : first),
+          );
         }
         if (path === "/api/chat/sessions") {
-          return Promise.resolve({ data: { items: [first, second] }, response: ok() });
+          return Promise.resolve(reply.get("/api/chat/sessions", 200, { items: [first, second] }));
         }
         return baseGet(path);
       },
@@ -1206,10 +1178,7 @@ describe("the subbar's CRUD doors (Task 4)", () => {
       ) => {
         if (path === "/api/knowledge/entities") {
           const name = init?.body?.name ?? "Nebelhaus";
-          return Promise.resolve({
-            data: entityRow({ id: name === "Leuchtturm" ? "e10" : "e9", name }),
-            response: new Response(null, { status: 201 }),
-          });
+          return Promise.resolve(reply.post("/api/knowledge/entities", 201, entityRow({ id: name === "Leuchtturm" ? "e10" : "e9", name })));
         }
         if (path === "/api/chat/sessions/{session_id}/close") {
           const id = init?.params?.path?.session_id ?? "";
@@ -1217,13 +1186,11 @@ describe("the subbar's CRUD doors (Task 4)", () => {
           // Each handover's close fails; only s1's later end succeeds.
           if (id === "s1" && closeCalls[id] === 2) {
             first = { ...first, closed_at: "2026-11-24T14:30:00Z" };
-            return Promise.resolve({ data: first, response: ok() });
+            return Promise.resolve(reply.post("/api/chat/sessions/{session_id}/close", 200, first));
           }
-          return Promise.resolve({
-            data: undefined,
-            error: { detail: { code: "provider-error", detail: "offline" } },
-            response: new Response(null, { status: 500 }),
-          });
+          return Promise.resolve(
+            reply.post("/api/chat/sessions/{session_id}/close", 500, undefined),
+          );
         }
         throw new Error(`unexpected POST: ${path}`);
       },
@@ -1346,23 +1313,16 @@ describe("the subbar's CRUD doors (Task 4)", () => {
   it("the handover create returns focus to the end door, not the shut save door", async () => {
     api.GET.mockImplementation((path: string) => {
       if (path === "/api/chat/sessions/{session_id}") {
-        return Promise.resolve({ data: sessionWithProposal("s1", "Nebelhaus"), response: ok() });
+        return Promise.resolve(reply.get("/api/chat/sessions/{session_id}", 200, sessionWithProposal("s1", "Nebelhaus")));
       }
       return baseGet(path);
     });
     api.POST.mockImplementation((path: string) => {
       if (path === "/api/knowledge/entities") {
-        return Promise.resolve({
-          data: entityRow({ id: "e9", name: "Nebelhaus", type: "object" }),
-          response: new Response(null, { status: 201 }),
-        });
+        return Promise.resolve(reply.post("/api/knowledge/entities", 201, entityRow({ id: "e9", name: "Nebelhaus", type: "object" })));
       }
       if (path === "/api/chat/sessions/{session_id}/close") {
-        return Promise.resolve({
-          data: undefined,
-          error: { detail: { code: "provider-error", detail: "offline" } },
-          response: new Response(null, { status: 500 }),
-        });
+        return Promise.resolve(reply.post("/api/chat/sessions/{session_id}/close", 500, undefined));
       }
       throw new Error(`unexpected POST: ${path}`);
     });
@@ -1391,7 +1351,7 @@ describe("the subbar's CRUD doors (Task 4)", () => {
   it("a cancelled handover returns focus to the save door that opened it", async () => {
     api.GET.mockImplementation((path: string) => {
       if (path === "/api/chat/sessions/{session_id}") {
-        return Promise.resolve({ data: sessionWithProposal("s1", "Nebelhaus"), response: ok() });
+        return Promise.resolve(reply.get("/api/chat/sessions/{session_id}", 200, sessionWithProposal("s1", "Nebelhaus")));
       }
       return baseGet(path);
     });
@@ -1424,28 +1384,21 @@ describe("the subbar's CRUD doors (Task 4)", () => {
     let closeCalls = 0;
     api.GET.mockImplementation((path: string) => {
       if (path === "/api/chat/sessions/{session_id}") {
-        return Promise.resolve({ data: session, response: ok() });
+        return Promise.resolve(reply.get("/api/chat/sessions/{session_id}", 200, session));
       }
       return baseGet(path);
     });
     api.POST.mockImplementation((path: string) => {
       if (path === "/api/knowledge/entities") {
-        return Promise.resolve({
-          data: entityRow({ id: "e9", name: "Nebelhaus", type: "object" }),
-          response: new Response(null, { status: 201 }),
-        });
+        return Promise.resolve(reply.post("/api/knowledge/entities", 201, entityRow({ id: "e9", name: "Nebelhaus", type: "object" })));
       }
       if (path === "/api/chat/sessions/{session_id}/close") {
         closeCalls += 1;
         if (closeCalls === 1) {
           session = { ...session, closed_at: "2026-11-24T14:30:00Z" };
-          return Promise.resolve({ data: session, response: ok() });
+          return Promise.resolve(reply.post("/api/chat/sessions/{session_id}/close", 200, session));
         }
-        return Promise.resolve({
-          data: undefined,
-          error: { detail: { code: "provider-error", detail: "offline" } },
-          response: new Response(null, { status: 500 }),
-        });
+        return Promise.resolve(reply.post("/api/chat/sessions/{session_id}/close", 500, undefined));
       }
       throw new Error(`unexpected POST: ${path}`);
     });
@@ -1479,12 +1432,12 @@ describe("the subbar's CRUD doors (Task 4)", () => {
   it("a closed interview dialog leaves no prefill for the next manual door", async () => {
     api.GET.mockImplementation((path: string) => {
       if (path === "/api/chat/sessions/{session_id}") {
-        return Promise.resolve({ data: sessionWithProposal("s1", "Nebelhaus"), response: ok() });
+        return Promise.resolve(reply.get("/api/chat/sessions/{session_id}", 200, sessionWithProposal("s1", "Nebelhaus")));
       }
       if (path === "/api/chat/sessions") {
         // Production's shape: the open session is the list's, so the door's
         // truth and the URL agree on it.
-        return Promise.resolve({ data: { items: [sessionSummary("s1")] }, response: ok() });
+        return Promise.resolve(reply.get("/api/chat/sessions", 200, { items: [sessionSummary("s1")] }));
       }
       return baseGet(path);
     });

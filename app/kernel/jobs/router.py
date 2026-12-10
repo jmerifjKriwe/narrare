@@ -39,7 +39,21 @@ class JobRead(BaseModel):
     result: dict[str, object] | None
 
 
-@router.get("/{job_id}", response_model=JobRead)
+class JobErrorRead(BaseModel):
+    """The job read's refusal body: ``HTTPException`` nests its sentence
+    under ``detail`` — an absent or unowned job is this shape."""
+
+    detail: str
+
+
+@router.get(
+    "/{job_id}",
+    response_model=JobRead,
+    responses={
+        404: {"model": JobErrorRead, "description": "Job not found"},
+        500: {"description": "A server fault answers 500, with no body the client reads"},
+    },
+)
 async def get_job(job_id: UUID, session: SessionDep, user_id: UserDep) -> JobRead:
     """Return an owned job's state; absent and other users' jobs both raise HTTP 404."""
     job = await session.scalar(select(Job).where(Job.id == job_id, Job.user_id == user_id))
