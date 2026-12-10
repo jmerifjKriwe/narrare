@@ -158,7 +158,7 @@ test-e2e scope="affected" workers="":
     else
       echo "E2E on ${workers} worker(s)"
     fi
-    uv run pytest $paths -v -m e2e --timeout=240 --tracing=retain-on-failure --screenshot=only-on-failure -n "$workers"
+    uv run pytest $paths -v -m e2e --timeout=240 -n "$workers"
 
 # One E2E file, node or `-k` selection with the suite's own marker and timeout
 # (no affected resolver): just test-e2e-file <file> --lf — setup's suite is
@@ -170,7 +170,7 @@ test-e2e-file *args:
     #!/usr/bin/env bash
     set -euo pipefail
     rm -rf test-results
-    exec uv run pytest "$@" -v -m e2e --timeout=240 --tracing=retain-on-failure --screenshot=only-on-failure
+    exec uv run pytest "$@" -v -m e2e --timeout=240
 
 # Bounded Atheris run over the interchange parser: just fuzz 60 (seconds).
 # Seeds are fuzz/corpus; new units and a finding land in the gitignored
