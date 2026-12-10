@@ -47,7 +47,7 @@ from typing import TYPE_CHECKING, TypedDict
 import pytest
 from playwright.sync_api import Page, Route, expect
 
-from app.capabilities.writing.e2e.conftest import (
+from app.capabilities.writing.e2e.helpers import (
     DATABASE,
     SETUP_ANSWERS,
     create_chapter,
