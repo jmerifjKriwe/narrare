@@ -47,9 +47,9 @@ function ok(bodyVersion = "v-next") {
   return reply.put("/api/writing/scenes/{scene_id}", 200, sceneRow(bodyVersion));
 }
 function refused() {
-  return reply.put("/api/writing/scenes/{scene_id}", 422, {
-    detail: [{ loc: ["body", "body"], msg: "refused", type: "value_error" }],
-  });
+  // No body on the wire: the status alone must carry the failure (the
+  // hook's `!response.ok` guard — a populated error would pass without it).
+  return reply.put("/api/writing/scenes/{scene_id}", 500, undefined);
 }
 /** The other tab saved first: the stamp moved, the stored scene rides the 409. */
 function conflict() {

@@ -246,7 +246,7 @@ let putChapterAnswer: (chapterId: string, body: unknown) => Promise<ReturnType<t
 let putSceneAnswer: (sceneId: string, body: unknown) => Promise<
   | ReturnType<typeof reply.put<"/api/writing/scenes/{scene_id}", 200>>
   | ReturnType<typeof reply.put<"/api/writing/scenes/{scene_id}", 409>>
-  | ReturnType<typeof reply.put<"/api/writing/scenes/{scene_id}", 422>>
+  | ReturnType<typeof reply.put<"/api/writing/scenes/{scene_id}", 500>>
 >;
 let chapterOrderAnswer: (body: { chapter_ids: string[] }) => Promise<
   | ReturnType<typeof reply.put<"/api/writing/novels/{novel_id}/chapter-order", 204>>
@@ -769,7 +769,7 @@ describe("the leave guard (Kachel 10) — flush first, ask only on a failed writ
   });
 
   it("a failed save raises the guard on a switch — Bleiben stays, Verwerfen goes", async () => {
-    api.PUT.mockResolvedValue(reply.put("/api/writing/scenes/{scene_id}", 422, { detail: [{ loc: ["body", "body"], msg: "refused", type: "value_error" }] }));
+    api.PUT.mockResolvedValue(reply.put("/api/writing/scenes/{scene_id}", 500, undefined));
     await renderWorkspace();
     await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
     await typeIntoScene(" Ungesichert.");
@@ -794,7 +794,7 @@ describe("the leave guard (Kachel 10) — flush first, ask only on a failed writ
   });
 
   it("a failed save blocks a route leave — the resolver holds navigation until the answer", async () => {
-    api.PUT.mockResolvedValue(reply.put("/api/writing/scenes/{scene_id}", 422, { detail: [{ loc: ["body", "body"], msg: "refused", type: "value_error" }] }));
+    api.PUT.mockResolvedValue(reply.put("/api/writing/scenes/{scene_id}", 500, undefined));
     const router = await renderWorkspace();
     await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
     await typeIntoScene(" Ungesichert.");
@@ -1417,7 +1417,7 @@ describe("the continuation wiring (Task 16) — the page's own doors", () => {
   }, 15000);
 
   it("the leave guard is part of the editor's overlay state (#1012)", async () => {
-    api.PUT.mockResolvedValue(reply.put("/api/writing/scenes/{scene_id}", 422, { detail: [{ loc: ["body", "body"], msg: "refused", type: "value_error" }] }));
+    api.PUT.mockResolvedValue(reply.put("/api/writing/scenes/{scene_id}", 500, undefined));
     await renderWorkspace();
     await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
     await typeIntoScene(" Ungesichert.");
@@ -1538,7 +1538,7 @@ describe("the continuation wiring (Task 16) — the page's own doors", () => {
       'data: {"delta": "Der Nebel hob sich."}\n\n',
       "event: done\ndata: {}\n\n",
     ]);
-    putSceneAnswer = async () => reply.put("/api/writing/scenes/{scene_id}", 422, { detail: [{ loc: ["body", "body"], msg: "refused", type: "value_error" }] });
+    putSceneAnswer = async () => reply.put("/api/writing/scenes/{scene_id}", 500, undefined);
     await renderWorkspace();
     await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
     await typeIntoScene(" Ungesichert.");
@@ -1825,7 +1825,7 @@ describe("zen mode (Task 18) — F9 clears the desk, Esc returns (D19)", () => {
     await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
     await enterZen();
     await typeIntoProse(" Words.");
-    putSceneAnswer = async () => reply.put("/api/writing/scenes/{scene_id}", 422, { detail: [{ loc: ["body", "body"], msg: "refused", type: "value_error" }] });
+    putSceneAnswer = async () => reply.put("/api/writing/scenes/{scene_id}", 500, undefined);
     fireEvent.keyDown(document, { key: "Escape" });
     // The guard owns the room — the failed write asks before anything leaves.
     expect(await screen.findByRole("alertdialog")).toBeTruthy();
@@ -1997,7 +1997,7 @@ describe("the zen swap window (the Codacy fix) — the transition locks the live
     await renderWorkspace();
     await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
     await typeIntoProse(" Ungesichert.");
-    putSceneAnswer = async () => reply.put("/api/writing/scenes/{scene_id}", 422, { detail: [{ loc: ["body", "body"], msg: "refused", type: "value_error" }] });
+    putSceneAnswer = async () => reply.put("/api/writing/scenes/{scene_id}", 500, undefined);
     await pressZenKey("F9");
     await waitFor(() => expect(api.PUT).toHaveBeenCalled());
     // The failed flush keeps the room closed (the writer saves first) and
@@ -2311,9 +2311,7 @@ describe("the confirmed scene split — menu, atomic request, focus and one undo
   it("a failed flush keeps the panel open and cuts nothing", async () => {
     splitWorld();
     putSceneAnswer = async () =>
-      reply.put("/api/writing/scenes/{scene_id}", 422, {
-        detail: [{ loc: ["body", "body"], msg: "refused", type: "value_error" }],
-      });
+      reply.put("/api/writing/scenes/{scene_id}", 500, undefined);
     await renderWorkspace();
     await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
     await waitFor(() => expect(editorProps.instance).not.toBeNull());
@@ -2683,9 +2681,7 @@ describe("the confirmed scene split — menu, atomic request, focus and one undo
   it("a failed flush keeps the ask: discarding the guard opens the command on the target", async () => {
     splitWorld();
     putSceneAnswer = async () =>
-      reply.put("/api/writing/scenes/{scene_id}", 422, {
-        detail: [{ loc: ["body", "body"], msg: "refused", type: "value_error" }],
-      });
+      reply.put("/api/writing/scenes/{scene_id}", 500, undefined);
     await renderWorkspace();
     await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
     await waitFor(() => expect(editorProps.instance).not.toBeNull());
