@@ -19,19 +19,16 @@ vi.mock("@shell/lib/api/client", () => ({
   client: { GET: vi.fn(), POST: vi.fn(), PATCH: vi.fn(), PUT: vi.fn(), DELETE: vi.fn() },
 }));
 
-import { client } from "@shell/lib/api/client";
 import { useLanguageChoice } from "@shell/lib/language";
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
+import { apiMock, reply } from "@shell/lib/test/api";
 import { de, en } from "@shell/lib/test/catalogs";
+import { settings } from "@shell/lib/test/fixtures";
 
 import { GoalSetterDialog } from "./GoalSetter";
 
-const api = client as unknown as Record<"GET" | "PATCH" | "PUT", ReturnType<typeof vi.fn>>;
-
-function ok(): Response {
-  return new Response(null, { status: 200 });
-}
+const api = apiMock();
 
 function valueOf(el: HTMLElement): string {
   return (el as HTMLInputElement).value;
@@ -59,15 +56,24 @@ beforeEach(() => {
   applyLocale("de");
   api.GET.mockImplementation(async (path: string) => {
     if (path === "/api/settings") {
-      return { data: { locale: "de", theme: null, author_name: null, daily_goal_words: 500, email: null }, response: ok() };
+      return reply.get("/api/settings", 200, settings({ locale: "de", daily_goal_words: 500 }));
     }
     throw new Error(`unexpected GET: ${path}`);
   });
-  api.PATCH.mockResolvedValue({ data: {}, response: ok() });
-  api.PUT.mockImplementation(async (_path: string, init?: { body?: Record<string, unknown> }) => ({
-    data: { id: "c1", target_words: init?.body?.target_words ?? null },
-    response: ok(),
-  }));
+  api.PATCH.mockResolvedValue(reply.patch("/api/settings", 200, settings({ locale: "de", daily_goal_words: 500 })));
+  api.PUT.mockImplementation(async (_path: string, init?: { body?: Record<string, unknown> }) =>
+    reply.put("/api/writing/chapters/{chapter_id}", 200, {
+      id: "c1",
+      novel_id: "n1",
+      title: "Kapitel 1 — Der erste Schnee",
+      position: 0,
+      scene_count: 0,
+      target_words: (init?.body?.target_words as number | null | undefined) ?? null,
+      word_count: 0,
+      created_at: "2026-11-01T10:00:00Z",
+      updated_at: "2026-11-10T10:00:00Z",
+    }),
+  );
 });
 
 afterEach(() => {
@@ -176,7 +182,7 @@ describe("the locale the daily save carries — #933", () => {
   it("a stored follow-browser null still rides — the row's own answer, not an outage's", async () => {
     api.GET.mockImplementation(async (path: string) => {
       if (path === "/api/settings") {
-        return { data: { locale: null, theme: null, author_name: null, daily_goal_words: 500, email: null }, response: ok() };
+        return reply.get("/api/settings", 200, settings({ daily_goal_words: 500 }));
       }
       throw new Error(`unexpected GET: ${path}`);
     });
@@ -223,18 +229,15 @@ describe("the locale the daily save carries — #933", () => {
     api.GET.mockImplementation(async (path: string) => {
       if (path === "/api/settings") {
         if (held) return new Promise(() => {});
-        return {
-          data: { locale: storedLocale, theme: null, author_name: null, daily_goal_words: 500, email: null },
-          response: ok(),
-        };
+        return reply.get("/api/settings", 200, settings({ locale: storedLocale, daily_goal_words: 500 }));
       }
       throw new Error(`unexpected GET: ${path}`);
     });
     api.PATCH.mockImplementation(async (path: string, init?: { body?: Record<string, unknown> }) => {
       if (path !== "/api/settings") throw new Error(`unexpected PATCH: ${path}`);
-      if (init?.body && "daily_goal_words" in init.body) return { data: {}, response: ok() };
+      if (init?.body && "daily_goal_words" in init.body) return reply.patch("/api/settings", 200, settings({ locale: storedLocale, daily_goal_words: 500 }));
       storedLocale = (init?.body?.locale as string | null) ?? null;
-      return { data: {}, response: ok() };
+      return reply.patch("/api/settings", 200, settings({ locale: storedLocale, daily_goal_words: 500 }));
     });
     function ChoiceProbe() {
       const { choose } = useLanguageChoice();
@@ -311,7 +314,7 @@ describe("the shared discipline", () => {
   });
 
   it("a refused save keeps the answer and offers the retry", async () => {
-    api.PATCH.mockResolvedValueOnce({ data: undefined, response: new Response(null, { status: 500 }) });
+    api.PATCH.mockResolvedValueOnce(reply.patch("/api/settings", 422, { detail: [{ loc: ["body", "daily_goal_words"], msg: "refused", type: "value_error" }] }));
     renderWithOpener((openerId, onClose) => (
       <GoalSetterDialog kind="daily" initial={500} openerId={openerId} onClose={onClose} />
     ));

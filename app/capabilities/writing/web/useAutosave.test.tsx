@@ -15,33 +15,47 @@ vi.mock("@shell/lib/api/client", () => ({
   client: { GET: vi.fn(), POST: vi.fn(), PATCH: vi.fn(), PUT: vi.fn(), DELETE: vi.fn() },
 }));
 
-import { client } from "@shell/lib/api/client";
 import { queryClient } from "@shell/lib/query";
 import { getSaveStatus, setSaveStatus } from "@shell/lib/saveStatus";
+import { apiMock, reply } from "@shell/lib/test/api";
 
 import { AUTOSAVE_DELAY_MS, useAutosave } from "./useAutosave";
 
-const api = client as unknown as { PUT: ReturnType<typeof vi.fn> };
+const api = apiMock();
 const SCENE = "s1";
 const CHAPTER = "c1";
 const NOVEL = "n1";
 
-function ok(bodyVersion = "v-next") {
+/** The landed scene row as the PUT answers it; only the stamp varies. */
+function sceneRow(bodyVersion = "v-next") {
   return {
-    data: { body_version: bodyVersion },
-    error: undefined,
-    response: new Response(null, { status: 200 }),
+    id: SCENE,
+    chapter_id: CHAPTER,
+    title: "Szene",
+    body: "Prosa",
+    setting: null,
+    story_time: null,
+    position: 1,
+    word_count: 1,
+    body_version: bodyVersion,
+    created_at: "2026-11-01T10:00:00Z",
+    updated_at: "2026-11-10T10:00:00Z",
   };
 }
+
+function ok(bodyVersion = "v-next") {
+  return reply.put("/api/writing/scenes/{scene_id}", 200, sceneRow(bodyVersion));
+}
 function refused() {
-  return { error: { detail: "no" }, response: new Response(null, { status: 500 }) };
+  return reply.put("/api/writing/scenes/{scene_id}", 422, {
+    detail: [{ loc: ["body", "body"], msg: "refused", type: "value_error" }],
+  });
 }
 /** The other tab saved first: the stamp moved, the stored scene rides the 409. */
 function conflict() {
-  return {
-    error: { detail: { code: "scene_conflict", scene: { body_version: "v-other" } } },
-    response: new Response(null, { status: 409 }),
-  };
+  return reply.put("/api/writing/scenes/{scene_id}", 409, {
+    detail: { code: "scene_conflict", scene: sceneRow("v-other") },
+  });
 }
 
 /** A PUT whose answer the test holds — the in-flight window. */

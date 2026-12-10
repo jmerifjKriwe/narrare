@@ -66,11 +66,13 @@ vi.mock("./SceneEditor", async (importOriginal) => {
   };
 });
 
-import { client, type Activity, type Chapter, type Novel, type Scene, type Storyboard } from "@shell/lib/api/client";
+import type { Activity, Chapter, Novel, Scene, Storyboard } from "@shell/lib/api/client";
 import { capabilityRoutes } from "@shell/lib/generated/routes";
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient, takeNovelDeletedElsewhere } from "@shell/lib/query";
 import { rootRoute } from "@shell/routes/__root";
+import { apiMock, reply } from "@shell/lib/test/api";
+import { settings } from "@shell/lib/test/fixtures";
 import { de, en } from "@shell/lib/test/catalogs";
 
 import { AUTOSAVE_DELAY_MS } from "./useAutosave";
@@ -96,14 +98,7 @@ Range.prototype.getClientRects = function (): DOMRectList {
 };
 Range.prototype.getBoundingClientRect = () => zeroRect;
 
-const api = client as unknown as Record<
-  "GET" | "POST" | "PATCH" | "PUT" | "DELETE",
-  ReturnType<typeof vi.fn>
->;
-
-function ok(): Response {
-  return new Response(null, { status: 200 });
-}
+const api = apiMock();
 
 const NOVEL: Novel = {
   id: NOVEL_ID,
@@ -224,47 +219,72 @@ const STORYBOARD: Storyboard = {
 };
 
 /** What each read answers; a test scripts failures or other populations. */
-let novelAnswer: () => Promise<{ data?: unknown; response: Response }>;
-let chaptersAnswer: () => Promise<{ data?: unknown; response: Response }>;
-let scenesAnswer: (chapterId: string) => Promise<{ data?: unknown; response: Response }>;
-let activityAnswer: () => Promise<{ data?: unknown; response: Response }>;
-let storyboardAnswer: () => Promise<{ data?: unknown; response: Response }>;
+let novelAnswer: () => Promise<
+  | ReturnType<typeof reply.get<"/api/writing/novels/{novel_id}", 200>>
+  | ReturnType<typeof reply.get<"/api/writing/novels/{novel_id}", 404>>
+  | ReturnType<typeof reply.get<"/api/writing/novels/{novel_id}", 500>>
+>;
+let chaptersAnswer: () => Promise<ReturnType<typeof reply.get<"/api/writing/novels/{novel_id}/chapters", 200>>>;
+let scenesAnswer: (chapterId: string) => Promise<
+  | ReturnType<typeof reply.get<"/api/writing/chapters/{chapter_id}/scenes", 200>>
+  | ReturnType<typeof reply.get<"/api/writing/chapters/{chapter_id}/scenes", 500>>
+>;
+let activityAnswer: () => Promise<
+  | ReturnType<typeof reply.get<"/api/writing/activity", 200>>
+  | ReturnType<typeof reply.get<"/api/writing/activity", 422>>
+>;
+let storyboardAnswer: () => Promise<ReturnType<typeof reply.get<"/api/planning/novels/{novel_id}/storyboard", 200>>>;
 let setupComplete: boolean;
 
 // Task 13's write doors — each test scripts the answers it asserts on.
-let postChapterAnswer: () => Promise<{ data?: unknown; response: Response }>;
-let postSceneAnswer: (chapterId: string) => Promise<{ data?: unknown; response: Response }>;
-let putChapterAnswer: (chapterId: string, body: unknown) => Promise<{ data?: unknown; response: Response }>;
-let putSceneAnswer: (sceneId: string, body: unknown) => Promise<{ data?: unknown; response: Response }>;
-let chapterOrderAnswer: (body: { chapter_ids: string[] }) => Promise<{ data?: unknown; error?: unknown; response: Response }>;
-let sceneOrderAnswer: (chapterId: string, body: { ids: string[] }) => Promise<{ data?: unknown; error?: unknown; response: Response }>;
-let deleteChapterAnswer: (chapterId: string) => Promise<{ data?: unknown; response: Response }>;
-let deleteSceneAnswer: (sceneId: string) => Promise<{ data?: unknown; response: Response }>;
+let postChapterAnswer: () => Promise<
+  | ReturnType<typeof reply.post<"/api/writing/novels/{novel_id}/chapters", 201>>
+  | ReturnType<typeof reply.post<"/api/writing/novels/{novel_id}/chapters", 409>>
+>;
+let postSceneAnswer: (chapterId: string) => Promise<ReturnType<typeof reply.post<"/api/writing/chapters/{chapter_id}/scenes", 201>>>;
+let putChapterAnswer: (chapterId: string, body: unknown) => Promise<ReturnType<typeof reply.put<"/api/writing/chapters/{chapter_id}", 200>>>;
+let putSceneAnswer: (sceneId: string, body: unknown) => Promise<
+  | ReturnType<typeof reply.put<"/api/writing/scenes/{scene_id}", 200>>
+  | ReturnType<typeof reply.put<"/api/writing/scenes/{scene_id}", 409>>
+  | ReturnType<typeof reply.put<"/api/writing/scenes/{scene_id}", 422>>
+>;
+let chapterOrderAnswer: (body: { chapter_ids: string[] }) => Promise<
+  | ReturnType<typeof reply.put<"/api/writing/novels/{novel_id}/chapter-order", 204>>
+  | ReturnType<typeof reply.put<"/api/writing/novels/{novel_id}/chapter-order", 409>>
+  | ReturnType<typeof reply.put<"/api/writing/novels/{novel_id}/chapter-order", 404>>
+>;
+let sceneOrderAnswer: (chapterId: string, body: { ids: string[] }) => Promise<ReturnType<typeof reply.put<"/api/writing/chapters/{chapter_id}/scene-order", 204>>>;
+let deleteChapterAnswer: (chapterId: string) => Promise<ReturnType<typeof reply.delete<"/api/writing/chapters/{chapter_id}", 204>>>;
+let deleteSceneAnswer: (sceneId: string) => Promise<ReturnType<typeof reply.delete<"/api/writing/scenes/{scene_id}", 204>>>;
 let splitSceneAnswer: (
   sceneId: string,
   body: { title: string; before: string; after: string; expected_version?: string },
-) => Promise<{ data?: unknown; response: Response }>;
+) => Promise<
+  | ReturnType<typeof reply.post<"/api/writing/scenes/{scene_id}/split", 201>>
+  | ReturnType<typeof reply.post<"/api/writing/scenes/{scene_id}/split", 409>>
+  | ReturnType<typeof reply.post<"/api/writing/scenes/{scene_id}/split", 404>>
+>;
 let undoSplitAnswer: (
   sceneId: string,
   body: { body: string; next_scene_id: string },
-) => Promise<{ data?: unknown; response: Response }>;
+) => Promise<
+  | ReturnType<typeof reply.post<"/api/writing/scenes/{scene_id}/split/undo", 200>>
+  | ReturnType<typeof reply.post<"/api/writing/scenes/{scene_id}/split/undo", 409>>
+  | ReturnType<typeof reply.post<"/api/writing/scenes/{scene_id}/split/undo", 404>>
+>;
 
 const CH3: Chapter = { ...CH2, id: "c3", position: 2, title: "Drittes Kapitel", scene_count: 0, word_count: 0 };
 const NEW_CHAPTER: Chapter = { ...CH1, id: "c-new", position: 0, title: "", scene_count: 0, word_count: 0 };
 const NEW_SCENE: Scene = { ...S11, id: "s-new", chapter_id: "c-new", position: 1, title: "", body: "", word_count: 0 };
 
-function noContent(): Response {
-  return new Response(null, { status: 204 });
-}
-
 function scriptApi() {
   api.GET.mockImplementation(async (path: string, init?: { params?: { path?: Record<string, string> } }) => {
     if (path === "/api/settings") {
-      return { data: { locale: "de", theme: null, author_name: null, daily_goal_words: 500, email: null }, response: ok() };
+      return reply.get("/api/settings", 200, settings({ locale: "de", daily_goal_words: 500 }));
     }
-    if (path === "/api/writing/series") return { data: [], response: ok() };
-    if (path === "/api/setup/status") return { data: { complete: setupComplete }, response: ok() };
-    if (path === "/api/writing/novels") return { data: [NOVEL], response: ok() };
+    if (path === "/api/writing/series") return reply.get("/api/writing/series", 200, []);
+    if (path === "/api/setup/status") return reply.get("/api/setup/status", 200, { complete: setupComplete });
+    if (path === "/api/writing/novels") return reply.get("/api/writing/novels", 200, [NOVEL]);
     if (path === "/api/writing/novels/{novel_id}") return novelAnswer();
     if (path === "/api/writing/novels/{novel_id}/chapters") return chaptersAnswer();
     if (path === "/api/writing/chapters/{chapter_id}/scenes") {
@@ -274,7 +294,7 @@ function scriptApi() {
     if (path === "/api/planning/novels/{novel_id}/storyboard") return storyboardAnswer();
     // The dock header badge's findings read (W5 Task 2) — the shell's
     // seam, answered quiet so the workspace pins stay about the workspace.
-    if (path === "/api/knowledge/novels/{novel_id}/findings") return { data: [], response: ok() };
+    if (path === "/api/knowledge/novels/{novel_id}/findings") return reply.get("/api/knowledge/novels/{novel_id}/findings", 200, []);
     throw new Error(`unexpected request: ${path}`);
   });
   api.POST.mockImplementation(async (path: string, init?: { params?: { path?: Record<string, string> }; body?: Record<string, unknown> }) => {
@@ -357,30 +377,28 @@ beforeEach(() => {
   // TipTap's platform detection reads userAgent — the stub must carry it.
   vi.stubGlobal("navigator", { language: "de-DE", languages: ["de-DE"], userAgent: "jsdom" });
   setupComplete = true;
-  novelAnswer = async () => ({ data: NOVEL, response: ok() });
-  chaptersAnswer = async () => ({ data: [CH1, CH2], response: ok() });
-  scenesAnswer = async (chapterId) => ({
-    data: chapterId === "c1" ? [S11, S12] : chapterId === "c2" ? [S21] : [],
-    response: ok(),
-  });
-  activityAnswer = async () => ({ data: ACTIVITY, response: ok() });
-  storyboardAnswer = async () => ({ data: STORYBOARD, response: ok() });
-  postChapterAnswer = async () => ({ data: NEW_CHAPTER, response: ok() });
-  postSceneAnswer = async () => ({ data: NEW_SCENE, response: ok() });
-  putChapterAnswer = async (chapterId, body) => ({
-    data: { ...CH1, id: chapterId, ...(body as { title?: string }) },
-    response: ok(),
-  });
-  putSceneAnswer = async (sceneId, body) => ({
-    data: { ...S12, id: sceneId, ...(body as Partial<Scene>) },
-    response: ok(),
-  });
-  chapterOrderAnswer = async () => ({ data: undefined, response: noContent() });
-  sceneOrderAnswer = async () => ({ data: undefined, response: noContent() });
-  deleteChapterAnswer = async () => ({ data: undefined, response: noContent() });
-  deleteSceneAnswer = async () => ({ data: undefined, response: noContent() });
-  splitSceneAnswer = async () => ({ data: undefined, response: new Response(null, { status: 500 }) });
-  undoSplitAnswer = async () => ({ data: undefined, response: new Response(null, { status: 500 }) });
+  novelAnswer = async () => reply.get("/api/writing/novels/{novel_id}", 200, NOVEL);
+  chaptersAnswer = async () => reply.get("/api/writing/novels/{novel_id}/chapters", 200, [CH1, CH2]);
+  scenesAnswer = async (chapterId) =>
+    reply.get(
+      "/api/writing/chapters/{chapter_id}/scenes",
+      200,
+      chapterId === "c1" ? [S11, S12] : chapterId === "c2" ? [S21] : [],
+    );
+  activityAnswer = async () => reply.get("/api/writing/activity", 200, ACTIVITY);
+  storyboardAnswer = async () => reply.get("/api/planning/novels/{novel_id}/storyboard", 200, STORYBOARD);
+  postChapterAnswer = async () => reply.post("/api/writing/novels/{novel_id}/chapters", 201, NEW_CHAPTER);
+  postSceneAnswer = async () => reply.post("/api/writing/chapters/{chapter_id}/scenes", 201, NEW_SCENE);
+  putChapterAnswer = async (chapterId, body) =>
+    reply.put("/api/writing/chapters/{chapter_id}", 200, { ...CH1, id: chapterId, ...(body as { title?: string }) });
+  putSceneAnswer = async (sceneId, body) =>
+    reply.put("/api/writing/scenes/{scene_id}", 200, { ...S12, id: sceneId, ...(body as Partial<Scene>) });
+  chapterOrderAnswer = async () => reply.put("/api/writing/novels/{novel_id}/chapter-order", 204, undefined);
+  sceneOrderAnswer = async () => reply.put("/api/writing/chapters/{chapter_id}/scene-order", 204, undefined);
+  deleteChapterAnswer = async () => reply.delete("/api/writing/chapters/{chapter_id}", 204, undefined);
+  deleteSceneAnswer = async () => reply.delete("/api/writing/scenes/{scene_id}", 204, undefined);
+  splitSceneAnswer = async () => reply.post("/api/writing/scenes/{scene_id}/split", 404, { detail: "scene not found" });
+  undoSplitAnswer = async () => reply.post("/api/writing/scenes/{scene_id}/split/undo", 404, { detail: "scene not found" });
   editorProps.current = null;
   editorProps.instance = null;
   scriptApi();
@@ -588,7 +606,7 @@ describe("the phone drawers (#1011)", () => {
 
 describe("the empty faces", () => {
   it("the empty book invites the first chapter — the door live (Task 13)", async () => {
-    chaptersAnswer = async () => ({ data: [], response: ok() });
+    chaptersAnswer = async () => reply.get("/api/writing/novels/{novel_id}/chapters", 200, []);
     await renderWorkspace();
     expect(
       await screen.findByRole("heading", { level: 1, name: de["writing.workspace.emptyBook.editorTitle"] }),
@@ -602,8 +620,8 @@ describe("the empty faces", () => {
   });
 
   it("the empty chapter explains the scene — D16's real state, the door live", async () => {
-    chaptersAnswer = async () => ({ data: [{ ...CH1, scene_count: 0, word_count: 0 }], response: ok() });
-    scenesAnswer = async () => ({ data: [], response: ok() });
+    chaptersAnswer = async () => reply.get("/api/writing/novels/{novel_id}/chapters", 200, [{ ...CH1, scene_count: 0, word_count: 0 }]);
+    scenesAnswer = async () => reply.get("/api/writing/chapters/{chapter_id}/scenes", 200, []);
     await renderWorkspace();
     expect(
       await screen.findByRole("heading", { level: 1, name: de["writing.workspace.emptyChapter.title"] }),
@@ -614,11 +632,8 @@ describe("the empty faces", () => {
   });
 
   it("an empty chapter beside a populated one opens on the last-edited scene, and selects empty on click", async () => {
-    chaptersAnswer = async () => ({ data: [CH1, { ...CH2, scene_count: 0, word_count: 0 }], response: ok() });
-    scenesAnswer = async (chapterId) => ({
-      data: chapterId === "c1" ? [S11, S12] : [],
-      response: ok(),
-    });
+    chaptersAnswer = async () => reply.get("/api/writing/novels/{novel_id}/chapters", 200, [CH1, { ...CH2, scene_count: 0, word_count: 0 }]);
+    scenesAnswer = async (chapterId) => reply.get("/api/writing/chapters/{chapter_id}/scenes", 200, chapterId === "c1" ? [S11, S12] : []);
     await renderWorkspace();
     expect(
       await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" }),
@@ -638,7 +653,7 @@ describe("loading, error and the 404 degrade", () => {
     });
     novelAnswer = async () => {
       await gate;
-      return { data: NOVEL, response: ok() };
+      return reply.get("/api/writing/novels/{novel_id}", 200, NOVEL);
     };
     await renderWorkspace();
     expect(await screen.findByRole("status")).toBeTruthy();
@@ -654,9 +669,9 @@ describe("loading, error and the 404 degrade", () => {
     novelAnswer = async () => {
       if (failures > 0) {
         failures -= 1;
-        return { data: undefined, response: new Response(null, { status: 503 }) };
+        return reply.get("/api/writing/novels/{novel_id}", 500, undefined);
       }
-      return { data: NOVEL, response: ok() };
+      return reply.get("/api/writing/novels/{novel_id}", 200, NOVEL);
     };
     await renderWorkspace();
     // The round-2 corrected tile's copy, VERBATIM (d8e51c9d, PR #889 —
@@ -687,7 +702,7 @@ describe("loading, error and the 404 degrade", () => {
   });
 
   it("a language switch re-renders the novel failure that is on screen", async () => {
-    novelAnswer = async () => ({ data: undefined, response: new Response(null, { status: 503 }) });
+    novelAnswer = async () => reply.get("/api/writing/novels/{novel_id}", 500, undefined);
     await renderWorkspace();
 
     const alert = await screen.findByRole("alert");
@@ -696,8 +711,8 @@ describe("loading, error and the 404 degrade", () => {
     await waitFor(() => expect(screen.getByRole("alert").textContent).toContain(en["errors.server"]));
   });
 
-  it("a scene-list 503 names the server — never something unexpected", async () => {
-    scenesAnswer = async () => ({ data: undefined, response: new Response(null, { status: 503 }) });
+  it("a scene-list server fault names the server — never something unexpected", async () => {
+    scenesAnswer = async () => reply.get("/api/writing/chapters/{chapter_id}/scenes", 500, undefined);
     await renderWorkspace();
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain(de["errors.server"]);
@@ -706,7 +721,7 @@ describe("loading, error and the 404 degrade", () => {
   });
 
   it("a 404 degrades to the shelf with the deleted-elsewhere note", async () => {
-    novelAnswer = async () => ({ data: undefined, response: new Response(null, { status: 404 }) });
+    novelAnswer = async () => reply.get("/api/writing/novels/{novel_id}", 404, { detail: "novel not found" });
     const router = await renderWorkspace();
     await waitFor(() => expect(router.state.location.pathname).toBe("/"));
     // The shelf itself renders (its own reads answer from the script) and
@@ -754,7 +769,7 @@ describe("the leave guard (Kachel 10) — flush first, ask only on a failed writ
   });
 
   it("a failed save raises the guard on a switch — Bleiben stays, Verwerfen goes", async () => {
-    api.PUT.mockResolvedValue({ data: undefined, response: new Response(null, { status: 500 }) });
+    api.PUT.mockResolvedValue(reply.put("/api/writing/scenes/{scene_id}", 422, { detail: [{ loc: ["body", "body"], msg: "refused", type: "value_error" }] }));
     await renderWorkspace();
     await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
     await typeIntoScene(" Ungesichert.");
@@ -779,7 +794,7 @@ describe("the leave guard (Kachel 10) — flush first, ask only on a failed writ
   });
 
   it("a failed save blocks a route leave — the resolver holds navigation until the answer", async () => {
-    api.PUT.mockResolvedValue({ data: undefined, response: new Response(null, { status: 500 }) });
+    api.PUT.mockResolvedValue(reply.put("/api/writing/scenes/{scene_id}", 422, { detail: [{ loc: ["body", "body"], msg: "refused", type: "value_error" }] }));
     const router = await renderWorkspace();
     await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
     await typeIntoScene(" Ungesichert.");
@@ -821,8 +836,8 @@ describe("the create flow — D16's canonical new chapter", () => {
     // click, so the invalidation's ask lands on the post-write truth.
     let chapterCreated = false;
     let sceneCreated = false;
-    chaptersAnswer = async () => ({ data: chapterCreated ? [NEW_CHAPTER] : [], response: ok() });
-    scenesAnswer = async () => ({ data: sceneCreated ? [NEW_SCENE] : [], response: ok() });
+    chaptersAnswer = async () => reply.get("/api/writing/novels/{novel_id}/chapters", 200, chapterCreated ? [NEW_CHAPTER] : []);
+    scenesAnswer = async () => reply.get("/api/writing/chapters/{chapter_id}/scenes", 200, sceneCreated ? [NEW_SCENE] : []);
     await renderWorkspace();
     await screen.findByRole("heading", { level: 1, name: de["writing.workspace.emptyBook.editorTitle"] });
 
@@ -859,10 +874,7 @@ describe("the create flow — D16's canonical new chapter", () => {
     // visible (the select-a-chapter rule's discipline).
     fireEvent.click(screen.getByRole("button", { name: "Kapitel 1 einklappen" }));
     expect(screen.queryByText("Szene 1 · An Bord der Vanguard")).toBeNull();
-    scenesAnswer = async (chapterId) => ({
-      data: chapterId === "c1" ? [S11, S12, { ...NEW_SCENE, id: "s-new", chapter_id: "c1" }] : [S21],
-      response: ok(),
-    });
+    scenesAnswer = async (chapterId) => reply.get("/api/writing/chapters/{chapter_id}/scenes", 200, chapterId === "c1" ? [S11, S12, { ...NEW_SCENE, id: "s-new", chapter_id: "c1" }] : [S21]);
     fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.tree.newScene"] }));
     await waitFor(() => expect(api.POST).toHaveBeenCalled());
     expect(api.POST.mock.calls[0][1].params.path.chapter_id).toBe("c1");
@@ -873,17 +885,17 @@ describe("the create flow — D16's canonical new chapter", () => {
   });
 
   it("a refused create names the loss-free notice under the tree — the retry re-runs it", async () => {
-    postChapterAnswer = async () => ({ data: undefined, response: new Response(null, { status: 503 }) });
-    chaptersAnswer = async () => ({ data: [], response: ok() });
+    postChapterAnswer = async () => reply.post("/api/writing/novels/{novel_id}/chapters", 409, { detail: "setup required" });
+    chaptersAnswer = async () => reply.get("/api/writing/novels/{novel_id}/chapters", 200, []);
     await renderWorkspace();
     await screen.findByRole("heading", { level: 1, name: de["writing.workspace.emptyBook.editorTitle"] });
     fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.emptyBook.action"] }));
     const notice = await screen.findByTestId("explorer-notice");
     expect(within(notice).getByText(de["writing.workspace.crud.createChapterError"])).toBeTruthy();
     // The retry re-runs the very create; the landed chapter opens its face.
-    postChapterAnswer = async () => ({ data: NEW_CHAPTER, response: ok() });
-    chaptersAnswer = async () => ({ data: [NEW_CHAPTER], response: ok() });
-    scenesAnswer = async () => ({ data: [], response: ok() });
+    postChapterAnswer = async () => reply.post("/api/writing/novels/{novel_id}/chapters", 201, NEW_CHAPTER);
+    chaptersAnswer = async () => reply.get("/api/writing/novels/{novel_id}/chapters", 200, [NEW_CHAPTER]);
+    scenesAnswer = async () => reply.get("/api/writing/chapters/{chapter_id}/scenes", 200, []);
     fireEvent.click(within(notice).getByRole("button", { name: de["writing.shelf.error.retry"] }));
     // (the answers above were switched before the retry click — the
     // invalidation's refetch reads the post-create world)
@@ -904,8 +916,8 @@ describe("the delete flows — always allowed, the cascade honest", () => {
   }
 
   it("the last scene goes — the chapter stands empty (D16), the counts read zero", async () => {
-    chaptersAnswer = async () => ({ data: [{ ...CH1, scene_count: 1, word_count: 342 }], response: ok() });
-    scenesAnswer = async () => ({ data: [S11], response: ok() });
+    chaptersAnswer = async () => reply.get("/api/writing/novels/{novel_id}/chapters", 200, [{ ...CH1, scene_count: 1, word_count: 342 }]);
+    scenesAnswer = async () => reply.get("/api/writing/chapters/{chapter_id}/scenes", 200, [S11]);
     await renderWorkspace();
     await screen.findByRole("heading", { level: 1, name: "An Bord der Vanguard" });
 
@@ -915,8 +927,8 @@ describe("the delete flows — always allowed, the cascade honest", () => {
     expect(
       within(dialog).getByText("«An Bord der Vanguard» wird endgültig gelöscht. Das Kapitel bleibt bestehen."),
     ).toBeTruthy();
-    chaptersAnswer = async () => ({ data: [{ ...CH1, scene_count: 0, word_count: 0 }], response: ok() });
-    scenesAnswer = async () => ({ data: [], response: ok() });
+    chaptersAnswer = async () => reply.get("/api/writing/novels/{novel_id}/chapters", 200, [{ ...CH1, scene_count: 0, word_count: 0 }]);
+    scenesAnswer = async () => reply.get("/api/writing/chapters/{chapter_id}/scenes", 200, []);
     fireEvent.click(within(dialog).getByRole("button", { name: de["writing.workspace.crud.deleteConfirm"] }));
     await waitFor(() => expect(api.DELETE).toHaveBeenCalled());
     expect(api.DELETE.mock.calls[0][0]).toBe("/api/writing/scenes/{scene_id}");
@@ -955,8 +967,8 @@ describe("the delete flows — always allowed, the cascade honest", () => {
 
       await openSceneMenu(/Szene 2 · Das Signal im Permafrost/);
       fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.tree.delete"] }));
-      chaptersAnswer = async () => ({ data: [{ ...CH1, scene_count: 1, word_count: 342 }, CH2], response: ok() });
-      scenesAnswer = async (chapterId) => ({ data: chapterId === "c1" ? [S11] : [S21], response: ok() });
+      chaptersAnswer = async () => reply.get("/api/writing/novels/{novel_id}/chapters", 200, [{ ...CH1, scene_count: 1, word_count: 342 }, CH2]);
+      scenesAnswer = async (chapterId) => reply.get("/api/writing/chapters/{chapter_id}/scenes", 200, chapterId === "c1" ? [S11] : [S21]);
       fireEvent.click(
         await screen.findByRole("button", { name: de["writing.workspace.crud.deleteConfirm"] }),
       );
@@ -1007,8 +1019,8 @@ describe("the delete flows — always allowed, the cascade honest", () => {
     expect(
       within(dialog).getByText("«Ghost in the Machine» wird mit 2 Szenen endgültig gelöscht."),
     ).toBeTruthy();
-    chaptersAnswer = async () => ({ data: [{ ...CH2, position: 0 }], response: ok() });
-    scenesAnswer = async () => ({ data: [S21], response: ok() });
+    chaptersAnswer = async () => reply.get("/api/writing/novels/{novel_id}/chapters", 200, [{ ...CH2, position: 0 }]);
+    scenesAnswer = async () => reply.get("/api/writing/chapters/{chapter_id}/scenes", 200, [S21]);
     fireEvent.click(within(dialog).getByRole("button", { name: de["writing.workspace.crud.deleteConfirm"] }));
     await waitFor(() => expect(api.DELETE).toHaveBeenCalled());
     expect(api.DELETE.mock.calls[0][0]).toBe("/api/writing/chapters/{chapter_id}");
@@ -1021,8 +1033,8 @@ describe("the delete flows — always allowed, the cascade honest", () => {
     // The last chapter goes — the empty book's invitation stands.
     fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.tree.chapterOptions"] }));
     fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.tree.delete"] }));
-    chaptersAnswer = async () => ({ data: [], response: ok() });
-    scenesAnswer = async () => ({ data: [], response: ok() });
+    chaptersAnswer = async () => reply.get("/api/writing/novels/{novel_id}/chapters", 200, []);
+    scenesAnswer = async () => reply.get("/api/writing/chapters/{chapter_id}/scenes", 200, []);
     fireEvent.click(
       await screen.findByRole("button", { name: de["writing.workspace.crud.deleteConfirm"] }),
     );
@@ -1051,7 +1063,7 @@ describe("rename and metadata — the dialog round-trips", () => {
     fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.tree.rename"] }));
     const input = await screen.findByRole("textbox", { name: de["writing.workspace.crud.titleLabel"] });
     fireEvent.change(input, { target: { value: "Der neue Name" } });
-    chaptersAnswer = async () => ({ data: [{ ...CH1, title: "Der neue Name" }, CH2], response: ok() });
+    chaptersAnswer = async () => reply.get("/api/writing/novels/{novel_id}/chapters", 200, [{ ...CH1, title: "Der neue Name" }, CH2]);
     fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.crud.save"] }));
     await waitFor(() => expect(api.PUT).toHaveBeenCalled());
     expect(api.PUT.mock.calls[0][0]).toBe("/api/writing/chapters/{chapter_id}");
@@ -1072,10 +1084,7 @@ describe("rename and metadata — the dialog round-trips", () => {
     const storyTime = screen.getByRole("textbox", { name: de["writing.workspace.crud.storyTimeLabel"] });
     fireEvent.change(setting, { target: { value: "" } });
     fireEvent.change(storyTime, { target: { value: "" } });
-    scenesAnswer = async (chapterId) => ({
-      data: chapterId === "c1" ? [S11, { ...S12, setting: null, story_time: null }] : [S21],
-      response: ok(),
-    });
+    scenesAnswer = async (chapterId) => reply.get("/api/writing/chapters/{chapter_id}/scenes", 200, chapterId === "c1" ? [S11, { ...S12, setting: null, story_time: null }] : [S21]);
     fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.crud.save"] }));
     await waitFor(() => expect(api.PUT).toHaveBeenCalled());
     expect(api.PUT.mock.calls[0][1].body).toEqual({
@@ -1092,10 +1101,7 @@ describe("rename and metadata — the dialog round-trips", () => {
       await screen.findByRole("textbox", { name: de["writing.workspace.crud.settingLabel"] }),
       { target: { value: "  Hafen bei Nacht  " } },
     );
-    scenesAnswer = async (chapterId) => ({
-      data: chapterId === "c1" ? [S11, { ...S12, setting: "Hafen bei Nacht", story_time: null }] : [S21],
-      response: ok(),
-    });
+    scenesAnswer = async (chapterId) => reply.get("/api/writing/chapters/{chapter_id}/scenes", 200, chapterId === "c1" ? [S11, { ...S12, setting: "Hafen bei Nacht", story_time: null }] : [S21]);
     fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.crud.save"] }));
     await waitFor(() => expect(api.PUT).toHaveBeenCalledTimes(2));
     expect(api.PUT.mock.calls[1][1].body.setting).toBe("Hafen bei Nacht");
@@ -1117,7 +1123,7 @@ describe("the reorder contract — optimistic, the 409 honest, the retry real", 
       await new Promise<void>((resolve) => {
         release = resolve;
       });
-      return { data: undefined, response: noContent() };
+      return reply.put("/api/writing/novels/{novel_id}/chapter-order", 204, undefined);
     };
     await renderWorkspace();
     await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
@@ -1148,11 +1154,10 @@ describe("the reorder contract — optimistic, the 409 honest, the retry real", 
   });
 
   it("a 409 whose stored ids the cache holds reverts to them — no refetch, the notice stands", async () => {
-    chapterOrderAnswer = async () => ({
-      data: undefined,
-      error: { detail: { code: "order_mismatch", chapter_ids: ["c1", "c2"] } },
-      response: new Response(null, { status: 409 }),
-    });
+    chapterOrderAnswer = async () =>
+      reply.put("/api/writing/novels/{novel_id}/chapter-order", 409, {
+        detail: { code: "order_mismatch", chapter_ids: ["c1", "c2"] },
+      });
     await renderWorkspace();
     await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
     const getsBefore = api.GET.mock.calls.filter(
@@ -1170,18 +1175,14 @@ describe("the reorder contract — optimistic, the 409 honest, the retry real", 
   });
 
   it("a 409 naming a row the cache lacks refetches the truth — the second tab's chapter appears", async () => {
-    chapterOrderAnswer = async () => ({
-      data: undefined,
-      error: { detail: { code: "order_mismatch", chapter_ids: ["c1", "c2", "c3"] } },
-      response: new Response(null, { status: 409 }),
-    });
+    chapterOrderAnswer = async () =>
+      reply.put("/api/writing/novels/{novel_id}/chapter-order", 409, {
+        detail: { code: "order_mismatch", chapter_ids: ["c1", "c2", "c3"] },
+      });
     await renderWorkspace();
     await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
-    chaptersAnswer = async () => ({ data: [CH1, CH2, CH3], response: ok() });
-    scenesAnswer = async (chapterId) => ({
-      data: chapterId === "c1" ? [S11, S12] : chapterId === "c2" ? [S21] : [],
-      response: ok(),
-    });
+    chaptersAnswer = async () => reply.get("/api/writing/novels/{novel_id}/chapters", 200, [CH1, CH2, CH3]);
+    scenesAnswer = async (chapterId) => reply.get("/api/writing/chapters/{chapter_id}/scenes", 200, chapterId === "c1" ? [S11, S12] : chapterId === "c2" ? [S21] : []);
     fireEvent.keyDown(screen.getByRole("button", { name: "Kapitel 1 verschieben" }), { key: "ArrowDown" });
     expect(await screen.findByText("Kapitel 3 — Drittes Kapitel")).toBeTruthy();
     expect(screen.getByTestId("explorer-notice")).toBeTruthy();
@@ -1207,9 +1208,9 @@ describe("the reorder contract — optimistic, the 409 honest, the retry real", 
     chapterOrderAnswer = async () => {
       if (failures > 0) {
         failures -= 1;
-        return { data: undefined, response: new Response(null, { status: 503 }) };
+        return reply.put("/api/writing/novels/{novel_id}/chapter-order", 404, { detail: "not found" });
       }
-      return { data: undefined, response: noContent() };
+      return reply.put("/api/writing/novels/{novel_id}/chapter-order", 204, undefined);
     };
     await renderWorkspace();
     await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
@@ -1226,7 +1227,7 @@ describe("the reorder contract — optimistic, the 409 honest, the retry real", 
   });
 
   it("the notice dismisses — the tree stands as it is", async () => {
-    chapterOrderAnswer = async () => ({ data: undefined, response: new Response(null, { status: 503 }) });
+    chapterOrderAnswer = async () => reply.put("/api/writing/novels/{novel_id}/chapter-order", 404, { detail: "not found" });
     await renderWorkspace();
     await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
     fireEvent.keyDown(screen.getByRole("button", { name: "Kapitel 1 verschieben" }), { key: "ArrowDown" });
@@ -1416,7 +1417,7 @@ describe("the continuation wiring (Task 16) — the page's own doors", () => {
   }, 15000);
 
   it("the leave guard is part of the editor's overlay state (#1012)", async () => {
-    api.PUT.mockResolvedValue({ data: undefined, response: new Response(null, { status: 500 }) });
+    api.PUT.mockResolvedValue(reply.put("/api/writing/scenes/{scene_id}", 422, { detail: [{ loc: ["body", "body"], msg: "refused", type: "value_error" }] }));
     await renderWorkspace();
     await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
     await typeIntoScene(" Ungesichert.");
@@ -1502,7 +1503,7 @@ describe("the continuation wiring (Task 16) — the page's own doors", () => {
     const order: string[] = [];
     putSceneAnswer = async (sceneId, body) => {
       order.push("put");
-      return { data: { ...S12, id: sceneId, ...(body as Partial<Scene>) }, response: ok() };
+      return reply.put("/api/writing/scenes/{scene_id}", 200, { ...S12, id: sceneId, ...(body as Partial<Scene>) });
     };
     const encoder = new TextEncoder();
     const stream = new ReadableStream<Uint8Array>({
@@ -1537,7 +1538,7 @@ describe("the continuation wiring (Task 16) — the page's own doors", () => {
       'data: {"delta": "Der Nebel hob sich."}\n\n',
       "event: done\ndata: {}\n\n",
     ]);
-    putSceneAnswer = async () => ({ data: undefined, response: new Response(null, { status: 500 }) });
+    putSceneAnswer = async () => reply.put("/api/writing/scenes/{scene_id}", 422, { detail: [{ loc: ["body", "body"], msg: "refused", type: "value_error" }] });
     await renderWorkspace();
     await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
     await typeIntoScene(" Ungesichert.");
@@ -1575,14 +1576,11 @@ describe("the continuation wiring (Task 16) — the page's own doors", () => {
  *  Shared by the zen legs and the swap-window legs below. */
 function liveBodyWorld() {
   let s12Body = S12.body;
-  scenesAnswer = async (chapterId) => ({
-    data: chapterId === "c1" ? [S11, { ...S12, body: s12Body }] : chapterId === "c2" ? [S21] : [],
-    response: ok(),
-  });
+  scenesAnswer = async (chapterId) => reply.get("/api/writing/chapters/{chapter_id}/scenes", 200, chapterId === "c1" ? [S11, { ...S12, body: s12Body }] : chapterId === "c2" ? [S21] : []);
   putSceneAnswer = async (sceneId, body) => {
     const carried = (body as { body?: string }).body;
     if (sceneId === "s12" && typeof carried === "string") s12Body = carried;
-    return { data: { ...S12, id: sceneId, ...(body as Partial<Scene>) }, response: ok() };
+    return reply.put("/api/writing/scenes/{scene_id}", 200, { ...S12, id: sceneId, ...(body as Partial<Scene>) });
   };
 }
 
@@ -1721,7 +1719,7 @@ describe("zen mode (Task 18) — F9 clears the desk, Esc returns (D19)", () => {
   });
 
   it("F9 without a scene does nothing — the empty book keeps its face", async () => {
-    chaptersAnswer = async () => ({ data: [], response: ok() });
+    chaptersAnswer = async () => reply.get("/api/writing/novels/{novel_id}/chapters", 200, []);
     await renderWorkspace();
     await screen.findByRole("heading", { level: 1, name: de["writing.workspace.emptyBook.editorTitle"] });
     await pressZenKey("F9");
@@ -1827,7 +1825,7 @@ describe("zen mode (Task 18) — F9 clears the desk, Esc returns (D19)", () => {
     await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
     await enterZen();
     await typeIntoProse(" Words.");
-    putSceneAnswer = async () => ({ data: undefined, response: new Response(null, { status: 503 }) });
+    putSceneAnswer = async () => reply.put("/api/writing/scenes/{scene_id}", 422, { detail: [{ loc: ["body", "body"], msg: "refused", type: "value_error" }] });
     fireEvent.keyDown(document, { key: "Escape" });
     // The guard owns the room — the failed write asks before anything leaves.
     expect(await screen.findByRole("alertdialog")).toBeTruthy();
@@ -1888,7 +1886,7 @@ describe("zen mode (Task 18) — F9 clears the desk, Esc returns (D19)", () => {
   });
 
   it("an unavailable aggregate keeps the neutral in the counter — never an invented today", async () => {
-    activityAnswer = async () => ({ data: undefined, response: new Response(null, { status: 503 }) });
+    activityAnswer = async () => reply.get("/api/writing/activity", 422, { detail: [{ loc: ["query", "days"], msg: "unavailable", type: "value_error" }] });
     await renderWorkspace();
     await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
     await enterZen();
@@ -1999,7 +1997,7 @@ describe("the zen swap window (the Codacy fix) — the transition locks the live
     await renderWorkspace();
     await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
     await typeIntoProse(" Ungesichert.");
-    putSceneAnswer = async () => ({ data: undefined, response: new Response(null, { status: 503 }) });
+    putSceneAnswer = async () => reply.put("/api/writing/scenes/{scene_id}", 422, { detail: [{ loc: ["body", "body"], msg: "refused", type: "value_error" }] });
     await pressZenKey("F9");
     await waitFor(() => expect(api.PUT).toHaveBeenCalled());
     // The failed flush keeps the room closed (the writer saves first) and
@@ -2036,8 +2034,8 @@ describe("book settings and the goal setters (Task 19) — the page's doors", ()
   it("a settings save rides the novel PATCH and the shelf family refetches", async () => {
     api.PATCH.mockImplementation(async (path: string, init?: { body?: Record<string, unknown> }) => {
       if (path === "/api/writing/novels/{novel_id}") {
-        novelAnswer = async () => ({ data: { ...NOVEL, ...(init?.body ?? {}) }, response: ok() });
-        return { data: { ...NOVEL, ...(init?.body ?? {}) }, response: ok() };
+        novelAnswer = async () => reply.get("/api/writing/novels/{novel_id}", 200, { ...NOVEL, ...(init?.body ?? {}) });
+        return reply.patch("/api/writing/novels/{novel_id}", 200, { ...NOVEL, ...(init?.body ?? {}) });
       }
       throw new Error(`unexpected PATCH: ${path}`);
     });
@@ -2055,7 +2053,7 @@ describe("book settings and the goal setters (Task 19) — the page's doors", ()
   }, 15000);
 
   it("the ring's setter opens the daily goal dialog — the save rides the settings PATCH", async () => {
-    api.PATCH.mockResolvedValue({ data: {}, response: ok() });
+    api.PATCH.mockResolvedValue(reply.patch("/api/settings", 200, settings({ locale: "de", daily_goal_words: 500 })));
     await renderWorkspace();
     await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
     const ring = screen.getByTestId("explorer-ring");
@@ -2089,12 +2087,9 @@ describe("book settings and the goal setters (Task 19) — the page's doors", ()
     fireEvent.click(within(ribbon).getByRole("button", { name: de["writing.workspace.ribbon.targetEdit"] }));
     const field = await screen.findByLabelText(de["writing.workspace.goal.chapterLabel"]);
     fireEvent.change(field, { target: { value: "1000" } });
-    putChapterAnswer = async (chapterId, body) => ({
-      data: { ...(chapterId === "c1" ? CH1 : CH2), ...(body as { target_words?: number | null }) },
-      response: ok(),
-    });
+    putChapterAnswer = async (chapterId, body) => reply.put("/api/writing/chapters/{chapter_id}", 200, { ...(chapterId === "c1" ? CH1 : CH2), ...(body as { target_words?: number | null }) });
     // The structure refetch reads the changed row — the goal stands.
-    chaptersAnswer = async () => ({ data: [{ ...CH1, target_words: 1000 }, CH2], response: ok() });
+    chaptersAnswer = async () => reply.get("/api/writing/novels/{novel_id}/chapters", 200, [{ ...CH1, target_words: 1000 }, CH2]);
     fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.crud.save"] }));
     await waitFor(() => expect(api.PUT).toHaveBeenCalled());
     const call = api.PUT.mock.calls.find((entry) => entry[0] === "/api/writing/chapters/{chapter_id}");
@@ -2127,10 +2122,7 @@ describe("the confirmed scene split — menu, atomic request, focus and one undo
    *  panel carries the title. */
   function splitWorld() {
     let rows: Scene[] = [S11, { ...S12, body: ORIGINAL }];
-    scenesAnswer = async (chapterId) => ({
-      data: chapterId === "c1" ? rows : chapterId === "c2" ? [S21] : [],
-      response: ok(),
-    });
+    scenesAnswer = async (chapterId) => reply.get("/api/writing/chapters/{chapter_id}/scenes", 200, chapterId === "c1" ? rows : chapterId === "c2" ? [S21] : []);
     splitSceneAnswer = async (sceneId, body) => {
       const base = sceneId === "s11" ? S11 : { ...S12, body: ORIGINAL };
       const scene: Scene = {
@@ -2150,7 +2142,7 @@ describe("the confirmed scene split — menu, atomic request, focus and one undo
       // The refetches after the split must answer the committed world, not
       // the pre-split rows: the cache write is reconciled by a fresh read.
       rows = splitScenesInCache(rows, scene, created);
-      return { data: { scene, created }, response: new Response(null, { status: 201 }) };
+      return reply.post("/api/writing/scenes/{scene_id}/split", 201, { scene, created });
     };
     undoSplitAnswer = async (sceneId) => {
       const restored: Scene = {
@@ -2158,10 +2150,7 @@ describe("the confirmed scene split — menu, atomic request, focus and one undo
         body_version: "v-undone",
       };
       rows = undoSplitScenesInCache(rows, restored, `${sceneId}-split`);
-      return {
-        data: restored,
-        response: ok(),
-      };
+      return reply.post("/api/writing/scenes/{scene_id}/split/undo", 200, restored);
     };
   }
 
@@ -2233,15 +2222,11 @@ describe("the confirmed scene split — menu, atomic request, focus and one undo
     // A background refetch moves the cached row's stamp. The live document
     // was initialized from v-s12 and was never saved, so its guard must stay
     // v-s12; sending the cache's v-other would overwrite the other writer.
-    scenesAnswer = async (chapterId) => ({
-      data:
-        chapterId === "c1"
+    scenesAnswer = async (chapterId) => reply.get("/api/writing/chapters/{chapter_id}/scenes", 200, chapterId === "c1"
           ? [S11, { ...S12, body: ORIGINAL, body_version: "v-other" }]
           : chapterId === "c2"
             ? [S21]
-            : [],
-      response: ok(),
-    });
+            : []);
     await act(async () => {
       await queryClient.invalidateQueries({ queryKey: ["scenes", "c1"] });
     });
@@ -2252,10 +2237,10 @@ describe("the confirmed scene split — menu, atomic request, focus and one undo
 
     // The stale split is refused: the server's stored version is not the
     // one the document carries.
-    splitSceneAnswer = async () => ({
-      data: undefined,
-      response: new Response(null, { status: 409 }),
-    });
+    splitSceneAnswer = async () =>
+      reply.post("/api/writing/scenes/{scene_id}/split", 409, {
+        detail: { code: "scene_conflict", scene: { ...S12, body: ORIGINAL, body_version: "v-other" } },
+      });
     await openSceneMenu(/Szene 2 · Das Signal im Permafrost/);
     fireEvent.click(screen.getByRole("button", { name: SPLIT }));
     fireEvent.click(await screen.findByRole("button", { name: CONFIRM }));
@@ -2274,10 +2259,8 @@ describe("the confirmed scene split — menu, atomic request, focus and one undo
 
   it("a refused split keeps the editor's body and names the failure in the open panel", async () => {
     splitWorld();
-    splitSceneAnswer = async () => ({
-      data: undefined,
-      response: new Response(null, { status: 500 }),
-    });
+    splitSceneAnswer = async () =>
+      reply.post("/api/writing/scenes/{scene_id}/split", 404, { detail: "scene not found" });
     await renderWorkspace();
     await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
     await waitFor(() => expect(editorProps.instance).not.toBeNull());
@@ -2301,10 +2284,7 @@ describe("the confirmed scene split — menu, atomic request, focus and one undo
     splitWorld();
     // The flush advances the stamp; the split must carry the landed one, not
     // the document's pre-flush version.
-    putSceneAnswer = async (sceneId, body) => ({
-      data: { ...S12, id: sceneId, body: (body as { body: string }).body, body_version: "v-flushed" },
-      response: ok(),
-    });
+    putSceneAnswer = async (sceneId, body) => reply.put("/api/writing/scenes/{scene_id}", 200, { ...S12, id: sceneId, body: (body as { body: string }).body, body_version: "v-flushed" });
     await renderWorkspace();
     await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
     await waitFor(() => expect(editorProps.instance).not.toBeNull());
@@ -2330,10 +2310,10 @@ describe("the confirmed scene split — menu, atomic request, focus and one undo
 
   it("a failed flush keeps the panel open and cuts nothing", async () => {
     splitWorld();
-    putSceneAnswer = async () => ({
-      data: undefined,
-      response: new Response(null, { status: 500 }),
-    });
+    putSceneAnswer = async () =>
+      reply.put("/api/writing/scenes/{scene_id}", 422, {
+        detail: [{ loc: ["body", "body"], msg: "refused", type: "value_error" }],
+      });
     await renderWorkspace();
     await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
     await waitFor(() => expect(editorProps.instance).not.toBeNull());
@@ -2356,10 +2336,10 @@ describe("the confirmed scene split — menu, atomic request, focus and one undo
 
   it("a conflict on the pre-split flush names the split's conflict copy", async () => {
     splitWorld();
-    putSceneAnswer = async () => ({
-      data: undefined,
-      response: new Response(null, { status: 409 }),
-    });
+    putSceneAnswer = async () =>
+      reply.put("/api/writing/scenes/{scene_id}", 409, {
+        detail: { code: "scene_conflict", scene: { ...S12, body_version: "v-other" } },
+      });
     await renderWorkspace();
     await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
     await waitFor(() => expect(editorProps.instance).not.toBeNull());
@@ -2390,12 +2370,9 @@ describe("the confirmed scene split — menu, atomic request, focus and one undo
         word_count: 0,
         body_version: "v-split-new",
       };
-      return { data: { scene, created: splitCreated }, response: new Response(null, { status: 201 }) };
+      return reply.post("/api/writing/scenes/{scene_id}/split", 201, { scene, created: splitCreated });
     };
-    putSceneAnswer = async (sceneId, body) => ({
-      data: { ...S12, id: sceneId, body: (body as { body: string }).body, body_version: "v-flushed" },
-      response: ok(),
-    });
+    putSceneAnswer = async (sceneId, body) => reply.put("/api/writing/scenes/{scene_id}", 200, { ...S12, id: sceneId, body: (body as { body: string }).body, body_version: "v-flushed" });
 
     let c1Reads = 0;
     let releaseStale!: () => void;
@@ -2404,27 +2381,24 @@ describe("the confirmed scene split — menu, atomic request, focus and one undo
       releaseStale = resolve;
     });
     scenesAnswer = async (chapterId) => {
-      if (chapterId === "c2") return { data: [S21], response: ok() };
-      if (chapterId !== "c1") return { data: [], response: ok() };
+      if (chapterId === "c2") return reply.get("/api/writing/chapters/{chapter_id}/scenes", 200, [S21]);
+      if (chapterId !== "c1") return reply.get("/api/writing/chapters/{chapter_id}/scenes", 200, []);
       c1Reads += 1;
       if (c1Reads === 1) {
-        return { data: [S11, { ...S12, body: ORIGINAL }], response: ok() };
+        return reply.get("/api/writing/chapters/{chapter_id}/scenes", 200, [S11, { ...S12, body: ORIGINAL }]);
       }
       if (c1Reads === 2) {
         // The flush's save invalidated the scene key; this refetch carries
         // the pre-split rows and lands only after the split has answered.
         await staleGate;
         staleResolved = true;
-        return { data: [S11, { ...S12, body: ORIGINAL }], response: ok() };
+        return reply.get("/api/writing/chapters/{chapter_id}/scenes", 200, [S11, { ...S12, body: ORIGINAL }]);
       }
-      return {
-        data: [
-          S11,
-          { ...S12, body: splitBefore, body_version: "v-split-old" },
-          ...(splitCreated === null ? [] : [splitCreated]),
-        ],
-        response: ok(),
-      };
+      return reply.get("/api/writing/chapters/{chapter_id}/scenes", 200, [
+        S11,
+        { ...S12, body: splitBefore, body_version: "v-split-old" },
+        ...(splitCreated === null ? [] : [splitCreated]),
+      ]);
     };
 
     await renderWorkspace();
@@ -2469,14 +2443,11 @@ describe("the confirmed scene split — menu, atomic request, focus and one undo
     let currentRows: Scene[] = [S11, { ...S12, body: ORIGINAL }];
     splitSceneAnswer = async () => {
       currentRows = [S11, splitRow, createdRow];
-      return {
-        data: { scene: splitRow, created: createdRow },
-        response: new Response(null, { status: 201 }),
-      };
+      return reply.post("/api/writing/scenes/{scene_id}/split", 201, { scene: splitRow, created: createdRow });
     };
     undoSplitAnswer = async () => {
       currentRows = [S11, undoneRow];
-      return { data: undoneRow, response: ok() };
+      return reply.post("/api/writing/scenes/{scene_id}/split/undo", 200, undoneRow);
     };
 
     let c1Reads = 0;
@@ -2486,18 +2457,18 @@ describe("the confirmed scene split — menu, atomic request, focus and one undo
       releaseStale = resolve;
     });
     scenesAnswer = async (chapterId) => {
-      if (chapterId === "c2") return { data: [S21], response: ok() };
-      if (chapterId !== "c1") return { data: [], response: ok() };
+      if (chapterId === "c2") return reply.get("/api/writing/chapters/{chapter_id}/scenes", 200, [S21]);
+      if (chapterId !== "c1") return reply.get("/api/writing/chapters/{chapter_id}/scenes", 200, []);
       c1Reads += 1;
-      if (c1Reads === 1) return { data: currentRows, response: ok() };
+      if (c1Reads === 1) return reply.get("/api/writing/chapters/{chapter_id}/scenes", 200, currentRows);
       if (c1Reads === 2) {
         // The split's reconciliation read carries the split rows and lands
         // only after the undo has answered.
         await staleGate;
         staleResolved = true;
-        return { data: [S11, splitRow, createdRow], response: ok() };
+        return reply.get("/api/writing/chapters/{chapter_id}/scenes", 200, [S11, splitRow, createdRow]);
       }
-      return { data: currentRows, response: ok() };
+      return reply.get("/api/writing/chapters/{chapter_id}/scenes", 200, currentRows);
     };
 
     await renderWorkspace();
@@ -2554,21 +2525,18 @@ describe("the confirmed scene split — menu, atomic request, focus and one undo
       body_version: "v-split-new",
     };
     scenesAnswer = async (chapterId) => {
-      if (chapterId !== "c1") return { data: chapterId === "c2" ? [S21] : [], response: ok() };
+      if (chapterId !== "c1") return reply.get("/api/writing/chapters/{chapter_id}/scenes", 200, chapterId === "c2" ? [S21] : []);
       const rows =
         phase === "split"
           ? [S11, splitRow, createdRow]
           : phase === "undone"
             ? [S11, { ...S12, body: ORIGINAL, body_version: "v-undone" }]
             : [S11, { ...S12, body: ORIGINAL }];
-      return { data: rows, response: ok() };
+      return reply.get("/api/writing/chapters/{chapter_id}/scenes", 200, rows);
     };
     splitSceneAnswer = async () => {
       phase = "split";
-      return {
-        data: { scene: splitRow, created: createdRow },
-        response: new Response(null, { status: 201 }),
-      };
+      return reply.post("/api/writing/scenes/{scene_id}/split", 201, { scene: splitRow, created: createdRow });
     };
     await renderWorkspace();
     await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
@@ -2595,10 +2563,7 @@ describe("the confirmed scene split — menu, atomic request, focus and one undo
 
     undoSplitAnswer = async () => {
       phase = "undone";
-      return {
-        data: { ...S12, body: ORIGINAL, body_version: "v-undone" },
-        response: ok(),
-      };
+      return reply.post("/api/writing/scenes/{scene_id}/split/undo", 200, { ...S12, body: ORIGINAL, body_version: "v-undone" });
     };
     fireEvent.click(screen.getByRole("button", { name: UNDO }));
     await waitFor(() =>
@@ -2612,9 +2577,11 @@ describe("the confirmed scene split — menu, atomic request, focus and one undo
     putSceneAnswer = async (_sceneId, body) => {
       const expected = (body as { expected_version?: string }).expected_version;
       if (expected !== "v-undone") {
-        return { data: undefined, response: new Response(null, { status: 409 }) };
+        return reply.put("/api/writing/scenes/{scene_id}", 409, {
+          detail: { code: "scene_conflict", scene: { ...S12, body_version: "v-other" } },
+        });
       }
-      return { data: { body_version: "v-after-undo" }, response: ok() };
+      return reply.put("/api/writing/scenes/{scene_id}", 200, { ...S12, body_version: "v-after-undo" });
     };
     await typeIntoProse(" Mehr.");
     await waitFor(() =>
@@ -2656,10 +2623,10 @@ describe("the confirmed scene split — menu, atomic request, focus and one undo
     fireEvent.click(await screen.findByRole("button", { name: CONFIRM }));
     await screen.findByTestId("split-undo");
 
-    undoSplitAnswer = async () => ({
-      data: undefined,
-      response: new Response(null, { status: 409 }),
-    });
+    undoSplitAnswer = async () =>
+      reply.post("/api/writing/scenes/{scene_id}/split/undo", 409, {
+        detail: { code: "scene_conflict", scene: { ...S12, body: ORIGINAL, body_version: "v-other" } },
+      });
     fireEvent.click(screen.getByRole("button", { name: UNDO }));
     const alert = await screen.findByTestId("split-undo-error");
     expect(alert.textContent).toContain(de["writing.workspace.split.undoFailed"]);
@@ -2715,10 +2682,10 @@ describe("the confirmed scene split — menu, atomic request, focus and one undo
 
   it("a failed flush keeps the ask: discarding the guard opens the command on the target", async () => {
     splitWorld();
-    putSceneAnswer = async () => ({
-      data: undefined,
-      response: new Response(null, { status: 500 }),
-    });
+    putSceneAnswer = async () =>
+      reply.put("/api/writing/scenes/{scene_id}", 422, {
+        detail: [{ loc: ["body", "body"], msg: "refused", type: "value_error" }],
+      });
     await renderWorkspace();
     await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
     await waitFor(() => expect(editorProps.instance).not.toBeNull());

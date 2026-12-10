@@ -35,9 +35,10 @@ vi.mock("@shell/lib/api/client", () => ({
   client: { GET: vi.fn(), POST: vi.fn(), PATCH: vi.fn(), PUT: vi.fn(), DELETE: vi.fn() },
 }));
 
-import { client, type Novel, type Series } from "@shell/lib/api/client";
+import type { Novel, Series } from "@shell/lib/api/client";
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
+import { apiMock, reply } from "@shell/lib/test/api";
 import { de } from "@shell/lib/test/catalogs";
 
 import { BookSettings } from "./BookSettings";
@@ -51,7 +52,7 @@ import {
 } from "./bookSettings";
 import { TARGET_WORDS_MAX } from "./newBook";
 
-const api = client as unknown as Record<"GET" | "POST" | "PATCH", ReturnType<typeof vi.fn>>;
+const api = apiMock();
 
 /** The repo's plain assertions (no jest-dom): the input's value and the
  *  radio's checked state read through the DOM's own faces. */
@@ -95,10 +96,6 @@ const SERIES: Series[] = [
   { id: "se1", title: "Erebus-Expeditionen", created_at: "2026-11-01T10:00:00Z" },
   { id: "se2", title: "Tiefsee-Chroniken", created_at: "2026-11-02T10:00:00Z" },
 ];
-
-function ok(): Response {
-  return new Response(null, { status: 200 });
-}
 
 /** The opener the dialog returns focus to — the harness owns the open
  *  state the page owns: a close unmounts the dialog. The memory router
@@ -146,7 +143,7 @@ function mockReads(series: Series[] = SERIES) {
   // No /api/settings ask: the settings row left with the atelier section —
   // a read here would be the retired surface's corpse.
   api.GET.mockImplementation(async (path: string) => {
-    if (path === "/api/writing/series") return { data: series, response: ok() };
+    if (path === "/api/writing/series") return reply.get("/api/writing/series", 200, series);
     throw new Error(`unexpected GET: ${path}`);
   });
 }
@@ -156,13 +153,13 @@ function mockWrites() {
   // call here is the retired save path's corpse, and it fails loudly.
   api.PATCH.mockImplementation(async (path: string, init?: { body?: Record<string, unknown> }) => {
     if (path === "/api/writing/novels/{novel_id}") {
-      return { data: { ...novelRow(), ...(init?.body ?? {}) }, response: ok() };
+      return reply.patch("/api/writing/novels/{novel_id}", 200, { ...novelRow(), ...(init?.body ?? {}) });
     }
     throw new Error(`unexpected PATCH: ${path}`);
   });
   api.POST.mockImplementation(async (path: string, init?: { body?: { title?: string } }) => {
     if (path === "/api/writing/series") {
-      return { data: { id: "se3", title: init?.body?.title ?? "", created_at: "2026-11-18T10:00:00Z" }, response: ok() };
+      return reply.post("/api/writing/series", 201, { id: "se3", title: init?.body?.title ?? "", created_at: "2026-11-18T10:00:00Z" });
     }
     throw new Error(`unexpected POST: ${path}`);
   });
@@ -487,7 +484,7 @@ describe("the series section", () => {
 
   it("a duplicate name answers with its own note — the link stands unchanged", async () => {
     await openDialog();
-    api.POST.mockResolvedValueOnce({ data: undefined, response: new Response(null, { status: 409 }) });
+    api.POST.mockResolvedValueOnce(reply.post("/api/writing/series", 409, { detail: "duplicate series title" }));
     fireEvent.click(screen.getByRole("button", { name: de["writing.settings.seriesCreate"] }));
     fireEvent.change(screen.getByLabelText(de["writing.settings.seriesCreateLabel"]), {
       target: { value: "Tiefsee-Chroniken" },
@@ -502,7 +499,7 @@ describe("the series section", () => {
     // The node reference stays valid while its label flips to the busy
     // face — the guard is the disabled state, not the name.
     const save = screen.getByRole("button", { name: de["writing.workspace.crud.save"] }) as HTMLButtonElement;
-    let settleCreate: (answer: unknown) => void = () => {};
+    let settleCreate: (answer: ReturnType<typeof reply.post<"/api/writing/series", 201>>) => void = () => {};
     api.POST.mockImplementationOnce(
       () =>
         new Promise((resolve) => {
@@ -515,10 +512,7 @@ describe("the series section", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: de["writing.settings.seriesCreateConfirm"] }));
     await waitFor(() => expect(save.disabled).toBe(true));
-    settleCreate({
-      data: { id: "se3", title: "Neue Chroniken", created_at: "2026-11-18T10:00:00Z" },
-      response: ok(),
-    });
+    settleCreate(reply.post("/api/writing/series", 201, { id: "se3", title: "Neue Chroniken", created_at: "2026-11-18T10:00:00Z" }));
     await waitFor(() => expect(save.disabled).toBe(false));
   });
 });
@@ -560,7 +554,7 @@ describe("the refusals stay client-side before the wire", () => {
 describe("a refused save keeps the answers", () => {
   it("the error line stands, the retry re-runs the very ask", async () => {
     await openDialog();
-    api.PATCH.mockResolvedValueOnce({ data: undefined, response: new Response(null, { status: 500 }) });
+    api.PATCH.mockResolvedValueOnce(reply.patch("/api/writing/novels/{novel_id}", 422, { detail: "refused" }));
     fireEvent.change(screen.getByLabelText(de["writing.settings.titleLabel"]), { target: { value: "Neu" } });
     fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.crud.save"] }));
 

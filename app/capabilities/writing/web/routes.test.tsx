@@ -36,30 +36,23 @@ vi.mock("./ShelfPage", () => ({ ShelfPage: () => <p>shelf placeholder</p> }));
 // pins the gate, WorkspacePage.test pins the page.
 vi.mock("./WorkspacePage", () => ({ WorkspacePage: () => <p>workspace placeholder</p> }));
 
-import { client } from "@shell/lib/api/client";
 import { capabilityRoutes } from "@shell/lib/generated/routes";
 import { t } from "@shell/lib/i18n";
 import { queryClient } from "@shell/lib/query";
 import { rootRoute } from "@shell/routes/__root";
+import { apiMock, reply } from "@shell/lib/test/api";
+import { settings } from "@shell/lib/test/fixtures";
 
-/** The client's methods as plain mocks; the real client's generics stay out. */
-const api = client as unknown as Record<
-  "GET" | "POST" | "PATCH" | "PUT" | "DELETE",
-  ReturnType<typeof vi.fn>
->;
+const api = apiMock();
 
-function ok(): Response {
-  return new Response(null, { status: 200 });
-}
-
-type StatusAnswer = { data?: { complete: boolean }; response: Response };
+type StatusAnswer = ReturnType<typeof reply.get<"/api/setup/status", 200>>;
 
 /** The shell root's settings read always answers (the pre-paint gate opens
  *  on it); the gate's status read answers what the case scripts. */
 function scriptStatus(answer: () => Promise<StatusAnswer>) {
   api.GET.mockImplementation(async (path: string) => {
     if (path === "/api/settings") {
-      return { data: { locale: null, theme: null }, response: ok() };
+      return reply.get("/api/settings", 200, settings());
     }
     if (path === "/api/setup/status") return answer();
     throw new Error(`unexpected request: ${path}`);
@@ -87,7 +80,7 @@ afterEach(() => {
 
 describe("the / shelf gate", () => {
   it("redirects an unconfigured instance to the welcome at /setup", async () => {
-    scriptStatus(async () => ({ data: { complete: false }, response: ok() }));
+    scriptStatus(async () => reply.get("/api/setup/status", 200, { complete: false }));
     const router = renderTree("/");
 
     // The gate hands the unconfigured instance to setup's door, and the real
@@ -101,7 +94,7 @@ describe("the / shelf gate", () => {
   });
 
   it("shows the shelf once setup is complete — a fresh load of /", async () => {
-    scriptStatus(async () => ({ data: { complete: true }, response: ok() }));
+    scriptStatus(async () => reply.get("/api/setup/status", 200, { complete: true }));
     const router = renderTree("/");
 
     expect(await screen.findByText("shelf placeholder")).toBeTruthy();
@@ -125,7 +118,7 @@ describe("the / shelf gate", () => {
     expect(screen.queryByText("shelf placeholder")).toBeNull();
     expect(screen.queryByText(t("setup.welcome.heroTitle"))).toBeNull();
 
-    resolveStatus({ data: { complete: true }, response: ok() });
+    resolveStatus(reply.get("/api/setup/status", 200, { complete: true }));
     expect(await screen.findByText("shelf placeholder")).toBeTruthy();
   });
 
@@ -133,7 +126,7 @@ describe("the / shelf gate", () => {
 
 describe("the /novels/$novelId workspace gate (W4 Task 11)", () => {
   it("shows the workspace once setup is complete", async () => {
-    scriptStatus(async () => ({ data: { complete: true }, response: ok() }));
+    scriptStatus(async () => reply.get("/api/setup/status", 200, { complete: true }));
     const router = renderTree("/novels/11111111-1111-1111-1111-111111111111");
 
     expect(await screen.findByText("workspace placeholder")).toBeTruthy();
@@ -142,7 +135,7 @@ describe("the /novels/$novelId workspace gate (W4 Task 11)", () => {
   });
 
   it("hands an unconfigured instance to the welcome — the same gate as the shelf", async () => {
-    scriptStatus(async () => ({ data: { complete: false }, response: ok() }));
+    scriptStatus(async () => reply.get("/api/setup/status", 200, { complete: false }));
     const router = renderTree("/novels/11111111-1111-1111-1111-111111111111");
 
     expect(
