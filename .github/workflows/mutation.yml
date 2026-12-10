@@ -8,7 +8,7 @@
 # test reaches, for the whole kernel, every month, without running a mutant.
 # A slice runs out of turn with the `slice` dispatch input; otherwise the
 # month picks it, and the kernel takes as many months as there are slices -
-# twenty with today's numbers. The slice job is green only when the slice
+# eighteen with today's numbers. The slice job is green only when the slice
 # finished: its report must exist, its mutants must have been checked, and
 # none of its own lines may be `not checked` (the guard below) - other
 # slices' `not checked` lines are expected and pass. Advisory only: neither

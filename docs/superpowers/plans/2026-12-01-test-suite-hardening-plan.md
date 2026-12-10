@@ -175,7 +175,7 @@ minutes as a comment on every slice.
     `retention-days: 30`.
 - Remove the `mutants/` upload. Align the header comment with what runs: a
   monthly rotation, advisory; the whole kernel takes as many months as there
-  are slices — twenty with today's numbers.
+  are slices — eighteen with today's numbers.
 
 - [ ] **Step 5: Prove the guard locally**
 
