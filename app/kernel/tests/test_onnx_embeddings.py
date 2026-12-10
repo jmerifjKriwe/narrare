@@ -362,6 +362,36 @@ def test_the_cache_shape_resolver_names_what_it_cannot_build() -> None:
         extra_feed("past_key_values.0.key", ["batch", 2], "tensor(bfloat16)", 2, 3)
 
 
+def test_a_past_input_declaring_a_static_nonzero_cache_length_is_refused() -> None:
+    """A past input demanding history refuses by name; an empty past still builds.
+
+    Fabricating zeros at a declared cache length would run the graph with
+    history its attention mask and position ids never cover, so a static
+    non-zero cache length is refused. A symbolic ``past`` dim and a static
+    ``0`` both resolve to the empty past, and a non-past input is untouched.
+    """
+    extra_feed = onnx_embeddings._extra_feed  # pyright: ignore[reportPrivateUsage]
+    with pytest.raises(RuntimeError, match=r"past_key_values\.0\.key"):
+        extra_feed("past_key_values.0.key", ["batch", 8, 16, 128], "tensor(float)", batch=2, seq=4)
+    with pytest.raises(RuntimeError, match=r"past_key_values\.0\.key"):
+        extra_feed("past_key_values.0.key", ["batch", 16, 128], "tensor(float)", batch=2, seq=4)
+    symbolic = extra_feed(
+        "past_key_values.0.key", ["batch", 8, "past", 128], "tensor(float)", batch=2, seq=4
+    )
+    assert symbolic.shape == (2, 8, 0, 128)
+    assert str(symbolic.dtype) == "float32"
+    empty = extra_feed(
+        "past_key_values.0.key", ["batch", 8, 0, 128], "tensor(float)", batch=2, seq=4
+    )
+    assert empty.shape == (2, 8, 0, 128)
+    assert extra_feed("other_input", ["batch", 8, 16, 128], "tensor(float)", 2, 4).shape == (
+        2,
+        8,
+        16,
+        128,
+    )
+
+
 def test_a_declared_name_that_is_not_an_output_is_refused_by_name() -> None:
     """A declared name the graph does not carry names itself in the refusal."""
     specs = [("hidden_states", (1, 2, 8), "tensor(float)")]

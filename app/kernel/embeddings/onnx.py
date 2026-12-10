@@ -219,7 +219,9 @@ def _choose_output(
     return OutputChoice(name=candidates[0][0], direct=False)
 
 
-def _concrete_cache_shape(shape: Sequence[int | str] | None, batch: int) -> tuple[int, ...]:
+def _concrete_cache_shape(
+    shape: Sequence[int | str] | None, batch: int, *, input_name: str | None = None
+) -> tuple[int, ...]:
     """One declared cache shape made concrete for a feed of ``batch`` rows.
 
     Dimension 0 resolves to ``batch`` when symbolic and passes through when
@@ -230,9 +232,29 @@ def _concrete_cache_shape(shape: Sequence[int | str] | None, batch: int) -> tupl
     static dimension passes through. Any other symbolic dimension, a ``None``
     shape, or a static dimension 0 that is neither ``batch`` nor ``1`` refuses
     naming the shape; the caller adds the input's name.
+
+    When ``input_name`` names a past input, a static non-zero cache-length
+    dimension refuses before that resolution: this adapter fabricates only
+    an empty past, so passing a declared length through would hand the graph
+    fabricated history its attention mask and position ids never cover. The
+    cache-length dimension is the symbolic dim whose name contains ``past``
+    when one exists, else the second-to-last dim (``[batch, kv_heads,
+    cache_len, head_dim]`` at rank 4, index 1 at rank 3). A symbolic past
+    dim or a static ``0`` there is not refused.
     """
     if shape is None:
         raise RuntimeError(f"cannot build a cache feed for shape {_describe_shape(shape)}")
+    if input_name is not None and "past" in input_name.lower():
+        cache_dim: int | str | None = next(
+            (dim for dim in shape if isinstance(dim, str) and "past" in dim.lower()),
+            shape[-2] if len(shape) >= 2 else None,
+        )
+        if isinstance(cache_dim, int) and not isinstance(cache_dim, bool) and cache_dim > 0:
+            raise RuntimeError(
+                f"cannot build a cache feed for shape {_describe_shape(shape)}: "
+                f"past input {input_name} declares a static non-zero cache length"
+                f" {cache_dim}, which cannot represent an empty past"
+            )
     resolved: list[int] = []
     for position, dimension in enumerate(shape):
         if isinstance(dimension, bool):
@@ -270,7 +292,7 @@ def _extra_feed(
             f"input {name} {_describe_shape(shape)}: unknown tensor type {type_name}"
         )
     try:
-        concrete = _concrete_cache_shape(shape, batch)
+        concrete = _concrete_cache_shape(shape, batch, input_name=name)
     except RuntimeError as error:
         raise RuntimeError(f"input {name} {_describe_shape(shape)} {type_name}: {error}") from error
     return np.zeros(concrete, dtype=dtype)
