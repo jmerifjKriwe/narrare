@@ -8,14 +8,13 @@ import httpx
 import pytest
 from playwright.sync_api import Page, expect
 
+from app.capabilities.chat.e2e.helpers import DATABASE
 from app.kernel.db.migrate import head_revision
 from app.kernel.embeddings.fake import WIDTH as FAKE_EMBEDDING_WIDTH
 from app.kernel.testing.a11y import assert_accessible
 from app.kernel.testing.db_rows import rows
 from app.kernel.testing.stack import API_URL, ATTACH, WEB_URL, Stack
 from app.kernel.testing.streams import event_names
-
-from .conftest import DATABASE
 
 pytestmark = [pytest.mark.e2e, pytest.mark.timeout(120)]
 
