@@ -23,15 +23,16 @@ vi.mock("@shell/lib/api/client", () => ({
   client: { GET: vi.fn(), POST: vi.fn(), PATCH: vi.fn(), PUT: vi.fn(), DELETE: vi.fn() },
 }));
 
-import { client, type Chapter, type Scene } from "@shell/lib/api/client";
+import type { Chapter, Scene } from "@shell/lib/api/client";
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
+import { apiMock, reply } from "@shell/lib/test/api";
 import { de } from "@shell/lib/test/catalogs";
 
 import { DeleteTreeDialog, TreeEditDialog } from "./TreeDialogs";
 import type { SceneEntry } from "./workspace";
 
-const api = client as unknown as Record<"PUT" | "DELETE", ReturnType<typeof vi.fn>>;
+const api = apiMock();
 
 const CHAPTER: Chapter = {
   id: "c1",
@@ -61,10 +62,6 @@ const SCENE: Scene = {
 
 const ENTRY: SceneEntry = { scene: SCENE, chapter: CHAPTER };
 
-function ok(): Response {
-  return new Response(null, { status: 200 });
-}
-
 /** The opener the dialogs return focus to — a real button in the harness.
  *  The harness owns the open state the page owns: a close unmounts the
  *  dialog, so the focus return rides the unmount as it does in the page. */
@@ -88,8 +85,16 @@ function renderWithOpener(makeUi: (openerId: string, onClose: () => void) => Rea
 
 beforeEach(() => {
   applyLocale("de");
-  api.PUT.mockResolvedValue({ data: SCENE, response: ok() });
-  api.DELETE.mockResolvedValue({ data: undefined, response: new Response(null, { status: 204 }) });
+  api.PUT.mockImplementation(async (path: string) =>
+    path === "/api/writing/chapters/{chapter_id}"
+      ? reply.put("/api/writing/chapters/{chapter_id}", 200, CHAPTER)
+      : reply.put("/api/writing/scenes/{scene_id}", 200, SCENE),
+  );
+  api.DELETE.mockImplementation(async (path: string) =>
+    path === "/api/writing/chapters/{chapter_id}"
+      ? reply.delete("/api/writing/chapters/{chapter_id}", 204, undefined)
+      : reply.delete("/api/writing/scenes/{scene_id}", 204, undefined),
+  );
 });
 
 afterEach(() => {
@@ -149,14 +154,14 @@ describe("the chapter rename dialog", () => {
   });
 
   it("a refusal keeps the dialog and the answer, names the loss-free error, retries", async () => {
-    api.PUT.mockResolvedValue({ data: undefined, response: new Response(null, { status: 503 }) });
+    api.PUT.mockResolvedValue(reply.put("/api/writing/chapters/{chapter_id}", 422, { detail: "refused" }));
     const onClose = renderDialog();
     fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.crud.save"] }));
     expect(await screen.findByRole("alert")).toBeTruthy();
     expect(screen.getByText(de["writing.workspace.crud.error"])).toBeTruthy();
     expect(onClose).not.toHaveBeenCalled();
     // The retry re-runs the very ask.
-    api.PUT.mockResolvedValue({ data: CHAPTER, response: ok() });
+    api.PUT.mockResolvedValue(reply.put("/api/writing/chapters/{chapter_id}", 200, CHAPTER));
     fireEvent.click(screen.getByRole("button", { name: de["writing.shelf.error.retry"] }));
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     expect(api.PUT).toHaveBeenCalledTimes(2);
@@ -182,7 +187,7 @@ describe("the chapter rename dialog", () => {
     api.PUT.mockImplementation(
       () =>
         new Promise((resolve) => {
-          release = () => resolve({ data: CHAPTER, response: ok() });
+          release = () => resolve(reply.put("/api/writing/chapters/{chapter_id}", 200, CHAPTER));
         }),
     );
     const onClose = renderDialog();
@@ -429,13 +434,13 @@ describe("the delete confirm — the loss named before it happens", () => {
   });
 
   it("a refusal keeps the confirm open with the loss-free error and a retry", async () => {
-    api.DELETE.mockResolvedValue({ data: undefined, response: new Response(null, { status: 503 }) });
+    api.DELETE.mockResolvedValue(reply.delete("/api/writing/chapters/{chapter_id}", 404, { detail: "not found" }));
     const { onClose, onDeleted } = renderChapterDialog();
     fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.crud.deleteConfirm"] }));
     expect(await screen.findByText(de["writing.workspace.crud.deleteError"])).toBeTruthy();
     expect(onClose).not.toHaveBeenCalled();
     expect(onDeleted).not.toHaveBeenCalled();
-    api.DELETE.mockResolvedValue({ data: undefined, response: new Response(null, { status: 204 }) });
+    api.DELETE.mockResolvedValue(reply.delete("/api/writing/chapters/{chapter_id}", 204, undefined));
     fireEvent.click(screen.getByRole("button", { name: de["writing.shelf.error.retry"] }));
     await waitFor(() => expect(onDeleted).toHaveBeenCalled());
   });

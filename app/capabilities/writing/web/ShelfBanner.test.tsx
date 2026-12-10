@@ -29,16 +29,17 @@ vi.mock("@shell/lib/api/client", () => ({
   },
 }));
 
-import { client, type Activity } from "@shell/lib/api/client";
+import type { Activity } from "@shell/lib/api/client";
 import { t } from "@shell/lib/i18n";
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
+import { apiMock, reply } from "@shell/lib/test/api";
 import { de, en, merged } from "@shell/lib/test/catalogs";
 
 import { sparkline } from "./activity";
 import { ShelfBanner } from "./ShelfBanner";
 
-const api = client as unknown as Record<"GET", ReturnType<typeof vi.fn>>;
+const api = apiMock();
 
 // The disabled statistics door names its state, not a shared-CTA promise
 // (#979). The banner key is separate from writing.shelf.comingSoon, which
@@ -61,10 +62,6 @@ describe("the banner status note speaks to the reader", () => {
     }
   });
 });
-
-function ok(): Response {
-  return new Response(null, { status: 200 });
-}
 
 /** Thirty days, zero-days dense, the last three written — today 412. */
 const WORDS30 = [
@@ -92,10 +89,11 @@ function activityRow(overrides: Partial<Activity> = {}): Activity {
 }
 
 /** What the activity endpoint answers; a test may script a failure or a gap. */
-let activityAnswer: () => Promise<{ data?: unknown; response: Response }> = async () => ({
-  data: activityRow(),
-  response: ok(),
-});
+type ActivityAnswer =
+  | ReturnType<typeof reply.get<"/api/writing/activity", 200>>
+  | ReturnType<typeof reply.get<"/api/writing/activity", 422>>;
+let activityAnswer: () => Promise<ActivityAnswer> = async () =>
+  reply.get("/api/writing/activity", 200, activityRow());
 
 function renderBanner() {
   return render(
@@ -112,7 +110,7 @@ const banner = () => document.querySelector("section") as HTMLElement;
 const goalHeading = () => t("writing.shelf.banner.dailyGoal");
 
 beforeEach(() => {
-  activityAnswer = async () => ({ data: activityRow(), response: ok() });
+  activityAnswer = async () => reply.get("/api/writing/activity", 200, activityRow());
   api.GET.mockImplementation(async (path: string) => {
     if (path === "/api/writing/activity") return activityAnswer();
     throw new Error(`unexpected request: ${path}`);
@@ -211,10 +209,7 @@ describe("the banner — a populated window speaks the aggregate's own figures",
 
 describe("the banner — a mixed window stays honest, negative days and all", () => {
   it("a negative today speaks the removal voice, the remainder owes the loss too", async () => {
-    activityAnswer = async () => ({
-      data: activityRow({ today_words: -120, weekly_average: -12.5, goal_remaining: 870 }),
-      response: ok(),
-    });
+    activityAnswer = async () => reply.get("/api/writing/activity", 200, activityRow({ today_words: -120, weekly_average: -12.5, goal_remaining: 870 }));
     renderBanner();
     await screen.findByText(goalHeading());
     const body = banner().querySelector("p.text-meta");
@@ -234,7 +229,7 @@ describe("the banner — a mixed window stays honest, negative days and all", ()
       date: `2026-10-${String(at + 1).padStart(2, "0")}`,
       words: words_,
     }));
-    activityAnswer = async () => ({ data: activityRow({ points }), response: ok() });
+    activityAnswer = async () => reply.get("/api/writing/activity", 200, activityRow({ points }));
     renderBanner();
     await screen.findByText(goalHeading());
     const path = screen.getByRole("img").querySelector("path");
@@ -243,10 +238,7 @@ describe("the banner — a mixed window stays honest, negative days and all", ()
   });
 
   it("a quiet today speaks the quiet voice — the whole goal still owed", async () => {
-    activityAnswer = async () => ({
-      data: activityRow({ today_words: 0, goal_remaining: 750 }),
-      response: ok(),
-    });
+    activityAnswer = async () => reply.get("/api/writing/activity", 200, activityRow({ today_words: 0, goal_remaining: 750 }));
     renderBanner();
     await screen.findByText(goalHeading());
     const body = banner().querySelector("p.text-meta");
@@ -269,7 +261,7 @@ describe("the banner — an empty window answers the drafted neutral", () => {
   });
 
   it("no rows ever: the neutral copy, no invented values, the flat honest line", async () => {
-    activityAnswer = async () => ({ data: EMPTY, response: ok() });
+    activityAnswer = async () => reply.get("/api/writing/activity", 200, EMPTY);
     renderBanner();
     expect(await screen.findByText(de["writing.shelf.banner.body"])).toBeTruthy();
     // The neutral stands alone — no today sentence, no remainder beside it.
@@ -287,10 +279,7 @@ describe("the banner — an empty window answers the drafted neutral", () => {
   });
 
   it("an empty window without a goal keeps the honest unset heading", async () => {
-    activityAnswer = async () => ({
-      data: { ...EMPTY, daily_goal_words: null, goal_remaining: 0 },
-      response: ok(),
-    });
+    activityAnswer = async () => reply.get("/api/writing/activity", 200, { ...EMPTY, daily_goal_words: null, goal_remaining: 0 });
     renderBanner();
     expect(await screen.findByText(de["writing.shelf.banner.body"])).toBeTruthy();
     expect(screen.getByRole("heading", { level: 3 }).textContent).toBe(
@@ -302,10 +291,7 @@ describe("the banner — an empty window answers the drafted neutral", () => {
 
 describe("the banner — the daily goal's three faces (gap row 25)", () => {
   it("unset: the honest neutral heading, the today line alone — no goal copy", async () => {
-    activityAnswer = async () => ({
-      data: activityRow({ daily_goal_words: null, goal_met: false, goal_remaining: 0 }),
-      response: ok(),
-    });
+    activityAnswer = async () => reply.get("/api/writing/activity", 200, activityRow({ daily_goal_words: null, goal_met: false, goal_remaining: 0 }));
     renderBanner();
     expect(await screen.findByText(de["writing.shelf.banner.noGoal"])).toBeTruthy();
     const body = banner().querySelector("p.text-meta");
@@ -315,10 +301,7 @@ describe("the banner — the daily goal's three faces (gap row 25)", () => {
   });
 
   it("open: the remainder reads the aggregate's own field, de-DE grouped", async () => {
-    activityAnswer = async () => ({
-      data: activityRow({ daily_goal_words: 20000, goal_remaining: 12345 }),
-      response: ok(),
-    });
+    activityAnswer = async () => reply.get("/api/writing/activity", 200, activityRow({ daily_goal_words: 20000, goal_remaining: 12345 }));
     renderBanner();
     const heading = await screen.findByRole("heading", { level: 3 });
     expect(heading.textContent).toBe("Heutiges Schreibziel: 20.000 Wörter");
@@ -329,10 +312,7 @@ describe("the banner — the daily goal's three faces (gap row 25)", () => {
   });
 
   it("reached: the done-state copy stands, no remainder beside it", async () => {
-    activityAnswer = async () => ({
-      data: activityRow({ daily_goal_words: 400, goal_met: true, goal_remaining: 0 }),
-      response: ok(),
-    });
+    activityAnswer = async () => reply.get("/api/writing/activity", 200, activityRow({ daily_goal_words: 400, goal_met: true, goal_remaining: 0 }));
     renderBanner();
     const heading = await screen.findByRole("heading", { level: 3 });
     expect(heading.textContent).toBe("Heutiges Schreibziel: 400 Wörter");
@@ -344,10 +324,7 @@ describe("the banner — the daily goal's three faces (gap row 25)", () => {
   });
 
   it("reached exactly at the goal is reached — the aggregate's mark decides", async () => {
-    activityAnswer = async () => ({
-      data: activityRow({ daily_goal_words: 412, goal_met: true, goal_remaining: 0 }),
-      response: ok(),
-    });
+    activityAnswer = async () => reply.get("/api/writing/activity", 200, activityRow({ daily_goal_words: 412, goal_met: true, goal_remaining: 0 }));
     renderBanner();
     await screen.findByText(goalHeading());
     const body = banner().querySelector("p.text-meta");
@@ -358,10 +335,7 @@ describe("the banner — the daily goal's three faces (gap row 25)", () => {
   it("the unset neutral wins over any progress field — presence decides", async () => {
     // A stale remainder beside a null goal is no goal: the banner reads
     // the stored answer's presence first, never the progress alone.
-    activityAnswer = async () => ({
-      data: activityRow({ daily_goal_words: null, goal_met: false, goal_remaining: 338 }),
-      response: ok(),
-    });
+    activityAnswer = async () => reply.get("/api/writing/activity", 200, activityRow({ daily_goal_words: null, goal_met: false, goal_remaining: 338 }));
     renderBanner();
     expect(await screen.findByText(de["writing.shelf.banner.noGoal"])).toBeTruthy();
     const body = banner().querySelector("p.text-meta");
@@ -371,9 +345,9 @@ describe("the banner — the daily goal's three faces (gap row 25)", () => {
 
 describe("the banner — loading stands in the shelf's skeleton family", () => {
   it("while the ask is outstanding the bones pulse — nothing invented", async () => {
-    let resolveActivity!: (answer: { data: unknown; response: Response }) => void;
+    let resolveActivity!: (answer: ReturnType<typeof reply.get<"/api/writing/activity", 200>>) => void;
     activityAnswer = () =>
-      new Promise<{ data: unknown; response: Response }>((resolve) => {
+      new Promise<ReturnType<typeof reply.get<"/api/writing/activity", 200>>>((resolve) => {
         resolveActivity = resolve;
       });
     const { container } = renderBanner();
@@ -393,7 +367,7 @@ describe("the banner — loading stands in the shelf's skeleton family", () => {
       screen.getByRole("button", { name: de["writing.shelf.banner.stats"] }).hasAttribute("disabled"),
     ).toBe(true);
 
-    resolveActivity({ data: activityRow(), response: ok() });
+    resolveActivity(reply.get("/api/writing/activity", 200, activityRow()));
     expect(await screen.findByText(goalHeading())).toBeTruthy();
     expect(container.querySelectorAll(".animate-pulse")).toHaveLength(0);
   });
@@ -404,15 +378,15 @@ describe("the banner — error answers the honest retry family", () => {
     let attempts = 0;
     activityAnswer = async () => {
       attempts += 1;
-      if (attempts === 1) return { data: undefined, response: new Response(null, { status: 503 }) };
-      return { data: activityRow(), response: ok() };
+      if (attempts === 1) return reply.get("/api/writing/activity", 422, { detail: [{ loc: ["query", "days"], msg: "unavailable", type: "value_error" }] });
+      return reply.get("/api/writing/activity", 200, activityRow());
     };
     renderBanner();
 
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain(de["writing.shelf.banner.error.title"]);
     // The catalog's sentence rides the line — never the seam's own English.
-    expect(alert.textContent).toContain(de["errors.server"]);
+    expect(alert.textContent).toContain(de["errors.refused"]);
     expect(alert.textContent).not.toContain("activity unavailable");
     expect(alert.textContent).toContain(de["writing.shelf.banner.error.body"]);
     expect(screen.queryByRole("img")).toBeNull();
@@ -425,21 +399,21 @@ describe("the banner — error answers the honest retry family", () => {
   });
 
   it("a language switch re-renders the failure that is on screen", async () => {
-    activityAnswer = async () => ({ data: undefined, response: new Response(null, { status: 503 }) });
+    activityAnswer = async () => reply.get("/api/writing/activity", 422, { detail: [{ loc: ["query", "days"], msg: "unavailable", type: "value_error" }] });
     renderBanner();
 
-    expect((await screen.findByRole("alert")).textContent).toContain(de["errors.server"]);
+    expect((await screen.findByRole("alert")).textContent).toContain(de["errors.refused"]);
     act(() => applyLocale("en"));
-    await waitFor(() => expect(screen.getByRole("alert").textContent).toContain(en["errors.server"]));
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toContain(en["errors.refused"]));
   });
 
   it("the retry holds its notice with a busy label — no skeleton flash mid-retry", async () => {
     let attempts = 0;
-    let resolveSecond!: (answer: { data: unknown; response: Response }) => void;
+    let resolveSecond!: (answer: ReturnType<typeof reply.get<"/api/writing/activity", 200>>) => void;
     activityAnswer = async () => {
       attempts += 1;
-      if (attempts === 1) return { data: undefined, response: new Response(null, { status: 503 }) };
-      return new Promise<{ data: unknown; response: Response }>((resolve) => {
+      if (attempts === 1) return reply.get("/api/writing/activity", 422, { detail: [{ loc: ["query", "days"], msg: "unavailable", type: "value_error" }] });
+      return new Promise<ReturnType<typeof reply.get<"/api/writing/activity", 200>>>((resolve) => {
         resolveSecond = resolve;
       });
     };
@@ -453,7 +427,7 @@ describe("the banner — error answers the honest retry family", () => {
     expect(screen.getByRole("alert")).toBeTruthy();
     expect(container.querySelectorAll(".animate-pulse")).toHaveLength(0);
 
-    resolveSecond({ data: activityRow(), response: ok() });
+    resolveSecond(reply.get("/api/writing/activity", 200, activityRow()));
     expect(await screen.findByText(goalHeading())).toBeTruthy();
     expect(screen.queryByRole("alert")).toBeNull();
   });
@@ -474,10 +448,7 @@ describe("the banner — the copy speaks the catalog's du-tone German", () => {
   });
 
   it("the reached face speaks the done-state copy, du-tone", async () => {
-    activityAnswer = async () => ({
-      data: activityRow({ daily_goal_words: 400, goal_met: true, goal_remaining: 0 }),
-      response: ok(),
-    });
+    activityAnswer = async () => reply.get("/api/writing/activity", 200, activityRow({ daily_goal_words: 400, goal_met: true, goal_remaining: 0 }));
     renderBanner();
     await screen.findByText(goalHeading());
     expect(screen.getByText(/Tagesziel erreicht\./)).toBeTruthy();

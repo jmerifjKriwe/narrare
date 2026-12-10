@@ -31,14 +31,15 @@ vi.mock("@shell/lib/generated/catalogs", async (importOriginal) => {
   };
 });
 
-import { client, type Novel, type Series } from "@shell/lib/api/client";
+import type { Novel, Series } from "@shell/lib/api/client";
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
+import { apiMock, reply } from "@shell/lib/test/api";
 import { de } from "@shell/lib/test/catalogs";
 
 import { BookSettings } from "./BookSettings";
 
-const api = client as unknown as Record<"GET", ReturnType<typeof vi.fn>>;
+const api = apiMock();
 
 const NOVEL: Novel = {
   id: "11111111-1111-1111-1111-111111111111",
@@ -64,10 +65,6 @@ const NOVEL: Novel = {
 };
 
 const SERIES: Series[] = [];
-
-function ok(): Response {
-  return new Response(null, { status: 200 });
-}
 
 function renderWithOpener(makeUi: (openerId: string, onClose: () => void) => ReactNode) {
   function Harness() {
@@ -110,7 +107,7 @@ beforeEach(() => {
   applyLocale("de");
   vi.stubGlobal("navigator", { language: "de-DE", languages: ["de-DE"] });
   api.GET.mockImplementation(async (path: string) => {
-    if (path === "/api/writing/series") return { data: SERIES, response: ok() };
+    if (path === "/api/writing/series") return reply.get("/api/writing/series", 200, SERIES);
     throw new Error(`unexpected GET: ${path}`);
   });
 });

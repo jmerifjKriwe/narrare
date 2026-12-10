@@ -11913,6 +11913,9 @@
               }
             },
             "description": "Validation Error"
+          },
+          "500": {
+            "description": "A server fault answers 500, with no body the client reads"
           }
         },
         "summary": "List Scenes",
@@ -12083,6 +12086,9 @@
               }
             },
             "description": "Validation Error"
+          },
+          "500": {
+            "description": "A server fault answers 500, with no body the client reads"
           }
         },
         "summary": "Create Novel",
@@ -12250,6 +12256,9 @@
               }
             },
             "description": "Validation Error"
+          },
+          "500": {
+            "description": "A server fault answers 500, with no body the client reads"
           }
         },
         "summary": "Get Novel",
@@ -12614,9 +12623,15 @@
                 "schema": {
                   "$ref": "#/components/schemas/ExportDone"
                 }
+              },
+              "application/zip": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
               }
             },
-            "description": "Successful Response"
+            "description": "Path receipt (JSON), or ZIP bytes with their download name"
           },
           "404": {
             "content": {
@@ -12821,6 +12836,9 @@
               }
             },
             "description": "Validation Error"
+          },
+          "500": {
+            "description": "A server fault answers 500, with no body the client reads"
           }
         },
         "summary": "Update Scene",

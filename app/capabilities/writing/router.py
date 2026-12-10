@@ -140,7 +140,10 @@ async def list_novels(service: ServiceDep, include_archived: bool = False) -> li
 @router.get(
     "/novels/{novel_id}",
     response_model=NovelRead,
-    responses={404: {"model": WritingErrorRead, "description": "Novel not found"}},
+    responses={
+        404: {"model": WritingErrorRead, "description": "Novel not found"},
+        500: {"description": "A server fault answers 500, with no body the client reads"},
+    },
 )
 async def get_novel(novel_id: UUID, service: ServiceDep) -> NovelRead:
     """Return an owned novel; respond with HTTP 404 when it is not found."""
@@ -155,7 +158,10 @@ async def get_novel(novel_id: UUID, service: ServiceDep) -> NovelRead:
     "/novels",
     response_model=NovelRead,
     status_code=201,
-    responses={409: {"model": WritingErrorRead, "description": "Setup required"}},
+    responses={
+        409: {"model": WritingErrorRead, "description": "Setup required"},
+        500: {"description": "A server fault answers 500, with no body the client reads"},
+    },
 )
 async def create_novel(payload: NovelCreate, service: ServiceDep) -> NovelRead:
     """Create and return a novel; respond with HTTP 409 if setup is required."""
@@ -306,8 +312,19 @@ async def activity(
 
 @router.post(
     "/novels/{novel_id}/export",
-    response_model=ExportDone,
+    # The handler answers two bodies under one URL: the path export's JSON
+    # receipt and the ZIP bytes for a download. `response_model` would name
+    # only the receipt, so both contents are declared explicitly here.
+    response_model=None,
     responses={
+        200: {
+            "description": "Path receipt (JSON), or ZIP bytes with their download name",
+            "model": ExportDone,
+            "content": {
+                "application/json": {"schema": {"$ref": "#/components/schemas/ExportDone"}},
+                "application/zip": {"schema": {"type": "string", "format": "binary"}},
+            },
+        },
         404: {"model": WritingErrorRead, "description": "Novel not found"},
         409: {
             "description": "The target exists and is non-empty",
@@ -558,7 +575,10 @@ async def delete_chapter(chapter_id: UUID, service: ServiceDep) -> None:
 @router.get(
     "/chapters/{chapter_id}/scenes",
     response_model=list[SceneRead],
-    responses={404: {"model": WritingErrorRead, "description": "Chapter not found"}},
+    responses={
+        404: {"model": WritingErrorRead, "description": "Chapter not found"},
+        500: {"description": "A server fault answers 500, with no body the client reads"},
+    },
 )
 async def list_scenes(chapter_id: UUID, service: ServiceDep) -> list[SceneRead]:
     """List an owned chapter's scenes in position order, each with its derived
@@ -655,6 +675,7 @@ async def get_scene(scene_id: UUID, service: ServiceDep) -> SceneRead:
                 "writer saved the prose first; detail.scene carries the copy"
             ),
         },
+        500: {"description": "A server fault answers 500, with no body the client reads"},
     },
 )
 async def update_scene(scene_id: UUID, payload: SceneUpdate, service: ServiceDep) -> SceneRead:
