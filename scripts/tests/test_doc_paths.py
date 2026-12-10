@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import html
 import re
 from pathlib import Path
+from urllib.parse import unquote
 
 import pytest
 
@@ -26,12 +28,15 @@ GLOBS = (
     "docs/_shared/*.md",
     "docs/architecture/**/*.md",
     "docs/design/**/*.md",
-    "docs/dev/*.md",
+    "docs/demos/*.md",
+    "docs/dev/**/*.md",
     "docs/features/*.md",
+    "docs/screenshots/*.md",
+    "docs/superpowers/*.md",
     "docs/superpowers/plans/**/*.md",
     "docs/superpowers/reports/**/*.md",
     "docs/superpowers/specs/**/*.md",
-    "docs/user/*.md",
+    "docs/user/**/*.md",
 )
 FOUND = {path.relative_to(ROOT) for pattern in GLOBS for path in ROOT.glob(pattern)}
 DOCUMENTS = tuple(sorted({Path(name) for name in EXPLICIT} | FOUND))
@@ -109,9 +114,80 @@ def _mask(text: str) -> str:
     return "\n".join(output)
 
 
-def _target(raw: str) -> str:
+def _split_target(raw: str) -> tuple[str, str]:
     match = re.match(r"<([^>]*)>|(\S+)", raw.strip())
-    return (match.group(1) or match.group(2)).split("#", 1)[0] if match else ""
+    if not match:
+        return "", ""
+    target = match.group(1) if match.group(1) is not None else match.group(2)
+    path, _, fragment = target.partition("#")
+    return path, fragment
+
+
+ATX_HEADING = re.compile(r"^ {0,3}#{1,6}(?:[ \t]+(.*))?$")
+SETEXT_UNDERLINE = re.compile(r"^ {0,3}(=+|-+)[ \t]*$")
+CLOSING_HASHES = re.compile(r"[ \t]+#+[ \t]*$")
+BLOCKQUOTE = re.compile(r"^ {0,3}(?:>[ \t]?)+")
+LIST_ITEM = re.compile(r"^ {0,3}(?:[-*+]|\d+[.)])[ \t]")
+
+
+def _plain_heading_text(raw: str) -> str:
+    """Reduce the inline Markdown/HTML of a heading to its rendered text."""
+    text = HTML_COMMENT.sub("", raw)
+    linked = r"\((?:[^()]|\([^()]*\))*\)"
+    text = re.sub(r"!\[([^\]]*)\]" + linked, r"\1", text)
+    text = re.sub(r"!\[([^\]]*)\]\[[^\]]*\]", r"\1", text)
+    text = re.sub(r"\[([^\]]*)\]" + linked, r"\1", text)
+    text = re.sub(r"\[([^\]]*)\]\[[^\]]*\]", r"\1", text)
+    text = re.sub(r"<((?:[A-Za-z][A-Za-z0-9+.-]*:)[^>\s]*|[^>\s/@]+@[^>\s]+)>", r"\1", text)
+    text = re.sub(r"(`+)(.+?)\1", r"\2", text)
+    text = re.sub(r"<[^>]+>", "", text)
+    text = html.unescape(text)
+    # Paired underscore emphasis renders without its underscores; intraword
+    # underscores (snake_case) are literal and stay.
+    for _ in range(3):
+        stripped = re.sub(r"(?<![\w])_+([^\s_](?:.*?[^\s_])?)_+(?![\w])", r"\1", text)
+        if stripped == text:
+            break
+        text = stripped
+    return text.strip()
+
+
+def _heading_slug(raw: str) -> str:
+    text = _plain_heading_text(raw).lower().replace("\t", " ")
+    # GitHub keeps word characters, hyphens and spaces, drops other
+    # punctuation, and turns each space into a hyphen without collapsing:
+    # "Frontend & UI" anchors as #frontend--ui.
+    return re.sub(r"[^\w\- ]", "", text).replace(" ", "-")
+
+
+def _heading_slugs(text: str) -> set[str]:
+    prose, _ = _scan(HTML_COMMENT.sub(_blank, text))
+    headings: list[str] = []
+    previous: str | None = None
+    for _, line in prose:
+        content = BLOCKQUOTE.sub("", line)
+        atx = ATX_HEADING.match(content)
+        if atx:
+            headings.append(CLOSING_HASHES.sub("", atx.group(1) or ""))
+            previous = None
+        elif previous is not None and SETEXT_UNDERLINE.match(content):
+            headings.append(previous)
+            previous = None
+        elif not content.strip() or SETEXT_UNDERLINE.match(content) or LIST_ITEM.match(content):
+            previous = None
+        else:
+            previous = content
+    slugs: set[str] = set()
+    occurrences: dict[str, int] = {}
+    for heading in headings:
+        base = _heading_slug(heading)
+        slug = base
+        while slug in occurrences:
+            occurrences[base] = occurrences.get(base, 0) + 1
+            slug = f"{base}-{occurrences[base]}"
+        occurrences[slug] = 0
+        slugs.add(slug)
+    return slugs
 
 
 def _link_targets(line: str) -> list[str]:
@@ -141,18 +217,44 @@ def _link_problems(doc: Path, text: str) -> list[str]:
     masked = _mask(joined).split("\n") if prose else []
     problems: list[str] = []
     reported: set[str] = set()
+    own_anchors: set[str] | None = None
+    anchors_by_path: dict[str, set[str]] = {}
+
+    def report(number: int, display: str) -> None:
+        if display not in reported:
+            reported.add(display)
+            problems.append(f"{doc.as_posix()}:{number}: {display}")
+
     for (number, _), line in zip(prose, masked, strict=True):
         raw_targets = _link_targets(line)
         reference = REFERENCE.match(line)
         if reference:
             raw_targets.append(reference.group(1))
         for raw in raw_targets:
-            target = _target(raw)
-            if not target or target.startswith("/") or SCHEME.match(target):
+            path, fragment = _split_target(raw)
+            if path.startswith("/") or SCHEME.match(path):
                 continue
-            if not (ROOT / doc.parent / target).exists() and target not in reported:
-                reported.add(target)
-                problems.append(f"{doc.as_posix()}:{number}: {target}")
+            display = f"{path}#{fragment}" if fragment else path
+            if not path:
+                if not fragment:
+                    continue
+                if own_anchors is None:
+                    own_anchors = _heading_slugs(text)
+                if unquote(fragment) not in own_anchors:
+                    report(number, display)
+                continue
+            resolved = ROOT / doc.parent / path
+            if not resolved.exists():
+                report(number, display)
+                continue
+            if not fragment or not path.lower().endswith(".md") or not resolved.is_file():
+                continue
+            anchors = anchors_by_path.get(path)
+            if anchors is None:
+                anchors = _heading_slugs(resolved.read_text(encoding="utf-8", errors="replace"))
+                anchors_by_path[path] = anchors
+            if unquote(fragment) not in anchors:
+                report(number, display)
     return problems
 
 
@@ -214,6 +316,7 @@ def test_documented_directory_trees_exist(doc: Path) -> None:
 
 def test_regressions() -> None:
     clean = (
+        "# Anchor\n\n"
         "[a](/settings) [b](//host/path) [c](tel:123) [d](HTTPS://example.test) "
         "[e](ftp:x) [f](#anchor)\n<!-- [g](missing.md) -->\n[ref]: /settings\n"
     )
@@ -243,6 +346,28 @@ def test_regression_dated_records_are_exempt_from_tree_check() -> None:
     assert _link_problems(Path("docs/superpowers/plans/synthetic.md"), "[x](missing.md)") == [
         "docs/superpowers/plans/synthetic.md:1: missing.md"
     ]
+    assert _link_problems(Path("docs/superpowers/reports/synthetic.md"), "[x](missing.md)") == [
+        "docs/superpowers/reports/synthetic.md:1: missing.md"
+    ]
+    # Only plans/ and reports/ are exempt: specs/ and the plans2/ prefix
+    # sibling are not dated records.
+    assert _tree_problems(Path("docs/superpowers/specs/synthetic.md"), text) == [
+        "docs/superpowers/specs/synthetic.md:5: app/kernel/missing/"
+    ]
+    assert _tree_problems(Path("docs/superpowers/plans2/synthetic.md"), text) == [
+        "docs/superpowers/plans2/synthetic.md:5: app/kernel/missing/"
+    ]
+
+
+def test_regression_bad_anchor_is_reported() -> None:
+    text = "# Present heading\n\n[ok](#present-heading) [bad](#missing-heading)\n"
+    assert _link_problems(Path("synthetic.md"), text) == ["synthetic.md:3: #missing-heading"]
+    assert _link_problems(Path("synthetic.md"), "[x](AGENTS.md#frontend--ui)\n") == []
+    assert _link_problems(Path("synthetic.md"), "[x](AGENTS.md#missing-heading)\n") == [
+        "synthetic.md:1: AGENTS.md#missing-heading"
+    ]
+    duplicates = "## Repeat\n\n## Repeat\n\n[second](#repeat-1) [third](#repeat-2)\n"
+    assert _link_problems(Path("synthetic.md"), duplicates) == ["synthetic.md:5: #repeat-2"]
 
 
 def test_regression_tree_without_parseable_root_is_skipped() -> None:
