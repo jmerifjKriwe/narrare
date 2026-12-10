@@ -176,7 +176,7 @@ owner of the trigger and the row's child under the wave's index.
     (`10f3920f`, `Closes` fired at PR 1's merge `109544ae`) added the
     click-time fresh-cache reads and the language seam's optimistic
     patch; the narrower in-flight class stays open as **#940** under
-    this wave's index.
+    this wave's index (Status update 2026-12-10: resolved by `335a533d1`).
   - Row 6 (the offline card's basis): **resolved** — the driver-kind
     read shipped (`GET /api/settings/driver`) and the card reads it
     (`07315ef8`), hide-on-configured and hide-on-unanswered kept.

@@ -5,8 +5,10 @@ services:
       POSTGRES_USER: narrare
       POSTGRES_PASSWORD: narrare
       POSTGRES_DB: narrare_v2_dev
+    # Loopback only: the fixed dev password is public, so the server must not
+    # be reachable from the LAN.
     ports:
-      - "${NARRE_DEV_DB_PORT:-5432}:5432"
+      - "127.0.0.1:${NARRE_DEV_DB_PORT:-5432}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -25,8 +27,9 @@ services:
     environment:
       POSTGRES_USER: narrare
       POSTGRES_PASSWORD: narrare
+    # Loopback only, as above.
     ports:
-      - "${NARRE_TEST_DB_PORT:-5433}:5432"
+      - "127.0.0.1:${NARRE_TEST_DB_PORT:-5433}:5432"
     tmpfs:
       - /var/lib/postgresql/data
     healthcheck:
