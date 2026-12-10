@@ -325,7 +325,10 @@ export function HelpCentreDialog({
               ))}
             </nav>
 
-            <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4">
+            <div
+              tabIndex={0}
+              className={`min-h-0 flex-1 overflow-y-auto px-6 py-4 ${FOCUS}`}
+            >
               {selected !== null && !opensWithTitle && (
                 <h3 className="mb-3 text-emph font-semibold text-foreground">{selected.title}</h3>
               )}

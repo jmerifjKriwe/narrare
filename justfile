@@ -93,8 +93,8 @@ verify scope="affected":
 
 # Ruff and Biome: check only.
 lint:
-    uv run ruff check app scripts
-    uv run ruff format --check app scripts
+    uv run ruff check app scripts e2e
+    uv run ruff format --check app scripts e2e
     pnpm exec biome lint --error-on-warnings
 
 # Pyright for the backend, tsc for the web app.
@@ -109,8 +109,8 @@ embed-eval *args:
 
 # Apply formatting and the import fixes ruff can make.
 format:
-    uv run ruff check --fix app scripts
-    uv run ruff format app scripts
+    uv run ruff check --fix app scripts e2e
+    uv run ruff format app scripts e2e
 
 # Every integration test, including the script tests under scripts/tests.
 test:

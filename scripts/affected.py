@@ -2,7 +2,11 @@
 
 A capability is known by its ``capability.yaml`` and owes a browser suite only
 when it also carries ``e2e/``. A known capability without a suite owes the
-``settings`` smoke suite so shared startup stays covered.
+``settings`` smoke suite so shared startup stays covered. The shell-level
+suite (``e2e/shell/``) is no capability: it joins the suite set when its
+directory exists, and the help centre's own surfaces — the dialog component
+and every capability's ``web/help/`` content — owe it beside whatever else
+they owe.
 Shared surfaces owe every suite; ``SHARED`` below is the one list — kernel,
 api, the generated views, the web shell, i18n, both conftests, the justfile,
 ``pyproject.toml`` and the locks. CI definitions owe the ``settings`` harness
@@ -50,13 +54,30 @@ SHARED: tuple[str, ...] = (
     "pnpm-lock.yaml",
 )
 
+# The shell-level suite: the TopBar's help centre belongs to the shell, not
+# to any capability, so its browser leg lives outside ``app/capabilities/``
+# at ``e2e/shell/`` and is named ``shell`` wherever a suite name is owed
+# (the JSON list, ``--paths shell``, the CI matrix). It joins the suite set
+# when its directory exists, like a capability's ``e2e/``.
+SHELL: str = "shell"
+SHELL_DIR: str = "e2e/shell/"
+
+# The help centre's own surfaces: the dialog component and every
+# capability's help content — the registry the dialog renders. A change
+# there owes the shell suite *beside* whatever the normal classes already
+# owe (the dialog file is a shared web surface; a help file still owes its
+# own capability's suite) — an addition, never a replacement.
+SHELL_TRIGGERS: tuple[str, ...] = ("web/components/HelpCentreDialog.tsx",)
+HELP_CONTENT_SEGMENT: str = "/web/help/"
+
 # CI definition files: the workflows and the composite actions. A change
 # here cannot break a capability's code, only the harness that runs it, so
 # it owes one fast real suite — the smoke — as proof the harness still
 # works same day, not next nightly.
 SMOKE: str = "settings"
 # Settings was fastest in the pre-rebuild PR #594 measurement. The tree now
-# carries seven suites; those old per-suite timings are history, not a table.
+# carries seven capability suites plus the shell suite; those old per-suite
+# timings are history, not a table.
 HARNESS: tuple[str, ...] = (".github/workflows/", ".github/actions/")
 
 # A change here cannot break a suite, so it owes none of them. The prose
@@ -152,6 +173,20 @@ def _is_harness(path: str) -> bool:
     return any(path == entry.rstrip("/") or path.startswith(entry) for entry in HARNESS)
 
 
+def _owes_shell(path: str, prefix: str) -> bool:
+    """The help centre's own surface: the dialog component, or a capability's
+    help content (``app/capabilities/<id>/web/help/...``)."""
+    return path in SHELL_TRIGGERS or (path.startswith(prefix) and HELP_CONTENT_SEGMENT in path)
+
+
+def _is_shell_path(path: str) -> bool:
+    """The shell leg's own tree: ``e2e/shell/`` and its children, the bare
+    ``e2e/shell`` directory itself (a direct caller may pass the directory,
+    as with the harness class — git lists files, never directories), and
+    ``e2e/__init__.py``, the package marker the tree's imports stand on."""
+    return path == SHELL_DIR.rstrip("/") or path.startswith(SHELL_DIR) or path == "e2e/__init__.py"
+
+
 def _is_docs(path: str) -> bool:
     """A documentation path, unless an exclusion names it as real content."""
     if any(path.startswith(prefix) for prefix in DOCS_EXCLUDE):
@@ -205,6 +240,10 @@ def resolve(
     prefix = f"{CAPABILITIES.as_posix()}/"
     for raw in paths:
         path = raw.removeprefix("./")
+        # The shell suite is owed beside the path's own class below, which
+        # still decides the rest (shared: every suite; capability: its own).
+        if SHELL in suite_names and _owes_shell(path, prefix):
+            owed_suites.add(SHELL)
         if _is_docs(path):
             inert.append(path)
         elif _is_harness(path):
@@ -221,6 +260,12 @@ def resolve(
                 suite_less.append(f"{path} is a known capability without an e2e suite")
             else:
                 owed_everywhere.append(f"app/capabilities/{name}/ is not a known capability")
+        elif _is_shell_path(path):
+            # The shell leg's own files owe the shell leg.
+            if SHELL in suite_names:
+                owed_suites.add(SHELL)
+            else:
+                owed_everywhere.append(f"{path} is not recognized")
         elif any(_matches(path, entry) for entry in INERT):
             inert.append(path)
         else:
@@ -262,10 +307,16 @@ def known_capabilities() -> set[str]:
 
 
 def suite_capabilities(known: set[str] | None = None) -> set[str]:
-    """Known capability names that own an e2e/ directory."""
+    """Known capability names that own an e2e/ directory, plus ``shell``
+    when the shell-level suite's directory exists."""
     names = known_capabilities() if known is None else set(known)
     capabilities = _capabilities_root()
-    return {name for name in names if (capabilities / name / "e2e").is_dir()}
+    found = {name for name in names if (capabilities / name / "e2e").is_dir()}
+    root = _toplevel()
+    shell_dir = Path(root) / SHELL_DIR if root else Path(SHELL_DIR)
+    if shell_dir.is_dir():
+        found.add(SHELL)
+    return found
 
 
 def _toplevel() -> str | None:
@@ -347,6 +398,8 @@ def _base_failure_reason(base: str | None) -> str:
 
 
 def _suite_dir(name: str) -> str:
+    if name == SHELL:
+        return SHELL_DIR
     return f"{CAPABILITIES.as_posix()}/{name}/e2e/"
 
 
@@ -407,7 +460,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     suites = suite_capabilities(known)
     json_mode: bool = args.json
     scope: str = args.paths if args.paths is not None else "affected"
-    if args.paths is not None and scope not in {"affected", "all"} and scope not in known:
+    if (
+        args.paths is not None
+        and scope not in {"affected", "all"}
+        and scope not in known
+        and not (scope == SHELL and SHELL in suites)
+    ):
         parser.error(f"scope {scope!r} is not a known capability")
     if not suites:
         # A checkout with no capability e2e suite owes no browser suite,
