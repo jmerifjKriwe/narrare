@@ -9,6 +9,8 @@ Where everything lives, and what each place is for.
 - [Glossary](user/glossary.md) — the vocabulary the interface and the guide use.
 - [Troubleshooting](user/troubleshooting.md) — startup, origins, keys,
   extensions, upgrades, and provider or embedding errors.
+- [Reverse proxy and TLS](user/reverse-proxy.md) — TLS termination and
+  authentication in front of Narrare, and the proxy origin to allow.
 - [Capability index](user/INDEX.md) — the app's surfaces, generated from the
   capability facts.
 - [Screenshot collection](screenshots/README.md) — every capture of the running
