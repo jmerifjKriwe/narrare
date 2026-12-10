@@ -8626,6 +8626,13 @@ export interface operations {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
+            /** @description A server fault answers 500, with no body the client reads */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     create_scene_api_writing_chapters__chapter_id__scenes_post: {
@@ -8752,6 +8759,13 @@ export interface operations {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
+            /** @description A server fault answers 500, with no body the client reads */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     import_novel_api_writing_novels_import_post: {
@@ -8849,6 +8863,13 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+            /** @description A server fault answers 500, with no body the client reads */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -9142,13 +9163,14 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Successful Response */
+            /** @description Path receipt (JSON), or ZIP bytes with their download name */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["ExportDone"];
+                    "application/zip": string;
                 };
             };
             /** @description Novel not found */
