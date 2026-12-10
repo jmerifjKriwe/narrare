@@ -1,12 +1,16 @@
 # Reverse proxy and TLS
 
-Narrare has no login, and the fixed local user is not authentication. The
-image binds `0.0.0.0`, and the compose file publishes the port on every host
-interface, while the origin guard refuses only cross-origin browser writes.
-The boundary is therefore the API port: everyone who can reach that port has
-your access. Keep it on a trusted network — localhost, your home network or a
-VPN — or put a TLS-terminating, authenticating reverse proxy in front of it,
-and do not expose it to the internet as it is. The
+Narrare has no login, and the fixed local user is not authentication: every
+request that reaches the API is the local owner, whether it arrives through a
+proxy or straight at the port. The image binds `0.0.0.0`, and the compose
+file publishes the port on every host interface, while the origin guard
+refuses only cross-origin browser writes — a request with no `Origin` header
+passes it. Anyone who can reach port 8000 directly therefore has owner
+access, proxy or no proxy. Keep that port on a trusted network — localhost,
+your home network or a VPN — and, when a TLS-terminating, authenticating
+reverse proxy stands in front of it, restrict direct access to the backend
+port as described below, so the proxy cannot be bypassed. Do not expose the
+port to the internet as it is. The
 [security policy](../../SECURITY.md#threat-model) states this threat model in full.
 
 ## Putting a reverse proxy in front
@@ -15,6 +19,37 @@ The proxy is the TLS-terminating, authenticating layer in front of Narrare;
 the browser then opens the proxy's own `https://…` origin. That origin is not
 covered by the defaults, so name it exactly in `NARRE_ALLOWED_ORIGINS`:
 state-changing browser requests are refused unless their `Origin` is allowed.
+
+### Restrict direct access to the backend port
+
+A proxy alone does not secure an exposed backend. Anyone who can still reach
+the published Narrare port directly bypasses the proxy's authentication
+entirely and has owner access — naming the proxy origin in
+`NARRE_ALLOWED_ORIGINS` does not prevent this, because that setting governs
+browser `Origin` headers on writes, while a direct request with no `Origin`
+passes the guard and every request is the local owner. When authentication
+lives at the proxy, direct access to the backend port must therefore be
+restricted to the proxy — plus any trusted clients you deliberately allow,
+knowing each of them has owner access without going through the proxy:
+
+- **Proxy on the same host** — publish the port on loopback only. In the
+  compose file, replace the `ports` entry with:
+
+  ```yaml
+  - "127.0.0.1:${NARRE_PORT:-8000}:8000"
+  ```
+
+  For the single container, publish with `-p 127.0.0.1:8000:8000` instead of
+  `-p 8000:8000`. A proxy running on the host then reaches Narrare at
+  `127.0.0.1:<port>`, and nothing off the host can reach the port directly.
+
+- **Proxy in a separate container or on another host** — restrict the
+  published port with the host firewall or the cloud security group, so it
+  accepts connections only from the proxy's source address (and from any
+  trusted clients you deliberately keep). This keeps the proxy's own
+  connection working while everyone else is turned away from the port;
+  a loopback bind would cut a proxy on another host off instead, so use
+  the source restriction in this topology.
 
 For the compose installation, set the proxy origin in `.env`:
 
@@ -53,13 +88,18 @@ browser write are refused with 403. The
 
 ## Alternatives to a proxy
 
-A proxy is one way to hold the boundary, not the only one. The
-[security policy](../../SECURITY.md#threat-model) names the alternatives:
+Without a proxy, hold the boundary directly, as the
+[security policy](../../SECURITY.md#threat-model) describes:
 
 - publish the port on localhost, or restrict it with the host firewall,
   unless you mean to share the instance;
 - keep it on a trusted network — localhost, your home network, or a VPN —
   so the API port is reachable only there.
+
+With a proxy, these restrictions are not replaced by it: the loopback bind
+or the firewall/security-group source restriction above is still required,
+because anyone who can reach the backend port directly has owner access
+without passing the proxy's authentication.
 
 Either way, the API port remains the boundary: anyone who can reach it has
 your access, because there is no login behind it.

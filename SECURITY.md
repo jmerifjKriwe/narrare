@@ -31,9 +31,16 @@ Narrare has no login; the fixed local user is not authentication. The image bind
 origin guard refuses only cross-origin browser writes. The boundary is therefore the
 API port: publish it on localhost, or restrict it with the host firewall, unless you
 mean to share the instance. On a server you operate, everyone who can reach that port
-has your access: keep it on a trusted network (localhost, your home network, a VPN) or
-put a TLS-terminating, authenticating reverse proxy in front of it, and do not expose
-it to the internet as it is.
+has your access: keep it on a trusted network (localhost, your home network, a VPN),
+and do not expose it to the internet as it is. A TLS-terminating, authenticating
+reverse proxy in front of it does not replace that restriction: anyone who can reach
+the backend port directly bypasses the proxy's authentication and has owner access,
+so with a proxy in front the backend port must still be restricted to the proxy (and
+any trusted clients you deliberately allow) — loopback-only publish when the proxy
+runs on the same host, firewall or security-group source restriction when it runs in
+a separate container or on another host. The
+[reverse-proxy page](docs/user/reverse-proxy.md#restrict-direct-access-to-the-backend-port)
+has the procedure.
 
 The threats Narrare is built to resist are those inside that boundary; exposure to a
 hostile internet is what it does not defend against by itself.
@@ -71,10 +78,14 @@ handling, and the behaviour of its dependencies as Narrare uses them.
 Out of scope:
 
 - **An instance you exposed.** Narrare has no login: every request is the single
-  local user, so anything that can reach the API port acts as you. Keep it on a
-  trusted network (localhost, your home network, a VPN) or put a TLS-terminating,
-  authenticating reverse proxy in front of it; do not expose it to the internet as it
-  is.
+  local user, so anything that can reach the API port acts as you, bypassing any
+  reverse proxy in front of it. Keep it on a trusted network (localhost, your home
+  network, a VPN); do not expose it to the internet as it is. With a
+  TLS-terminating, authenticating reverse proxy in front, the backend port must
+  still be restricted to the proxy (and any trusted clients you deliberately allow):
+  loopback-only publish for a same-host proxy, firewall or security-group source
+  restriction for a proxy in a separate container or on another host. See the
+  [reverse-proxy page](docs/user/reverse-proxy.md#restrict-direct-access-to-the-backend-port).
 - **Your model provider.** Prompts and text go to the endpoint you configured. What
   that provider does with them is between you and them.
 - **Your machine or server, your Postgres, your keys in `.env`.**
