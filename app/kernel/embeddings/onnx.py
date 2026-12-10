@@ -17,8 +17,8 @@ past) array of its declared type — so a cache-shaped export needs no
 model-specific branch. The session and the tokenizer load on the first
 ``embed`` and are cached per entry for every provider instance — a
 request-scoped
-dependency must not re-read a 300 MB to 1.1 GB graph, nor re-parse a tokenizer
-file. ``configuration_problems``
+dependency must not re-read a 330 MB to 1.2 GB entry's graph and weights, nor
+re-parse a tokenizer file. ``configuration_problems``
 answers before anything loads, so a missing or deleted model file is a named
 ``embedding-not-configured`` refusal that carries the file's name, never a
 crash and never a silent fallback.
@@ -74,6 +74,10 @@ def _build_session(path: Path) -> InferenceSession:
 
 def _build_tokenizer(path: Path, max_tokens: int) -> Tokenizer:
     """The entry's tokenizer: padding to each batch's longest, truncation to the window."""
+    # Padding side: the shipped tokenizer.json files declare no padding side,
+    # so the adapter's right padding is deliberate — _pool("last") and
+    # position_ids both assume it. Upstream's tokenizer_config left-padding
+    # does not apply to the bare file loaded here.
     tokenizer = Tokenizer.from_file(str(path))
     # The wheel's stubs type these two calls' kwargs as Unknown; the
     # Any-typed alias takes the calls without a per-line ignore.
@@ -263,7 +267,7 @@ def _extra_feed(
     dtype = _ARRAY_TYPES.get(type_name)
     if dtype is None:
         raise RuntimeError(
-            f"input {name} {_describe_shape(shape)} {type_name}: unknown tensor type {type_name}"
+            f"input {name} {_describe_shape(shape)}: unknown tensor type {type_name}"
         )
     try:
         concrete = _concrete_cache_shape(shape, batch)
