@@ -26,7 +26,6 @@ vi.mock("@shell/lib/api/client", () => ({
   },
 }));
 
-import { client } from "@shell/lib/api/client";
 import { demos } from "@shell/lib/generated/demos";
 import { t } from "@shell/lib/i18n";
 import { applyLocale } from "@shell/lib/locale";
@@ -34,33 +33,27 @@ import { queryClient } from "@shell/lib/query";
 import { rootRoute } from "@shell/routes/__root";
 
 import { storePreSetupLocale } from "@shell/lib/preSetupLocale";
+import { apiMock, reply } from "@shell/lib/test/api";
 import { de, en } from "@shell/lib/test/catalogs";
+import { settings } from "@shell/lib/test/fixtures";
 import { routes } from "../routes";
 
-/** The client's methods as plain mocks; the real client's generics stay out. */
-const api = client as unknown as Record<
-  "GET" | "POST" | "PATCH" | "PUT" | "DELETE",
-  ReturnType<typeof vi.fn>
->;
-
-function ok(): Response {
-  return new Response(null, { status: 200 });
-}
+const api = apiMock();
 
 function scriptApi() {
   api.GET.mockImplementation(async (path: string) => {
     if (path === "/api/settings") {
-      return { data: { locale: null, theme: null }, response: ok() };
+      return reply.get("/api/settings", 200, settings());
     }
     if (path === "/api/setup/status") {
-      return { data: { complete: false }, response: ok() };
+      return reply.get("/api/setup/status", 200, { complete: false });
     }
     throw new Error(`unexpected request: ${path}`);
   });
   api.PATCH.mockImplementation(async (path: string) => {
     if (path !== "/api/settings") throw new Error(`unexpected request: ${path}`);
     // The row does not exist before setup: the structural refusal.
-    return { error: { detail: "setup required" }, response: new Response(null, { status: 409 }) };
+    return reply.patch("/api/settings", 409, { detail: "setup required" });
   });
 }
 

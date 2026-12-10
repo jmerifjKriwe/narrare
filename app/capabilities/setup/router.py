@@ -11,6 +11,8 @@ from app.capabilities.setup.schemas import (
     DownloadAccepted,
     DownloadAsk,
     DownloadJobRead,
+    SetupErrorRead,
+    SetupNotReadyRead,
     SetupRequest,
     SetupResult,
     SetupStatus,
@@ -54,7 +56,18 @@ async def status(service: ServiceDep) -> SetupStatus:
     return SetupStatus(complete=await service.is_complete())
 
 
-@router.post("", response_model=SetupResult, status_code=201)
+@router.post(
+    "",
+    response_model=SetupResult,
+    status_code=201,
+    responses={
+        409: {
+            "model": SetupErrorRead | SetupNotReadyRead,
+            "description": "Setup already complete — or the connection's entry is not ready.",
+        },
+        503: {"model": SetupErrorRead, "description": "The key store cannot take a key"},
+    },
+)
 async def complete(payload: SetupRequest, service: ServiceDep) -> SetupResult:
     try:
         return await service.complete(

@@ -29,7 +29,6 @@ vi.mock("@shell/lib/api/client", () => ({
   },
 }));
 
-import { client } from "@shell/lib/api/client";
 import { capabilityRoutes } from "@shell/lib/generated/routes";
 import { t } from "@shell/lib/i18n";
 import { applyLocale, chosenLocale } from "@shell/lib/locale";
@@ -39,19 +38,13 @@ import { rootRoute } from "@shell/routes/__root";
 import { peekSecrets, resetSecrets, setSecrets } from "../connectionSecrets";
 
 import { storePreSetupLocale } from "@shell/lib/preSetupLocale";
+import { apiMock, reply } from "@shell/lib/test/api";
 import { de, en, fr } from "@shell/lib/test/catalogs";
+import { novel, settings } from "@shell/lib/test/fixtures";
 
 import { PROVISIONING_TIMEOUT_MS } from "./ProvisioningStep";
 
-/** The client's methods as plain mocks; the real client's generics stay out. */
-const api = client as unknown as Record<
-  "GET" | "POST" | "PATCH" | "PUT" | "DELETE",
-  ReturnType<typeof vi.fn>
->;
-
-function ok(): Response {
-  return new Response(null, { status: 200 });
-}
+const api = apiMock();
 
 /** The backend's SetupResult for the dead-signal demo path — the facts the
  *  checklist must render exactly, no invented numbers. */
@@ -69,19 +62,15 @@ const RESULT = {
 
 /** The novel row the novels endpoint answers after a 409 routes home — the
  *  shelf key the step invalidates; Task 6's shelf reads it. */
-const NOVEL_ROW = {
+const NOVEL_ROW = novel({
   id: RESULT.novel_id,
   title: RESULT.novel_title,
   genre: RESULT.genre,
   chapter_count: RESULT.chapters,
-  word_count: 0,
-  author: null,
-  blurb: null,
   language: "en",
   created_at: "2026-11-14T10:00:00Z",
   updated_at: "2026-11-14T10:00:00Z",
-  last_exported_at: null,
-};
+});
 
 /** The instance flips complete on a successful POST or a 409 — the status
  *  the `/` gate re-reads after the invalidation. */
@@ -95,27 +84,27 @@ let rowLocale: string | null = null;
 function scriptApi() {
   api.GET.mockImplementation(async (path: string) => {
     if (path === "/api/settings") {
-      return { data: { locale: rowLocale, theme: null }, response: ok() };
+      return reply.get("/api/settings", 200, settings({ locale: rowLocale }));
     }
     if (path === "/api/setup/status") {
-      return { data: { complete: instanceComplete }, response: ok() };
+      return reply.get("/api/setup/status", 200, { complete: instanceComplete });
     }
     if (path === "/api/writing/novels") {
-      return { data: [NOVEL_ROW], response: ok() };
+      return reply.get("/api/writing/novels", 200, [NOVEL_ROW]);
     }
     throw new Error(`unexpected request: ${path}`);
   });
   api.POST.mockImplementation(async (path: string) => {
     if (path !== "/api/setup") throw new Error(`unexpected request: ${path}`);
     instanceComplete = true;
-    return { data: RESULT, response: new Response(null, { status: 201 }) };
+    return reply.post("/api/setup", 201, RESULT);
   });
   api.PATCH.mockImplementation(async (path: string, init?: { body?: { locale?: string } }) => {
     if (path !== "/api/settings") throw new Error(`unexpected request: ${path}`);
     // The row exists once setup has run: the seam's PATCH succeeds and the
     // choice becomes the row's own.
     rowLocale = init?.body?.locale ?? null;
-    return { data: { locale: rowLocale, theme: null }, response: ok() };
+    return reply.patch("/api/settings", 200, settings({ locale: rowLocale }));
   });
 }
 
@@ -271,7 +260,7 @@ describe("the provisioning step — the one POST", () => {
   it("the keys survive a refused binding for the retry", async () => {
     api.POST.mockImplementation(async (path: string) => {
       if (path !== "/api/setup") throw new Error(`unexpected request: ${path}`);
-      return { error: { detail: "boom" }, response: new Response(null, { status: 500 }) };
+      return reply.post("/api/setup", 503, { detail: "boom" });
     });
     setSecrets({ llmKey: "sk-keep", ready: true });
     renderProvisioning(KEYED);
@@ -340,10 +329,7 @@ describe("the provisioning step — the one POST", () => {
   it("keeps the English display title through the bound face while posting the archive title", async () => {
     api.POST.mockImplementation(async () => {
       instanceComplete = true;
-      return {
-        data: { ...RESULT, novel_title: "Im Stillen Wald", genre: "Literary", chapters: 2 },
-        response: new Response(null, { status: 201 }),
-      };
+      return reply.post("/api/setup", 201, { ...RESULT, novel_title: "Im Stillen Wald", genre: "Literary", chapters: 2 });
     });
     storePreSetupLocale("en");
     renderProvisioning(
@@ -402,10 +388,7 @@ describe("the provisioning step — the one POST", () => {
   it("409 routes to the shelf and never re-posts", async () => {
     api.POST.mockImplementation(async () => {
       instanceComplete = true;
-      return {
-        error: { detail: "setup already complete" },
-        response: new Response(null, { status: 409 }),
-      };
+      return reply.post("/api/setup", 409, { detail: "setup already complete" });
     });
     const { router } = renderProvisioning(DEMO_ENTRY);
 
@@ -450,17 +433,14 @@ describe("the provisioning step — the checklist renders the response's facts",
   it("the blank path's zero chapters and absent answers render honestly", async () => {
     api.POST.mockImplementation(async () => {
       instanceComplete = true;
-      return {
-        data: {
-          ...RESULT,
-          novel_title: "Der Klang des Eises",
-          genre: null,
-          dramatic_form: null,
-          ai_role: null,
-          chapters: 0,
-        },
-        response: new Response(null, { status: 201 }),
-      };
+      return reply.post("/api/setup", 201, {
+        ...RESULT,
+        novel_title: "Der Klang des Eises",
+        genre: null,
+        dramatic_form: null,
+        ai_role: null,
+        chapters: 0,
+      });
     });
     renderProvisioning(`/setup/provisioning?title=${encodeURIComponent("Der Klang des Eises")}&ohne-ki=1`);
 
@@ -512,10 +492,10 @@ describe("the provisioning step — the checklist renders the response's facts",
 
 describe("the provisioning step — the loading state (states-reference panel 3)", () => {
   it("shows the binding checklist while the POST is in flight — no percentage, CTAs disabled", async () => {
-    let resolvePost!: (value: { data: typeof RESULT; response: Response }) => void;
+    let resolvePost!: (value: ReturnType<typeof reply.post<"/api/setup", 201>>) => void;
     api.POST.mockImplementationOnce(
       () =>
-        new Promise<{ data: typeof RESULT; response: Response }>((resolve) => {
+        new Promise<ReturnType<typeof reply.post<"/api/setup", 201>>>((resolve) => {
           resolvePost = resolve;
         }),
     );
@@ -538,15 +518,15 @@ describe("the provisioning step — the loading state (states-reference panel 3)
     expect(loreButton().hasAttribute("disabled")).toBe(true);
 
     await waitForThePost();
-    resolvePost({ data: RESULT, response: new Response(null, { status: 201 }) });
+    resolvePost(reply.post("/api/setup", 201, RESULT));
     expect(await screen.findByText(de["setup.provisioning.bound.item1"])).toBeTruthy();
   });
 
   it("the blank path's pre-response chapter slot stays neutral", async () => {
-    let resolvePost!: (value: { data: typeof RESULT; response: Response }) => void;
+    let resolvePost!: (value: ReturnType<typeof reply.post<"/api/setup", 201>>) => void;
     api.POST.mockImplementationOnce(
       () =>
-        new Promise<{ data: typeof RESULT; response: Response }>((resolve) => {
+        new Promise<ReturnType<typeof reply.post<"/api/setup", 201>>>((resolve) => {
           resolvePost = resolve;
         }),
     );
@@ -557,17 +537,17 @@ describe("the provisioning step — the loading state (states-reference panel 3)
     expect(screen.getByText("—")).toBeTruthy();
 
     await waitForThePost();
-    resolvePost({ data: RESULT, response: new Response(null, { status: 201 }) });
+    resolvePost(reply.post("/api/setup", 201, RESULT));
     await screen.findByText(de["setup.provisioning.bound.item1"]);
   });
 });
 
 describe("the provisioning step — the header locks while the book binds", () => {
   it("in flight: the stepper offers no links, the done steps are disabled, the switcher stays live", async () => {
-    let resolvePost!: (value: { data: typeof RESULT; response: Response }) => void;
+    let resolvePost!: (value: ReturnType<typeof reply.post<"/api/setup", 201>>) => void;
     api.POST.mockImplementationOnce(
       () =>
-        new Promise<{ data: typeof RESULT; response: Response }>((resolve) => {
+        new Promise<ReturnType<typeof reply.post<"/api/setup", 201>>>((resolve) => {
           resolvePost = resolve;
         }),
     );
@@ -592,7 +572,7 @@ describe("the provisioning step — the header locks while the book binds", () =
 
     // Once the POST lands, the done steps link again.
     await waitForThePost();
-    resolvePost({ data: RESULT, response: new Response(null, { status: 201 }) });
+    resolvePost(reply.post("/api/setup", 201, RESULT));
     await screen.findByText(de["setup.provisioning.bound.item1"]);
     const unlocked = screen.getByRole("navigation", { name: de["setup.wizard.progress"] });
     expect(within(unlocked).getAllByRole("link")).toHaveLength(4);
@@ -631,10 +611,7 @@ describe("the provisioning step — the failure card (states-reference panel 4)"
   });
 
   it("an HTTP refusal names its status as the cause", async () => {
-    api.POST.mockImplementationOnce(async () => ({
-      data: undefined,
-      response: new Response(null, { status: 503 }),
-    }));
+    api.POST.mockImplementationOnce(async () => reply.post("/api/setup", 503, { detail: "boom" }));
     renderProvisioning(DEMO_ENTRY);
 
     const alert = await screen.findByRole("alert");
@@ -682,10 +659,11 @@ describe("the provisioning step — the locale seam and the bound actions", () =
 
   it("a refused carry-over keeps the mirror — no locale flash", async () => {
     storePreSetupLocale("fr");
-    api.PATCH.mockImplementation(async () => ({
-      error: { detail: "refused" },
-      response: new Response(null, { status: 500 }),
-    }));
+    api.PATCH.mockImplementation(async () =>
+      reply.patch("/api/settings", 422, {
+        detail: [{ loc: ["body", "locale"], msg: "refused", type: "value_error" }],
+      }),
+    );
     renderProvisioning(DEMO_ENTRY);
 
     expect(await screen.findByText(fr["setup.provisioning.bound.item1"])).toBeTruthy();
@@ -790,7 +768,7 @@ describe("the provisioning step — the timeout", () => {
       // parameters survive the abandoned attempt.
       api.POST.mockImplementation(async () => {
         instanceComplete = true;
-        return { data: RESULT, response: new Response(null, { status: 201 }) };
+        return reply.post("/api/setup", 201, RESULT);
       });
       fireEvent.click(retryButton());
       await tick(0);
@@ -814,10 +792,9 @@ describe("the provisioning step — the timeout", () => {
       // The first POST committed before its answer was lost: the instance is
       // complete, so the retry meets the 409 guard instead of binding again.
       instanceComplete = true;
-      api.POST.mockImplementation(async () => ({
-        error: { detail: "setup already complete" },
-        response: new Response(null, { status: 409 }),
-      }));
+      api.POST.mockImplementation(async () =>
+        reply.post("/api/setup", 409, { detail: "setup already complete" }),
+      );
       fireEvent.click(retryButton());
       await tick(0);
       await tick(0);

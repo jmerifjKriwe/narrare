@@ -29,6 +29,31 @@ class SetupStatus(BaseModel):
     complete: bool
 
 
+class SetupErrorRead(BaseModel):
+    """The setup refusals' wire body: ``HTTPException`` nests its sentence
+    under ``detail`` — the already-complete 409 and the key-store 503 are
+    this shape, never a bare string."""
+
+    detail: str
+
+
+class SetupNotReadyDetail(BaseModel):
+    """The not-ready entry's facts: the sentence, the install state and one
+    problem per missing file — the 409 names every gap, never a bare word."""
+
+    detail: str
+    state: str
+    problems: list[str]
+
+
+class SetupNotReadyRead(BaseModel):
+    """The not-ready 409's wire body: the facts nested under ``detail``, as
+    every ``HTTPException`` body is — beside the already-complete sentence
+    the same status answers with."""
+
+    detail: SetupNotReadyDetail
+
+
 class SetupRequest(BaseModel):
     novel_title: str = Field(min_length=1, max_length=200)
     # A demo slug imports that bundled archive instead of the blank novel.

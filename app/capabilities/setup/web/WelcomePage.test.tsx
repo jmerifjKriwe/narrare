@@ -28,27 +28,20 @@ vi.mock("@shell/lib/api/client", () => ({
   },
 }));
 
-import { client } from "@shell/lib/api/client";
 import { locales } from "@shell/lib/generated/catalogs";
 import { demos } from "@shell/lib/generated/demos";
 import { t } from "@shell/lib/i18n";
 import { activeLocale, applyLocale, chosenLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
 import { rootRoute } from "@shell/routes/__root";
+import { apiMock, reply } from "@shell/lib/test/api";
 
 import { readPreSetupLocale, storePreSetupLocale } from "@shell/lib/preSetupLocale";
 import { de, en, merged } from "@shell/lib/test/catalogs";
+import { settings } from "@shell/lib/test/fixtures";
 import { routes } from "./routes";
 
-/** The client's methods as plain mocks; the real client's generics stay out. */
-const api = client as unknown as Record<
-  "GET" | "POST" | "PATCH" | "PUT" | "DELETE",
-  ReturnType<typeof vi.fn>
->;
-
-function ok(): Response {
-  return new Response(null, { status: 200 });
-}
+const api = apiMock();
 
 // The disabled import door names its state, not a future build (#979).
 const STATUS_NOTE = {
@@ -78,10 +71,10 @@ let storedLocale: string | null;
 function scriptApi() {
   api.GET.mockImplementation(async (path: string) => {
     if (path === "/api/settings") {
-      return { data: { locale: storedLocale, theme: null }, response: ok() };
+      return reply.get("/api/settings", 200, settings({ locale: storedLocale }));
     }
     if (path === "/api/setup/status") {
-      return { data: { complete: setUp }, response: ok() };
+      return reply.get("/api/setup/status", 200, { complete: setUp });
     }
     throw new Error(`unexpected request: ${path}`);
   });
@@ -89,10 +82,10 @@ function scriptApi() {
     if (path !== "/api/settings") throw new Error(`unexpected request: ${path}`);
     if (!setUp) {
       // The row does not exist yet: the write refuses, the row stays empty.
-      return { error: { detail: "setup required" }, response: new Response(null, { status: 409 }) };
+      return reply.patch("/api/settings", 409, { detail: "setup required" });
     }
     storedLocale = init?.body?.locale ?? null;
-    return { data: { locale: storedLocale, theme: null }, response: ok() };
+    return reply.patch("/api/settings", 200, settings({ locale: storedLocale }));
   });
 }
 
@@ -355,10 +348,11 @@ describe("the language switcher", () => {
     renderWelcome();
     await screen.findByRole("heading", { level: 1 });
 
-    api.PATCH.mockResolvedValueOnce({
-      error: { detail: "refused" },
-      response: new Response(null, { status: 503 }),
-    });
+    api.PATCH.mockResolvedValueOnce(
+      reply.patch("/api/settings", 422, {
+        detail: [{ loc: ["body", "locale"], msg: "refused", type: "value_error" }],
+      }),
+    );
     fireEvent.click(screen.getByRole("radio", { name: "English" }));
 
     // The write did not happen, so neither the store nor the page pretends.
