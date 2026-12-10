@@ -281,7 +281,7 @@ def stack() -> Iterator[Stack]:
 @pytest.fixture(scope="module")
 def bare_stack() -> Iterator[Stack]:
     """The same stack with no AI configuration at all: no fake switch, no
-    LLM provider, no embedding provider. A distinct capability key makes
+    LLM provider, no embedding provider. A distinct environment makes
     ``acquire_stack`` hand the one API port over instead of reusing the
     configured stack, so only one stack is alive at a time.
 
@@ -292,7 +292,7 @@ def bare_stack() -> Iterator[Stack]:
     if ATTACH:
         pytest.skip("a bare instance needs a spawned stack")
     running = acquire_stack(
-        "knowledge-bare",
+        "knowledge",
         database=DATABASE,
         seed_user=False,
         env={
@@ -349,9 +349,8 @@ def catalog_stack(catalog_vendor: FilesVendor, catalog_model_dir: Path) -> Itera
     """The knowledge stack for the generation leg: the fake environment tier
     beside the test catalogue's download doors.
 
-    ``acquire_stack`` caches per key and ignores ``env`` on reuse, so the
-    distinct ``"knowledge-catalog"`` key is what keeps this stack from
-    inheriting the configured stack's environment. It serves the fake as the
+    Its own ``env`` is part of its cache key, so this stack never inherits
+    the configured stack's environment. It serves the fake as the
     environment generation (``NARRE_ALLOW_FAKE=1``) — the uploads before a
     profile exists embed with it — and carries the test catalogue, the files
     vendor and the stable model directory, so a download and an activation
@@ -364,7 +363,7 @@ def catalog_stack(catalog_vendor: FilesVendor, catalog_model_dir: Path) -> Itera
     rmtree(catalog_model_dir, ignore_errors=True)
     catalog_model_dir.mkdir(parents=True, exist_ok=True)
     running = acquire_stack(
-        "knowledge-catalog",
+        "knowledge",
         database=DATABASE,
         seed_user=False,
         env={

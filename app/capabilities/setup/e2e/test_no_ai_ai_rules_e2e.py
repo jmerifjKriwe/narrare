@@ -12,8 +12,9 @@ in the shell), and the dark boot keeps the same axe WCAG A/AA floor, the
 shared confirmation on it included.
 
 These faces ride their own blanked-fake stack (``acquire_stack
-("setup-no-ai", …)``): the app's conftest allows the development fake for
-every E2E run, so on the wizard's own ``setup-connection`` stack a
+("setup", …, env=…)`` with the fake floor blanked in its ``env``): the
+app's conftest allows the development fake for every E2E run, so on the
+wizard's own connection stack a
 switched-on, unconfigured instance answers the driver read with the fake
 floor's word — a true sentence on a dev stack, but not the spec sentence
 this leg owes (``unconfigured`` with the provider-form link). One
@@ -64,10 +65,10 @@ def fresh_instance() -> None:
     """No plain stack here: the reset rides ``ai_rules_instance``, this
     module's one stack family. The shadow is load-bearing twice over: it
     keeps the conftest's same-named fixture (which pins the plain ``stack``)
-    from spawning it, and a ``setup``-key acquisition would also *stop* this
-    module's own ``setup-no-ai`` API through the handover loop
-    (``acquire_stack`` stops every other cached stack) — the shadow is what
-    keeps the module's primary stack alive.
+    from spawning it, and a plain ``setup`` acquisition would also *stop*
+    this module's own API through the handover loop (``acquire_stack``
+    stops every other cached stack) — the shadow is what keeps the module's
+    primary stack alive.
     """
     return None
 
@@ -83,7 +84,7 @@ def ai_rules_stack() -> Iterator[Stack]:
             " configuration"
         )
     running = acquire_stack(
-        "setup-no-ai",
+        "setup",
         database=DATABASE,
         seed_user=False,
         env={

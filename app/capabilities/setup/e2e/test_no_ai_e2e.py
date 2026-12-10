@@ -81,8 +81,8 @@ def fresh_instance() -> None:
     """No plain stack here: the reset rides ``no_ai_instance``, this module's
     one stack family. The shadow is load-bearing twice over: it keeps the
     conftest's same-named fixture (which pins the plain ``stack``) from
-    spawning it, and a ``setup``-key acquisition would also *stop* this
-    module's own ``setup-connection`` API through the handover loop
+    spawning it, and a plain ``setup`` acquisition would also *stop* this
+    module's own API through the handover loop
     (``acquire_stack`` stops every other cached stack) — the shadow is what
     keeps the module's primary stack alive.
     """
