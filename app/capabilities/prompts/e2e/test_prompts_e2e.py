@@ -27,7 +27,7 @@ from typing import TYPE_CHECKING
 import pytest
 from playwright.sync_api import Locator, Page, expect
 
-from app.capabilities.prompts.e2e.conftest import (
+from app.capabilities.prompts.e2e.helpers import (
     create_chapter,
     create_fake_provider,
     create_model,
