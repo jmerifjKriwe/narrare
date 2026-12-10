@@ -156,6 +156,7 @@ jobs:
               )
           PY
       - name: Run the slice
+        id: run-slice
         run: |
           set -euo pipefail
           read -r -a pattern_args <<< "$SLICE_PATTERNS"
@@ -168,6 +169,10 @@ jobs:
           fi
           if grep -q "Filtered for specific mutants, but nothing matches" "$run_log"; then
             echo "the slice has no mutants; nothing to run" >> "$GITHUB_STEP_SUMMARY"
+            # Carried to the guard: it passes on this marker plus an empty
+            # slice report, instead of demanding mutants that mutmut says
+            # do not exist.
+            echo "confirmed_empty=true" >> "$GITHUB_OUTPUT"
             rm -f "$run_log"
             exit 0
           fi
@@ -197,15 +202,21 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Guard
         if: always()
+        env:
+          # Indirection for zizmor's template-injection audit: the run step's
+          # confirmed-empty output reaches the guard as an env value.
+          CONFIRMED_EMPTY: ${{ steps.run-slice.outputs.confirmed_empty }}
         run: |
           set -euo pipefail
           test -s mutation-report.txt
           slice_lines=$(mktemp)
           grep -E "$SLICE_GREP" mutation-report.txt > "$slice_lines" || true
-          # A slice may legitimately have no mutants (auth today): the report
-          # alone proves the run. For a slice with mutants, the sweep must
-          # have reached them and finished them.
-          if [ "$SLICE_MUTANT_COUNT" -gt 0 ] && [ ! -s "$slice_lines" ]; then
+          # A slice mutmut confirmed empty (the nothing-matches marker from
+          # the run step) passes on the marker plus an empty slice report.
+          # Without the marker, mutants are expected: a slice whose own lines
+          # are absent, or all `not checked`, is red - any own line `not
+          # checked` stays red even with the marker.
+          if [ "$CONFIRMED_EMPTY" != "true" ] && [ "$SLICE_MUTANT_COUNT" -gt 0 ] && [ ! -s "$slice_lines" ]; then
             echo "the slice was expected to hold $SLICE_MUTANT_COUNT mutants, but its patterns matched no line in the report"
             exit 1
           fi

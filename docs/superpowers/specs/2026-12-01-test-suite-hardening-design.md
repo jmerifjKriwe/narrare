@@ -244,7 +244,8 @@ Library facts, read from the mutmut 3.10.0 sources (`src/mutmut/__main__.py`,
   across years, under a hard limit of 60 minutes and
   writes the map of functions without tests for the whole kernel. No slice
   is empty, and a slice without mutants passes visibly: its job names
-  mutmut's nothing-matches assert and records that in the summary.
+  mutmut's nothing-matches assert and records that in the summary, and the
+  confirmed-empty marker is what lets the guard pass such a slice.
 
 E2E diagnostics:
 

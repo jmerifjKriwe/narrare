@@ -150,9 +150,10 @@ minutes as a comment on every slice.
     is in no slice's patterns ("add it to the rotation");
   - run: `mutmut run <the slice's patterns, each as app.kernel.<pattern>>
     --max-children 4` — no `|| true`. A slice without mutants passes
-    visibly: its run names mutmut's nothing-matches assert in its log and
-    the step records that in the summary — and no slice of the rotation is
-    empty, every slice carries at least one mutant;
+    visibly: its run names mutmut's nothing-matches assert in its log,
+    records the confirmed-empty result, and the guard passes the slice only
+    on that marker plus an empty slice report — and no slice of the rotation
+    is empty, every slice carries at least one mutant;
   - report, `if: always()`: `mutmut results --all true` into
     `mutation-report.txt` (`--all` takes a value in 3.10.0), plus a summary
     with one count per status for the slice's own mutants — the lines whose
