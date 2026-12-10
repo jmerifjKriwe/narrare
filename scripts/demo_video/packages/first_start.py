@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import re
 from dataclasses import replace
 from typing import TYPE_CHECKING, cast
@@ -14,33 +15,13 @@ from scripts.demo_video_manifest import (
     Clip,
     band_marker,
     paint_marker,
+    reading_frames,
     viewport_marker,
 )
 
 if TYPE_CHECKING:
     import httpx
     from playwright.sync_api import Page
-
-# The package's visible-action live floor per chapter, carried on every marker so the
-# post-capture alignment cannot silently shorten a chapter past it.
-LIVE_MINIMUMS: dict[str, float] = {
-    "welcome": 3.4,
-    "structure": 2.8,
-    "ai_rules": 3.8,
-    "library": 5.0,
-}
-# The shelf paints up to half a second after its route shell, and the recorded 5.0 s
-# library hold exists to absorb exactly that lag (the caption needs 5.3 s either
-# way). The marker's post-alignment floor therefore accepts the lag: a 0.5 s shift
-# still passes, a larger one fails loudly instead of shipping a too-short chapter.
-LIBRARY_PAINT_LAG_SECONDS = 0.5
-# The structure step's outgoing band: the wizard's sticky header plus the strip of
-# stable surface beneath it, stopping above the form cards that scroll and change
-# hover state while the pointer glides to the continue control. The top-60% viewport
-# crop this replaces matched the flat blank a route swap leaves at the click (MAD
-# 7.80 against the 8.0 threshold); this 144-device-row band measures 3.35-3.66 on
-# painted frames and 12.28 on that blank, 4.3 points above the threshold.
-STRUCTURE_OUTGOING_BAND_BOTTOM_CSS = 96.0
 
 
 def first_start_copy(locale: str) -> dict[str, tuple[str, str]]:
@@ -50,8 +31,12 @@ def first_start_copy(locale: str) -> dict[str, tuple[str, str]]:
     return {
         "welcome": ("Start here", "No account, no key. Start from a demo or a blank book."),
         "structure": (
-            "Plotter + three-act",
-            "Pick a working style and a dramatic form.",
+            "Choose a working style",
+            "Pick The Architect to plan plot and scenes.",
+        ),
+        "form": (
+            "Pick a dramatic form",
+            "Pick the classic three-act arc for Dead Signal.",
         ),
         "ai_rules": (
             "Silent fact-checker",
@@ -62,6 +47,47 @@ def first_start_copy(locale: str) -> dict[str, tuple[str, str]]:
             "Dead Signal waits on the shelf, ready to write.",
         ),
     }
+
+
+# The pipeline renders at a fixed 30 fps (build_video_props' fps default and
+# alignment.ALIGNMENT_FPS); the library measure below is taken at that rate.
+LIBRARY_MEASURE_FPS = 30
+# The library chapter is a still shelf, so its recorded hold is the caption's own
+# reading measure — derived from the copy at LIBRARY_MEASURE_FPS and rounded up
+# to whole milliseconds, because the recorder truncates its waits to milliseconds
+# and must never record a hair less than the measure. The pace machinery then
+# holds back only what paint alignment takes from the chapter's head, and the
+# output is the reading measure either way. There is no second, hand-picked
+# hold number to drift from the copy.
+LIBRARY_HOLD_SECONDS = (
+    math.ceil(
+        reading_frames(*first_start_copy("en")["library"], fps=LIBRARY_MEASURE_FPS)
+        * 1000
+        / LIBRARY_MEASURE_FPS
+    )
+    / 1000
+)
+# The package's visible-action live floor per chapter, carried on every marker so the
+# post-capture alignment cannot silently shorten a chapter past it.
+LIVE_MINIMUMS: dict[str, float] = {
+    "welcome": 3.4,
+    "structure": 3.2,
+    "form": 3.6,
+    "ai_rules": 3.8,
+    "library": LIBRARY_HOLD_SECONDS,
+}
+# The shelf paints up to half a second after its route shell. The marker's
+# post-alignment floor therefore accepts exactly that lag from the recorded
+# reading measure: a 0.5 s shift still passes and is held back by the pace
+# machinery, a larger one fails loudly instead of shipping a too-short chapter.
+LIBRARY_PAINT_LAG_SECONDS = 0.5
+# The form beat's outgoing band: the wizard's sticky header plus the strip of
+# stable surface beneath it, stopping above the form cards that scroll and change
+# hover state while the pointer glides to the continue control. The top-60% viewport
+# crop this replaces matched the flat blank a route swap leaves at the click (MAD
+# 7.80 against the 8.0 threshold); this 144-device-row band measures 3.35-3.66 on
+# painted frames and 12.28 on that blank, 4.3 points above the threshold.
+FORM_OUTGOING_BAND_BOTTOM_CSS = 96.0
 
 
 def require_fresh_instance(api: httpx.Client) -> None:
@@ -147,18 +173,23 @@ def capture(page: Page, api: httpx.Client, novel_id: str, locale: str) -> Clip:
         "structure",
         min_live=LIVE_MINIMUMS["structure"],
     )
-    with recorder.chapter("structure", form_group.locator("../.."), ready=structure) as handle:
+    # The screen has two sections with a pick each: the working style first, then
+    # the dramatic form. Each beat frames its own section and holds on the pick.
+    with recorder.chapter("structure", typology.locator("../.."), ready=structure) as handle:
         handle.click(typology)
         expect(typology).to_be_checked()
+        handle.hold(2.4)
+
+    with recorder.chapter("form", form_group.locator("..")) as handle:
         handle.click(form)
         expect(form).to_be_checked()
-        handle.hold(2.8)
-        structure_out = band_marker(
+        handle.hold(2.4)
+        form_out = band_marker(
             page.screenshot(),
-            "structure",
+            "form",
             edge="outgoing",
-            bottom_css=STRUCTURE_OUTGOING_BAND_BOTTOM_CSS,
-            min_live=LIVE_MINIMUMS["structure"],
+            bottom_css=FORM_OUTGOING_BAND_BOTTOM_CSS,
+            min_live=LIVE_MINIMUMS["form"],
         )
     recorder.click(continue_step_3)
 
@@ -176,7 +207,14 @@ def capture(page: Page, api: httpx.Client, novel_id: str, locale: str) -> Clip:
         "ai_rules",
         min_live=LIVE_MINIMUMS["ai_rules"],
     )
-    with recorder.chapter("ai_rules", keep_clear=role.locator(".."), ready=rules) as handle:
+    # The caption keeps clear of both columns of the one grid row — the role cards
+    # and the strictness/causality card beside them — measured together at the
+    # chapter close, where both still stand in the one scroll position.
+    with recorder.chapter(
+        "ai_rules",
+        keep_clear=[role.locator(".."), canon.locator("../../..")],
+        ready=rules,
+    ) as handle:
         handle.click(role)
         expect(role).to_be_checked()
         expect(canon).to_have_value("3")
@@ -244,7 +282,7 @@ def capture(page: Page, api: httpx.Client, novel_id: str, locale: str) -> Clip:
         ):
             raise CaptureError("setup completed without Dead Signal in the library")
 
-        handle.hold(5.0)
+        handle.hold(LIBRARY_HOLD_SECONDS)
 
     clip = recorder.clip("first_start")
     return replace(
@@ -252,7 +290,7 @@ def capture(page: Page, api: httpx.Client, novel_id: str, locale: str) -> Clip:
         paint_markers=(
             welcome_out,
             structure_marker,
-            structure_out,
+            form_out,
             rules_marker,
             rules_out,
             marker,

@@ -28,6 +28,7 @@ from scripts.demo_video.packages.entity_interview import (
 )
 from scripts.demo_video.recorder import Recorder
 from scripts.demo_video_manifest import (
+    CAPTION_MAX_CHARS,
     CAPTURE_HEIGHT,
     CAPTURE_SCALE,
     CAPTURE_WIDTH,
@@ -45,7 +46,7 @@ if TYPE_CHECKING:
     from app.kernel.tests.demo_video_fakes import FakeLocator
 
 
-CHAPTER_IDS = ("graph", "start", "answers", "review", "saved")
+CHAPTER_IDS = ("graph", "start", "name", "complete", "review", "saved")
 UI_THINKING = {
     "de": "Der Assistent überlegt ...",
     "en": THINKING,
@@ -250,9 +251,13 @@ def test_interview_copy_is_the_approved_english_film() -> None:
         "Start a new entity",
         "New entity, type Object: the assistant takes it from there.",
     )
-    assert copy["answers"] == (
-        "Answer three questions",
-        "Name, description, relation, in your own words.",
+    assert copy["name"] == (
+        "Name the object",
+        "Type its name; the assistant asks its purpose.",
+    )
+    assert copy["complete"] == (
+        "Complete the proposal",
+        "Purpose and owner follow; the proposal fills in.",
     )
     assert copy["review"] == (
         "A proposal, not canon yet",
@@ -269,12 +274,61 @@ def test_interview_copy_keeps_the_german_and_french_ui_copies() -> None:
         copy = interview_copy(locale)
         assert tuple(copy) == CHAPTER_IDS
         assert all(title and caption for title, caption in copy.values())
+    assert interview_copy("de")["graph"] == (
+        "Der Lore-Graph des Romans",
+        "Dead Signals Figuren, Orte und Systeme, verbunden.",
+    )
+    assert interview_copy("de")["start"] == (
+        "Eine neue Entität anlegen",
+        "Neue Entität, Typ Objekt: Der Assistent führt weiter.",
+    )
+    assert interview_copy("de")["name"] == (
+        "Das Objekt benennen",
+        "Name eintippen; der Assistent fragt nach seiner Funktion.",
+    )
+    assert interview_copy("de")["complete"] == (
+        "Vorschlag vervollständigen",
+        "Zweck und Besitzer folgen; der Vorschlag füllt sich.",
+    )
+    assert interview_copy("de")["review"] == (
+        "Ein Vorschlag, kein Kanon",
+        "Speichern öffnet das vorausgefüllte Formular. Nichts wird vorher gespeichert.",
+    )
+    assert interview_copy("de")["saved"] == (
+        "Sie wird Teil des Lore-Graph",
+        "Das neue Objekt, verknüpft mit Dr. Maya Chen.",
+    )
+    assert interview_copy("fr")["graph"] == (
+        "Le graphe du lore de votre roman",
+        "Les personnages, lieux et systèmes de Dead Signal, reliés.",
+    )
+    assert interview_copy("fr")["start"] == (
+        "Créer une nouvelle entité",
+        "Nouvelle entité, type Objet : l'assistant prend le relais.",
+    )
+    assert interview_copy("fr")["name"] == (
+        "Nommer l'objet",
+        "Tapez son nom ; l'assistant demande à quoi il sert.",
+    )
+    assert interview_copy("fr")["complete"] == (
+        "Compléter la proposition",
+        "Destination et propriétaire suivent ; la proposition se remplit.",
+    )
+    assert interview_copy("fr")["review"] == (
+        "Une proposition, pas le canon",
+        "Enregistrer ouvre le formulaire prérempli. Rien n'est stocké avant votre accord.",
+    )
+    assert interview_copy("fr")["saved"] == (
+        "Elle rejoint le graphe du lore",
+        "Le nouvel objet, relié à Dr. Maya Chen.",
+    )
 
 
-def test_interview_copy_titles_fit_the_renderer_limit_in_every_locale() -> None:
+def test_interview_copy_fits_the_renderer_limits_in_every_locale() -> None:
     for locale in ("de", "en", "fr"):
         assert all(
-            len(title) <= TITLE_MAX_CHARS for title, _caption in interview_copy(locale).values()
+            len(title) <= TITLE_MAX_CHARS and len(caption) <= CAPTION_MAX_CHARS
+            for title, caption in interview_copy(locale).values()
         )
 
 
@@ -412,7 +466,7 @@ def test_capture_names_the_dossier_when_focus_measurement_fails(
         _capture_entity_interview(monkeypatch, dossier_box=dossier_box)
 
 
-def test_capture_records_the_interview_in_five_ordered_chapters(
+def test_capture_records_the_interview_in_six_ordered_chapters(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     captured = _capture_entity_interview(monkeypatch)
@@ -437,7 +491,8 @@ def test_capture_records_the_interview_in_five_ordered_chapters(
     for identifier, minimum in {
         "graph": 3.1,
         "start": 3.0,
-        "answers": 2.7,
+        "name": 3.8,
+        "complete": 5.8,
         "review": 3.5,
         "saved": 2.5,
     }.items():
@@ -503,9 +558,12 @@ def test_capture_records_the_interview_in_five_ordered_chapters(
     # rectangle is the leaving click's pre-click snapshot, because the save closes it.
     assert chapters["review"].focus is None
     assert chapters["review"].keep_clear == _normalized(DIALOG_BOX)
-    assert chapters["answers"].focus == focus_for_locator(
-        cast("Locator", page.get_by_test_id("entity-interview"))
-    )
+    # Both answer beats frame the whole panel, on the same page, so the camera eases.
+    panel_focus = focus_for_locator(cast("Locator", page.get_by_test_id("entity-interview")))
+    assert chapters["name"].focus == panel_focus
+    assert chapters["complete"].focus == panel_focus
+    assert chapters["name"].camera == "ease"
+    assert chapters["complete"].camera == "ease"
 
     # The only leaving click is the form's save; every other click stays on screen.
     assert captured.clicks == [
@@ -521,7 +579,7 @@ def test_capture_records_the_interview_in_five_ordered_chapters(
         ("entity-interview-save", False),
         ("entity-create-save", True),
     ]
-    assert captured.holds == [0.3, 3.8, 0.8, 1.2, 3.75, 4.0]
+    assert captured.holds == [0.3, 3.8, 0.8, 1.2, 0.8, 0.5, 3.75, 4.0]
     assert [(marker.chapter_id, marker.edge, marker.min_live) for marker in clip.paint_markers] == [
         ("review", "outgoing", 3.5)
     ]
@@ -612,22 +670,21 @@ def test_capture_records_the_interview_in_five_ordered_chapters(
     assert build_video_props(recipe, (clip,)).total_frames <= 45 * 30
 
 
-def test_answers_chapter_frames_the_panel_that_holds_the_composer(
+def test_answer_beats_frame_the_panel_that_holds_the_composer(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The answers chapter shows the whole panel, not only the proposal card."""
+    """Both answer beats show the whole panel, not only the proposal card."""
     captured = _capture_entity_interview(monkeypatch)
     chapters = {chapter.id: chapter for chapter in captured.clip.chapters}
-    focus = chapters["answers"].focus
-
-    assert focus is not None
     panel = captured.page.get_by_test_id("entity-interview")
-    assert focus == focus_for_locator(cast("Locator", panel))
-    assert (focus.width, focus.height) == pytest.approx(
-        (PANEL_BOX["width"] / CAPTURE_WIDTH, PANEL_BOX["height"] / CAPTURE_HEIGHT)
-    )
-    # The proposal card is only a slice of the panel: focusing it crops the composer
-    # and the Send row out of the film.
-    assert (focus.width, focus.height) != pytest.approx(
-        (PROPOSAL_BOX["width"] / CAPTURE_WIDTH, PROPOSAL_BOX["height"] / CAPTURE_HEIGHT)
-    )
+    for focus in (chapters["name"].focus, chapters["complete"].focus):
+        assert focus is not None
+        assert focus == focus_for_locator(cast("Locator", panel))
+        assert (focus.width, focus.height) == pytest.approx(
+            (PANEL_BOX["width"] / CAPTURE_WIDTH, PANEL_BOX["height"] / CAPTURE_HEIGHT)
+        )
+        # The proposal card is only a slice of the panel: focusing it crops the composer
+        # and the Send row out of the film.
+        assert (focus.width, focus.height) != pytest.approx(
+            (PROPOSAL_BOX["width"] / CAPTURE_WIDTH, PROPOSAL_BOX["height"] / CAPTURE_HEIGHT)
+        )

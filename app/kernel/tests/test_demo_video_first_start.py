@@ -19,11 +19,20 @@ from app.kernel.tests.demo_video_fakes import (
     fake_page,
 )
 from scripts.demo_video import recorder as recorder_module
-from scripts.demo_video.focus import focus_for_locator
 from scripts.demo_video.packages import first_start
 from scripts.demo_video.packages.first_start import first_start_copy, require_fresh_instance
 from scripts.demo_video.recorder import Recorder
-from scripts.demo_video_manifest import CaptureError, Chapter, Clip, Recipe, build_video_props
+from scripts.demo_video_manifest import (
+    CAPTURE_HEIGHT,
+    CAPTURE_WIDTH,
+    CaptureError,
+    Chapter,
+    Clip,
+    Focus,
+    Recipe,
+    build_video_props,
+    reading_frames,
+)
 
 if TYPE_CHECKING:
     import httpx
@@ -39,7 +48,39 @@ NAVIGATION_SETTLE_SECONDS = 0.7
 # The library route swaps into a shell whose shelf heading is on the page before the
 # content is drawn; the Dead Signal card is the content the chapter may open on.
 LIBRARY_CONTENT_SECONDS = 0.8
-CHAPTER_IDS = ("welcome", "structure", "ai_rules", "library")
+CHAPTER_IDS = ("welcome", "structure", "form", "ai_rules", "library")
+# The structure screen's two sections and the ai-rules screen's two columns: the
+# blocks the split beats frame and the ai_rules caption must keep clear.
+TYPOLOGY_SECTION_BOX = {"x": 60.0, "y": 120.0, "width": 760.0, "height": 280.0}
+FORM_SECTION_BOX = {"x": 60.0, "y": 420.0, "width": 760.0, "height": 280.0}
+ROLE_GROUP_BOX = {"x": 60.0, "y": 300.0, "width": 760.0, "height": 420.0}
+CANON_SECTION_BOX = {"x": 840.0, "y": 120.0, "width": 380.0, "height": 360.0}
+# The library's recorded hold: its caption's reading measure (160 frames at the
+# pipeline's 30 fps), rounded up to whole milliseconds so the recorder's
+# millisecond truncation cannot shorten it below the measure.
+LIBRARY_HOLD_SECONDS = 5.334
+
+
+def _normalized(box: dict[str, float]) -> Focus:
+    x = max(0.0, min(1.0, box["x"] / CAPTURE_WIDTH))
+    y = max(0.0, min(1.0, box["y"] / CAPTURE_HEIGHT))
+    right = max(0.0, min(1.0, (box["x"] + box["width"]) / CAPTURE_WIDTH))
+    bottom = max(0.0, min(1.0, (box["y"] + box["height"]) / CAPTURE_HEIGHT))
+    return Focus(x=x, y=y, width=right - x, height=bottom - y)
+
+
+def _union(boxes: list[dict[str, float]]) -> Focus:
+    return _normalized(
+        {
+            "x": min(box["x"] for box in boxes),
+            "y": min(box["y"] for box in boxes),
+            "width": max(box["x"] + box["width"] for box in boxes) - min(box["x"] for box in boxes),
+            "height": max(box["y"] + box["height"] for box in boxes)
+            - min(box["y"] for box in boxes),
+        }
+    )
+
+
 # The bound face's two entry doors, by the setup catalog's English keys. They are
 # live links since #1028 (the writing workspace and its lore graph), so the capture
 # may never click one: a click leaves the filmed route instead of passing through.
@@ -96,7 +137,7 @@ SELECTIONS = frozenset({"typology", "form", "role"})
 # pre-click snapshot is the only thing that can keep the chapter's focus.
 LEAVING_FOCUS = {
     "dead-signal-link": "dead-signal-link",
-    "continue-step-3": "form-group:../..",
+    "continue-step-3": "form-group:..",
     "continue-step-4": "role",
 }
 
@@ -134,14 +175,25 @@ def test_require_fresh_instance_refuses_an_existing_novel() -> None:
         require_fresh_instance(cast("httpx.Client", api))
 
 
-def test_english_copy_defines_the_four_shown_chapters_in_order() -> None:
+def test_english_copy_defines_the_five_shown_chapters_in_order() -> None:
     assert tuple(first_start_copy("en")) == CHAPTER_IDS
     assert first_start_copy("en") == {
         "welcome": ("Start here", "No account, no key. Start from a demo or a blank book."),
-        "structure": ("Plotter + three-act", "Pick a working style and a dramatic form."),
+        "structure": (
+            "Choose a working style",
+            "Pick The Architect to plan plot and scenes.",
+        ),
+        "form": (
+            "Pick a dramatic form",
+            "Pick the classic three-act arc for Dead Signal.",
+        ),
         "ai_rules": ("Silent fact-checker", "The silent fact-checker never writes unasked."),
         "library": ("Your library is ready", "Dead Signal waits on the shelf, ready to write."),
     }
+    assert all(
+        len(title) <= 32 and len(caption) <= 90
+        for title, caption in first_start_copy("en").values()
+    )
 
 
 def test_non_english_capture_is_refused_before_recording() -> None:
@@ -179,7 +231,10 @@ def _capture_first_start(
 
     page.roles.update(ROLES)
     page.labels.update({"Working title (bound)": "title", "Genre (bound)": "genre"})
-    page.boxes["role:.."] = {"x": 60.0, "y": 300.0, "width": 760.0, "height": 420.0}
+    page.boxes["role:.."] = ROLE_GROUP_BOX
+    page.boxes["typology:../.."] = TYPOLOGY_SECTION_BOX
+    page.boxes["form-group:.."] = FORM_SECTION_BOX
+    page.boxes["canon:../../.."] = CANON_SECTION_BOX
     page.disabled.update({"title", "genre"})
     page.values.update({"title": "Dead Signal", "genre": "Science Fiction", "canon": "3"})
     page.text_queries["Ready (100%)"] = "ready"
@@ -280,19 +335,24 @@ def test_capture_drives_the_real_setup_order_and_returns_no_suggestions(
     assert clip.chapters[-1].end == pytest.approx(clip.duration)
     assert all(chapter.focus is not None for chapter in clip.chapters if chapter.id != "ai_rules")
     assert chapters["ai_rules"].focus is None
-    role_group = page.get_by_role("radio", name="Silent archivist & fact-checker").locator("..")
-    assert chapters["ai_rules"].keep_clear == focus_for_locator(cast("Locator", role_group))
+    # Each structure beat frames its own section of the one screen.
+    assert chapters["structure"].focus == _normalized(TYPOLOGY_SECTION_BOX)
+    assert chapters["form"].focus == _normalized(FORM_SECTION_BOX)
+    # The ai_rules caption keeps clear of the role cards and the strictness card:
+    # the union of the two columns, measured at the chapter close.
+    assert chapters["ai_rules"].keep_clear == _union([ROLE_GROUP_BOX, CANON_SECTION_BOX])
     for identifier, minimum in {
         "welcome": 3.4,
-        "structure": 2.8,
+        "structure": 3.2,
+        "form": 3.6,
         "ai_rules": 3.8,
-        "library": 5.0,
+        "library": LIBRARY_HOLD_SECONDS,
     }.items():
         chapter = chapters[identifier]
         freeze_from = chapter.freeze_from
         assert freeze_from is not None
         assert freeze_from - chapter.start >= minimum - 1e-9
-    # The reading rule holds on the *captured* four chapters, not a synthetic fixture.
+    # The reading rule holds on the *captured* five chapters, not a synthetic fixture.
     placed = (
         build_video_props(
             Recipe(
@@ -325,15 +385,17 @@ def test_capture_drives_the_real_setup_order_and_returns_no_suggestions(
         ).total_frames
         <= 45 * 30
     )
-    # The first screen eases in; every later chapter follows a navigation settle.
+    # The first screen eases in; the form beat stays on the structure screen and
+    # eases with it, while every other later chapter follows a navigation settle.
     assert chapters["welcome"].camera == "ease"
-    for identifier in CHAPTER_IDS[1:]:
+    assert chapters["form"].camera == "ease"
+    for identifier in ("structure", "ai_rules", "library"):
         assert chapters[identifier].camera == "cut"
     # Basis and provisioning are passed through unseen: no chapter and no marker.
     assert [marker.chapter_id for marker in clip.paint_markers] == [
         "welcome",
         "structure",
-        "structure",
+        "form",
         "ai_rules",
         "ai_rules",
         "library",
@@ -353,15 +415,16 @@ def test_capture_drives_the_real_setup_order_and_returns_no_suggestions(
         ("continue-step-4", False),
         ("back-to-library", False),
     ]
-    assert captured.holds == [0.3, 3.4, 2.8, 3.8, 5.0]
+    assert captured.holds == [0.3, 3.4, 2.4, 2.4, 3.8, LIBRARY_HOLD_SECONDS]
     click_times = {
         cast("str", event[1]): cast("float", event[2])
         for event in page.events
         if event[0] == "click"
     }
     for identifier, hold_index, click_key in (
-        ("structure", 2, "continue-step-3"),
-        ("ai_rules", 3, "continue-step-4"),
+        ("structure", 2, "form"),
+        ("form", 3, "continue-step-3"),
+        ("ai_rules", 4, "continue-step-4"),
     ):
         chapter_close = clip.trim_before + cast("float", chapters[identifier].freeze_from)
         assert chapter_close == pytest.approx(captured.hold_ends[hold_index])
@@ -404,6 +467,7 @@ def test_capture_drives_the_real_setup_order_and_returns_no_suggestions(
         "title",
         "typology",
         "structure",
+        "form-group:..",
         "role",
         "ai-rules",
         "provisioning",
@@ -449,10 +513,13 @@ def test_library_records_a_paint_marker_and_starts_immediately(
     assert captured.page.visible_delays.get("bookshelf", 0.0) == 0.0
     assert captured.page.visible_delays["book"] == pytest.approx(LIBRARY_CONTENT_SECONDS)
 
-    # The four chapter screenshots: welcome outgoing, structure incoming, ai_rules
-    # incoming, library incoming.
+    # The chapter screenshots: welcome outgoing, structure incoming, form outgoing,
+    # ai_rules incoming/outgoing, library incoming.
     assert len(shots) == 6
     assert shots[1] == pytest.approx(first_visible["typology"])
+    # The form beat's outgoing band is painted on its last live frame: the
+    # screenshot lands exactly at the chapter's freeze point, after its hold.
+    assert shots[2] == pytest.approx(trim + cast("float", chapters["form"].freeze_from))
     assert shots[3] == pytest.approx(first_visible["role"])
     assert shots[5] == pytest.approx(first_visible["book"])
     assert library_start == pytest.approx(first_visible["book"])
@@ -463,20 +530,22 @@ def test_library_records_a_paint_marker_and_starts_immediately(
         (marker.chapter_id, marker.edge, marker.min_live, marker.crop) for marker in markers
     ] == [
         ("welcome", "outgoing", 3.4, (138, 138, 462, 222)),
-        ("structure", "incoming", 2.8, (138, 138, 462, 222)),
-        ("structure", "outgoing", 2.8, (0, 0, 1920, 144)),
+        ("structure", "incoming", 3.2, (138, 138, 462, 222)),
+        ("form", "outgoing", 3.6, (0, 0, 1920, 144)),
         ("ai_rules", "incoming", 3.8, (138, 138, 462, 222)),
         ("ai_rules", "outgoing", 3.8, (0, 0, 1920, 648)),
         # The library's marker floor accepts the shelf's measured 0.5 s paint lag:
-        # the recorded 5.0 s hold (pinned above) may lose that much to alignment.
-        ("library", "incoming", 4.5, (138, 138, 462, 222)),
+        # the recorded reading-measure hold (pinned above) may lose that much to
+        # alignment, and the pace machinery holds the lost frames back.
+        ("library", "incoming", 4.834, (138, 138, 462, 222)),
     ]
     assert all(marker.png == b"" for marker in markers)
 
 
 def test_library_hold_survives_a_half_second_paint_alignment() -> None:
-    """The measured worst shape: 5.0 s recorded, 0.5 s lost to paint, 5.3 s to read."""
+    """The measured worst shape: reading measure recorded, 0.5 s lost, held back."""
     title, caption = first_start_copy("en")["library"]
+    assert reading_frames(title, caption, 30) == 160
     recipe = Recipe(
         id="first-start",
         title="From first open to ready",
@@ -488,8 +557,18 @@ def test_library_hold_survives_a_half_second_paint_alignment() -> None:
     clip = Clip(
         id="first_start",
         src="captures/first_start.webm",
-        duration=5.0,
-        chapters=(Chapter("library", title, caption, 0.0, 5.0, None, freeze_from=4.5),),
+        duration=LIBRARY_HOLD_SECONDS,
+        chapters=(
+            Chapter(
+                "library",
+                title,
+                caption,
+                0.0,
+                LIBRARY_HOLD_SECONDS,
+                None,
+                freeze_from=LIBRARY_HOLD_SECONDS - 0.5,
+            ),
+        ),
     )
 
     placed = build_video_props(recipe, (clip,)).clips[0].chapters
@@ -497,10 +576,10 @@ def test_library_hold_survives_a_half_second_paint_alignment() -> None:
         assert placed_chapter.hold_frames <= min(90, placed_chapter.live_frames)
     chapter = placed[0]
 
-    assert chapter.live_frames == 135  # 4.5 s after the alignment
-    assert chapter.hold_frames == 25  # 5.3 s reading need minus 4.5 s live
+    assert chapter.live_frames == 145  # reading measure minus the 0.5 s alignment lag
+    assert chapter.hold_frames == 15  # the lag, held back by the pace machinery
     assert chapter.hold_frames / 30 <= 3.0
-    assert chapter.duration_frames == 160
+    assert chapter.duration_frames == 160  # exactly the caption's reading measure
 
 
 def test_capture_fails_when_the_setup_post_is_refused(
