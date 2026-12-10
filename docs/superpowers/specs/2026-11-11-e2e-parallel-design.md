@@ -91,7 +91,11 @@ The stack still owns the API and its database per capability module — they are
 the state under test — but the web server is stateless and the slowest piece to
 start, so the first stack starts it and every later stack reuses it. A
 session-scoped fixture in `app/conftest.py` stops it, and that runs in an xdist
-worker too. A dev server that died is restarted by the next stack.
+worker too. A dev server that died is restarted by the next stack. Within a
+worker the database and the web server are reused across test modules, but
+the API process is never reused across test modules: every module starts a
+fresh API process on the environment its fixture asked for, so no process
+state and no mutated environment crosses a module boundary.
 
 ### 4. `just test-e2e-file <path>`
 
