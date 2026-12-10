@@ -14,17 +14,18 @@ budget — is the [v2 architecture spec](../superpowers/specs/2026-10-21-narrare
    showcase tooling, a CI hook — has no user-reachable path: it owes unit or
    integration tests, never an E2E. The narrow exception is a change to
    `.github/workflows/` or `.github/actions/`, which owes the smoke suite
-   `settings` as proof the harness runs. The only permitted fakes are the two
-   providers at their boundaries — LLM and embeddings — of kind `fake`, chosen
-   by configuration under the development switch `NARRE_ALLOW_FAKE=1`, never a
-   test branch, never a default.
+   `settings` — not every capability suite — as proof the harness runs. The
+   only permitted fakes are the two providers at their boundaries — LLM and
+   embeddings — of kind `fake`, chosen by configuration under the development
+   switch `NARRE_ALLOW_FAKE=1`, never a test branch, never a default.
 3. **No side effect in the request path** beyond the request's own transaction.
 4. **Every user-owned row carries `user_id`**; data access goes through the scoped
    repository base.
 5. **English in code, tests, developer documentation and GitHub issues;
    user-visible text in every catalog the app carries** through `i18n/<code>.json`
    for shared text and `app/capabilities/<id>/web/i18n/<code>.json` for capability
-   text. The languages and their display order come from
+   text. Ownership follows the key's namespace, not the component that renders
+   it. The languages and their display order come from
    `i18n/registry/locales.json`, never from a list in code. Every catalog is
    sorted, carries the same keys, and writes every plural category its language
    has — except a lone `many` where the language's set is exactly
