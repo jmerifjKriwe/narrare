@@ -242,7 +242,9 @@ Library facts, read from the mutmut 3.10.0 sources (`src/mutmut/__main__.py`,
   no job runs for hours. The kernel is cut into slices of at most 40 predicted
   minutes; each month's job runs one, in order, on a counter that advances
   across years, under a hard limit of 60 minutes and
-  writes the map of functions without tests for the whole kernel.
+  writes the map of functions without tests for the whole kernel. No slice
+  is empty, and a slice without mutants passes visibly: its job names
+  mutmut's nothing-matches assert and records that in the summary.
 
 E2E diagnostics:
 

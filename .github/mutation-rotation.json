@@ -167,7 +167,18 @@
   {
     "name": "updates",
     "patterns": [
-      "updates*"
+      "__init__*",
+      "auth*",
+      "configuration*",
+      "context*",
+      "errors*",
+      "language_tag*",
+      "network*",
+      "retrieval*",
+      "secrets*",
+      "updates*",
+      "vendor*",
+      "version*"
     ],
     "mutants": 197,
     "predicted_minutes": 6.3
@@ -187,30 +198,5 @@
     ],
     "mutants": 148,
     "predicted_minutes": 4.57
-  },
-  {
-    "name": "auth",
-    "patterns": [
-      "auth*"
-    ],
-    "mutants": 0,
-    "predicted_minutes": 0.0
-  },
-  {
-    "name": "kernel-small",
-    "patterns": [
-      "configuration*",
-      "context*",
-      "errors*",
-      "language_tag*",
-      "network*",
-      "retrieval*",
-      "secrets*",
-      "vendor*",
-      "version*",
-      "__init__*"
-    ],
-    "mutants": 0,
-    "predicted_minutes": 0.0
   }
 ]

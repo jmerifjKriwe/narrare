@@ -159,7 +159,22 @@ jobs:
         run: |
           set -euo pipefail
           read -r -a pattern_args <<< "$SLICE_PATTERNS"
-          uv run --with 'mutmut>=3,<4' mutmut run "${pattern_args[@]}" --max-children 4
+          run_log=$(mktemp)
+          run_code=0
+          uv run --with 'mutmut>=3,<4' mutmut run "${pattern_args[@]}" --max-children 4 > "$run_log" 2>&1 || run_code=$?
+          if [ "$run_code" -eq 0 ]; then
+            rm -f "$run_log"
+            exit 0
+          fi
+          if grep -q "Filtered for specific mutants, but nothing matches" "$run_log"; then
+            echo "the slice has no mutants; nothing to run" >> "$GITHUB_STEP_SUMMARY"
+            rm -f "$run_log"
+            exit 0
+          fi
+          echo "the slice run failed (exit $run_code):"
+          tail -20 "$run_log"
+          rm -f "$run_log"
+          exit "$run_code"
       - name: Collect the mutation report
         if: always()
         run: |
