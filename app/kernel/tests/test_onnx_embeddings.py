@@ -306,14 +306,17 @@ async def test_the_kv_shaped_tiny_model_embeds_last_token_positions(
 
     Vocab ids ``t1``=3, ``t2``=4, ``t3``=5 and ``[UNK]``=1; the row for a
     token is ``arange(32 * 8).reshape(32, 8) / 8`` and the graph adds
-    ``position * arange(8) * 0.01``. ``"t3"`` sits at position 0, so its
-    vector is the bare row 5 normalised; ``"t1 t2"`` pools its last token
-    ``t2`` at position 1 — row 4 plus one times the scale. The blank text
-    becomes the literal ``[UNK]``, which this WordLevel tokenizer encodes as
-    three ``[UNK]`` tokens, so it pools row 1 at position 2. A feed that
-    omits or zeroes ``position_ids``, or feeds the empty cache at the
-    entry's ``batch_size`` instead of the partial slice's one row, fails
-    these.
+    ``position * arange(8) * 0.01``, so ``position_ids`` is load-bearing:
+    omitting or zeroing it changes the vectors and fails these. ``"t3"``
+    sits at position 0, so its vector is the bare row 5 normalised;
+    ``"t1 t2"`` pools its last token ``t2`` at position 1 — row 4 plus one
+    times the scale. The blank text becomes the literal ``[UNK]``, which
+    this WordLevel tokenizer encodes as three ``[UNK]`` tokens, so it pools
+    row 1 at position 2 — the blank-text ``[UNK]`` path. The three texts at
+    ``batch_size`` 2 also pin the partial final slice: the one-row slice
+    embeds in order after the full slice. What this does not pin: a cache
+    fed at ``entry.batch_size`` — ORT accepts that on the symbolic batch
+    dim, so a cache-batch mismatch is not detectable through this graph.
     """
     vectors = await kv_provider.embed(["t1 t2", "t3", ""], role="passage")
     assert [len(vector) for vector in vectors] == [8, 8, 8]
@@ -330,7 +333,11 @@ async def test_the_kv_shaped_tiny_model_embeds_last_token_positions(
 
 
 def test_the_cache_shape_resolver_names_what_it_cannot_build() -> None:
-    """Symbolic batch and past dims resolve; anything else refuses by shape."""
+    """Symbolic batch and past dims resolve, and a static leading 1 passes through.
+
+    Other symbolic dims, a static leading dim that is neither the batch nor
+    1, and a missing shape refuse by shape.
+    """
     concrete = onnx_embeddings._concrete_cache_shape  # pyright: ignore[reportPrivateUsage]
     extra_feed = onnx_embeddings._extra_feed  # pyright: ignore[reportPrivateUsage]
     assert concrete(["batch", 2, "past", 4], 2) == (2, 2, 0, 4)
