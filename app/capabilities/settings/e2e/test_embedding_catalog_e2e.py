@@ -26,7 +26,7 @@ from typing import TYPE_CHECKING
 import pytest
 from playwright.sync_api import expect
 
-from app.capabilities.settings.e2e.conftest import api_client, create_novel
+from app.capabilities.settings.e2e.helpers import api_client, create_novel
 from app.kernel.testing.jobs import wait_for_job
 from app.kernel.testing.stack import WEB_URL
 

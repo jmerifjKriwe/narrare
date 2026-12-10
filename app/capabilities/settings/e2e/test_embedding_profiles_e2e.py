@@ -29,7 +29,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from playwright.sync_api import expect
 
-from app.capabilities.settings.e2e.conftest import api_client, goto_ai_rules
+from app.capabilities.settings.e2e.helpers import api_client, goto_ai_rules
 from app.kernel.testing.a11y import assert_accessible
 from app.kernel.testing.vendor import embeddings_vendor
 from app.kernel.testing.viewport import assert_page_fits
