@@ -132,14 +132,27 @@ LIST_ITEM = re.compile(r"^ {0,3}(?:[-*+]|\d+[.)])[ \t]")
 
 def _plain_heading_text(raw: str) -> str:
     """Reduce the inline Markdown/HTML of a heading to its rendered text."""
-    text = HTML_COMMENT.sub("", raw)
+    # Code-span contents are literal text: protect them behind placeholders
+    # before link, HTML, entity and emphasis processing can mistake a
+    # `<path>`, a link, or an underscore inside the span for markup, and
+    # restore them afterwards. The sentinel run cannot occur in the heading.
+    sentinel = "\x00"
+    while sentinel in raw:
+        sentinel += "\x00"
+    spans: list[str] = []
+
+    def protect(match: re.Match[str]) -> str:
+        spans.append(match.group(2))
+        return f"{sentinel}{len(spans) - 1}{sentinel}"
+
+    text = INLINE_CODE.sub(protect, raw)
+    text = HTML_COMMENT.sub("", text)
     linked = r"\((?:[^()]|\([^()]*\))*\)"
     text = re.sub(r"!\[([^\]]*)\]" + linked, r"\1", text)
     text = re.sub(r"!\[([^\]]*)\]\[[^\]]*\]", r"\1", text)
     text = re.sub(r"\[([^\]]*)\]" + linked, r"\1", text)
     text = re.sub(r"\[([^\]]*)\]\[[^\]]*\]", r"\1", text)
     text = re.sub(r"<((?:[A-Za-z][A-Za-z0-9+.-]*:)[^>\s]*|[^>\s/@]+@[^>\s]+)>", r"\1", text)
-    text = re.sub(r"(`+)(.+?)\1", r"\2", text)
     text = re.sub(r"<[^>]+>", "", text)
     text = html.unescape(text)
     # Paired underscore emphasis renders without its underscores; intraword
@@ -149,6 +162,8 @@ def _plain_heading_text(raw: str) -> str:
         if stripped == text:
             break
         text = stripped
+    for index, span in enumerate(spans):
+        text = text.replace(f"{sentinel}{index}{sentinel}", span)
     return text.strip()
 
 
@@ -368,6 +383,33 @@ def test_regression_bad_anchor_is_reported() -> None:
     ]
     duplicates = "## Repeat\n\n## Repeat\n\n[second](#repeat-1) [third](#repeat-2)\n"
     assert _link_problems(Path("synthetic.md"), duplicates) == ["synthetic.md:5: #repeat-2"]
+
+
+def test_regression_inline_code_heading_anchors_are_literal() -> None:
+    # `<path>` inside a code span is literal text, not an HTML tag: the
+    # heading renders to #4-just-test-e2e-file-path.
+    assert _heading_slug("4. `just test-e2e-file <path>`") == "4-just-test-e2e-file-path"
+    text = (
+        "### 4. `just test-e2e-file <path>`\n\n"
+        "[ok](#4-just-test-e2e-file-path) [bad](#4-just-test-e2e-file-)\n"
+    )
+    assert _link_problems(Path("synthetic.md"), text) == ["synthetic.md:3: #4-just-test-e2e-file-"]
+    # The same heading exists for real in the E2E parallel design spec.
+    spec = "docs/superpowers/specs/2026-11-11-e2e-parallel-design.md"
+    assert _heading_slug("4. `just test-e2e-file <path>`") in _heading_slugs(_read(Path(spec)))
+    assert _link_problems(Path("synthetic.md"), f"[ok]({spec}#4-just-test-e2e-file-path)\n") == []
+    assert _link_problems(Path("synthetic.md"), f"[bad]({spec}#4-just-test-e2e-file-)\n") == [
+        f"synthetic.md:1: {spec}#4-just-test-e2e-file-"
+    ]
+    # Underscores inside a code span are literal, not emphasis delimiters:
+    # snake_case stays intact and the paired underscores of __init__ stay.
+    assert _plain_heading_text("The `snake_case` helper") == "The snake_case helper"
+    expected = "the-snake_case-helper-and-__init__-method"
+    assert _heading_slug("The `snake_case` helper and `__init__` method") == expected
+    underscored = f"## The `snake_case` helper and `__init__` method\n\n[ok](#{expected})\n"
+    assert _link_problems(Path("synthetic.md"), underscored) == []
+    # Emphasis outside a code span still renders without its underscores.
+    assert _plain_heading_text("_`code`_ and _plain_") == "code and plain"
 
 
 def test_regression_tree_without_parseable_root_is_skipped() -> None:
