@@ -3609,6 +3609,15 @@ export interface components {
             reason: string;
         };
         /**
+         * PromptRefusalBody
+         * @description The refusal's wire body: ``HTTPException`` nests the gate's payload
+         *     under ``detail``, as every HTTPException does — the declared 422 model
+         *     is this wrapper, not the flat payload the server never sends bare.
+         */
+        PromptRefusalBody: {
+            detail: components["schemas"]["PromptRefusal"];
+        };
+        /**
          * PromptSave
          * @description One override write. ``novel_id`` absent or null saves the global tier.
          */
@@ -6532,7 +6541,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PromptRefusal"] | components["schemas"]["ValidationBody"];
+                    "application/json": components["schemas"]["PromptRefusalBody"] | components["schemas"]["ValidationBody"];
                 };
             };
         };
@@ -6574,7 +6583,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PromptRefusal"] | components["schemas"]["ValidationBody"];
+                    "application/json": components["schemas"]["PromptRefusalBody"] | components["schemas"]["ValidationBody"];
                 };
             };
         };
@@ -6618,7 +6627,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PromptRefusal"] | components["schemas"]["ValidationBody"];
+                    "application/json": components["schemas"]["PromptRefusalBody"] | components["schemas"]["ValidationBody"];
                 };
             };
         };
@@ -6658,7 +6667,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PromptRefusal"] | components["schemas"]["ValidationBody"];
+                    "application/json": components["schemas"]["PromptRefusalBody"] | components["schemas"]["ValidationBody"];
                 };
             };
         };
@@ -6700,7 +6709,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PromptRefusal"] | components["schemas"]["ValidationBody"];
+                    "application/json": components["schemas"]["PromptRefusalBody"] | components["schemas"]["ValidationBody"];
                 };
             };
         };
@@ -6754,7 +6763,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PromptRefusal"] | components["schemas"]["ValidationBody"];
+                    "application/json": components["schemas"]["PromptRefusalBody"] | components["schemas"]["ValidationBody"];
                 };
             };
             /** @description The user's live-test window is still closed. */
@@ -6829,7 +6838,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PromptRefusal"] | components["schemas"]["ValidationBody"];
+                    "application/json": components["schemas"]["PromptRefusalBody"] | components["schemas"]["ValidationBody"];
                 };
             };
         };
