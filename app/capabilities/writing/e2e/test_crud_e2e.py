@@ -22,7 +22,7 @@ import httpx
 import pytest
 from playwright.sync_api import Locator, Page, expect
 
-from app.capabilities.writing.e2e.conftest import (
+from app.capabilities.writing.e2e.helpers import (
     create_chapter,
     create_novel,
     set_theme,
