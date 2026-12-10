@@ -5486,9 +5486,6 @@
             "x-narrare-null-reset": 7
           }
         },
-        "required": [
-          "locale"
-        ],
         "title": "SettingsUpdate",
         "type": "object"
       },
@@ -9491,7 +9488,7 @@
         ]
       },
       "patch": {
-        "description": "The preference row's write in one transaction: the locale is always\ncarried (present-and-nullable — a ``null`` hands it back to the browser,\nan absent one is the schema's refusal); the author name, the daily goal\nand the atelier's four wizard defaults are partial — a carried ``null``\nclears, an absent field keeps. The AI switch is partial without the\nnull: a carried boolean sets it, an absent field keeps it, and a carried\n``null`` is the schema's refusal — a switch has no third state.",
+        "description": "The preference row's write in one transaction. Every field is partial:\nan absent field keeps the stored answer, a carried ``null`` clears it —\nthe locale's null hands the choice back to the browser, so a flag-only\nbody (the AI switch) never carries another tab's language answer. The\nauthor name, the daily goal and the atelier's four wizard defaults follow\nthe same rule. The AI switch is partial without the null: a carried\nboolean sets it, an absent field keeps it, and a carried ``null`` is the\nschema's refusal — a switch has no third state. A body naming no field is\nrefused: ``{}`` is a client bug, never a silent no-op.",
         "operationId": "update_settings_api_settings_patch",
         "requestBody": {
           "content": {

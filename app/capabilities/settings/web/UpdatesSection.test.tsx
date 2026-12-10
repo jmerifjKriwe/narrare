@@ -5,8 +5,8 @@
  * The section is not a second dirty form — one field, the save enabled only
  * when the answer is valid and differs from the stored one, the saved line
  * and the retryable refusal line. The write rides the settings page's own
- * PATCH through `useUpdateSettings`, the locale always carried (the schema's
- * rule), so the section never invents a second settings contract.
+ * PATCH through `useUpdateSettings`, the locale always carried, so the
+ * section never invents a second settings contract.
  */
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, configure, fireEvent, render, screen, waitFor } from "@testing-library/react";

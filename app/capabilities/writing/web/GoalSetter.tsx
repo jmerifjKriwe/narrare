@@ -64,8 +64,9 @@ export function GoalSetterDialog({
   const updateSettings = useUpdateSettings();
   const updateChapter = useUpdateChapter(novelId ?? "");
   const busy = updateSettings.isPending || updateChapter.isPending;
-  // The daily write carries the stored locale (the schema requires it) —
-  // until the settings row answers, the save honestly waits.
+  // The daily write carries the stored locale — `useUpdateSettings`'s own
+  // parameter contract, not an API rule, kept deliberately for the #933
+  // callers — so until the settings row answers, the save honestly waits.
   const ready = kind === "chapter" || settings.isSuccess;
 
   const baseline = formatGoalInput(initial);

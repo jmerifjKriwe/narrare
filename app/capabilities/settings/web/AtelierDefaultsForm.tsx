@@ -8,13 +8,13 @@
  *
  * The contract is the profile form's: ONE dirty form with its own state,
  * and the save carries only the fields the writer changed — an absent field
- * keeps, a carried null clears. The locale rides along always carried (the
- * schema's own rule), read from the row's cache at click time so a language
- * choice that landed moments earlier is never reverted by the rendered
- * answer (#933). A value reverted to the stored one is no change; a
- * pristine save makes no ask at all. Refusals keep every answer: a 422
- * names itself as the atelier's refusal, anything else wears the family's
- * loss-free line, and the retry re-runs the very ask.
+ * keeps, a carried null clears. The locale rides along, always carried, read
+ * from the row's cache at click time so a language choice that landed
+ * moments earlier is never reverted by the rendered answer (#933). A value
+ * reverted to the stored one is no change; a pristine save makes no ask at
+ * all. Refusals keep every answer: a 422 names itself as the atelier's
+ * refusal, anything else wears the family's loss-free line, and the retry
+ * re-runs the very ask.
  *
  * All four answers are nullable, and an unset answer shows the honest
  * neutral: no typology or role card is marked, the form select opens on
@@ -159,9 +159,9 @@ export function AtelierDefaultsForm({ row }: { row: AtelierRow }) {
   const busy = updateSettings.isPending;
 
   /** The one save: diff against the row and ride the mutation with only the
-   *  dirtied fields. The locale always rides (the schema's rule), read from
-   *  the row's cache at click time (#933), exactly like the profile form. A
-   *  carried null is a real change — it clears the stored answer. */
+   *  dirtied fields. The locale always rides, read from the row's cache at
+   *  click time (#933), exactly like the profile form. A carried null is a
+   *  real change — it clears the stored answer. */
   function save() {
     // A second submit while the first write runs is the same ask, not a new
     // one: the mutation is not re-entered.

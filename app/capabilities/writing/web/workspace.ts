@@ -719,11 +719,12 @@ export function useUpdateNovel(novelId: string): UseMutationResult<Novel, Error,
 }
 
 /** The atelier's profile write (the settings capability's row): the locale
- *  is ALWAYS carried — the schema requires it, present and nullable — so
- *  the caller hands the stored one through unchanged; the profile fields
- *  ride only when carried (a carried null clears). The settings row and
- *  the activity aggregate refetch: the chrome's user block reads the name,
- *  the ring and the banner read the goal. */
+ *  is ALWAYS carried — the hook's own parameter contract, not an API rule,
+ *  kept deliberately for the #933 callers — so the caller hands the stored
+ *  one through unchanged; the profile fields ride only when carried (a
+ *  carried null clears). The settings row and the activity aggregate
+ *  refetch: the chrome's user block reads the name, the ring and the banner
+ *  read the goal. */
 export function useUpdateSettings(): UseMutationResult<
   void,
   Error,
