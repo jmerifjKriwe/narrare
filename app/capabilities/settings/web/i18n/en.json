@@ -64,6 +64,8 @@
   "settings.ai.embedding.catalog.notDownloaded": "Not downloaded yet",
   "settings.ai.embedding.catalog.partial": "Incomplete (placed by hand)",
   "settings.ai.embedding.catalog.progress": "{percent} % · {done} of {total} MB",
+  "settings.ai.embedding.catalog.qwen3.languages": "100+ languages, including German, English, French",
+  "settings.ai.embedding.catalog.qwen3.name": "Qwen3 Embedding 0.6B",
   "settings.ai.embedding.catalog.recommended": "Recommended",
   "settings.ai.embedding.catalog.retry": "Try again",
   "settings.ai.embedding.catalog.subtitle": "Models are only downloaded when you need them. The download runs with checksums and needs disk space.",

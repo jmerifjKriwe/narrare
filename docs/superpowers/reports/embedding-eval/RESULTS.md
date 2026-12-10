@@ -10,6 +10,15 @@ Fingerprint: `c23bf12120604f55c02257a05cf96bc668e144a3b69f81673b5d6480196d588c`
 
 | Date | Provider | Variant | Dim | Corpus | R@1 | R@5 | R@5 sem | R@5 xling | MRR@5 | Min cosine passages | Min cosine queries | p50 ms | Note |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 2026-12-10 12:44:42 | onnx | qwen3-embedding-0.6b-fp16-b16 dense@800/5 | 1024 | c23bf121 | 0.685 | 0.926 | 0.889 | 0.889 | 0.782 | 0.999 | 0.999 | 7 | qwen3 fp16 O4 @ 2291c4a4d |
+| 2026-12-10 12:40:44 | onnx | qwen3-embedding-0.6b-fp16-b8 dense@800/5 | 1024 | c23bf121 | 0.685 | 0.926 | 0.889 | 0.889 | 0.782 | 0.999 | 0.999 | 9 | qwen3 fp16 O4 @ 2291c4a4d |
+| 2026-12-10 12:37:03 | onnx | qwen3-embedding-0.6b-fp16-b4 dense@800/5 | 1024 | c23bf121 | 0.685 | 0.926 | 0.889 | 0.889 | 0.782 | 0.999 | 0.999 | 9 | qwen3 fp16 O4 @ 2291c4a4d |
+| 2026-12-10 11:38:55 | onnx | qwen3-embedding-0.6b-fp32-b16 dense@800/5 | 1024 | c23bf121 | 0.685 | 0.926 | 0.889 | 0.889 | 0.782 | 0.999 | 0.999 | 6 | qwen3 O4 @ 0cb6fac7a |
+| 2026-12-10 11:26:23 | onnx | qwen3-embedding-0.6b-fp32-b8 dense@800/5 | 1024 | c23bf121 | 0.685 | 0.926 | 0.889 | 0.889 | 0.782 | 0.999 | 0.999 | 6 | qwen3 O4 @ 0cb6fac7a |
+| 2026-12-10 11:23:55 | onnx | qwen3-embedding-0.6b-fp32-b4 dense@800/5 | 1024 | c23bf121 | 0.685 | 0.926 | 0.889 | 0.889 | 0.782 | 0.999 | 0.999 | 6 | qwen3 O4 @ 0cb6fac7a |
+| 2026-12-10 11:21:30 | onnx | qwen3-embedding-0.6b-int8-b16 dense@800/5 | 1024 | c23bf121 | 0.444 | 0.741 | 0.722 | 0.500 | 0.554 | 0.602 | 0.583 | 6 | qwen3 O4 @ 0cb6fac7a |
+| 2026-12-10 11:19:21 | onnx | qwen3-embedding-0.6b-int8-b8 dense@800/5 | 1024 | c23bf121 | 0.407 | 0.759 | 0.833 | 0.444 | 0.546 | 0.613 | 0.609 | 6 | qwen3 O4 @ 0cb6fac7a |
+| 2026-12-10 11:17:13 | onnx | qwen3-embedding-0.6b-int8-b4 dense@800/5 | 1024 | c23bf121 | 0.500 | 0.778 | 0.889 | 0.500 | 0.600 | 0.603 | 0.559 | 6 | qwen3 O4 @ 0cb6fac7a |
 | 2026-12-05 15:28:35 | onnx | embeddinggemma-300m-b16 dense@800/5 | 768 | c23bf121 | 0.889 | 1.000 | 1.000 | 1.000 | 0.941 | 0.997 | 1.000 | 4 | D4 act 3b @ 37915b587+benchfix |
 | 2026-12-05 15:27:41 | onnx | embeddinggemma-300m-b8 dense@800/5 | 768 | c23bf121 | 0.889 | 1.000 | 1.000 | 1.000 | 0.941 | 0.997 | 1.000 | 4 | D4 act 3b @ 37915b587+benchfix |
 | 2026-12-05 15:26:50 | onnx | embeddinggemma-300m-b4 dense@800/5 | 768 | c23bf121 | 0.889 | 1.000 | 1.000 | 1.000 | 0.941 | 0.997 | 1.000 | 4 | D4 act 3b @ 37915b587+benchfix |

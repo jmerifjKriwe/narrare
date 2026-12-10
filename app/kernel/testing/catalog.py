@@ -3,8 +3,9 @@
 One home for the paths the catalog legs stage and the one function that
 stages them, so every suite that downloads a test entry serves the same
 committed bytes. The catalogue is the shipped ``test-catalog.json`` asset —
-four pinned entries (the single-file embedder, the sentence-output embedder,
-the three-file embedder, the licence-gated embedder) — and each entry's
+five pinned entries (the single-file embedder, the sentence-output embedder,
+the three-file embedder, the licence-gated embedder, the KV-shaped embedder)
+— and each entry's
 committed asset tree is copied under its repo path into a mirror directory
 that ``files_vendor`` serves in the Hub shape.
 """
@@ -32,6 +33,11 @@ SENTENCE_ASSETS = ASSETS / "tiny-sentence-embedder"
 SENTENCE_REPO = "test/tiny-sentence-embedder"
 """The repo path the catalog pins the sentence-output entry's files under."""
 
+KV_ASSETS = ASSETS / "tiny-kv-embedder"
+"""The KV-shaped entry's two committed files (graph, tokenizer)."""
+KV_REPO = "test/tiny-kv-embedder"
+"""The repo path the catalog pins the KV-shaped entry's files under."""
+
 LICENSED_REPO = "test/tiny-licensed-embedder"
 """The repo path the catalog pins the licence-gated entry's files under.
 
@@ -54,6 +60,7 @@ def stage_catalog_repos(root: Path) -> None:
         (MULTIFILE_ASSETS, MULTIFILE_REPO),
         (SENTENCE_ASSETS, SENTENCE_REPO),
         (TINY_ASSETS, LICENSED_REPO),
+        (KV_ASSETS, KV_REPO),
     ):
         target = root / repo
         target.mkdir(parents=True, exist_ok=True)

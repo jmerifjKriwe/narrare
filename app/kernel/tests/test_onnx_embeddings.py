@@ -36,6 +36,7 @@ SENTENCE_ASSETS = (
 MULTIFILE_ASSETS = (
     Path(__file__).resolve().parents[1] / "testing" / "assets" / "tiny-multifile-embedder"
 )
+KV_ASSETS = Path(__file__).resolve().parents[1] / "testing" / "assets" / "tiny-kv-embedder"
 
 
 def write_manifest(entry_dir: Path, entry: CatalogEntry) -> None:
@@ -144,6 +145,19 @@ def sentence_provider(sentence_entry: CatalogEntry, tmp_path: Path) -> OnnxEmbed
     return OnnxEmbeddingProvider(
         _install_tiny(sentence_entry, tmp_path, assets=SENTENCE_ASSETS), tmp_path
     )
+
+
+@pytest.fixture
+def kv_entry() -> CatalogEntry:
+    """The KV-shaped entry of the test catalog: ``tiny-kv-test``."""
+    entries = load_catalog(TEST_CATALOG).entries
+    return next(candidate for candidate in entries if candidate.id == "tiny-kv-test")
+
+
+@pytest.fixture
+def kv_provider(kv_entry: CatalogEntry, tmp_path: Path) -> OnnxEmbeddingProvider:
+    """The KV-shaped entry installed and served from ``tmp_path``."""
+    return OnnxEmbeddingProvider(_install_tiny(kv_entry, tmp_path, assets=KV_ASSETS), tmp_path)
 
 
 @pytest.fixture
@@ -283,6 +297,99 @@ async def test_an_undeclared_rank_2_auxiliary_is_ignored(
     norm = sum(value * value for value in mean) ** 0.5
     assert vector == pytest.approx([value / norm for value in mean], rel=1e-5)
     assert sum(value * value for value in vector) == pytest.approx(1.0)
+
+
+async def test_the_kv_shaped_tiny_model_embeds_last_token_positions(
+    kv_provider: OnnxEmbeddingProvider,
+) -> None:
+    """The KV graph embeds at the entry's last-token positions, load-bearing.
+
+    Vocab ids ``t1``=3, ``t2``=4, ``t3``=5 and ``[UNK]``=1; the row for a
+    token is ``arange(32 * 8).reshape(32, 8) / 8`` and the graph adds
+    ``position * arange(8) * 0.01``, so ``position_ids`` is load-bearing:
+    omitting or zeroing it changes the vectors and fails these. ``"t3"``
+    sits at position 0, so its vector is the bare row 5 normalised;
+    ``"t1 t2"`` pools its last token ``t2`` at position 1 — row 4 plus one
+    times the scale. The blank text becomes the literal ``[UNK]``, which
+    this WordLevel tokenizer encodes as three ``[UNK]`` tokens, so it pools
+    row 1 at position 2 — the blank-text ``[UNK]`` path. The three texts at
+    ``batch_size`` 2 also pin the partial final slice: the one-row slice
+    embeds in order after the full slice. What this does not pin: a cache
+    fed at ``entry.batch_size`` — ORT accepts that on the symbolic batch
+    dim, so a cache-batch mismatch is not detectable through this graph.
+    """
+    vectors = await kv_provider.embed(["t1 t2", "t3", ""], role="passage")
+    assert [len(vector) for vector in vectors] == [8, 8, 8]
+    assert all(abs(sum(x * x for x in vector) - 1.0) < 1e-5 for vector in vectors)
+
+    def expected(token_id: int, position: int) -> list[float]:
+        raw = [(token_id * 8 + column) / 8 + position * column * 0.01 for column in range(8)]
+        norm = sum(value * value for value in raw) ** 0.5
+        return [value / norm for value in raw]
+
+    assert vectors[0] == pytest.approx(expected(4, 1), rel=1e-5)
+    assert vectors[1] == pytest.approx(expected(5, 0), rel=1e-5)
+    assert vectors[2] == pytest.approx(expected(1, 2), rel=1e-5)
+
+
+def test_the_cache_shape_resolver_names_what_it_cannot_build() -> None:
+    """Symbolic batch and past dims resolve, and a static leading 1 passes through.
+
+    Other symbolic dims, a static leading dim that is neither the batch nor
+    1, and a missing shape refuse by shape.
+    """
+    concrete = onnx_embeddings._concrete_cache_shape  # pyright: ignore[reportPrivateUsage]
+    extra_feed = onnx_embeddings._extra_feed  # pyright: ignore[reportPrivateUsage]
+    assert concrete(["batch", 2, "past", 4], 2) == (2, 2, 0, 4)
+    assert concrete(["batch", 2, 0, 4], 2) == (2, 2, 0, 4)
+    assert concrete([1, 2, "past", 4], 4) == (1, 2, 0, 4)
+    with pytest.raises(RuntimeError, match=r"\(batch, mystery\)"):
+        concrete(["batch", "mystery"], 2)
+    with pytest.raises(RuntimeError, match=r"\(3, 2\)"):
+        concrete([3, 2], 2)
+    with pytest.raises(RuntimeError, match="unknown"):
+        concrete(None, 2)
+    assert extra_feed("position_ids", ["batch", "seq"], "tensor(int64)", 2, 3).tolist() == [
+        [0, 1, 2],
+        [0, 1, 2],
+    ]
+    assert extra_feed(
+        "past_key_values.0.key", ["batch", 2, "past", 4], "tensor(float)", 2, 3
+    ).shape == (2, 2, 0, 4)
+    with pytest.raises(RuntimeError, match="mystery"):
+        extra_feed("mystery", ["batch", "seq"], "tensor(float)", 2, 3)
+    with pytest.raises(RuntimeError, match=r"tensor\(bfloat16\)"):
+        extra_feed("past_key_values.0.key", ["batch", 2], "tensor(bfloat16)", 2, 3)
+
+
+def test_a_past_input_declaring_a_static_nonzero_cache_length_is_refused() -> None:
+    """A past input demanding history refuses by name; an empty past still builds.
+
+    Fabricating zeros at a declared cache length would run the graph with
+    history its attention mask and position ids never cover, so a static
+    non-zero cache length is refused. A symbolic ``past`` dim and a static
+    ``0`` both resolve to the empty past, and a non-past input is untouched.
+    """
+    extra_feed = onnx_embeddings._extra_feed  # pyright: ignore[reportPrivateUsage]
+    with pytest.raises(RuntimeError, match=r"past_key_values\.0\.key"):
+        extra_feed("past_key_values.0.key", ["batch", 8, 16, 128], "tensor(float)", batch=2, seq=4)
+    with pytest.raises(RuntimeError, match=r"past_key_values\.0\.key"):
+        extra_feed("past_key_values.0.key", ["batch", 16, 128], "tensor(float)", batch=2, seq=4)
+    symbolic = extra_feed(
+        "past_key_values.0.key", ["batch", 8, "past", 128], "tensor(float)", batch=2, seq=4
+    )
+    assert symbolic.shape == (2, 8, 0, 128)
+    assert str(symbolic.dtype) == "float32"
+    empty = extra_feed(
+        "past_key_values.0.key", ["batch", 8, 0, 128], "tensor(float)", batch=2, seq=4
+    )
+    assert empty.shape == (2, 8, 0, 128)
+    assert extra_feed("other_input", ["batch", 8, 16, 128], "tensor(float)", 2, 4).shape == (
+        2,
+        8,
+        16,
+        128,
+    )
 
 
 def test_a_declared_name_that_is_not_an_output_is_refused_by_name() -> None:

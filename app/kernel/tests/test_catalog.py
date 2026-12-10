@@ -74,15 +74,19 @@ def write_catalog(
     return path
 
 
-def test_the_shipped_catalog_names_exactly_two_entries_in_order(
+def test_the_shipped_catalog_names_exactly_three_entries_in_order(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The measurement's stand, pinned: EmbeddingGemma leads, Granite follows.
+    """The measurement's stand, pinned: EmbeddingGemma leads, Granite follows, Qwen3 third.
 
     D4 Act 3b accepted EmbeddingGemma int8 and Granite fp32 and put
     EmbeddingGemma first — the higher R@5 is the preselection, and the first
-    row is what the wizard screen preselects. Qwen3 is not in the catalog:
-    the owner pulled it on 2026-12-05 (#1208).
+    row is what the wizard screen preselects. Qwen3 returned on 2026-12-10
+    (#1208) as the third row: the generic KV/`position_ids` adapter feeds its
+    export and the fp16 variant passed O4 at batch 4 (R@5 0.926) — the
+    smallest accepted file of fp32/fp16/int8 measured in the final-review
+    fix wave — which does not beat EmbeddingGemma's 1.000, so the
+    preselection stays and Qwen3 stands third.
     """
     monkeypatch.delenv("NARRE_EMBEDDING_CATALOG", raising=False)
     catalog = load_catalog()
@@ -90,6 +94,7 @@ def test_the_shipped_catalog_names_exactly_two_entries_in_order(
     assert [entry.id for entry in catalog.entries] == [
         "embeddinggemma-300m",
         "granite-embedding-278m",
+        "qwen3-embedding-0.6b",
     ]
 
 
@@ -106,10 +111,13 @@ def test_the_shipped_catalog_pins_every_field_value(monkeypatch: pytest.MonkeyPa
     Granite leaves the field unset and stays on the token path. Each row's
     ``bytes`` is its files' sum, and ``model_file``/``tokenizer_file`` name
     members of ``files`` — Gemma's int8 graph carries its weights in the
-    external ``onnx/model_quantized.onnx_data`` file.
+    external ``onnx/model_quantized.onnx_data`` file. Qwen3's pins are the
+    fp16 files the 2026-12-10 O4 measurement accepted (#1208; smallest
+    accepted of fp32/fp16/int8 measured), its weights in
+    ``onnx/model_fp16.onnx_data`` beside the graph.
     """
     monkeypatch.delenv("NARRE_EMBEDDING_CATALOG", raising=False)
-    gemma, granite = load_catalog().entries
+    gemma, granite, qwen3 = load_catalog().entries
     assert gemma == CatalogEntry(
         id="embeddinggemma-300m",
         repo="onnx-community/embeddinggemma-300m-ONNX",
@@ -187,7 +195,48 @@ def test_the_shipped_catalog_pins_every_field_value(monkeypatch: pytest.MonkeyPa
         min_ram_mb=2560,
         min_disk_mb=1326,
     )
-    for entry in (gemma, granite):
+    assert qwen3 == CatalogEntry(
+        id="qwen3-embedding-0.6b",
+        repo="onnx-community/Qwen3-Embedding-0.6B-ONNX",
+        model_file="onnx/model_fp16.onnx",
+        tokenizer_file="tokenizer.json",
+        files=(
+            CatalogFile(
+                path="onnx/model_fp16.onnx",
+                sha256="f376cf065d912675dd559270e19361367ebc28c938b9811dd61d5834c78d0834",
+                bytes=583522,
+            ),
+            CatalogFile(
+                path="onnx/model_fp16.onnx_data",
+                sha256="06fbfded30166e3a33fe5252d7002ed1c370a4ec1bf45aba778cdf6cf7d31439",
+                bytes=1199927296,
+            ),
+            CatalogFile(
+                path="tokenizer.json",
+                sha256="def76fb086971c7867b829c23a26261e38d9d74e02139253b38aeb9df8b4b50a",
+                bytes=11423705,
+            ),
+        ),
+        dimensions=1024,
+        pooling="last",
+        normalize=True,
+        role_rules={
+            "query": "Instruct: Retrieve passages that answer the query\nQuery: ",
+        },
+        max_tokens=8192,
+        batch_size=4,
+        license_id="Apache-2.0",
+        license_requires_acceptance=False,
+        languages=(),
+        label_key="settings.ai.embedding.catalog.qwen3.name",
+        languages_key="settings.ai.embedding.catalog.qwen3.languages",
+        variant="fp16",
+        license_key="settings.ai.embedding.license.apache",
+        license_url="https://www.apache.org/licenses/LICENSE-2.0",
+        min_ram_mb=3072,
+        min_disk_mb=1412,
+    )
+    for entry in (gemma, granite, qwen3):
         assert entry.bytes == sum(file.bytes for file in entry.files)
         assert entry.model_file in {file.path for file in entry.files}
         assert entry.tokenizer_file in {file.path for file in entry.files}
@@ -201,25 +250,36 @@ def test_the_shipped_entries_name_their_keys_and_minimums(
     The card renders the name and the languages from i18n keys and the
     licence from its key and terms URL; the minimums come from D4 Act 3b's
     peak-RSS records at the pinned batch size, rounded per the derivation in
-    ``docs/superpowers/reports/embedding-eval/minimums.md``. ``bytes`` stays
+    ``docs/superpowers/reports/embedding-eval/minimums.md`` — Qwen3's come
+    from the 2026-12-10 record, derived the same way there. ``bytes`` stays
     the files' sum — the number the download, the disk check and progress use.
     """
     monkeypatch.delenv("NARRE_EMBEDDING_CATALOG", raising=False)
     entries = load_catalog().entries
-    assert [entry.id for entry in entries] == ["embeddinggemma-300m", "granite-embedding-278m"]
-    gemma, granite = entries
+    assert [entry.id for entry in entries] == [
+        "embeddinggemma-300m",
+        "granite-embedding-278m",
+        "qwen3-embedding-0.6b",
+    ]
+    gemma, granite, qwen3 = entries
     assert gemma.label_key == "settings.ai.embedding.catalog.embeddinggemma.name"
     assert granite.label_key == "settings.ai.embedding.catalog.granite.name"
+    assert qwen3.label_key == "settings.ai.embedding.catalog.qwen3.name"
     assert gemma.languages_key == "settings.ai.embedding.catalog.embeddinggemma.languages"
     assert granite.languages_key == "settings.ai.embedding.catalog.granite.languages"
+    assert qwen3.languages_key == "settings.ai.embedding.catalog.qwen3.languages"
     assert gemma.license_key == "settings.ai.embedding.license.gemma"
     assert granite.license_key == "settings.ai.embedding.license.apache"
+    assert qwen3.license_key == "settings.ai.embedding.license.apache"
     assert gemma.license_url == "https://ai.google.dev/gemma/terms"
     assert granite.license_url == "https://www.apache.org/licenses/LICENSE-2.0"
-    assert gemma.variant == "int8" and granite.variant == "fp32"
+    assert qwen3.license_url == "https://www.apache.org/licenses/LICENSE-2.0"
+    assert gemma.variant == "int8" and granite.variant == "fp32" and qwen3.variant == "fp16"
     assert gemma.min_ram_mb == 2304 and gemma.min_disk_mb == 571
     assert granite.min_ram_mb == 2560 and granite.min_disk_mb == 1326
+    assert qwen3.min_ram_mb == 3072 and qwen3.min_disk_mb == 1412
     assert gemma.bytes == 329_781_810 and granite.bytes == 1_121_495_276
+    assert qwen3.bytes == 1_211_934_523
 
 
 @pytest.mark.parametrize("entry", load_catalog().entries, ids=lambda e: e.id)
