@@ -510,8 +510,8 @@ one job cannot do it: about 8 minutes fixed cost per fresh job, 10,233
 mutants with tests, and about 1.85 s per mutant under `spawn` at four
 children — about 5.4 hours against GitHub's six-hour cap. So the kernel is
 cut into slices of at most 40 predicted minutes, cut from the estimates the
-first build took — twenty slices with today's numbers — and each month's job
-runs one slice under a hard limit of 60 minutes: the whole kernel in twenty
+first build took — eighteen slices with today's numbers — and each month's job
+runs one slice under a hard limit of 60 minutes: the whole kernel in eighteen
 months. The slices live in `.github/mutation-rotation.json`, one object per
 slice with its mutants and its predicted minutes. A second, independent job
 writes the map of functions without tests for the whole kernel, from the
