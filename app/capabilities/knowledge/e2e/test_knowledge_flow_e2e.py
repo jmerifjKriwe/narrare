@@ -137,6 +137,9 @@ def test_the_knowledge_flow_runs_end_to_end(page: Page, installed: Stack) -> Non
     expect(mira_card).to_contain_text("Figur")
     expect(mira_card).to_contain_text("Mira appears in the chapter.")
     expect(mira_card).to_contain_text("→ Kavic · Verbunden mit")
+    # The card's type badge is measured while the card stands; the pass at
+    # the flow's end runs on the settled empty queue (#1192).
+    assert_accessible(page)
 
     # --- Accept: the entity is born, the skipped relation announced once ----
     mira_card.get_by_role("button", name="Übernehmen").click()
@@ -186,6 +189,9 @@ def test_the_knowledge_flow_runs_end_to_end(page: Page, installed: Stack) -> Non
     expect(page.get_by_test_id("dock-findings-badge")).to_have_attribute(
         "aria-label", "1 offener Befund"
     )
+    # The finding's status badge is measured while the card stands, before
+    # the acknowledge consumes it (#1192).
+    assert_accessible(page)
 
     # --- Acknowledge: consumed, the text stays as it is ---------------------
     finding.get_by_role("button", name="Zur Kenntnis nehmen").click()
@@ -231,8 +237,8 @@ def test_an_extraction_survives_a_marked_scene(page: Page, installed: Stack) -> 
     page.goto(f"{BASE}/novels/{novel_id}/knowledge")
     expect(page.get_by_test_id("knowledge-dock")).to_be_visible()
     # The settled empty dock face clears the floor with the marked scene
-    # seeded (the cards face stays the flow leg's convention: its type badge
-    # chip is measured nowhere in this file).
+    # seeded; the type badge chip is measured in the flow leg while the
+    # suggestion card stands, and on the dark tokens in the dark dock leg.
     assert_accessible(page)
     page.get_by_role("button", name="Kapitel extrahieren").click()
     cards = page.get_by_test_id("knowledge-suggestion")
@@ -279,8 +285,9 @@ def test_a_book_without_chapters_offers_no_extraction(page: Page, installed: Sta
 
 
 def test_the_dark_dock_face_clears_the_axe_floor(page: Page, installed: Stack) -> None:
-    """The settings row's dark theme, adopted at boot: the dock's chips and
-    queues render on the tokens' dark halves and clear the axe floor."""
+    """The settings row's dark theme, adopted at boot: the dock's chips,
+    queues and the suggestion card's type badge render on the tokens' dark
+    halves and clear the axe floor."""
     set_theme("dark")
     novel_id, chapter_id = _seed_flow_novel()
     seed_canon(novel_id, chapter_id)
@@ -288,4 +295,16 @@ def test_the_dark_dock_face_clears_the_axe_floor(page: Page, installed: Stack) -
     expect(page.get_by_test_id("knowledge-dock")).to_be_visible()
     expect(page.locator("html")).to_have_attribute("data-theme", "dark")
     expect(page.get_by_test_id("knowledge-entity-chip")).to_have_count(2)
+    # The settled empty queue's own pass: the chips and empty faces stand
+    # here, before the extraction files the cards the live pass measures.
+    assert_accessible(page)
+    # The type badge's pair fails in both themes (#1192): file the proposals
+    # again and measure them while the cards stand. The accept consumed the
+    # seeded queue, so this run files fresh rows.
+    page.get_by_role("button", name="Kapitel extrahieren").click()
+    cards = page.get_by_test_id("knowledge-suggestion")
+    expect(cards).to_have_count(2, timeout=SETTLE_TIMEOUT)
+    expect(
+        cards.filter(has=page.get_by_role("heading", name="Mira", exact=True, level=3))
+    ).to_contain_text("Figur")
     assert_accessible(page)

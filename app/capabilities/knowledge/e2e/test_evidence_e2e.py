@@ -115,8 +115,8 @@ def test_a_check_leaves_its_run_and_its_input(page: Page, installed: Stack) -> N
     stamps = [scene["body_version"] for scene in scenes]
     _open_dock(page, novel_id)
     # The axe floor on the dock's own empty faces — the state the flow suite
-    # proves. The finding card's badge is pre-existing ink this PR does not
-    # change; its axe verdict is the flow suite's, not this leg's.
+    # proves. The finding card's badge is #1192's fixed ink; its axe verdict
+    # is the flow suite's live-card moment, not this leg's.
     assert_accessible(page)
     job_id = _run_check(page)
     _settle(job_id)
@@ -179,9 +179,9 @@ def test_the_quotes_resolve(page: Page, installed: Stack) -> None:
     assert_accessible(page)
     _settle(_run_check(page))
     expect(page.get_by_test_id("knowledge-finding")).to_have_count(1, timeout=SETTLE_TIMEOUT)
-    # The card face stays the flow suite's convention: its badge chip is
-    # measured nowhere in the suite (pre-existing ink, tracked as #1192);
-    # the evidence the card carries changes no face the dock renders.
+    # The card face stays the flow suite's convention: the badge chip's axe
+    # verdict rides that suite's live-card moment (#1192 fixed its ink); the
+    # evidence the card carries changes no face the dock renders.
 
     [finding] = _findings(novel_id)
     evidence = finding["evidence"]
