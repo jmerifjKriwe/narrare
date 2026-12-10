@@ -24,21 +24,13 @@ vi.mock("@shell/lib/api/client", () => ({
   },
 }));
 
-import { client } from "@shell/lib/api/client";
 import { queryClient } from "@shell/lib/query";
 import { setupStatusQueryKey } from "@shell/lib/setupStatus";
+import { apiMock, reply } from "@shell/lib/test/api";
 
 import { useSetupStatus } from "./useSetupStatus";
 
-/** The client's methods as plain mocks; the real client's generics stay out. */
-const api = client as unknown as Record<
-  "GET" | "POST" | "PATCH" | "PUT" | "DELETE",
-  ReturnType<typeof vi.fn>
->;
-
-function ok(): Response {
-  return new Response(null, { status: 200 });
-}
+const api = apiMock();
 
 /** The provider the app mounts everything under, plus the Suspense boundary
  *  the hook suspends against — the shell root's own boundary in the app. */
@@ -57,7 +49,7 @@ afterEach(() => {
 
 describe("useSetupStatus", () => {
   it("answers incomplete from a 200, cached under [\"setup\", \"status\"]", async () => {
-    api.GET.mockResolvedValue({ data: { complete: false }, response: ok() });
+    api.GET.mockResolvedValue(reply.get("/api/setup/status", 200, { complete: false }));
     const hook = renderHook(() => useSetupStatus(), { wrapper });
 
     await waitFor(() => expect(hook.result.current.complete).toBe(false));
@@ -69,7 +61,7 @@ describe("useSetupStatus", () => {
   });
 
   it("answers complete from a 200", async () => {
-    api.GET.mockResolvedValue({ data: { complete: true }, response: ok() });
+    api.GET.mockResolvedValue(reply.get("/api/setup/status", 200, { complete: true }));
     const hook = renderHook(() => useSetupStatus(), { wrapper });
 
     await waitFor(() => expect(hook.result.current.complete).toBe(true));
@@ -77,7 +69,7 @@ describe("useSetupStatus", () => {
   });
 
   it("asks once per instance: a remount reads the cache, never stale", async () => {
-    api.GET.mockResolvedValue({ data: { complete: false }, response: ok() });
+    api.GET.mockResolvedValue(reply.get("/api/setup/status", 200, { complete: false }));
     const first = renderHook(() => useSetupStatus(), { wrapper });
     await waitFor(() => expect(first.result.current.complete).toBe(false));
     first.unmount();
