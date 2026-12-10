@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING
 import pytest
 from playwright.sync_api import Locator, Page, Route, expect
 
-from app.capabilities.planning.e2e.conftest import (
+from app.capabilities.planning.e2e.helpers import (
     create_chapter,
     create_novel,
     goto_storyboard,
