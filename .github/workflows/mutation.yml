@@ -1,16 +1,41 @@
-# Monthly mutation-testing sweep over the kernel and service layer.
-# Advisory only: it names no context in either required check, so a surviving
-# mutant is a finding to triage, never a blocked merge. Mutation testing finds
-# weak tests that coverage alone cannot (a test that never fails is a test that
+# Monthly mutation-testing rotation over the kernel, in two independent
+# jobs. The `mutation` job runs one slice: mutmut copies app/ and scripts/
+# plus the repository paths the four selected test folders read into a
+# mutants/ sandbox (pyproject [tool.mutmut] explains the also_copy set and
+# the exclusions), generates the kernel mutants there and runs every mutant
+# in a fresh interpreter (process_isolation = "spawn"), so each worker gets
+# its own throwaway test database. The `untested` job maps the functions no
+# test reaches, for the whole kernel, every month, without running a mutant.
+# A slice runs out of turn with the `slice` dispatch input; otherwise the
+# month picks it, and the kernel takes as many months as there are slices -
+# eighteen with today's numbers. The slice job is green only when the slice
+# finished: its report must exist, its mutants must have been checked, and
+# none of its own lines may be `not checked` (the guard below) - other
+# slices' `not checked` lines are expected and pass. Advisory only: neither
+# job names a context in either required check, so a surviving mutant is a
+# finding to triage, never a blocked merge. Mutation testing finds weak
+# tests that coverage alone cannot (a test that never fails is a test that
 # never bites).
+
 name: Mutation
 
 on:
   schedule:
     - cron: "17 4 1 * *"  # monthly, the 1st at 04:17 UTC
   workflow_dispatch:
+    inputs:
+      slice:
+        description: >-
+          Name of a slice to run out of turn, as the rotation names it
+          (for example: updates). Empty: the month picks the slice.
+        type: string
+        required: false
 
+# Deny by default: the jobs below grant the one scope they use.
 permissions: {}
+
+# Actions are pinned by commit SHA and name their release in a trailing
+# comment, like every other workflow here (see ci.yml's header comment).
 
 jobs:
   mutation:
@@ -18,6 +43,20 @@ jobs:
     permissions:
       contents: read
     timeout-minutes: 60
+    services:
+      postgres:
+        image: pgvector/pgvector@sha256:b513c48566e4777cd3370451400000c78eda6a08131d68f4c31d4a76f27bd8fd # pg17 - a tag is a mutable ref; the digest is the contract
+        env:
+          POSTGRES_USER: narrare
+          POSTGRES_PASSWORD: narrare
+          POSTGRES_DB: narrare
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U narrare"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -25,15 +64,277 @@ jobs:
       - uses: ./.github/actions/setup # zizmor: ignore[self-repository]
         with:
           node: "false"
-      - name: Run mutation testing (advisory)
+      # The dump round-trip test in db/tests fails - never skips - without a
+      # client matching the service's major version, so this is _test.yml's
+      # PGDG install, verbatim (the runner ships client 16 on /usr/bin).
+      - run: |
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc --fail --retry 5 --retry-all-errors --retry-delay 2 https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(. /etc/os-release && echo "${VERSION_CODENAME}")-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends postgresql-client-17
+          # The runner ships postgresql-client-16 on /usr/bin, which shadows the
+          # freshly installed 17.x client; put the versioned directory first so
+          # pg_dump/pg_restore match the pg17 service (issue #503).
+          echo "/usr/lib/postgresql/17/bin" >> "$GITHUB_PATH"
+      - name: Pick this month's slice
+        env:
+          # Indirection for zizmor's template-injection audit: the input
+          # reaches the script as an env value, never as an expanded
+          # expression in the command line.
+          REQUESTED_SLICE: ${{ inputs.slice }}
         run: |
           set -euo pipefail
-          uv run --with 'mutmut>=3,<4' mutmut run || true
-          uv run --with 'mutmut>=3,<4' mutmut results
-      - name: Upload mutation report
+          # December 2026 is slice 0; the counter advances every month across
+          # years. The `slice` input still overrides.
+          read -r rotation_year rotation_month <<< "$(date -u '+%Y %m')"
+          python3 - "$rotation_year" "$rotation_month" <<'PY'
+          import json
+          import os
+          import sys
+
+          # The rotation lives in .github/mutation-rotation.json, one object
+          # per slice (name, patterns, and the measured mutants and predicted
+          # minutes the slices were cut from). Read with the standard library;
+          # nothing of it is expanded into the shell.
+          with open(".github/mutation-rotation.json") as f:
+              rotation = json.load(f)
+          requested = os.environ.get("REQUESTED_SLICE", "").strip()
+          if requested:
+              matches = [s for s in rotation if s["name"] == requested]
+              if not matches:
+                  names = ", ".join(s["name"] for s in rotation)
+                  print(f"unknown slice {requested!r}; the rotation names: {names}")
+                  sys.exit(1)
+              chosen = matches[0]
+          else:
+              year, month = int(sys.argv[1]), int(sys.argv[2])
+              chosen = rotation[((year - 2026) * 12 + (month - 12)) % len(rotation)]
+
+          # The entries to cover are read from the checked-out tree, so a
+          # kernel that grows cannot silently outgrow the rotation: every
+          # directory of app/kernel except the test infrastructure, plus
+          # every root module.
+          kernel = "app/kernel"
+          excluded_dirs = {"tests", "testing", "__pycache__"}
+          entries = sorted(
+              e for e in os.listdir(kernel)
+              if os.path.isdir(os.path.join(kernel, e)) and e not in excluded_dirs
+          )
+          entries += sorted(
+              name[:-3] for name in os.listdir(kernel) if name.endswith(".py")
+          )
+          missing = [
+              e for e in entries
+              if not any(
+                  p == f"{e}*" or p.startswith(f"{e}.")
+                  for s in rotation
+                  for p in s["patterns"]
+              )
+          ]
+          if missing:
+              print("top-level entries of app/kernel missing from the rotation: " + ", ".join(missing))
+              print("add it to the rotation")
+              sys.exit(1)
+
+          patterns = " ".join(f"app.kernel.{p}" for p in chosen["patterns"])
+          # grep -E form of the same patterns, for the slice's own report
+          # lines (the report carries every other slice's mutants as `not
+          # checked`). fnmatch's * spans dots; both spell out to ERE .*.
+          parts = [p.replace(".", r"\.").replace("*", ".*") for p in chosen["patterns"]]
+          slice_grep = "^ +app\\.kernel\\.(" + "|".join(parts) + "): "
+
+          with open(os.environ["GITHUB_ENV"], "a") as env:
+              env.write(f"SLICE_NAME={chosen['name']}\n")
+              env.write(f"SLICE_PATTERNS={patterns}\n")
+              env.write(f"SLICE_MUTANT_COUNT={chosen['mutants']}\n")
+              env.write(f"SLICE_GREP={slice_grep}\n")
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+              summary.write(f"## Mutation slice `{chosen['name']}`\n\n")
+              summary.write(
+                  f"Predicted {chosen['predicted_minutes']} minutes for {chosen['mutants']} mutants"
+                  " with tests (measured 2026-12-09: 1.85 s per mutant at four children plus a quarter of the serial estimate).\n"
+              )
+          PY
+      - name: Run the slice
+        id: run-slice
+        run: |
+          set -euo pipefail
+          read -r -a pattern_args <<< "$SLICE_PATTERNS"
+          run_log=$(mktemp)
+          run_code=0
+          uv run --with 'mutmut>=3,<4' mutmut run "${pattern_args[@]}" --max-children 4 > "$run_log" 2>&1 || run_code=$?
+          if [ "$run_code" -eq 0 ]; then
+            rm -f "$run_log"
+            exit 0
+          fi
+          if grep -q "Filtered for specific mutants, but nothing matches" "$run_log"; then
+            echo "the slice has no mutants; nothing to run" >> "$GITHUB_STEP_SUMMARY"
+            # Carried to the guard: it passes on this marker plus an empty
+            # slice report, instead of demanding mutants that mutmut says
+            # do not exist.
+            echo "confirmed_empty=true" >> "$GITHUB_OUTPUT"
+            rm -f "$run_log"
+            exit 0
+          fi
+          echo "the slice run failed (exit $run_code):"
+          tail -20 "$run_log"
+          rm -f "$run_log"
+          exit "$run_code"
+      - name: Collect the mutation report
+        if: always()
+        run: |
+          set -euo pipefail
+          uv run --with 'mutmut>=3,<4' mutmut results --all true | tee mutation-report.txt
+          matched=$(grep -cE "$SLICE_GREP" mutation-report.txt || true)
+          # One count per status for the slice's own mutants (every other
+          # slice's lines are `not checked` in this file by design). A slice
+          # with no mutants matches nothing and says so in the summary.
+          if [ "$matched" -eq 0 ]; then
+            echo "the slice has no mutants; nothing to count" >> "$GITHUB_STEP_SUMMARY"
+            touch mutation-status.txt
+            exit 0
+          fi
+          grep -E "$SLICE_GREP" mutation-report.txt | awk -F': ' '{ c[$NF]++ } END { for (s in c) print s ": " c[s] }' | sort > mutation-status.txt
+          {
+            echo "## Slice statuses"
+            echo ""
+            cat mutation-status.txt
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Guard
+        if: always()
+        env:
+          # Indirection for zizmor's template-injection audit: the run step's
+          # confirmed-empty output reaches the guard as an env value.
+          CONFIRMED_EMPTY: ${{ steps.run-slice.outputs.confirmed_empty }}
+        run: |
+          set -euo pipefail
+          test -s mutation-report.txt
+          slice_lines=$(mktemp)
+          grep -E "$SLICE_GREP" mutation-report.txt > "$slice_lines" || true
+          # A slice mutmut confirmed empty (the nothing-matches marker from
+          # the run step) passes on the marker plus an empty slice report.
+          # Without the marker, mutants are expected: a slice whose own lines
+          # are absent, or all `not checked`, is red - any own line `not
+          # checked` stays red even with the marker.
+          if [ "$CONFIRMED_EMPTY" != "true" ] && [ "$SLICE_MUTANT_COUNT" -gt 0 ] && [ ! -s "$slice_lines" ]; then
+            echo "the slice was expected to hold $SLICE_MUTANT_COUNT mutants, but its patterns matched no line in the report"
+            exit 1
+          fi
+          if [ -s "$slice_lines" ]; then
+            checked=$(grep -cv ': not checked$' "$slice_lines" || true)
+            if [ "$checked" -eq 0 ]; then
+              echo "every one of the slice's $SLICE_MUTANT_COUNT mutants is 'not checked' - the sweep did not reach them"
+              exit 1
+            fi
+            if grep -q ': not checked$' "$slice_lines"; then
+              echo "the slice has 'not checked' mutants:"
+              grep ': not checked$' "$slice_lines"
+              exit 1
+            fi
+          fi
+      - name: Upload the mutation report
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: mutation-report
-          path: mutants
-          if-no-files-found: ignore
+          name: mutation-report-${{ env.SLICE_NAME }}
+          path: |
+            mutation-report.txt
+            mutation-status.txt
+          if-no-files-found: error
+          retention-days: 30
+
+  # The map of functions without tests, for the whole kernel, independent of
+  # the slice: one job, every month, without running a mutant. The no-mutant
+  # invocation pays the fresh-runner fixed cost (copy, generation, the
+  # statistics run) and fails by design - the pattern names no mutant - so
+  # its non-zero exit is asserted, never swallowed.
+  untested:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 60
+    services:
+      postgres:
+        image: pgvector/pgvector@sha256:b513c48566e4777cd3370451400000c78eda6a08131d68f4c31d4a76f27bd8fd # pg17 - a tag is a mutable ref; the digest is the contract
+        env:
+          POSTGRES_USER: narrare
+          POSTGRES_PASSWORD: narrare
+          POSTGRES_DB: narrare
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U narrare"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup # zizmor: ignore[self-repository]
+        with:
+          node: "false"
+      # Same reason as in the mutation job: db/tests' dump round-trip test
+      # needs a client matching the service's major version.
+      - run: |
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc --fail --retry 5 --retry-all-errors --retry-delay 2 https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(. /etc/os-release && echo "${VERSION_CODENAME}")-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends postgresql-client-17
+          echo "/usr/lib/postgresql/17/bin" >> "$GITHUB_PATH"
+      - name: Copy and generate, without testing a mutant
+        run: |
+          set -euo pipefail
+          # The pattern names no mutant: the run pays copy, generation and the
+          # statistics run, then its own no-match assert ends it with a
+          # non-zero exit. That exit is the contract, asserted here - never
+          # swallowed.
+          if uv run --with 'mutmut>=3,<4' mutmut run "app.kernel.zzz-no-such-module*" > no-mutant-run.log 2>&1; then
+            echo "the no-mutant run was expected to fail after generating and collecting statistics, but exited 0"
+            cat no-mutant-run.log
+            exit 1
+          fi
+          echo "no-mutant run failed as expected (copy, generation and statistics are done):"
+          tail -3 no-mutant-run.log
+      - name: Map of functions without tests
+        if: always()
+        run: |
+          set -euo pipefail
+          # The statistics file the no-mutant run saved is stale for this
+          # purpose: a loaded cache loses the test associations (mutmut does
+          # not restore function_hashes into the hash set the incremental
+          # cleanup checks), and print-time-estimates would then answer
+          # "<no tests>" for everything. Remove it and collect fresh
+          # statistics.
+          rm -f mutants/mutmut-stats.json
+          uv run --with 'mutmut>=3,<4' mutmut print-time-estimates > mutation-estimates.txt
+          python3 - <<'PY'
+          import os
+          import re
+          from collections import Counter
+
+          counts = Counter()
+          with open("mutation-estimates.txt") as f:
+              for line in f:
+                  m = re.match(r"^<no tests> (app\.kernel\.([A-Za-z_]+))\.", line)
+                  if m:
+                      counts[m.group(2)] += 1
+          total = sum(counts.values())
+          with open("no-tests.txt", "w") as out:
+              out.write(f"functions without tests: {total}\n")
+              for entry in sorted(counts, key=lambda e: -counts[e]):
+                  out.write(f"{entry}: {counts[entry]}\n")
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+              summary.write("## Functions without tests, whole kernel\n\n")
+              for entry in sorted(counts, key=lambda e: -counts[e]):
+                  summary.write(f"- `{entry}`: {counts[entry]}\n")
+              summary.write(f"\nTotal: {total}\n")
+          PY
+      - name: Upload the no-tests map
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mutation-untested
+          path: no-tests.txt
+          if-no-files-found: error
+          retention-days: 30

@@ -11,13 +11,13 @@ simply drives them.
 import re
 import socket
 import subprocess
+import sys
 from asyncio import run
 from hashlib import blake2s
 from importlib import reload
 from os import environ, getpid
 from pathlib import Path
 from secrets import token_hex
-from shutil import which
 
 import pytest
 
@@ -173,13 +173,9 @@ def test_a_second_process_names_a_database_of_its_own() -> None:
     two runs — two names — from one worktree.
     """
     mine = testsupport.test_database()
-    uv = which("uv")
-    assert uv is not None  # the test needs this worktree's uv
-    theirs = subprocess.run(  # noqa: S603  fixed argv, this worktree's uv, no shell
+    theirs = subprocess.run(  # fixed argv, this interpreter, no shell
         [
-            uv,
-            "run",
-            "python",
+            sys.executable,
             "-c",
             "from app.kernel.db.testsupport import test_database; print(test_database())",
         ],

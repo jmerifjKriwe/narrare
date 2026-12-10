@@ -1,7 +1,9 @@
 """The stack's ports are configuration, and so are its URLs and worker pairs.
 
-Every case runs a fresh interpreter through ``uv run python -c``: the module
-reads the environment at import time, and importing it in-process would freeze
+Every case runs a fresh ``python -c`` interpreter — ``sys.executable``, the
+interpreter pytest itself runs on, so the child sees the same environment
+chain whether this is a normal run or the mutation sandbox: the module reads
+the environment at import time, and importing it in-process would freeze
 whatever this pytest run was started with.
 
 The inherited environment is stripped of the E2E keys first: a developer's
@@ -11,6 +13,7 @@ gate's ``NARRE_E2E_ATTACH`` must not decide the answer.
 
 import os
 import subprocess
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -44,7 +47,7 @@ def _env(**values: str) -> dict[str, str]:
 
 def _read(source: str, env: dict[str, str]) -> subprocess.CompletedProcess[str]:
     return subprocess.run(  # noqa: S603  fixed argument list, this interpreter
-        ["uv", "run", "python", "-c", source],  # noqa: S607  resolved tool, uv is on PATH
+        [sys.executable, "-c", source],
         cwd=ROOT,
         env=env,
         check=False,
