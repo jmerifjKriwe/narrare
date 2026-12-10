@@ -6,10 +6,10 @@
  * saved line answers on success, and a refusal keeps the answer beside its
  * retry.
  *
- * The write is the settings page's own PATCH through `useUpdateSettings` (the
- * locale always carried, the schema's rule), read from the strict read's cache
- * at click time — the language contract's own seam, so a choice that landed
- * moments earlier is never reverted by a rendered answer (#933).
+ * The write is the settings page's own PATCH through `useUpdateSettings`
+ * (the locale always carried), read from the strict read's cache at click
+ * time — the language contract's own seam, so a choice that landed moments
+ * earlier is never reverted by a rendered answer (#933).
  */
 import { useState } from "react";
 

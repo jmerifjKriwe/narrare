@@ -34,21 +34,22 @@ class SettingsService:
     async def write(self, update: SettingsUpdate) -> User:
         """The preference fields as one write, in one transaction.
 
-        The locale is always carried — the schema requires it, present and
-        nullable. The profile fields are partial, the novel update's rule:
-        ``model_fields_set`` tells a carried ``null`` (the cleared state)
-        from an absent field (no change — the language switchers carry the
-        locale alone). The atelier's four wizard defaults follow the same
-        rule, and the AI switch too: absent keeps, a carried boolean sets —
-        a carried ``null`` is refused by the schema, never stored. What the
-        body carries lands together or not at all. The theme keeps its own
-        door (``write_theme``), and the write touches only the row of the
-        user this service was built for.
+        Every field is partial, the novel update's rule: ``model_fields_set``
+        tells a carried ``null`` (the cleared state) from an absent field (no
+        change — the AI switch carries the flag alone, keeping a language
+        choice another tab made). The atelier's four wizard defaults follow
+        the same rule, and the AI switch too: absent keeps, a carried boolean
+        sets — a carried ``null`` is refused by the schema, never stored. What
+        the body carries lands together or not at all; a body that names no
+        field is the schema's refusal. The theme keeps its own door
+        (``write_theme``), and the write touches only the row of the user this
+        service was built for.
         """
         user = await self.session.get(User, self.user_id)
         if user is None:
             raise SetupRequiredError
-        user.locale = update.locale
+        if "locale" in update.model_fields_set:
+            user.locale = update.locale
         if "author_name" in update.model_fields_set:
             user.author_name = update.author_name
         if "daily_goal_words" in update.model_fields_set:

@@ -166,8 +166,59 @@ async def test_an_unknown_locale_is_refused_and_changes_nothing() -> None:
         assert (await client.get("/api/settings")).json() == UNSET | {"locale": "de"}
 
 
-async def test_an_omitted_locale_is_refused() -> None:
-    # {} must not mean "clear": a broken client would silently reset the choice.
+async def test_a_flag_only_patch_keeps_the_stored_locale() -> None:
+    """A body carrying the AI flag alone leaves the language standing.
+
+    The cross-tab race (#1221): another tab's language write must not be
+    reverted by this tab's switch, so the switch carries no locale at all —
+    an absent field keeps the stored answer. A stored browser-follow answer
+    stays ``None`` too: a flag-only patch never resurrects a choice.
+    """
+    async with _client() as client:
+        await client.patch("/api/settings", json={"locale": "de"})
+        switched = await client.patch("/api/settings", json={"ai_disabled": True})
+        assert switched.status_code == 200
+        assert switched.json()["locale"] == "de"
+        assert switched.json()["ai_disabled"] is True
+        assert (await client.get("/api/settings")).json() == UNSET | {
+            "locale": "de",
+            "ai_disabled": True,
+        }
+
+        await client.patch("/api/settings", json={"locale": None})
+        kept = await client.patch("/api/settings", json={"ai_disabled": False})
+        assert kept.status_code == 200
+        assert kept.json()["locale"] is None
+        assert kept.json()["ai_disabled"] is False
+
+    async with Session() as session:
+        user = await session.get(User, LOCAL_USER_ID)
+        assert user is not None
+        assert user.locale is None
+        assert user.ai_disabled is False
+
+
+async def test_a_carried_null_locale_and_the_flag_apply_together() -> None:
+    """Both ``model_fields_set`` paths fire in one write: the carried null
+    hands the language back to the browser while the flag lands."""
+    async with _client() as client:
+        await client.patch("/api/settings", json={"locale": "de"})
+        written = await client.patch("/api/settings", json={"locale": None, "ai_disabled": True})
+        assert written.status_code == 200
+        assert written.json()["locale"] is None
+        assert written.json()["ai_disabled"] is True
+        assert (await client.get("/api/settings")).json() == UNSET | {"ai_disabled": True}
+
+    async with Session() as session:
+        user = await session.get(User, LOCAL_USER_ID)
+        assert user is not None
+        assert user.locale is None
+        assert user.ai_disabled is True
+
+
+async def test_an_empty_patch_is_refused() -> None:
+    # {} must not mean "clear" or a silent no-op: a broken client would
+    # otherwise reset the choice or claim a write it never asked for.
     async with _client() as client:
         await client.patch("/api/settings", json={"locale": "fr"})
         refused = await client.patch("/api/settings", json={})

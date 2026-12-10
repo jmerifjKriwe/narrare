@@ -107,8 +107,9 @@ def patch_settings(payload: dict[str, Any]) -> httpx.Response:
 
 
 def seed_settings(**fields: Any) -> dict[str, Any]:
-    """Seed the row through the PATCH, the locale always carried (the
-    schema's own rule); a ``None`` value is the carried null."""
+    """Seed the row through the PATCH: the seed carries the locale explicitly
+    (a carried ``None`` is the browser-follow answer), and every other field
+    rides as given."""
     payload: dict[str, Any] = {"locale": None}
     payload.update(fields)
     response = patch_settings(payload)
