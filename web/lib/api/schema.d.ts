@@ -2370,12 +2370,17 @@ export interface components {
         /**
          * CodedSentenceDetail
          * @description The coded refusal's facts with their sentence: the code and, when
-         *     the refusal carries one, its sentence — the not-configured and
-         *     lost-key answers the search door sends.
+         *     the refusal carries one, its sentence — the search door's other
+         *     refusals (not-configured, the user's own AI switch, the lost key).
+         *     The code set is closed so the mismatch answer cannot slip through
+         *     this branch without its widths.
          */
         CodedSentenceDetail: {
-            /** Code */
-            code: string;
+            /**
+             * Code
+             * @enum {string}
+             */
+            code: "embedding-not-configured" | "ai-disabled" | "key-unavailable";
             /** Detail */
             detail?: string | null;
         };

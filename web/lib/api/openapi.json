@@ -630,9 +630,14 @@
         "type": "object"
       },
       "CodedSentenceDetail": {
-        "description": "The coded refusal's facts with their sentence: the code and, when\nthe refusal carries one, its sentence — the not-configured and\nlost-key answers the search door sends.",
+        "description": "The coded refusal's facts with their sentence: the code and, when\nthe refusal carries one, its sentence — the search door's other\nrefusals (not-configured, the user's own AI switch, the lost key).\nThe code set is closed so the mismatch answer cannot slip through\nthis branch without its widths.",
         "properties": {
           "code": {
+            "enum": [
+              "embedding-not-configured",
+              "ai-disabled",
+              "key-unavailable"
+            ],
             "title": "Code",
             "type": "string"
           },
