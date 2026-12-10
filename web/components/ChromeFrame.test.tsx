@@ -31,22 +31,15 @@ vi.mock("@shell/lib/api/client", () => ({
   client: { GET: vi.fn(), POST: vi.fn(), PATCH: vi.fn(), PUT: vi.fn(), DELETE: vi.fn() },
 }));
 
-import { client } from "@shell/lib/api/client";
 import { applyLocale } from "@shell/lib/locale";
+import { apiMock, reply } from "@shell/lib/test/api";
 import { de } from "@shell/lib/test/catalogs";
+import { settings } from "@shell/lib/test/fixtures";
 
 import { useShellOverlaysOpen } from "../lib/shellOverlays";
 import { ChromeFrame } from "./ChromeFrame";
 
-/** The client's methods as plain mocks; the real client's generics stay out. */
-const api = client as unknown as Record<
-  "GET" | "POST" | "PATCH" | "PUT" | "DELETE",
-  ReturnType<typeof vi.fn>
->;
-
-function ok(): Response {
-  return new Response(null, { status: 200 });
-}
+const api = apiMock();
 
 /** A chunk that is still on the wire: a promise that never settles is the
  *  exact state the audit delayed. */
@@ -100,14 +93,20 @@ beforeEach(() => {
   // the data behind them.
   api.GET.mockImplementation(async (path: string) => {
     if (path === "/api/settings") {
-      return {
-        data: { locale: "de", theme: null, author_name: null, daily_goal_words: 500, email: null },
-        response: ok(),
-      };
+      return reply.get(
+        "/api/settings",
+        200,
+        settings({ locale: "de", theme: null, author_name: null, daily_goal_words: 500, email: null }),
+      );
     }
-    if (path === "/api/writing/series") return { data: [], response: ok() };
-    if (path === "/api/writing/novels") return { data: [], response: ok() };
-    return { data: undefined, response: new Response(null, { status: 503 }) };
+    if (path === "/api/writing/series") return reply.get("/api/writing/series", 200, []);
+    if (path === "/api/writing/novels") return reply.get("/api/writing/novels", 200, []);
+    if (path === "/api/updates") {
+      return reply.get("/api/updates", 422, {
+        detail: [{ loc: ["query", "force"], msg: "down", type: "value_error" }],
+      });
+    }
+    throw new Error(`unexpected request: ${path}`);
   });
 });
 

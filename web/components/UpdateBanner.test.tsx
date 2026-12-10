@@ -42,22 +42,14 @@ vi.mock("../lib/api/client", async (importOriginal) => {
   };
 });
 
-import { client } from "../lib/api/client";
 import { ApiError } from "../lib/api/errors";
 import { applyLocale } from "../lib/locale";
 import { ShellOverlayProvider, useShellOverlaysOpen } from "../lib/shellOverlays";
+import { apiMock, reply } from "../lib/test/api";
 import { UPDATE_KEY, type UpdateRead } from "../lib/updates";
 import { resetAnnouncedUpdates, UpdateBanner } from "./UpdateBanner";
 
-/** The client's methods as plain mocks; the real client's generics stay out. */
-const api = client as unknown as Record<
-  "GET" | "POST" | "PATCH" | "PUT" | "DELETE",
-  ReturnType<typeof vi.fn>
->;
-
-function ok(): Response {
-  return new Response(null, { status: 200 });
-}
+const api = apiMock();
 
 const AVAILABLE: UpdateRead = {
   current_version: "0.5.0",
@@ -317,7 +309,7 @@ describe("ReleaseNotesDialog — the markdown and the two answers", () => {
 
   it("Ignore this version posts the version, caches the answer and closes the strip", async () => {
     const { queryClient } = renderBanner(AVAILABLE);
-    api.POST.mockResolvedValue({ data: DISMISSED, response: ok() });
+    api.POST.mockResolvedValue(reply.post("/api/updates/dismiss", 200, DISMISSED));
     const dialog = await openNotes();
 
     fireEvent.click(within(dialog).getByRole("button", { name: "Ignore this version" }));

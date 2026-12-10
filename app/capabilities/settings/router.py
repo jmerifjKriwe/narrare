@@ -399,7 +399,11 @@ def _embedding_errors(error: Exception) -> HTTPException:
     return HTTPException(status_code=500, detail=str(error))
 
 
-@router.get("", response_model=SettingsRead)
+@router.get(
+    "",
+    response_model=SettingsRead,
+    responses={500: {"description": "A server fault answers 500, with no body the client reads"}},
+)
 async def get_settings(service: ServiceDep) -> SettingsRead:
     return _settings(await service.read())
 

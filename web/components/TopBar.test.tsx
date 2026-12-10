@@ -32,23 +32,17 @@ vi.mock("@shell/lib/api/client", () => ({
   },
 }));
 
-import { client, type Novel } from "@shell/lib/api/client";
+import { type Novel } from "@shell/lib/api/client";
 import { t } from "@shell/lib/i18n";
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
 import { setSaveStatus } from "@shell/lib/saveStatus";
+import { apiMock, reply } from "@shell/lib/test/api";
 import { de } from "@shell/lib/test/catalogs";
+import { settings } from "@shell/lib/test/fixtures";
 import { TopBar } from "./TopBar";
 
-/** The client's methods as plain mocks; the real client's generics stay out. */
-const api = client as unknown as Record<
-  "GET" | "POST" | "PATCH" | "PUT" | "DELETE",
-  ReturnType<typeof vi.fn>
->;
-
-function ok(): Response {
-  return new Response(null, { status: 200 });
-}
+const api = apiMock();
 
 function novelRow(overrides: Partial<Novel> & { id: string; title: string }): Novel {
   return {
@@ -96,7 +90,9 @@ const ARCHIVED = novelRow({
 });
 const ROWS = [DEAD_SIGNAL, WINTERHAUS, ARCHIVED];
 
-let novelsAnswer: () => Promise<{ data?: unknown; response: Response }>;
+let novelsAnswer: () => Promise<
+  ReturnType<typeof reply.get<"/api/writing/novels", 200>> | ReturnType<typeof reply.get<"/api/writing/novels", 422>>
+>;
 let settingsRow: {
   locale: string | null;
   theme: string | null;
@@ -108,10 +104,7 @@ let settingsRow: {
 function scriptApi() {
   api.GET.mockImplementation(async (path: string) => {
     if (path === "/api/settings") {
-      return {
-        data: { ...settingsRow },
-        response: ok(),
-      };
+      return reply.get("/api/settings", 200, settings({ ...settingsRow }));
     }
     if (path === "/api/writing/novels") return novelsAnswer();
     throw new Error(`unexpected request: ${path}`);
@@ -119,7 +112,7 @@ function scriptApi() {
   api.PATCH.mockImplementation(async (path: string, init?: { body?: { locale?: string } }) => {
     if (path === "/api/settings") {
       settingsRow = { ...settingsRow, locale: init?.body?.locale ?? null };
-      return { data: { ...settingsRow }, response: ok() };
+      return reply.patch("/api/settings", 200, settings({ ...settingsRow }));
     }
     throw new Error(`unexpected request: ${path}`);
   });
@@ -194,7 +187,7 @@ function renderTopBar(path = "/") {
 }
 
 beforeEach(() => {
-  novelsAnswer = async () => ({ data: ROWS, response: ok() });
+  novelsAnswer = async () => reply.get("/api/writing/novels", 200, ROWS);
   settingsRow = {
     locale: "de",
     theme: null,
@@ -233,7 +226,10 @@ describe("the topbar — the shelf face (tile 7)", () => {
   });
 
   it("an unreachable list answers the family's dash, never an invented zero", async () => {
-    novelsAnswer = async () => ({ data: undefined, response: new Response(null, { status: 503 }) });
+    novelsAnswer = async () =>
+      reply.get("/api/writing/novels", 422, {
+        detail: [{ loc: ["query", "include_archived"], msg: "down", type: "value_error" }],
+      });
     renderTopBar("/");
     expect(await screen.findByText("—")).toBeTruthy();
   });
@@ -257,7 +253,7 @@ describe("the topbar — the book face (the live stage)", () => {
     expect(await screen.findByText(t("shell.topbar.volume", { volume: 1 }))).toBeTruthy();
     cleanup();
     queryClient.clear();
-    novelsAnswer = async () => ({ data: [WINTERHAUS], response: ok() });
+    novelsAnswer = async () => reply.get("/api/writing/novels", 200, [WINTERHAUS]);
     renderTopBar("/novels/bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");
     await screen.findByText("Winterhaus");
     expect(screen.queryByText(/Band/)).toBeNull();

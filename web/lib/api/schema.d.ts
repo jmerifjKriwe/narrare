@@ -2368,6 +2368,23 @@ export interface components {
             question: string;
         };
         /**
+         * CodedSentenceDetail
+         * @description The coded refusal's facts with their sentence: the code and, when
+         *     the refusal carries one, its sentence — the search door's other
+         *     refusals (not-configured, the user's own AI switch, the lost key).
+         *     The code set is closed so the mismatch answer cannot slip through
+         *     this branch without its widths.
+         */
+        CodedSentenceDetail: {
+            /**
+             * Code
+             * @enum {string}
+             */
+            code: "embedding-not-configured" | "ai-disabled" | "key-unavailable";
+            /** Detail */
+            detail?: string | null;
+        };
+        /**
          * ConflictRead
          * @description One item the merge rules refused: which archive file, and why.
          *
@@ -4427,6 +4444,32 @@ export interface components {
             /** Text */
             text: string;
         };
+        /**
+         * SearchMismatchDetail
+         * @description The search refusal's facts when the corpus sits in another model's
+         *     generation: the code and the two widths — the coded detail the
+         *     surfaces localize.
+         */
+        SearchMismatchDetail: {
+            /**
+             * Code
+             * @constant
+             */
+            code: "embedding-mismatch";
+            /** Found */
+            found: number;
+            /** Stored */
+            stored: number;
+        };
+        /**
+         * SearchRefusalBody
+         * @description The search door's refusal wire body: the facts nested under
+         *     ``detail``, as every ``HTTPException`` body is.
+         */
+        SearchRefusalBody: {
+            /** Detail */
+            detail: components["schemas"]["SearchMismatchDetail"] | components["schemas"]["CodedSentenceDetail"];
+        };
         /** SearchRequest */
         SearchRequest: {
             /**
@@ -6244,6 +6287,15 @@ export interface operations {
                     "application/json": components["schemas"]["SearchHit"][];
                 };
             };
+            /** @description The corpus cannot serve the search */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SearchRefusalBody"];
+                };
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -6251,6 +6303,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description The active profile's key cannot be produced */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SearchRefusalBody"];
                 };
             };
         };
@@ -7140,6 +7201,13 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["SettingsRead"];
                 };
+            };
+            /** @description A server fault answers 500, with no body the client reads */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -8236,6 +8304,13 @@ export interface operations {
                     "application/json": components["schemas"]["SetupStatus"];
                 };
             };
+            /** @description A server fault answers 500, with no body the client reads */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     get_updates_api_updates_get: {
@@ -8266,6 +8341,13 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+            /** @description A server fault answers 500, with no body the client reads */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

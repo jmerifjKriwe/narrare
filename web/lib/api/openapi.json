@@ -629,6 +629,36 @@
         "title": "ChatRequest",
         "type": "object"
       },
+      "CodedSentenceDetail": {
+        "description": "The coded refusal's facts with their sentence: the code and, when\nthe refusal carries one, its sentence — the search door's other\nrefusals (not-configured, the user's own AI switch, the lost key).\nThe code set is closed so the mismatch answer cannot slip through\nthis branch without its widths.",
+        "properties": {
+          "code": {
+            "enum": [
+              "embedding-not-configured",
+              "ai-disabled",
+              "key-unavailable"
+            ],
+            "title": "Code",
+            "type": "string"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "title": "CodedSentenceDetail",
+        "type": "object"
+      },
       "ConflictRead": {
         "description": "One item the merge rules refused: which archive file, and why.\n\n`file` carries the archive-side path the parse stamped on the item —\nuntrusted text, a plain string by contract. `code` is the stable key the\nreceipt localizes, with `params` interpolated; `reason` is the technical\ndetail, and the fallback for a code the client does not know.",
         "properties": {
@@ -5067,6 +5097,52 @@
         "title": "SearchHit",
         "type": "object"
       },
+      "SearchMismatchDetail": {
+        "description": "The search refusal's facts when the corpus sits in another model's\ngeneration: the code and the two widths — the coded detail the\nsurfaces localize.",
+        "properties": {
+          "code": {
+            "const": "embedding-mismatch",
+            "title": "Code",
+            "type": "string"
+          },
+          "found": {
+            "title": "Found",
+            "type": "integer"
+          },
+          "stored": {
+            "title": "Stored",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "code",
+          "stored",
+          "found"
+        ],
+        "title": "SearchMismatchDetail",
+        "type": "object"
+      },
+      "SearchRefusalBody": {
+        "description": "The search door's refusal wire body: the facts nested under\n``detail``, as every ``HTTPException`` body is.",
+        "properties": {
+          "detail": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SearchMismatchDetail"
+              },
+              {
+                "$ref": "#/components/schemas/CodedSentenceDetail"
+              }
+            ],
+            "title": "Detail"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "SearchRefusalBody",
+        "type": "object"
+      },
       "SearchRequest": {
         "properties": {
           "limit": {
@@ -8540,6 +8616,16 @@
             },
             "description": "Successful Response"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchRefusalBody"
+                }
+              }
+            },
+            "description": "The corpus cannot serve the search"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -8549,6 +8635,16 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchRefusalBody"
+                }
+              }
+            },
+            "description": "The active profile's key cannot be produced"
           }
         },
         "summary": "Search",
@@ -9942,6 +10038,9 @@
               }
             },
             "description": "Successful Response"
+          },
+          "500": {
+            "description": "A server fault answers 500, with no body the client reads"
           }
         },
         "summary": "Get Settings",
@@ -11390,6 +11489,9 @@
               }
             },
             "description": "Successful Response"
+          },
+          "500": {
+            "description": "A server fault answers 500, with no body the client reads"
           }
         },
         "summary": "Status",
@@ -11434,6 +11536,9 @@
               }
             },
             "description": "Validation Error"
+          },
+          "500": {
+            "description": "A server fault answers 500, with no body the client reads"
           }
         },
         "summary": "Get Updates",
