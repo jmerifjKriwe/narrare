@@ -10,6 +10,9 @@ Fingerprint: `c23bf12120604f55c02257a05cf96bc668e144a3b69f81673b5d6480196d588c`
 
 | Date | Provider | Variant | Dim | Corpus | R@1 | R@5 | R@5 sem | R@5 xling | MRR@5 | Min cosine passages | Min cosine queries | p50 ms | Note |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 2026-12-10 12:44:42 | onnx | qwen3-embedding-0.6b-fp16-b16 dense@800/5 | 1024 | c23bf121 | 0.685 | 0.926 | 0.889 | 0.889 | 0.782 | 0.999 | 0.999 | 7 | qwen3 fp16 O4 @ 2291c4a4d |
+| 2026-12-10 12:40:44 | onnx | qwen3-embedding-0.6b-fp16-b8 dense@800/5 | 1024 | c23bf121 | 0.685 | 0.926 | 0.889 | 0.889 | 0.782 | 0.999 | 0.999 | 9 | qwen3 fp16 O4 @ 2291c4a4d |
+| 2026-12-10 12:37:03 | onnx | qwen3-embedding-0.6b-fp16-b4 dense@800/5 | 1024 | c23bf121 | 0.685 | 0.926 | 0.889 | 0.889 | 0.782 | 0.999 | 0.999 | 9 | qwen3 fp16 O4 @ 2291c4a4d |
 | 2026-12-10 11:38:55 | onnx | qwen3-embedding-0.6b-fp32-b16 dense@800/5 | 1024 | c23bf121 | 0.685 | 0.926 | 0.889 | 0.889 | 0.782 | 0.999 | 0.999 | 6 | qwen3 O4 @ 0cb6fac7a |
 | 2026-12-10 11:26:23 | onnx | qwen3-embedding-0.6b-fp32-b8 dense@800/5 | 1024 | c23bf121 | 0.685 | 0.926 | 0.889 | 0.889 | 0.782 | 0.999 | 0.999 | 6 | qwen3 O4 @ 0cb6fac7a |
 | 2026-12-10 11:23:55 | onnx | qwen3-embedding-0.6b-fp32-b4 dense@800/5 | 1024 | c23bf121 | 0.685 | 0.926 | 0.889 | 0.889 | 0.782 | 0.999 | 0.999 | 6 | qwen3 O4 @ 0cb6fac7a |
