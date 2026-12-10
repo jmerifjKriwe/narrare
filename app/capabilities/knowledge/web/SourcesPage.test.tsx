@@ -31,14 +31,19 @@ vi.mock("@shell/lib/api/client", async (importOriginal) => {
   };
 });
 
-import { client, type Hit, type KnowledgeDocument } from "@shell/lib/api/client";
+import { type Hit, type KnowledgeDocument } from "@shell/lib/api/client";
+import type { components } from "@shell/lib/api/schema";
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
+import { apiMock, reply } from "@shell/lib/test/api";
 import { de, en, fr, merged } from "@shell/lib/test/catalogs";
 
 import { SourcesPage } from "./SourcesPage";
 
-const api = client as unknown as Record<"GET" | "POST" | "DELETE", ReturnType<typeof vi.fn>>;
+const api = apiMock();
+
+type EmbeddingState = components["schemas"]["EmbeddingStateRead"];
+type SearchRefusalDetail = components["schemas"]["SearchRefusalBody"]["detail"];
 
 configure({ asyncUtilTimeout: 5000 });
 
@@ -47,9 +52,6 @@ const SOURCES_PATH = "/novels/$novelId/knowledge/sources";
 const GRAPH_PATH = "/novels/$novelId/knowledge/graph";
 const DOSSIERS_PATH = "/novels/$novelId/knowledge/dossiers";
 
-function ok(status = 200): Response {
-  return new Response(null, { status });
-}
 
 // The footnote/fact-check gaps and the original-view doors name their state,
 // not a future build (#979).
@@ -124,8 +126,12 @@ const H2 = hitRow({
 
 let documents: KnowledgeDocument[];
 let hits: Hit[];
-let searchStatus: number;
-let searchDetail: unknown;
+/** The scripted search refusal: a 409 naming its detail, or the
+ *  bodyless 500 outage — `undefined` answers the hits. */
+let searchFailure:
+  | { status: 409; detail: SearchRefusalDetail }
+  | { status: 500 }
+  | undefined;
 /** The corpus's embedding state, as GET /api/knowledge/embedding answers.
  *  The default is the healthy environment face the archive's own tests
  *  assume: nothing stale, no job, the fake environment serving. */
@@ -135,48 +141,38 @@ const EMBEDDING_CLEAN = {
   profile_name: null,
   generation: null,
   job: null,
-};
-let embeddingState: {
-  source: string;
-  profile_id: string | null;
-  profile_name: string | null;
-  generation: string | null;
-  stale_documents: number;
-  total_documents: number;
-  job: { id: string; status: string; progress: number | null; error: string | null; total_documents: number } | null;
-};
+} as const;
+let embeddingState: EmbeddingState;
 
-function baseGet(path: string): Promise<{ data: unknown; response: Response }> {
+function baseGet(path: string) {
   if (path === "/api/knowledge/documents") {
-    return Promise.resolve({ data: documents, response: ok() });
+    return Promise.resolve(reply.get("/api/knowledge/documents", 200, documents));
   }
   if (path === "/api/knowledge/embedding") {
-    return Promise.resolve({ data: embeddingState, response: ok() });
+    return Promise.resolve(reply.get("/api/knowledge/embedding", 200, embeddingState));
   }
   if (path === "/api/writing/novels/{novel_id}") {
-    return Promise.resolve({
-      data: { id: NOVEL_ID, title: "Dead Signal", genre: "Mystery", blurb: null, author: null, language: "de", archived_at: null, created_at: "2026-10-01T10:00:00Z", updated_at: "2026-10-21T10:00:00Z", word_count: 1200, target_words: null, status: null, chapter_count: 3, last_exported_at: null },
-      response: ok(),
-    });
+    return Promise.resolve(
+      reply.get("/api/writing/novels/{novel_id}", 200, { id: NOVEL_ID, title: "Dead Signal", genre: "Mystery", blurb: null, author: null, language: "de", archived_at: null, created_at: "2026-10-01T10:00:00Z", updated_at: "2026-10-21T10:00:00Z", word_count: 1200, target_words: null, status: null, chapter_count: 3, last_exported_at: null }),
+    );
   }
   throw new Error(`unexpected GET: ${path}`);
 }
 
-function basePost(path: string, init?: { body?: unknown }): Promise<{ data: unknown; response: Response }> {
+function basePost(path: string, init?: { body?: unknown }) {
   if (path === "/api/knowledge/search") {
-    if (searchStatus !== 200) {
-      return Promise.resolve({
-        data: undefined,
-        error: { detail: searchDetail },
-        response: ok(searchStatus),
-      });
+    if (searchFailure?.status === 409) {
+      return Promise.resolve(reply.post("/api/knowledge/search", 409, { detail: searchFailure.detail }));
     }
-    return Promise.resolve({ data: hits, response: ok() });
+    if (searchFailure) {
+      return Promise.resolve(reply.post("/api/knowledge/search", 500, undefined));
+    }
+    return Promise.resolve(reply.post("/api/knowledge/search", 200, hits));
   }
   if (path === "/api/knowledge/documents") {
     const born = docRow({ id: "d4", title: "Neue Quelle.txt", byte_size: 1200, chunk_count: 2 });
     documents = [...documents, born];
-    return Promise.resolve({ data: born, response: ok(201) });
+    return Promise.resolve(reply.post("/api/knowledge/documents", 201, born));
   }
   throw new Error(`unexpected POST: ${path} ${JSON.stringify(init?.body ?? null)}`);
 }
@@ -229,12 +225,11 @@ beforeEach(() => {
   vi.stubGlobal("navigator", { language: "de-DE", languages: ["de-DE"] });
   documents = [SURVEY, NOTES, LOGS];
   hits = [H1, H2];
-  searchStatus = 200;
-  searchDetail = undefined;
+  searchFailure = undefined;
   embeddingState = { ...EMBEDDING_CLEAN, stale_documents: 0, total_documents: 3 };
   api.GET.mockImplementation(baseGet);
   api.POST.mockImplementation(basePost);
-  api.DELETE.mockImplementation(() => Promise.resolve({ response: ok(204) }));
+  api.DELETE.mockImplementation(() => Promise.resolve(reply.delete("/api/knowledge/documents/{document_id}", 204, undefined)));
 });
 
 afterEach(() => {
@@ -305,7 +300,7 @@ describe("the upload fires the real multipart", () => {
   });
 
   it("the busy face holds the door while the ask is in flight", async () => {
-    let resolveUpload: (value: { data: unknown; response: Response }) => void = () => {};
+    let resolveUpload: (value: ReturnType<typeof reply.post<"/api/knowledge/documents", 201>>) => void = () => {};
     api.POST.mockImplementation((path: string) => {
       if (path === "/api/knowledge/documents") {
         return new Promise((resolve) => {
@@ -321,7 +316,7 @@ describe("the upload fires the real multipart", () => {
     await waitFor(() => expect(door.getAttribute("aria-busy")).toBe("true"));
     expect((door as HTMLButtonElement).disabled).toBe(true);
     expect(door.textContent).toContain(de["knowledge.sources.uploadBusy"]);
-    resolveUpload({ data: docRow({ id: "d4", title: "Neue Quelle.txt" }), response: ok(201) });
+    resolveUpload(reply.post("/api/knowledge/documents", 201, docRow({ id: "d4", title: "Neue Quelle.txt" })));
     await waitFor(() => expect((screen.getByTestId("sources-upload") as HTMLButtonElement).disabled).toBe(false));
   });
 
@@ -348,7 +343,7 @@ describe("the upload fires the real multipart", () => {
   it("the server's 413 names the size refusal", async () => {
     api.POST.mockImplementation((path: string) => {
       if (path === "/api/knowledge/documents") {
-        return Promise.resolve({ data: undefined, error: { detail: "document too large" }, response: ok(413) });
+        return Promise.resolve(reply.post("/api/knowledge/documents", 413, { detail: "document too large" }));
       }
       return basePost(path);
     });
@@ -362,11 +357,9 @@ describe("the upload fires the real multipart", () => {
   it("the server's empty-document 422 names the empty refusal", async () => {
     api.POST.mockImplementation((path: string) => {
       if (path === "/api/knowledge/documents") {
-        return Promise.resolve({
-          data: undefined,
-          error: { detail: { code: "document-empty", detail: "document is empty" } },
-          response: ok(422),
-        });
+        return Promise.resolve(
+          reply.post("/api/knowledge/documents", 422, { detail: { code: "document-empty", detail: "document is empty" } }),
+        );
       }
       return basePost(path);
     });
@@ -380,11 +373,9 @@ describe("the upload fires the real multipart", () => {
   it("the embedding-mismatch 409 names the model change, not an outage", async () => {
     api.POST.mockImplementation((path: string) => {
       if (path === "/api/knowledge/documents") {
-        return Promise.resolve({
-          data: undefined,
-          error: { detail: { code: "embedding-mismatch", stored: "a", found: "b" } },
-          response: ok(409),
-        });
+        return Promise.resolve(
+          reply.post("/api/knowledge/documents", 409, { detail: { code: "embedding-mismatch", stored: 384, found: 768 } }),
+        );
       }
       return basePost(path);
     });
@@ -398,11 +389,9 @@ describe("the upload fires the real multipart", () => {
   it("a missing embedding model classifies as not configured — the notice, the link, no retry", async () => {
     api.POST.mockImplementation((path: string) => {
       if (path === "/api/knowledge/documents") {
-        return Promise.resolve({
-          data: undefined,
-          error: { detail: { code: "embedding-not-configured" } },
-          response: ok(409),
-        });
+        return Promise.resolve(
+          reply.post("/api/knowledge/documents", 409, { detail: { code: "embedding-not-configured" } }),
+        );
       }
       return basePost(path);
     });
@@ -422,11 +411,9 @@ describe("the upload fires the real multipart", () => {
   it("an upload refused by the AI switch reads its own notice with the door, no retry", async () => {
     api.POST.mockImplementation((path: string) => {
       if (path === "/api/knowledge/documents") {
-        return Promise.resolve({
-          data: undefined,
-          error: { detail: { code: "ai-disabled" } },
-          response: ok(409),
-        });
+        return Promise.resolve(
+          reply.post("/api/knowledge/documents", 409, { detail: { code: "ai-disabled" } }),
+        );
       }
       return basePost(path);
     });
@@ -447,7 +434,7 @@ describe("the upload fires the real multipart", () => {
       if (path === "/api/knowledge/documents") {
         uploads += 1;
         if (uploads === 1) {
-          return Promise.resolve({ data: undefined, error: { detail: "boom" }, response: ok(500) });
+          return Promise.resolve(reply.post("/api/knowledge/documents", 500, undefined));
         }
         return basePost(path);
       }
@@ -517,7 +504,7 @@ describe("the delete confirms in the destructive family and refetches", () => {
   });
 
   it("a refused delete names the error inside the dialog and keeps it open", async () => {
-    api.DELETE.mockImplementation(() => Promise.resolve({ response: ok(500) }));
+    api.DELETE.mockImplementation(() => Promise.resolve(reply.delete("/api/knowledge/documents/{document_id}", 500, undefined)));
     await renderSources();
     const rows = await screen.findAllByTestId("sources-document");
     fireEvent.click(within(rows[0]).getByTestId("sources-delete"));
@@ -530,7 +517,7 @@ describe("the delete confirms in the destructive family and refetches", () => {
   });
 
   it("a FAILED delete still refetches the archive — the family settles first, a 404 means the row is already gone", async () => {
-    api.DELETE.mockImplementation(() => Promise.resolve({ response: ok(500) }));
+    api.DELETE.mockImplementation(() => Promise.resolve(reply.delete("/api/knowledge/documents/{document_id}", 500, undefined)));
     await renderSources();
     const rows = await screen.findAllByTestId("sources-document");
     const readsBefore = api.GET.mock.calls.filter(([p]) => p === "/api/knowledge/documents").length;
@@ -605,21 +592,20 @@ describe("the semantic search round-trips the real query", () => {
   });
 
   it("a search outage names itself and the retry asks again", async () => {
-    searchStatus = 500;
+    searchFailure = { status: 500 };
     await renderSources();
     await screen.findAllByTestId("sources-document");
     fireEvent.change(screen.getByTestId("sources-search"), { target: { value: "Echo" } });
     fireEvent.click(screen.getByTestId("sources-search-button"));
     const alert = await screen.findByTestId("sources-search-error");
     expect(within(alert).getByText(de["knowledge.sources.searchFailed"])).toBeTruthy();
-    searchStatus = 200;
+    searchFailure = undefined;
     fireEvent.click(within(alert).getByRole("button", { name: de["knowledge.graph.retry"] }));
     expect(await screen.findAllByTestId("sources-hit")).toHaveLength(2);
   });
 
   it("the search's embedding-mismatch 409 names the model change", async () => {
-    searchStatus = 409;
-    searchDetail = { code: "embedding-mismatch", stored: "a", found: "b" };
+    searchFailure = { status: 409, detail: { code: "embedding-mismatch", stored: 384, found: 768 } };
     await renderSources();
     await screen.findAllByTestId("sources-document");
     fireEvent.change(screen.getByTestId("sources-search"), { target: { value: "Echo" } });
@@ -629,8 +615,7 @@ describe("the semantic search round-trips the real query", () => {
   });
 
   it("a search without an embedding model shows the notice and the way to the AI rules", async () => {
-    searchStatus = 409;
-    searchDetail = { code: "embedding-not-configured" };
+    searchFailure = { status: 409, detail: { code: "embedding-not-configured" } };
     await renderSources();
     await screen.findAllByTestId("sources-document");
     fireEvent.change(screen.getByTestId("sources-search"), { target: { value: "Echo" } });
@@ -642,8 +627,7 @@ describe("the semantic search round-trips the real query", () => {
   });
 
   it("a search while the AI is switched off shows its own notice and the same way", async () => {
-    searchStatus = 409;
-    searchDetail = { code: "ai-disabled" };
+    searchFailure = { status: 409, detail: { code: "ai-disabled" } };
     await renderSources();
     await screen.findAllByTestId("sources-document");
     fireEvent.change(screen.getByTestId("sources-search"), { target: { value: "Echo" } });
@@ -655,7 +639,7 @@ describe("the semantic search round-trips the real query", () => {
   });
 
   it("the busy face stands while the ask is in flight", async () => {
-    let resolveSearch: (value: { data: unknown; response: Response }) => void = () => {};
+    let resolveSearch: (value: ReturnType<typeof reply.post<"/api/knowledge/search", 200>>) => void = () => {};
     api.POST.mockImplementation((path: string) => {
       if (path === "/api/knowledge/search") {
         return new Promise((resolve) => {
@@ -669,7 +653,7 @@ describe("the semantic search round-trips the real query", () => {
     fireEvent.change(screen.getByTestId("sources-search"), { target: { value: "Echo" } });
     fireEvent.click(screen.getByTestId("sources-search-button"));
     expect(await screen.findByTestId("sources-search-busy")).toBeTruthy();
-    resolveSearch({ data: hits, response: ok() });
+    resolveSearch(reply.post("/api/knowledge/search", 200, hits));
     expect(await screen.findAllByTestId("sources-hit")).toHaveLength(2);
   });
 
@@ -690,7 +674,7 @@ describe("the semantic search round-trips the real query", () => {
   it("the search stands independent of the archive read — a dead list does not silence the corpus", async () => {
     api.GET.mockImplementation((path: string) => {
       if (path === "/api/knowledge/documents") {
-        return Promise.resolve({ data: undefined, response: ok(500) });
+        return Promise.resolve(reply.get("/api/knowledge/documents", 500, undefined));
       }
       return baseGet(path);
     });
@@ -751,7 +735,7 @@ describe("the honest states", () => {
   });
 
   it("a pending ask shows the loading face, never an invented archive", async () => {
-    let resolveDocs: (value: { data: unknown; response: Response }) => void = () => {};
+    let resolveDocs: (value: ReturnType<typeof reply.get<"/api/knowledge/documents", 200>>) => void = () => {};
     api.GET.mockImplementation((path: string) => {
       if (path === "/api/knowledge/documents") {
         return new Promise((resolve) => {
@@ -763,14 +747,14 @@ describe("the honest states", () => {
     await renderSources();
     expect(await screen.findByTestId("sources-loading")).toBeTruthy();
     expect(screen.queryByTestId("sources-document")).toBeNull();
-    resolveDocs({ data: [SURVEY], response: ok() });
+    resolveDocs(reply.get("/api/knowledge/documents", 200, [SURVEY]));
     expect(await screen.findByTestId("sources-document")).toBeTruthy();
   });
 
   it("an unavailable archive names itself and offers the retry", async () => {
     api.GET.mockImplementation((path: string) => {
       if (path === "/api/knowledge/documents") {
-        return Promise.resolve({ data: undefined, response: ok(500) });
+        return Promise.resolve(reply.get("/api/knowledge/documents", 500, undefined));
       }
       return baseGet(path);
     });
@@ -835,7 +819,7 @@ describe("the mismatch alert counts the stale corpus", () => {
     profileState(2, 2);
     api.POST.mockImplementation((path: string) => {
       if (path === "/api/knowledge/reembed") {
-        return Promise.resolve({ data: { job_id: "j-9" }, response: ok(202) });
+        return Promise.resolve(reply.post("/api/knowledge/reembed", 202, { job_id: "j-9" }));
       }
       return basePost(path);
     });
@@ -860,11 +844,9 @@ describe("the mismatch alert counts the stale corpus", () => {
     profileState(1, 1);
     api.POST.mockImplementation((path: string) => {
       if (path === "/api/knowledge/reembed") {
-        return Promise.resolve({
-          data: undefined,
-          error: { detail: { code: "job-lane-busy", job_id: "j-1" } },
-          response: ok(409),
-        });
+        return Promise.resolve(
+          reply.post("/api/knowledge/reembed", 409, { detail: { code: "job-lane-busy", job_id: "j-1" } }),
+        );
       }
       return basePost(path);
     });
@@ -971,7 +953,7 @@ describe("the job faces render from the state key", () => {
     };
     api.POST.mockImplementation((path: string) => {
       if (path === "/api/knowledge/reembed") {
-        return Promise.resolve({ data: { job_id: "j-9" }, response: ok(202) });
+        return Promise.resolve(reply.post("/api/knowledge/reembed", 202, { job_id: "j-9" }));
       }
       return basePost(path);
     });
@@ -1034,7 +1016,7 @@ describe("the embedding-state outage keeps the rows speaking", () => {
     documents = [docRow({ id: "d1", title: "Erstes.md", stale: true })];
     api.GET.mockImplementation((path: string) => {
       if (path === "/api/knowledge/embedding") {
-        return Promise.resolve({ data: undefined, response: ok(500) });
+        return Promise.resolve(reply.get("/api/knowledge/embedding", 500, undefined));
       }
       return baseGet(path);
     });
@@ -1095,7 +1077,7 @@ describe("the subbar stands in every state — the sibling doors never vanish (P
   it("the failed archive keeps both sibling doors", async () => {
     api.GET.mockImplementation((path: string) => {
       if (path === "/api/knowledge/documents") {
-        return Promise.resolve({ data: undefined, response: ok(500) });
+        return Promise.resolve(reply.get("/api/knowledge/documents", 500, undefined));
       }
       return baseGet(path);
     });
