@@ -443,7 +443,10 @@ async def import_novel(
 @router.get(
     "/novels/{novel_id}/chapters",
     response_model=list[ChapterRead],
-    responses={404: {"model": WritingErrorRead, "description": "Novel not found"}},
+    responses={
+        404: {"model": WritingErrorRead, "description": "Novel not found"},
+        500: {"description": "A server fault answers 500, with no body the client reads"},
+    },
 )
 async def list_chapters(novel_id: UUID, service: ServiceDep) -> list[ChapterRead]:
     """List chapters of an owned novel; respond with HTTP 404 when it is not found."""
