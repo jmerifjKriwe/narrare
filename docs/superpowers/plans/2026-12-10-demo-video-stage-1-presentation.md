@@ -80,7 +80,7 @@
 
 **Files:** Modify `scripts/demo_video/packages/entity_interview.py`, `scripts/demo_video/packages/first_start.py`; Test `app/kernel/tests/test_demo_video_package.py`, `app/kernel/tests/test_demo_video_first_start.py`.
 
-**Interfaces:** Wie Task 4. Entity: `answers` wird an den Antworten geschnitten (erste Antwort + Rückfrage, dann Rest bis zur kompletten Proposal); der Proposal-Stand bleibt je Beat sichtbar. First-start: Kapitel an echten Bildschirmwechseln schneiden (der Structure-Ablauf besteht aus zwei Schritten), Library-Hold auf das Lesemaß bringen statt pauschal 5 s — die Caption bestimmt die Ausgabe, nicht eine weitere Zahl. Nachbar-Keep-clears: Entity saved (Dossier + Knotenpaar, heute schon gemessen) und First-start ai_rules (Rollenfinder **plus** Strictness-Block via Task 2).
+**Interfaces:** Wie Task 4. Entity: `answers` wird an den Antworten geschnitten (erste Antwort + Rückfrage, dann Rest bis zur kompletten Proposal); der Proposal-Stand bleibt je Beat sichtbar. First-start: Kapitel an echten Bildschirmwechseln schneiden (der Structure-Ablauf besteht aus zwei Schritten), Library-Hold auf das Lesemaß bringen statt pauschal 5 s — die Caption bestimmt die Ausgabe, nicht eine weitere Zahl. Nachbar-Keep-clears: Entity saved (das Dossier allein als Fokus **und** Keep-clear; es gibt keine Dossier+Knotenpaar-Vereinigung) und First-start ai_rules (Rollenfinder **plus** Strictness-Block via Task 2).
 
 - [ ] **Step 1:** Tests umschreiben (Kapitelliste, Copy, Minima, Keep-clear) — FAIL.
 - [ ] **Step 2:** Bestehende Testdateien laufen lassen — FAIL wie erwartet.

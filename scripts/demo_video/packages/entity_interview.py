@@ -162,8 +162,13 @@ def interview_copy(locale: str) -> dict[str, tuple[str, str]]:
 
 
 def _node(page: Page, name: str) -> Locator:
-    """One lore-graph node card, addressed by the entity name it shows."""
-    return page.get_by_test_id("graph-node").filter(has_text=name)
+    """One lore-graph node card, addressed by the entity name it shows.
+
+    The card also shows a content snippet, and other entities' snippets name
+    this one in prose — a substring filter matches those cards too. The exact
+    name span inside the card is the one address only the named card carries.
+    """
+    return page.get_by_test_id("graph-node").filter(has=page.get_by_text(name, exact=True))
 
 
 def _union_focus(locators: Sequence[Locator], *, subject: str = "lore-graph node") -> Focus:

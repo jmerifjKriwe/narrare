@@ -94,6 +94,18 @@ have been read:
   that is never shown, and `output_s` is `live_s + held_s`. The pace in the timing
   table divides by the output length, so it tells the viewer's speed, not the
   capture's.
+- The timing table also prints `need_s` (the reading need above) and
+  `live_over_need`: how much of the chapter ran live against how much its caption
+  needs. Below `1.0` the chapter is held on its last live frame for the rest of
+  its reading time; above it, more ran live than reading requires. It is a
+  printed signal for the maintainer reading the run, not a gate — nothing is
+  refused or re-paced because of it; the hold limits above are the gate.
+
+Chapters are cut at the **action beats** of the scene they film: typing and
+sending are separate chapters, an answer's arrival its own, so a caption is
+current while the action it names is on screen instead of describing work the
+frame has already moved past. Each beat carries its own title and caption
+within the same limits.
 
 A chapter **starts when its screen is ready** — the package waits for the painted
 content, and a paint marker can move the start to the recorded frame that actually
@@ -115,7 +127,18 @@ that lands within **6 %** of the frame edge is **snapped flush**, so no half
 header or margin sliver shows.
 
 Captions use the chapter's keep-clear rectangle — its focus, or the block a
-full-frame chapter talks about. Corners are tried bottom-left, bottom-right,
+full-frame chapter talks about. A chapter may name **several blocks** to keep
+clear; the recorder keeps the union of all of them clear of the caption,
+measured at the same points as a single block (including the pre-click snapshot
+when a click leaves the page). The named blocks must be co-visible in one
+scroll position: do not union boxes measured across different scroll
+positions (the recorder scrolls each block into view before measuring it and
+does not check co-visibility — it is the package author's requirement). The
+renderer still receives the one union rectangle. The writing `review`
+chapter keeps the ghost text and the instruction bar clear together, and the
+first-start `ai_rules` chapter keeps both columns — the role cards and the
+strictness card beside them — clear in the one frame.
+Corners are tried bottom-left, bottom-right,
 top-right, top-left, **40 px** from the edges, with **16 px** padding around the
 keep-clear; the box is at most **600 px** wide and the types are title 40 px,
 caption 32 px, index 16 px. If every corner is blocked, bottom-left stays and the

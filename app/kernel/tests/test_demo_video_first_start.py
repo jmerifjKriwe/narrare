@@ -117,18 +117,24 @@ ROLES: dict[tuple[str, str | None], str] = {
     ("heading", "How should your AI partner work with you?"): "ai-rules",
     ("radio", "Silent archivist & fact-checker"): "role",
     ("slider", "Canon strictness"): "canon",
-    ("button", "Continue to step 4 — provisioning & start"): "continue-step-4",
+    ("button", "Continue to step 4 — connection & models"): "continue-step-4",
+    ("heading", "Connect a language model and an embedding"): "connection",
+    ("button", "Continue without AI"): "without-ai",
     ("heading", "Your atelier for “Dead Signal” is being bound."): "provisioning",
     ("link", "Back to the library overview"): "back-to-library",
     ("heading", "The Bookshelf"): "bookshelf",
     ("heading", "Dead Signal"): "book",
+    ("link", "Continue Writing — Chapter 7 · Scene 2"): "write-cta",
 }
 DESTINATIONS = {
     "dead-signal-link": "/setup/basis?demo=dead-signal",
     "continue-step-2": "/setup/structure?demo=dead-signal",
     "continue-step-3": ("/setup/ai-rules?demo=dead-signal&typology=plotter&form=three-act&canon=3"),
     "continue-step-4": (
-        "/setup/provisioning?demo=dead-signal&typology=plotter&form=three-act&canon=3&role=archivar"
+        "/setup/connection?demo=dead-signal&typology=plotter&form=three-act&canon=3&role=archivar"
+    ),
+    "ai-off-continue": (
+        "/setup/provisioning?demo=dead-signal&typology=plotter&form=three-act&canon=3&role=archivar&ohne-ki=1"
     ),
     "back-to-library": "/",
 }
@@ -202,7 +208,7 @@ def test_non_english_capture_is_refused_before_recording() -> None:
 
 
 def _capture_first_start(
-    monkeypatch: pytest.MonkeyPatch, *, setup_ok: bool = True
+    monkeypatch: pytest.MonkeyPatch, *, setup_ok: bool = True, scroll_reset: bool = True
 ) -> SimpleNamespace:
     """Drive the package's real script against the shared fake browser and API."""
     state: dict[str, object] = {"complete": False, "novels": []}
@@ -240,7 +246,7 @@ def _capture_first_start(
     page.text_queries["Ready (100%)"] = "ready"
     # The shelf heading belongs to the route's shell and is free; the Dead Signal card
     # is the content that only exists once the shelf renders.
-    for destination in ("basis", "structure", "ai-rules", "provisioning"):
+    for destination in ("basis", "structure", "ai-rules", "connection", "provisioning"):
         page.visible_delays[destination] = NAVIGATION_SETTLE_SECONDS
     page.visible_delays["book"] = LIBRARY_CONTENT_SECONDS
     page.response = FakeResponse(
@@ -255,7 +261,12 @@ def _capture_first_start(
             page.checked.add(key)
         if key in DESTINATIONS:
             page.url = f"{FAKE_ORIGIN}{DESTINATIONS[key]}"
-        if key == "continue-step-4":
+        if key == "form" and scroll_reset:
+            # Answering resets the wizard's scroll to the top: the pick's box
+            # leaves the viewport until the package scrolls it back in.
+            page.boxes["form"] = {"x": 60.0, "y": 900.0, "width": 40.0, "height": 40.0}
+        # The one POST rides the provisioning mount now, not the ai_rules continue.
+        if key == "ai-off-continue":
             state.update({"complete": True, "novels": [{"id": "created", "title": "Dead Signal"}]})
         # Navigation detaches the chapter's focus element before the chapter closes;
         # only a leaving click's pre-click snapshot keeps the focus non-None.
@@ -391,7 +402,7 @@ def test_capture_drives_the_real_setup_order_and_returns_no_suggestions(
     assert chapters["form"].camera == "ease"
     for identifier in ("structure", "ai_rules", "library"):
         assert chapters[identifier].camera == "cut"
-    # Basis and provisioning are passed through unseen: no chapter and no marker.
+    # Basis, connection and provisioning are passed through unseen: no chapter, no marker.
     assert [marker.chapter_id for marker in clip.paint_markers] == [
         "welcome",
         "structure",
@@ -413,6 +424,8 @@ def test_capture_drives_the_real_setup_order_and_returns_no_suggestions(
         ("continue-step-3", False),
         ("role", False),
         ("continue-step-4", False),
+        ("without-ai", False),
+        ("ai-off-continue", False),
         ("back-to-library", False),
     ]
     assert captured.holds == [0.3, 3.4, 2.4, 2.4, 3.8, LIBRARY_HOLD_SECONDS]
@@ -429,6 +442,36 @@ def test_capture_drives_the_real_setup_order_and_returns_no_suggestions(
         chapter_close = clip.trim_before + cast("float", chapters[identifier].freeze_from)
         assert chapter_close == pytest.approx(captured.hold_ends[hold_index])
         assert click_times[click_key] > chapter_close
+    # The form pick is scrolled into view between the beats, in the unseen gap —
+    # after the structure chapter closes, before the form chapter's first
+    # action — so the chapter opens on the form section. Answering then resets
+    # the wizard's scroll to the top (its update is a router navigation), so
+    # the package waits for the pick to leave the viewport and scrolls it back
+    # in before the hold: three pick scrolls in all — between the beats, the
+    # click's own (a no-op on the real page), and the re-scroll after the reset.
+    form_scrolls = [
+        cast("float", event[2])
+        for event in page.events
+        if event[0] == "scroll" and event[1] == "form"
+    ]
+    assert len(form_scrolls) == 3
+    structure_close = clip.trim_before + cast("float", chapters["structure"].freeze_from)
+    assert structure_close <= form_scrolls[0] < form_scrolls[1] <= click_times["form"]
+    scroll_events = [
+        index
+        for index, event in enumerate(page.events)
+        if event[0] == "scroll" and event[1] == "form"
+    ]
+    form_click = next(
+        index
+        for index, event in enumerate(page.events)
+        if event[0] == "click" and event[1] == "form"
+    )
+    assert scroll_events[2] > form_click
+    # The section itself is never scrolled into view: its tall box would re-scroll
+    # the page at the close measurement, away from the position every form
+    # chapter frame shows. The focus is measured where the chapter filmed it.
+    assert not any(event[0] == "scroll" and event[1] == "form-group:.." for event in page.events)
     assert [event[1] for event in page.events if event[0] == "click"] == [
         "dead-signal-link",
         "continue-step-2",
@@ -437,11 +480,17 @@ def test_capture_drives_the_real_setup_order_and_returns_no_suggestions(
         "continue-step-3",
         "role",
         "continue-step-4",
+        "without-ai",
+        "ai-off-continue",
         "back-to-library",
     ]
-    # Only the pre-start locale pick is a bare `check()`, and it is trimmed away; every
-    # filmed choice is a real pointer click, so the pointer shows the choice.
-    assert [event[1] for event in page.events if event[0] == "check"] == ["english"]
+    # The pre-start locale pick and the unseen connection step's acknowledgement are
+    # bare `check()`s; every filmed choice is a real pointer click, so the pointer
+    # shows the choice.
+    assert [event[1] for event in page.events if event[0] == "check"] == [
+        "english",
+        "ai-off-acknowledge",
+    ]
     assert page.url == f"{FAKE_ORIGIN}/"
     assert [
         event[:-1] for event in page.events if event[0] in {"url", "disabled", "checked", "value"}
@@ -455,6 +504,7 @@ def test_capture_drives_the_real_setup_order_and_returns_no_suggestions(
         ("checked", "form"),
         ("checked", "role"),
         ("value", "canon", "3"),
+        ("url", r"/setup/connection(?:\?.*)?$"),
         ("url", r"/setup/provisioning(?:\?.*)?$"),
         ("url", "/$"),
     ]
@@ -470,10 +520,12 @@ def test_capture_drives_the_real_setup_order_and_returns_no_suggestions(
         "form-group:..",
         "role",
         "ai-rules",
+        "connection",
         "provisioning",
         "text:Novel basis & metadata",
         "ready",
         "book",
+        "write-cta",
         "book:xpath=ancestor::section[1]",
         "bookshelf",
         "book",
@@ -488,6 +540,40 @@ def test_capture_drives_the_real_setup_order_and_returns_no_suggestions(
         "complete": True,
         "novels": [{"id": "created", "title": "Dead Signal"}],
     }
+
+
+def test_capture_completes_when_answering_does_not_reset_the_scroll(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The settle poll's bounded wait is safe when no scroll reset ever comes.
+
+    If a future wizard stops resetting scroll on answer, the pick stays in the
+    viewport: the poll exhausts its bound, the re-scroll is a no-op, and the
+    chapter records the same actions as the resetting flow.
+    """
+    captured = _capture_first_start(monkeypatch, scroll_reset=False)
+    page = captured.page
+    clip = captured.clip
+    chapters = {chapter.id: chapter for chapter in clip.chapters}
+
+    assert [chapter.id for chapter in clip.chapters] == list(CHAPTER_IDS)
+    assert chapters["form"].focus == _normalized(FORM_SECTION_BOX)
+    assert captured.clicks == [
+        ("dead-signal-link", True),
+        ("continue-step-2", False),
+        ("typology", False),
+        ("form", False),
+        ("continue-step-3", False),
+        ("role", False),
+        ("continue-step-4", False),
+        ("without-ai", False),
+        ("ai-off-continue", False),
+        ("back-to-library", False),
+    ]
+    assert captured.holds == [0.3, 3.4, 2.4, 2.4, 3.8, LIBRARY_HOLD_SECONDS]
+    # The pick is still scrolled three times: into view between the beats, by
+    # the click, and by the exhausted poll's re-scroll.
+    assert len([event for event in page.events if event[0] == "scroll" and event[1] == "form"]) == 3
 
 
 def test_library_records_a_paint_marker_and_starts_immediately(
@@ -521,7 +607,9 @@ def test_library_records_a_paint_marker_and_starts_immediately(
     # screenshot lands exactly at the chapter's freeze point, after its hold.
     assert shots[2] == pytest.approx(trim + cast("float", chapters["form"].freeze_from))
     assert shots[3] == pytest.approx(first_visible["role"])
-    assert shots[5] == pytest.approx(first_visible["book"])
+    # The library marker screenshot waits for the settled card: the CTA's
+    # chapter-specific label only exists once its queries have landed.
+    assert shots[5] == pytest.approx(first_visible["write-cta"])
     assert library_start == pytest.approx(first_visible["book"])
     assert all(left < right for left, right in itertools.pairwise(shots))
 

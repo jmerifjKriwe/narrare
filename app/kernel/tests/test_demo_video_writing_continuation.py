@@ -39,7 +39,8 @@ if TYPE_CHECKING:
 
 
 SEED_BODY = "Lila was out there. And I was going to bring her home."
-SCENE_URL = "http://narrare.test/api/writing/scenes/scene-1"
+FIRST_SCENE_BODY = "I was in the middle of recalibrating the quantum sensors — again."
+SCENE_URL = "http://narrare.test/api/writing/scenes/scene-2"
 # A read-back this slow would read as navigation if its latency sat between two chapters.
 READ_BACK_SECONDS = 0.7
 # The editor article: the scene card's prose and the autosave footer in one block.
@@ -135,20 +136,26 @@ def test_continuation_copy_is_the_approved_english_film() -> None:
 
 def test_find_demo_scene_selects_chapter_one_and_checks_the_body() -> None:
     chapter = {"id": "chapter-1", "title": "Ghost in the Machine", "position": 0}
-    scene = {"id": "scene-1", "position": 1, "body": SEED_BODY}
+    # The archive imports one scene per section: the hook line ends Scene 2, so the
+    # scene the film continues is the one whose body carries the marker, not the
+    # chapter's first scene.
+    first = {"id": "scene-1", "position": 1, "body": "I was recalibrating the sensors again."}
+    hooking = {"id": "scene-2", "position": 2, "body": SEED_BODY}
 
-    assert find_demo_scene([chapter], [scene]) == (chapter, scene)
+    assert find_demo_scene([chapter], [first, hooking]) == (chapter, hooking)
 
     with pytest.raises(CaptureError, match="Ghost in the Machine"):
-        find_demo_scene([], [scene])
+        find_demo_scene([], [first, hooking])
     with pytest.raises(CaptureError, match="scene"):
         find_demo_scene([chapter], [])
     with pytest.raises(CaptureError, match="already contains"):
-        find_demo_scene([chapter], [{**scene, "body": f"{SEED_BODY}\n\n{CONTINUATION}"}])
+        find_demo_scene([chapter], [first, {**hooking, "body": f"{SEED_BODY}\n\n{CONTINUATION}"}])
     with pytest.raises(CaptureError, match="expected hook"):
-        find_demo_scene([chapter], [{**scene, "body": ""}])
+        find_demo_scene([chapter], [first])
     with pytest.raises(CaptureError, match="expected hook"):
-        find_demo_scene([chapter], [{**scene, "body": "A different hook entirely."}])
+        find_demo_scene([chapter], [{**hooking, "body": ""}])
+    with pytest.raises(CaptureError, match="expected hook"):
+        find_demo_scene([chapter], [{**hooking, "body": "A different hook entirely."}])
 
 
 def test_chapter_button_name_matches_the_tree_rows_accessible_name() -> None:
@@ -179,7 +186,17 @@ def _capture_writing_continuation(
             # The read-back runs once the saved chapter has closed; however slow it is,
             # its latency must fall outside every chapter's start.
             clock.advance(READ_BACK_SECONDS)
-        return [{"id": "scene-1", "position": 1, "body": body["text"], "title": ""}]
+        # Chapter 1 imports as its two sections: the opening scene the chapter click
+        # lands on, then the hook scene the film selects and continues.
+        return [
+            {
+                "id": "scene-1",
+                "position": 1,
+                "body": FIRST_SCENE_BODY,
+                "title": "Scene 1: The Signal",
+            },
+            {"id": "scene-2", "position": 2, "body": body["text"], "title": "Scene 2: The Voice"},
+        ]
 
     api = FakeAPI(
         {
@@ -190,7 +207,9 @@ def _capture_writing_continuation(
     page.api = api
     page.roles.update(ROLES)
     page.text_queries.update({"Automatically saved": "saved-foot", CONTINUATION: "accepted"})
-    page.texts.update({"prose": SEED_BODY, "workspace-ribbon": "Chapter 1"})
+    # Selecting the chapter opens its first scene; the hook scene's row must be
+    # picked before the prose holds the marker the open caption names.
+    page.texts.update({"prose": FIRST_SCENE_BODY, "workspace-ribbon": "Chapter 1"})
     page.boxes["accept"] = {"x": 400.0, "y": 300.0, "width": 200.0, "height": 40.0}
     page.boxes["prompt"] = PROMPT_BOX
     page.boxes["ghost-preview"] = GHOST_BOX
@@ -207,6 +226,8 @@ def _capture_writing_continuation(
             super().hold(seconds)
 
     def react_to_click(key: str) -> None:
+        if "tree-scene-scene-2" in key:
+            page.texts["prose"] = body["text"]
         if key == "continue":
             page.counts.update({"accept": 1, "ghost-preview": 1})
             page.texts["ghost-preview"] = CONTINUATION
@@ -279,6 +300,12 @@ def test_capture_accepts_before_saved_and_returns_no_suggestions(
     assert any(
         event[0] == "click"
         and event[1] == "tree-chapter-chapter-1:button:Chapter 1 — Ghost in the Machine"
+        for event in page.events
+    )
+    # The hook scene's own tree row is then picked by the name the product builds
+    # for it, so the editor, the ghost and the save all address that scene.
+    assert any(
+        event[0] == "click" and event[1] == "tree-scene-scene-2:button:Scene 2 · Scene 2: The Voice"
         for event in page.events
     )
     # The pointer rests on the Accept suggestion control without pressing it; the

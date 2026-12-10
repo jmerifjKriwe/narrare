@@ -158,8 +158,14 @@ class FakeLocator:
         """A descendant, keyed under this element."""
         return cast("Locator", FakeLocator(self.page, f"{self.key}:{selector}"))
 
-    def filter(self, *, has_text: str, **_ignored: object) -> Locator:
-        """The matches whose text holds ``has_text``, keyed by that text."""
+    def filter(
+        self, *, has_text: str | None = None, has: object = None, **_ignored: object
+    ) -> Locator:
+        """The matches by contained text, keyed by that text or the contained key."""
+        if has is not None:
+            return cast(
+                "Locator", FakeLocator(self.page, f"{self.key}:has={cast('FakeLocator', has).key}")
+            )
         return cast("Locator", FakeLocator(self.page, f"{self.key}:has-text={has_text}"))
 
     def nth(self, index: int) -> Locator:

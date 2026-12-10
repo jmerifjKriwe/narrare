@@ -99,7 +99,9 @@ DOSSIER_BOX = {"x": 760.0, "y": 80.0, "width": 420.0, "height": 600.0}
 
 
 def _node_key(name: str) -> str:
-    return f"graph-node:has-text={name}"
+    # The package addresses a node card by the exact name span inside it, never by
+    # substring: other cards' content snippets name Director Kavic in prose.
+    return f"graph-node:has=text:{name}"
 
 
 def _normalized(box: dict[str, float]) -> Focus:

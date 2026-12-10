@@ -11,6 +11,7 @@ from playwright.sync_api import expect
 
 from scripts.demo_video.recorder import Recorder
 from scripts.demo_video_manifest import (
+    CAPTURE_HEIGHT,
     CaptureError,
     Clip,
     band_marker,
@@ -180,9 +181,34 @@ def capture(page: Page, api: httpx.Client, novel_id: str, locale: str) -> Clip:
         expect(typology).to_be_checked()
         handle.hold(2.4)
 
-    with recorder.chapter("form", form_group.locator("..")) as handle:
+    # The form section sits below the fold. Scroll its pick into view here,
+    # between the beats in the unseen gap, so the form chapter's frames, the
+    # click and the focus its close measures share one scroll position. The
+    # pick itself, not its section: scrolling only the section leaves the pick
+    # below the fold, and the click's own scroll into view would carry the page
+    # further — the close would then measure the focus from a deeper scroll
+    # while the chapter's early frames still show the typology section the
+    # caption has left.
+    form.scroll_into_view_if_needed()
+
+    # scroll=False: the close measurement must not scroll the tall section into
+    # view — that re-scroll would move the page away from the position the
+    # chapter filmed (the pick scrolled in above), and the measured focus would
+    # frame the typology region of the chapter's own frames.
+    with recorder.chapter("form", form_group.locator(".."), scroll=False) as handle:
         handle.click(form)
         expect(form).to_be_checked()
+        # Answering resets the wizard's scroll to the top: its state update is a
+        # router navigation, and navigation resets scroll — the pick leaves the
+        # viewport a beat after the click. Wait for that reset, then scroll the
+        # pick back in, so the hold and the close measure the framed section
+        # instead of the page top the caption has already left.
+        for _ in range(30):
+            box = form.bounding_box()
+            if box is None or box["y"] > CAPTURE_HEIGHT:
+                break
+            page.wait_for_timeout(100)
+        form.scroll_into_view_if_needed()
         handle.hold(2.4)
         form_out = band_marker(
             page.screenshot(),
@@ -196,7 +222,7 @@ def capture(page: Page, api: httpx.Client, novel_id: str, locale: str) -> Clip:
     rules = page.get_by_role("heading", name="How should your AI partner work with you?")
     role = page.get_by_role("radio", name="Silent archivist & fact-checker")
     canon = page.get_by_role("slider", name="Canon strictness")
-    continue_step_4 = page.get_by_role("button", name="Continue to step 4 — provisioning & start")
+    continue_step_4 = page.get_by_role("button", name="Continue to step 4 — connection & models")
     # The route can open on the shell while the role cards are still being painted.
     # Wait for the target card, then keep its screenshot and padded crop as the
     # post-capture alignment reference, exactly as the library does.
@@ -225,23 +251,34 @@ def capture(page: Page, api: httpx.Client, novel_id: str, locale: str) -> Clip:
             edge="outgoing",
             min_live=LIVE_MINIMUMS["ai_rules"],
         )
-    with page.expect_response(
-        lambda response: response.url.endswith("/api/setup") and response.request.method == "POST"
-    ) as setup:
-        recorder.click(continue_step_4)
-    if not setup.value.ok:
-        raise CaptureError(f"setup request was refused with status {setup.value.status}")
+    recorder.click(continue_step_4)
+
+    # The connection step is passed through unseen, like the basis: the film shows
+    # no provider story. Its one honest way onward without a model is the explicit
+    # "Continue without AI" confirmation, acknowledged in its dialog; that way
+    # provisions with AI disabled, and no chapter claims either path.
+    connection = page.get_by_role("heading", name="Connect a language model and an embedding")
+    expect(connection).to_be_visible()
+    expect(page).to_have_url(re.compile(r"/setup/connection(?:\?.*)?$"))
+    recorder.click(page.get_by_role("button", name="Continue without AI"))
+    page.get_by_test_id("ai-off-acknowledge").check()
 
     # The provisioning page is passed through as well: it is real work, not a step
-    # the film narrates.
+    # the film narrates. Its mount carries the one setup POST these answers ride.
     provisioning = page.get_by_role(
         "heading", name="Your atelier for “Dead Signal” is being bound."
     )
     back_to_library = page.get_by_role("link", name="Back to the library overview")
-    expect(provisioning).to_be_visible()
-    expect(page.get_by_text("Novel basis & metadata")).to_be_visible()
-    expect(page).to_have_url(re.compile(r"/setup/provisioning(?:\?.*)?$"))
-    expect(page.get_by_text("Ready (100%)", exact=True)).to_be_visible()
+    with page.expect_response(
+        lambda response: response.url.endswith("/api/setup") and response.request.method == "POST"
+    ) as setup:
+        recorder.click(page.get_by_test_id("ai-off-continue"))
+        expect(provisioning).to_be_visible()
+        expect(page.get_by_text("Novel basis & metadata")).to_be_visible()
+        expect(page).to_have_url(re.compile(r"/setup/provisioning(?:\?.*)?$"))
+        expect(page.get_by_text("Ready (100%)", exact=True)).to_be_visible()
+    if not setup.value.ok:
+        raise CaptureError(f"setup request was refused with status {setup.value.status}")
     recorder.click(back_to_library)
 
     library = page.get_by_role("heading", name="The Bookshelf")
@@ -251,6 +288,11 @@ def capture(page: Page, api: httpx.Client, novel_id: str, locale: str) -> Clip:
     # route painted before the shelf. The screenshot and the card's padded crop are
     # reference data for the post-capture alignment, not a timing trick.
     expect(book).to_be_visible()
+    # The heading is painted before the card settles: its CTA only names the
+    # last-edited chapter and scene once the chapter and scene queries land.
+    # The marker screenshot waits for that settled card, or its crop depicts a
+    # state no recorded frame ever shows and alignment finds no match.
+    expect(page.get_by_role("link", name="Continue Writing — Chapter 7 · Scene 2")).to_be_visible()
     marker = paint_marker(
         page.screenshot(),
         book.bounding_box(),

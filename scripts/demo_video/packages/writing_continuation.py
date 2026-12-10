@@ -62,21 +62,32 @@ def find_demo_scene(
     *,
     allow_continuation: bool = False,
 ) -> tuple[Mapping[str, object], Mapping[str, object]]:
-    """Find chapter 1's single scene and refuse a missing or already-used demo body."""
+    """Find chapter 1's hook scene and refuse a missing or already-used demo body.
+
+    The archive imports one scene per section, and the hook line ends the
+    chapter's last section — so the scene the film continues is the first scene
+    (in the order given, the API's position order) whose body carries the marker,
+    never a hard-coded position.
+    """
     chapter = next(
         (row for row in chapters if row.get("title") == CHAPTER_TITLE and row.get("position") == 0),
         None,
     )
     if chapter is None:
         raise CaptureError(f"dead-signal is missing chapter 1 {CHAPTER_TITLE!r}")
-    scene = next((row for row in scenes if row.get("position") == 1), None)
-    if scene is None:
+    if not scenes:
         raise CaptureError(f"chapter {CHAPTER_TITLE!r} is missing its first scene")
-    body = scene.get("body")
-    if not isinstance(body, str):
-        raise CaptureError(f"chapter {CHAPTER_TITLE!r} scene has no readable body")
-    if SEED_MARKER not in body:
+    scene = next(
+        (
+            row
+            for row in scenes
+            if isinstance(row.get("body"), str) and SEED_MARKER in cast("str", row["body"])
+        ),
+        None,
+    )
+    if scene is None:
         raise CaptureError(f"chapter {CHAPTER_TITLE!r} scene is missing the expected hook")
+    body = cast("str", scene["body"])
     if not allow_continuation and CONTINUATION in body:
         raise CaptureError(f"chapter {CHAPTER_TITLE!r} already contains the demo continuation")
     return chapter, scene
@@ -94,6 +105,17 @@ def chapter_button_name(chapter: Mapping[str, object]) -> str:
     number = int(str(chapter["position"])) + 1
     title = str(chapter.get("title") or "").strip() or "Untitled chapter"
     return f"Chapter {number} — {title}"
+
+
+def scene_button_name(scene: Mapping[str, object]) -> str:
+    """The tree row's scene-open button, by the accessible name the product builds.
+
+    Selecting a chapter opens its first scene, so the hook scene the film
+    continues is picked by its own row: ``Scene N · Title`` with the untitled
+    fallback the English UI speaks (``writing.workspace.tree.sceneLabel``).
+    """
+    title = str(scene.get("title") or "").strip() or "Untitled scene"
+    return f"Scene {scene['position']} · {title}"
 
 
 def _read_demo_scene(
@@ -129,6 +151,11 @@ def capture(page: Page, api: httpx.Client, novel_id: str, locale: str) -> Clip:
     expect(prose).to_be_visible()
     page.get_by_test_id(f"tree-chapter-{chapter['id']}").get_by_role(
         "button", name=chapter_button_name(chapter)
+    ).click()
+    # The chapter click lands on its first scene; the hook scene is its own tree
+    # row, expanded by that click, and must be picked before the marker is read.
+    page.get_by_test_id(f"tree-scene-{scene_id}").get_by_role(
+        "button", name=scene_button_name(scene)
     ).click()
     expect(ribbon).to_contain_text("Chapter 1")
     expect(prose).to_contain_text("Lila was out there")
