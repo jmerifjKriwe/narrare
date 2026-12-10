@@ -858,7 +858,10 @@ describe("the connection step — the embedding face", () => {
       }
       throw new Error(`unexpected request: ${path}`);
     });
-    renderConnection();
+    const router = renderConnection();
+    await waitFor(() => expect(address(router)).toMatchObject({ catalog: GEMMA }), {
+      timeout: 10000,
+    });
     await screen.findByTestId(`embed-card-${GEMMA}`, undefined, { timeout: 10000 });
 
     fireEvent.click(embedLicence());
