@@ -48,6 +48,9 @@ export default defineConfig({
     // (#1072). NARRE_WEB_TEST_WORKERS lowers the cap. See
     // docs/superpowers/plans/2026-11-22-web-unit-flakes.md.
     maxWorkers: testWorkers(process.env, availableParallelism()),
+    unstubGlobals: true,
+    restoreMocks: true,
+    unstubEnvs: true,
     include: [
       "**/*.{test,spec}.?(c|m)[jt]s?(x)",
       "../app/capabilities/*/web/**/*.{test,spec}.?(c|m)[jt]s?(x)",
