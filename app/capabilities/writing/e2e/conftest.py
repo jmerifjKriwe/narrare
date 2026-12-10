@@ -285,7 +285,7 @@ def stack() -> Iterator[Stack]:
 @pytest.fixture(scope="module")
 def bare_stack() -> Iterator[Stack]:
     """The same stack with no AI configuration at all: no fake switch, no
-    LLM provider, no embedding provider. A distinct capability key makes
+    LLM provider, no embedding provider. A distinct environment makes
     ``acquire_stack`` hand the one API port over instead of reusing the
     configured stack, so only one stack is alive at a time.
 
@@ -296,7 +296,7 @@ def bare_stack() -> Iterator[Stack]:
     if ATTACH:
         pytest.skip("a bare instance needs a spawned stack")
     running = acquire_stack(
-        "writing-bare",
+        "writing",
         database=DATABASE,
         seed_user=False,
         env={

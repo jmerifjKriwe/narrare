@@ -370,7 +370,7 @@ def stack(release_vendor: ReleaseVendor) -> Iterator[Stack]:
 @pytest.fixture(scope="module")
 def bare_stack() -> Iterator[Stack]:
     """The same stack with no AI configuration at all: no fake switch, no
-    LLM provider, no embedding provider. A distinct capability key makes
+    LLM provider, no embedding provider. A distinct environment makes
     ``acquire_stack`` hand the one API port over instead of reusing the
     configured stack, so only one stack is alive at a time.
 
@@ -381,7 +381,7 @@ def bare_stack() -> Iterator[Stack]:
     if ATTACH:
         pytest.skip("a bare instance needs a spawned stack")
     running = acquire_stack(
-        "settings-bare",
+        "settings",
         database=DATABASE,
         seed_user=False,
         env={
@@ -442,12 +442,10 @@ def catalog_vendor(tmp_path_factory: pytest.TempPathFactory) -> Iterator[FilesVe
 
 @pytest.fixture(scope="module")
 def catalog_stack(catalog_vendor: FilesVendor, catalog_model_dir: Path) -> Iterator[Stack]:
-    """The settings stack for the catalog leg: a distinct capability key, no
-    embedding provider.
+    """The settings stack for the catalog leg: no embedding provider.
 
-    ``acquire_stack`` caches per key and ignores ``env`` on reuse, so the
-    distinct ``"settings-catalog"`` key is what keeps this stack from
-    inheriting the settings stack's environment. It starts provider-less —
+    Its own ``env`` is part of its cache key, so this stack never inherits
+    the settings stack's environment. It starts provider-less —
     ``NARRE_EMBEDDING_PROVIDER=""``, no model — plus the test catalog, the
     files vendor as the download source and the stable model directory: PR 1
     refuses a named ``onnx`` whose file is absent, so the instance must start
@@ -462,7 +460,7 @@ def catalog_stack(catalog_vendor: FilesVendor, catalog_model_dir: Path) -> Itera
     shutil.rmtree(catalog_model_dir, ignore_errors=True)
     catalog_model_dir.mkdir(parents=True, exist_ok=True)
     running = acquire_stack(
-        "settings-catalog",
+        "settings",
         database=DATABASE,
         seed_user=True,
         env={
@@ -473,15 +471,4 @@ def catalog_stack(catalog_vendor: FilesVendor, catalog_model_dir: Path) -> Itera
             "NARRE_MODEL_DIR": str(catalog_model_dir),
         },
     )
-    # ``acquire_stack`` ignores ``env`` on a cached stack, and the leg's own
-    # restart mutates this very environment dict: a second module on this key
-    # would inherit the named entry and lose the provider-less start. A
-    # deviation from the baseline is normalized before the module's first test;
-    # a fresh acquisition already carries it, so this stays a no-op there.
-    baseline = {"NARRE_EMBEDDING_PROVIDER": "", "NARRE_EMBEDDING_MODEL": ""}
-    if any(running.environment.get(key) != value for key, value in baseline.items()):
-        if running.api is not None:
-            running.stop_api()
-        running.environment.update(baseline)
-        running.start_api()
     yield running

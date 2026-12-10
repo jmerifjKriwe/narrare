@@ -3,7 +3,7 @@
 """The generation leg's browser face (PR 2b Task 7): the sources page over
 the whole stack.
 
-The walk rides the same ``knowledge-catalog`` stack the API-level leg uses —
+The walk rides the same catalog stack the API-level leg uses —
 documents uploaded through the API under the fake environment generation,
 the pinned test entries downloaded and activated through the settings API,
 the corpus moved by the real job lane. The browser proves the faces: the

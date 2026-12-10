@@ -98,29 +98,19 @@ def _editor(page: Page):
     return page.get_by_test_id("prompts-editor")
 
 
-# The rate limit's in-memory window (one live test per user per 30 s) lives
-# in the API process and carries across this module's tests: a sibling leg's
-# successful run may still hold the window this leg's first ask wants. The
-# window's face names its remaining seconds, so the helper waits them out
-# and retries — the answer, never a sleep-and-hope.
-COOLDOWN_TEXT = re.compile(r"Cooldown: (\d+) Sekunden")
+def _run_live_test(page: Page, editor: Locator, stack: Stack) -> None:
+    """One live-test ask to its terminal face, on a fresh API process.
 
-
-def _run_live_test(page: Page, editor: Locator) -> None:
-    """One live-test ask to its terminal face; a closed window waits its
-    named seconds out and retries once."""
+    The restart leaves the rate limit's in-memory ledger empty, so a
+    sibling leg's ask cannot hold this one's window; the ask then answers
+    or refuses on its own face — the done face, or the coded refusal's
+    error face.
+    """
+    stack.stop_api()
+    stack.start_api()
     editor.get_by_test_id("live-button").click()
     outcome = editor.get_by_test_id("live-done").or_(editor.get_by_test_id("live-error"))
     expect(outcome).to_be_visible()
-    error = editor.get_by_test_id("live-error")
-    if error.is_visible():
-        match = COOLDOWN_TEXT.search(error.text_content() or "")
-        if match is not None:
-            page.wait_for_timeout(int(match.group(1)) * 1000 + 1500)
-            editor.get_by_test_id("live-button").click()
-            expect(
-                editor.get_by_test_id("live-done").or_(editor.get_by_test_id("live-error"))
-            ).to_be_visible()
 
 
 def _select_novel(page: Page, novel_id: str) -> None:
@@ -355,10 +345,9 @@ def test_the_live_test_answers_through_the_fake_and_limits_the_rate(
     expect(warning).to_contain_text(LIVE_WARNING)
 
     # The first run rides the real wire: the fake answers locally, the
-    # context names the novel and the scene, the done face lands. (A
-    # sibling leg's ask may still hold the worker's window; the helper
-    # waits its named seconds out.)
-    _run_live_test(page, editor)
+    # context names the novel and the scene, the done face lands. (The
+    # helper restarts the API first, so the ledger starts empty.)
+    _run_live_test(page, editor, installed)
     context = editor.get_by_test_id("live-context")
     expect(context).to_contain_text(FAKE_MARK)
     expect(context).to_contain_text(FAKE_NOTE)
@@ -391,7 +380,7 @@ def test_the_extraction_live_test_counts_the_projection_on_a_marked_scene(
     _card(page, "knowledge.extract-entities").click()
     editor = _editor(page)
 
-    _run_live_test(page, editor)
+    _run_live_test(page, editor, installed)
     context = editor.get_by_test_id("live-context")
     expect(context).to_contain_text("Zeichen: 26")
     # The stored bytes never are the join: the marked body's 32 never show.
@@ -418,18 +407,17 @@ def test_chat_ask_is_global_only_and_the_no_context_door_stands(
     expect(editor.get_by_test_id("scope-chip-novel")).to_have_count(0)
     expect(editor.get_by_test_id("scope-chip-global")).to_have_attribute("aria-pressed", "true")
 
-    # The no-context door FIRST (the window note: a context-less refusal
-    # spends no claim, so the ask below stays free to ride): the extraction
-    # has no chapter to assemble — the coded 409, localized, the honest why.
+    # The no-context door FIRST: the extraction has no chapter to assemble
+    # — the coded 409, localized, the honest why.
     _card(page, "knowledge.extract-entities").click()
-    _run_live_test(page, _editor(page))
+    _run_live_test(page, _editor(page), installed)
     expect(_editor(page).get_by_test_id("live-error")).to_contain_text(NO_CONTEXT)
 
     # chat's live test over the empty corpus: the fake answers, the facts
     # name the zero passages — the honest empty face, not a dressed-up
-    # sample. A sibling leg's window is waited out by the helper.
+    # sample. The helper's restart leaves the ledger empty for this ask too.
     _card(page, "chat.ask").click()
-    _run_live_test(page, _editor(page))
+    _run_live_test(page, _editor(page), installed)
     expect(_editor(page).get_by_test_id("live-context")).to_contain_text(PASSAGES_ZERO)
     expect(_editor(page).get_by_test_id("live-done")).to_contain_text(LIVE_DONE)
     assert_accessible(page)
@@ -453,7 +441,7 @@ def test_interview_key_previews_and_tests_live(page: Page, installed: Stack) -> 
 
     # The live test rides the fake: the facts name the sample type, its turns
     # and the roster, and the answer is the JSON object with a reply.
-    _run_live_test(page, editor)
+    _run_live_test(page, editor, installed)
     context = editor.get_by_test_id("live-context")
     expect(context).to_contain_text("Typ: character")
     expect(context).to_contain_text("Gesprächsschritte: 2")
