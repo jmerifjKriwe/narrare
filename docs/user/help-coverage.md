@@ -3,7 +3,7 @@
 
 # Help coverage
 
-One row per topic under each capability that ships help; UI capabilities without help are listed at the bottom.
+One row per topic under each capability that ships help. Every UI capability must ship at least one en topic; the generator refuses otherwise.
 
 ## knowledge
 
