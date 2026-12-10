@@ -36,26 +36,23 @@ vi.mock("../lib/api/client", () => ({
 // the test proves the control asks for the fresh document (#1034).
 vi.mock("../lib/reload", () => ({ reloadDocument: vi.fn() }));
 
-import { client } from "../lib/api/client";
 import { ApiError } from "../lib/api/errors";
 import { locales } from "../lib/generated/catalogs";
 import { applyLocale } from "../lib/locale";
 import { reloadDocument } from "../lib/reload";
 import { queryClient } from "../lib/query";
 import { de, en, merged } from "../lib/test/catalogs";
+import { apiMock, reply } from "../lib/test/api";
+import { settings } from "../lib/test/fixtures";
 import { rootRoute } from "./__root";
 
-/** The client's methods as plain mocks; the real client's generics stay out. */
-const api = client as unknown as Record<
-  "GET" | "POST" | "PATCH" | "PUT" | "DELETE",
-  ReturnType<typeof vi.fn>
->;
+const api = apiMock();
 
 /** The shell root's settings read answers the row the case scripts. */
 function scriptSettings(locale: string): void {
   api.GET.mockImplementation(async (path: string) => {
     if (path === "/api/settings") {
-      return { data: { locale, theme: null }, response: new Response(null, { status: 200 }) };
+      return reply.get("/api/settings", 200, settings({ locale, theme: null }));
     }
     throw new Error(`unexpected request: ${path}`);
   });

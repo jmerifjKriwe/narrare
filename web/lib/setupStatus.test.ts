@@ -12,15 +12,11 @@ vi.mock("./api/client", () => ({
   client: { GET: vi.fn(), POST: vi.fn(), PATCH: vi.fn(), PUT: vi.fn(), DELETE: vi.fn() },
 }));
 
-import { client } from "./api/client";
 import { failureKey } from "./api/errors";
 import { setupStatusQueryOptions } from "./setupStatus";
+import { apiMock, reply } from "./test/api";
 
-const api = client as unknown as Record<"GET", ReturnType<typeof vi.fn>>;
-
-function ok(): Response {
-  return new Response(null, { status: 200 });
-}
+const api = apiMock();
 
 const runQuery = () =>
   setupStatusQueryOptions.queryFn!({} as never);
@@ -31,12 +27,12 @@ afterEach(() => {
 
 describe("the one setup-status gate", () => {
   it("resolves the instance's state from a 200 with a body", async () => {
-    api.GET.mockResolvedValue({ data: { complete: true }, response: ok() });
+    api.GET.mockResolvedValue(reply.get("/api/setup/status", 200, { complete: true }));
     await expect(runQuery()).resolves.toBe(true);
   });
 
   it("throws the ApiError the server family names for a non-ok answer", async () => {
-    api.GET.mockResolvedValue({ data: undefined, response: new Response(null, { status: 503 }) });
+    api.GET.mockResolvedValue(reply.get("/api/setup/status", 500, undefined));
     let caught: unknown;
     try {
       await runQuery();
@@ -47,7 +43,9 @@ describe("the one setup-status gate", () => {
   });
 
   it("throws a plain Error naming the status for a 2xx without a body", async () => {
-    api.GET.mockResolvedValue({ data: undefined, response: ok() });
+    // The 2xx-without-a-body face: the typed answer with its body dropped —
+    // the broken wire this case exists to pin.
+    api.GET.mockResolvedValue({ ...reply.get("/api/setup/status", 200, { complete: true }), data: undefined });
     await expect(runQuery()).rejects.toThrow("setup status unavailable: 200");
   });
 
@@ -57,7 +55,7 @@ describe("the one setup-status gate", () => {
   });
 
   it("asks the endpoint itself", async () => {
-    api.GET.mockResolvedValue({ data: { complete: false }, response: ok() });
+    api.GET.mockResolvedValue(reply.get("/api/setup/status", 200, { complete: false }));
     await runQuery();
     expect(api.GET).toHaveBeenCalledWith("/api/setup/status");
   });

@@ -26,7 +26,7 @@ vi.mock("./api/client", async (importOriginal) => {
   };
 });
 
-import { client, isModelChange } from "./api/client";
+import { isModelChange } from "./api/client";
 import { ApiError } from "./api/errors";
 import {
   queryClient,
@@ -52,25 +52,19 @@ import {
   useUploadDocument,
   invalidateChapterScenes,
 } from "./query";
+import { apiMock, reply } from "./test/api";
+import { novel, settings } from "./test/fixtures";
 
-/** The client's methods as plain mocks; the real client's generics stay out. */
-const api = client as unknown as Record<
-  "GET" | "POST" | "PATCH" | "PUT" | "DELETE",
-  ReturnType<typeof vi.fn>
->;
+const api = apiMock();
 
 const NOVEL_ID = "6f1c2a52-9d3e-4f6e-8df5-7db9df0f4a52";
 
-const NOVEL = {
+const NOVEL = novel({
   id: NOVEL_ID,
   title: "Das erreichbare Buch",
-  author: null,
-  blurb: null,
-  genre: null,
-  language: null,
   created_at: "2026-10-30T09:00:00Z",
   updated_at: "2026-10-30T09:00:00Z",
-};
+});
 
 const CHAPTERS = [
   {
@@ -86,14 +80,6 @@ const CHAPTERS = [
   },
 ];
 
-function ok(): Response {
-  return new Response(null, { status: 200 });
-}
-
-function notFound(): Response {
-  return new Response(null, { status: 404 });
-}
-
 /** The provider the app mounts everything under — the one real client, so
  *  the hooks run with the defaults they run with in the app (`retry: false`). */
 function wrapper({ children }: { children: ReactNode }) {
@@ -107,7 +93,7 @@ afterEach(() => {
 
 describe("useNovelQuery", () => {
   it("fills [\"novels\", id] with the row a 200 carried", async () => {
-    api.GET.mockResolvedValue({ data: NOVEL, response: ok() });
+    api.GET.mockResolvedValue(reply.get("/api/writing/novels/{novel_id}", 200, NOVEL));
     const hook = renderHook(() => useNovelQuery(NOVEL_ID), { wrapper });
 
     await waitFor(() => expect(hook.result.current.isSuccess).toBe(true));
@@ -121,7 +107,7 @@ describe("useNovelQuery", () => {
   });
 
   it("keeps a 404 as an error, never as an empty book", async () => {
-    api.GET.mockResolvedValue({ data: undefined, response: notFound() });
+    api.GET.mockResolvedValue(reply.get("/api/writing/novels/{novel_id}", 404, { detail: "novel not found" }));
     const hook = renderHook(() => useNovelQuery(NOVEL_ID), { wrapper });
 
     await waitFor(() => expect(hook.result.current.isError).toBe(true));
@@ -135,7 +121,7 @@ describe("useNovelsQuery — the shelf's list, the archive toggle a real refetch
   const ARCHIVED = [{ ...NOVEL, id: "archived-row", title: "Das archivierte Buch" }];
 
   it("the default asks without a parameter and caches under the false key", async () => {
-    api.GET.mockResolvedValue({ data: ACTIVE, response: ok() });
+    api.GET.mockResolvedValue(reply.get("/api/writing/novels", 200, ACTIVE));
     const hook = renderHook(() => useNovelsQuery(), { wrapper });
 
     await waitFor(() => expect(hook.result.current.isSuccess).toBe(true));
@@ -147,7 +133,7 @@ describe("useNovelsQuery — the shelf's list, the archive toggle a real refetch
   });
 
   it("includeArchived asks the parameter and caches under its own key", async () => {
-    api.GET.mockResolvedValue({ data: [...ACTIVE, ...ARCHIVED], response: ok() });
+    api.GET.mockResolvedValue(reply.get("/api/writing/novels", 200, [...ACTIVE, ...ARCHIVED]));
     const hook = renderHook(() => useNovelsQuery(true), { wrapper });
 
     await waitFor(() => expect(hook.result.current.isSuccess).toBe(true));
@@ -160,14 +146,14 @@ describe("useNovelsQuery — the shelf's list, the archive toggle a real refetch
   it("the toggle holds the previous list while the new ask is in flight", async () => {
     // The archive toggle must not flash the skeleton: the shelf keeps the
     // answer it has until the widened (or narrowed) list lands.
-    let resolveArchived!: (answer: { data: unknown; response: Response }) => void;
+    let resolveArchived!: (answer: ReturnType<typeof reply.get<"/api/writing/novels", 200>>) => void;
     api.GET.mockImplementation(async (_path: string, init?: { params?: { query?: { include_archived?: boolean } } }) => {
       if (init?.params?.query?.include_archived) {
-        return new Promise<{ data: unknown; response: Response }>((resolve) => {
+        return new Promise<ReturnType<typeof reply.get<"/api/writing/novels", 200>>>((resolve) => {
           resolveArchived = resolve;
         });
       }
-      return { data: ACTIVE, response: ok() };
+      return reply.get("/api/writing/novels", 200, ACTIVE);
     });
     const hook = renderHook(({ archived }: { archived: boolean }) => useNovelsQuery(archived), {
       wrapper,
@@ -180,13 +166,13 @@ describe("useNovelsQuery — the shelf's list, the archive toggle a real refetch
     expect(hook.result.current.data).toEqual(ACTIVE);
     expect(hook.result.current.isPending).toBe(false);
 
-    resolveArchived({ data: [...ACTIVE, ...ARCHIVED], response: ok() });
+    resolveArchived(reply.get("/api/writing/novels", 200, [...ACTIVE, ...ARCHIVED]));
     await waitFor(() => expect(hook.result.current.isPlaceholderData).toBe(false));
     expect(hook.result.current.data).toEqual([...ACTIVE, ...ARCHIVED]);
   });
 
   it("the writes' [\"novels\"] prefix invalidation reaches both list keys", async () => {
-    api.GET.mockResolvedValue({ data: ACTIVE, response: ok() });
+    api.GET.mockResolvedValue(reply.get("/api/writing/novels", 200, ACTIVE));
     const off = renderHook(() => useNovelsQuery(false), { wrapper });
     const on = renderHook(() => useNovelsQuery(true), { wrapper });
     await waitFor(() => expect(off.result.current.isSuccess).toBe(true));
@@ -204,7 +190,7 @@ describe("useNovelsQuery — the shelf's list, the archive toggle a real refetch
 
 describe("useChaptersQuery", () => {
   it("fills [\"chapters\", id] with the list a 200 carried", async () => {
-    api.GET.mockResolvedValue({ data: CHAPTERS, response: ok() });
+    api.GET.mockResolvedValue(reply.get("/api/writing/novels/{novel_id}/chapters", 200, CHAPTERS));
     const hook = renderHook(() => useChaptersQuery(NOVEL_ID), { wrapper });
 
     await waitFor(() => expect(hook.result.current.isSuccess).toBe(true));
@@ -216,7 +202,9 @@ describe("useChaptersQuery", () => {
   });
 
   it("keeps a 404 as an error, never as an empty list", async () => {
-    api.GET.mockResolvedValue({ data: undefined, response: notFound() });
+    api.GET.mockResolvedValue(
+      reply.get("/api/writing/novels/{novel_id}/chapters", 404, { detail: "chapter not found" }),
+    );
     const hook = renderHook(() => useChaptersQuery(NOVEL_ID), { wrapper });
 
     await waitFor(() => expect(hook.result.current.isError).toBe(true));
@@ -240,7 +228,7 @@ describe("useActivityQuery — the atelier's aggregate, the banner's read", () =
   };
 
   it("the default ask keeps its bare shape and caches under the days key", async () => {
-    api.GET.mockResolvedValue({ data: ACTIVITY, response: ok() });
+    api.GET.mockResolvedValue(reply.get("/api/writing/activity", 200, ACTIVITY));
     const hook = renderHook(() => useActivityQuery(), { wrapper });
 
     await waitFor(() => expect(hook.result.current.isSuccess).toBe(true));
@@ -252,7 +240,7 @@ describe("useActivityQuery — the atelier's aggregate, the banner's read", () =
   });
 
   it("a narrower window asks its parameter and caches under its own key", async () => {
-    api.GET.mockResolvedValue({ data: ACTIVITY, response: ok() });
+    api.GET.mockResolvedValue(reply.get("/api/writing/activity", 200, ACTIVITY));
     const hook = renderHook(() => useActivityQuery(7), { wrapper });
 
     await waitFor(() => expect(hook.result.current.isSuccess).toBe(true));
@@ -263,12 +251,16 @@ describe("useActivityQuery — the atelier's aggregate, the banner's read", () =
   });
 
   it("keeps a refusal as an error with its status — never an empty window", async () => {
-    api.GET.mockResolvedValue({ data: undefined, response: new Response(null, { status: 503 }) });
+    api.GET.mockResolvedValue(
+      reply.get("/api/writing/activity", 422, {
+        detail: [{ loc: ["query", "days"], msg: "down", type: "value_error" }],
+      }),
+    );
     const hook = renderHook(() => useActivityQuery(), { wrapper });
 
     await waitFor(() => expect(hook.result.current.isError).toBe(true));
     expect(hook.result.current.data).toBeUndefined();
-    expect(hook.result.current.error?.message).toContain("503");
+    expect(hook.result.current.error?.message).toContain("422");
   });
 });
 
@@ -278,12 +270,17 @@ describe("the shelf's invalidation family — the list and the aggregate move to
     // its state instead of refetching it away, the prefix-reach pin's shape.
     api.GET.mockImplementation(async (path: string) => {
       if (path === "/api/writing/activity") {
-        return {
-          data: { points: [], streak_days: 0, weekly_average: 0, today_words: 0, daily_goal_words: null, goal_met: false, goal_remaining: 0 },
-          response: ok(),
-        };
+        return reply.get("/api/writing/activity", 200, {
+          points: [],
+          streak_days: 0,
+          weekly_average: 0,
+          today_words: 0,
+          daily_goal_words: null,
+          goal_met: false,
+          goal_remaining: 0,
+        });
       }
-      return { data: [], response: ok() };
+      return reply.get("/api/writing/novels", 200, []);
     });
     const activity = renderHook(() => useActivityQuery(), { wrapper });
     const novels = renderHook(() => useNovelsQuery(), { wrapper });
@@ -293,10 +290,9 @@ describe("the shelf's invalidation family — the list and the aggregate move to
     novels.unmount();
 
     // A shelf write through the family's door: the archive PATCH succeeds.
-    api.PATCH.mockResolvedValue({
-      data: { ...NOVEL, archived_at: "2026-11-16T08:00:00Z" },
-      response: ok(),
-    });
+    api.PATCH.mockResolvedValue(
+      reply.patch("/api/writing/novels/{novel_id}", 200, { ...NOVEL, archived_at: "2026-11-16T08:00:00Z" }),
+    );
     const archive = renderHook(() => useArchiveNovel(), { wrapper });
     await archive.result.current.mutateAsync({ novelId: NOVEL_ID, archived: true });
 
@@ -309,12 +305,10 @@ describe("the shelf's invalidation family — the list and the aggregate move to
 
 describe("the shared [\"knowledge\", \"passages\"] family — one cache, one refusal shape", () => {
   /** The 409 the corpus answers when its embeddings are another model's. */
-  function mismatch(): { data: undefined; error: { detail: unknown }; response: Response } {
-    return {
-      data: undefined,
-      error: { detail: { code: "embedding-mismatch", stored: "a", found: "b" } },
-      response: new Response(null, { status: 409 }),
-    };
+  function mismatch() {
+    return reply.post("/api/knowledge/search", 409, {
+      detail: { code: "embedding-mismatch", stored: 1536, found: 768 },
+    });
   }
 
   it("the dock's door throws the enriched refusal — a cached 409 is the mismatch, never an outage", async () => {
@@ -342,9 +336,9 @@ describe("the shared [\"knowledge\", \"passages\"] family — one cache, one ref
 
 describe("the document mutations' invalidation family — the archive and the corpus move together", () => {
   it("a settled delete refetches a standing passage query — a deleted document must not survive a same-string resubmit", async () => {
-    api.POST.mockResolvedValue({ data: [], response: ok() });
-    api.GET.mockResolvedValue({ data: [], response: ok() });
-    api.DELETE.mockResolvedValue({ response: new Response(null, { status: 204 }) });
+    api.POST.mockResolvedValue(reply.post("/api/knowledge/search", 200, []));
+    api.GET.mockResolvedValue(reply.get("/api/knowledge/documents", 200, []));
+    api.DELETE.mockResolvedValue(reply.delete("/api/knowledge/documents/{document_id}", 204, undefined));
     const passages = renderHook(() => useSourceSearch("Echo"), { wrapper });
     await waitFor(() => expect(passages.result.current.isSuccess).toBe(true));
     const asks = () => api.POST.mock.calls.filter(([path]) => path === "/api/knowledge/search").length;
@@ -361,11 +355,20 @@ describe("the document mutations' invalidation family — the archive and the co
   it("a settled upload invalidates the passages family beside the documents list", async () => {
     api.POST.mockImplementation((path: string) => {
       if (path === "/api/knowledge/documents") {
-        return Promise.resolve({ data: [], response: new Response(null, { status: 201 }) });
+        return Promise.resolve(
+          reply.post("/api/knowledge/documents", 201, {
+            id: "d1",
+            title: "Neue Quelle.txt",
+            created_at: "2026-11-19T10:00:00Z",
+            byte_size: 1,
+            chunk_count: 0,
+            stale: false,
+          }),
+        );
       }
-      return Promise.resolve({ data: [], response: ok() });
+      return Promise.resolve(reply.post("/api/knowledge/search", 200, []));
     });
-    api.GET.mockResolvedValue({ data: [], response: ok() });
+    api.GET.mockResolvedValue(reply.get("/api/knowledge/documents", 200, []));
     const passages = renderHook(() => useSourceSearch("Echo"), { wrapper });
     const documents = renderHook(() => useDocumentsQuery(), { wrapper });
     await waitFor(() => expect(passages.result.current.isSuccess).toBe(true));
@@ -414,7 +417,7 @@ describe("the planning reads", () => {
   };
 
   it("useTimelineEvents fills [\"planning\",\"timeline\", id] with the list", async () => {
-    api.GET.mockResolvedValue({ data: [EVENT], response: ok() });
+    api.GET.mockResolvedValue(reply.get("/api/planning/novels/{novel_id}/timeline-events", 200, [EVENT]));
     const hook = renderHook(() => useTimelineEvents(NOVEL_ID), { wrapper });
 
     await waitFor(() => expect(hook.result.current.isSuccess).toBe(true));
@@ -426,7 +429,9 @@ describe("the planning reads", () => {
   });
 
   it("keeps a 404 as the error it is — never an invented empty timeline", async () => {
-    api.GET.mockResolvedValue({ data: undefined, response: notFound() });
+    api.GET.mockResolvedValue(
+      reply.get("/api/planning/novels/{novel_id}/timeline-events", 404, { detail: "novel not found" }),
+    );
     const hook = renderHook(() => useTimelineEvents(NOVEL_ID), { wrapper });
 
     await waitFor(() => expect(hook.result.current.isError).toBe(true));
@@ -434,8 +439,8 @@ describe("the planning reads", () => {
   });
 
   it("a settled create invalidates the timeline key the page reads", async () => {
-    api.GET.mockResolvedValue({ data: [], response: ok() });
-    api.POST.mockResolvedValue({ data: EVENT, response: new Response(null, { status: 201 }) });
+    api.GET.mockResolvedValue(reply.get("/api/planning/novels/{novel_id}/timeline-events", 200, []));
+    api.POST.mockResolvedValue(reply.post("/api/planning/novels/{novel_id}/timeline-events", 201, EVENT));
     const list = renderHook(() => useTimelineEvents(NOVEL_ID), { wrapper });
     await waitFor(() => expect(list.result.current.isSuccess).toBe(true));
     list.unmount();
@@ -453,8 +458,10 @@ describe("the planning reads", () => {
   });
 
   it("the edit carries only the dirtied fields — a null clears, an absent field stays", async () => {
-    api.PUT.mockResolvedValue({ data: EVENT, response: ok() });
-    api.GET.mockResolvedValue({ data: [], response: ok() });
+    api.PUT.mockResolvedValue(
+      reply.put("/api/planning/novels/{novel_id}/timeline-events/{event_id}", 200, EVENT),
+    );
+    api.GET.mockResolvedValue(reply.get("/api/planning/novels/{novel_id}/timeline-events", 200, []));
     const edit = renderHook(() => useUpdateTimelineEvent(NOVEL_ID), { wrapper });
     await edit.result.current.mutateAsync({
       eventId: "ev1",
@@ -473,12 +480,12 @@ describe("the planning reads", () => {
   });
 
   it("a refused 422 carries its detail across the mutation boundary", async () => {
-    api.PUT.mockResolvedValue({
-      data: undefined,
-      error: { detail: "title must not be blank" },
-      response: new Response(null, { status: 422 }),
-    });
-    api.GET.mockResolvedValue({ data: [], response: ok() });
+    api.PUT.mockResolvedValue(
+      reply.put("/api/planning/novels/{novel_id}/timeline-events/{event_id}", 422, {
+        detail: "title must not be blank",
+      }),
+    );
+    api.GET.mockResolvedValue(reply.get("/api/planning/novels/{novel_id}/timeline-events", 200, []));
     const edit = renderHook(() => useUpdateTimelineEvent(NOVEL_ID), { wrapper });
     await expect(
       edit.result.current.mutateAsync({ eventId: "ev1", changes: { title: "  " } }),
@@ -492,8 +499,10 @@ describe("the planning reads", () => {
   });
 
   it("the delete asks the 204 route and settles the list key on failure too", async () => {
-    api.DELETE.mockResolvedValue({ data: undefined, response: new Response(null, { status: 204 }) });
-    api.GET.mockResolvedValue({ data: [], response: ok() });
+    api.DELETE.mockResolvedValue(
+      reply.delete("/api/planning/novels/{novel_id}/timeline-events/{event_id}", 204, undefined),
+    );
+    api.GET.mockResolvedValue(reply.get("/api/planning/novels/{novel_id}/timeline-events", 200, []));
     const list = renderHook(() => useTimelineEvents(NOVEL_ID), { wrapper });
     await waitFor(() => expect(list.result.current.isSuccess).toBe(true));
     list.unmount();
@@ -510,7 +519,7 @@ describe("the planning reads", () => {
   it("the scene fan-out asks every chapter in parallel under its own key", async () => {
     api.GET.mockImplementation(async (path: string) => {
       if (path === "/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes") {
-        return { data: AGGREGATE_C1, response: ok() };
+        return reply.get("/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes", 200, AGGREGATE_C1);
       }
       throw new Error(`unexpected GET: ${path}`);
     });
@@ -533,9 +542,11 @@ describe("the planning reads", () => {
   it("a chapter whose aggregate read fails answers the fan-out with an error", async () => {
     api.GET.mockImplementation(async (_path: string, init?: { params?: { path?: { chapter_id?: string } } }) => {
       if (init?.params?.path?.chapter_id === CHAPTERS[0].id) {
-        return { data: undefined, response: notFound() };
+        return reply.get("/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes", 404, {
+          detail: "chapter not found",
+        });
       }
-      return { data: AGGREGATE_C2, response: ok() };
+      return reply.get("/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes", 200, AGGREGATE_C2);
     });
     const hook = renderHook(() => useNovelScenes([CHAPTERS[0], SECOND_CHAPTER]), { wrapper });
 
@@ -544,7 +555,9 @@ describe("the planning reads", () => {
   });
 
   it("invalidateChapterScenes marks exactly its chapter's key, not its siblings'", async () => {
-    api.GET.mockResolvedValue({ data: AGGREGATE_C1, response: ok() });
+    api.GET.mockResolvedValue(
+      reply.get("/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes", 200, AGGREGATE_C1),
+    );
     const hook = renderHook(() => useNovelScenes([CHAPTERS[0], SECOND_CHAPTER]), { wrapper });
     await waitFor(() => expect(hook.result.current.isSuccess).toBe(true));
     hook.unmount();
@@ -599,6 +612,10 @@ const SETTINGS_ROW = {
   canon_strictness: null,
 };
 
+/** The wire row behind SETTINGS_ROW: the full SettingsRead the server sends
+ *  (the mapped expectations above pick their fields from it). */
+const SETTINGS_WIRE = settings({ ...SETTINGS_ROW });
+
 describe("useSettingsQuery — the tolerant read keeps a settled row through an outage", () => {
   const TOLERANT_ROW = {
     locale: "de",
@@ -624,7 +641,7 @@ describe("useSettingsQuery — the tolerant read keeps a settled row through an 
   };
 
   it("keeps the settled row when a refetch throws", async () => {
-    api.GET.mockResolvedValueOnce({ data: SETTINGS_ROW, response: ok() });
+    api.GET.mockResolvedValueOnce(reply.get("/api/settings", 200, SETTINGS_WIRE));
     const { result } = renderHook(() => useSettingsQuery(), { wrapper });
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
@@ -640,14 +657,11 @@ describe("useSettingsQuery — the tolerant read keeps a settled row through an 
   });
 
   it("keeps the settled row when a refetch answers non-ok without a body", async () => {
-    api.GET.mockResolvedValueOnce({ data: SETTINGS_ROW, response: ok() });
+    api.GET.mockResolvedValueOnce(reply.get("/api/settings", 200, SETTINGS_WIRE));
     const { result } = renderHook(() => useSettingsQuery(), { wrapper });
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
-    api.GET.mockResolvedValueOnce({
-      data: undefined,
-      response: new Response(null, { status: 503 }),
-    });
+    api.GET.mockResolvedValueOnce(reply.get("/api/settings", 500, undefined));
     await act(async () => {
       await queryClient.refetchQueries({ queryKey: ["settings"], exact: true });
     });
@@ -669,7 +683,7 @@ describe("useSettingsQuery — the tolerant read keeps a settled row through an 
 
 describe("useSettings — the settings surface's strict read", () => {
   it("fills [\"settings\",\"read\"] with the row a 200 carried", async () => {
-    api.GET.mockResolvedValueOnce({ data: SETTINGS_ROW, response: ok() });
+    api.GET.mockResolvedValueOnce(reply.get("/api/settings", 200, SETTINGS_WIRE));
     const { result } = renderHook(() => useSettings(), { wrapper });
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(result.current.data).toEqual(SETTINGS_ROW);
@@ -677,7 +691,7 @@ describe("useSettings — the settings surface's strict read", () => {
   });
 
   it("keeps a refusal as the error it is — never dressed-up nulls", async () => {
-    api.GET.mockResolvedValueOnce({ data: undefined, response: new Response(null, { status: 500 }) });
+    api.GET.mockResolvedValueOnce(reply.get("/api/settings", 500, undefined));
     const { result } = renderHook(() => useSettings(), { wrapper });
     await waitFor(() => expect(result.current.isError).toBe(true));
     expect(result.current.data).toBeUndefined();
@@ -690,7 +704,7 @@ describe("useSettings — the settings surface's strict read", () => {
   });
 
   it("the chrome's write invalidation reaches this key — one family, one refetch", async () => {
-    api.GET.mockImplementation(async () => ({ data: SETTINGS_ROW, response: ok() }));
+    api.GET.mockImplementation(async () => reply.get("/api/settings", 200, SETTINGS_WIRE));
     const { result } = renderHook(() => useSettings(), { wrapper });
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     const before = api.GET.mock.calls.filter(([path]) => path === "/api/settings").length;
@@ -705,7 +719,7 @@ describe("useSettings — the settings surface's strict read", () => {
 
 describe("useUpdateSettings — the preference write, the novel-update rule", () => {
   it("carries the locale always and only the dirtied profile fields", async () => {
-    api.PATCH.mockResolvedValueOnce({ data: SETTINGS_ROW, response: ok() });
+    api.PATCH.mockResolvedValueOnce(reply.patch("/api/settings", 200, SETTINGS_WIRE));
     const { result } = renderHook(() => useUpdateSettings(), { wrapper });
     result.current.mutate({ locale: "de", authorName: "Neuer Name" });
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
@@ -717,7 +731,7 @@ describe("useUpdateSettings — the preference write, the novel-update rule", ()
   });
 
   it("carries the update check's interval under its wire name", async () => {
-    api.PATCH.mockResolvedValueOnce({ data: SETTINGS_ROW, response: ok() });
+    api.PATCH.mockResolvedValueOnce(reply.patch("/api/settings", 200, SETTINGS_WIRE));
     const { result } = renderHook(() => useUpdateSettings(), { wrapper });
     result.current.mutate({ locale: "de", update_check_interval_days: 3 });
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
@@ -728,7 +742,9 @@ describe("useUpdateSettings — the preference write, the novel-update rule", ()
   });
 
   it("a carried null clears — the name back to the email label, the goal to no goal", async () => {
-    api.PATCH.mockResolvedValueOnce({ data: { ...SETTINGS_ROW, author_name: null }, response: ok() });
+    api.PATCH.mockResolvedValueOnce(
+      reply.patch("/api/settings", 200, { ...SETTINGS_WIRE, author_name: null }),
+    );
     const { result } = renderHook(() => useUpdateSettings(), { wrapper });
     result.current.mutate({ locale: null, authorName: null, dailyGoalWords: null });
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
@@ -738,13 +754,21 @@ describe("useUpdateSettings — the preference write, the novel-update rule", ()
 
   it("a settled write invalidates the settings prefix beside the activity key", async () => {
     api.GET.mockImplementation(async (path: string) => {
-      if (path === "/api/settings") return { data: SETTINGS_ROW, response: ok() };
+      if (path === "/api/settings") return reply.get("/api/settings", 200, SETTINGS_WIRE);
       if (path === "/api/writing/activity") {
-        return { data: { points: [], streak_days: 0, weekly_average: 0, today_words: 0, daily_goal_words: null, goal_met: false, goal_remaining: 0 }, response: ok() };
+        return reply.get("/api/writing/activity", 200, {
+          points: [],
+          streak_days: 0,
+          weekly_average: 0,
+          today_words: 0,
+          daily_goal_words: null,
+          goal_met: false,
+          goal_remaining: 0,
+        });
       }
       throw new Error(`unexpected request: ${path}`);
     });
-    api.PATCH.mockResolvedValue({ data: SETTINGS_ROW, response: ok() });
+    api.PATCH.mockResolvedValue(reply.patch("/api/settings", 200, SETTINGS_WIRE));
     const settings = renderHook(() => useSettings(), { wrapper });
     const activity = renderHook(() => useActivityQuery(), { wrapper });
     await waitFor(() => expect(settings.result.current.isSuccess).toBe(true));
@@ -758,26 +782,27 @@ describe("useUpdateSettings — the preference write, the novel-update rule", ()
   });
 
   it("a 422 refusal carries status and detail across the mutation boundary", async () => {
-    api.PATCH.mockResolvedValueOnce({
-      error: { detail: [{ loc: ["body", "daily_goal_words"], msg: "out of bounds" }] },
-      response: new Response(null, { status: 422 }),
-    });
+    api.PATCH.mockResolvedValueOnce(
+      reply.patch("/api/settings", 422, {
+        detail: [{ loc: ["body", "daily_goal_words"], msg: "out of bounds", type: "value_error" }],
+      }),
+    );
     const { result } = renderHook(() => useUpdateSettings(), { wrapper });
     result.current.mutate({ locale: "de", dailyGoalWords: 0 });
     await waitFor(() => expect(result.current.isError).toBe(true));
     expect((result.current.error as Error & { status?: number }).status).toBe(422);
     expect((result.current.error as Error & { detail?: unknown }).detail).toEqual([
-      { loc: ["body", "daily_goal_words"], msg: "out of bounds" },
+      { loc: ["body", "daily_goal_words"], msg: "out of bounds", type: "value_error" },
     ]);
   });
 });
 
 describe("useTheme — the one theme write, the rail's and the page's seam", () => {
   it("applies at once, PATCHes the theme door, refreshes the cached row", async () => {
-    api.GET.mockResolvedValue({ data: SETTINGS_ROW, response: ok() });
+    api.GET.mockResolvedValue(reply.get("/api/settings", 200, SETTINGS_WIRE));
     const probe = renderHook(() => useSettingsQuery(), { wrapper });
     await waitFor(() => expect(probe.result.current.isSuccess).toBe(true));
-    api.PATCH.mockResolvedValueOnce({ data: { theme: "dark" }, response: ok() });
+    api.PATCH.mockResolvedValueOnce(reply.patch("/api/settings/theme", 200, { theme: "dark" }));
     const { result } = renderHook(() => useTheme(), { wrapper });
     expect(result.current.theme).toBe("light");
     const before = api.GET.mock.calls.filter(([path]) => path === "/api/settings").length;
@@ -796,8 +821,8 @@ describe("useTheme — the one theme write, the rail's and the page's seam", () 
 
   it("Systemstandard clears the attribute and writes the carried null", async () => {
     queryClient.setQueryData(["settings"], { ...SETTINGS_ROW, theme: "dark" });
-    api.GET.mockResolvedValue({ data: { ...SETTINGS_ROW, theme: null }, response: ok() });
-    api.PATCH.mockResolvedValueOnce({ data: { theme: null }, response: ok() });
+    api.GET.mockResolvedValue(reply.get("/api/settings", 200, { ...SETTINGS_WIRE, theme: null }));
+    api.PATCH.mockResolvedValueOnce(reply.patch("/api/settings/theme", 200, { theme: null }));
     const { result } = renderHook(() => useTheme(), { wrapper });
     await act(async () => {
       await result.current.setTheme(null);
@@ -808,7 +833,7 @@ describe("useTheme — the one theme write, the rail's and the page's seam", () 
 
   it("a refusal restores the prior appearance — never a half-applied choice", async () => {
     queryClient.setQueryData(["settings"], { ...SETTINGS_ROW, theme: "light" });
-    api.PATCH.mockResolvedValueOnce({ data: undefined, response: new Response(null, { status: 503 }) });
+    api.PATCH.mockResolvedValueOnce(reply.patch("/api/settings/theme", 409, { detail: "refused" }));
     const { result } = renderHook(() => useTheme(), { wrapper });
     await act(async () => {
       await result.current.setTheme("dark");

@@ -25,7 +25,6 @@ vi.mock("../lib/api/client", () => ({
   },
 }));
 
-import { client } from "../lib/api/client";
 import { isLoaded, resetCatalogs, setCatalog } from "../lib/catalog";
 import { catalogLoaders } from "../lib/generated/catalogs";
 import { useTranslation } from "../lib/i18n";
@@ -33,21 +32,15 @@ import { LanguageSwitcher, useLanguageChoice } from "../lib/language";
 import { activeLocale, applyLocale, chosenLocale, subscribeLocale } from "../lib/locale";
 import { readPreSetupLocale, storePreSetupLocale } from "../lib/preSetupLocale";
 import { queryClient, useSettings } from "../lib/query";
+import { apiMock, reply } from "../lib/test/api";
 import { de, en, fr, merged, preloadCatalogs } from "../lib/test/catalogs";
+import { settings } from "../lib/test/fixtures";
 import { ToastProvider } from "../ui/toast";
 import { rootRoute } from "./__root";
 
-/** The client's methods as plain mocks; the real client's generics stay out. */
-const api = client as unknown as Record<
-  "GET" | "POST" | "PATCH" | "PUT" | "DELETE",
-  ReturnType<typeof vi.fn>
->;
+const api = apiMock();
 
 const realLoaders = { ...catalogLoaders };
-
-function ok(): Response {
-  return new Response(null, { status: 200 });
-}
 
 /** The settings QUERIES' fetches — not the floor's direct ask, a bare client
  *  GET outside the query cache. */
@@ -65,7 +58,7 @@ function watchSettingsFetches() {
 function scriptSettings(locale: string | null): void {
   api.GET.mockImplementation(async (path: string) => {
     if (path === "/api/settings") {
-      return { data: { locale, theme: null }, response: ok() };
+      return reply.get("/api/settings", 200, settings({ locale, theme: null }));
     }
     throw new Error(`unexpected request: ${path}`);
   });
@@ -255,7 +248,7 @@ it("a settings refetch to an uncached language holds the face it has until that 
   let row: string | null = "fr";
   api.GET.mockImplementation(async (path: string) => {
     if (path === "/api/settings") {
-      return { data: { locale: row, theme: null }, response: ok() };
+      return reply.get("/api/settings", 200, settings({ locale: row, theme: null }));
     }
     throw new Error(`unexpected request: ${path}`);
   });
@@ -318,7 +311,7 @@ it("a stale hydration does not land over a newer, already-held target", async ()
   let row: string | null = "fr";
   api.GET.mockImplementation(async (path: string) => {
     if (path === "/api/settings") {
-      return { data: { locale: row, theme: null }, response: ok() };
+      return reply.get("/api/settings", 200, settings({ locale: row, theme: null }));
     }
     throw new Error(`unexpected request: ${path}`);
   });
@@ -359,7 +352,7 @@ it("a settings change that changes nothing does not supersede a language choice 
   let theme: string | null = null;
   api.GET.mockImplementation(async (path: string) => {
     if (path === "/api/settings") {
-      return { data: { locale: storedLocale, theme }, response: ok() };
+      return reply.get("/api/settings", 200, settings({ locale: storedLocale, theme }));
     }
     throw new Error(`unexpected request: ${path}`);
   });
@@ -367,7 +360,7 @@ it("a settings change that changes nothing does not supersede a language choice 
     async (path: string, init?: { body?: { locale?: string | null } }) => {
       if (path !== "/api/settings") throw new Error(`unexpected request: ${path}`);
       storedLocale = init?.body?.locale ?? null;
-      return { data: { locale: storedLocale, theme }, response: ok() };
+      return reply.patch("/api/settings", 200, settings({ locale: storedLocale, theme }));
     },
   );
 
@@ -437,7 +430,7 @@ it("the click's patch does not let the boot's re-run supersede the choice", asyn
   let row: string | null = "de";
   api.GET.mockImplementation(async (path: string) => {
     if (path === "/api/settings") {
-      return { data: { locale: row, theme: null }, response: ok() };
+      return reply.get("/api/settings", 200, settings({ locale: row, theme: null }));
     }
     throw new Error(`unexpected request: ${path}`);
   });
@@ -445,7 +438,7 @@ it("the click's patch does not let the boot's re-run supersede the choice", asyn
     async (path: string, init?: { body?: { locale?: string | null } }) => {
       if (path !== "/api/settings") throw new Error(`unexpected request: ${path}`);
       row = init?.body?.locale ?? null;
-      return { data: { locale: row, theme: null }, response: ok() };
+      return reply.patch("/api/settings", 200, settings({ locale: row, theme: null }));
     },
   );
 
@@ -499,14 +492,15 @@ it("a plain failed write asks once and leaves the floor when the ask is offline"
   let row: string | null = "de";
   api.GET.mockImplementation(async (path: string) => {
     if (path === "/api/settings") {
-      return { data: { locale: row, theme: null }, response: ok() };
+      return reply.get("/api/settings", 200, settings({ locale: row, theme: null }));
     }
     throw new Error(`unexpected request: ${path}`);
   });
-  api.PATCH.mockResolvedValue({
-    error: { detail: "refused" },
-    response: new Response(null, { status: 503 }),
-  });
+  api.PATCH.mockResolvedValue(
+    reply.patch("/api/settings", 422, {
+      detail: [{ loc: ["body", "locale"], msg: "refused", type: "value_error" }],
+    }),
+  );
   const reads = () => api.GET.mock.calls.filter(([path]) => path === "/api/settings").length;
 
   renderTree([home, strictSwitcher], "/strict-switcher");
@@ -543,7 +537,7 @@ it("a plain failed switch asks once and leaves the floor when the ask is offline
   let row: string | null = "de";
   api.GET.mockImplementation(async (path: string) => {
     if (path === "/api/settings") {
-      return { data: { locale: row, theme: null }, response: ok() };
+      return reply.get("/api/settings", 200, settings({ locale: row, theme: null }));
     }
     throw new Error(`unexpected request: ${path}`);
   });
@@ -598,15 +592,17 @@ it("overlapping choices reconcile the floor to the row a save landed", async () 
   let row: string | null = "de";
   api.GET.mockImplementation(async (path: string) => {
     if (path === "/api/settings") {
-      return { data: { locale: row, theme: null }, response: ok() };
+      return reply.get("/api/settings", 200, settings({ locale: row, theme: null }));
     }
     throw new Error(`unexpected request: ${path}`);
   });
   let releaseB!: () => void;
   api.PATCH.mockImplementation(async (path: string) => {
     if (path !== "/api/settings") throw new Error(`unexpected request: ${path}`);
-    return new Promise<{ error: { detail: string }; response: Response }>((resolve) => {
-      releaseB = () => resolve({ error: { detail: "refused" }, response: new Response(null, { status: 503 }) });
+    return new Promise<ReturnType<typeof reply.patch<"/api/settings", 422>>>((resolve) => {
+      releaseB = () => resolve(reply.patch("/api/settings", 422, {
+        detail: [{ loc: ["body", "locale"], msg: "refused", type: "value_error" }],
+      }));
     });
   });
   let releaseFr!: () => void;
@@ -675,7 +671,7 @@ it("a lost write answer still reconciles the floor to the committed row", async 
   let row: string | null = "de";
   api.GET.mockImplementation(async (path: string) => {
     if (path === "/api/settings") {
-      return { data: { locale: row, theme: null }, response: ok() };
+      return reply.get("/api/settings", 200, settings({ locale: row, theme: null }));
     }
     throw new Error(`unexpected request: ${path}`);
   });
@@ -712,7 +708,7 @@ it("a save that took the pending language follows the row after the switch fails
   let row: string | null = "de";
   api.GET.mockImplementation(async (path: string) => {
     if (path === "/api/settings") {
-      return { data: { locale: row, theme: null }, response: ok() };
+      return reply.get("/api/settings", 200, settings({ locale: row, theme: null }));
     }
     throw new Error(`unexpected request: ${path}`);
   });
@@ -777,7 +773,7 @@ it("a save that took the pending language follows the row when its catalog canno
   let row: string | null = "de";
   api.GET.mockImplementation(async (path: string) => {
     if (path === "/api/settings") {
-      return { data: { locale: row, theme: null }, response: ok() };
+      return reply.get("/api/settings", 200, settings({ locale: row, theme: null }));
     }
     throw new Error(`unexpected request: ${path}`);
   });
@@ -832,15 +828,17 @@ it("a failed write after another client's row lands leaves the server's row", as
   let row: string | null = "en";
   api.GET.mockImplementation(async (path: string) => {
     if (path === "/api/settings") {
-      return { data: { locale: row, theme: null }, response: ok() };
+      return reply.get("/api/settings", 200, settings({ locale: row, theme: null }));
     }
     throw new Error(`unexpected request: ${path}`);
   });
   let releaseWrite!: () => void;
   api.PATCH.mockImplementation(async (path: string) => {
     if (path !== "/api/settings") throw new Error(`unexpected request: ${path}`);
-    return new Promise<{ error: { detail: string }; response: Response }>((resolve) => {
-      releaseWrite = () => resolve({ error: { detail: "refused" }, response: new Response(null, { status: 503 }) });
+    return new Promise<ReturnType<typeof reply.patch<"/api/settings", 422>>>((resolve) => {
+      releaseWrite = () => resolve(reply.patch("/api/settings", 422, {
+        detail: [{ loc: ["body", "locale"], msg: "refused", type: "value_error" }],
+      }));
     });
   });
 
@@ -888,7 +886,7 @@ it("a hydration that supersedes a click leaves the refetched row — no toast, n
   let row: string | null = "en";
   api.GET.mockImplementation(async (path: string) => {
     if (path === "/api/settings") {
-      return { data: { locale: row, theme: null }, response: ok() };
+      return reply.get("/api/settings", 200, settings({ locale: row, theme: null }));
     }
     throw new Error(`unexpected request: ${path}`);
   });
@@ -949,18 +947,18 @@ it("a superseded write's refetch does not bring the superseded language back", a
   let releaseEn!: () => void;
   api.GET.mockImplementation(async (path: string) => {
     if (path === "/api/settings") {
-      return { data: { locale: row, theme: null }, response: ok() };
+      return reply.get("/api/settings", 200, settings({ locale: row, theme: null }));
     }
     throw new Error(`unexpected request: ${path}`);
   });
   api.PATCH.mockImplementation(async (path: string, init?: { body?: { locale?: string | null } }) => {
     if (path !== "/api/settings") throw new Error(`unexpected request: ${path}`);
     const wanted = init?.body?.locale ?? null;
-    return new Promise<{ data: { locale: string | null; theme: null }; response: Response }>(
+    return new Promise<ReturnType<typeof reply.patch<"/api/settings", 200>>>(
       (resolve) => {
         const settle = () => {
           row = wanted;
-          resolve({ data: { locale: row, theme: null }, response: ok() });
+          resolve(reply.patch("/api/settings", 200, settings({ locale: row, theme: null })));
         };
         if (wanted === "fr") releaseFr = settle;
         else releaseEn = settle;
@@ -1014,15 +1012,17 @@ it("two failed writes leave the page on the state before the first click", async
   let releaseDe!: () => void;
   api.GET.mockImplementation(async (path: string) => {
     if (path === "/api/settings") {
-      return { data: { locale: row, theme: null }, response: ok() };
+      return reply.get("/api/settings", 200, settings({ locale: row, theme: null }));
     }
     throw new Error(`unexpected request: ${path}`);
   });
   api.PATCH.mockImplementation(async (path: string, init?: { body?: { locale?: string | null } }) => {
     if (path !== "/api/settings") throw new Error(`unexpected request: ${path}`);
     const wanted = init?.body?.locale ?? null;
-    return new Promise<{ error: { detail: string }; response: Response }>((resolve) => {
-      const settle = () => resolve({ error: { detail: "refused" }, response: new Response(null, { status: 503 }) });
+    return new Promise<ReturnType<typeof reply.patch<"/api/settings", 422>>>((resolve) => {
+      const settle = () => resolve(reply.patch("/api/settings", 422, {
+        detail: [{ loc: ["body", "locale"], msg: "refused", type: "value_error" }],
+      }));
       if (wanted === "fr") releaseFr = settle;
       else releaseDe = settle;
     });
@@ -1061,15 +1061,17 @@ it("an unwind after a fold speaks the floor's choice, not the abandoned one", as
   let row: string | null = "en";
   api.GET.mockImplementation(async (path: string) => {
     if (path === "/api/settings") {
-      return { data: { locale: row, theme: null }, response: ok() };
+      return reply.get("/api/settings", 200, settings({ locale: row, theme: null }));
     }
     throw new Error(`unexpected request: ${path}`);
   });
   let releaseWrite!: () => void;
   api.PATCH.mockImplementation(async (path: string) => {
     if (path !== "/api/settings") throw new Error(`unexpected request: ${path}`);
-    return new Promise<{ error: { detail: string }; response: Response }>((resolve) => {
-      releaseWrite = () => resolve({ error: { detail: "refused" }, response: new Response(null, { status: 503 }) });
+    return new Promise<ReturnType<typeof reply.patch<"/api/settings", 422>>>((resolve) => {
+      releaseWrite = () => resolve(reply.patch("/api/settings", 422, {
+        detail: [{ loc: ["body", "locale"], msg: "refused", type: "value_error" }],
+      }));
     });
   });
   let releaseFr!: () => void;
@@ -1132,7 +1134,7 @@ it("a stored browser-follow choice does not revert to a leftover mirror on the r
   let row: string | null = "de";
   api.GET.mockImplementation(async (path: string) => {
     if (path === "/api/settings") {
-      return { data: { locale: row, theme: null }, response: ok() };
+      return reply.get("/api/settings", 200, settings({ locale: row, theme: null }));
     }
     throw new Error(`unexpected request: ${path}`);
   });
@@ -1140,7 +1142,7 @@ it("a stored browser-follow choice does not revert to a leftover mirror on the r
     async (path: string, init?: { body?: { locale?: string | null } }) => {
       if (path !== "/api/settings") throw new Error(`unexpected request: ${path}`);
       row = init?.body?.locale ?? null;
-      return { data: { locale: row, theme: null }, response: ok() };
+      return reply.patch("/api/settings", 200, settings({ locale: row, theme: null }));
     },
   );
 
