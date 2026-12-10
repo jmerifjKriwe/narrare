@@ -30,42 +30,46 @@ vi.mock("@shell/lib/api/client", () => ({
   client: { GET: vi.fn(), POST: vi.fn(), PATCH: vi.fn(), PUT: vi.fn(), DELETE: vi.fn() },
 }));
 
-import { client } from "@shell/lib/api/client";
+import type { components } from "@shell/lib/api/schema";
 import { t } from "@shell/lib/i18n";
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
+import { apiMock, reply } from "@shell/lib/test/api";
 import { de, en, fr } from "@shell/lib/test/catalogs";
 
 import { AiRulesPage } from "./AiRulesPage";
 
-const api = client as unknown as Record<
-  "GET" | "POST" | "PATCH" | "PUT" | "DELETE",
-  ReturnType<typeof vi.fn>
->;
+const api = apiMock();
+
+type ProviderRow = components["schemas"]["ProviderRead"];
+type PresetRow = components["schemas"]["PresetRead"];
+type ModelRow = components["schemas"]["ModelRead"];
+type TaskRow = components["schemas"]["TaskEffectiveRead"];
+type AssignmentRow = components["schemas"]["AssignmentRead"];
+type NovelRow = components["schemas"]["NovelRead"];
+type CatalogRow = components["schemas"]["CatalogEntryRead"];
+type EmbeddingProfileRow = components["schemas"]["EmbeddingProfileRead"];
+type EmbeddingStateRow = components["schemas"]["EmbeddingStateRead"];
 
 configure({ asyncUtilTimeout: 15_000 });
 // The page mounts six reads and five sections — the jsdom render costs more
 // than the lighter settings page's budget; the suite says so explicitly.
 vi.setConfig({ testTimeout: 25_000 });
 
-function ok(status = 200): Response {
-  return new Response(null, { status });
-}
-
 /** The mock instance's rows — the five reads' baselines, overwritten per
  *  case. The shapes mirror the wire (the generated schema's reads). */
-let providers: unknown[];
-let presets: unknown[];
-let models: unknown[];
-let tasks: unknown[];
-let assignments: unknown[];
-let novels: unknown[];
+let providers: ProviderRow[];
+let presets: PresetRow[];
+let models: ModelRow[];
+let tasks: TaskRow[];
+let assignments: AssignmentRow[];
+let novels: NovelRow[];
 let driverKind: "fake" | "configured" | "unconfigured" | "disabled" | { fail: true };
-let embeddingCatalog: unknown[];
-let embeddingProfiles: unknown[];
-let embeddingState: Record<string, unknown>;
+let embeddingCatalog: CatalogRow[];
+let embeddingProfiles: EmbeddingProfileRow[];
+let embeddingState: EmbeddingStateRow;
 
-function provider(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+function provider(overrides: Partial<ProviderRow> = {}): ProviderRow {
   return {
     id: "prov-1",
     name: "Cloud",
@@ -78,7 +82,7 @@ function provider(overrides: Record<string, unknown> = {}): Record<string, unkno
   };
 }
 
-function preset(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+function preset(overrides: Partial<PresetRow> = {}): PresetRow {
   return {
     id: "openai",
     label: "OpenAI",
@@ -94,7 +98,7 @@ function preset(overrides: Record<string, unknown> = {}): Record<string, unknown
   };
 }
 
-function model(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+function model(overrides: Partial<ModelRow> = {}): ModelRow {
   return {
     id: "m-1",
     name: "Cloud-Schreiber",
@@ -116,7 +120,7 @@ function model(overrides: Record<string, unknown> = {}): Record<string, unknown>
   };
 }
 
-function task(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+function task(overrides: Partial<TaskRow> = {}): TaskRow {
   return {
     task_key: "writing.continuation",
     profile_id: null,
@@ -129,7 +133,7 @@ function task(overrides: Record<string, unknown> = {}): Record<string, unknown> 
   };
 }
 
-function freshTasks(): unknown[] {
+function freshTasks(): TaskRow[] {
   return [
     task(),
     task({ task_key: "chat.ask" }),
@@ -147,15 +151,20 @@ function freshTasks(): unknown[] {
   ];
 }
 
-function novel(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+function novel(overrides: Partial<NovelRow> = {}): NovelRow {
   return {
     id: "n-1",
     title: "Das Signal im Permafrost",
     author: null,
+    blurb: null,
     genre: null,
+    language: null,
+    last_exported_at: null,
     target_words: 65_000,
     status: "draft",
     archived_at: null,
+    chapter_count: 0,
+    word_count: 0,
     created_at: "2026-11-01T10:00:00Z",
     updated_at: "2026-11-20T10:00:00Z",
     ...overrides,
@@ -167,21 +176,21 @@ function novel(overrides: Record<string, unknown> = {}): Record<string, unknown>
  *  (the section owns them; the page's conjunction stays untouched). */
 function scriptReads() {
   api.GET.mockImplementation(async (path: string) => {
-    if (path === "/api/settings/providers") return { data: providers, response: ok() };
-    if (path === "/api/settings/presets") return { data: presets, response: ok() };
-    if (path === "/api/settings/models") return { data: models, response: ok() };
-    if (path === "/api/settings/assignments") return { data: assignments, response: ok() };
-    if (path === "/api/settings/tasks") return { data: tasks, response: ok() };
+    if (path === "/api/settings/providers") return reply.get("/api/settings/providers", 200, providers);
+    if (path === "/api/settings/presets") return reply.get("/api/settings/presets", 200, presets);
+    if (path === "/api/settings/models") return reply.get("/api/settings/models", 200, models);
+    if (path === "/api/settings/assignments") return reply.get("/api/settings/assignments", 200, assignments);
+    if (path === "/api/settings/tasks") return reply.get("/api/settings/tasks", 200, tasks);
     if (path === "/api/settings/driver") {
       if (typeof driverKind === "object") {
-        return { data: undefined, response: new Response(null, { status: 502 }) };
+        return reply.get("/api/settings/driver", 502, { detail: "the stored key cannot be produced" });
       }
-      return { data: { kind: driverKind, fakeAllowed: driverKind !== "unconfigured" }, response: ok() };
+      return reply.get("/api/settings/driver", 200, { kind: driverKind, fakeAllowed: driverKind !== "unconfigured" });
     }
-    if (path === "/api/writing/novels") return { data: novels, response: ok() };
-    if (path === "/api/settings/embedding-catalog") return { data: embeddingCatalog, response: ok() };
-    if (path === "/api/settings/embedding-profiles") return { data: embeddingProfiles, response: ok() };
-    if (path === "/api/knowledge/embedding") return { data: embeddingState, response: ok() };
+    if (path === "/api/writing/novels") return reply.get("/api/writing/novels", 200, novels);
+    if (path === "/api/settings/embedding-catalog") return reply.get("/api/settings/embedding-catalog", 200, embeddingCatalog);
+    if (path === "/api/settings/embedding-profiles") return reply.get("/api/settings/embedding-profiles", 200, embeddingProfiles);
+    if (path === "/api/knowledge/embedding") return reply.get("/api/knowledge/embedding", 200, embeddingState);
     throw new Error(`unexpected GET: ${path}`);
   });
 }
@@ -316,7 +325,7 @@ describe("the hub chrome — the three routes of the settings area", () => {
 
 describe("the honest gates — loading, outage, retry", () => {
   it("the loading line stands while the five reads ask", async () => {
-    api.GET.mockImplementation(async () => new Promise<{ data?: unknown; response: Response }>(() => {}));
+    api.GET.mockImplementation(async () => new Promise<ReturnType<typeof reply.get<"/api/settings/models", 200>>>(() => {}));
     renderPage();
     expect(await screen.findByText(de["settings.loading"])).toBeTruthy();
     // The chrome and hero stand; the sections do not — no rows answer
@@ -327,31 +336,31 @@ describe("the honest gates — loading, outage, retry", () => {
 
   it("a failed read names the outage and the retry re-asks", async () => {
     api.GET.mockImplementation(async (path: string) => {
-      if (path === "/api/settings/models") return { data: undefined, response: new Response(null, { status: 500 }) };
-      if (path === "/api/writing/novels") return { data: [], response: ok() };
-      if (path === "/api/settings/providers") return { data: [], response: ok() };
-      if (path === "/api/settings/presets") return { data: presets, response: ok() };
-      if (path === "/api/settings/assignments") return { data: [], response: ok() };
-      if (path === "/api/settings/tasks") return { data: tasks, response: ok() };
-      if (path === "/api/settings/driver") return { data: { kind: "fake", fakeAllowed: true }, response: ok() };
-      if (path === "/api/settings/embedding-catalog") return { data: embeddingCatalog, response: ok() };
-      if (path === "/api/settings/embedding-profiles") return { data: embeddingProfiles, response: ok() };
-      if (path === "/api/knowledge/embedding") return { data: embeddingState, response: ok() };
+      if (path === "/api/settings/models") return reply.get("/api/settings/models", 500, undefined);
+      if (path === "/api/writing/novels") return reply.get("/api/writing/novels", 200, []);
+      if (path === "/api/settings/providers") return reply.get("/api/settings/providers", 200, []);
+      if (path === "/api/settings/presets") return reply.get("/api/settings/presets", 200, presets);
+      if (path === "/api/settings/assignments") return reply.get("/api/settings/assignments", 200, []);
+      if (path === "/api/settings/tasks") return reply.get("/api/settings/tasks", 200, tasks);
+      if (path === "/api/settings/driver") return reply.get("/api/settings/driver", 200, { kind: "fake", fakeAllowed: true });
+      if (path === "/api/settings/embedding-catalog") return reply.get("/api/settings/embedding-catalog", 200, embeddingCatalog);
+      if (path === "/api/settings/embedding-profiles") return reply.get("/api/settings/embedding-profiles", 200, embeddingProfiles);
+      if (path === "/api/knowledge/embedding") return reply.get("/api/knowledge/embedding", 200, embeddingState);
       throw new Error(`unexpected GET: ${path}`);
     });
     renderPage();
     expect(await screen.findByText(de["settings.loadFailed"])).toBeTruthy();
     api.GET.mockImplementation(async (path: string) => {
-      if (path === "/api/settings/models") return { data: [], response: ok() };
-      if (path === "/api/writing/novels") return { data: [], response: ok() };
-      if (path === "/api/settings/providers") return { data: [], response: ok() };
-      if (path === "/api/settings/presets") return { data: presets, response: ok() };
-      if (path === "/api/settings/assignments") return { data: [], response: ok() };
-      if (path === "/api/settings/tasks") return { data: tasks, response: ok() };
-      if (path === "/api/settings/driver") return { data: { kind: "fake", fakeAllowed: true }, response: ok() };
-      if (path === "/api/settings/embedding-catalog") return { data: embeddingCatalog, response: ok() };
-      if (path === "/api/settings/embedding-profiles") return { data: embeddingProfiles, response: ok() };
-      if (path === "/api/knowledge/embedding") return { data: embeddingState, response: ok() };
+      if (path === "/api/settings/models") return reply.get("/api/settings/models", 200, []);
+      if (path === "/api/writing/novels") return reply.get("/api/writing/novels", 200, []);
+      if (path === "/api/settings/providers") return reply.get("/api/settings/providers", 200, []);
+      if (path === "/api/settings/presets") return reply.get("/api/settings/presets", 200, presets);
+      if (path === "/api/settings/assignments") return reply.get("/api/settings/assignments", 200, []);
+      if (path === "/api/settings/tasks") return reply.get("/api/settings/tasks", 200, tasks);
+      if (path === "/api/settings/driver") return reply.get("/api/settings/driver", 200, { kind: "fake", fakeAllowed: true });
+      if (path === "/api/settings/embedding-catalog") return reply.get("/api/settings/embedding-catalog", 200, embeddingCatalog);
+      if (path === "/api/settings/embedding-profiles") return reply.get("/api/settings/embedding-profiles", 200, embeddingProfiles);
+      if (path === "/api/knowledge/embedding") return reply.get("/api/knowledge/embedding", 200, embeddingState);
       throw new Error(`unexpected GET: ${path}`);
     });
     fireEvent.click(screen.getByRole("button", { name: de["settings.retry"] }));
@@ -361,19 +370,19 @@ describe("the honest gates — loading, outage, retry", () => {
   it("a failed background refetch keeps the sections and the typed create answer — no outage face", async () => {
     let fail = false;
     api.GET.mockImplementation(async (path: string) => {
-      if (path === "/api/settings/providers") return { data: providers, response: ok() };
-      if (path === "/api/settings/presets") return { data: presets, response: ok() };
+      if (path === "/api/settings/providers") return reply.get("/api/settings/providers", 200, providers);
+      if (path === "/api/settings/presets") return reply.get("/api/settings/presets", 200, presets);
       if (path === "/api/settings/models") {
-        if (fail) return { data: undefined, response: new Response(null, { status: 500 }) };
-        return { data: models, response: ok() };
+        if (fail) return reply.get("/api/settings/models", 500, undefined);
+        return reply.get("/api/settings/models", 200, models);
       }
-      if (path === "/api/settings/assignments") return { data: assignments, response: ok() };
-      if (path === "/api/settings/tasks") return { data: tasks, response: ok() };
-      if (path === "/api/settings/driver") return { data: { kind: driverKind, fakeAllowed: true }, response: ok() };
-      if (path === "/api/writing/novels") return { data: novels, response: ok() };
-      if (path === "/api/settings/embedding-catalog") return { data: embeddingCatalog, response: ok() };
-      if (path === "/api/settings/embedding-profiles") return { data: embeddingProfiles, response: ok() };
-      if (path === "/api/knowledge/embedding") return { data: embeddingState, response: ok() };
+      if (path === "/api/settings/assignments") return reply.get("/api/settings/assignments", 200, assignments);
+      if (path === "/api/settings/tasks") return reply.get("/api/settings/tasks", 200, tasks);
+      if (path === "/api/settings/driver") return reply.get("/api/settings/driver", 200, { kind: typeof driverKind === "object" ? "fake" : driverKind, fakeAllowed: true });
+      if (path === "/api/writing/novels") return reply.get("/api/writing/novels", 200, novels);
+      if (path === "/api/settings/embedding-catalog") return reply.get("/api/settings/embedding-catalog", 200, embeddingCatalog);
+      if (path === "/api/settings/embedding-profiles") return reply.get("/api/settings/embedding-profiles", 200, embeddingProfiles);
+      if (path === "/api/knowledge/embedding") return reply.get("/api/knowledge/embedding", 200, embeddingState);
       throw new Error(`unexpected GET: ${path}`);
     });
     renderPage();
@@ -485,7 +494,7 @@ describe("the provider section — masks, the key-once moment, the guards", () =
     const created = { ...provider({ id: "prov-2", name: "Neu" }), api_key: "sk-test-keyonce-abc123" };
     api.POST.mockImplementation(async (path: string) => {
       if (path === "/api/settings/providers") {
-        return { data: created, response: ok(201) };
+        return reply.post("/api/settings/providers", 201, created);
       }
       throw new Error(`unexpected POST: ${path}`);
     });
@@ -518,7 +527,7 @@ describe("the provider section — masks, the key-once moment, the guards", () =
   it("a create without a key shows the honest no-key face, nothing invented", async () => {
     api.POST.mockImplementation(async (path: string) => {
       if (path === "/api/settings/providers") {
-        return { data: provider({ id: "prov-2", name: "Lokal", api_key_mask: null, api_key: null }), response: ok(201) };
+        return reply.post("/api/settings/providers", 201, { ...provider({ id: "prov-2", name: "Lokal", api_key_mask: null }), api_key: null });
       }
       throw new Error(`unexpected POST: ${path}`);
     });
@@ -535,10 +544,9 @@ describe("the provider section — masks, the key-once moment, the guards", () =
   it("a refused create (422) wears the refusal family and keeps the answers", async () => {
     api.POST.mockImplementation(async (path: string) => {
       if (path === "/api/settings/providers") {
-        return {
-          error: { detail: [{ loc: ["body", "api_key"], msg: "missing" }] },
-          response: new Response(null, { status: 422 }),
-        };
+        return reply.post("/api/settings/providers", 422, {
+          detail: [{ loc: ["body", "api_key"], msg: "missing", type: "value_error" }],
+        });
       }
       throw new Error(`unexpected POST: ${path}`);
     });
@@ -553,26 +561,23 @@ describe("the provider section — masks, the key-once moment, the guards", () =
   it("the cleartext refusal speaks its reason instead of the generic sentence", async () => {
     api.POST.mockImplementation(async (path: string) => {
       if (path === "/api/settings/providers") {
-        return {
-          error: {
-            // The real keyless public-http refusal, in its wire order: the
-            // missing key first, the cleartext endpoint second. The face must
-            // find the typed entry wherever it sits, not trust detail[0].
-            detail: [
-              {
-                loc: ["body", "api_key"],
-                msg: "a half-configured openai-chat provider is refused; missing or unusable: api_key",
-                type: "value_error",
-              },
-              {
-                loc: ["body", "base_url"],
-                msg: "a openai-chat provider at a non-local endpoint refuses http://",
-                type: "value_error.cleartext_refused",
-              },
-            ],
-          },
-          response: new Response(null, { status: 422 }),
-        };
+        return reply.post("/api/settings/providers", 422, {
+          // The real keyless public-http refusal, in its wire order: the
+          // missing key first, the cleartext endpoint second. The face must
+          // find the typed entry wherever it sits, not trust detail[0].
+          detail: [
+            {
+              loc: ["body", "api_key"],
+              msg: "a half-configured openai-chat provider is refused; missing or unusable: api_key",
+              type: "value_error",
+            },
+            {
+              loc: ["body", "base_url"],
+              msg: "a openai-chat provider at a non-local endpoint refuses http://",
+              type: "value_error.cleartext_refused",
+            },
+          ],
+        });
       }
       throw new Error(`unexpected POST: ${path}`);
     });
@@ -589,7 +594,7 @@ describe("the provider section — masks, the key-once moment, the guards", () =
 
   it("the provider remove asks first — the dialog names it and no DELETE rides the click", async () => {
     providers = [provider()];
-    api.DELETE.mockImplementation(async () => ({ response: ok(204) }));
+    api.DELETE.mockImplementation(async () => reply.delete("/api/settings/providers/{provider_id}", 204, undefined));
     renderPage();
     await screen.findAllByTestId("task-row");
     const opener = screen.getAllByRole("button", { name: de["settings.ai.provider.remove"] })[0];
@@ -625,10 +630,11 @@ describe("the provider section — masks, the key-once moment, the guards", () =
 
   it("a cancelled confirm keeps the last refusal on the card — no retry, no erased cause", async () => {
     providers = [provider()];
-    api.DELETE.mockImplementation(async () => ({
-      error: { detail: "the provider still has models pointed at it" },
-      response: new Response(null, { status: 409 }),
-    }));
+    api.DELETE.mockImplementation(async () =>
+      reply.delete("/api/settings/providers/{provider_id}", 409, {
+        detail: { code: "provider-has-models", detail: "the provider still has models pointed at it" },
+      }),
+    );
     renderPage();
     await screen.findAllByTestId("task-row");
     fireEvent.click(screen.getAllByRole("button", { name: de["settings.ai.provider.remove"] })[0]);
@@ -646,10 +652,11 @@ describe("the provider section — masks, the key-once moment, the guards", () =
 
   it("a refused delete keeps exactly one cause across a retry", async () => {
     providers = [provider()];
-    api.DELETE.mockImplementation(async () => ({
-      error: { detail: "the provider still has models pointed at it" },
-      response: new Response(null, { status: 409 }),
-    }));
+    api.DELETE.mockImplementation(async () =>
+      reply.delete("/api/settings/providers/{provider_id}", 409, {
+        detail: { code: "provider-has-models", detail: "the provider still has models pointed at it" },
+      }),
+    );
     renderPage();
     await screen.findAllByTestId("task-row");
     fireEvent.click(screen.getAllByRole("button", { name: de["settings.ai.provider.remove"] })[0]);
@@ -669,9 +676,11 @@ describe("the provider section — masks, the key-once moment, the guards", () =
     api.DELETE.mockImplementation(async () => {
       attempt += 1;
       if (attempt === 1) {
-        return { error: { detail: "the provider still has models pointed at it" }, response: new Response(null, { status: 409 }) };
+        return reply.delete("/api/settings/providers/{provider_id}", 409, {
+          detail: { code: "provider-has-models", detail: "the provider still has models pointed at it" },
+        });
       }
-      return { response: ok(204) };
+      return reply.delete("/api/settings/providers/{provider_id}", 204, undefined);
     });
     renderPage();
     await screen.findAllByTestId("task-row");
@@ -715,10 +724,9 @@ describe("the provider section — masks, the key-once moment, the guards", () =
     providers = [provider()];
     api.DELETE.mockImplementation(async (path: string) => {
       if (path === "/api/settings/providers/{provider_id}") {
-        return {
-          error: { detail: "the provider still has models pointed at it: Cloud-Schreiber" },
-          response: new Response(null, { status: 409 }),
-        };
+        return reply.delete("/api/settings/providers/{provider_id}", 409, {
+          detail: { code: "provider-has-models", detail: "the provider still has models pointed at it" },
+        });
       }
       throw new Error(`unexpected DELETE: ${path}`);
     });
@@ -745,16 +753,13 @@ describe("the provider section — masks, the key-once moment, the guards", () =
     ];
     api.DELETE.mockImplementation(async (path: string) => {
       if (path === "/api/settings/providers/{provider_id}") {
-        return {
-          error: {
-            detail: {
-              code: "provider-has-models",
-              detail: "the provider still has models pointed at it",
-              models: ["gpt-5.4", "lokal-model", "bare-model"],
-            },
+        return reply.delete("/api/settings/providers/{provider_id}", 409, {
+          detail: {
+            code: "provider-has-models",
+            detail: "the provider still has models pointed at it",
+            models: ["gpt-5.4", "lokal-model", "bare-model"],
           },
-          response: new Response(null, { status: 409 }),
-        };
+        });
       }
       throw new Error(`unexpected DELETE: ${path}`);
     });
@@ -785,16 +790,13 @@ describe("the provider section — masks, the key-once moment, the guards", () =
     ];
     api.DELETE.mockImplementation(async (path: string) => {
       if (path === "/api/settings/providers/{provider_id}") {
-        return {
-          error: {
-            detail: {
-              code: "provider-has-models",
-              detail: "the provider still has models pointed at it",
-              models: ["gpt-5.4"],
-            },
+        return reply.delete("/api/settings/providers/{provider_id}", 409, {
+          detail: {
+            code: "provider-has-models",
+            detail: "the provider still has models pointed at it",
+            models: ["gpt-5.4"],
           },
-          response: new Response(null, { status: 409 }),
-        };
+        });
       }
       throw new Error(`unexpected DELETE: ${path}`);
     });
@@ -814,7 +816,7 @@ describe("the provider section — masks, the key-once moment, the guards", () =
     providers = [provider()];
     api.DELETE.mockImplementation(async (path: string) => {
       if (path === "/api/settings/providers/{provider_id}") {
-        return { error: { detail: "the key store refused" }, response: new Response(null, { status: 503 }) };
+        return reply.delete("/api/settings/providers/{provider_id}", 503, { detail: "the key store refused" });
       }
       throw new Error(`unexpected DELETE: ${path}`);
     });
@@ -830,7 +832,7 @@ describe("the provider section — masks, the key-once moment, the guards", () =
     providers = [provider()];
     api.PATCH.mockImplementation(async (path: string) => {
       if (path === "/api/settings/providers/{provider_id}") {
-        return { data: provider(), response: ok() };
+        return reply.patch("/api/settings/providers/{provider_id}", 200, provider());
       }
       throw new Error(`unexpected PATCH: ${path}`);
     });
@@ -854,18 +856,15 @@ describe("the provider section — masks, the key-once moment, the guards", () =
     providers = [provider()];
     api.PATCH.mockImplementation(async (path: string) => {
       if (path === "/api/settings/providers/{provider_id}") {
-        return {
-          error: {
-            detail: [
-              {
-                loc: ["body", "base_url"],
-                msg: "a openai-chat provider at a non-local endpoint refuses http://",
-                type: "value_error.cleartext_refused",
-              },
-            ],
-          },
-          response: new Response(null, { status: 422 }),
-        };
+        return reply.patch("/api/settings/providers/{provider_id}", 422, {
+          detail: [
+            {
+              loc: ["body", "base_url"],
+              msg: "a openai-chat provider at a non-local endpoint refuses http://",
+              type: "value_error.cleartext_refused",
+            },
+          ],
+        });
       }
       throw new Error(`unexpected PATCH: ${path}`);
     });
@@ -916,7 +915,7 @@ describe("the modelle section — defaults, test faces, discovery, the delete", 
     expect(cards[0]?.textContent).not.toContain(de["settings.ai.models.remove"]);
     expect(cards[1]?.textContent).toContain(de["settings.ai.models.remove"]);
     api.PATCH.mockImplementation(async (path: string) => {
-      if (path === "/api/settings/models/{model_id}") return { data: model(), response: ok() };
+      if (path === "/api/settings/models/{model_id}") return reply.patch("/api/settings/models/{model_id}", 200, model());
       throw new Error(`unexpected PATCH: ${path}`);
     });
     fireEvent.click(screen.getByRole("button", { name: de["settings.ai.models.makeDefault"] }));
@@ -929,15 +928,12 @@ describe("the modelle section — defaults, test faces, discovery, the delete", 
   it("a coded default-profile refusal says the model is the default — not the provider guard", async () => {
     api.PATCH.mockImplementation(async (path: string) => {
       if (path === "/api/settings/models/{model_id}") {
-        return {
-          error: {
-            detail: {
-              code: "default-profile",
-              detail: "another swap made its model the default at the same moment",
-            },
+        return reply.patch("/api/settings/models/{model_id}", 409, {
+          detail: {
+            code: "default-profile",
+            detail: "another swap made its model the default at the same moment",
           },
-          response: new Response(null, { status: 409 }),
-        };
+        });
       }
       throw new Error(`unexpected PATCH: ${path}`);
     });
@@ -963,8 +959,8 @@ describe("the modelle section — defaults, test faces, discovery, the delete", 
     let fail = false;
     api.POST.mockImplementation(async (path: string) => {
       if (path === "/api/settings/models/{model_id}/test") {
-        if (fail) return { data: { ok: false, error: "401 vom Endpunkt", latency_ms: 12 }, response: ok() };
-        return { data: { ok: true, error: null, latency_ms: 234 }, response: ok() };
+        if (fail) return reply.post("/api/settings/models/{model_id}/test", 200, { ok: false, error: "401 vom Endpunkt", latency_ms: 12 });
+        return reply.post("/api/settings/models/{model_id}/test", 200, { ok: true, error: null, latency_ms: 234 });
       }
       throw new Error(`unexpected POST: ${path}`);
     });
@@ -983,18 +979,18 @@ describe("the modelle section — defaults, test faces, discovery, the delete", 
   it("the register form's discovery: the ids answer, the 502 wears the unreachable family, the fake's 409 its own", async () => {
     api.GET.mockImplementation(async (path: string) => {
       if (path === "/api/settings/providers/{provider_id}/models") {
-        return { data: ["gpt-5.4", "gpt-5.4-mini", "gpt-5-nano"], response: ok() };
+        return reply.get("/api/settings/providers/{provider_id}/models", 200, ["gpt-5.4", "gpt-5.4-mini", "gpt-5-nano"]);
       }
-      if (path === "/api/settings/providers") return { data: providers, response: ok() };
-      if (path === "/api/settings/presets") return { data: presets, response: ok() };
-      if (path === "/api/settings/models") return { data: models, response: ok() };
-      if (path === "/api/settings/assignments") return { data: assignments, response: ok() };
-      if (path === "/api/settings/tasks") return { data: tasks, response: ok() };
-      if (path === "/api/settings/driver") return { data: { kind: "fake", fakeAllowed: true }, response: ok() };
-      if (path === "/api/writing/novels") return { data: novels, response: ok() };
-      if (path === "/api/settings/embedding-catalog") return { data: embeddingCatalog, response: ok() };
-      if (path === "/api/settings/embedding-profiles") return { data: embeddingProfiles, response: ok() };
-      if (path === "/api/knowledge/embedding") return { data: embeddingState, response: ok() };
+      if (path === "/api/settings/providers") return reply.get("/api/settings/providers", 200, providers);
+      if (path === "/api/settings/presets") return reply.get("/api/settings/presets", 200, presets);
+      if (path === "/api/settings/models") return reply.get("/api/settings/models", 200, models);
+      if (path === "/api/settings/assignments") return reply.get("/api/settings/assignments", 200, assignments);
+      if (path === "/api/settings/tasks") return reply.get("/api/settings/tasks", 200, tasks);
+      if (path === "/api/settings/driver") return reply.get("/api/settings/driver", 200, { kind: "fake", fakeAllowed: true });
+      if (path === "/api/writing/novels") return reply.get("/api/writing/novels", 200, novels);
+      if (path === "/api/settings/embedding-catalog") return reply.get("/api/settings/embedding-catalog", 200, embeddingCatalog);
+      if (path === "/api/settings/embedding-profiles") return reply.get("/api/settings/embedding-profiles", 200, embeddingProfiles);
+      if (path === "/api/knowledge/embedding") return reply.get("/api/knowledge/embedding", 200, embeddingState);
       throw new Error(`unexpected GET: ${path}`);
     });
     renderPage();
@@ -1007,18 +1003,18 @@ describe("the modelle section — defaults, test faces, discovery, the delete", 
     // The 502: the endpoint did not answer.
     api.GET.mockImplementation(async (path: string) => {
       if (path === "/api/settings/providers/{provider_id}/models") {
-        return { error: { detail: "model discovery failed" }, response: new Response(null, { status: 502 }) };
+        return reply.get("/api/settings/providers/{provider_id}/models", 502, { detail: "model discovery failed" });
       }
-      if (path === "/api/settings/providers") return { data: providers, response: ok() };
-      if (path === "/api/settings/presets") return { data: presets, response: ok() };
-      if (path === "/api/settings/models") return { data: models, response: ok() };
-      if (path === "/api/settings/assignments") return { data: assignments, response: ok() };
-      if (path === "/api/settings/tasks") return { data: tasks, response: ok() };
-      if (path === "/api/settings/driver") return { data: { kind: "fake", fakeAllowed: true }, response: ok() };
-      if (path === "/api/writing/novels") return { data: novels, response: ok() };
-      if (path === "/api/settings/embedding-catalog") return { data: embeddingCatalog, response: ok() };
-      if (path === "/api/settings/embedding-profiles") return { data: embeddingProfiles, response: ok() };
-      if (path === "/api/knowledge/embedding") return { data: embeddingState, response: ok() };
+      if (path === "/api/settings/providers") return reply.get("/api/settings/providers", 200, providers);
+      if (path === "/api/settings/presets") return reply.get("/api/settings/presets", 200, presets);
+      if (path === "/api/settings/models") return reply.get("/api/settings/models", 200, models);
+      if (path === "/api/settings/assignments") return reply.get("/api/settings/assignments", 200, assignments);
+      if (path === "/api/settings/tasks") return reply.get("/api/settings/tasks", 200, tasks);
+      if (path === "/api/settings/driver") return reply.get("/api/settings/driver", 200, { kind: "fake", fakeAllowed: true });
+      if (path === "/api/writing/novels") return reply.get("/api/writing/novels", 200, novels);
+      if (path === "/api/settings/embedding-catalog") return reply.get("/api/settings/embedding-catalog", 200, embeddingCatalog);
+      if (path === "/api/settings/embedding-profiles") return reply.get("/api/settings/embedding-profiles", 200, embeddingProfiles);
+      if (path === "/api/knowledge/embedding") return reply.get("/api/knowledge/embedding", 200, embeddingState);
       throw new Error(`unexpected GET: ${path}`);
     });
     fireEvent.click(screen.getByRole("button", { name: de["settings.ai.models.discover"] }));
@@ -1028,18 +1024,18 @@ describe("the modelle section — defaults, test faces, discovery, the delete", 
     fireEvent.change(screen.getByLabelText(de["settings.ai.models.registerProvider"]), { target: { value: "prov-local" } });
     api.GET.mockImplementation(async (path: string) => {
       if (path === "/api/settings/providers/{provider_id}/models") {
-        return { error: { detail: "the provider has no endpoint" }, response: new Response(null, { status: 409 }) };
+        return reply.get("/api/settings/providers/{provider_id}/models", 409, { detail: "a fake provider has no endpoint to discover models on" });
       }
-      if (path === "/api/settings/providers") return { data: providers, response: ok() };
-      if (path === "/api/settings/presets") return { data: presets, response: ok() };
-      if (path === "/api/settings/models") return { data: models, response: ok() };
-      if (path === "/api/settings/assignments") return { data: assignments, response: ok() };
-      if (path === "/api/settings/tasks") return { data: tasks, response: ok() };
-      if (path === "/api/settings/driver") return { data: { kind: "fake", fakeAllowed: true }, response: ok() };
-      if (path === "/api/writing/novels") return { data: novels, response: ok() };
-      if (path === "/api/settings/embedding-catalog") return { data: embeddingCatalog, response: ok() };
-      if (path === "/api/settings/embedding-profiles") return { data: embeddingProfiles, response: ok() };
-      if (path === "/api/knowledge/embedding") return { data: embeddingState, response: ok() };
+      if (path === "/api/settings/providers") return reply.get("/api/settings/providers", 200, providers);
+      if (path === "/api/settings/presets") return reply.get("/api/settings/presets", 200, presets);
+      if (path === "/api/settings/models") return reply.get("/api/settings/models", 200, models);
+      if (path === "/api/settings/assignments") return reply.get("/api/settings/assignments", 200, assignments);
+      if (path === "/api/settings/tasks") return reply.get("/api/settings/tasks", 200, tasks);
+      if (path === "/api/settings/driver") return reply.get("/api/settings/driver", 200, { kind: "fake", fakeAllowed: true });
+      if (path === "/api/writing/novels") return reply.get("/api/writing/novels", 200, novels);
+      if (path === "/api/settings/embedding-catalog") return reply.get("/api/settings/embedding-catalog", 200, embeddingCatalog);
+      if (path === "/api/settings/embedding-profiles") return reply.get("/api/settings/embedding-profiles", 200, embeddingProfiles);
+      if (path === "/api/knowledge/embedding") return reply.get("/api/knowledge/embedding", 200, embeddingState);
       throw new Error(`unexpected GET: ${path}`);
     });
     fireEvent.click(screen.getByRole("button", { name: de["settings.ai.models.discover"] }));
@@ -1049,7 +1045,7 @@ describe("the modelle section — defaults, test faces, discovery, the delete", 
 
   it("a registered model rides POST /models and the cascade family re-asks", async () => {
     api.POST.mockImplementation(async (path: string) => {
-      if (path === "/api/settings/models") return { data: model({ id: "m-9", name: "Neu" }), response: ok(201) };
+      if (path === "/api/settings/models") return reply.post("/api/settings/models", 201, model({ id: "m-9", name: "Neu" }));
       throw new Error(`unexpected POST: ${path}`);
     });
     renderPage();
@@ -1069,7 +1065,7 @@ describe("the modelle section — defaults, test faces, discovery, the delete", 
   it("a refused registration (422) keeps the form's answers", async () => {
     api.POST.mockImplementation(async (path: string) => {
       if (path === "/api/settings/models") {
-        return { error: { detail: [{ loc: ["body", "provider_id"], msg: "not yours" }] }, response: new Response(null, { status: 422 }) };
+        return reply.post("/api/settings/models", 422, { detail: [{ loc: ["body", "provider_id"], msg: "not yours", type: "value_error" }] });
       }
       throw new Error(`unexpected POST: ${path}`);
     });
@@ -1091,9 +1087,9 @@ describe("the modelle section — defaults, test faces, discovery, the delete", 
     providers = [];
     api.POST.mockImplementation(async (path: string) => {
       if (path === "/api/settings/providers") {
-        return { data: { ...provider({ id: "prov-2", name: "Erster" }), api_key: "sk-first-key" }, response: ok(201) };
+        return reply.post("/api/settings/providers", 201, { ...provider({ id: "prov-2", name: "Erster" }), api_key: "sk-first-key" });
       }
-      if (path === "/api/settings/models") return { data: model({ id: "m-9", name: "Neu" }), response: ok(201) };
+      if (path === "/api/settings/models") return reply.post("/api/settings/models", 201, model({ id: "m-9", name: "Neu" }));
       throw new Error(`unexpected POST: ${path}`);
     });
     renderPage();
@@ -1176,7 +1172,7 @@ describe("the aufgaben rows — the cascade's honest faces", () => {
   it("the model remove asks first — the dialog names the model and its consequence", async () => {
     models = [model(), model({ id: "m-2", name: "Zweit", is_default: false })];
     api.DELETE.mockImplementation(async (path: string) => {
-      if (path === "/api/settings/models/{model_id}") return { response: ok(204) };
+      if (path === "/api/settings/models/{model_id}") return reply.delete("/api/settings/models/{model_id}", 204, undefined);
       throw new Error(`unexpected DELETE: ${path}`);
     });
     renderPage();
@@ -1203,9 +1199,9 @@ describe("the aufgaben rows — the cascade's honest faces", () => {
       if (path !== "/api/settings/models/{model_id}") throw new Error(`unexpected DELETE: ${path}`);
       attempt += 1;
       if (attempt === 1) {
-        return { error: { detail: "the write died" }, response: new Response(null, { status: 500 }) };
+        return reply.delete("/api/settings/models/{model_id}", 500, undefined);
       }
-      return { response: ok(204) };
+      return reply.delete("/api/settings/models/{model_id}", 204, undefined);
     });
     renderPage();
     await screen.findAllByTestId("task-row");
@@ -1237,7 +1233,7 @@ describe("the aufgaben rows — the cascade's honest faces", () => {
     ];
     models = [model(), model({ id: "m-2", name: "Bound", is_default: false })];
     api.DELETE.mockImplementation(async (path: string) => {
-      if (path === "/api/settings/models/{model_id}") return { response: ok(204) };
+      if (path === "/api/settings/models/{model_id}") return reply.delete("/api/settings/models/{model_id}", 204, undefined);
       throw new Error(`unexpected DELETE: ${path}`);
     });
     renderPage();
@@ -1278,12 +1274,12 @@ describe("the aufgaben rows — the cascade's honest faces", () => {
     models = [model(), model({ id: "m-2", name: "Bound", is_default: false })];
     api.PUT.mockImplementation(async (path: string) => {
       if (path === "/api/settings/assignments/{task_key}") {
-        return { error: { detail: "the write died behind the wire" }, response: new Response(null, { status: 500 }) };
+        return reply.put("/api/settings/assignments/{task_key}", 500, undefined);
       }
       throw new Error(`unexpected PUT: ${path}`);
     });
     api.DELETE.mockImplementation(async (path: string) => {
-      if (path === "/api/settings/models/{model_id}") return { response: ok(204) };
+      if (path === "/api/settings/models/{model_id}") return reply.delete("/api/settings/models/{model_id}", 204, undefined);
       throw new Error(`unexpected DELETE: ${path}`);
     });
     renderPage();
@@ -1316,11 +1312,13 @@ describe("the aufgaben rows — the cascade's honest faces", () => {
     models = [model(), model({ id: "m-2", name: "Zweit", is_default: false })];
     api.PUT.mockImplementation(async (path: string) => {
       if (path === "/api/settings/assignments/{task_key}") {
-        const [, init] = api.PUT.mock.calls.at(-1) as unknown as [string, { body: Record<string, unknown> }];
-        return {
-          data: { task_key: "writing.continuation", profile_id: init.body.profile_id, output_profile: init.body.output_profile, output_profile_custom: null },
-          response: ok(),
-        };
+        const [, init] = api.PUT.mock.calls.at(-1) as unknown as [string, { body: { profile_id: string | null; output_profile: string | number } }];
+        return reply.put("/api/settings/assignments/{task_key}", 200, {
+          task_key: "writing.continuation",
+          profile_id: init.body.profile_id,
+          output_profile: init.body.output_profile as string,
+          output_profile_custom: null,
+        });
       }
       throw new Error(`unexpected PUT: ${path}`);
     });
@@ -1341,10 +1339,12 @@ describe("the aufgaben rows — the cascade's honest faces", () => {
         // The real backend's echo: a cleared assignment stores nothing —
         // profile_id null and the default profile answer, whatever the
         // save carried (the router's own rule).
-        return {
-          data: { task_key: "chat.ask", profile_id: null, output_profile: "balanced", output_profile_custom: null },
-          response: ok(),
-        };
+        return reply.put("/api/settings/assignments/{task_key}", 200, {
+          task_key: "chat.ask",
+          profile_id: null,
+          output_profile: "balanced",
+          output_profile_custom: null,
+        });
       }
       throw new Error(`unexpected PUT: ${path}`);
     });
@@ -1380,16 +1380,13 @@ describe("the aufgaben rows — the cascade's honest faces", () => {
     models = [model(), model({ id: "m-2", name: "Zweit", is_default: false })];
     api.PUT.mockImplementation(async (path: string) => {
       if (path === "/api/settings/assignments/{task_key}") {
-        const [, init] = api.PUT.mock.calls.at(-1) as unknown as [string, { body: Record<string, unknown> }];
-        return {
-          data: {
-            task_key: "writing.continuation",
-            profile_id: init.body.profile_id,
-            output_profile: typeof init.body.output_profile === "number" ? "custom" : init.body.output_profile,
-            output_profile_custom: typeof init.body.output_profile === "number" ? init.body.output_profile : null,
-          },
-          response: ok(),
-        };
+        const [, init] = api.PUT.mock.calls.at(-1) as unknown as [string, { body: { profile_id: string | null; output_profile: string | number } }];
+        return reply.put("/api/settings/assignments/{task_key}", 200, {
+          task_key: "writing.continuation",
+          profile_id: init.body.profile_id,
+          output_profile: typeof init.body.output_profile === "number" ? "custom" : init.body.output_profile,
+          output_profile_custom: typeof init.body.output_profile === "number" ? init.body.output_profile : null,
+        });
       }
       throw new Error(`unexpected PUT: ${path}`);
     });
@@ -1429,16 +1426,13 @@ describe("the aufgaben rows — the cascade's honest faces", () => {
     ];
     api.PUT.mockImplementation(async (path: string) => {
       if (path === "/api/settings/assignments/{task_key}") {
-        const [, init] = api.PUT.mock.calls.at(-1) as unknown as [string, { body: Record<string, unknown> }];
-        return {
-          data: {
-            task_key: "writing.continuation",
-            profile_id: init.body.profile_id,
-            output_profile: typeof init.body.output_profile === "number" ? "custom" : init.body.output_profile,
-            output_profile_custom: typeof init.body.output_profile === "number" ? init.body.output_profile : null,
-          },
-          response: ok(),
-        };
+        const [, init] = api.PUT.mock.calls.at(-1) as unknown as [string, { body: { profile_id: string | null; output_profile: string | number } }];
+        return reply.put("/api/settings/assignments/{task_key}", 200, {
+          task_key: "writing.continuation",
+          profile_id: init.body.profile_id,
+          output_profile: typeof init.body.output_profile === "number" ? "custom" : init.body.output_profile,
+          output_profile_custom: typeof init.body.output_profile === "number" ? init.body.output_profile : null,
+        });
       }
       throw new Error(`unexpected PUT: ${path}`);
     });
@@ -1477,16 +1471,13 @@ describe("the aufgaben rows — the cascade's honest faces", () => {
     ];
     api.PUT.mockImplementation(async (path: string) => {
       if (path === "/api/settings/assignments/{task_key}") {
-        const [, init] = api.PUT.mock.calls.at(-1) as unknown as [string, { body: Record<string, unknown> }];
-        return {
-          data: {
-            task_key: "writing.continuation",
-            profile_id: init.body.profile_id,
-            output_profile: typeof init.body.output_profile === "number" ? "custom" : init.body.output_profile,
-            output_profile_custom: typeof init.body.output_profile === "number" ? init.body.output_profile : null,
-          },
-          response: ok(),
-        };
+        const [, init] = api.PUT.mock.calls.at(-1) as unknown as [string, { body: { profile_id: string | null; output_profile: string | number } }];
+        return reply.put("/api/settings/assignments/{task_key}", 200, {
+          task_key: "writing.continuation",
+          profile_id: init.body.profile_id,
+          output_profile: typeof init.body.output_profile === "number" ? "custom" : init.body.output_profile,
+          output_profile_custom: typeof init.body.output_profile === "number" ? init.body.output_profile : null,
+        });
       }
       throw new Error(`unexpected PUT: ${path}`);
     });
@@ -1517,11 +1508,13 @@ describe("the aufgaben rows — the cascade's honest faces", () => {
     models = [model()];
     api.PUT.mockImplementation(async (path: string) => {
       if (path === "/api/settings/assignments/{task_key}") {
-        const [, init] = api.PUT.mock.calls.at(-1) as unknown as [string, { body: Record<string, unknown> }];
-        return {
-          data: { task_key: "writing.continuation", profile_id: init.body.profile_id, output_profile: init.body.output_profile, output_profile_custom: null },
-          response: ok(),
-        };
+        const [, init] = api.PUT.mock.calls.at(-1) as unknown as [string, { body: { profile_id: string | null; output_profile: string | number } }];
+        return reply.put("/api/settings/assignments/{task_key}", 200, {
+          task_key: "writing.continuation",
+          profile_id: init.body.profile_id,
+          output_profile: init.body.output_profile as string,
+          output_profile_custom: null,
+        });
       }
       throw new Error(`unexpected PUT: ${path}`);
     });
@@ -1537,11 +1530,13 @@ describe("the aufgaben rows — the cascade's honest faces", () => {
     assignments = [{ task_key: "writing.continuation", profile_id: "m-1", output_profile: "balanced", output_profile_custom: null }];
     api.PUT.mockImplementation(async (path: string) => {
       if (path === "/api/settings/assignments/{task_key}") {
-        const [, init] = api.PUT.mock.calls.at(-1) as unknown as [string, { body: Record<string, unknown> }];
-        return {
-          data: { task_key: "writing.continuation", profile_id: init.body.profile_id, output_profile: "custom", output_profile_custom: init.body.output_profile },
-          response: ok(),
-        };
+        const [, init] = api.PUT.mock.calls.at(-1) as unknown as [string, { body: { profile_id: string | null; output_profile: string | number } }];
+        return reply.put("/api/settings/assignments/{task_key}", 200, {
+          task_key: "writing.continuation",
+          profile_id: init.body.profile_id,
+          output_profile: "custom",
+          output_profile_custom: init.body.output_profile as number,
+        });
       }
       throw new Error(`unexpected PUT: ${path}`);
     });
@@ -1590,7 +1585,7 @@ describe("the aufgaben rows — the cascade's honest faces", () => {
     ];
     api.PUT.mockImplementation(async (path: string) => {
       if (path === "/api/settings/assignments/{task_key}") {
-        return { error: { detail: "the write died behind the wire" }, response: new Response(null, { status: 500 }) };
+        return reply.put("/api/settings/assignments/{task_key}", 500, undefined);
       }
       throw new Error(`unexpected PUT: ${path}`);
     });
@@ -1616,7 +1611,7 @@ describe("the aufgaben rows — the cascade's honest faces", () => {
     ];
     api.PUT.mockImplementation(async (path: string) => {
       if (path === "/api/settings/assignments/{task_key}") {
-        return { error: { detail: "the write died behind the wire" }, response: new Response(null, { status: 500 }) };
+        return reply.put("/api/settings/assignments/{task_key}", 500, undefined);
       }
       throw new Error(`unexpected PUT: ${path}`);
     });
@@ -1641,10 +1636,9 @@ describe("the aufgaben rows — the cascade's honest faces", () => {
     ];
     api.PUT.mockImplementation(async (path: string) => {
       if (path === "/api/settings/assignments/{task_key}") {
-        return {
-          error: { detail: [{ loc: ["body", "output_profile"], msg: "above the model's stored ceiling" }] },
-          response: new Response(null, { status: 422 }),
-        };
+        return reply.put("/api/settings/assignments/{task_key}", 422, {
+          detail: [{ loc: ["body", "output_profile"], msg: "above the model's stored ceiling", type: "value_error" }],
+        });
       }
       throw new Error(`unexpected PUT: ${path}`);
     });
@@ -1674,16 +1668,13 @@ describe("the aufgaben rows — the cascade's honest faces", () => {
     ];
     api.PUT.mockImplementation(async (path: string) => {
       if (path === "/api/settings/assignments/{task_key}") {
-        const [, init] = api.PUT.mock.calls.at(-1) as unknown as [string, { body: Record<string, unknown> }];
-        return {
-          data: {
-            task_key: "writing.continuation",
-            profile_id: init.body.profile_id,
-            output_profile: typeof init.body.output_profile === "number" ? "custom" : init.body.output_profile,
-            output_profile_custom: typeof init.body.output_profile === "number" ? init.body.output_profile : null,
-          },
-          response: ok(),
-        };
+        const [, init] = api.PUT.mock.calls.at(-1) as unknown as [string, { body: { profile_id: string | null; output_profile: string | number } }];
+        return reply.put("/api/settings/assignments/{task_key}", 200, {
+          task_key: "writing.continuation",
+          profile_id: init.body.profile_id,
+          output_profile: typeof init.body.output_profile === "number" ? "custom" : init.body.output_profile,
+          output_profile_custom: typeof init.body.output_profile === "number" ? init.body.output_profile : null,
+        });
       }
       throw new Error(`unexpected PUT: ${path}`);
     });
@@ -1724,17 +1715,14 @@ describe("the aufgaben rows — the cascade's honest faces", () => {
     ];
     api.PUT.mockImplementation(async (path: string) => {
       if (path === "/api/settings/assignments/{task_key}") {
-        return {
-          error: {
-            detail: {
-              code: "output-profile",
-              detail: "an output of 4096 tokens above the model's catalog limit of 2048",
-              field: "output_profile",
-              limit: 2_048,
-            },
+        return reply.put("/api/settings/assignments/{task_key}", 422, {
+          detail: {
+            code: "output-profile",
+            detail: "an output of 4096 tokens above the model's catalog limit of 2048",
+            field: "output_profile",
+            limit: 2_048,
           },
-          response: new Response(null, { status: 422 }),
-        };
+        });
       }
       throw new Error(`unexpected PUT: ${path}`);
     });
@@ -1757,10 +1745,9 @@ describe("the aufgaben rows — the cascade's honest faces", () => {
     assignments = [{ task_key: "writing.continuation", profile_id: "m-1", output_profile: "balanced", output_profile_custom: null }];
     api.PUT.mockImplementation(async (path: string) => {
       if (path === "/api/settings/assignments/{task_key}") {
-        return {
-          error: { detail: [{ loc: ["body", "output_profile"], msg: "above the model's stored ceiling" }] },
-          response: new Response(null, { status: 422 }),
-        };
+        return reply.put("/api/settings/assignments/{task_key}", 422, {
+          detail: [{ loc: ["body", "output_profile"], msg: "above the model's stored ceiling", type: "value_error" }],
+        });
       }
       throw new Error(`unexpected PUT: ${path}`);
     });
@@ -1879,7 +1866,7 @@ describe("the system diagnose — only what the reads answer", () => {
   it("a model's stored failure gets its card, with the code and the real retest", async () => {
     models = [model({ last_error_code: "auth", last_error_at: "2026-11-21T09:00:00Z" })];
     api.POST.mockImplementation(async (path: string) => {
-      if (path === "/api/settings/models/{model_id}/test") return { data: { ok: true, error: null, latency_ms: 42 }, response: ok() };
+      if (path === "/api/settings/models/{model_id}/test") return reply.post("/api/settings/models/{model_id}/test", 200, { ok: true, error: null, latency_ms: 42 });
       throw new Error(`unexpected POST: ${path}`);
     });
     renderPage();
@@ -1898,17 +1885,14 @@ describe("the system diagnose — only what the reads answer", () => {
     assignments = [{ task_key: "writing.continuation", profile_id: "m-1", output_profile: "balanced", output_profile_custom: null }];
     api.PUT.mockImplementation(async (path: string) => {
       if (path === "/api/settings/assignments/{task_key}") {
-        const [, init] = api.PUT.mock.calls.at(-1) as unknown as [string, { body: Record<string, unknown> }];
+        const [, init] = api.PUT.mock.calls.at(-1) as unknown as [string, { body: { profile_id: string | null; output_profile: string | number } }];
         const value = init.body.output_profile;
-        return {
-          data: {
-            task_key: "writing.continuation",
-            profile_id: init.body.profile_id,
-            output_profile: typeof value === "number" ? "custom" : value,
-            output_profile_custom: typeof value === "number" ? value : null,
-          },
-          response: ok(),
-        };
+        return reply.put("/api/settings/assignments/{task_key}", 200, {
+          task_key: "writing.continuation",
+          profile_id: init.body.profile_id,
+          output_profile: typeof value === "number" ? "custom" : value,
+          output_profile_custom: typeof value === "number" ? value : null,
+        });
       }
       throw new Error(`unexpected PUT: ${path}`);
     });
@@ -1955,17 +1939,14 @@ describe("the system diagnose — only what the reads answer", () => {
     assignments = [{ task_key: "writing.continuation", profile_id: "m-1", output_profile: "balanced", output_profile_custom: null }];
     api.PUT.mockImplementation(async (path: string) => {
       if (path === "/api/settings/assignments/{task_key}") {
-        const [, init] = api.PUT.mock.calls.at(-1) as unknown as [string, { body: Record<string, unknown> }];
+        const [, init] = api.PUT.mock.calls.at(-1) as unknown as [string, { body: { profile_id: string | null; output_profile: string | number } }];
         const value = init.body.output_profile;
-        return {
-          data: {
-            task_key: "writing.continuation",
-            profile_id: init.body.profile_id,
-            output_profile: typeof value === "number" ? "custom" : value,
-            output_profile_custom: typeof value === "number" ? value : null,
-          },
-          response: ok(),
-        };
+        return reply.put("/api/settings/assignments/{task_key}", 200, {
+          task_key: "writing.continuation",
+          profile_id: init.body.profile_id,
+          output_profile: typeof value === "number" ? "custom" : value,
+          output_profile_custom: typeof value === "number" ? value : null,
+        });
       }
       throw new Error(`unexpected PUT: ${path}`);
     });

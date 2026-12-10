@@ -18,6 +18,7 @@ from app.capabilities.knowledge.schemas import (
     ExtractionAccepted,
     ExtractionRequest,
     FindingRead,
+    JobLaneBusyBody,
     ReembedAccepted,
     RelationCreate,
     RelationPatch,
@@ -154,7 +155,17 @@ async def delete_document(document_id: UUID, service: ServiceDep) -> None:
         raise HTTPException(status_code=404, detail="document not found") from None
 
 
-@router.post("/reembed", response_model=ReembedAccepted, status_code=202)
+@router.post(
+    "/reembed",
+    response_model=ReembedAccepted,
+    status_code=202,
+    responses={
+        409: {
+            "model": JobLaneBusyBody,
+            "description": "A re-embed already holds the lane, naming its job",
+        }
+    },
+)
 async def reembed(service: EmbeddingServiceDep) -> ReembedAccepted:
     """Enqueue the re-embed: the job moves the corpus into the active
     generation; poll ``GET /api/jobs/{job_id}`` — the row's state and the

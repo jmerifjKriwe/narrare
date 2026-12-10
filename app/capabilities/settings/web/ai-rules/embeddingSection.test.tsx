@@ -24,33 +24,32 @@ vi.mock("@shell/lib/api/client", () => ({
   client: { GET: vi.fn(), POST: vi.fn(), PATCH: vi.fn(), PUT: vi.fn(), DELETE: vi.fn() },
 }));
 
-import { client } from "@shell/lib/api/client";
+import type { components } from "@shell/lib/api/schema";
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient, useDocumentsQuery } from "@shell/lib/query";
+import { apiMock, reply } from "@shell/lib/test/api";
 import { de } from "@shell/lib/test/catalogs";
 
 import { useEmbeddingActivateEntry, useEmbeddingState } from "../embeddingQuery";
 import { EmbeddingSection } from "./embeddingSection";
 
-const api = client as unknown as Record<
-  "GET" | "POST" | "PATCH" | "PUT" | "DELETE",
-  ReturnType<typeof vi.fn>
->;
+const api = apiMock();
 
 configure({ asyncUtilTimeout: 15_000 });
 vi.setConfig({ testTimeout: 25_000 });
 
-function ok(status = 200): Response {
-  return new Response(null, { status });
-}
+type CatalogEntry = components["schemas"]["CatalogEntryRead"];
+type EmbeddingProfile = components["schemas"]["EmbeddingProfileRead"];
+type EmbeddingState = components["schemas"]["EmbeddingStateRead"];
+type DownloadJob = components["schemas"]["JobRead"];
 
 /** The mock instance's rows — the three reads' baselines, overwritten per
  *  case. The shapes mirror the wire (the generated schema's reads). */
-let catalog: unknown[];
-let profiles: unknown[];
-let embeddingState: Record<string, unknown>;
+let catalog: CatalogEntry[];
+let profiles: EmbeddingProfile[];
+let embeddingState: EmbeddingState;
 
-function entry(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+function entry(overrides: Partial<CatalogEntry> = {}): CatalogEntry {
   return {
     id: "gemma-test",
     dimensions: 768,
@@ -73,7 +72,7 @@ function entry(overrides: Record<string, unknown> = {}): Record<string, unknown>
   };
 }
 
-function profile(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+function profile(overrides: Partial<EmbeddingProfile> = {}): EmbeddingProfile {
   return {
     id: "prof-1",
     name: "Lokales Modell",
@@ -96,7 +95,7 @@ function profile(overrides: Record<string, unknown> = {}): Record<string, unknow
   };
 }
 
-function freshState(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+function freshState(overrides: Partial<EmbeddingState> = {}): EmbeddingState {
   return {
     source: "none",
     profile_id: null,
@@ -113,10 +112,10 @@ function freshState(overrides: Record<string, unknown> = {}): Record<string, unk
  *  from the baselines above. */
 function scriptReads() {
   api.GET.mockImplementation(async (path: string, init?: { params?: { path?: Record<string, string> } }) => {
-    if (path === "/api/settings/embedding-catalog") return { data: catalog, response: ok() };
-    if (path === "/api/settings/embedding-profiles") return { data: profiles, response: ok() };
-    if (path === "/api/knowledge/embedding") return { data: embeddingState, response: ok() };
-    if (path === "/api/jobs/{job_id}") return { data: { id: init?.params?.path?.job_id, kind: "embedding-download", status: "done", progress: 100, error: null, result: {} }, response: ok() };
+    if (path === "/api/settings/embedding-catalog") return reply.get("/api/settings/embedding-catalog", 200, catalog);
+    if (path === "/api/settings/embedding-profiles") return reply.get("/api/settings/embedding-profiles", 200, profiles);
+    if (path === "/api/knowledge/embedding") return reply.get("/api/knowledge/embedding", 200, embeddingState);
+    if (path === "/api/jobs/{job_id}") return reply.get("/api/jobs/{job_id}", 200, { id: init?.params?.path?.job_id as string, kind: "embedding-download", status: "done", progress: 100, error: null, result: {} });
     throw new Error(`unexpected GET: ${path}`);
   });
 }
@@ -219,7 +218,7 @@ describe("the licence gate and the catalogue cards", () => {
     catalog = [entry({ state: "ready", license_accepted_at: "2026-12-05T10:00:00Z" })];
     api.POST.mockImplementation(async (path: string) => {
       if (path === "/api/settings/embedding-catalog/{entry_id}/activate") {
-        return { data: { profile: profile(), stale_documents: 0 }, response: ok() };
+        return reply.post("/api/settings/embedding-catalog/{entry_id}/activate", 200, { profile: profile(), stale_documents: 0 });
       }
       throw new Error(`unexpected POST: ${path}`);
     });
@@ -307,10 +306,11 @@ describe("the profile rows — the delete question and its refusals", () => {
   });
 
   it("a count-guard 409 wears the refusal family with the number", async () => {
-    api.DELETE.mockImplementation(async () => ({
-      error: { detail: { detail: "2 documents still embed with this profile", count: 2 } },
-      response: new Response(null, { status: 409 }),
-    }));
+    api.DELETE.mockImplementation(async () =>
+      reply.delete("/api/settings/embedding-profiles/{profile_id}", 409, {
+        detail: { detail: "2 documents still embed with this profile", count: 2 },
+      }),
+    );
     await renderSection();
     await screen.findByTestId("embedding-section");
     fireEvent.click(within(screen.getByTestId("embedding-profile-prof-1")).getByRole("button", { name: de["settings.ai.embedding.profiles.delete"] }));
@@ -321,10 +321,11 @@ describe("the profile rows — the delete question and its refusals", () => {
   });
 
   it("the active guard 409 names the fixed sentence (owner decision 3)", async () => {
-    api.DELETE.mockImplementation(async () => ({
-      error: { detail: "the profile is active; activate another profile before deleting it" },
-      response: new Response(null, { status: 409 }),
-    }));
+    api.DELETE.mockImplementation(async () =>
+      reply.delete("/api/settings/embedding-profiles/{profile_id}", 409, {
+        detail: "the profile is active; activate another profile before deleting it",
+      }),
+    );
     await renderSection();
     await screen.findByTestId("embedding-section");
     fireEvent.click(within(screen.getByTestId("embedding-profile-prof-1")).getByRole("button", { name: de["settings.ai.embedding.profiles.delete"] }));
@@ -346,10 +347,11 @@ describe("the profile rows — the delete question and its refusals", () => {
       profile({ id: "prof-1", name: "Erstes", embedded_documents: 2, is_active: false }),
       profile({ id: "prof-2", name: "Zweites", embedded_documents: 0, is_active: false }),
     ];
-    api.DELETE.mockImplementation(async () => ({
-      error: { detail: { detail: "2 documents still embed with this profile", count: 2 } },
-      response: new Response(null, { status: 409 }),
-    }));
+    api.DELETE.mockImplementation(async () =>
+      reply.delete("/api/settings/embedding-profiles/{profile_id}", 409, {
+        detail: { detail: "2 documents still embed with this profile", count: 2 },
+      }),
+    );
     await renderSection();
     const first = screen.getByTestId("embedding-profile-prof-1");
     const second = screen.getByTestId("embedding-profile-prof-2");
@@ -367,7 +369,7 @@ describe("the profile rows — the delete question and its refusals", () => {
   it("a landed delete removes the row and re-asks the family", async () => {
     profiles = [profile({ id: "prof-1", is_active: false, embedded_documents: 0 })];
     embeddingState = freshState({ source: "none" });
-    api.DELETE.mockImplementation(async () => ({ response: ok(204) }));
+    api.DELETE.mockImplementation(async () => reply.delete("/api/settings/embedding-profiles/{profile_id}", 204, undefined));
     await renderSection();
     fireEvent.click(within(screen.getByTestId("embedding-profile-prof-1")).getByRole("button", { name: de["settings.ai.embedding.profiles.delete"] }));
     // The read's next answer is pre-scripted: the write's invalidation
@@ -382,20 +384,27 @@ describe("the profile rows — the delete question and its refusals", () => {
     // 404 the gone profile, 503 the key store, the FK backstop's countless
     // 409 object: each its own family, the active guard's fixed sentence
     // reserved for the plain-string 409 that actually is it.
-    const families: Array<[Response, unknown, string]> = [
-      [new Response(null, { status: 404 }), { detail: "profile not found" }, de["errors.notFound"]],
-      [new Response(null, { status: 503 }), { detail: "the key store refused" }, de["errors.server"]],
+    const families = [
       [
-        new Response(null, { status: 409 }),
-        { detail: { detail: "the profile still embeds documents (the database refused the delete)" } },
+        reply.delete("/api/settings/embedding-profiles/{profile_id}", 404, { detail: "profile not found" }),
+        de["errors.notFound"],
+      ],
+      [
+        reply.delete("/api/settings/embedding-profiles/{profile_id}", 503, { detail: "the key store refused" }),
+        de["errors.server"],
+      ],
+      [
+        reply.delete("/api/settings/embedding-profiles/{profile_id}", 409, {
+          detail: { detail: "the profile still embeds documents (the database refused the delete)" },
+        }),
         de["errors.refused"],
       ],
     ];
     profiles = [profile({ id: "prof-1", is_active: false, embedded_documents: 0 })];
     embeddingState = freshState({ source: "none" });
     await renderSection();
-    for (const [response, error, expected] of families) {
-      api.DELETE.mockImplementation(async () => ({ error, response }));
+    for (const [answer, expected] of families) {
+      api.DELETE.mockImplementation(async () => answer);
       fireEvent.click(within(screen.getByTestId("embedding-profile-prof-1")).getByRole("button", { name: de["settings.ai.embedding.profiles.delete"] }));
       confirmDelete();
       await waitFor(() => expect(screen.getByTestId("embedding-delete-refusal").textContent).toBe(expected));
@@ -410,7 +419,7 @@ describe("the profile rows — the delete question and its refusals", () => {
     embeddingState = freshState({ source: "profile", profile_id: "prof-1", profile_name: "Lokales Modell", generation: "g-1" });
     api.POST.mockImplementation(async (path: string) => {
       if (path === "/api/settings/embedding-profiles/{profile_id}/test") {
-        return { error: { detail: "profile not found" }, response: new Response(null, { status: 404 }) };
+        return reply.post("/api/settings/embedding-profiles/{profile_id}/test", 404, { detail: "profile not found" });
       }
       throw new Error(`unexpected POST: ${path}`);
     });
@@ -433,7 +442,7 @@ describe("the profile rows — the delete question and its refusals", () => {
     embeddingState = freshState({ source: "none" });
     api.POST.mockImplementation(async (path: string) => {
       if (path === "/api/settings/embedding-profiles/{profile_id}/test") {
-        return { error: { detail: "profile not found" }, response: new Response(null, { status: 404 }) };
+        return reply.post("/api/settings/embedding-profiles/{profile_id}/test", 404, { detail: "profile not found" });
       }
       throw new Error(`unexpected POST: ${path}`);
     });
@@ -465,7 +474,7 @@ describe("the stale and job faces — the one collected ask", () => {
   it("a re-embed click posts once to the sources page's own endpoint", async () => {
     embeddingState = freshState({ source: "profile", profile_id: "prof-1", stale_documents: 36, total_documents: 36 });
     api.POST.mockImplementation(async (path: string) => {
-      if (path === "/api/knowledge/reembed") return { data: { job_id: "j-1" }, response: ok(202) };
+      if (path === "/api/knowledge/reembed") return reply.post("/api/knowledge/reembed", 202, { job_id: "j-1" });
       throw new Error(`unexpected POST: ${path}`);
     });
     scriptReads();
@@ -481,10 +490,9 @@ describe("the stale and job faces — the one collected ask", () => {
     embeddingState = freshState({ source: "profile", profile_id: "prof-1", stale_documents: 36, total_documents: 36 });
     api.POST.mockImplementation(async (path: string) => {
       if (path === "/api/knowledge/reembed") {
-        return {
-          error: { detail: { code: "job-lane-busy", job_id: "j-9" } },
-          response: new Response(null, { status: 409 }),
-        };
+        return reply.post("/api/knowledge/reembed", 409, {
+          detail: { code: "job-lane-busy", job_id: "j-9" },
+        });
       }
       throw new Error(`unexpected POST: ${path}`);
     });
@@ -517,7 +525,7 @@ describe("the endpoint form — probe by value, create once", () => {
   it("the probe tests by value: the probe path only, no profile POST", async () => {
     api.POST.mockImplementation(async (path: string) => {
       if (path === "/api/settings/embedding-profiles/probe") {
-        return { data: { ok: true, dimension: 768, latency_ms: 240, error: null }, response: ok() };
+        return reply.post("/api/settings/embedding-profiles/probe", 200, { ok: true, dimension: 768, latency_ms: 240, error: null });
       }
       throw new Error(`unexpected POST: ${path}`);
     });
@@ -534,7 +542,7 @@ describe("the endpoint form — probe by value, create once", () => {
   it("a create posts once and the profiles read re-asks (the invalidation)", async () => {
     const created = profile({ id: "prof-9", name: "Lokaler Ollama-Server", kind: "openai-compatible", base_url: "http://127.0.0.1:11434/v1", model: "nomic-embed-text", is_active: false, embedded_documents: 0 });
     api.POST.mockImplementation(async (path: string) => {
-      if (path === "/api/settings/embedding-profiles") return { data: created, response: ok(201) };
+      if (path === "/api/settings/embedding-profiles") return reply.post("/api/settings/embedding-profiles", 201, created);
       throw new Error(`unexpected POST: ${path}`);
     });
     await renderSection();
@@ -621,7 +629,7 @@ describe("the state read's poll — the job face progresses in place", () => {
       job: { id: "j-1", status: "running", progress: 33, error: null, total_documents: 36 },
     });
     api.GET.mockImplementation(async (path: string) => {
-      if (path === "/api/knowledge/embedding") return { data: embeddingState, response: ok() };
+      if (path === "/api/knowledge/embedding") return reply.get("/api/knowledge/embedding", 200, embeddingState);
       throw new Error(`unexpected GET: ${path}`);
     });
     const asks = () => api.GET.mock.calls.filter(([path]) => path === "/api/knowledge/embedding").length;
@@ -670,7 +678,7 @@ describe("the state read's poll — the job face progresses in place", () => {
   it("a read without a job never arms the poll", async () => {
     embeddingState = freshState({ source: "none" });
     api.GET.mockImplementation(async (path: string) => {
-      if (path === "/api/knowledge/embedding") return { data: embeddingState, response: ok() };
+      if (path === "/api/knowledge/embedding") return reply.get("/api/knowledge/embedding", 200, embeddingState);
       throw new Error(`unexpected GET: ${path}`);
     });
     const asks = () => api.GET.mock.calls.filter(([path]) => path === "/api/knowledge/embedding").length;
@@ -689,21 +697,21 @@ describe("the state read's poll — the job face progresses in place", () => {
 describe("the download ask and its poll — the card's own story", () => {
   /** The four reads' router with the jobs read answering from a mutable
    *  row, so a test flips the job's fate mid-flight. */
-  function scriptWithJob(jobAnswer: () => Record<string, unknown>) {
+  function scriptWithJob(jobAnswer: () => DownloadJob) {
     api.GET.mockImplementation(async (path: string) => {
-      if (path === "/api/settings/embedding-catalog") return { data: catalog, response: ok() };
-      if (path === "/api/settings/embedding-profiles") return { data: profiles, response: ok() };
-      if (path === "/api/knowledge/embedding") return { data: embeddingState, response: ok() };
-      if (path === "/api/jobs/{job_id}") return { data: jobAnswer(), response: ok() };
+      if (path === "/api/settings/embedding-catalog") return reply.get("/api/settings/embedding-catalog", 200, catalog);
+      if (path === "/api/settings/embedding-profiles") return reply.get("/api/settings/embedding-profiles", 200, profiles);
+      if (path === "/api/knowledge/embedding") return reply.get("/api/knowledge/embedding", 200, embeddingState);
+      if (path === "/api/jobs/{job_id}") return reply.get("/api/jobs/{job_id}", 200, jobAnswer());
       throw new Error(`unexpected GET: ${path}`);
     });
   }
 
   it("the ask arms the poll and the settled job flips the card to verified", async () => {
     catalog = [entry()];
-    let job: Record<string, unknown> = { id: "j-1", kind: "embedding-download", status: "running", progress: 40, error: null, result: {} };
+    let job: DownloadJob = { id: "j-1", kind: "embedding-download", status: "running", progress: 40, error: null, result: {} };
     api.POST.mockImplementation(async (path: string) => {
-      if (path === "/api/settings/embedding-catalog/{entry_id}/download") return { data: { job_id: "j-1" }, response: ok(202) };
+      if (path === "/api/settings/embedding-catalog/{entry_id}/download") return reply.post("/api/settings/embedding-catalog/{entry_id}/download", 202, { job_id: "j-1" });
       throw new Error(`unexpected POST: ${path}`);
     });
     scriptWithJob(() => job);
@@ -732,7 +740,7 @@ describe("the download ask and its poll — the card's own story", () => {
   it("a failed job turns the card to „Fehlgeschlagen“ with „Erneut versuchen“", async () => {
     catalog = [entry()];
     api.POST.mockImplementation(async (path: string) => {
-      if (path === "/api/settings/embedding-catalog/{entry_id}/download") return { data: { job_id: "j-1" }, response: ok(202) };
+      if (path === "/api/settings/embedding-catalog/{entry_id}/download") return reply.post("/api/settings/embedding-catalog/{entry_id}/download", 202, { job_id: "j-1" });
       throw new Error(`unexpected POST: ${path}`);
     });
     scriptWithJob(() => ({ id: "j-1", kind: "embedding-download", status: "failed", progress: 60, error: "checksum mismatch", result: {} }));
@@ -750,7 +758,7 @@ describe("the download ask and its poll — the card's own story", () => {
     catalog = [entry({ license_requires_acceptance: false, license_id: "Apache-2.0", license_key: "settings.ai.embedding.license.apache" })];
     api.POST.mockImplementation(async (path: string) => {
       if (path === "/api/settings/embedding-catalog/{entry_id}/download") {
-        return { error: { detail: { code: "job-lane-busy", job_id: "j-9" } }, response: new Response(null, { status: 409 }) };
+        return reply.post("/api/settings/embedding-catalog/{entry_id}/download", 409, { detail: { code: "job-lane-busy", job_id: "j-9" } });
       }
       throw new Error(`unexpected POST: ${path}`);
     });
@@ -768,14 +776,17 @@ describe("the download ask and its poll — the card's own story", () => {
   it("a job read that answers nothing keeps the ask honest — downloading stands", async () => {
     catalog = [entry({ license_requires_acceptance: false })];
     api.POST.mockImplementation(async (path: string) => {
-      if (path === "/api/settings/embedding-catalog/{entry_id}/download") return { data: { job_id: "j-1" }, response: ok(202) };
+      if (path === "/api/settings/embedding-catalog/{entry_id}/download") return reply.post("/api/settings/embedding-catalog/{entry_id}/download", 202, { job_id: "j-1" });
       throw new Error(`unexpected POST: ${path}`);
     });
     api.GET.mockImplementation(async (path: string) => {
-      if (path === "/api/settings/embedding-catalog") return { data: catalog, response: ok() };
-      if (path === "/api/settings/embedding-profiles") return { data: profiles, response: ok() };
-      if (path === "/api/knowledge/embedding") return { data: embeddingState, response: ok() };
-      if (path === "/api/jobs/{job_id}") return { data: undefined, response: new Response(null, { status: 500 }) };
+      if (path === "/api/settings/embedding-catalog") return reply.get("/api/settings/embedding-catalog", 200, catalog);
+      if (path === "/api/settings/embedding-profiles") return reply.get("/api/settings/embedding-profiles", 200, profiles);
+      if (path === "/api/knowledge/embedding") return reply.get("/api/knowledge/embedding", 200, embeddingState);
+      if (path === "/api/jobs/{job_id}")
+        return reply.get("/api/jobs/{job_id}", 422, {
+          detail: [{ loc: ["path", "job_id"], msg: "job unavailable", type: "value_error" }],
+        });
       throw new Error(`unexpected GET: ${path}`);
     });
     await renderSection();
@@ -801,13 +812,13 @@ describe("the rows' asks — test, flip, and the family's re-asks", () => {
     embeddingState = freshState({ source: "none" });
     api.POST.mockImplementation(async (path: string) => {
       if (path === "/api/settings/embedding-profiles/{profile_id}/test") {
-        return { data: { ok: true, dimension: 768, latency_ms: 120, error: null }, response: ok() };
+        return reply.post("/api/settings/embedding-profiles/{profile_id}/test", 200, { ok: true, dimension: 768, latency_ms: 120, error: null });
       }
       throw new Error(`unexpected POST: ${path}`);
     });
     api.PATCH.mockImplementation(async (path: string) => {
       if (path === "/api/settings/embedding-profiles/{profile_id}") {
-        return { data: profile({ id: "prof-1", is_active: true }), response: ok() };
+        return reply.patch("/api/settings/embedding-profiles/{profile_id}", 200, profile({ id: "prof-1", is_active: true }));
       }
       throw new Error(`unexpected PATCH: ${path}`);
     });
@@ -836,7 +847,7 @@ describe("the rows' asks — test, flip, and the family's re-asks", () => {
     embeddingState = freshState({ source: "profile", profile_id: "prof-1", profile_name: "Lokales Modell", generation: "g-1" });
     api.POST.mockImplementation(async (path: string) => {
       if (path === "/api/settings/embedding-profiles/{profile_id}/test") {
-        return { data: { ok: true, dimension: 768, latency_ms: 90, error: null }, response: ok() };
+        return reply.post("/api/settings/embedding-profiles/{profile_id}/test", 200, { ok: true, dimension: 768, latency_ms: 90, error: null });
       }
       throw new Error(`unexpected POST: ${path}`);
     });
@@ -848,17 +859,17 @@ describe("the rows' asks — test, flip, and the family's re-asks", () => {
 
   it("a refused activation wears the section's notice form — localized, no internal text", async () => {
     catalog = [entry({ state: "ready", license_accepted_at: "2026-12-05T10:00:00Z" })];
-    let refusal: { error: unknown; response: Response } = {
+    let refusal:
+      | ReturnType<typeof reply.post<"/api/settings/embedding-catalog/{entry_id}/activate", 409>>
+      | ReturnType<typeof reply.post<"/api/settings/embedding-catalog/{entry_id}/activate", 404>> =
       // The not-ready 409's object detail: the wire's English never speaks.
-      error: {
+      reply.post("/api/settings/embedding-catalog/{entry_id}/activate", 409, {
         detail: {
           detail: "entry gemma-test is partial, not ready: onnx/model_quantized.onnx missing",
           state: "partial",
           problems: ["onnx/model_quantized.onnx missing"],
         },
-      },
-      response: new Response(null, { status: 409 }),
-    };
+      });
     api.POST.mockImplementation(async (path: string) => {
       if (path === "/api/settings/embedding-catalog/{entry_id}/activate") return refusal;
       throw new Error(`unexpected POST: ${path}`);
@@ -873,10 +884,9 @@ describe("the rows' asks — test, flip, and the family's re-asks", () => {
 
     // The unknown-entry 404 names the not-found family, the wire's English
     // with it out of the face.
-    refusal = {
-      error: { detail: "the catalog carries no entry named gemma-test" },
-      response: new Response(null, { status: 404 }),
-    };
+    refusal = reply.post("/api/settings/embedding-catalog/{entry_id}/activate", 404, {
+      detail: "the catalog carries no entry named gemma-test",
+    });
     fireEvent.click(within(card).getByRole("button", { name: de["settings.ai.embedding.catalog.activate"] }));
     await waitFor(() => expect(screen.getByTestId("embedding-activation-refusal").textContent).toBe(de["errors.notFound"]));
     expect(screen.getByTestId("embedding-activation-refusal").textContent).not.toContain("carries no entry");
@@ -888,9 +898,15 @@ describe("the rows' asks — test, flip, and the family's re-asks", () => {
     api.POST.mockImplementation(async (path: string) => {
       if (path === "/api/settings/embedding-catalog/{entry_id}/activate") {
         if (refuse) {
-          return { error: { detail: { detail: "entry gemma-test is partial, not ready", state: "partial" } }, response: new Response(null, { status: 409 }) };
+          return reply.post("/api/settings/embedding-catalog/{entry_id}/activate", 409, {
+            detail: {
+              detail: "entry gemma-test is partial, not ready",
+              state: "partial",
+              problems: ["onnx/model_quantized.onnx missing"],
+            },
+          });
         }
-        return { data: { profile: profile(), stale_documents: 0 }, response: ok() };
+        return reply.post("/api/settings/embedding-catalog/{entry_id}/activate", 200, { profile: profile(), stale_documents: 0 });
       }
       throw new Error(`unexpected POST: ${path}`);
     });
@@ -909,7 +925,7 @@ describe("the rows' asks — test, flip, and the family's re-asks", () => {
 describe("the form's optional fields and the section's retry", () => {
   it("the optional key and dimensions ride the create body", async () => {
     api.POST.mockImplementation(async (path: string) => {
-      if (path === "/api/settings/embedding-profiles") return { data: profile({ id: "prof-9", name: "Mit allem" }), response: ok(201) };
+      if (path === "/api/settings/embedding-profiles") return reply.post("/api/settings/embedding-profiles", 201, profile({ id: "prof-9", name: "Mit allem" }));
       throw new Error(`unexpected POST: ${path}`);
     });
     await renderSection();
@@ -942,11 +958,11 @@ describe("the form's optional fields and the section's retry", () => {
     let fail = true;
     api.GET.mockImplementation(async (path: string) => {
       if (path === "/api/settings/embedding-catalog") {
-        if (fail) return { data: undefined, response: new Response(null, { status: 500 }) };
-        return { data: catalog, response: ok() };
+        if (fail) return reply.get("/api/settings/embedding-catalog", 500, undefined);
+        return reply.get("/api/settings/embedding-catalog", 200, catalog);
       }
-      if (path === "/api/settings/embedding-profiles") return { data: profiles, response: ok() };
-      if (path === "/api/knowledge/embedding") return { data: embeddingState, response: ok() };
+      if (path === "/api/settings/embedding-profiles") return reply.get("/api/settings/embedding-profiles", 200, profiles);
+      if (path === "/api/knowledge/embedding") return reply.get("/api/knowledge/embedding", 200, embeddingState);
       throw new Error(`unexpected GET: ${path}`);
     });
     await renderSection();
@@ -966,7 +982,7 @@ describe("the form's optional fields and the section's retry", () => {
       job: { id: "j-2", status: "failed", progress: 33, error: "the active generation changed", total_documents: 36 },
     });
     api.POST.mockImplementation(async (path: string) => {
-      if (path === "/api/knowledge/reembed") return { data: { job_id: "j-3" }, response: ok(202) };
+      if (path === "/api/knowledge/reembed") return reply.post("/api/knowledge/reembed", 202, { job_id: "j-3" });
       throw new Error(`unexpected POST: ${path}`);
     });
     scriptReads();
@@ -1006,15 +1022,15 @@ describe("the activation moves the corpus's caches too", () => {
   it("a landed activation re-asks the documents cache", async () => {
     catalog = [entry({ state: "ready", license_accepted_at: "2026-12-05T10:00:00Z" })];
     api.GET.mockImplementation(async (path: string) => {
-      if (path === "/api/settings/embedding-catalog") return { data: catalog, response: ok() };
-      if (path === "/api/settings/embedding-profiles") return { data: profiles, response: ok() };
-      if (path === "/api/knowledge/embedding") return { data: embeddingState, response: ok() };
-      if (path === "/api/knowledge/documents") return { data: [], response: ok() };
+      if (path === "/api/settings/embedding-catalog") return reply.get("/api/settings/embedding-catalog", 200, catalog);
+      if (path === "/api/settings/embedding-profiles") return reply.get("/api/settings/embedding-profiles", 200, profiles);
+      if (path === "/api/knowledge/embedding") return reply.get("/api/knowledge/embedding", 200, embeddingState);
+      if (path === "/api/knowledge/documents") return reply.get("/api/knowledge/documents", 200, []);
       throw new Error(`unexpected GET: ${path}`);
     });
     api.POST.mockImplementation(async (path: string) => {
       if (path === "/api/settings/embedding-catalog/{entry_id}/activate") {
-        return { data: { profile: profile(), stale_documents: 0 }, response: ok() };
+        return reply.post("/api/settings/embedding-catalog/{entry_id}/activate", 200, { profile: profile(), stale_documents: 0 });
       }
       throw new Error(`unexpected POST: ${path}`);
     });
