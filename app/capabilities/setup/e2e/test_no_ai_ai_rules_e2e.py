@@ -33,7 +33,7 @@ import httpx
 import pytest
 from playwright.sync_api import Page, expect
 
-from app.capabilities.setup.e2e.conftest import DATABASE
+from app.capabilities.setup.e2e.helpers import DATABASE
 from app.kernel.testing.a11y import assert_accessible
 from app.kernel.testing.db_rows import reset
 from app.kernel.testing.db_rows import rows as _shared_rows

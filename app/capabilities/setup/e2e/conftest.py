@@ -5,7 +5,8 @@ and be installed through the browser. A first run happens once per database,
 so ``fresh_instance`` empties it again before every test — pytest-randomly
 shuffles the module, and every test here opens on an uninstalled instance.
 
-``DATABASE`` is defined here once; the tests import it from this module.
+The non-fixture ``DATABASE`` lives in ``helpers.py``; fixtures here import
+it from there.
 
 The connection leg (``test_connection_e2e.py``) runs on its own stack: its
 own ``env`` is part of its ``acquire_stack`` key, which is what keeps the
@@ -24,7 +25,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from app.kernel.db import testsupport
+from app.capabilities.setup.e2e.helpers import DATABASE
 from app.kernel.testing.catalog import TEST_CATALOG, stage_catalog_repos
 from app.kernel.testing.db_rows import reset
 from app.kernel.testing.stack import ATTACH, acquire_stack
@@ -43,8 +44,6 @@ if TYPE_CHECKING:
 
     from app.kernel.testing.stack import Stack
     from app.kernel.testing.vendor import ChatVendor, EmbeddingsVendor, FilesVendor
-
-DATABASE = testsupport.test_database("narrare_v2_setup_e2e")
 
 
 @pytest.fixture(scope="module")
