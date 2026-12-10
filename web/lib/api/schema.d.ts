@@ -952,13 +952,15 @@ export interface paths {
         head?: never;
         /**
          * Update Settings
-         * @description The preference row's write in one transaction: the locale is always
-         *     carried (present-and-nullable — a ``null`` hands it back to the browser,
-         *     an absent one is the schema's refusal); the author name, the daily goal
-         *     and the atelier's four wizard defaults are partial — a carried ``null``
-         *     clears, an absent field keeps. The AI switch is partial without the
-         *     null: a carried boolean sets it, an absent field keeps it, and a carried
-         *     ``null`` is the schema's refusal — a switch has no third state.
+         * @description The preference row's write in one transaction. Every field is partial:
+         *     an absent field keeps the stored answer, a carried ``null`` clears it —
+         *     the locale's null hands the choice back to the browser, so a flag-only
+         *     body (the AI switch) never carries another tab's language answer. The
+         *     author name, the daily goal and the atelier's four wizard defaults follow
+         *     the same rule. The AI switch is partial without the null: a carried
+         *     boolean sets it, an absent field keeps it, and a carried ``null`` is the
+         *     schema's refusal — a switch has no third state. A body naming no field is
+         *     refused: ``{}`` is a client bug, never a silent no-op.
          */
         patch: operations["update_settings_api_settings_patch"];
         trace?: never;
@@ -4485,7 +4487,7 @@ export interface components {
             /** Dramatic Form */
             dramatic_form?: string | null;
             /** Locale */
-            locale: string | null;
+            locale?: string | null;
             /** Update Check Interval Days */
             update_check_interval_days?: number | null;
         };

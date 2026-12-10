@@ -17,8 +17,9 @@ language card re-renders the chrome at once through the one language contract
 rail's toggle share the one theme write, and the boot re-adopts what the row
 keeps —
 and no write ever wipes a standing sibling: a language choice keeps the dark
-theme, a profile save keeps both, a theme write keeps the profile (the
-isolation leg). The user-block menu's doors and the gear in the
+theme, a profile save keeps both, a theme write keeps the profile, and a
+flag-only AI switch write keeps a language another tab chose (the isolation
+leg). The user-block menu's doors and the gear in the
 rail land on `/settings` at the section addresses, focused; the deep links
 are the settings side of the retired Buch-Einstellungen door, whose walk from
 the dialog lives in the writing suite (test_workspace_e2e). The offline card
@@ -413,11 +414,11 @@ def test_the_offline_card_answers_the_driver_read(page: Page, installed: Stack) 
 
 def test_the_refusals_keep_every_answer(page: Page, installed: Stack) -> None:
     """The unparseable goal answers on its field and writes nothing; the
-    wire refuses a locale outside the catalog and a goal out of bounds with
-    422s and keeps every stored answer — the lossless refusal the page's
-    alert face names (that face itself cannot be driven over the real stack,
-    because the form's contract never sends such a shape; the vitest suite
-    pins it)."""
+    wire refuses a locale outside the catalog, a goal out of bounds and an
+    empty body with 422s and keeps every stored answer — the lossless refusal
+    the page's alert face names (that face itself cannot be driven over the
+    real stack, because the form's contract never sends such a shape; the
+    vitest suite pins it)."""
     goto_settings(page)
 
     # The field's own parse face: the save refuses pre-wire, nothing lands.
@@ -436,11 +437,14 @@ def test_the_refusals_keep_every_answer(page: Page, installed: Stack) -> None:
     expect(_author(page)).to_have_value("")
     expect(page.get_by_text(DIRTY)).to_have_count(0)
 
-    # The wire's own refusals, asked directly — a bad locale and an
-    # out-of-bounds goal are 422s, and the row keeps what it kept.
+    # The wire's own refusals, asked directly — a bad locale, an
+    # out-of-bounds goal and an empty body are 422s, and the row keeps what
+    # it kept.
     refused = patch_settings({"locale": "xx"})
     assert refused.status_code == 422
     refused = patch_settings({"locale": None, "daily_goal_words": 0})
+    assert refused.status_code == 422
+    refused = patch_settings({})
     assert refused.status_code == 422
     row = read_settings()
     assert row["locale"] is None
@@ -456,12 +460,22 @@ def test_the_refusals_keep_every_answer(page: Page, installed: Stack) -> None:
 
 
 def test_the_writes_never_wipe_a_standing_sibling(page: Page, installed: Stack) -> None:
-    """The three writes are three doors, not one switch: a language choice
+    """The writes are separate doors, not one switch: a language choice
     leaves the standing theme dark, a profile save leaves the language and
-    the theme standing, a theme write leaves the profile standing — every
-    sibling read back from the row it lives on, after the write landed."""
+    the theme standing, a theme write leaves the profile standing, and a
+    flag-only AI switch write leaves a language another tab chose standing —
+    every sibling read back from the row it lives on, after the write
+    landed."""
     set_theme("dark")
     seed_settings(locale="en")
+    # The cross-tab shape (#1221): another tab's language write stands, then
+    # this tab's flag-only write lands — the write carries no locale, so the
+    # standing choice is not reverted and the flag lands beside it.
+    flagged = patch_settings({"ai_disabled": True})
+    assert flagged.status_code == 200
+    row = read_settings()
+    assert row["locale"] == "en"
+    assert row["ai_disabled"] is True
     goto_settings(page)
     expect(page.get_by_role("heading", name=HEADING_EN)).to_be_visible()
     expect(page.locator("html")).to_have_attribute("data-theme", "dark")

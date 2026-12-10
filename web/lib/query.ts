@@ -210,12 +210,13 @@ export function useSettings(): UseQueryResult<SettingsReadRow> {
 
 /** The fields a settings save may carry: the profile's two, the update
  *  check's interval and the atelier's four wizard defaults. Only these reach
- *  the PATCH body, beside the locale every settings write carries (the
- *  schema's own rule). `null` is the cleared state for the name and the goal
- *  — back to the email label and no goal; `null` on an atelier answer is its
- *  honest unset. The update check's interval rides its wire name and a
- *  carried `null` resets it to the product default. An absent field keeps the
- *  stored answer. */
+ *  the PATCH body, beside the locale `useUpdateSettings` always carries (the
+ *  hook's own contract, not an API rule, kept deliberately for the #933
+ *  callers). `null` is the cleared state for the name and the goal — back to
+ *  the email label and no goal; `null` on an atelier answer is its honest
+ *  unset. The update check's interval rides its wire name and a carried
+ *  `null` resets it to the product default. An absent field keeps the stored
+ *  answer. */
 export type SettingsChanges = {
   authorName?: string | null;
   dailyGoalWords?: number | null;
@@ -229,9 +230,10 @@ export type SettingsChanges = {
 /**
  * The preference row's write (the writing capability's GoalSetter and book
  * settings ride this same endpoint through their own hook — the settings
- * surface's home is here, beside the row's reads): the locale is ALWAYS
- * carried, present and nullable, so the caller hands the stored one through
- * unchanged; the profile and atelier fields ride only when carried. The write
+ * surface's home is here, beside the row's reads): this hook always carries
+ * the locale, so the caller hands the stored one through unchanged — the
+ * hook's own contract, not an API rule, kept deliberately for the #933
+ * callers; the profile and atelier fields ride only when carried. The write
  * invalidates the whole `["settings"]` prefix — the chrome's row and the
  * surface's strict read move together — and the activity aggregate, whose
  * daily goal the row carries. A refusal carries its status and the 422's
