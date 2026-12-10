@@ -64,6 +64,8 @@
   "settings.ai.embedding.catalog.notDownloaded": "Noch nicht heruntergeladen",
   "settings.ai.embedding.catalog.partial": "Unvollständig (von Hand gelegt)",
   "settings.ai.embedding.catalog.progress": "{percent} % · {done} von {total} MB",
+  "settings.ai.embedding.catalog.qwen3.languages": "100+ Sprachen, darunter Deutsch, Englisch, Französisch",
+  "settings.ai.embedding.catalog.qwen3.name": "Qwen3 Embedding 0.6B",
   "settings.ai.embedding.catalog.recommended": "Empfohlen",
   "settings.ai.embedding.catalog.retry": "Erneut versuchen",
   "settings.ai.embedding.catalog.subtitle": "Modelle werden erst geladen, wenn du sie brauchst. Der Download läuft mit Prüfsumme und braucht Plattenplatz.",
