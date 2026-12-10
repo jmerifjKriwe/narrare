@@ -3,7 +3,8 @@
 The scan is the generator's only read of ``app/capabilities/*/web/help/``,
 so every rule it enforces is pinned here: a help directory must carry the
 source language, every topic file's frontmatter must parse and agree with
-its filename, and every locale directory must be a locale the central
+its filename, every body's first heading must equal its frontmatter
+title, and every locale directory must be a locale the central
 catalog carries. The registry tests pin what ``typescript_help`` emits for
 a scanned tree: canonical ids, per-locale lazy ``?raw`` loads, escaped
 titles, and the default sort order. The coverage tests pin what
@@ -67,21 +68,27 @@ class HelpScanTests(HelpRootTestCase):
 
     def test_missing_source_language_is_error(self):
         root = self._make(
-            {"de/editor.md": "---\ntopic: editor\ntitle: Editor\nsurfaces: [editor]\n---\nbody"}
+            {
+                "de/editor.md": "---\ntopic: editor\ntitle: Editor\nsurfaces: [editor]\n---\n"
+                "## Editor\n\nbody"
+            }
         )
         # only de, no en
         with self.assertRaises(HelpScanError):
             scan_help(root)
 
     def test_topic_mismatch_is_error(self):
-        root = self._make({"en/editor.md": "---\ntopic: other\ntitle: Ed\nsurfaces: []\n---\nbody"})
+        root = self._make(
+            {"en/editor.md": "---\ntopic: other\ntitle: Ed\nsurfaces: []\n---\n## Ed\n\nbody"}
+        )
         with self.assertRaises(HelpScanError):
             scan_help(root)
 
     def test_surfaces_must_be_list_of_strings(self):
         for frontmatter in (
-            "---\ntopic: editor\ntitle: Ed\nsurfaces: editor\n---\nbody",  # a bare string
-            "---\ntopic: editor\ntitle: Ed\nsurfaces: [editor, 3]\n---\nbody",  # a non-string entry
+            "---\ntopic: editor\ntitle: Ed\nsurfaces: editor\n---\n## Ed\n\nbody",  # a bare string
+            "---\ntopic: editor\ntitle: Ed\nsurfaces: [editor, 3]\n---\n"
+            "## Ed\n\nbody",  # a non-string entry
         ):
             with self.subTest(frontmatter=frontmatter):
                 root = self._make({"en/editor.md": frontmatter})
@@ -90,31 +97,67 @@ class HelpScanTests(HelpRootTestCase):
 
     def test_surfaces_may_be_empty(self):
         root = self._make(
-            {"en/editor.md": "---\ntopic: editor\ntitle: Ed\nsurfaces: []\n---\nbody"}
+            {"en/editor.md": "---\ntopic: editor\ntitle: Ed\nsurfaces: []\n---\n## Ed\n\nbody"}
         )
         result = scan_help(root)
         self.assertEqual(result[0].topics[0].surfaces, ())
 
     def test_title_must_be_non_empty_string(self):
         for frontmatter in (
-            "---\ntopic: editor\nsurfaces: []\n---\nbody",  # title missing
-            '---\ntopic: editor\ntitle: ""\nsurfaces: []\n---\nbody',  # title empty
+            "---\ntopic: editor\nsurfaces: []\n---\n## Ed\n\nbody",  # title missing
+            '---\ntopic: editor\ntitle: ""\nsurfaces: []\n---\n## Ed\n\nbody',  # title empty
         ):
             with self.subTest(frontmatter=frontmatter):
                 root = self._make({"en/editor.md": frontmatter})
                 with self.assertRaises(HelpScanError):
                     scan_help(root)
 
+    def test_first_heading_must_equal_title(self):
+        root = self._make(
+            {
+                "en/editor.md": (
+                    "---\ntopic: editor\ntitle: Ed\nsurfaces: [editor]\n---\n## Other\n\nbody"
+                )
+            }
+        )
+        with self.assertRaises(HelpScanError) as raised:
+            scan_help(root)
+        message = str(raised.exception)
+        self.assertIn("editor.md", message)
+        self.assertIn("'Other'", message)
+        self.assertIn("'Ed'", message)
+
+    def test_first_heading_matching_title_passes(self):
+        root = self._make(
+            {
+                "en/editor.md": (
+                    "---\ntopic: editor\ntitle: Ed\nsurfaces: [editor]\n---\n## Ed\n\nbody"
+                )
+            }
+        )
+        result = scan_help(root)
+        self.assertEqual(result[0].topics[0].locale_data[0].title, "Ed")
+
+    def test_missing_first_heading_is_error(self):
+        root = self._make(
+            {"en/editor.md": "---\ntopic: editor\ntitle: Ed\nsurfaces: [editor]\n---\nbody"}
+        )
+        with self.assertRaises(HelpScanError):
+            scan_help(root)
+
     def test_order_must_be_int(self):
         root = self._make(
-            {"en/editor.md": "---\ntopic: editor\ntitle: Ed\nsurfaces: []\norder: ten\n---\nbody"}
+            {
+                "en/editor.md": "---\ntopic: editor\ntitle: Ed\nsurfaces: []\norder: ten\n---\n"
+                "## Ed\n\nbody"
+            }
         )
         with self.assertRaises(HelpScanError):
             scan_help(root)
 
     def test_stranger_locale_is_error(self):
         root = self._make(
-            {"es/editor.md": "---\ntopic: editor\ntitle: Ed\nsurfaces: []\n---\nbody"}
+            {"es/editor.md": "---\ntopic: editor\ntitle: Ed\nsurfaces: []\n---\n## Ed\n\nbody"}
         )
         with self.assertRaises(HelpScanError):
             scan_help(root)
@@ -126,7 +169,10 @@ class HelpScanTests(HelpRootTestCase):
 
     def test_valid_minimal_scan(self):
         root = self._make(
-            {"en/editor.md": "---\ntopic: editor\ntitle: Ed\nsurfaces: [editor]\n---\nbody"}
+            {
+                "en/editor.md": "---\ntopic: editor\ntitle: Ed\nsurfaces: [editor]\n---\n"
+                "## Ed\n\nbody"
+            }
         )
         result = scan_help(root)
         self.assertEqual(len(result), 1)
@@ -136,13 +182,15 @@ class HelpScanTests(HelpRootTestCase):
         self.assertEqual(result[0].topics[0].surfaces, ("editor",))
         self.assertIsNone(result[0].topics[0].order)
         self.assertEqual(result[0].topics[0].locale_data[0].title, "Ed")
-        self.assertEqual(result[0].topics[0].locale_data[0].body, "body")
+        self.assertEqual(result[0].topics[0].locale_data[0].body, "## Ed\n\nbody")
 
     def test_optional_locale_discovered(self):
         root = self._make(
             {
-                "en/editor.md": "---\ntopic: editor\ntitle: Ed\nsurfaces: [editor]\n---\nbody",
-                "de/editor.md": "---\ntopic: editor\ntitle: Editor\nsurfaces: [editor]\n---\nbody",
+                "en/editor.md": "---\ntopic: editor\ntitle: Ed\nsurfaces: [editor]\n---\n"
+                "## Ed\n\nbody",
+                "de/editor.md": "---\ntopic: editor\ntitle: Editor\nsurfaces: [editor]\n---\n"
+                "## Editor\n\nbody",
             }
         )
         result = scan_help(root)
@@ -155,7 +203,8 @@ class HelpScanTests(HelpRootTestCase):
         root = self._make(
             {
                 "en/editor.md": (
-                    "---\ntopic: editor\ntitle: Ed\nsurfaces: [editor]\norder: 10\n---\nbody"
+                    "---\ntopic: editor\ntitle: Ed\nsurfaces: [editor]\norder: 10\n---\n"
+                    "## Ed\n\nbody"
                 )
             }
         )
@@ -164,14 +213,17 @@ class HelpScanTests(HelpRootTestCase):
 
     def test_unknown_frontmatter_field_is_error(self):
         root = self._make(
-            {"en/editor.md": "---\ntopic: editor\ntitle: Ed\nsurfaces: []\norderx: 5\n---\nbody"}
+            {
+                "en/editor.md": "---\ntopic: editor\ntitle: Ed\nsurfaces: []\norderx: 5\n---\n"
+                "## Ed\n\nbody"
+            }
         )
         with self.assertRaises(SystemExit):
             scan_help(root)
 
     def test_stray_file_in_help_root_is_error(self):
         root = self._make(
-            {"en/editor.md": "---\ntopic: editor\ntitle: Ed\nsurfaces: []\n---\nbody"}
+            {"en/editor.md": "---\ntopic: editor\ntitle: Ed\nsurfaces: []\n---\n## Ed\n\nbody"}
         )
         stray = root / "app" / "capabilities" / "writing" / "web" / "help" / "README.md"
         stray.write_text("stray", encoding="utf-8")
@@ -205,7 +257,10 @@ class HelpScanTests(HelpRootTestCase):
 
     def test_ui_capability_with_one_en_topic_passes(self):
         root = self._make(
-            {"en/editor.md": "---\ntopic: editor\ntitle: Ed\nsurfaces: [editor]\n---\nbody"}
+            {
+                "en/editor.md": "---\ntopic: editor\ntitle: Ed\nsurfaces: [editor]\n---\n"
+                "## Ed\n\nbody"
+            }
         )
         folder = root / "app" / "capabilities" / "writing"
         (folder / "capability.yaml").write_text("id: writing\n", encoding="utf-8")
@@ -228,7 +283,8 @@ class TypescriptHelpTests(HelpRootTestCase):
         root = self._make(
             {
                 "en/editor.md": (
-                    "---\ntopic: editor\ntitle: Ed\nsurfaces: [editor]\norder: 5\n---\nbody"
+                    "---\ntopic: editor\ntitle: Ed\nsurfaces: [editor]\norder: 5\n---\n"
+                    "## Ed\n\nbody"
                 )
             }
         )
@@ -241,8 +297,10 @@ class TypescriptHelpTests(HelpRootTestCase):
     def test_typescript_help_lists_every_locale_with_its_title(self):
         root = self._make(
             {
-                "en/editor.md": "---\ntopic: editor\ntitle: Ed\nsurfaces: [editor]\n---\nbody",
-                "de/editor.md": "---\ntopic: editor\ntitle: Editor\nsurfaces: [editor]\n---\nbody",
+                "en/editor.md": "---\ntopic: editor\ntitle: Ed\nsurfaces: [editor]\n---\n"
+                "## Ed\n\nbody",
+                "de/editor.md": "---\ntopic: editor\ntitle: Editor\nsurfaces: [editor]\n---\n"
+                "## Editor\n\nbody",
             }
         )
         out = typescript_help(root)
@@ -257,7 +315,8 @@ class TypescriptHelpTests(HelpRootTestCase):
         root = self._make(
             {
                 "en/editor.md": (
-                    "---\ntopic: editor\ntitle: Ed\nsurfaces: [editor]\norder: 5\n---\nbody"
+                    "---\ntopic: editor\ntitle: Ed\nsurfaces: [editor]\norder: 5\n---\n"
+                    "## Ed\n\nbody"
                 )
             }
         )
@@ -271,7 +330,7 @@ class TypescriptHelpTests(HelpRootTestCase):
             {
                 "en/editor.md": (
                     '---\ntopic: editor\ntitle: "The \\"Ed\\" \\\\ editor"\n'
-                    "surfaces: [editor]\n---\nbody"
+                    'surfaces: [editor]\n---\n## The "Ed" \\ editor\n\nbody'
                 )
             }
         )
@@ -282,9 +341,9 @@ class TypescriptHelpTests(HelpRootTestCase):
         root = self._make(
             {
                 "en/ordered.md": (
-                    "---\ntopic: ordered\ntitle: Or\nsurfaces: [s]\norder: 5\n---\nbody"
+                    "---\ntopic: ordered\ntitle: Or\nsurfaces: [s]\norder: 5\n---\n## Or\n\nbody"
                 ),
-                "en/plain.md": "---\ntopic: plain\ntitle: Pl\nsurfaces: [s]\n---\nbody",
+                "en/plain.md": "---\ntopic: plain\ntitle: Pl\nsurfaces: [s]\n---\n## Pl\n\nbody",
             }
         )
         out = typescript_help(root)
@@ -316,13 +375,16 @@ class HelpCoverageTests(HelpRootTestCase):
         directory = root / "app" / "capabilities" / capability / "web" / "help" / locale
         directory.mkdir(parents=True, exist_ok=True)
         (directory / f"{slug}.md").write_text(
-            f"---\ntopic: {slug}\ntitle: {slug}\nsurfaces: [editor]\n---\nbody",
+            f"---\ntopic: {slug}\ntitle: {slug}\nsurfaces: [editor]\n---\n## {slug}\n\nbody",
             encoding="utf-8",
         )
 
     def test_coverage_matches_the_briefs_shape(self):
         root = self._make(
-            {"en/editor.md": "---\ntopic: editor\ntitle: Ed\nsurfaces: [editor]\n---\nbody"}
+            {
+                "en/editor.md": "---\ntopic: editor\ntitle: Ed\nsurfaces: [editor]\n---\n"
+                "## Ed\n\nbody"
+            }
         )
         self._capability(root, "writing")
         self.assertEqual(
@@ -398,7 +460,10 @@ class HelpCoverageTests(HelpRootTestCase):
         # A folder without capability.yaml is not a capability: even owning
         # a web/ directory it owes no help and appears nowhere.
         root = self._make(
-            {"en/editor.md": "---\ntopic: editor\ntitle: Ed\nsurfaces: [editor]\n---\nbody"}
+            {
+                "en/editor.md": "---\ntopic: editor\ntitle: Ed\nsurfaces: [editor]\n---\n"
+                "## Ed\n\nbody"
+            }
         )
         self._capability(root, "writing")
         stray = root / "app" / "capabilities" / "stray"

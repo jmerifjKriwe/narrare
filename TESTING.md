@@ -105,8 +105,11 @@ runs every suite, covering direct pushes too, when `main` moved.
 **Suite discovery.** All seven capability suites are back: `chat`, `knowledge`,
 `planning`, `prompts`, `settings`, `setup` and `writing`. Chat's suite is not a
 chat screen; it proves the built shell, API, database, retrieval and SSE
-contract. The zero-suite interim answer remains only for a checkout that holds
-no capability E2E suite at all. The suites choose both fake providers under the
+contract. The shell suite `shell` joins this set when its `e2e/shell/`
+directory exists — `scripts/affected.py` discovers it the same way a
+capability's `e2e/` directory is discovered. The zero-suite interim answer
+remains only for a checkout that holds no capability E2E suite at all. The
+suites choose both fake providers under the
 development switch `NARRE_ALLOW_FAKE=1` (`app/conftest.py`); a stack without the
 switch is the honest-state leg, where every AI surface reports that no model is
 configured.

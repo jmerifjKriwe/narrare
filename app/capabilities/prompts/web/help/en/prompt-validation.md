@@ -5,7 +5,7 @@ surfaces: [help-centre, prompts-validation, prompts-live-test]
 order: 30
 ---
 
-## Validating Prompts: Preview and Live Test
+## Validating Prompts Preview and Live Test
 
 Before an override is saved it is checked, and the editor gives you two ways to see what it does. Both live under **Prompt validation tools**.
 

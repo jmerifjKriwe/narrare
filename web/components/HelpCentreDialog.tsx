@@ -73,7 +73,8 @@ function HelpImage({ alt, src }: { alt?: string; src?: string }) {
 
 /** The body's components: the project's type scale on the shell's tokens,
  *  no typography plugin. The topic title is the body's first heading, so a
- *  raw `<h1>` in a topic becomes the panel's third level. */
+ *  raw `<h1>` in a topic becomes the panel's third level; deeper headings
+ *  keep shifting one level per step and clamp at `<h6>`. */
 const MARKDOWN: Components = {
   h1: ({ children }) => (
     <h3 className="mb-3 mt-5 text-title font-semibold text-foreground first:mt-0">{children}</h3>
@@ -83,6 +84,15 @@ const MARKDOWN: Components = {
   ),
   h3: ({ children }) => (
     <h5 className="mb-2 mt-4 text-meta font-semibold text-foreground first:mt-0">{children}</h5>
+  ),
+  h4: ({ children }) => (
+    <h6 className="mb-2 mt-3 text-meta font-semibold text-foreground first:mt-0">{children}</h6>
+  ),
+  h5: ({ children }) => (
+    <h6 className="mb-2 mt-3 text-eyebrow font-semibold text-foreground first:mt-0">{children}</h6>
+  ),
+  h6: ({ children }) => (
+    <h6 className="mb-2 mt-3 text-eyebrow font-semibold text-foreground first:mt-0">{children}</h6>
   ),
   p: ({ children }) => (
     <p className="mb-3 text-body leading-relaxed text-foreground last:mb-0">{children}</p>
@@ -203,7 +213,13 @@ export function HelpCentreDialog({
   // load that lands after the reader moved on (or closed) is dropped.
   const bodyCache = useRef(new Map<string, string>());
   const [bodyState, setBodyState] = useState<BodyState | null>(null);
+  // Re-activating the selected topic while its body stands in the error
+  // state bumps the attempt counter, which re-runs the load effect below —
+  // the error pane is a retry, never a dead end. A failed load is never
+  // cached, so the retry asks again.
+  const [attempt, setAttempt] = useState(0);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: attempt is the deliberate re-run key, not a value the body reads — re-activating a topic in its error state retries its load.
   useEffect(() => {
     if (!open || selectedId === null) return;
     const topic = topics.find((candidate) => candidate.id === selectedId);
@@ -228,7 +244,7 @@ export function HelpCentreDialog({
     return () => {
       cancelled = true;
     };
-  }, [open, topics, selectedId, locale]);
+  }, [open, topics, selectedId, locale, attempt]);
 
   if (!open) return null;
 
@@ -308,7 +324,13 @@ export function HelpCentreDialog({
                           <button
                             type="button"
                             aria-current={active ? "true" : undefined}
-                            onClick={() => setPickedId(topic.id)}
+                            onClick={() => {
+                              if (topic.id === selectedId && body !== null && "error" in body) {
+                                setAttempt((count) => count + 1);
+                              } else {
+                                setPickedId(topic.id);
+                              }
+                            }}
                             className={`w-full rounded px-2.5 py-1.5 text-left text-label transition-colors ${FOCUS} ${
                               active
                                 ? "bg-surface-container font-semibold text-primary"

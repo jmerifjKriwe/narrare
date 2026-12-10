@@ -7,7 +7,7 @@ order: 10
 
 ## The Bookshelf
 
-The bookshelf (`/` , "The Bookshelf", subtitle "Manage your manuscripts, book structures and literary drafts") is your atelier's front door. Every book you open in the writing workspace is listed here as a card, grouped under "Currently in Progress" when work is under way.
+The bookshelf (`/`, "The Bookshelf", subtitle "Manage your manuscripts, book structures and literary drafts") is your atelier's front door. Every book you open in the writing workspace is listed here as a card, grouped under "Currently in Progress" when work is under way.
 
 ### Finding a book
 

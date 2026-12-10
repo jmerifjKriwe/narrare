@@ -337,6 +337,20 @@ def test_help_content_owes_its_capability_and_the_shell_suite(tmp_path: Path) ->
     ]
 
 
+def test_the_bare_help_directory_owes_its_capability_and_the_shell_suite(tmp_path: Path) -> None:
+    """The bare ``.../web/help`` directory — no trailing segment — still owes
+    the shell suite beside its capability, like a topic file under it."""
+    _make_shell_suite(tmp_path)
+    assert resolve(["app/capabilities/writing/web/help"]).capabilities == [
+        "shell",
+        "writing",
+    ]
+    assert resolve(["app/capabilities/notes/web/help"]).capabilities == [
+        "settings",
+        "shell",
+    ]
+
+
 def test_the_help_dialog_owes_every_suite(tmp_path: Path) -> None:
     """The dialog component is a shared web surface: it still owes every
     suite (the shell trigger is an addition beside SHARED, never instead)."""

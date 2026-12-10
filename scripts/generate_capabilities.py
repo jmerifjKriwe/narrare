@@ -1031,9 +1031,12 @@ def scan_help(root: Path) -> tuple[HelpCapability, ...]:
     language appears on the next `just generate` with zero generator
     changes. Unlike the route scans this one reads the files: frontmatter
     must parse as a mapping, ``topic`` must equal the filename stem,
-    ``title`` must be non-empty prose, ``surfaces`` a list of surface
-    identifiers (the UI owns which exist, so they are not checked against a
-    closed set) and ``order`` an optional int — surfaces and order are read
+    ``title`` must be non-empty prose and must equal the body's first
+    heading text — the dialog stands its pane heading down only on that
+    exact match, so a drifted heading would print the title twice —
+    ``surfaces`` a list of surface identifiers (the UI owns which exist, so
+    they are not checked against a closed set) and ``order`` an optional
+    int — surfaces and order are read
     from the source language's file, which every topic must have. Locale
     subdirectories are checked against ``locales(root)`` so a typo'd code
     stops generation instead of orphaning its prose, and a help directory
@@ -1160,6 +1163,22 @@ def scan_help(root: Path) -> tuple[HelpCapability, ...]:
                 if locale == SOURCE_LOCALE:
                     surfaces = tuple(cast("list[str]", raw_surfaces))
                     order = raw_order if isinstance(raw_order, int) else None
+                # The body's first heading is the topic's title in prose:
+                # the dialog compares the two exactly (after stripping
+                # emphasis markers) and stands its pane heading down only
+                # on a match, so a drifted heading prints the title twice.
+                first_line = next((line.strip() for line in body.splitlines() if line.strip()), "")
+                heading_match = re.match(r"#{1,6}\s+(.*)$", first_line)
+                heading = (
+                    heading_match.group(1).replace("*", "").replace("`", "").strip()
+                    if heading_match
+                    else None
+                )
+                if heading != title:
+                    raise HelpScanError(
+                        f"{present[locale]}: body first heading {heading!r} must"
+                        f" equal the frontmatter title {title!r} (expected {title!r})"
+                    )
                 locale_data.append(HelpTopicLocale(locale=locale, title=title, body=body))
             topics.append(
                 HelpTopic(

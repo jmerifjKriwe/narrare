@@ -175,8 +175,11 @@ def _is_harness(path: str) -> bool:
 
 def _owes_shell(path: str, prefix: str) -> bool:
     """The help centre's own surface: the dialog component, or a capability's
-    help content (``app/capabilities/<id>/web/help/...``)."""
-    return path in SHELL_TRIGGERS or (path.startswith(prefix) and HELP_CONTENT_SEGMENT in path)
+    help content (``app/capabilities/<id>/web/help/...``) — the bare
+    ``.../web/help`` directory itself included, for a direct caller."""
+    return path in SHELL_TRIGGERS or (
+        path.startswith(prefix) and (HELP_CONTENT_SEGMENT in path or path.endswith("/web/help"))
+    )
 
 
 def _is_shell_path(path: str) -> bool:

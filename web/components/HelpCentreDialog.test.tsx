@@ -11,48 +11,69 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { createElement, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const FIXTURES = vi.hoisted(() => [
-  {
-    id: "writing.workspace",
-    capability: "writing",
-    topic: "workspace",
-    title: "The Writing Workspace",
-    surfaces: ["help-centre", "writing-workspace"],
-    locale: "en",
-    fallback: false,
-    load: () => Promise.resolve("# Workspace\n\nWorkspace body text."),
-  },
-  {
-    id: "knowledge.lore-graph",
-    capability: "knowledge",
-    topic: "lore-graph",
-    title: "Lore Graph",
-    surfaces: ["help-centre", "knowledge-graph"],
-    locale: "en",
-    fallback: true,
-    load: () => Promise.resolve("# Lore Graph\n\nLore graph body text."),
-  },
-  {
-    id: "writing.broken",
-    capability: "writing",
-    topic: "broken",
-    title: "Broken Topic",
-    surfaces: ["help-centre"],
-    locale: "en",
-    fallback: false,
-    load: () => Promise.reject(new Error("the chunk is gone")),
-  },
-  {
-    id: "writing.zen-mode",
-    capability: "writing",
-    topic: "zen-mode",
-    title: "Zen Mode",
-    surfaces: ["writing-zen"],
-    locale: "en",
-    fallback: false,
-    load: () => Promise.resolve("Zen body text."),
-  },
-]);
+const FIXTURES = vi.hoisted(() => {
+  let flakyAttempts = 0;
+  return [
+    {
+      id: "writing.workspace",
+      capability: "writing",
+      topic: "workspace",
+      title: "The Writing Workspace",
+      surfaces: ["help-centre", "writing-workspace"],
+      locale: "en",
+      fallback: false,
+      load: () =>
+        Promise.resolve(
+          "# Workspace\n\nWorkspace body text.\n\n#### Deep four\n\n##### Deep five\n\n###### Deep six",
+        ),
+    },
+    {
+      id: "knowledge.lore-graph",
+      capability: "knowledge",
+      topic: "lore-graph",
+      title: "Lore Graph",
+      surfaces: ["help-centre", "knowledge-graph"],
+      locale: "en",
+      fallback: true,
+      load: () => Promise.resolve("# Lore Graph\n\nLore graph body text."),
+    },
+    {
+      id: "writing.broken",
+      capability: "writing",
+      topic: "broken",
+      title: "Broken Topic",
+      surfaces: ["help-centre"],
+      locale: "en",
+      fallback: false,
+      load: () => Promise.reject(new Error("the chunk is gone")),
+    },
+    {
+      id: "writing.flaky",
+      capability: "writing",
+      topic: "flaky",
+      title: "Flaky Topic",
+      surfaces: ["help-centre"],
+      locale: "en",
+      fallback: false,
+      load: () => {
+        flakyAttempts += 1;
+        return flakyAttempts === 1
+          ? Promise.reject(new Error("the chunk is gone"))
+          : Promise.resolve("# Flaky Topic\n\nRecovered body text.");
+      },
+    },
+    {
+      id: "writing.zen-mode",
+      capability: "writing",
+      topic: "zen-mode",
+      title: "Zen Mode",
+      surfaces: ["writing-zen"],
+      locale: "en",
+      fallback: false,
+      load: () => Promise.resolve("Zen body text."),
+    },
+  ];
+});
 
 vi.mock("../lib/generated/help", () => ({
   helpGroups: [],
@@ -148,6 +169,33 @@ describe("HelpCentreDialog — the topic list", () => {
 
     const alert = await within(dialog).findByRole("alert");
     expect(alert.textContent).toBe("The topic could not be loaded.");
+  });
+
+  it("re-activating a topic whose load failed retries the load", async () => {
+    renderDialog("help-centre");
+
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Flaky Topic" }));
+
+    const alert = await within(dialog).findByRole("alert");
+    expect(alert.textContent).toBe("The topic could not be loaded.");
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Flaky Topic" }));
+
+    expect(await within(dialog).findByText("Recovered body text.")).toBeTruthy();
+    expect(within(dialog).queryByRole("alert")).toBeNull();
+  });
+
+  it("deep body headings clamp at h6", async () => {
+    renderDialog("help-centre");
+
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "The Writing Workspace" }));
+
+    expect(await within(dialog).findByText("Workspace body text.")).toBeTruthy();
+    for (const name of ["Deep four", "Deep five", "Deep six"]) {
+      expect(within(dialog).getByRole("heading", { name }).tagName).toBe("H6");
+    }
   });
 
   it("under a non-English locale the registry is asked in that locale and the fallback hint speaks it", async () => {
