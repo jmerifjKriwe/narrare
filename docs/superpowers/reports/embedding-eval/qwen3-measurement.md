@@ -116,7 +116,7 @@ batch size on this host.
   `peak_rss_mb=2713` — also the leading batch):
   - `min_ram_mb`: 2713 + 512 = 3225 → next 256-MiB boundary **3328**.
   - `min_disk_mb`: 2,412,022,048 + 268,435,456 = 2,680,457,504 B
-    = 2556.4 MiB → **2557 MB**.
+    = 2556.3 MiB → **2557 MB**.
 - **Reference used:** Ollama tag `qwen3-embedding:0.6b`, manifest
   digest `sha256:ac6da0dfba84a81fdbfbaf330198c33cd77c4cdfc53e8bc50eb581914a15621d`.
 

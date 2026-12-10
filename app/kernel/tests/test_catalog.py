@@ -248,7 +248,8 @@ def test_the_shipped_entries_name_their_keys_and_minimums(
     The card renders the name and the languages from i18n keys and the
     licence from its key and terms URL; the minimums come from D4 Act 3b's
     peak-RSS records at the pinned batch size, rounded per the derivation in
-    ``docs/superpowers/reports/embedding-eval/minimums.md``. ``bytes`` stays
+    ``docs/superpowers/reports/embedding-eval/minimums.md`` — Qwen3's come
+    from the 2026-12-10 record, derived the same way there. ``bytes`` stays
     the files' sum — the number the download, the disk check and progress use.
     """
     monkeypatch.delenv("NARRE_EMBEDDING_CATALOG", raising=False)
