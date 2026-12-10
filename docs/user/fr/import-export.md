@@ -1,0 +1,119 @@
+# Importation et exportation
+
+Narrare peut sortir un livre d’une instance comme une archive portable, et un
+opérateur peut faire entrer une telle archive dans une autre instance par
+l’API. Seule la sortie a une porte dans l’interface : **il n’y a pas de bouton
+d’importation dans cette version**. Exporter depuis la bibliothèque est la
+voie normale pour l’utilisateur ; importer, et exporter vers un répertoire sur
+le serveur, sont des opérations d’opérateur décrites ci-dessous.
+
+## Exporter un manuscrit
+
+Ouvre le menu rapide d’un livre sur la bibliothèque — depuis le héros de la
+bibliothèque ou une carte de livre — et choisis **Exporter**. Le livre se
+télécharge comme un fichier ZIP nommé `<title-slug>.zip` (le slug de son
+titre), et la ligne du dernier export du menu montre la date d’export.
+
+L’archive contient tout le livre au format d’échange de Narrare : un index
+`metadata.json` (titre, auteur, genre, quatrième de couverture et langue
+lorsqu’ils sont présents — plus un `title_en` d’affichage seulement lorsqu’il
+est présent — les chapitres dans leur ordre, et les relations entre entrées de
+la base de connaissances par nom), un fichier Markdown par chapitre sous
+`chapters/` dont le frontmatter porte le titre et la position du chapitre, et
+son `id` et son horodatage `updated` lorsqu’il les a, et un fichier Markdown
+par entrée de la base de connaissances sous `kb/` dont le frontmatter porte
+son type, son nom, ses alias et ses étiquettes, de même avec `id` et `updated`
+lorsqu’ils sont présents. Rien d’autre n’est emballé : le ZIP est le texte du
+livre et ses entrées de connaissances, lisibles hors de Narrare comme des
+fichiers ordinaires.
+
+## Déplacer un projet entre instances
+
+Déplacer un projet signifie l’exporter sur l’instance source et importer
+l’archive sur l’instance cible. La moitié export est le téléchargement depuis
+la bibliothèque ci-dessus ; sur un serveur que tu contrôles, tu peux aussi
+exporter directement dans un répertoire :
+
+```bash
+curl -X POST http://localhost:8000/api/writing/novels/<novel_id>/export \
+  -H 'Content-Type: application/json' \
+  -d '{"mode": "path", "path": "/data/exports/my-book"}'
+```
+
+Le mode par chemin répond avec un reçu JSON nommant le répertoire écrit et le
+nombre de chapitres et d’entrées qu’il contient. La cible ne doit pas déjà
+contenir de fichiers : un répertoire existant non vide est refusé plutôt
+qu’écrasé, donc un export ne rétrécit jamais ce qu’un précédent a écrit.
+
+La moitié import n’a pas de surface dans l’interface — c’est un appel API.
+Comme un téléversement, qui crée un nouveau livre :
+
+```bash
+curl -X POST http://localhost:8000/api/writing/novels/import \
+  -F archive=@my-book.zip
+```
+
+Depuis un répertoire côté serveur portant la même disposition à la place :
+
+```bash
+curl -X POST http://localhost:8000/api/writing/novels/import \
+  -F path=/data/imports/my-book
+```
+
+Nommer un livre existant fusionne l’archive dedans au lieu d’en créer un
+nouveau — ajoute `novel_id` à l’une ou l’autre forme :
+
+```bash
+curl -X POST http://localhost:8000/api/writing/novels/import \
+  -F archive=@my-book.zip -F novel_id=<existing_novel_id>
+```
+
+Exactement une source est requise — un téléversement `archive` ou un `path`
+serveur, pas les deux. Sans `novel_id`, l’archive devient un nouveau livre ;
+avec lui, ses chapitres et ses entrées fusionnent dans le livre nommé. Un
+import réussi répond `201` avec un rapport de ce qui était nouveau, révisé,
+déjà à jour, renommé, ou refusé comme conflit.
+
+Deux limites de taille bornent un import, et elles mesurent des choses
+différentes. Un fichier d’archive téléversé peut faire au plus 20 000 000
+d’octets ; les téléversements plus grands sont refusés avant l’analyse avec
+`413`. Quelle que soit la source, les fichiers de l’archive ensemble peuvent
+s’étendre jusqu’à 100 000 000 d’octets au plus — un ZIP surtout textuel peut
+s’étendre bien au-delà de sa taille téléversée, donc le total étendu est
+plafonné séparément et refusé par son nom lorsqu’il est dépassé.
+
+Les refus qu’un opérateur rencontre, à l’import :
+
+- `404` — la cible de fusion nommée par `novel_id` n’existe pas ou n’est pas à toi.
+- `409` — `setup required` : un import de nouveau livre est arrivé avant que
+  la configuration au premier lancement ait créé l’utilisateur auquel ses
+  lignes appartiennent. Termine la configuration, puis réessaie.
+- `413` — l’archive téléversée fait plus de 20 000 000 d’octets ; la limite
+  vise le fichier d’archive lui-même, et réexporter le même livre donne la
+  même archive, donc elle reste au-dessus de la limite. Mets le répertoire
+  exporté sur le serveur cible et importe-le par chemin serveur à la place :
+  le contrôle de 20 Mo ne vise que les téléversements, tandis que le plafond
+  étendu de 100 000 000 d’octets s’applique toujours.
+- `422` — la requête ou l’archive est en faute, et le corps dit laquelle : un
+  champ nommé lorsque `archive`/`path` ont été donnés tous les deux ou aucun,
+  ou que le chemin serveur n’est pas un répertoire lisible, ou le fichier
+  d’archive fautif avec la raison lorsque l’archive est illisible ou mal
+  formée — y compris une dont les fichiers s’étendent au-delà de 100 000 000
+  d’octets.
+
+Sur un export par chemin, les refus correspondants sont `404` pour un livre
+qui n’existe pas, `409` avec le code `target_not_empty` lorsque le répertoire
+cible contient déjà des fichiers, et `422` nommant le champ `path` lorsqu’aucun
+chemin n’est donné, que le chemin n’est pas inscriptible, ou qu’il nomme un fichier
+existant. Un répertoire cible qui n’existe pas encore est créé.
+
+## Ce que ce n’est pas
+
+Cette page concerne le déplacement d’une archive de projet Narrare entre
+instances. Ce n’est pas l’importation de manuscrit : faire entrer un manuscrit
+existant dans un nouveau livre est une fonction séparée que cette version ne
+montre pas encore — **Apporter un manuscrit existant** dans l’assistant de
+configuration reste désactivé et le dit, comme
+[l’enregistre la section configuration du guide d’utilisation](guide.md#premier-lancement-lassistant-de-configuration).
+Un import d’archive attend le format propre de Narrare, celui qu’un export
+écrit ; il ne lit pas un fichier de manuscrit libre.
