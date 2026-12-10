@@ -10,7 +10,11 @@ graph's sentence-level output in ``sentence_output`` has that output returned
 unchanged after a shape check against the entry's ``dimensions``, while a row
 without one keeps the token path, where the entry's pooling reduces the token
 states to the one vector a text embeds into. A graph output the row does not
-declare stays unused. The session and the tokenizer load on the first
+declare stays unused. Inputs beyond ``input_ids`` and ``attention_mask`` are
+fed generically from the session's own declarations — ``position_ids`` as
+``0..seq-1`` per row and every other declared input as an empty (zero-length
+past) array of its declared type — so a cache-shaped export needs no
+model-specific branch. The session and the tokenizer load on the first
 ``embed`` and are cached per entry for every provider instance — a
 request-scoped
 dependency must not re-read a 300 MB to 1.1 GB graph, nor re-parse a tokenizer
@@ -114,6 +118,14 @@ def _l2_normalized(vector: NDArray[np.float32]) -> list[float]:
 _FLOATING_TYPES = frozenset({"tensor(float)", "tensor(float16)", "tensor(double)"})
 """The ONNX tensor types that count as floating in the output choice below."""
 
+_ARRAY_TYPES: dict[str, Any] = {
+    "tensor(float)": np.float32,
+    "tensor(float16)": np.float16,
+    "tensor(double)": np.float64,
+    "tensor(int64)": np.int64,
+}
+"""The ORT type strings an extra feed can be built for, as numpy dtypes."""
+
 
 @dataclass(frozen=True)
 class OutputChoice:
@@ -132,6 +144,13 @@ def _describe_shape(shape: Sequence[int | str] | None) -> str:
 
 def _describe_outputs(specs: Sequence[tuple[str, Sequence[int | str] | None, str]]) -> str:
     """Every output as ``name=shape type`` — the refusal's complete inventory."""
+    return ", ".join(
+        f"{name}={_describe_shape(shape)} {type_name}" for name, shape, type_name in specs
+    )
+
+
+def _describe_inputs(specs: Sequence[tuple[str, Sequence[int | str] | None, str]]) -> str:
+    """Every input as ``name=shape type`` — the refusal's complete inventory."""
     return ", ".join(
         f"{name}={_describe_shape(shape)} {type_name}" for name, shape, type_name in specs
     )
@@ -194,6 +213,63 @@ def _choose_output(
             f" sentence output, exactly one is selectable; outputs {described}"
         )
     return OutputChoice(name=candidates[0][0], direct=False)
+
+
+def _concrete_cache_shape(shape: Sequence[int | str] | None, batch: int) -> tuple[int, ...]:
+    """One declared cache shape made concrete for a feed of ``batch`` rows.
+
+    Dimension 0 resolves to ``batch`` when symbolic and passes through when
+    static — a static ``1`` included: the caller advances one text at a time
+    for such a session, so ``1`` is not refused here. A symbolic dimension
+    whose name contains ``past`` (case-insensitive), and a static ``0`` at
+    position 2 or later, resolve to the empty past length ``0``; every other
+    static dimension passes through. Any other symbolic dimension, a ``None``
+    shape, or a static dimension 0 that is neither ``batch`` nor ``1`` refuses
+    naming the shape; the caller adds the input's name.
+    """
+    if shape is None:
+        raise RuntimeError(f"cannot build a cache feed for shape {_describe_shape(shape)}")
+    resolved: list[int] = []
+    for position, dimension in enumerate(shape):
+        if isinstance(dimension, bool):
+            raise RuntimeError(f"cannot build a cache feed for shape {_describe_shape(shape)}")
+        if isinstance(dimension, str):
+            if position == 0:
+                resolved.append(batch)
+                continue
+            if "past" in dimension.lower():
+                resolved.append(0)
+                continue
+            raise RuntimeError(f"cannot build a cache feed for shape {_describe_shape(shape)}")
+        if position == 0 and dimension != batch and dimension != 1:
+            raise RuntimeError(f"cannot build a cache feed for shape {_describe_shape(shape)}")
+        resolved.append(dimension)
+    return tuple(resolved)
+
+
+def _extra_feed(
+    name: str, shape: Sequence[int | str] | None, type_name: str, batch: int, seq: int
+) -> NDArray[Any]:
+    """The feed for one declared input beyond ``input_ids``/``attention_mask``.
+
+    ``position_ids`` is ``0..seq-1`` tiled over the batch; anything else is an
+    empty array of the shape :func:`_concrete_cache_shape` resolves, in the
+    dtype its type string names. An unknown type string or an unresolvable
+    shape refuses naming the input, its shape and its type; the caller adds
+    the entry and the whole input inventory, as ``_choose_output`` does.
+    """
+    if name == "position_ids":
+        return np.tile(np.arange(seq, dtype=np.int64), (batch, 1))
+    dtype = _ARRAY_TYPES.get(type_name)
+    if dtype is None:
+        raise RuntimeError(
+            f"input {name} {_describe_shape(shape)} {type_name}: unknown tensor type {type_name}"
+        )
+    try:
+        concrete = _concrete_cache_shape(shape, batch)
+    except RuntimeError as error:
+        raise RuntimeError(f"input {name} {_describe_shape(shape)} {type_name}: {error}") from error
+    return np.zeros(concrete, dtype=dtype)
 
 
 class OnnxEmbeddingProvider:
@@ -357,7 +433,12 @@ class OnnxEmbeddingProvider:
 
         The output choice is made once from the session's metadata before the
         first run: a declared sentence output rides through unchanged, the
-        token path pools and normalises per the entry's rule.
+        token path pools and normalises per the entry's rule. Every declared
+        input is fed: ``input_ids`` and ``attention_mask`` always,
+        ``position_ids`` when declared, and every other declared input
+        through :func:`_extra_feed` at this slice's actual row count. A cache
+        input declaring a static leading dimension of ``1`` advances one text
+        at a time instead of the entry's batch.
         """
         specs: list[tuple[str, Sequence[int | str] | None, str]] = [
             (output.name, output.shape, output.type) for output in session.get_outputs()
@@ -365,23 +446,53 @@ class OnnxEmbeddingProvider:
         choice = _choose_output(
             specs, self._entry.id, self._entry.dimensions, self._entry.sentence_output
         )
-        index = next(position for position, spec in enumerate(specs) if spec[0] == choice.name)
+        input_specs: list[tuple[str, Sequence[int | str] | None, str]] = [
+            (node.name, node.shape, node.type) for node in session.get_inputs()
+        ]
+        described_inputs = _describe_inputs(input_specs)
+        single_row = False
+        if self._entry.batch_size > 1:
+            for name, shape, _type_name in input_specs:
+                if name in ("input_ids", "attention_mask", "position_ids"):
+                    continue
+                if (
+                    shape
+                    and isinstance(shape[0], int)
+                    and not isinstance(shape[0], bool)
+                    and shape[0] == 1
+                ):
+                    single_row = True
+                    break
+        batch_size = 1 if single_row else self._entry.batch_size
         vectors: list[list[float]] = []
-        for start in range(0, len(texts), self._entry.batch_size):
-            batch = texts[start : start + self._entry.batch_size]
+        for start in range(0, len(texts), batch_size):
+            batch = texts[start : start + batch_size]
             encodings = tokenizer.encode_batch(self.texts_for(batch, role))
-            feeds = {
-                "input_ids": np.array([encoding.ids for encoding in encodings], dtype=np.int64),
-                "attention_mask": np.array(
-                    [encoding.attention_mask for encoding in encodings], dtype=np.int64
-                ),
+            input_ids = np.array([encoding.ids for encoding in encodings], dtype=np.int64)
+            attention_mask = np.array(
+                [encoding.attention_mask for encoding in encodings], dtype=np.int64
+            )
+            feeds: dict[str, Any] = {
+                "input_ids": input_ids,
+                "attention_mask": attention_mask,
             }
-            outputs: list[Any] = session.run(None, feeds)
+            for name, shape, type_name in input_specs:
+                if name in feeds:
+                    continue
+                try:
+                    feeds[name] = _extra_feed(
+                        name, shape, type_name, len(batch), input_ids.shape[1]
+                    )
+                except RuntimeError as error:
+                    raise RuntimeError(
+                        f"entry {self._entry.id}: {error}; inputs {described_inputs}"
+                    ) from error
+            outputs: list[Any] = session.run([choice.name], feeds)
             if choice.direct:
-                vectors.extend(np.asarray(outputs[index], dtype=np.float32).tolist())
+                vectors.extend(np.asarray(outputs[0], dtype=np.float32).tolist())
             else:
-                hidden: NDArray[np.float32] = np.asarray(outputs[index], dtype=np.float32)
-                pooled = _pool(hidden, feeds["attention_mask"], self._entry.pooling)
+                hidden: NDArray[np.float32] = np.asarray(outputs[0], dtype=np.float32)
+                pooled = _pool(hidden, attention_mask, self._entry.pooling)
                 for vector in pooled:
                     vectors.append(
                         _l2_normalized(vector) if self._entry.normalize else vector.tolist()
