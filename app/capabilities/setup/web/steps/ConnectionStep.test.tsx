@@ -896,7 +896,10 @@ describe("the connection step — the embedding face", () => {
     // is the door and it answers.
     catalogFixture[0].state = "ready";
     scriptEmbedProbe({ ok: true, dim: 768 });
-    renderConnection();
+    const router = renderConnection();
+    await waitFor(() => expect(address(router)).toMatchObject({ catalog: GEMMA }), {
+      timeout: 10000,
+    });
     await screen.findByTestId(`embed-card-${GEMMA}`, undefined, { timeout: 10000 });
 
     expect(screen.queryByTestId(`embed-licence-${GEMMA}`)).toBeNull();
@@ -1028,6 +1031,9 @@ describe("the connection step — the walk-back", () => {
     await waitFor(() => expect(address(router)).toMatchObject({ preset: "openai" }), {
       timeout: 10000,
     });
+    await waitFor(() => expect(address(router)).toMatchObject({ catalog: GEMMA }), {
+      timeout: 10000,
+    });
 
     // Fill the key, probe both halves green, proceed: the store holds the
     // key and says ready while provisioning reads it.
@@ -1086,6 +1092,9 @@ describe("the connection step — the gate", () => {
     await waitFor(() => expect(address(router)).toMatchObject({ preset: "openai" }), {
       timeout: 10000,
     });
+    await waitFor(() => expect(address(router)).toMatchObject({ catalog: GEMMA }), {
+      timeout: 10000,
+    });
 
     // Embedding green alone is not enough.
     fireEvent.click(embedProbe());
@@ -1118,6 +1127,9 @@ describe("the connection step — the gate", () => {
     scriptEmbedProbe({ ok: true, dim: 768 });
     const router = renderConnection("/setup/connection?ohne-ki=1");
     await waitFor(() => expect(address(router)).toMatchObject({ preset: "openai" }), {
+      timeout: 10000,
+    });
+    await waitFor(() => expect(address(router)).toMatchObject({ catalog: GEMMA }), {
       timeout: 10000,
     });
     await screen.findByTestId(`embed-card-${GEMMA}`, undefined, { timeout: 10000 });
