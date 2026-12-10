@@ -20,11 +20,16 @@ EXPLICIT = (
     "THIRD-PARTY-NOTICES.md",
     "CHANGELOG.md",
     "docs/superpowers/follow-ups.md",
+    "docs/README.md",
 )
 GLOBS = (
     "docs/_shared/*.md",
     "docs/architecture/**/*.md",
+    "docs/design/**/*.md",
+    "docs/dev/*.md",
     "docs/features/*.md",
+    "docs/superpowers/plans/**/*.md",
+    "docs/superpowers/reports/**/*.md",
     "docs/superpowers/specs/**/*.md",
     "docs/user/*.md",
 )
@@ -35,6 +40,13 @@ DOCUMENTS = tuple(sorted({Path(name) for name in EXPLICIT} | FOUND))
 PLANNED = {
     "app/kernel/events": "spec §3 target structure; the spec says kernel/events is not built",
 }
+
+# Dated records are history: exempt from the tree check only (owner decision
+# 2026-12-10, design §"Owner decisions" 3). Link checking stays mandatory.
+DATED_RECORDS = (
+    Path("docs/superpowers/plans"),
+    Path("docs/superpowers/reports"),
+)
 
 FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
 INLINE_CODE = re.compile(r"(`+)(.+?)\1", re.DOTALL)
@@ -174,6 +186,8 @@ def _tree_directories(text: str) -> list[tuple[int, str]]:
 
 
 def _tree_problems(doc: Path, text: str) -> list[str]:
+    if any(doc.is_relative_to(tree) for tree in DATED_RECORDS):
+        return []
     return [
         f"{doc.as_posix()}:{number}: {relative}/"
         for number, relative in _tree_directories(text)
@@ -216,6 +230,19 @@ def test_regressions() -> None:
 def test_regression_missing_tree_directory_is_reported() -> None:
     text = "```\napp/\n  kernel/\n    db/     built\n    missing/   not built\n```\n"
     assert _tree_problems(Path("synthetic.md"), text) == ["synthetic.md:5: app/kernel/missing/"]
+
+
+def test_regression_dated_records_are_exempt_from_tree_check() -> None:
+    text = "```\napp/\n  kernel/\n    db/     built\n    missing/   not built\n```\n"
+    assert _tree_problems(Path("docs/superpowers/plans/synthetic.md"), text) == []
+    assert _tree_problems(Path("docs/superpowers/reports/synthetic.md"), text) == []
+    assert _tree_problems(Path("docs/dev/synthetic.md"), text) == [
+        "docs/dev/synthetic.md:5: app/kernel/missing/"
+    ]
+    # The exemption is tree-check only: dead links in dated records still fail.
+    assert _link_problems(Path("docs/superpowers/plans/synthetic.md"), "[x](missing.md)") == [
+        "docs/superpowers/plans/synthetic.md:1: missing.md"
+    ]
 
 
 def test_regression_tree_without_parseable_root_is_skipped() -> None:
