@@ -39,18 +39,23 @@ function ok(status = 200): Response {
 
 /** The driver read's answer — flipped per case, so a switch write's
  *  invalidation re-asks the mock and the card follows the new word. The
- *  settings read beside it carries the stored locale the switch's write
- *  must ride unchanged. */
+ *  settings read beside it only answers a regression: the switch's mutation
+ *  must ask nothing before its PATCH (#1221), and the request log below
+ *  names any read that sneaks back in. */
 let driverKind: "fake" | "configured" | "unconfigured" | "disabled";
-let storedLocale: string | null = "de";
+
+/** Every scripted request in order, so the switch tests can snapshot the
+ *  settled render and prove the toggle sends the PATCH alone. */
+let requests: string[] = [];
 
 function scriptReads() {
   api.GET.mockImplementation(async (path: string) => {
+    requests.push(`GET ${path}`);
     if (path === "/api/settings/driver") {
       return { data: { kind: driverKind, fakeAllowed: driverKind !== "unconfigured" }, response: ok() };
     }
     if (path === "/api/settings") {
-      return { data: { locale: storedLocale }, response: ok() };
+      return { data: { locale: "de" }, response: ok() };
     }
     throw new Error(`unexpected GET: ${path}`);
   });
@@ -74,9 +79,12 @@ beforeEach(() => {
   api.PUT.mockReset();
   api.DELETE.mockReset();
   driverKind = "configured";
-  storedLocale = "de";
+  requests = [];
   scriptReads();
-  api.PATCH.mockResolvedValue({ data: {}, response: ok() });
+  api.PATCH.mockImplementation(async (path: string) => {
+    requests.push(`PATCH ${path}`);
+    return { data: {}, response: ok() };
+  });
   localStorage.clear();
   applyLocale("de");
 });
@@ -123,12 +131,19 @@ describe("the switch's two directions", () => {
     // face with its link.
     const opener = await screen.findByTestId("ai-master-switch");
     driverKind = "unconfigured";
+    // The settled render is the baseline: whatever the card read on mount is
+    // not the mutation's, so only the toggle's own request may follow.
+    const atRest = requests.length;
     fireEvent.click(opener);
 
     await waitFor(() => expect(patches()).toHaveLength(1));
     expect(patches()[0][0]).toBe("/api/settings");
-    // The stored locale rides unchanged: the switch moves the flag alone.
-    expect(patches()[0][1].body).toEqual({ ai_disabled: false, locale: "de" });
+    // The flag travels alone: no stored locale is read or re-sent, so a
+    // concurrent language write in another tab can never be reverted. The
+    // successful write's own invalidation refetch may follow; nothing may
+    // precede the PATCH.
+    expect(requests[atRest]).toBe("PATCH /api/settings");
+    expect(patches()[0][1].body).toEqual({ ai_disabled: false });
     await waitFor(() =>
       expect(screen.getByTestId("driver-card").getAttribute("data-driver-kind")).toBe("unconfigured"),
     );
@@ -182,12 +197,15 @@ describe("the switch's two directions", () => {
     fireEvent.click(await screen.findByTestId("ai-master-switch"));
     await screen.findByRole("dialog");
     driverKind = "disabled";
+    const atRest = requests.length;
     fireEvent.click(screen.getByTestId("ai-off-acknowledge"));
     fireEvent.click(screen.getByTestId("ai-off-continue"));
 
     await waitFor(() => expect(patches()).toHaveLength(1));
     expect(patches()[0][0]).toBe("/api/settings");
-    expect(patches()[0][1].body).toEqual({ ai_disabled: true, locale: "de" });
+    // Nothing is asked before the write: the PATCH is the very next request.
+    expect(requests[atRest]).toBe("PATCH /api/settings");
+    expect(patches()[0][1].body).toEqual({ ai_disabled: true });
     await waitFor(() =>
       expect(screen.getByTestId("driver-card").getAttribute("data-driver-kind")).toBe("disabled"),
     );
@@ -222,14 +240,18 @@ describe("the switch's two directions", () => {
     expect(screen.getByTestId("ai-master-switch").getAttribute("aria-checked")).toBe("true");
   });
 
-  it("a null stored locale rides as null — the browser-follow answer stays honest", async () => {
-    storedLocale = null;
+  it("never reads the stored locale: the flag travels alone", async () => {
+    // #1221: the write reads no stored answer at all — not a chosen locale,
+    // not the browser-follow null — so nothing it sends can revert one.
     driverKind = "disabled";
     renderSection();
-    fireEvent.click(await screen.findByTestId("ai-master-switch"));
+    const opener = await screen.findByTestId("ai-master-switch");
+    const atRest = requests.length;
+    fireEvent.click(opener);
 
     await waitFor(() => expect(patches()).toHaveLength(1));
-    expect(patches()[0][1].body).toEqual({ ai_disabled: false, locale: null });
+    expect(requests[atRest]).toBe("PATCH /api/settings");
+    expect(patches()[0][1].body).toEqual({ ai_disabled: false });
   });
 
   it("a refused write appears in the usual notice form, and the switch keeps its truth", async () => {

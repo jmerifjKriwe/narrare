@@ -25,7 +25,7 @@ from typing import TYPE_CHECKING, Any, cast
 import pytest
 from playwright.sync_api import Browser, FloatRect, Page, Route, expect
 
-from app.capabilities.writing.e2e.conftest import (
+from app.capabilities.writing.e2e.helpers import (
     create_chapter,
     create_novel,
     write_scene,

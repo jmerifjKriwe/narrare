@@ -32,7 +32,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from collections.abc import Generator  # noqa: TC003
+from collections.abc import Generator, Mapping  # noqa: TC003
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -180,7 +180,7 @@ def _wait_for(
             with urlopen(url, timeout=2) as response:  # noqa: S310  fixed localhost URL
                 if response.status < 500:
                     return
-        except URLError, TimeoutError:
+        except URLError, TimeoutError, ConnectionError:
             time.sleep(0.5)
         if process is not None and process.poll() is not None:
             output = _read_log(process)
@@ -444,8 +444,8 @@ class Stack:
     # Shared across every stack in this pytest process; the session teardown
     # ends it (``stop_shared_web``), never one module's end.
     web: subprocess.Popen[bytes] | None
-    # Hebel 2: the database this stack owns, so a reused stack can reset it
-    # between modules and keep test isolation without restarting the API.
+    # The database this stack owns: a cache hit resets it between modules,
+    # so the reused stack keeps test isolation.
     database: str = ""
     seed_user: bool = False
 
@@ -577,14 +577,21 @@ def run_stack(
             _stop(stack.api)
 
 
-# Hebel 2 pilot: a worker-process-wide cache of capability stacks. A capability's
-# API and database are started once per worker and reused by every test module of
-# that capability; the port handover happens when a different capability asks.
-# Nothing here is stopped per module — teardown is session-wide (see
-# ``stop_capability_stacks``), so a crashed test can poison later modules of the
-# same capability; that is the pilot's known risk.
+# A worker-process-wide cache of capability stacks, keyed by capability,
+# environment and seed. The database and the shared web server are reused
+# across modules of one key; the API process is not: every cache hit stops it
+# and starts a fresh one on the requested environment (see ``acquire_stack``),
+# so no process state crosses a module boundary. The port handover happens
+# when a different key asks. Nothing here is stopped per module — teardown
+# is session-wide (see ``stop_capability_stacks``).
 
-_CAPABILITY_STACKS: dict[str, Stack] = {}
+_CAPABILITY_STACKS: dict[tuple[str, frozenset[tuple[str, str]], bool], Stack] = {}
+
+
+def _cache_key(
+    capability: str, env: Mapping[str, str] | None, seed_user: bool
+) -> tuple[str, frozenset[tuple[str, str]], bool]:
+    return (capability, frozenset((env or {}).items()), seed_user)
 
 
 def _start_capability_stack(
@@ -607,7 +614,7 @@ def _start_capability_stack(
             database=database,
             seed_user=seed_user,
         )
-        _CAPABILITY_STACKS[capability] = stack
+        _CAPABILITY_STACKS[_cache_key(capability, env, seed_user)] = stack
         return stack
 
     _wait_for_free_port(API_PORT)
@@ -634,12 +641,12 @@ def _start_capability_stack(
     except BaseException:
         _stop(api_process)
         raise
-    _CAPABILITY_STACKS[capability] = stack
+    _CAPABILITY_STACKS[_cache_key(capability, env, seed_user)] = stack
     return stack
 
 
 def _reset_cached_stack(database: str, seed_user: bool) -> None:
-    """Reset a reused stack's database between test modules (Hebel 2).
+    """Reset a reused stack's database between test modules.
 
     Terminates lingering backends (so TRUNCATE can acquire its lock) and then
     truncates and re-seeds. Runs in a worker thread: pytest-asyncio keeps a
@@ -655,28 +662,38 @@ def acquire_stack(
 ) -> Stack:
     """Return the running stack for ``capability``, starting it on first use.
 
-    A different capability's stack is stopped first so the port is free; the
-    same capability's stack is reused for the rest of the worker process.
+    A cached stack under any other key is stopped first so the port is free;
+    the same key's stack is reused for the rest of the worker process, with
+    its database reset and its API restarted on the requested environment.
     """
-    # Hand over the port if another capability currently owns it.
+    key = _cache_key(capability, env, seed_user)
+    # Hand over the port if another key currently owns it.
     for other in list(_CAPABILITY_STACKS):
-        if other != capability:
+        if other != key:
             other_stack = _CAPABILITY_STACKS.pop(other)
             if other_stack.api is not None:
                 _stop(other_stack.api)
 
-    cached = _CAPABILITY_STACKS.get(capability)
+    cached = _CAPABILITY_STACKS.get(key)
     if cached is not None and (cached.api is None or cached.api.poll() is None):
-        # Hebel 2 reuses the stack (and its database) across modules in one
+        # The stack (and its database) is reused across modules in one
         # worker. Reset the data between modules so tests keep their isolation:
-        # every module expects a clean database, as it had before Hebel 2.
+        # every module expects a clean database. The API process is never
+        # reused: a live stack is restarted on the environment this call
+        # asked for, so no process state and no mutated environment crosses
+        # the module boundary. An attached stack (no API process) is neither
+        # reset nor restarted.
         if not ATTACH and cached.database:
             with ThreadPoolExecutor(max_workers=1) as pool:
                 pool.submit(_reset_cached_stack, cached.database, cached.seed_user).result()
+        if cached.api is not None:
+            cached.environment = _environment(database, env)
+            cached.stop_api()
+            cached.start_api()
         return cached
     if cached is not None:
         # Died without a clean teardown: drop the stale entry.
-        del _CAPABILITY_STACKS[capability]
+        del _CAPABILITY_STACKS[key]
     return _start_capability_stack(capability, database=database, seed_user=seed_user, env=env)
 
 

@@ -15,10 +15,18 @@ all — it names a provider, and the provider holds the secret.
 """
 
 from datetime import datetime  # noqa: TC003  Pydantic resolves these at runtime
-from typing import Annotated, Any, Literal, cast
+from typing import Annotated, Any, Literal, Self, cast
 from uuid import UUID  # noqa: TC003
 
-from pydantic import BaseModel, ConfigDict, Discriminator, Field, Tag, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Discriminator,
+    Field,
+    Tag,
+    field_validator,
+    model_validator,
+)
 
 from app.generated.locales import LOCALES
 from app.kernel.configuration import fakes_allowed
@@ -80,12 +88,13 @@ class SettingsRead(BaseModel):
 
 
 class SettingsUpdate(BaseModel):
-    # Present and nullable, deliberately: ``{"locale": null}`` hands the choice
-    # back to the browser, while ``{}`` is a client bug and must not mean the
-    # same thing. A field with a default could not tell the two apart. The
-    # width is the column's own (String(LANGUAGE_TAG_MAX_LENGTH)) — the
-    # registry's longest code.
-    locale: str | None = Field(max_length=LANGUAGE_TAG_MAX_LENGTH)
+    # Partial like every sibling field: an absent locale keeps the stored
+    # answer — the AI switch carries the flag alone, so another tab's language
+    # write is never reverted — while a carried ``null`` hands the choice back
+    # to the browser. ``{}`` names no field at all and is a client bug, not a
+    # silent no-op: the validator below refuses it. The width is the column's
+    # own (String(LANGUAGE_TAG_MAX_LENGTH)) — the registry's longest code.
+    locale: str | None = Field(default=None, max_length=LANGUAGE_TAG_MAX_LENGTH)
     # The profile fields (W4) are present-and-nullable through
     # ``model_fields_set``, the novel update's rule: an absent field keeps the
     # stored answer — the language switchers carry the locale alone — while a
@@ -187,6 +196,14 @@ class SettingsUpdate(BaseModel):
             known = "|".join(AI_ROLES)
             raise ValueError(f"unknown ai_role {value!r}; known: {known}")
         return value
+
+    @model_validator(mode="after")
+    def _an_empty_body_is_a_client_bug(self) -> Self:
+        """``{}`` names no field, so it names no change: refused, never a
+        silent no-op (and never "clear everything")."""
+        if not self.model_fields_set:
+            raise ValueError("the settings patch names no field")
+        return self
 
 
 THEMES: tuple[str, ...] = ("light", "dark")

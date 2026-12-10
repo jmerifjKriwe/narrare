@@ -216,7 +216,10 @@ function FindingCard({
           </span>
           {finding.summary}
         </h3>
-        <span className="shrink-0 rounded bg-warning/10 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-warning">
+        {/* The conflict badge stands untinted on the card's panel ground:
+            warning on bg-panel measures 5.01:1 light / 8.37:1 dark, while
+            the 10% tinted ground dropped the light face to 4.4:1. */}
+        <span className="shrink-0 rounded px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-warning">
           {t("knowledge.dock.conflict")}
         </span>
       </div>
@@ -286,7 +289,11 @@ function SuggestionCard({
     >
       <div className="mb-1.5 flex items-center justify-between gap-2">
         <span className={CARD_EYEBROW}>{t("knowledge.dock.suggestion")}</span>
-        <span className="shrink-0 rounded bg-surface-container-high px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-muted">
+        {/* The type label rides foreground/80, not muted: muted on the
+            chip's container-high ground measures 4.33:1 light / 4.25:1
+            dark (below AA on both faces); the blend clears 4.5:1 on both,
+            the entity chip's own type-label precedent. */}
+        <span className="shrink-0 rounded bg-surface-container-high px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-foreground/80">
           {entityTypeLabel(t, suggestion.type)}
         </span>
       </div>

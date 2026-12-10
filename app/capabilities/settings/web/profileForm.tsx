@@ -9,13 +9,13 @@
  * The contract is the novel-update rule: ONE dirty form, and the save
  * carries only the fields the writer changed — an absent field keeps, a
  * carried null clears (the name back to the email label, the goal back to
- * no goal). The locale rides along always carried (the schema's own rule),
- * read from the row's cache at click time — the freshest known truth, so
- * a language choice that landed moments earlier is never reverted by the
- * rendered answer (#933). A value reverted to the stored
- * one is no change; a pristine save makes no ask at all. Refusals keep
- * every answer: a 422 names itself as the atelier's refusal, anything else
- * wears the family's loss-free line, and the retry re-runs the very ask.
+ * no goal). The locale rides along, always carried, read from the row's
+ * cache at click time — the freshest known truth, so a language choice that
+ * landed moments earlier is never reverted by the rendered answer (#933). A
+ * value reverted to the stored one is no change; a pristine save makes no
+ * ask at all. Refusals keep every answer: a 422 names itself as the
+ * atelier's refusal, anything else wears the family's loss-free line, and
+ * the retry re-runs the very ask.
  *
  * The two addresses the user-block menu doors land on live here: the
  * section is `#profil-sektion`, the goal field `#tagesziel-feld` — a hash
@@ -104,8 +104,8 @@ export function ProfileForm({ row }: { row: ProfileRow }) {
   const busy = updateSettings.isPending;
 
   /** The one save: validate, diff against the row, ride the mutation with
-   *  only the dirtied fields. The locale always rides (the schema's rule),
-   *  read from the row's cache at click time (#933): a language choice
+   *  only the dirtied fields. The locale always rides, read from the row's
+   *  cache at click time (#933): a language choice
    *  whose refetch answered between the render and this click stands in
    *  the cache first, and the save carries it — never the rendered
    *  stalemate that would revert the choice. A MISSING cache answer falls

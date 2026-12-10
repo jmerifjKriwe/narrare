@@ -5,12 +5,13 @@ and be installed through the browser. A first run happens once per database,
 so ``fresh_instance`` empties it again before every test — pytest-randomly
 shuffles the module, and every test here opens on an uninstalled instance.
 
-``DATABASE`` is defined here once; the tests import it from this module.
+The non-fixture ``DATABASE`` lives in ``helpers.py``; fixtures here import
+it from there.
 
-The connection leg (``test_connection_e2e.py``) runs on its own stack: a
-distinct ``acquire_stack`` key (``acquire_stack`` caches per key and ignores
-``env`` on reuse, so the key is what keeps the provider-less, test-catalog
-environment from leaking into — or inheriting from — the plain ``stack``),
+The connection leg (``test_connection_e2e.py``) runs on its own stack: its
+own ``env`` is part of its ``acquire_stack`` key, which is what keeps the
+provider-less, test-catalog environment from leaking into — or inheriting
+from — the plain ``stack``,
 the test catalog served by a ``files_vendor`` this process runs, and a
 session-stable model directory the download fills. The stand-in vendors for
 the by-value probes (``chat_vendor``, ``embed_vendor``) are function-scoped:
@@ -24,7 +25,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from app.kernel.db import testsupport
+from app.capabilities.setup.e2e.helpers import DATABASE
 from app.kernel.testing.catalog import TEST_CATALOG, stage_catalog_repos
 from app.kernel.testing.db_rows import reset
 from app.kernel.testing.stack import ATTACH, acquire_stack
@@ -43,8 +44,6 @@ if TYPE_CHECKING:
 
     from app.kernel.testing.stack import Stack
     from app.kernel.testing.vendor import ChatVendor, EmbeddingsVendor, FilesVendor
-
-DATABASE = testsupport.test_database("narrare_v2_setup_e2e")
 
 
 @pytest.fixture(scope="module")
@@ -91,9 +90,9 @@ def files_vendor(tmp_path_factory: pytest.TempPathFactory) -> Iterator[FilesVend
 
 @pytest.fixture(scope="module")
 def connection_stack(files_vendor: FilesVendor, model_dir: Path) -> Iterator[Stack]:
-    """The setup stack for the connection leg: a distinct capability key, an
-    empty embedding configuration, the test catalog, the files vendor as the
-    download source and the stable model directory.
+    """The setup stack for the connection leg: an empty embedding
+    configuration, the test catalog, the files vendor as the download source
+    and the stable model directory.
 
     ``seed_user=False`` stays: the wizard is the thing under test, so the
     instance starts uninstalled here too. The provider-less start
@@ -113,7 +112,7 @@ def connection_stack(files_vendor: FilesVendor, model_dir: Path) -> Iterator[Sta
     shutil.rmtree(model_dir, ignore_errors=True)
     model_dir.mkdir(parents=True, exist_ok=True)
     running = acquire_stack(
-        "setup-connection",
+        "setup",
         database=DATABASE,
         seed_user=False,
         env={

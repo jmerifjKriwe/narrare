@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 import httpx
 import pytest
 
-from app.capabilities.settings.e2e.conftest import (
+from app.capabilities.settings.e2e.helpers import (
     DATABASE,
     complete_setup,
     delete_novel,

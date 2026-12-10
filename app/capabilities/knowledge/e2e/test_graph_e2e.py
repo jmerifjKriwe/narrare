@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING
 import pytest
 from playwright.sync_api import Page, expect
 
-from app.capabilities.knowledge.e2e.conftest import (
+from app.capabilities.knowledge.e2e.helpers import (
     BOOT_TIMEOUT,
     add_relation,
     create_chapter,
@@ -208,6 +208,9 @@ def test_the_edge_speaks_to_the_keyboard(page: Page, installed: Stack) -> None:
     closes it and returns the focus, the close door returns it too."""
     novel_id = _seed_graph()
     _goto_graph(page, novel_id)
+    # The edges render behind the page shell: wait for them to exist before
+    # tabbing, or the Tabs run through the loading face while they render.
+    expect(page.get_by_test_id("graph-edge")).to_have_count(2)
 
     # Keyboard navigation from the search box: the subbar's remaining doors,
     # then the canvas's edges. Tab until an edge owns the focus.
