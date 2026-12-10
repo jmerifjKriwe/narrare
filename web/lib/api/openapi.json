@@ -3520,6 +3520,19 @@
         "title": "PromptRefusal",
         "type": "object"
       },
+      "PromptRefusalBody": {
+        "description": "The refusal's wire body: ``HTTPException`` nests the gate's payload\nunder ``detail``, as every HTTPException does — the declared 422 model\nis this wrapper, not the flat payload the server never sends bare.",
+        "properties": {
+          "detail": {
+            "$ref": "#/components/schemas/PromptRefusal"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "PromptRefusalBody",
+        "type": "object"
+      },
       "PromptSave": {
         "description": "One override write. ``novel_id`` absent or null saves the global tier.",
         "properties": {
@@ -8926,7 +8939,7 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/PromptRefusal"
+                      "$ref": "#/components/schemas/PromptRefusalBody"
                     },
                     {
                       "$ref": "#/components/schemas/ValidationBody"
@@ -8998,7 +9011,7 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/PromptRefusal"
+                      "$ref": "#/components/schemas/PromptRefusalBody"
                     },
                     {
                       "$ref": "#/components/schemas/ValidationBody"
@@ -9075,7 +9088,7 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/PromptRefusal"
+                      "$ref": "#/components/schemas/PromptRefusalBody"
                     },
                     {
                       "$ref": "#/components/schemas/ValidationBody"
@@ -9145,7 +9158,7 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/PromptRefusal"
+                      "$ref": "#/components/schemas/PromptRefusalBody"
                     },
                     {
                       "$ref": "#/components/schemas/ValidationBody"
@@ -9224,7 +9237,7 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/PromptRefusal"
+                      "$ref": "#/components/schemas/PromptRefusalBody"
                     },
                     {
                       "$ref": "#/components/schemas/ValidationBody"
@@ -9314,7 +9327,7 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/PromptRefusal"
+                      "$ref": "#/components/schemas/PromptRefusalBody"
                     },
                     {
                       "$ref": "#/components/schemas/ValidationBody"
@@ -9448,7 +9461,7 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/PromptRefusal"
+                      "$ref": "#/components/schemas/PromptRefusalBody"
                     },
                     {
                       "$ref": "#/components/schemas/ValidationBody"

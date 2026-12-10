@@ -31,23 +31,22 @@ vi.mock("@shell/lib/api/client", () => ({
   client: { GET: vi.fn(), POST: vi.fn(), PATCH: vi.fn(), PUT: vi.fn(), DELETE: vi.fn() },
 }));
 
-import { client } from "@shell/lib/api/client";
+import type { Novel, PromptDetail, PromptPreview, PromptSummary } from "@shell/lib/api/client";
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
+import { apiMock, reply } from "@shell/lib/test/api";
 import { de } from "@shell/lib/test/catalogs";
+import { novel } from "@shell/lib/test/fixtures";
 
 import { PromptsPage } from "./PromptsPage";
 
-const api = client as unknown as Record<
-  "GET" | "POST" | "PATCH" | "PUT" | "DELETE",
-  ReturnType<typeof vi.fn>
->;
+const api = apiMock();
 
 configure({ asyncUtilTimeout: 15_000 });
 vi.setConfig({ testTimeout: 25_000 });
 
-const NOVEL_A = { id: "novel-1", title: "Dead Signal", genre: null, archived_at: null, updated_at: "2026-11-20T10:00:00Z" };
-const NOVEL_B = { id: "novel-2", title: "Im Stillen Wald", genre: null, archived_at: null, updated_at: "2026-11-19T10:00:00Z" };
+const NOVEL_A = novel({ id: "novel-1", title: "Dead Signal", genre: null, archived_at: null, updated_at: "2026-11-20T10:00:00Z" });
+const NOVEL_B = novel({ id: "novel-2", title: "Im Stillen Wald", genre: null, archived_at: null, updated_at: "2026-11-19T10:00:00Z" });
 
 const BUNDLED =
   "# System-Direktive: Ghost-Writing\nDu bist ein literarischer Ghost-Writing-Assistent.\nKapitel: {{chapter_title}}\nManuskript-Ende:\n{{tail}}\n";
@@ -57,7 +56,7 @@ const VARIABLES = [
   { name: "tail", example: "Fließtext-Puffer" },
 ];
 
-function summary(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+function summary(overrides: Partial<PromptSummary> = {}): PromptSummary {
   return {
     key: "writing.continuation",
     novel_scopable: true,
@@ -68,7 +67,7 @@ function summary(overrides: Record<string, unknown> = {}): Record<string, unknow
   };
 }
 
-const baseSummaries = (): Record<string, unknown>[] => [
+const baseSummaries = (): PromptSummary[] => [
   summary(),
   summary({ key: "chat.ask", novel_scopable: false, bundled_summary: "Dialogische Befragung der Lore und Manuskript-Zusammenhänge." }),
   summary({ key: "knowledge.extract-entities", bundled_summary: "Erkennt Figuren, Orte, Artefakte und Relationen." }),
@@ -76,7 +75,7 @@ const baseSummaries = (): Record<string, unknown>[] => [
   summary({ key: "knowledge.entity-interview", bundled_summary: "Fragt passend zum Entitätstyp und sammelt Name, Aliasse, Schlagworte, Beschreibung und Beziehungen." }),
 ];
 
-function detail(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+function detail(overrides: Partial<PromptDetail> = {}): PromptDetail {
   return {
     bundled_content: BUNDLED,
     variables: VARIABLES,
@@ -86,34 +85,14 @@ function detail(overrides: Record<string, unknown> = {}): Record<string, unknown
   };
 }
 
-function ok(status = 200): Response {
-  return new Response(null, { status });
-}
-
-/** The wire's refusal body: FastAPI's HTTPException wraps the gate's
- *  refusal in `detail` — the API pins' shape (`{detail: {reason, detail}}`),
- *  exactly what openapi-fetch hands back as `error`. */
-function refused(
-  status: number,
-  reason: string,
-  message: string,
-  facts: { line?: number; name?: string } = {},
-): { data: null; error: unknown; response: Response } {
-  return {
-    data: null,
-    error: { detail: { reason, detail: message, ...facts } },
-    response: new Response(null, { status }),
-  };
-}
-
 /** The refusal face's localized headline for a known reason. */
 function refusalHeadline(reason: string): string {
   return de["prompts.refusal.headline"].replace("{reason}", de[`prompts.refusal.reason.${reason}` as keyof typeof de]);
 }
 
-let novelList: Record<string, unknown>[];
-let summaries: Record<string, unknown>[];
-let details: Record<string, Record<string, unknown>>;
+let novelList: Novel[];
+let summaries: PromptSummary[];
+let details: Record<string, PromptDetail>;
 let novelOverridePresent: boolean;
 
 /** A controllable promise for the reset's in-flight network edges. */
@@ -133,33 +112,30 @@ type GetMock = (
 
 function scriptReads(): void {
   api.GET.mockImplementation(async (path: string, init?: { params?: { path?: Record<string, string>; query?: Record<string, unknown> } }) => {
-    if (path === "/api/writing/novels") return { data: novelList, response: ok() };
+    if (path === "/api/writing/novels") return reply.get("/api/writing/novels", 200, novelList);
     if (path === "/api/prompts") {
       const novelId = init?.params?.query?.novel_id;
-      if (novelId === undefined) return { data: summaries, response: ok() };
+      if (novelId === undefined) return reply.get("/api/prompts", 200, summaries);
       // The novel-scope ask: override_novel answers per the seeded marks.
-      return {
-        data: summaries.map((row) => ({
-          ...row,
-          override_novel:
-            row.key === "writing.continuation" && novelId === "novel-1" && novelOverridePresent,
-        })),
-        response: ok(),
-      };
+      return reply.get("/api/prompts", 200, summaries.map((row) => ({
+        ...row,
+        override_novel:
+          row.key === "writing.continuation" && novelId === "novel-1" && novelOverridePresent,
+      })));
     }
     if (path === "/api/prompts/{key}") {
       const key = init?.params?.path?.key ?? "";
       const row = details[key];
-      if (row === undefined) return { data: null, error: { detail: "no bundled prompt carries this key" }, response: new Response(null, { status: 404 }) };
-      return { data: row, response: ok() };
+      if (row === undefined) return reply.get("/api/prompts/{key}", 404, { detail: "no bundled prompt carries this key" });
+      return reply.get("/api/prompts/{key}", 200, row);
     }
     if (path === "/api/prompts/{key}/diff") {
       const key = init?.params?.path?.key ?? "";
       const row = details[key] ?? detail();
-      return {
-        data: { bundled_content: row.bundled_content, override_content: (row.override as { content: string } | null)?.content ?? null },
-        response: ok(),
-      };
+      return reply.get("/api/prompts/{key}/diff", 200, {
+        bundled_content: row.bundled_content,
+        override_content: row.override?.content ?? null,
+      });
     }
     throw new Error(`unexpected GET: ${path}`);
   });
@@ -317,7 +293,7 @@ describe("the editor's scope chips", () => {
 });
 
 describe("the preview", () => {
-  function previewAnswer(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  function previewAnswer(overrides: Partial<PromptPreview> = {}): PromptPreview {
     return {
       rendered: "Gerenderter Text mit gefülltem Tail.",
       variables: [
@@ -330,7 +306,7 @@ describe("the preview", () => {
   }
 
   it("the pristine draft previews the saved effective: POST without a body", async () => {
-    api.POST.mockResolvedValue({ data: previewAnswer(), response: ok() });
+    api.POST.mockResolvedValue(reply.post("/api/prompts/{key}/preview", 200, previewAnswer()));
     renderPage();
     const editor = await readyEditor();
     fireEvent.click(within(editor).getByTestId("preview-button"));
@@ -349,7 +325,7 @@ describe("the preview", () => {
   });
 
   it("a dirty draft rides the POST body and the novel query", async () => {
-    api.POST.mockResolvedValue({ data: previewAnswer(), response: ok() });
+    api.POST.mockResolvedValue(reply.post("/api/prompts/{key}/preview", 200, previewAnswer()));
     renderPage();
     await readyEditor();
     const select = screen.getByTestId("scope-select").querySelector("select") as HTMLSelectElement;
@@ -365,10 +341,7 @@ describe("the preview", () => {
   });
 
   it("a contract failure stands beside the text as its own face", async () => {
-    api.POST.mockResolvedValue({
-      data: previewAnswer({ diagnostics: { chars: 100, lines: 4, contract_ok: false } }),
-      response: ok(),
-    });
+    api.POST.mockResolvedValue(reply.post("/api/prompts/{key}/preview", 200, previewAnswer({ diagnostics: { chars: 100, lines: 4, contract_ok: false } })));
     renderPage();
     const editor = await readyEditor();
     fireEvent.click(within(editor).getByTestId("preview-button"));
@@ -377,10 +350,7 @@ describe("the preview", () => {
   });
 
   it("a key without a contract says so", async () => {
-    api.POST.mockResolvedValue({
-      data: previewAnswer({ diagnostics: { chars: 100, lines: 4, contract_ok: null } }),
-      response: ok(),
-    });
+    api.POST.mockResolvedValue(reply.post("/api/prompts/{key}/preview", 200, previewAnswer({ diagnostics: { chars: 100, lines: 4, contract_ok: null } })));
     renderPage();
     const editor = await readyEditor();
     fireEvent.click(within(editor).getByTestId("preview-button"));
@@ -389,7 +359,7 @@ describe("the preview", () => {
   });
 
   it("a refused draft shows the refusal family without the wire's sentence", async () => {
-    api.POST.mockResolvedValue(refused(422, "syntax", "unexpected 'endif' at line 3"));
+    api.POST.mockResolvedValue(reply.post("/api/prompts/{key}/preview", 422, { detail: { reason: "syntax", detail: "unexpected 'endif' at line 3" } }));
     renderPage();
     const editor = await readyEditor();
     fireEvent.click(within(editor).getByTestId("preview-button"));
@@ -416,7 +386,7 @@ describe("the save gate's refusal family", () => {
   }
 
   it("saves the draft to the editor's scope and flips the page to the saved face", async () => {
-    api.PUT.mockResolvedValue({ data: detail({ override: { scope: "global", content: "# Umgestimmt\n{{tail}}" } }), response: ok() });
+    api.PUT.mockResolvedValue(reply.put("/api/prompts/{key}", 200, detail({ override: { scope: "global", content: "# Umgestimmt\n{{tail}}" } })));
     renderPage();
     await saveDraft();
     await waitFor(() => expect(api.PUT).toHaveBeenCalledWith("/api/prompts/{key}", expect.objectContaining({
@@ -439,7 +409,7 @@ describe("the save gate's refusal family", () => {
     const savedDetail = detail({ override: { scope: "global", content: SAVED }, effective_content: SAVED });
     api.PUT.mockImplementation(async () => {
       details["writing.continuation"] = savedDetail;
-      return { data: savedDetail, response: ok() };
+      return reply.put("/api/prompts/{key}", 200, savedDetail);
     });
     // The landing refetch is the second global detail read; the mount's own
     // read is the first.
@@ -471,7 +441,7 @@ describe("the save gate's refusal family", () => {
   });
 
   it("the novel scope rides the novel id", async () => {
-    api.PUT.mockResolvedValue({ data: detail(), response: ok() });
+    api.PUT.mockResolvedValue(reply.put("/api/prompts/{key}", 200, detail()));
     renderPage();
     await readyEditor();
     const select = screen.getByTestId("scope-select").querySelector("select") as HTMLSelectElement;
@@ -492,7 +462,7 @@ describe("the save gate's refusal family", () => {
     ["contract", "Fehlender Marker"],
     ["novel-scope", "Scope-Regel"],
   ])("the %s refusal carries its exact copy family", async (reason, label) => {
-    api.PUT.mockResolvedValue(refused(422, reason, "die ehrliche Detail-Sentence des Backends"));
+    api.PUT.mockResolvedValue(reply.put("/api/prompts/{key}", 422, { detail: { reason, detail: "die ehrliche Detail-Sentence des Backends" } }));
     renderPage();
     await saveDraft();
     const face = await screen.findByTestId("refusal-face");
@@ -502,7 +472,7 @@ describe("the save gate's refusal family", () => {
   });
 
   it("the framework's own 422 and every other failure answer generically, the draft kept", async () => {
-    api.PUT.mockResolvedValue({ data: null, error: { detail: [{ loc: ["body"], msg: "bad", type: "value_error" }] }, response: new Response(null, { status: 422 }) });
+    api.PUT.mockResolvedValue(reply.put("/api/prompts/{key}", 422, { detail: [{ loc: ["body"], msg: "bad", type: "value_error" }] }));
     renderPage();
     await saveDraft();
     const face = await screen.findByTestId("refusal-face");
@@ -512,7 +482,7 @@ describe("the save gate's refusal family", () => {
   });
 
   it("a syntax refusal renders the place sentence with the engine's line", async () => {
-    api.PUT.mockResolvedValue(refused(422, "syntax", "unexpected end of template", { line: 3 }));
+    api.PUT.mockResolvedValue(reply.put("/api/prompts/{key}", 422, { detail: { reason: "syntax", detail: "unexpected end of template", line: 3 } }));
     renderPage();
     await saveDraft();
     const face = await screen.findByTestId("refusal-face");
@@ -521,7 +491,7 @@ describe("the save gate's refusal family", () => {
   });
 
   it("an undefined-variable refusal names the unknown variable", async () => {
-    api.PUT.mockResolvedValue(refused(422, "undefined-variable", "'nope' is undefined", { name: "nope" }));
+    api.PUT.mockResolvedValue(reply.put("/api/prompts/{key}", 422, { detail: { reason: "undefined-variable", detail: "'nope' is undefined", name: "nope" } }));
     renderPage();
     await saveDraft();
     const face = await screen.findByTestId("refusal-face");
@@ -530,7 +500,7 @@ describe("the save gate's refusal family", () => {
   });
 
   it("a refusal whose cause names nothing keeps the headline alone", async () => {
-    api.PUT.mockResolvedValue(refused(422, "syntax", "unexpected end of template"));
+    api.PUT.mockResolvedValue(reply.put("/api/prompts/{key}", 422, { detail: { reason: "syntax", detail: "unexpected end of template" } }));
     renderPage();
     await saveDraft();
     const face = await screen.findByTestId("refusal-face");
@@ -540,7 +510,7 @@ describe("the save gate's refusal family", () => {
 
 describe("the reset", () => {
   it("asks once, then deletes the novel override and re-asks the family", async () => {
-    api.DELETE.mockResolvedValue({ data: undefined, response: new Response(null, { status: 204 }) });
+    api.DELETE.mockResolvedValue(reply.delete("/api/prompts/{key}", 204, undefined));
     renderPage();
     await readyEditor();
     const select = screen.getByTestId("scope-select").querySelector("select") as HTMLSelectElement;
@@ -558,7 +528,7 @@ describe("the reset", () => {
   });
 
   it("the global tier's reset is the override delete", async () => {
-    api.DELETE.mockResolvedValue({ data: undefined, response: new Response(null, { status: 204 }) });
+    api.DELETE.mockResolvedValue(reply.delete("/api/prompts/{key}", 204, undefined));
     renderPage();
     const editor = await readyEditor();
     expect(within(editor).getByTestId("reset-button").textContent).toContain(de["prompts.editor.deleteOverride"]);
@@ -577,7 +547,7 @@ describe("the reset", () => {
       effective_content: OVERRIDE,
     });
     summaries = [summary({ override_global: true }), ...baseSummaries().slice(1)];
-    const deleted = deferred<{ data: undefined; response: Response }>();
+    const deleted = deferred<ReturnType<typeof reply.delete<"/api/prompts/{key}", 204>>>();
     api.DELETE.mockReturnValue(deleted.promise);
 
     renderPage();
@@ -610,7 +580,7 @@ describe("the reset", () => {
 
     details["writing.continuation"] = detail({ override: null, effective_content: INHERITED });
     summaries = baseSummaries();
-    deleted.resolve({ data: undefined, response: new Response(null, { status: 204 }) });
+    deleted.resolve(reply.delete("/api/prompts/{key}", 204, undefined));
     await waitFor(() => expect((screen.getByTestId("draft-textarea") as HTMLTextAreaElement).value).toBe(INHERITED));
     expect((screen.getByTestId("draft-textarea") as HTMLTextAreaElement).disabled).toBe(false);
   });
@@ -623,7 +593,7 @@ describe("the reset", () => {
       effective_content: OVERRIDE,
     });
     summaries = [summary({ override_global: true }), ...baseSummaries().slice(1)];
-    const fresh = deferred<{ data: Record<string, unknown>; response: Response }>();
+    const fresh = deferred<ReturnType<typeof reply.get<"/api/prompts/{key}", 200>>>();
     const originalGet = api.GET.getMockImplementation()! as GetMock;
     let detailReads = 0;
     api.GET.mockImplementation(async (path: string, init?: { params?: { path?: Record<string, string>; query?: Record<string, unknown> } }) => {
@@ -640,7 +610,7 @@ describe("the reset", () => {
     api.DELETE.mockImplementation(async () => {
       details["writing.continuation"] = detail({ override: null, effective_content: INHERITED });
       summaries = baseSummaries();
-      return { data: undefined, response: new Response(null, { status: 204 }) };
+      return reply.delete("/api/prompts/{key}", 204, undefined);
     });
 
     const router = renderPage();
@@ -663,7 +633,7 @@ describe("the reset", () => {
       expect((card as HTMLButtonElement).disabled).toBe(true);
     }
 
-    fresh.resolve({ data: details["writing.continuation"]!, response: ok() });
+    fresh.resolve(reply.get("/api/prompts/{key}", 200, details["writing.continuation"]!));
     await waitFor(() => expect((screen.getByTestId("draft-textarea") as HTMLTextAreaElement).value).toBe(INHERITED));
     // One reset read, not a mutation GET plus an invalidation refetch.
     expect(detailReads).toBe(2);
@@ -677,7 +647,7 @@ describe("the reset", () => {
       effective_content: OVERRIDE,
     });
     summaries = [summary({ override_global: true }), ...baseSummaries().slice(1)];
-    const deleted = deferred<{ data: undefined; response: Response }>();
+    const deleted = deferred<ReturnType<typeof reply.delete<"/api/prompts/{key}", 204>>>();
     api.DELETE.mockReturnValue(deleted.promise);
     const originalGet = api.GET.getMockImplementation()! as GetMock;
     let deleteCommitted = false;
@@ -715,7 +685,7 @@ describe("the reset", () => {
     deleteCommitted = true;
     details["writing.continuation"] = detail({ override: null, effective_content: INHERITED });
     summaries = baseSummaries();
-    deleted.resolve({ data: undefined, response: new Response(null, { status: 204 }) });
+    deleted.resolve(reply.delete("/api/prompts/{key}", 204, undefined));
 
     await waitFor(() => expect((screen.getByTestId("draft-textarea") as HTMLTextAreaElement).value).toBe(INHERITED));
     expect(remountedTextarea.isConnected).toBe(false);
@@ -723,7 +693,7 @@ describe("the reset", () => {
     expect(freshDetailReads).toBe(1);
 
     // Save now carries the inherited baseline, never the deleted override.
-    api.PUT.mockResolvedValue({ data: details["writing.continuation"], response: ok() });
+    api.PUT.mockResolvedValue(reply.put("/api/prompts/{key}", 200, details["writing.continuation"]));
     fireEvent.click(screen.getByTestId("save-button"));
     await waitFor(() => expect(api.PUT).toHaveBeenCalledWith("/api/prompts/{key}", expect.objectContaining({
       body: { content: INHERITED, novel_id: null },
@@ -747,7 +717,7 @@ describe("the reset", () => {
         const row = globalDeleted
           ? details["writing.continuation"]!
           : detail({ override: null, effective_content: OVERRIDE });
-        return { data: row, response: ok() };
+        return reply.get("/api/prompts/{key}", 200, row);
       }
       return originalGet(path, init);
     });
@@ -755,7 +725,7 @@ describe("the reset", () => {
       globalDeleted = true;
       details["writing.continuation"] = detail({ override: null, effective_content: INHERITED });
       summaries = baseSummaries();
-      return { data: undefined, response: new Response(null, { status: 204 }) };
+      return reply.delete("/api/prompts/{key}", 204, undefined);
     });
 
     renderPage();
@@ -780,7 +750,7 @@ describe("the reset", () => {
     await waitFor(() => expect((screen.getByTestId("draft-textarea") as HTMLTextAreaElement).value).toBe(INHERITED));
     expect(novelDetailReads).toBe(2);
 
-    api.PUT.mockResolvedValue({ data: details["writing.continuation"], response: ok() });
+    api.PUT.mockResolvedValue(reply.put("/api/prompts/{key}", 200, details["writing.continuation"]));
     fireEvent.click(screen.getByTestId("save-button"));
     await waitFor(() => expect(api.PUT).toHaveBeenCalledWith("/api/prompts/{key}", expect.objectContaining({
       body: { content: INHERITED, novel_id: "novel-1" },
@@ -793,7 +763,7 @@ describe("the reset", () => {
       effective_content: "# Geschwister-Roman\n{{tail}}",
     });
     queryClient.setQueryData(["prompts", "detail", "writing.continuation", "novel-2"], sibling);
-    api.DELETE.mockResolvedValue({ data: undefined, response: new Response(null, { status: 204 }) });
+    api.DELETE.mockResolvedValue(reply.delete("/api/prompts/{key}", 204, undefined));
 
     renderPage();
     await readyEditor();
@@ -810,11 +780,7 @@ describe("the reset", () => {
   it("a successful save retires an earlier reset refusal", async () => {
     const RESET_REFUSAL = "Reset wurde abgelehnt.";
     const SAVED = "# Gespeichert\n{{tail}}";
-    api.DELETE.mockResolvedValue({
-      data: null,
-      error: { detail: { reason: "runtime", detail: RESET_REFUSAL } },
-      response: new Response(null, { status: 422 }),
-    });
+    api.DELETE.mockResolvedValue(reply.delete("/api/prompts/{key}", 422, { detail: { reason: "runtime", detail: RESET_REFUSAL } }));
 
     renderPage();
     const editor = await readyEditor();
@@ -824,10 +790,7 @@ describe("the reset", () => {
     expect(refusal.textContent).toContain(refusalHeadline("runtime"));
     expect(refusal.textContent).not.toContain(RESET_REFUSAL);
 
-    api.PUT.mockResolvedValue({
-      data: detail({ override: { scope: "global", content: SAVED }, effective_content: SAVED }),
-      response: ok(),
-    });
+    api.PUT.mockResolvedValue(reply.put("/api/prompts/{key}", 200, detail({ override: { scope: "global", content: SAVED }, effective_content: SAVED })));
     const textarea = screen.getByTestId("draft-textarea") as HTMLTextAreaElement;
     fireEvent.change(textarea, { target: { value: SAVED } });
     fireEvent.click(screen.getByTestId("save-button"));
@@ -840,8 +803,8 @@ describe("the reset", () => {
   it("a finishing save cannot detach a newer pending reset", async () => {
     const SAVED = "# Gespeichert\n{{tail}}";
     const RESET_REFUSAL = "Der neuere Reset wurde abgelehnt.";
-    const saved = deferred<{ data: Record<string, unknown>; response: Response }>();
-    const deleted = deferred<{ data: null; error: unknown; response: Response }>();
+    const saved = deferred<ReturnType<typeof reply.put<"/api/prompts/{key}", 200>>>();
+    const deleted = deferred<ReturnType<typeof reply.delete<"/api/prompts/{key}", 422>>>();
     api.PUT.mockReturnValue(saved.promise);
     api.DELETE.mockReturnValue(deleted.promise);
 
@@ -858,17 +821,10 @@ describe("the reset", () => {
     fireEvent.click(within(editor).getByTestId("reset-go"));
     await waitFor(() => expect(api.DELETE).toHaveBeenCalledTimes(1));
 
-    saved.resolve({
-      data: detail({ override: { scope: "global", content: SAVED }, effective_content: SAVED }),
-      response: ok(),
-    });
+    saved.resolve(reply.put("/api/prompts/{key}", 200, detail({ override: { scope: "global", content: SAVED }, effective_content: SAVED })));
     expect(await screen.findByTestId("saved-face")).toBeTruthy();
 
-    deleted.resolve({
-      data: null,
-      error: { detail: { reason: "runtime", detail: RESET_REFUSAL } },
-      response: new Response(null, { status: 422 }),
-    });
+    deleted.resolve(reply.delete("/api/prompts/{key}", 422, { detail: { reason: "runtime", detail: RESET_REFUSAL } }));
     const refusal = await screen.findByTestId("refusal-face");
     expect(refusal.textContent).toContain(refusalHeadline("runtime"));
     expect(refusal.textContent).not.toContain(RESET_REFUSAL);
@@ -878,11 +834,7 @@ describe("the reset", () => {
     const OLD_REFUSAL = "Der erste Reset wurde abgelehnt.";
     const NEW_REFUSAL = "Der zweite Reset wurde abgelehnt.";
     const SAVED = "# Gespeichert\n{{tail}}";
-    api.DELETE.mockResolvedValueOnce({
-      data: null,
-      error: { detail: { reason: "runtime", detail: OLD_REFUSAL } },
-      response: new Response(null, { status: 422 }),
-    });
+    api.DELETE.mockResolvedValueOnce(reply.delete("/api/prompts/{key}", 422, { detail: { reason: "runtime", detail: OLD_REFUSAL } }));
 
     renderPage();
     const editor = await readyEditor();
@@ -890,8 +842,8 @@ describe("the reset", () => {
     fireEvent.click(within(editor).getByTestId("reset-go"));
     expect((await screen.findByTestId("refusal-face")).textContent).toContain(refusalHeadline("runtime"));
 
-    const saved = deferred<{ data: Record<string, unknown>; response: Response }>();
-    const deleted = deferred<{ data: null; error: unknown; response: Response }>();
+    const saved = deferred<ReturnType<typeof reply.put<"/api/prompts/{key}", 200>>>();
+    const deleted = deferred<ReturnType<typeof reply.delete<"/api/prompts/{key}", 422>>>();
     api.PUT.mockReturnValue(saved.promise);
     api.DELETE.mockReturnValue(deleted.promise);
     const textarea = screen.getByTestId("draft-textarea") as HTMLTextAreaElement;
@@ -906,17 +858,10 @@ describe("the reset", () => {
     fireEvent.click(screen.getByTestId("reset-go"));
     await waitFor(() => expect(api.DELETE).toHaveBeenCalledTimes(2));
 
-    saved.resolve({
-      data: detail({ override: { scope: "global", content: SAVED }, effective_content: SAVED }),
-      response: ok(),
-    });
+    saved.resolve(reply.put("/api/prompts/{key}", 200, detail({ override: { scope: "global", content: SAVED }, effective_content: SAVED })));
     expect(await screen.findByTestId("saved-face")).toBeTruthy();
 
-    deleted.resolve({
-      data: null,
-      error: { detail: { reason: "syntax", detail: NEW_REFUSAL } },
-      response: new Response(null, { status: 422 }),
-    });
+    deleted.resolve(reply.delete("/api/prompts/{key}", 422, { detail: { reason: "syntax", detail: NEW_REFUSAL } }));
     const refusal = await screen.findByTestId("refusal-face");
     expect(refusal.textContent).toContain(refusalHeadline("syntax"));
     expect(refusal.textContent).not.toContain(NEW_REFUSAL);
@@ -925,8 +870,8 @@ describe("the reset", () => {
   it("a reset that fails before Save finishes keeps its refusal", async () => {
     const SAVED = "# Gespeichert\n{{tail}}";
     const RESET_REFUSAL = "Der neuere Reset ist vor dem Save fehlgeschlagen.";
-    const saved = deferred<{ data: Record<string, unknown>; response: Response }>();
-    const deleted = deferred<{ data: null; error: unknown; response: Response }>();
+    const saved = deferred<ReturnType<typeof reply.put<"/api/prompts/{key}", 200>>>();
+    const deleted = deferred<ReturnType<typeof reply.delete<"/api/prompts/{key}", 422>>>();
     api.PUT.mockReturnValue(saved.promise);
     api.DELETE.mockReturnValue(deleted.promise);
 
@@ -943,17 +888,10 @@ describe("the reset", () => {
 
     // The newer reset settles as an error before the older Save lands. Save
     // completion must not retire a reset operation that began after it.
-    deleted.resolve({
-      data: null,
-      error: { detail: { reason: "runtime", detail: RESET_REFUSAL } },
-      response: new Response(null, { status: 422 }),
-    });
+    deleted.resolve(reply.delete("/api/prompts/{key}", 422, { detail: { reason: "runtime", detail: RESET_REFUSAL } }));
     expect((await screen.findByTestId("refusal-face")).textContent).toContain(refusalHeadline("runtime"));
 
-    saved.resolve({
-      data: detail({ override: { scope: "global", content: SAVED }, effective_content: SAVED }),
-      response: ok(),
-    });
+    saved.resolve(reply.put("/api/prompts/{key}", 200, detail({ override: { scope: "global", content: SAVED }, effective_content: SAVED })));
     expect(await screen.findByTestId("saved-face")).toBeTruthy();
     expect(screen.getByTestId("refusal-face").textContent).toContain(refusalHeadline("runtime"));
     expect(screen.getByTestId("refusal-face").textContent).not.toContain(RESET_REFUSAL);
@@ -971,7 +909,7 @@ describe("the reset", () => {
     api.DELETE.mockImplementation(async () => {
       details["writing.continuation"] = detail({ override: null, effective_content: INHERITED });
       summaries = baseSummaries();
-      return { data: undefined, response: new Response(null, { status: 204 }) };
+      return reply.delete("/api/prompts/{key}", 204, undefined);
     });
 
     const router = renderPage();
@@ -1012,7 +950,8 @@ describe("the reset", () => {
       if (path === "/api/prompts/{key}" && init?.params?.query?.novel_id === "novel-1") {
         detailReads += 1;
         if (detailReads > 1) {
-          return { data: null, error: { detail: "detail unavailable" }, response: new Response(null, { status: 503 }) };
+          // A declared failure stands in for any non-2xx read failure: the reads throw on !response.ok, so the outage face is the same.
+          return reply.get("/api/prompts/{key}", 422, { detail: [{ loc: ["path", "key"], msg: "detail unavailable", type: "value_error" }] });
         }
       }
       if (path === "/api/prompts" && init?.params?.query?.novel_id === "novel-1") novelListReads += 1;
@@ -1022,7 +961,7 @@ describe("the reset", () => {
       // The DELETE committed. Only the follow-up detail read is down.
       novelOverridePresent = false;
       details["writing.continuation"] = detail({ override: null, effective_content: BUNDLED });
-      return { data: undefined, response: new Response(null, { status: 204 }) };
+      return reply.delete("/api/prompts/{key}", 204, undefined);
     });
 
     renderPage();
@@ -1273,17 +1212,18 @@ describe("the live test", () => {
 describe("the honest gates and the shared chrome", () => {
   it("the outage face names the failure and the retry re-asks", async () => {
     api.GET.mockImplementation(async (path: string) => {
-      if (path === "/api/writing/novels") return { data: novelList, response: ok() };
-      return { data: null, error: { detail: "down" }, response: new Response(null, { status: 503 }) };
+      if (path === "/api/writing/novels") return reply.get("/api/writing/novels", 200, novelList);
+      if (path === "/api/prompts") return reply.get("/api/prompts", 422, { detail: [{ loc: ["query", "novel_id"], msg: "down", type: "value_error" }] });
+      return reply.get("/api/prompts/{key}", 422, { detail: [{ loc: ["path", "key"], msg: "down", type: "value_error" }] });
     });
     renderPage();
     const outage = await screen.findByTestId("prompts-outage");
     expect(outage.textContent).toContain(de["prompts.loadFailed"]);
     api.GET.mockImplementation(async (path: string, init?: { params?: { path?: Record<string, string>; query?: Record<string, unknown> } }) => {
-      if (path === "/api/writing/novels") return { data: novelList, response: ok() };
-      if (path === "/api/prompts") return { data: summaries, response: ok() };
+      if (path === "/api/writing/novels") return reply.get("/api/writing/novels", 200, novelList);
+      if (path === "/api/prompts") return reply.get("/api/prompts", 200, summaries);
       const key = init?.params?.path?.key ?? "";
-      return { data: details[key] ?? detail(), response: ok() };
+      return reply.get("/api/prompts/{key}", 200, details[key] ?? detail());
     });
     fireEvent.click(screen.getByTestId("prompts-retry"));
     expect(await screen.findByTestId("prompts-editor")).toBeTruthy();
@@ -1292,9 +1232,9 @@ describe("the honest gates and the shared chrome", () => {
   it("a failed detail read is the outage face, never a perpetual loading card; the retry re-asks it", async () => {
     // The list and the novels answer; only the editor's detail read fails.
     api.GET.mockImplementation(async (path: string, init?: { params?: { path?: Record<string, string> } }) => {
-      if (path === "/api/writing/novels") return { data: novelList, response: ok() };
-      if (path === "/api/prompts") return { data: summaries, response: ok() };
-      return { data: null, error: { detail: "detail down" }, response: new Response(null, { status: 503 }) };
+      if (path === "/api/writing/novels") return reply.get("/api/writing/novels", 200, novelList);
+      if (path === "/api/prompts") return reply.get("/api/prompts", 200, summaries);
+      return reply.get("/api/prompts/{key}", 422, { detail: [{ loc: ["path", "key"], msg: "detail down", type: "value_error" }] });
     });
     renderPage();
     const outage = await screen.findByTestId("prompts-outage");
@@ -1303,10 +1243,10 @@ describe("the honest gates and the shared chrome", () => {
     expect(screen.queryByTestId("prompts-editor")).toBeNull();
     // The retry re-asks the detail: the editor stands.
     api.GET.mockImplementation(async (path: string, init?: { params?: { path?: Record<string, string>; query?: Record<string, unknown> } }) => {
-      if (path === "/api/writing/novels") return { data: novelList, response: ok() };
-      if (path === "/api/prompts") return { data: summaries, response: ok() };
+      if (path === "/api/writing/novels") return reply.get("/api/writing/novels", 200, novelList);
+      if (path === "/api/prompts") return reply.get("/api/prompts", 200, summaries);
       const key = init?.params?.path?.key ?? "";
-      return { data: details[key] ?? detail(), response: ok() };
+      return reply.get("/api/prompts/{key}", 200, details[key] ?? detail());
     });
     fireEvent.click(screen.getByTestId("prompts-retry"));
     expect(await screen.findByTestId("prompts-editor")).toBeTruthy();
@@ -1324,7 +1264,7 @@ describe("the honest gates and the shared chrome", () => {
     let detailDown = false;
     api.GET.mockImplementation(async (path: string, init?: { params?: { path?: Record<string, string>; query?: Record<string, unknown> } }) => {
       if (detailDown && path === "/api/prompts/{key}") {
-        return { data: null, error: { detail: "detail down" }, response: new Response(null, { status: 503 }) };
+        return reply.get("/api/prompts/{key}", 422, { detail: [{ loc: ["path", "key"], msg: "detail down", type: "value_error" }] });
       }
       return reads(path, init);
     });
@@ -1349,10 +1289,7 @@ describe("the honest gates and the shared chrome", () => {
 
   it("a failed post-save detail refetch keeps the saved baseline and the draft pristine", async () => {
     const SAVED = "# Gespeichert\n{{tail}}";
-    api.PUT.mockResolvedValue({
-      data: detail({ override: { scope: "global", content: SAVED }, effective_content: SAVED }),
-      response: ok(),
-    });
+    api.PUT.mockResolvedValue(reply.put("/api/prompts/{key}", 200, detail({ override: { scope: "global", content: SAVED }, effective_content: SAVED })));
 
     // Only the save's invalidated detail refetch goes down: the mount read
     // answered the pre-save detail, every later read refuses.
@@ -1362,7 +1299,7 @@ describe("the honest gates and the shared chrome", () => {
       if (path === "/api/prompts/{key}" && init?.params?.path?.key === "writing.continuation" && init?.params?.query?.novel_id === undefined) {
         detailReads += 1;
         if (detailReads > 1) {
-          return { data: null, error: { detail: "detail down" }, response: new Response(null, { status: 503 }) };
+          return reply.get("/api/prompts/{key}", 422, { detail: [{ loc: ["path", "key"], msg: "detail down", type: "value_error" }] });
         }
       }
       return reads(path, init);
@@ -1397,10 +1334,7 @@ describe("the honest gates and the shared chrome", () => {
 
     // The pristine consequence: the saved draft no longer differs from its
     // baseline, so the preview asks for the saved effective, not the draft.
-    api.POST.mockResolvedValue({
-      data: { rendered: "Gespeicherter Text.", variables: [], diagnostics: { chars: 18, lines: 1, contract_ok: true } },
-      response: ok(),
-    });
+    api.POST.mockResolvedValue(reply.post("/api/prompts/{key}/preview", 200, { rendered: "Gespeicherter Text.", variables: [], diagnostics: { chars: 18, lines: 1, contract_ok: true } }));
     fireEvent.click(screen.getByTestId("preview-button"));
     await waitFor(() => expect(api.POST).toHaveBeenCalledWith("/api/prompts/{key}/preview", expect.objectContaining({
       params: expect.objectContaining({ path: { key: "writing.continuation" }, query: {} }),
@@ -1454,11 +1388,8 @@ describe("the reset revision observer", () => {
       originalError(...args);
     });
     const SAVED = "# Gespeichert\n{{tail}}";
-    api.DELETE.mockResolvedValue({ data: undefined, response: new Response(null, { status: 204 }) });
-    api.PUT.mockResolvedValue({
-      data: detail({ override: { scope: "global", content: SAVED }, effective_content: SAVED }),
-      response: ok(),
-    });
+    api.DELETE.mockResolvedValue(reply.delete("/api/prompts/{key}", 204, undefined));
+    api.PUT.mockResolvedValue(reply.put("/api/prompts/{key}", 200, detail({ override: { scope: "global", content: SAVED }, effective_content: SAVED })));
 
     try {
       renderPage();
