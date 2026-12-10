@@ -26,7 +26,268 @@ export interface HelpGroup {
   locales: Record<string, { title: string; load: () => Promise<string> }>;
 }
 
-export const helpGroups: readonly HelpGroup[] = [];
+export const helpGroups: readonly HelpGroup[] = [
+  {
+    id: "knowledge.dossiers",
+    capability: "knowledge",
+    topic: "dossiers",
+    surfaces: ["help-centre", "knowledge-dossiers", "knowledge-dossier"],
+    order: 30,
+    locales: {
+      "en": { title: "Dossiers and Entity Dossiers", load: () => import("../../../app/capabilities/knowledge/web/help/en/dossiers.md?raw").then((m) => m.default) },
+    },
+  },
+  {
+    id: "knowledge.entity-interview",
+    capability: "knowledge",
+    topic: "entity-interview",
+    surfaces: ["help-centre", "knowledge-interview"],
+    order: 40,
+    locales: {
+      "en": { title: "Creating an Entity by Interview", load: () => import("../../../app/capabilities/knowledge/web/help/en/entity-interview.md?raw").then((m) => m.default) },
+    },
+  },
+  {
+    id: "knowledge.knowledge-dock",
+    capability: "knowledge",
+    topic: "knowledge-dock",
+    surfaces: ["help-centre", "knowledge-dock"],
+    order: 10,
+    locales: {
+      "en": { title: "The Knowledge Dock", load: () => import("../../../app/capabilities/knowledge/web/help/en/knowledge-dock.md?raw").then((m) => m.default) },
+    },
+  },
+  {
+    id: "knowledge.lore-graph",
+    capability: "knowledge",
+    topic: "lore-graph",
+    surfaces: ["help-centre", "knowledge-graph"],
+    order: 20,
+    locales: {
+      "en": { title: "Lore Graph", load: () => import("../../../app/capabilities/knowledge/web/help/en/lore-graph.md?raw").then((m) => m.default) },
+    },
+  },
+  {
+    id: "knowledge.sources",
+    capability: "knowledge",
+    topic: "sources",
+    surfaces: ["help-centre", "knowledge-sources"],
+    order: 50,
+    locales: {
+      "en": { title: "Sources and Research", load: () => import("../../../app/capabilities/knowledge/web/help/en/sources.md?raw").then((m) => m.default) },
+    },
+  },
+  {
+    id: "planning.causality",
+    capability: "planning",
+    topic: "causality",
+    surfaces: ["help-centre", "planning-causality"],
+    order: 30,
+    locales: {
+      "en": { title: "Causality Strip", load: () => import("../../../app/capabilities/planning/web/help/en/causality.md?raw").then((m) => m.default) },
+    },
+  },
+  {
+    id: "planning.chronology",
+    capability: "planning",
+    topic: "chronology",
+    surfaces: ["help-centre", "planning-timeline"],
+    order: 10,
+    locales: {
+      "en": { title: "Chronology and Events", load: () => import("../../../app/capabilities/planning/web/help/en/chronology.md?raw").then((m) => m.default) },
+    },
+  },
+  {
+    id: "planning.storyboard",
+    capability: "planning",
+    topic: "storyboard",
+    surfaces: ["help-centre", "planning-storyboard"],
+    order: 20,
+    locales: {
+      "en": { title: "Storyboard and Story Structure", load: () => import("../../../app/capabilities/planning/web/help/en/storyboard.md?raw").then((m) => m.default) },
+    },
+  },
+  {
+    id: "prompts.prompt-catalog",
+    capability: "prompts",
+    topic: "prompt-catalog",
+    surfaces: ["help-centre", "prompts-catalog", "settings-prompts"],
+    order: 10,
+    locales: {
+      "en": { title: "Prompt Catalog", load: () => import("../../../app/capabilities/prompts/web/help/en/prompt-catalog.md?raw").then((m) => m.default) },
+    },
+  },
+  {
+    id: "prompts.prompt-editor",
+    capability: "prompts",
+    topic: "prompt-editor",
+    surfaces: ["help-centre", "prompts-editor"],
+    order: 20,
+    locales: {
+      "en": { title: "Editing Prompt Overrides", load: () => import("../../../app/capabilities/prompts/web/help/en/prompt-editor.md?raw").then((m) => m.default) },
+    },
+  },
+  {
+    id: "prompts.prompt-validation",
+    capability: "prompts",
+    topic: "prompt-validation",
+    surfaces: ["help-centre", "prompts-validation", "prompts-live-test"],
+    order: 30,
+    locales: {
+      "en": { title: "Validating Prompts Preview and Live Test", load: () => import("../../../app/capabilities/prompts/web/help/en/prompt-validation.md?raw").then((m) => m.default) },
+    },
+  },
+  {
+    id: "settings.atelier-settings",
+    capability: "settings",
+    topic: "atelier-settings",
+    surfaces: ["help-centre", "settings-general"],
+    order: 10,
+    locales: {
+      "en": { title: "Atelier Settings", load: () => import("../../../app/capabilities/settings/web/help/en/atelier-settings.md?raw").then((m) => m.default) },
+    },
+  },
+  {
+    id: "settings.diagnostics",
+    capability: "settings",
+    topic: "diagnostics",
+    surfaces: ["help-centre", "settings-diagnostics"],
+    order: 60,
+    locales: {
+      "en": { title: "System Diagnostics", load: () => import("../../../app/capabilities/settings/web/help/en/diagnostics.md?raw").then((m) => m.default) },
+    },
+  },
+  {
+    id: "settings.embedding",
+    capability: "settings",
+    topic: "embedding",
+    surfaces: ["help-centre", "settings-embedding"],
+    order: 40,
+    locales: {
+      "en": { title: "Embedding", load: () => import("../../../app/capabilities/settings/web/help/en/embedding.md?raw").then((m) => m.default) },
+    },
+  },
+  {
+    id: "settings.models",
+    capability: "settings",
+    topic: "models",
+    surfaces: ["help-centre", "settings-models"],
+    order: 30,
+    locales: {
+      "en": { title: "Registered Language Models", load: () => import("../../../app/capabilities/settings/web/help/en/models.md?raw").then((m) => m.default) },
+    },
+  },
+  {
+    id: "settings.providers",
+    capability: "settings",
+    topic: "providers",
+    surfaces: ["help-centre", "settings-providers"],
+    order: 20,
+    locales: {
+      "en": { title: "Providers and Interfaces", load: () => import("../../../app/capabilities/settings/web/help/en/providers.md?raw").then((m) => m.default) },
+    },
+  },
+  {
+    id: "settings.task-assignment",
+    capability: "settings",
+    topic: "task-assignment",
+    surfaces: ["help-centre", "settings-tasks"],
+    order: 50,
+    locales: {
+      "en": { title: "Cascaded Model Assignment by Task", load: () => import("../../../app/capabilities/settings/web/help/en/task-assignment.md?raw").then((m) => m.default) },
+    },
+  },
+  {
+    id: "setup.ai-rules",
+    capability: "setup",
+    topic: "ai-rules",
+    surfaces: ["help-centre", "setup-ai-rules"],
+    order: 30,
+    locales: {
+      "en": { title: "AI Partner and Causality Rules", load: () => import("../../../app/capabilities/setup/web/help/en/ai-rules.md?raw").then((m) => m.default) },
+    },
+  },
+  {
+    id: "setup.basis-and-structure",
+    capability: "setup",
+    topic: "basis-and-structure",
+    surfaces: ["help-centre", "setup-basis", "setup-structure"],
+    order: 20,
+    locales: {
+      "en": { title: "Basis and Structure", load: () => import("../../../app/capabilities/setup/web/help/en/basis-and-structure.md?raw").then((m) => m.default) },
+    },
+  },
+  {
+    id: "setup.connection-and-provisioning",
+    capability: "setup",
+    topic: "connection-and-provisioning",
+    surfaces: ["help-centre", "setup-connection", "setup-provisioning"],
+    order: 40,
+    locales: {
+      "en": { title: "Connection and Provisioning", load: () => import("../../../app/capabilities/setup/web/help/en/connection-and-provisioning.md?raw").then((m) => m.default) },
+    },
+  },
+  {
+    id: "setup.welcome",
+    capability: "setup",
+    topic: "welcome",
+    surfaces: ["help-centre", "setup-welcome"],
+    order: 10,
+    locales: {
+      "en": { title: "Welcome and Getting Started", load: () => import("../../../app/capabilities/setup/web/help/en/welcome.md?raw").then((m) => m.default) },
+    },
+  },
+  {
+    id: "writing.ai-assistant",
+    capability: "writing",
+    topic: "ai-assistant",
+    surfaces: ["help-centre", "writing-ai-dock", "writing-prompt-bar"],
+    order: 40,
+    locales: {
+      "en": { title: "Writing with the AI Assistant", load: () => import("../../../app/capabilities/writing/web/help/en/ai-assistant.md?raw").then((m) => m.default) },
+    },
+  },
+  {
+    id: "writing.book-settings",
+    capability: "writing",
+    topic: "book-settings",
+    surfaces: ["help-centre", "writing-book-settings"],
+    order: 50,
+    locales: {
+      "en": { title: "Book Settings", load: () => import("../../../app/capabilities/writing/web/help/en/book-settings.md?raw").then((m) => m.default) },
+    },
+  },
+  {
+    id: "writing.bookshelf",
+    capability: "writing",
+    topic: "bookshelf",
+    surfaces: ["help-centre", "writing-bookshelf"],
+    order: 10,
+    locales: {
+      "en": { title: "The Bookshelf", load: () => import("../../../app/capabilities/writing/web/help/en/bookshelf.md?raw").then((m) => m.default) },
+    },
+  },
+  {
+    id: "writing.workspace",
+    capability: "writing",
+    topic: "workspace",
+    surfaces: ["help-centre", "writing-workspace", "writing-editor"],
+    order: 20,
+    locales: {
+      "en": { title: "The Writing Workspace", load: () => import("../../../app/capabilities/writing/web/help/en/workspace.md?raw").then((m) => m.default) },
+    },
+  },
+  {
+    id: "writing.zen-mode",
+    capability: "writing",
+    topic: "zen-mode",
+    surfaces: ["help-centre", "writing-zen"],
+    order: 30,
+    locales: {
+      "en": { title: "Zen Mode", load: () => import("../../../app/capabilities/writing/web/help/en/zen-mode.md?raw").then((m) => m.default) },
+    },
+  },
+];
 
 export function helpFor(surface: string, locale?: string): HelpTopic[] {
   const wanted = locale ?? "en";
