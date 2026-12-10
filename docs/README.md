@@ -11,6 +11,8 @@ Where everything lives, and what each place is for.
   extensions, upgrades, and provider or embedding errors.
 - [Reverse proxy and TLS](user/reverse-proxy.md) — TLS termination and
   authentication in front of Narrare, and the proxy origin to allow.
+- [Import and export](user/import-export.md) — exporting a book from the
+  shelf, and moving a project archive between instances over the API.
 - [Capability index](user/INDEX.md) — the app's surfaces, generated from the
   capability facts.
 - [Screenshot collection](screenshots/README.md) — every capture of the running

@@ -199,9 +199,10 @@ optional.
 ## Status
 
 Pre-1.0 and moving. The writing workspace, the knowledge base, the planning surfaces,
-settings and prompts, and the entity interview are live. Import and export exist in the
-API but have no page yet. The only packaged form is the container image — no installer,
-no desktop app.
+settings and prompts, and the entity interview are live. Exporting a book lives on the
+bookshelf; importing an archive between instances is an operator operation over the API —
+see [Import and export](docs/user/import-export.md). The only packaged form is the
+container image — no installer, no desktop app.
 
 Every live capability carries an end-to-end test that drives a real browser against the
 real API and a real Postgres; the model is the only external service the tests
