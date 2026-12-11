@@ -10,7 +10,7 @@ dock will read and write, nothing more.
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy import DateTime, ForeignKey, Index, Integer, String, Text, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -31,14 +31,29 @@ class ScenePlan(UserOwned):
     own. ``beats`` is the ordered beat list, as a JSON column — no child
     table. The chapter foreign key cascades, so deleting a chapter takes
     its plans along.
+
+    ``scene_id`` is the optional link to the written scene the plan
+    describes: deleting that scene unlinks the plan (SET NULL), and the
+    partial unique index keeps one live plan per scene. ``link_source``
+    records how the link came about — ``"user"`` for the writer's own
+    choice, ``"backfill"`` for the one-time migration pairing.
     """
 
     __tablename__ = "scene_plans"
+    __table_args__ = (
+        Index(
+            "uq_scene_plans_scene_id",
+            "scene_id",
+            unique=True,
+            postgresql_where=text("scene_id IS NOT NULL"),
+        ),
+    )
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     chapter_id: Mapped[UUID] = mapped_column(
         ForeignKey("chapters.id", ondelete="CASCADE"), index=True
     )
+    scene_id: Mapped[UUID | None] = mapped_column(ForeignKey("scenes.id", ondelete="SET NULL"))
     position: Mapped[int]
     title: Mapped[str] = mapped_column(String(200))
     purpose: Mapped[str] = mapped_column(Text, default="")
@@ -47,6 +62,8 @@ class ScenePlan(UserOwned):
     beats: Mapped[list[str]] = mapped_column(JSONB, default=list)
     # One of SCENE_STATUSES.
     status: Mapped[str] = mapped_column(String(16), default="planned")
+    # How the scene link came about: "user" or "backfill".
+    link_source: Mapped[str] = mapped_column(String(16), default="user")
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(UTC)
     )
