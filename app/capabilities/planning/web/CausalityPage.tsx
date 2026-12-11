@@ -1,31 +1,34 @@
 /**
- * The causality strip page (W6 Task 5) — the planning capability's third
- * web surface, ported from the owner-approved harmonized `causality-strip`
- * draft onto the shell's tokens. The novel's real scenes in the fan-out's
- * answers, chapter-grouped and chained left-to-right:
+ * The causality strip page (W6 Task 5, two-source revision) — the planning
+ * capability's third web surface, ported from the owner-approved harmonized
+ * `causality-strip` draft onto the shell's tokens. It reads the two sources
+ * the aggregate names: the chapter's written scenes in manuscript order,
+ * each with the plan that links it, then the planned-only plans.
  *
- * - Per scene only the real fields: the title (an empty one says
- *   „Ohne Titel", never an invented name), the Konflikt and the
- *   Auflösung — a missing answer renders the honest „—" the drill-in
- *   already uses — and the lifecycle status badge. Beats are deliberately
- *   not shown (the harmonized draft retired them from this face), and the
- *   draft's invented per-scene word counts, lock states and phase labels
- *   are not ported (no field carries them).
+ * - A written scene with a plan carries the plan's Konflikt and Auflösung
+ *   and its lifecycle badge; a written scene without a plan stays visible
+ *   as an unplanned card (no conflict/resolution slot, no causality
+ *   finding), and a planned-only plan stands after the written scenes with
+ *   its planned-only badge. Beats and word counts are deliberately not
+ *   shown (no field on the strip's task), and the draft's invented lock
+ *   states and phase labels are not ported.
  * - The connectors say exactly what the fields support: „Erzwingt"
- *   between a scene and its successor, „Kapitel-Übergang" into a chapter
- *   whose IMMEDIATELY preceding rendered group bears scenes — an empty
- *   chapter between two scene-bearing ones is a break, and no arrow
- *   crosses it — without the draft's invented transition sentence. A
- *   chapter whose fan answers no scenes stands with its label card
- *   alone; no arrow points into emptiness.
- * - The header chips derive from real counts: chapters, scenes, and the
- *   gap count (a scene missing its conflict or its resolution) — a
- *   gapless chain reads as closed, an open one names its count. The
- *   methodology row's diagnostics box counts the same truth.
- * - The empty novel (no chapters, or none with scenes) doors to the
+ *   between entries, „Kapitel-Übergang" into a chapter whose IMMEDIATELY
+ *   preceding rendered group bears entries — an empty chapter between two
+ *   populated ones is a break, and no arrow crosses it. A chapter whose
+ *   aggregate answers nothing stands with its label card alone; no arrow
+ *   points into emptiness.
+ * - The header chips derive from real counts: chapters, written scenes,
+ *   planned-only plans named separately, and the gap count (a plan missing
+ *   its conflict or its resolution) — a gapless chain reads as closed, an
+ *   open one names its count. An unplanned written scene is never a gap.
+ *   The methodology row's diagnostics box counts the same truth.
+ * - The empty novel (no written scenes and no plans) doors to the
  *   storyboard, where scenes are planned — planning owns no scene-create
  *   seam of its own (rule 1), so „Szene verketten" walks there too, and
  *   the draft's „Zum Manuskript" walks to the workspace.
+ * - The one-time migration's live links are named above the track by the
+ *   shared BackfillNotice.
  * - The subbar with the sub-nav sibling doors stands in EVERY state —
  *   pending, outage, empty, populated (W5 #923's rule); only the body
  *   below it varies. A failed chapters read or a failed fan-out invents
@@ -44,6 +47,7 @@ import { FOCUS } from "@shell/ui/card";
 import { Icon, type IconName } from "@shell/ui/icons";
 
 import type { Chapter, SceneAggregate } from "@shell/lib/api/client";
+import { BackfillNotice } from "./backfillNotice";
 
 const TIMELINE_PATH = "/novels/$novelId/planning/timeline";
 const STORYBOARD_PATH = "/novels/$novelId/planning/storyboard";
@@ -57,21 +61,41 @@ const STATUS_TONE: Record<string, string> = {
   planned: "bg-surface-container text-muted",
 };
 
-/** One chainable chapter: the label card's facts and its scenes in the
+type ManuscriptScene = SceneAggregate["manuscript_scenes"][number];
+type ScenePlan = SceneAggregate["scenes"][number];
+
+/** One entry of a chapter's chain: a written scene with the plan that links
+ *  it, a written scene no plan links, or a plan without a scene. */
+interface ChainEntry {
+  kind: "linked" | "unplanned" | "plannedOnly";
+  manuscript: ManuscriptScene | null;
+  plan: ScenePlan | null;
+  /** The entry's place in the chapter's display order (manuscript order,
+   *  planned-only plans last). */
+  position: number;
+}
+
+/** One chainable chapter: the label card's facts and its entries in the
  *  server's own order — the pure derivation the cards and the counters
  *  read, so the page never sums a half-current novel. */
 interface ChainChapter {
   chapter: Chapter;
-  scenes: SceneAggregate["scenes"];
+  entries: ChainEntry[];
+  backfill: number;
 }
 
-/** The gap count: a scene missing its conflict or its resolution — the
- *  diagnostics' own definition, computed only over a complete fan. */
+/** The gap count: a plan missing its conflict or its resolution — the
+ *  diagnostics' own definition, computed only over a complete fan. An
+ *  unplanned written scene has no plan and is never a gap. */
 function countGaps(chapters: readonly ChainChapter[]): number {
   return chapters.reduce(
     (sum, entry) =>
       sum +
-      entry.scenes.filter((scene) => scene.conflict.trim() === "" || scene.resolution.trim() === "").length,
+      entry.entries.filter(
+        (candidate) =>
+          candidate.plan !== null &&
+          (candidate.plan.conflict.trim() === "" || candidate.plan.resolution.trim() === ""),
+      ).length,
     0,
   );
 }
@@ -127,34 +151,75 @@ export function CausalityPage() {
 
   // The chainable chapters, in the server's own order — the fan-out's
   // combined answer stands only when every chapter answered, so a
-  // half-current novel never reaches the cards below.
+  // half-current novel never reaches the cards below. Each chapter's written
+  // scenes lead in manuscript order with their linked plan; the plans with
+  // no scene close the group.
   const chain = useMemo<ChainChapter[]>(() => {
     if (!chapters.isSuccess || !scenes.isSuccess || scenes.data === undefined) return [];
     const byChapter = new Map(scenes.data.map((aggregate) => [aggregate.chapter_id, aggregate]));
-    return chapterList.map((chapter) => ({
-      chapter,
-      scenes: byChapter.get(chapter.id)?.scenes ?? [],
-    }));
+    return chapterList.map((chapter) => {
+      const aggregate = byChapter.get(chapter.id);
+      const plans = aggregate?.scenes ?? [];
+      const linkedByScene = new Map<string, ScenePlan>();
+      for (const plan of plans) {
+        if (plan.scene_id !== null) linkedByScene.set(plan.scene_id, plan);
+      }
+      const entries: ChainEntry[] = (aggregate?.manuscript_scenes ?? []).map((manuscript, index) => {
+        const plan = linkedByScene.get(manuscript.id) ?? null;
+        return {
+          kind: plan === null ? "unplanned" : "linked",
+          manuscript,
+          plan,
+          position: index + 1,
+        };
+      });
+      for (const plan of plans) {
+        if (plan.scene_id === null) {
+          entries.push({
+            kind: "plannedOnly",
+            manuscript: null,
+            plan,
+            position: entries.length + 1,
+          });
+        }
+      }
+      return { chapter, entries, backfill: aggregate?.counts.backfill ?? 0 };
+    });
   }, [chapters.isSuccess, scenes.isSuccess, scenes.data, chapterList]);
 
+  // The written scenes the manuscript answers; the plans without a scene
+  // are named separately, never folded into that total.
   const scenesTotal = useMemo(
-    () => chain.reduce((sum, entry) => sum + entry.scenes.length, 0),
+    () => chain.reduce((sum, entry) => sum + entry.entries.filter((candidate) => candidate.manuscript !== null).length, 0),
+    [chain],
+  );
+  const plannedOnlyTotal = useMemo(
+    () => chain.reduce((sum, entry) => sum + entry.entries.filter((candidate) => candidate.kind === "plannedOnly").length, 0),
+    [chain],
+  );
+  const backfillTotal = useMemo(
+    () => chain.reduce((sum, entry) => sum + entry.backfill, 0),
     [chain],
   );
   const gaps = useMemo(() => (scenes.isSuccess ? countGaps(chain) : null), [scenes.isSuccess, chain]);
 
   const pending = chapters.isPending || scenes.isPending;
   const failed = chapters.isError || scenes.isError;
-  const empty = !pending && !failed && scenesTotal === 0;
+  const empty = !pending && !failed && scenesTotal === 0 && plannedOnlyTotal === 0;
 
-  /** One scene card — the draft's geometry on real fields: the scene
-   *  heading with its status badge, the Konflikt and Auflösung slots with
-   *  their honest „—" where the novel has no answer. */
-  function sceneCard(chapter: ChainChapter, scene: SceneAggregate["scenes"][number]) {
-    const title = scene.title.trim() === "" ? t("planning.storyboard.untitledScene") : scene.title;
+  /** One chain card — three honest variants on the same geometry: linked
+   *  (manuscript title, the plan's conflict/resolution and status),
+   *  unplanned (manuscript title, the unplanned badge and note, no
+   *  causality finding), planned-only (plan title and fields, the
+   *  planned-only badge). */
+  function sceneCard(chapter: ChainChapter, entry: ChainEntry) {
+    const manuscript = entry.manuscript;
+    const plan = entry.plan;
+    const rawTitle = manuscript?.title ?? plan?.title ?? "";
+    const title = rawTitle.trim() === "" ? t("planning.storyboard.untitledScene") : rawTitle;
     return (
       <article
-        key={scene.id}
+        key={manuscript !== null ? `scene-${manuscript.id}` : `plan-${plan?.id ?? "unknown"}`}
         data-testid="causality-scene"
         className="flex w-72 shrink-0 flex-col justify-between gap-2 rounded-[var(--radius-surface)] border border-rule bg-card p-3 shadow-card"
       >
@@ -163,36 +228,65 @@ export function CausalityPage() {
             <h4 className="text-label font-semibold leading-snug text-foreground">
               {t("planning.storyboard.sceneLabel", {
                 chapter: chapter.chapter.position + 1,
-                position: scene.position,
+                position: entry.position,
                 title,
               })}
             </h4>
-            <span
-              className={`shrink-0 rounded-[var(--radius-control)] px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
-                STATUS_TONE[scene.status] ?? STATUS_TONE.planned
-              }`}
-            >
-              {t(`planning.sceneStatus.${scene.status}` as MessageKey)}
+            <span className="flex shrink-0 flex-col items-end gap-1">
+              {entry.kind === "plannedOnly" && (
+                <span
+                  data-testid="causality-planned-only"
+                  className="rounded-[var(--radius-control)] bg-surface-container-high px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-primary"
+                >
+                  {t("planning.storyboard.plannedOnly")}
+                </span>
+              )}
+              {entry.kind === "unplanned" ? (
+                <span
+                  data-testid="causality-unplanned"
+                  className="rounded-[var(--radius-control)] bg-surface-container-high px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-foreground"
+                >
+                  {t("planning.causality.unplanned")}
+                </span>
+              ) : (
+                plan !== null && (
+                  <span
+                    className={`rounded-[var(--radius-control)] px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
+                      STATUS_TONE[plan.status] ?? STATUS_TONE.planned
+                    }`}
+                  >
+                    {t(`planning.sceneStatus.${plan.status}` as MessageKey)}
+                  </span>
+                )
+              )}
             </span>
           </div>
-          <div className="flex flex-col gap-0.5 text-[13px] leading-snug">
-            <div>
-              <span className="text-[10px] font-bold uppercase tracking-wider text-muted">
-                {t("planning.storyboard.conflict")}:
-              </span>{" "}
-              <span className={scene.conflict.trim() === "" ? "italic text-muted" : "text-foreground"}>
-                {scene.conflict.trim() === "" ? "—" : scene.conflict}
-              </span>
-            </div>
-            <div>
-              <span className="text-[10px] font-bold uppercase tracking-wider text-muted">
-                {t("planning.storyboard.resolutionField")}:
-              </span>{" "}
-              <span className={scene.resolution.trim() === "" ? "italic text-muted" : "text-foreground"}>
-                {scene.resolution.trim() === "" ? "—" : scene.resolution}
-              </span>
-            </div>
-          </div>
+          {entry.kind === "unplanned" ? (
+            <p className="text-[13px] italic leading-snug text-muted">
+              {t("planning.causality.unplannedNote")}
+            </p>
+          ) : (
+            plan !== null && (
+              <div className="flex flex-col gap-0.5 text-[13px] leading-snug">
+                <div>
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-muted">
+                    {t("planning.storyboard.conflict")}:
+                  </span>{" "}
+                  <span className={plan.conflict.trim() === "" ? "italic text-muted" : "text-foreground"}>
+                    {plan.conflict.trim() === "" ? "—" : plan.conflict}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-muted">
+                    {t("planning.storyboard.resolutionField")}:
+                  </span>{" "}
+                  <span className={plan.resolution.trim() === "" ? "italic text-muted" : "text-foreground"}>
+                    {plan.resolution.trim() === "" ? "—" : plan.resolution}
+                  </span>
+                </div>
+              </div>
+            )
+          )}
         </div>
       </article>
     );
@@ -244,20 +338,20 @@ export function CausalityPage() {
     );
   }
 
-  /** One chapter group — the draft's label card beside its scene chain:
-   *  the chapter number, its title (an empty one says so), the scene
-   *  count, and the scenes in the server's own order with the connectors
-   *  between them. The transition stands only where the chain actually
-   *  continues across the crossing: the IMMEDIATELY preceding rendered
-   *  group must bear scenes — an empty chapter between two scene-bearing
-   *  ones is a break, and no arrow claims a forcing the empty group does
-   *  not carry. */
-  function chapterGroup(entry: ChainChapter, precededByScenes: boolean) {
+  /** One chapter group — the draft's label card beside its chain: the
+   *  chapter number, its title (an empty one says so), the entry count, and
+   *  the entries in display order (written scenes in manuscript order, then
+   *  the planned-only plans) with the connectors between them. The
+   *  transition stands only where the chain actually continues across the
+   *  crossing: the IMMEDIATELY preceding rendered group must bear entries —
+   *  an empty chapter between two populated ones is a break, and no arrow
+   *  claims a forcing the empty group does not carry. */
+  function chapterGroup(entry: ChainChapter, precededByEntries: boolean) {
     const title =
       entry.chapter.title.trim() === "" ? t("planning.crud.untitledChapter") : entry.chapter.title;
     return (
       <Fragment key={entry.chapter.id}>
-        {entry.scenes.length > 0 && precededByScenes && chapterTransition()}
+        {entry.entries.length > 0 && precededByEntries && chapterTransition()}
         <section
           data-testid="causality-chapter"
           aria-label={`${t("planning.storyboard.chapterCard", { position: entry.chapter.position + 1 })}: ${title}`}
@@ -273,13 +367,16 @@ export function CausalityPage() {
               </h3>
             </div>
             <span className="text-meta text-muted">
-              {t("planning.storyboard.scenesCount", { count: entry.scenes.length })}
+              {t("planning.storyboard.scenesCount", { count: entry.entries.length })}
             </span>
           </div>
-          {entry.scenes.map((scene, index) => (
-            <div key={scene.id} className="flex items-stretch">
+          {entry.entries.map((candidate, index) => (
+            <div
+              key={candidate.manuscript !== null ? `scene-${candidate.manuscript.id}` : `plan-${candidate.plan?.id ?? "unknown"}`}
+              className="flex items-stretch"
+            >
               {index > 0 && sceneLink()}
-              {sceneCard(entry, scene)}
+              {sceneCard(entry, candidate)}
             </div>
           ))}
         </section>
@@ -439,6 +536,14 @@ export function CausalityPage() {
                   <span className="font-medium">{t("planning.storyboard.chaptersCount", { count: chapterList.length })}</span>
                   <span aria-hidden="true">·</span>
                   <span className="font-medium">{t("planning.storyboard.scenesTotal", { count: scenesTotal })}</span>
+                  {plannedOnlyTotal > 0 && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span data-testid="causality-planned-only-count" className="font-medium">
+                        {t("planning.storyboard.plannedOnlyCount", { count: plannedOnlyTotal })}
+                      </span>
+                    </>
+                  )}
                 </div>
                 {/* The chain's state: closed where every scene answers,
                     named by its gap count where it doesn't — derived from
@@ -467,6 +572,9 @@ export function CausalityPage() {
                 Its flex-1 share is the page's one intentional vertical gap,
                 which stands between this group and the methodology row. */}
             <div className="flex flex-1 flex-col gap-4">
+              {/* The one-time migration's live links, named above the
+                  track they affect. */}
+              <BackfillNotice count={backfillTotal} />
               {/* The track header — the chain reads left-to-right; the
                   scroll affordance names itself. */}
               <div data-testid="causality-track-header" className="flex items-center justify-between px-1">
@@ -491,7 +599,7 @@ export function CausalityPage() {
               >
                 <div className="inline-flex min-w-max items-stretch gap-3 pr-3">
                   {chain.map((entry, index) =>
-                    chapterGroup(entry, index > 0 && (chain[index - 1]?.scenes.length ?? 0) > 0),
+                    chapterGroup(entry, index > 0 && (chain[index - 1]?.entries.length ?? 0) > 0),
                   )}
                 </div>
               </div>
@@ -526,9 +634,10 @@ export function CausalityPage() {
               </div>
 
               {/* The bottom disclaimer — the draft's footnote, reworded into
-                  the vocabulary gate's own law: the strip mirrors only the
-                  novel's real scene entries, and claims nothing beyond them
-                  (the owner's one-key ruling). */}
+                  the vocabulary gate's own law: the strip joins the
+                  manuscript's written scenes to the plans' conflict and
+                  resolution fields, and claims nothing beyond them (the
+                  owner's one-key ruling). */}
               <p data-testid="causality-note" className="border-t border-rule/30 pt-2 text-meta italic leading-relaxed text-muted">
                 {t("planning.causality.laterNote")}
               </p>

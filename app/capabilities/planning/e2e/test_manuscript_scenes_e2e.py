@@ -18,8 +18,11 @@ from playwright.sync_api import Locator, Page, expect
 
 from app.capabilities.planning.e2e.helpers import (
     create_chapter,
+    create_event,
     create_novel,
+    goto_causality,
     goto_storyboard,
+    goto_timeline,
     read_scenes,
     save_scenes,
     scene,
@@ -138,6 +141,45 @@ def test_the_drill_in_links_a_plan_to_a_written_scene(page: Page, installed: Sta
     dock = _open_dock(page, novel_id, "Ankunft")
     expect(dock.get_by_test_id("drill-in-scene")).to_contain_text("Der Ausfall")
     expect(dock.get_by_test_id("drill-in-scene")).not_to_contain_text("Plan ohne Szene")
+
+
+def test_the_causality_chain_marks_an_unplanned_scene_without_a_gap(
+    page: Page, installed: Stack
+) -> None:
+    """The strip's chain carries a written scene without a plan: the card
+    names it unplanned and carries the honest note, the chain reads gapless
+    (an unplanned scene is never a causality finding), and the counts still
+    speak the written truth."""
+    novel = create_novel("Das Signal")
+    novel_id = str(novel["id"])
+    chapter = create_chapter(novel_id, "Ankunft")
+    write_scene(str(chapter["id"]), "Der Schnee fiel seit Tagen.", title="Ankunft im Schnee")
+    goto_causality(page, novel_id)
+
+    card = page.get_by_test_id("causality-scene").filter(has_text="Ankunft im Schnee")
+    expect(card).to_be_visible()
+    expect(card).to_contain_text(t("planning.causality.unplanned"))
+    expect(card).to_contain_text(t("planning.causality.unplannedNote"))
+    expect(page.get_by_test_id("causality-chain")).to_contain_text(
+        t("planning.causality.chainWhole")
+    )
+    expect(page.get_by_test_id("causality-counts")).to_contain_text("1 Szene gesamt")
+    assert_accessible(page)
+
+
+def test_the_timeline_counts_a_scene_without_a_plan(page: Page, installed: Stack) -> None:
+    """The chronology's counters name a written scene without a plan in the
+    unplanned bucket — written work is never dressed as a planned scene."""
+    novel = create_novel("Das Signal")
+    novel_id = str(novel["id"])
+    chapter = create_chapter(novel_id, "Ankunft")
+    write_scene(str(chapter["id"]), "Der Schnee fiel seit Tagen.", title="Ankunft im Schnee")
+    create_event(novel_id, title="Der Große Bruch", date_label="2278", position=1)
+    goto_timeline(page, novel_id)
+
+    counters = page.get_by_test_id("timeline-counters")
+    expect(counters).to_contain_text("1 Szene ohne Plan")
+    expect(counters).to_contain_text("0 geplante Szenen")
 
 
 def test_the_storyboard_clears_the_axe_floor(page: Page, installed: Stack) -> None:
