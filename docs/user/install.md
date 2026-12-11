@@ -131,8 +131,10 @@ If you reach it through a non-loopback hostname or LAN IP (for example
 `-e NARRE_ALLOWED_ORIGINS=http://192.168.1.50:8000`: state-changing browser
 requests are refused unless their `Origin` is allowed, and the loopback origins
 on ports 3100 and 8000 are the only defaults. A reverse proxy uses its own
-`https://…` origin. Any published port other than 8000 changes the browser
-origin; set `NARRE_ALLOWED_ORIGINS=http://<host>:<port>` accordingly.
+`https://…` origin — see [Reverse proxy and TLS](reverse-proxy.md) for putting
+a TLS-terminating, authenticating proxy in front of Narrare. Any published
+port other than 8000 changes the browser origin; set
+`NARRE_ALLOWED_ORIGINS=http://<host>:<port>` accordingly.
 
 ## The release check
 
@@ -268,7 +270,8 @@ cover. On a new install, enter the exact origin you browse, for example
 IPv6 hosts keep their brackets). On upgrade from an earlier release, set the
 same field to the address you actually open; until it matches, setup and every
 browser write are refused with 403. A reverse proxy uses its own `https://…`
-origin. The container's stored `ExtraParams` follow the same upgrade rule: an
+origin — see [Reverse proxy and TLS](reverse-proxy.md). The container's
+stored `ExtraParams` follow the same upgrade rule: an
 existing container keeps the ones it was created with across image updates, so
 the `--add-host=host.docker.internal:host-gateway` mapping this template
 carries appears only when the container is recreated from the updated
