@@ -285,6 +285,9 @@ def test_the_lore_graph_tab_centres_the_entity_and_opens_the_graph(
     expect(contexts).to_be_visible()
     expect(contexts.get_by_role("button", name=t("writing.loreDock.attachSource"))).to_be_disabled()
     expect(contexts.get_by_text("—", exact=True)).to_be_visible()
+    # The populated lore face itself clears the axe floor (not only the
+    # graph page it deep-links to, audited below).
+    assert_accessible(page)
 
     # A neighbour chip recentres through the search param.
     chip.click()

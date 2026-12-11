@@ -18,8 +18,11 @@ import { Icon, icons, type IconName } from "./icons";
  *
  * The first twenty-one are the app's own vocabulary (the library, the
  * editor, the knowledge base, the chat, the settings, the shell's
- * rails and their marks — plus the workspace's two dock tabs' glyphs:
- * planning's scene plan and, since #870, writing's pen nib). The twenty-four that follow are the drafted
+ * rails and their marks — plus planning's scene plan and writing's pen
+ * nib. Of these, the workspace's two dock tabs wear knowledge's stack
+ * and, since #870, writing's nib; planning's plan is workspace
+ * vocabulary, not a tab — dock ids are the registry's: knowledge and
+ * writing). The twenty-four that follow are the drafted
  * concepts the Literary Modernism screens introduce — deviation #1
  * (spec §6.9): the drafts speak in Material Symbols, the app keeps its
  * own hand-drawn faces, and a Material name pins only the *concept*.

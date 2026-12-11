@@ -1,8 +1,8 @@
 /**
  * The Lore & Graph dock face (#870) — the writing workspace's second dock
  * tab, drawn by the corrected draft (`workspace-scene-centric`): a
- * mini-graph card (selected entity centred, its neighbours, \"Graph
- * öffnen\") over a context-sources card. The face reads the canon through
+ * mini-graph card (selected entity centred, its neighbours, "Graph
+ * öffnen") over a context-sources card. The face reads the canon through
  * the shell's query seam (entities + the novel's whole edge set — the
  * relations filter client-side to the centre's own; no other capability is
  * imported, rule 1) and centres the entity the route's `entity` search
@@ -287,15 +287,14 @@ export function LoreGraphDock() {
         )}
         <button
           type="button"
-          disabled={centre === undefined}
-          onClick={() => {
-            if (centre === undefined) return;
+          disabled={pending || failed}
+          onClick={() =>
             void navigate({
               to: GRAPH_PATH,
               params: { novelId },
-              search: { entity: centre.id },
-            });
-          }}
+              search: centre !== undefined ? { entity: centre.id } : {},
+            })
+          }
           className={`flex w-full items-center justify-center gap-1.5 rounded border border-border bg-surface-container-low px-2 py-1.5 text-meta font-medium text-foreground transition-colors hover:bg-surface-container disabled:cursor-not-allowed disabled:opacity-60 ${FOCUS}`}
         >
           <span>{t("writing.loreDock.openGraph")}</span>

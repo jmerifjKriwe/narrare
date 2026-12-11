@@ -86,6 +86,7 @@ const RELATIONS: Relation[] = [
 let entityQueue: Entity[];
 let relationQueue: Relation[];
 let failEntities = false;
+let failRelations = false;
 
 const harnessRoot = createRootRoute({ component: () => <Outlet /> });
 
@@ -134,6 +135,7 @@ beforeEach(() => {
   entityQueue = [STATION, MAYA, ARIA, HORIZON, ORPHAN];
   relationQueue = [...RELATIONS];
   failEntities = false;
+  failRelations = false;
   api.GET.mockImplementation(async (path: string) => {
     if (path === "/api/knowledge/novels/{novel_id}/entities") {
       return failEntities
@@ -143,7 +145,11 @@ beforeEach(() => {
         : reply.get("/api/knowledge/novels/{novel_id}/entities", 200, entityQueue);
     }
     if (path === "/api/knowledge/novels/{novel_id}/relations") {
-      return reply.get("/api/knowledge/novels/{novel_id}/relations", 200, relationQueue);
+      return failRelations
+        ? reply.get("/api/knowledge/novels/{novel_id}/relations", 422, {
+            detail: [{ loc: ["query", "q"], msg: "relations unavailable", type: "value_error" }],
+          })
+        : reply.get("/api/knowledge/novels/{novel_id}/relations", 200, relationQueue);
     }
     throw new Error(`unexpected GET: ${path}`);
   });
@@ -335,17 +341,23 @@ describe("the honest empties", () => {
     expect(within(card).getByText(de["writing.loreDock.noRelations"])).toBeTruthy();
   });
 
-  it("an empty novel owes the empty face — no glance, no invented centre", async () => {
+  it("an empty novel owes the empty face — no glance, no invented centre, graph door still open", async () => {
     entityQueue = [];
     relationQueue = [];
-    await renderFace();
+    const router = await renderFace();
     const card = await screen.findByTestId("lore-graph");
     expect(await within(card).findByText(de["writing.loreDock.empty"])).toBeTruthy();
     // No glance drawn (the empty face's own glyph aside).
     expect(card.querySelector("svg[viewBox='0 0 260 180']")).toBeNull();
     expect(within(card).queryAllByTestId("lore-neighbour-chip")).toHaveLength(0);
+    // The graph door stays enabled on a settled empty canon and navigates
+    // with no selection — the graph page validates `entity` optional.
     const open = within(card).getByRole("button", { name: de["writing.loreDock.openGraph"] });
-    expect(open.hasAttribute("disabled")).toBe(true);
+    expect(open.hasAttribute("disabled")).toBe(false);
+    fireEvent.click(open);
+    expect(await screen.findByTestId("graph-stub")).toBeTruthy();
+    expect(router.state.location.pathname).toBe(`/novels/${NOVEL_ID}/knowledge/graph`);
+    expect(router.state.location.search).toEqual({});
   });
 
   it("an unavailable read names the outage and its retry refetches", async () => {
@@ -359,6 +371,47 @@ describe("the honest empties", () => {
     await waitFor(() =>
       expect(card.querySelector("svg")?.textContent).toContain("Forschungsstation 7"),
     );
+  });
+});
+
+describe("the neighbour filter's edge paths", () => {
+  it("a stale far end naming no row lists nothing and breaks nothing after it", async () => {
+    entityQueue = [STATION, MAYA];
+    relationQueue = [
+      relationRow({ id: "r-stale", from_entity_id: STATION.id, to_entity_id: "e-gone" }),
+      relationRow({ id: "r1", from_entity_id: MAYA.id, to_entity_id: STATION.id }),
+    ];
+    await renderFace(`/novels/${NOVEL_ID}/lore?entity=${STATION.id}`);
+    const card = await screen.findByTestId("lore-graph");
+    const chips = await within(card).findAllByTestId("lore-neighbour-chip");
+    expect(chips.map((chip) => chip.textContent)).toEqual(["Maya Chen"]);
+  });
+
+  it("a self-loop centres the entity once — it never lists itself as its own neighbour", async () => {
+    entityQueue = [STATION, MAYA];
+    relationQueue = [
+      relationRow({ id: "r-self", from_entity_id: STATION.id, to_entity_id: STATION.id }),
+      relationRow({ id: "r1", from_entity_id: MAYA.id, to_entity_id: STATION.id }),
+    ];
+    await renderFace(`/novels/${NOVEL_ID}/lore?entity=${STATION.id}`);
+    const card = await screen.findByTestId("lore-graph");
+    const chips = await within(card).findAllByTestId("lore-neighbour-chip");
+    expect(chips.map((chip) => chip.textContent)).toEqual(["Maya Chen"]);
+  });
+
+  it("a relations-only outage names the face's outage even with entities loaded — and retry settles", async () => {
+    failRelations = true;
+    await renderFace(`/novels/${NOVEL_ID}/lore?entity=${STATION.id}`);
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain(de["writing.loreDock.failed"]);
+    failRelations = false;
+    fireEvent.click(within(alert).getByRole("button", { name: de["writing.loreDock.retry"] }));
+    const card = await screen.findByTestId("lore-graph");
+    await waitFor(() =>
+      expect(card.querySelector("svg")?.textContent).toContain("Forschungsstation 7"),
+    );
+    const chips = await within(card).findAllByTestId("lore-neighbour-chip");
+    expect(chips.map((chip) => chip.textContent)).toEqual(["Maya Chen", "ARIA", "Horizon Station"]);
   });
 });
 
