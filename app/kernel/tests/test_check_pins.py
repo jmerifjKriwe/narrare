@@ -191,6 +191,7 @@ def test_the_pgvector_pin_reads_every_live_carrier() -> None:
         ".github/workflows/publish.yml",
         ".github/workflows/release-gates.yml",
         ".github/actions/container-smoke/action.yml",
+        ".github/actions/container-upgrade/action.yml",
         "docker-compose.dev.yml",
         "docker-compose.release.yml",
     }
@@ -279,7 +280,7 @@ def test_a_marker_less_ref_would_enter_the_pg17_pin(tmp_path: Path) -> None:
         encoding="utf-8",
     )
 
-    with pytest.raises(check_pins.PinError, match="expected 2 match"):
+    with pytest.raises(check_pins.PinError, match="expected 1 match"):
         check_pins.read_pins(tmp_path, pins=(pin,))
 
 
