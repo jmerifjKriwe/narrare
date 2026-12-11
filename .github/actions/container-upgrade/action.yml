@@ -1,0 +1,93 @@
+name: Container upgrade
+description: >-
+  Seed a book on the previous release's image, swap in the candidate, and
+  assert the prose survived in a scene. One definition, so the release
+  gates and the publisher cannot drift.
+inputs:
+  previous-image:
+    description: The previous release's image to seed on; empty skips the upgrade.
+    required: false
+runs:
+  using: composite
+  steps:
+    - name: Seed a book on the previous version, then upgrade it
+      shell: bash
+      if: ${{ inputs.previous-image != '' }}
+      env:
+        PREVIOUS: ${{ inputs.previous-image }}
+      run: |
+        set -euo pipefail
+        base=http://127.0.0.1:8080
+        prose='Der Regen fiel.'
+        work="${RUNNER_TEMP:-/tmp}"
+        start() {
+          key=$(docker run --rm --entrypoint .venv/bin/python "$1" \
+            -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())')
+          # This gate boots with a configured embedding tier; the fake is the
+          # development stand-in, so it carries NARRE_ALLOW_FAKE=1.
+          docker run -d --name upgrade-app --network upgrade -p 8080:8000 \
+            -e NARRE_DB_HOST=upgrade-pg -e NARRE_DB_NAME=narrare -e NARRE_DB_USER=narrare \
+            -e NARRE_DB_PASSWORD=narrare -e NARRE_SECRET_KEY="$key" \
+            -e NARRE_ALLOW_FAKE=1 -e NARRE_EMBEDDING_PROVIDER=fake "$1"
+          for _ in $(seq 1 90); do
+            curl -sf -o /dev/null "$base/" && return 0
+            sleep 1
+          done
+          docker logs upgrade-app
+          return 1
+        }
+        docker network create upgrade
+        docker run -d --name upgrade-pg --network upgrade -p 5439:5432 \
+          -e POSTGRES_USER=narrare -e POSTGRES_PASSWORD=narrare -e POSTGRES_DB=narrare \
+          pgvector/pgvector@sha256:b513c48566e4777cd3370451400000c78eda6a08131d68f4c31d4a76f27bd8fd
+        for _ in $(seq 1 60); do
+          docker exec upgrade-pg pg_isready -U narrare -d narrare && break
+          sleep 1
+        done
+        # The one secret the book must keep across the upgrade.
+        start "$PREVIOUS"
+        # Each answer goes to a file and is parsed from there, never piped
+        # into python3: Scorecard's downloadThenRun audit flags every
+        # `curl … | <interpreter>` without reading the URL — these
+        # local-container calls were alerts #18–#20 (docs/architecture/github.md).
+        # ai_disabled is the no-AI way forward SetupRequest requires since
+        # v0.8.0; the bare novel_title alone is a 422 there.
+        curl -sf -o "$work/upgrade-setup.json" -X POST "$base/api/setup" \
+          -H 'content-type: application/json' -d '{"novel_title":"Upgrade","ai_disabled":true}'
+        novel=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["novel_id"])' \
+          "$work/upgrade-setup.json")
+        curl -sf -o "$work/upgrade-chapter.json" -X POST "$base/api/writing/novels/$novel/chapters" \
+          -H 'content-type: application/json' -d '{"title":"First"}'
+        chapter=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["id"])' \
+          "$work/upgrade-chapter.json")
+        # A chapter carried its prose up to 0.5.0; since 0.6.0 the wrap
+        # migration holds every body in a scene, under /scenes.
+        curl -sf -o "$work/upgrade-seed.json" -X PUT "$base/api/writing/chapters/$chapter" \
+          -H 'content-type: application/json' -d "{\"body\":\"$prose\"}"
+        body=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1])).get("body", ""))' \
+          "$work/upgrade-seed.json")
+        if [ "$body" != "$prose" ]; then
+          curl -sf -o /dev/null -X POST "$base/api/writing/chapters/$chapter/scenes" \
+            -H 'content-type: application/json' -d "{\"body\":\"$prose\"}"
+        fi
+        docker rm -f upgrade-app >/dev/null
+        start narrare:candidate
+        curl -sf -o "$work/upgrade-read.json" "$base/api/writing/chapters/$chapter"
+        curl -sf -o "$work/upgrade-scenes.json" "$base/api/writing/chapters/$chapter/scenes"
+        scenes=$(python3 -c 'import json, sys; print(len(json.load(open(sys.argv[1]))))' \
+          "$work/upgrade-scenes.json")
+        found=$(python3 -c 'import json, sys; print(sum(1 for scene in json.load(open(sys.argv[1])) if scene["body"] == sys.argv[2]))' \
+          "$work/upgrade-scenes.json" "$prose")
+        if [ "$found" -lt 1 ]; then
+          echo "::error::the upgrade lost the prose: ${scenes} scene(s) after the swap, no scene carries it"
+          exit 1
+        fi
+        echo "upgraded: chapter intact, the prose is in a scene"
+
+    - name: Clean up
+      shell: bash
+      if: always()
+      run: |
+        docker logs upgrade-app 2>&1 | tail -60 || true
+        docker rm -f upgrade-app upgrade-pg >/dev/null 2>&1 || true
+        docker network rm upgrade >/dev/null 2>&1 || true
