@@ -222,6 +222,78 @@ describe("the mini-graph centres the selected entity and lists its neighbours on
   });
 });
 
+describe("glance label containment — long names stay inside their seats", () => {
+  // The draft seats: centre (130, 88) on a 140-wide plate (x 60..200);
+  // neighbours NW (74, 34), NE (186, 34), E (216, 88) in a 260-wide box.
+  // The NE edge from (130, 88) to (186, 34) reaches x≈165 at the east
+  // label's band (y 54–66) — an east label must start right of it and end
+  // inside the box.
+  function glanceTexts(card: HTMLElement): SVGTextElement[] {
+    return [...card.querySelectorAll<SVGTextElement>("svg text")];
+  }
+
+  it("a long name at the eastern seat is clamped clear of the NE edge and the viewport edge", async () => {
+    const east = entityRow({ id: "e-east", name: "Forschungsstation Sieben", type: "location" });
+    const northEast = entityRow({ id: "e-ne", name: "Himmelskörperstation", type: "location" });
+    entityQueue = [STATION, MAYA, northEast, east];
+    relationQueue = [
+      relationRow({ id: "r1", from_entity_id: MAYA.id, to_entity_id: STATION.id }),
+      relationRow({ id: "r2", from_entity_id: STATION.id, to_entity_id: northEast.id }),
+      relationRow({ id: "r3", from_entity_id: STATION.id, to_entity_id: east.id }),
+    ];
+    await renderFace(`/novels/${NOVEL_ID}/lore?entity=${STATION.id}`);
+    const card = await screen.findByTestId("lore-graph");
+    await waitFor(() => expect(glanceTexts(card).some((t) => t.textContent === "Forschungsstation…")).toBe(true));
+    const texts = glanceTexts(card);
+    const eastLabel = texts.find((t) => t.getAttribute("x") === "216");
+    expect(eastLabel?.textContent).toBe("Forschungsstation…");
+    expect(eastLabel?.getAttribute("textLength")).toBe("86");
+    expect(eastLabel?.getAttribute("lengthAdjust")).toBe("spacingAndGlyphs");
+    const eastHalf = Number(eastLabel?.getAttribute("textLength")) / 2;
+    expect(216 - eastHalf).toBeGreaterThan(165); // clear of the NE edge in its band
+    expect(216 + eastHalf).toBeLessThanOrEqual(259); // inside the 260 box
+    // The NE seat's long label clamps to its own budget (116..256).
+    const neLabel = texts.find((t) => t.getAttribute("x") === "186");
+    expect(neLabel?.textContent).toBe("Himmelskörperstat…");
+    expect(neLabel?.getAttribute("textLength")).toBe("140");
+    // A short neighbour label stands untouched — no clamp forced on it.
+    const nwLabel = texts.find((t) => t.getAttribute("x") === "74");
+    expect(nwLabel?.textContent).toBe("Maya Chen");
+    expect(nwLabel?.getAttribute("textLength")).toBeNull();
+  });
+
+  it("a long centre name is clamped to its 140-wide plate", async () => {
+    const centre = entityRow({ id: "e-centre", name: "Forschungsstation Sieben West", type: "location" });
+    entityQueue = [centre];
+    relationQueue = [];
+    await renderFace(`/novels/${NOVEL_ID}/lore?entity=${centre.id}`);
+    const card = await screen.findByTestId("lore-graph");
+    await waitFor(() =>
+      expect(glanceTexts(card).some((t) => t.getAttribute("y") === "118")).toBe(true),
+    );
+    const centreLabel = glanceTexts(card).find((t) => t.getAttribute("y") === "118");
+    expect(centreLabel?.textContent).toBe("Forschungsstation Sie…");
+    expect(centreLabel?.getAttribute("textLength")).toBe("132");
+    const half = Number(centreLabel?.getAttribute("textLength")) / 2;
+    expect(130 - half).toBeGreaterThanOrEqual(60); // inside the plate (x 60..200)
+    expect(130 + half).toBeLessThanOrEqual(200);
+  });
+
+  it("the draft's own names stand natural — the 19-char centre name unclamped, full-length", async () => {
+    await renderFace(`/novels/${NOVEL_ID}/lore?entity=${STATION.id}`);
+    const card = await screen.findByTestId("lore-graph");
+    await waitFor(() =>
+      expect(glanceTexts(card).some((t) => t.textContent === "Forschungsstation 7")).toBe(true),
+    );
+    const centreLabel = glanceTexts(card).find((t) => t.getAttribute("y") === "118");
+    expect(centreLabel?.textContent).toBe("Forschungsstation 7");
+    expect(centreLabel?.getAttribute("textLength")).toBeNull();
+    // Horizon Station (15 chars) at the east seat keeps its full string.
+    const eastLabel = glanceTexts(card).find((t) => t.getAttribute("x") === "216");
+    expect(eastLabel?.textContent).toBe("Horizon Station");
+  });
+});
+
 describe("the honest empties", () => {
   it("a relationless centre stands alone — named, chipped with nobody", async () => {
     entityQueue = [entityRow({ id: "e-solo", name: "Signalfrequenz", type: "object" })];

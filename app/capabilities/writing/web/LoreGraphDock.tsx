@@ -42,15 +42,37 @@ const GRAPH_PATH = "/novels/$novelId/knowledge/graph";
  *  clear of every edge in both faces). */
 const CENTRE = { x: 130, y: 88 } as const;
 const NEIGHBOUR_SLOTS = [
-  { x: 74, y: 34, labelY: 18 },
-  { x: 186, y: 34, labelY: 18 },
-  { x: 216, y: 88, labelY: 64 },
+  { x: 74, y: 34, labelY: 18, maxLabelWidth: 140, shrinkFromLength: 19 },
+  { x: 186, y: 34, labelY: 18, maxLabelWidth: 140, shrinkFromLength: 19 },
+  { x: 216, y: 88, labelY: 64, maxLabelWidth: 86, shrinkFromLength: 13 },
 ] as const;
 
-/** A neighbour label in the glance stays inside its seat; the chip below
- *  carries the full name. */
+/** Per-seat label budgets, derived from the seat geometry in the 260-wide
+ * box: the top seats' label bands (y≈8–21) sit above their edges' ends
+ * (y=34), so only the viewport binds — 140 wide spans 4–144 and 116–256.
+ * The east label's band (y≈54–66) crosses the NE edge, which reaches
+ * x≈165 there; an 86-wide label centred at 216 spans 173–259 — clear of
+ * that edge and inside the box. At 10.5px a realistic name runs ≈6–7
+ * units per character (the graph page budgets 6.2), so the east seat
+ * squeezes from 13 characters and the top seats only once truncated
+ * (>18, the glance's character cap). A squeezed label keeps its full
+ * string; the chip below carries every name regardless. */
 function glanceLabel(name: string): string {
   return name.length <= 18 ? name : `${name.slice(0, 17)}…`;
+}
+
+/** The centre label's clamp: the plate is 140 wide (x 60–200). Names to
+ *  19 characters stand natural — the draft's own centre name is 19 — from
+ *  20 they squeeze to 132 (inside the plate with margin), and past 22 the
+ *  glance truncates (the svg's aria-label carries the full name). */
+const CENTRE_LABEL_MAX_LENGTH = 22;
+const CENTRE_LABEL_SHRINK_FROM_LENGTH = 20;
+const CENTRE_LABEL_MAX_WIDTH = 132;
+
+function centreGlanceLabel(name: string): string {
+  return name.length <= CENTRE_LABEL_MAX_LENGTH
+    ? name
+    : `${name.slice(0, CENTRE_LABEL_MAX_LENGTH - 1)}…`;
 }
 
 /** The outage card — the knowledge dock's own shape, in this face's words:
@@ -199,6 +221,7 @@ export function LoreGraphDock() {
                 />
                 {drawn.map((neighbour, index) => {
                   const slot = NEIGHBOUR_SLOTS[index];
+                  const shrink = neighbour.name.length >= slot.shrinkFromLength;
                   return (
                     <text
                       key={neighbour.id}
@@ -208,6 +231,9 @@ export function LoreGraphDock() {
                       fontWeight={500}
                       textAnchor="middle"
                       className="fill-foreground"
+                      {...(shrink
+                        ? { textLength: slot.maxLabelWidth, lengthAdjust: "spacingAndGlyphs" as const }
+                        : {})}
                     >
                       {glanceLabel(neighbour.name)}
                     </text>
@@ -223,8 +249,11 @@ export function LoreGraphDock() {
                   fontWeight={600}
                   textAnchor="middle"
                   className="fill-primary"
+                  {...(centre.name.length >= CENTRE_LABEL_SHRINK_FROM_LENGTH
+                    ? { textLength: CENTRE_LABEL_MAX_WIDTH, lengthAdjust: "spacingAndGlyphs" as const }
+                    : {})}
                 >
-                  {centre.name}
+                  {centreGlanceLabel(centre.name)}
                 </text>
               </svg>
             </div>
