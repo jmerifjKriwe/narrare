@@ -101,8 +101,11 @@ registry. It is contract 2.9 below. The help centre has a content contract and n
 renderer; it waits for the content.
 
 **Design first:** the entity panel is ported (the Stitch round of 2026-11-24,
-six approved screens); the free chat and the prose sink still have no draft of
-their own. Each round is a task in its wave.
+six approved screens); the free chat and the prose sink have their approved
+drafts (the Stitch round of 2026-12-11, six screens under
+`docs/design/stitch/screens/writing/`, ledger
+`docs/design/stitch/gaps/2026-12-11-free-chat.md`) and wait for their wave.
+Each round is a task in its wave.
 
 **Exit:** configure a model, run an interview that creates an entity, and edit
 the interview's prompt — all in the UI. That is reachable since W9; the phase's
@@ -208,7 +211,6 @@ What the roadmap waits for, and why it blocks.
 
 | Area | Missing | Blocks |
 |---|---|---|
-| Chat | A draft for the free chat and the prose sink | Cut 2 |
 | Analysis | A hub draft and seven families (emotional curve, readability, POV, coreference, author voice, character voice, drift) | Wave 3.2 |
 | Editing | A harmonization round: real fields instead of mock ones, plus states | Wave 3.5 |
 | Production | A verdict, then a harmonization round for the screens v1 never built | Wave 3.7 |

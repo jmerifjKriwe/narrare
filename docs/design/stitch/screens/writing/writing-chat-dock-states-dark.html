@@ -1,0 +1,1001 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="de"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Narrare — Narratrix Zustandsübersicht (State Sheet)</title>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=EB+Garamond:ital,wght@0,400..700;1,400..700&amp;family=Plus+Jakarta+Sans:wght@400;500;600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "tertiary-container": "#6e3f14",
+            "area-knowledge": "#606127",
+            "on-secondary": "#3B1C10",
+            "surface-container-low": "#191611",
+            "amber-focus": "#F2AD73",
+            "surface": "#16140F",
+            "border-light": "#35332D",
+            "surface-container-lowest": "#100E0A",
+            "secondary-fixed-dim": "#e3bfb2",
+            "state-danger": "#F27474",
+            "outline-variant": "#3D372E",
+            "inverse-primary": "#ffb695",
+            "secondary-container": "#47291D",
+            "primary": "#D39562",
+            "amber-focus-dark": "#F2AD73",
+            "on-tertiary-container": "#eead78",
+            "primary-container": "#D39562",
+            "on-error-container": "#F27474",
+            "bg-canvas-dark": "#16140F",
+            "cover-pale": "#EEEBE5",
+            "surface-variant": "#3A352C",
+            "state-success": "#52D47E",
+            "surface-tint": "#D39562",
+            "border-dark": "#35332D",
+            "on-primary-container": "#1D140D",
+            "bg-card-dark": "#211F1A",
+            "cover-sepia": "#743B1F",
+            "area-writing": "#D88D68",
+            "surface-container-highest": "#2E2A23",
+            "tertiary-fixed": "#ffdcc3",
+            "on-tertiary": "#ffffff",
+            "on-primary": "#1D140D",
+            "surface-bright": "#3A352C",
+            "secondary": "#D7A892",
+            "bg-panel-dark": "#1C1914",
+            "on-error": "#1D140D",
+            "on-secondary-fixed": "#3B1C10",
+            "on-primary-fixed": "#1D140D",
+            "surface-container-high": "#27241E",
+            "inverse-surface": "#EDE0D4",
+            "cover-ink": "#24211C",
+            "error-container": "#331515",
+            "state-warning": "#E5A84B",
+            "text-foreground-dark": "#DFDEDA",
+            "secondary-fixed": "#ffdbce",
+            "outline": "#564E43",
+            "on-tertiary-fixed": "#2f1500",
+            "error": "#F27474",
+            "area-chat": "#3A637B",
+            "on-surface": "#DFDEDA",
+            "text-muted-dark": "#89867F",
+            "bg-panel-light": "#1C1914",
+            "surface-container": "#211F1A",
+            "on-tertiary-fixed-variant": "#693c10",
+            "inverse-on-surface": "#211F1A",
+            "on-secondary-fixed-variant": "#FED8CA",
+            "background": "#16140F",
+            "tertiary": "#522900",
+            "surface-dim": "#100E0A",
+            "bg-soft-light": "#2C2922",
+            "area-settings": "#5A5549",
+            "on-secondary-container": "#FED8CA",
+            "tertiary-fixed-dim": "#fcb882",
+            "on-background": "#DFDEDA",
+            "on-surface-variant": "#89867F",
+            "bg-card-light": "#211F1A",
+            "primary-fixed": "#ffdbcc",
+            "rule-light": "#302D28",
+            "bg-soft-dark": "#2C2922",
+            "rule-dark": "#302D28",
+            "on-primary-fixed-variant": "#6f371c",
+            "bg-canvas-light": "#16140F",
+            "text-muted-light": "#89867F",
+            "area-planning": "#834D7E",
+            "primary-fixed-dim": "#ffb695"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.125rem",
+            "lg": "0.25rem",
+            "xl": "0.5rem",
+            "full": "0.75rem"
+          },
+          "spacing": {
+            "space-md": "1rem",
+            "rail-collapsed": "3rem",
+            "gutter": "1rem",
+            "space-sm": "0.5rem",
+            "rail-expanded": "10.5rem",
+            "space-xs": "0.25rem",
+            "margin": "1.5rem",
+            "space-xl": "2rem",
+            "container-max": "75rem",
+            "dock-width": "21rem",
+            "space-lg": "1.5rem",
+            "prose-max-width": "34rem"
+          },
+          "fontFamily": {
+            "eyebrow-tracked": [
+              "Plus Jakarta Sans"
+            ],
+            "prose-editorial": [
+              "EB Garamond"
+            ],
+            "meta-default": [
+              "Plus Jakarta Sans"
+            ],
+            "headline-emph": [
+              "Plus Jakarta Sans"
+            ],
+            "headline-hero": [
+              "Plus Jakarta Sans"
+            ],
+            "prose-heading-2": [
+              "EB Garamond"
+            ],
+            "body-default": [
+              "Plus Jakarta Sans"
+            ],
+            "prose-heading-1": [
+              "EB Garamond"
+            ],
+            "headline-title": [
+              "Plus Jakarta Sans"
+            ],
+            "label-default": [
+              "Plus Jakarta Sans"
+            ]
+          },
+          "fontSize": {
+            "eyebrow-tracked": [
+              "11px",
+              {
+                "lineHeight": "16px",
+                "letterSpacing": "0.08em",
+                "fontWeight": "600"
+              }
+            ],
+            "prose-editorial": [
+              "18px",
+              {
+                "lineHeight": "31.5px",
+                "letterSpacing": "0.01em",
+                "fontWeight": "400"
+              }
+            ],
+            "meta-default": [
+              "12px",
+              {
+                "lineHeight": "17px",
+                "fontWeight": "400"
+              }
+            ],
+            "headline-emph": [
+              "15px",
+              {
+                "lineHeight": "22px",
+                "fontWeight": "600"
+              }
+            ],
+            "headline-hero": [
+              "28px",
+              {
+                "lineHeight": "32px",
+                "letterSpacing": "-0.02em",
+                "fontWeight": "700"
+              }
+            ],
+            "prose-heading-2": [
+              "21px",
+              {
+                "lineHeight": "28px",
+                "fontWeight": "600"
+              }
+            ],
+            "body-default": [
+              "14px",
+              {
+                "lineHeight": "22px",
+                "fontWeight": "400"
+              }
+            ],
+            "prose-heading-1": [
+              "26px",
+              {
+                "lineHeight": "34px",
+                "letterSpacing": "-0.01em",
+                "fontWeight": "600"
+              }
+            ],
+            "headline-title": [
+              "20px",
+              {
+                "lineHeight": "26px",
+                "letterSpacing": "-0.015em",
+                "fontWeight": "600"
+              }
+            ],
+            "label-default": [
+              "13px",
+              {
+                "lineHeight": "18px",
+                "fontWeight": "500"
+              }
+            ]
+          }
+        },
+      },
+    }
+  </script>
+<style>
+    .material-symbols-outlined {
+      font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 20;
+      font-size: 18px;
+      line-height: 1;
+      vertical-align: middle;
+    }
+    .panel-shadow {
+      box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.35), 0 1px 2px -1px rgba(0, 0, 0, 0.25);
+    }
+    .custom-scrollbar::-webkit-scrollbar {
+      width: 5px;
+    }
+    .custom-scrollbar::-webkit-scrollbar-track {
+      background: #1C1914;
+    }
+    .custom-scrollbar::-webkit-scrollbar-thumb {
+      background: #3D372E;
+      border-radius: 9999px;
+    }
+  </style>
+</head>
+<body class="bg-bg-canvas-light text-on-surface font-body-default text-body-default antialiased">
+<!-- Page Header -->
+<header class="w-full border-b border-border-light bg-bg-panel-light px-space-xl py-space-lg">
+<div class="max-w-container-max mx-auto flex flex-col md:flex-row md:items-end justify-between gap-space-md">
+<div>
+<p class="font-eyebrow-tracked text-eyebrow-tracked uppercase text-primary-container mb-space-xs">Narrare Atelier · Rechtes Dock (336px)</p>
+<h1 class="font-prose-heading-1 text-prose-heading-1 text-primary">Narratrix — Zustandsübersicht</h1>
+</div>
+<p class="font-meta-default text-meta-default text-text-muted-light">10 kanonische Zustände des KI-Chat-Assistenten · Literary Modernism</p>
+</div>
+</header>
+<!-- Main 1-Column, 10-Row State Sheet -->
+<main class="max-w-container-max mx-auto px-space-xl py-space-xl flex flex-col gap-space-xl">
+<!-- ===================================================================== -->
+<!-- 1 LEER                                                                -->
+<!-- ===================================================================== -->
+<section class="flex flex-col gap-space-sm">
+<div class="flex items-center gap-space-sm">
+<span class="font-eyebrow-tracked text-eyebrow-tracked uppercase px-2 py-0.5 rounded bg-bg-soft-light text-primary border border-border-light">1</span>
+<h2 class="font-headline-emph text-headline-emph text-on-surface">1 Leer</h2>
+</div>
+<div class="w-dock-width h-[440px] bg-bg-panel-light border border-border-light rounded-lg panel-shadow flex flex-col justify-between overflow-hidden">
+<!-- Header -->
+<div class="h-11 px-space-md border-b border-border-light flex items-center justify-between shrink-0">
+<span class="font-prose-heading-2 text-prose-heading-2 text-primary">Narratrix</span>
+<div class="flex items-center gap-1">
+<button class="w-7 h-7 rounded flex items-center justify-center text-text-muted-light hover:bg-bg-soft-light hover:text-on-surface transition-colors" title="Frühere Gespräche" type="button">
+<span class="material-symbols-outlined">history</span>
+</button>
+<button class="w-7 h-7 rounded flex items-center justify-center text-text-muted-light hover:bg-bg-soft-light hover:text-on-surface transition-colors" title="Ausblenden" type="button">
+<span class="material-symbols-outlined">close</span>
+</button>
+</div>
+</div>
+<!-- Transcript (Empty) -->
+<div class="flex-1 px-space-md py-space-lg flex items-center justify-center text-center">
+<p class="font-prose-editorial text-prose-editorial text-text-muted-light max-w-[260px]">
+            Stell deine Frage — Narratrix sucht die Belege in deinen Quellen.
+          </p>
+</div>
+<!-- Composer -->
+<div class="p-space-sm border-t border-border-light bg-bg-panel-light shrink-0">
+<div class="bg-bg-card-light border border-border-light rounded-lg p-space-sm focus-within:border-amber-focus">
+<textarea class="w-full resize-none border-0 p-0 bg-transparent font-body-default text-body-default text-on-surface placeholder:text-text-muted-light focus:ring-0" placeholder="Frag, diskutier, teste …" rows="2"></textarea>
+<div class="flex items-center justify-end mt-1">
+<button class="h-7 px-2.5 rounded bg-primary-container text-on-primary flex items-center gap-1 font-label-default text-label-default hover:bg-primary transition-colors" title="Senden" type="button">
+<span class="material-symbols-outlined">arrow_upward</span>
+</button>
+</div>
+</div>
+<p class="font-meta-default text-meta-default text-text-muted-light mt-1.5 px-1">Enter sendet, Shift + Enter für eine neue Zeile</p>
+</div>
+</div>
+</section>
+<!-- ===================================================================== -->
+<!-- 2 ANTWORT LÄUFT                                                       -->
+<!-- ===================================================================== -->
+<section class="flex flex-col gap-space-sm">
+<div class="flex items-center gap-space-sm">
+<span class="font-eyebrow-tracked text-eyebrow-tracked uppercase px-2 py-0.5 rounded bg-bg-soft-light text-primary border border-border-light">2</span>
+<h2 class="font-headline-emph text-headline-emph text-on-surface">2 Antwort läuft</h2>
+</div>
+<div class="w-dock-width h-[500px] bg-bg-panel-light border border-border-light rounded-lg panel-shadow flex flex-col justify-between overflow-hidden">
+<!-- Header -->
+<div class="h-11 px-space-md border-b border-border-light flex items-center justify-between shrink-0">
+<span class="font-prose-heading-2 text-prose-heading-2 text-primary">Narratrix</span>
+<div class="flex items-center gap-1">
+<button class="w-7 h-7 rounded flex items-center justify-center text-text-muted-light hover:bg-bg-soft-light hover:text-on-surface" title="Frühere Gespräche" type="button">
+<span class="material-symbols-outlined">history</span>
+</button>
+<button class="w-7 h-7 rounded flex items-center justify-center text-text-muted-light hover:bg-bg-soft-light hover:text-on-surface" title="Ausblenden" type="button">
+<span class="material-symbols-outlined">close</span>
+</button>
+</div>
+</div>
+<!-- Transcript -->
+<div class="flex-1 overflow-y-auto px-space-md py-space-md flex flex-col gap-space-md">
+<!-- User -->
+<div class="self-end max-w-[85%] bg-bg-soft-light border border-border-light rounded-lg px-3 py-2">
+<p class="font-eyebrow-tracked text-eyebrow-tracked uppercase text-text-muted-light mb-0.5">Du</p>
+<p class="font-body-default text-body-default text-on-surface">Welche Forschungsstation wird im dritten Kapitel erwähnt?</p>
+</div>
+<!-- Status Line -->
+<div class="flex items-center gap-1.5 text-text-muted-light font-meta-default text-meta-default">
+<span class="material-symbols-outlined animate-spin">progress_activity</span>
+<span>Narratrix überlegt …</span>
+</div>
+<!-- Sources Block (already visible before text) -->
+<div class="border border-border-light rounded-lg bg-bg-card-light overflow-hidden">
+<button class="w-full px-3 py-2 flex items-center justify-between bg-surface-container-low text-left" type="button">
+<span class="font-label-default text-label-default text-on-surface">Quellen (3)</span>
+<span class="material-symbols-outlined text-text-muted-light">expand_more</span>
+</button>
+<div class="px-3 py-2 border-t border-border-light flex flex-col gap-1.5">
+<div class="font-meta-default text-meta-default text-on-surface">Kapitel 3 · Die Küstenwache</div>
+<div class="font-meta-default text-meta-default text-on-surface">Notizbuch · Polarexpedition</div>
+<div class="font-meta-default text-meta-default text-on-surface">Briefwechsel · Oktober</div>
+</div>
+</div>
+<!-- Streaming Answer Bubble -->
+<div class="bg-bg-card-light border border-border-light rounded-lg p-3">
+<p class="font-eyebrow-tracked text-eyebrow-tracked uppercase text-primary-container mb-1">Narratrix</p>
+<p class="font-body-default text-body-default text-on-surface">
+              Im dritten Kapitel wird die Forschungsstation 7 am nördlichen Schelfeis genannt. Laut dem Logbuch vom 14. Oktober diente sie ursprünglich als Wetterposten, bevor<span class="inline-block w-1.5 h-4 bg-primary-container align-middle ml-0.5 animate-pulse"></span>
+</p>
+</div>
+</div>
+<!-- Composer (Disabled) -->
+<div class="p-space-sm border-t border-border-light bg-bg-panel-light shrink-0">
+<div class="bg-bg-soft-light border border-border-light rounded-lg p-space-sm opacity-60">
+<textarea class="w-full resize-none border-0 p-0 bg-transparent font-body-default text-body-default text-text-muted-light placeholder:text-text-muted-light focus:ring-0 cursor-not-allowed" disabled="" placeholder="Frag, diskutier, teste …" rows="2"></textarea>
+<div class="flex items-center justify-end mt-1">
+<button class="h-7 px-2.5 rounded bg-state-danger text-on-primary flex items-center gap-1 font-label-default text-label-default" type="button">
+<span class="material-symbols-outlined">stop</span>
+<span>Stopp</span>
+</button>
+</div>
+</div>
+<p class="font-meta-default text-meta-default text-text-muted-light mt-1.5 px-1">Enter sendet, Shift + Enter für eine neue Zeile</p>
+</div>
+</div>
+</section>
+<!-- ===================================================================== -->
+<!-- 3 GESTOPPT                                                            -->
+<!-- ===================================================================== -->
+<section class="flex flex-col gap-space-sm">
+<div class="flex items-center gap-space-sm">
+<span class="font-eyebrow-tracked text-eyebrow-tracked uppercase px-2 py-0.5 rounded bg-bg-soft-light text-primary border border-border-light">3</span>
+<h2 class="font-headline-emph text-headline-emph text-on-surface">3 Gestoppt</h2>
+</div>
+<div class="w-dock-width h-[460px] bg-bg-panel-light border border-border-light rounded-lg panel-shadow flex flex-col justify-between overflow-hidden">
+<!-- Header -->
+<div class="h-11 px-space-md border-b border-border-light flex items-center justify-between shrink-0">
+<span class="font-prose-heading-2 text-prose-heading-2 text-primary">Narratrix</span>
+<div class="flex items-center gap-1">
+<button class="w-7 h-7 rounded flex items-center justify-center text-text-muted-light hover:bg-bg-soft-light hover:text-on-surface" title="Frühere Gespräche" type="button">
+<span class="material-symbols-outlined">history</span>
+</button>
+<button class="w-7 h-7 rounded flex items-center justify-center text-text-muted-light hover:bg-bg-soft-light hover:text-on-surface" title="Ausblenden" type="button">
+<span class="material-symbols-outlined">close</span>
+</button>
+</div>
+</div>
+<!-- Transcript -->
+<div class="flex-1 overflow-y-auto px-space-md py-space-md flex flex-col gap-space-md">
+<!-- Aborted Answer -->
+<div class="bg-bg-card-light border border-border-light rounded-lg p-3">
+<div class="flex items-center justify-between mb-1.5">
+<p class="font-eyebrow-tracked text-eyebrow-tracked uppercase text-primary-container">Narratrix</p>
+<span class="font-meta-default text-meta-default px-2 py-0.5 rounded bg-[#302111] text-state-warning border border-[#523817]">
+                Abgebrochen · nicht gespeichert
+              </span>
+</div>
+<p class="font-body-default text-body-default text-on-surface">
+              Im dritten Kapitel wird die Forschungsstation 7 am nördlichen Schelfeis genannt. Laut dem Logbuch vom 14. Oktober diente sie ursprünglich als …
+            </p>
+</div>
+</div>
+<!-- Composer (Question restored) -->
+<div class="p-space-sm border-t border-border-light bg-bg-panel-light shrink-0">
+<div class="bg-bg-card-light border border-border-light rounded-lg p-space-sm focus-within:border-amber-focus">
+<textarea class="w-full resize-none border-0 p-0 bg-transparent font-body-default text-body-default text-on-surface focus:ring-0" rows="2">Welche Forschungsstation wird im dritten Kapitel erwähnt?</textarea>
+<div class="flex items-center justify-end mt-1">
+<button class="h-7 px-2.5 rounded bg-primary-container text-on-primary flex items-center gap-1 font-label-default text-label-default hover:bg-primary transition-colors" title="Senden" type="button">
+<span class="material-symbols-outlined">arrow_upward</span>
+</button>
+</div>
+</div>
+<p class="font-meta-default text-meta-default text-text-muted-light mt-1.5 px-1">Enter sendet, Shift + Enter für eine neue Zeile</p>
+</div>
+</div>
+</section>
+<!-- ===================================================================== -->
+<!-- 4 FERTIG MIT QUELLEN                                                 -->
+<!-- ===================================================================== -->
+<section class="flex flex-col gap-space-sm">
+<div class="flex items-center gap-space-sm">
+<span class="font-eyebrow-tracked text-eyebrow-tracked uppercase px-2 py-0.5 rounded bg-bg-soft-light text-primary border border-border-light">4</span>
+<h2 class="font-headline-emph text-headline-emph text-on-surface">4 Fertig mit Quellen</h2>
+</div>
+<div class="w-dock-width bg-bg-panel-light border border-border-light rounded-lg panel-shadow flex flex-col justify-between overflow-hidden">
+<!-- Header -->
+<div class="h-11 px-space-md border-b border-border-light flex items-center justify-between shrink-0">
+<span class="font-prose-heading-2 text-prose-heading-2 text-primary">Narratrix</span>
+<div class="flex items-center gap-1">
+<button class="w-7 h-7 rounded flex items-center justify-center text-text-muted-light hover:bg-bg-soft-light hover:text-on-surface" title="Frühere Gespräche" type="button">
+<span class="material-symbols-outlined">history</span>
+</button>
+<button class="w-7 h-7 rounded flex items-center justify-center text-text-muted-light hover:bg-bg-soft-light hover:text-on-surface" title="Ausblenden" type="button">
+<span class="material-symbols-outlined">close</span>
+</button>
+</div>
+</div>
+<!-- Transcript -->
+<div class="px-space-md py-space-md flex flex-col gap-space-md">
+<!-- User -->
+<div class="self-end max-w-[85%] bg-bg-soft-light border border-border-light rounded-lg px-3 py-2">
+<p class="font-eyebrow-tracked text-eyebrow-tracked uppercase text-text-muted-light mb-0.5">Du</p>
+<p class="font-body-default text-body-default text-on-surface">Welche Forschungsstation wird im dritten Kapitel erwähnt?</p>
+</div>
+<!-- Answer Bubble with 3 Action Buttons -->
+<div class="bg-bg-card-light border border-border-light rounded-lg p-3">
+<p class="font-eyebrow-tracked text-eyebrow-tracked uppercase text-primary-container mb-1">Narratrix</p>
+<p class="font-body-default text-body-default text-on-surface mb-3">
+              Im dritten Kapitel wird die Forschungsstation 7 am nördlichen Schelfeis genannt. Sie diente ursprünglich als Wetterposten, bevor die Funkverbindung im November abbrach.
+            </p>
+<div class="flex flex-wrap items-center gap-1.5 pt-2 border-t border-rule-light">
+<button class="h-7 px-2 rounded text-text-muted-light hover:bg-bg-soft-light hover:text-on-surface font-label-default text-label-default" type="button">
+                Am Cursor einfügen
+              </button>
+<button class="h-7 px-2 rounded bg-primary-container text-on-primary font-label-default text-label-default" type="button">
+                Auswahl ersetzen
+              </button>
+<button class="h-7 px-2 rounded text-text-muted-light hover:bg-bg-soft-light hover:text-on-surface font-label-default text-label-default" type="button">
+                Neu generieren
+              </button>
+</div>
+</div>
+<!-- Collapsible Sources Block (5) -->
+<div class="border border-border-light rounded-lg bg-bg-card-light overflow-hidden">
+<button class="w-full px-3 py-2 flex items-center justify-between bg-surface-container-low text-left" type="button">
+<span class="font-label-default text-label-default text-on-surface">Quellen (5)</span>
+<span class="material-symbols-outlined text-text-muted-light">expand_more</span>
+</button>
+<div class="px-3 py-2 border-t border-border-light flex flex-col gap-2.5">
+<div>
+<p class="font-label-default text-label-default text-on-surface">Kapitel 3 · Die Küstenwache</p>
+<p class="font-meta-default text-meta-default text-text-muted-light">„… Station 7 lag drei Meilen nördlich des Hauptkamms …“</p>
+</div>
+<div>
+<p class="font-label-default text-label-default text-on-surface">Notizbuch · Polarexpedition</p>
+<p class="font-meta-default text-meta-default text-text-muted-light">„Wetterposten eingerichtet am 14. Oktober.“</p>
+</div>
+<div>
+<p class="font-label-default text-label-default text-on-surface">Briefwechsel · Oktober</p>
+<p class="font-meta-default text-meta-default text-text-muted-light">„Kein Signal mehr seit dem Sturm.“</p>
+</div>
+<div>
+<p class="font-label-default text-label-default text-on-surface">Kartenwerk · Nordsektor</p>
+<p class="font-meta-default text-meta-default text-text-muted-light">„Markierung S-7 am Schelfeisrand.“</p>
+</div>
+<div>
+<p class="font-label-default text-label-default text-on-surface">Figurenblatt · Dr. Brandt</p>
+<p class="font-meta-default text-meta-default text-text-muted-light">„Leitete die Winterbesatzung von Station 7.“</p>
+</div>
+</div>
+</div>
+</div>
+<!-- Composer -->
+<div class="p-space-sm border-t border-border-light bg-bg-panel-light shrink-0">
+<div class="bg-bg-card-light border border-border-light rounded-lg p-space-sm focus-within:border-amber-focus">
+<textarea class="w-full resize-none border-0 p-0 bg-transparent font-body-default text-body-default text-on-surface placeholder:text-text-muted-light focus:ring-0" placeholder="Frag, diskutier, teste …" rows="2"></textarea>
+<div class="flex items-center justify-end mt-1">
+<button class="h-7 px-2.5 rounded bg-primary-container text-on-primary flex items-center gap-1 font-label-default text-label-default" title="Senden" type="button">
+<span class="material-symbols-outlined">arrow_upward</span>
+</button>
+</div>
+</div>
+<p class="font-meta-default text-meta-default text-text-muted-light mt-1.5 px-1">Enter sendet, Shift + Enter für eine neue Zeile</p>
+</div>
+</div>
+</section>
+<!-- ===================================================================== -->
+<!-- 5 NEU GENERIEREN (vorher / nachher)                                   -->
+<!-- ===================================================================== -->
+<section class="flex flex-col gap-space-sm">
+<div class="flex items-center gap-space-sm">
+<span class="font-eyebrow-tracked text-eyebrow-tracked uppercase px-2 py-0.5 rounded bg-bg-soft-light text-primary border border-border-light">5</span>
+<h2 class="font-headline-emph text-headline-emph text-on-surface">5 Neu generieren</h2>
+</div>
+<div class="flex flex-wrap gap-space-lg items-start">
+<!-- 5a vorher -->
+<div class="flex flex-col gap-1.5">
+<span class="font-meta-default text-meta-default text-text-muted-light">vorher</span>
+<div class="w-dock-width h-[420px] bg-bg-panel-light border border-border-light rounded-lg panel-shadow flex flex-col justify-between overflow-hidden">
+<div class="h-11 px-space-md border-b border-border-light flex items-center justify-between shrink-0">
+<span class="font-prose-heading-2 text-prose-heading-2 text-primary">Narratrix</span>
+<div class="flex items-center gap-1">
+<button class="w-7 h-7 rounded flex items-center justify-center text-text-muted-light" type="button"><span class="material-symbols-outlined">history</span></button>
+<button class="w-7 h-7 rounded flex items-center justify-center text-text-muted-light" type="button"><span class="material-symbols-outlined">close</span></button>
+</div>
+</div>
+<div class="flex-1 overflow-y-auto px-space-md py-space-md flex flex-col gap-space-md">
+<div class="bg-bg-card-light border border-border-light rounded-lg p-3">
+<p class="font-eyebrow-tracked text-eyebrow-tracked uppercase text-primary-container mb-1">Narratrix</p>
+<p class="font-body-default text-body-default text-on-surface mb-3">
+                  Die Expedition brach am 12. November auf, doch das Packeis blockierte die Zufahrt zur Bucht.
+                </p>
+<div class="pt-2 border-t border-rule-light">
+<button class="h-7 px-2 rounded bg-bg-soft-light text-on-surface font-label-default text-label-default" type="button">
+                    Neu generieren
+                  </button>
+</div>
+</div>
+</div>
+<div class="p-space-sm border-t border-border-light bg-bg-panel-light shrink-0">
+<div class="bg-bg-card-light border border-border-light rounded-lg p-space-sm">
+<textarea class="w-full resize-none border-0 p-0 bg-transparent font-body-default text-body-default placeholder:text-text-muted-light focus:ring-0" placeholder="Frag, diskutier, teste …" rows="2"></textarea>
+<div class="flex items-center justify-end mt-1">
+<button class="h-7 px-2.5 rounded bg-primary-container text-on-primary flex items-center" type="button"><span class="material-symbols-outlined">arrow_upward</span></button>
+</div>
+</div>
+<p class="font-meta-default text-meta-default text-text-muted-light mt-1.5 px-1">Enter sendet, Shift + Enter für eine neue Zeile</p>
+</div>
+</div>
+</div>
+<!-- 5b nachher -->
+<div class="flex flex-col gap-1.5">
+<span class="font-meta-default text-meta-default text-text-muted-light">nachher</span>
+<div class="w-dock-width h-[420px] bg-bg-panel-light border border-border-light rounded-lg panel-shadow flex flex-col justify-between overflow-hidden">
+<div class="h-11 px-space-md border-b border-border-light flex items-center justify-between shrink-0">
+<span class="font-prose-heading-2 text-prose-heading-2 text-primary">Narratrix</span>
+<div class="flex items-center gap-1">
+<button class="w-7 h-7 rounded flex items-center justify-center text-text-muted-light" type="button"><span class="material-symbols-outlined">history</span></button>
+<button class="w-7 h-7 rounded flex items-center justify-center text-text-muted-light" type="button"><span class="material-symbols-outlined">close</span></button>
+</div>
+</div>
+<div class="flex-1 overflow-y-auto px-space-md py-space-md flex flex-col gap-space-sm">
+<!-- Old Answer -->
+<div class="bg-bg-card-light border border-border-light rounded-lg p-3 opacity-80">
+<p class="font-eyebrow-tracked text-eyebrow-tracked uppercase text-primary-container mb-1">Narratrix</p>
+<p class="font-body-default text-body-default text-on-surface">
+                  Die Expedition brach am 12. November auf, doch das Packeis blockierte die Zufahrt zur Bucht.
+                </p>
+</div>
+<!-- New Answer directly below in uninterrupted transcript -->
+<div class="bg-bg-card-light border border-border-light rounded-lg p-3">
+<p class="font-eyebrow-tracked text-eyebrow-tracked uppercase text-primary-container mb-1">Narratrix</p>
+<p class="font-body-default text-body-default text-on-surface">
+                  Bereits am 12. November verließ das Schiff den Hafen; vier Tage später zwang dichtes Packeis die Besatzung zum Ankern vor der Bucht.
+                </p>
+</div>
+</div>
+<div class="p-space-sm border-t border-border-light bg-bg-panel-light shrink-0">
+<div class="bg-bg-card-light border border-border-light rounded-lg p-space-sm">
+<textarea class="w-full resize-none border-0 p-0 bg-transparent font-body-default text-body-default placeholder:text-text-muted-light focus:ring-0" placeholder="Frag, diskutier, teste …" rows="2"></textarea>
+<div class="flex items-center justify-end mt-1">
+<button class="h-7 px-2.5 rounded bg-primary-container text-on-primary flex items-center" type="button"><span class="material-symbols-outlined">arrow_upward</span></button>
+</div>
+</div>
+<p class="font-meta-default text-meta-default text-text-muted-light mt-1.5 px-1">Enter sendet, Shift + Enter für eine neue Zeile</p>
+</div>
+</div>
+</div>
+</div>
+</section>
+<!-- ===================================================================== -->
+<!-- 6 FEHLSCHLAG MIT WIEDERHOLEN (6a, 6b, 6c)                              -->
+<!-- ===================================================================== -->
+<section class="flex flex-col gap-space-sm">
+<div class="flex items-center gap-space-sm">
+<span class="font-eyebrow-tracked text-eyebrow-tracked uppercase px-2 py-0.5 rounded bg-bg-soft-light text-primary border border-border-light">6</span>
+<h2 class="font-headline-emph text-headline-emph text-on-surface">6 Fehlschlag mit Wiederholen</h2>
+</div>
+<div class="flex flex-wrap gap-space-lg items-start">
+<!-- 6a provider-error -->
+<div class="flex flex-col gap-1.5">
+<span class="font-meta-default text-meta-default text-text-muted-light">6a provider-error</span>
+<div class="w-dock-width h-[400px] bg-bg-panel-light border border-border-light rounded-lg panel-shadow flex flex-col justify-between overflow-hidden">
+<div class="h-11 px-space-md border-b border-border-light flex items-center justify-between shrink-0">
+<span class="font-prose-heading-2 text-prose-heading-2 text-primary">Narratrix</span>
+<div class="flex items-center gap-1">
+<button class="w-7 h-7 rounded flex items-center justify-center text-text-muted-light" type="button"><span class="material-symbols-outlined">history</span></button>
+<button class="w-7 h-7 rounded flex items-center justify-center text-text-muted-light" type="button"><span class="material-symbols-outlined">close</span></button>
+</div>
+</div>
+<div class="flex-1 px-space-md py-space-md flex flex-col gap-space-md">
+<div class="border border-[#522222] rounded-lg bg-[#331515] p-3">
+<div class="flex items-start gap-2 mb-2">
+<span class="material-symbols-outlined text-state-danger">error</span>
+<p class="font-body-default text-body-default text-on-error-container">
+                    Der KI-Anbieter meldet einen internen Ausfall. Deine Anfrage konnte nicht verarbeitet werden.
+                  </p>
+</div>
+<button class="h-7 px-3 rounded bg-primary-container text-on-primary font-label-default text-label-default" type="button">
+                  Erneut versuchen
+                </button>
+</div>
+</div>
+<div class="p-space-sm border-t border-border-light bg-bg-panel-light shrink-0">
+<div class="bg-bg-card-light border border-border-light rounded-lg p-space-sm">
+<textarea class="w-full resize-none border-0 p-0 bg-transparent font-body-default text-body-default text-on-surface focus:ring-0" rows="2">Welche Forschungsstation wird im dritten Kapitel erwähnt?</textarea>
+<div class="flex items-center justify-end mt-1">
+<button class="h-7 px-2.5 rounded bg-primary-container text-on-primary flex items-center" type="button"><span class="material-symbols-outlined">arrow_upward</span></button>
+</div>
+</div>
+<p class="font-meta-default text-meta-default text-text-muted-light mt-1.5 px-1">Enter sendet, Shift + Enter für eine neue Zeile</p>
+</div>
+</div>
+</div>
+<!-- 6b provider-unavailable -->
+<div class="flex flex-col gap-1.5">
+<span class="font-meta-default text-meta-default text-text-muted-light">6b provider-unavailable</span>
+<div class="w-dock-width h-[400px] bg-bg-panel-light border border-border-light rounded-lg panel-shadow flex flex-col justify-between overflow-hidden">
+<div class="h-11 px-space-md border-b border-border-light flex items-center justify-between shrink-0">
+<span class="font-prose-heading-2 text-prose-heading-2 text-primary">Narratrix</span>
+<div class="flex items-center gap-1">
+<button class="w-7 h-7 rounded flex items-center justify-center text-text-muted-light" type="button"><span class="material-symbols-outlined">history</span></button>
+<button class="w-7 h-7 rounded flex items-center justify-center text-text-muted-light" type="button"><span class="material-symbols-outlined">close</span></button>
+</div>
+</div>
+<div class="flex-1 px-space-md py-space-md flex flex-col gap-space-md">
+<div class="border border-[#523817] rounded-lg bg-[#302111] p-3">
+<div class="flex items-start gap-2 mb-2">
+<span class="material-symbols-outlined text-state-warning">cloud_off</span>
+<p class="font-body-default text-body-default text-on-surface">
+                    Der Anbieter ist gerade nicht erreichbar. Prüfe deine Verbindung oder versuche es gleich noch einmal.
+                  </p>
+</div>
+<button class="h-7 px-3 rounded bg-primary-container text-on-primary font-label-default text-label-default" type="button">
+                  Erneut versuchen
+                </button>
+</div>
+</div>
+<div class="p-space-sm border-t border-border-light bg-bg-panel-light shrink-0">
+<div class="bg-bg-card-light border border-border-light rounded-lg p-space-sm">
+<textarea class="w-full resize-none border-0 p-0 bg-transparent font-body-default text-body-default text-on-surface focus:ring-0" rows="2">Welche Forschungsstation wird im dritten Kapitel erwähnt?</textarea>
+<div class="flex items-center justify-end mt-1">
+<button class="h-7 px-2.5 rounded bg-primary-container text-on-primary flex items-center" type="button"><span class="material-symbols-outlined">arrow_upward</span></button>
+</div>
+</div>
+<p class="font-meta-default text-meta-default text-text-muted-light mt-1.5 px-1">Enter sendet, Shift + Enter für eine neue Zeile</p>
+</div>
+</div>
+</div>
+<!-- 6c prompt-refused -->
+<div class="flex flex-col gap-1.5">
+<span class="font-meta-default text-meta-default text-text-muted-light">6c prompt-refused</span>
+<div class="w-dock-width h-[400px] bg-bg-panel-light border border-border-light rounded-lg panel-shadow flex flex-col justify-between overflow-hidden">
+<div class="h-11 px-space-md border-b border-border-light flex items-center justify-between shrink-0">
+<span class="font-prose-heading-2 text-prose-heading-2 text-primary">Narratrix</span>
+<div class="flex items-center gap-1">
+<button class="w-7 h-7 rounded flex items-center justify-center text-text-muted-light" type="button"><span class="material-symbols-outlined">history</span></button>
+<button class="w-7 h-7 rounded flex items-center justify-center text-text-muted-light" type="button"><span class="material-symbols-outlined">close</span></button>
+</div>
+</div>
+<div class="flex-1 px-space-md py-space-md flex flex-col gap-space-md">
+<div class="border border-[#522222] rounded-lg bg-[#331515] p-3">
+<div class="flex items-start gap-2 mb-2">
+<span class="material-symbols-outlined text-state-danger">block</span>
+<p class="font-body-default text-body-default text-on-error-container">
+                    Diese Aufgabe wurde vom System-Prompt oder den Sicherheitsregeln abgelehnt.
+                  </p>
+</div>
+<div class="flex flex-wrap items-center gap-2">
+<button class="h-7 px-3 rounded bg-primary-container text-on-primary font-label-default text-label-default" type="button">
+                    Erneut versuchen
+                  </button>
+<a class="h-7 px-2.5 rounded border border-border-light bg-bg-card-light text-on-surface font-label-default text-label-default flex items-center" href="/settings/prompts">
+                    Prompts öffnen
+                  </a>
+</div>
+</div>
+</div>
+<div class="p-space-sm border-t border-border-light bg-bg-panel-light shrink-0">
+<div class="bg-bg-card-light border border-border-light rounded-lg p-space-sm">
+<textarea class="w-full resize-none border-0 p-0 bg-transparent font-body-default text-body-default text-on-surface focus:ring-0" rows="2">Welche Forschungsstation wird im dritten Kapitel erwähnt?</textarea>
+<div class="flex items-center justify-end mt-1">
+<button class="h-7 px-2.5 rounded bg-primary-container text-on-primary flex items-center" type="button"><span class="material-symbols-outlined">arrow_upward</span></button>
+</div>
+</div>
+<p class="font-meta-default text-meta-default text-text-muted-light mt-1.5 px-1">Enter sendet, Shift + Enter für eine neue Zeile</p>
+</div>
+</div>
+</div>
+</div>
+</section>
+<!-- ===================================================================== -->
+<!-- 7 KEIN MODELL EINGERICHTET (7a, 7b, 7c)                               -->
+<!-- ===================================================================== -->
+<section class="flex flex-col gap-space-sm">
+<div class="flex items-center gap-space-sm">
+<span class="font-eyebrow-tracked text-eyebrow-tracked uppercase px-2 py-0.5 rounded bg-bg-soft-light text-primary border border-border-light">7</span>
+<h2 class="font-headline-emph text-headline-emph text-on-surface">7 Kein Modell eingerichtet</h2>
+</div>
+<div class="flex flex-wrap gap-space-lg items-start">
+<!-- 7a -->
+<div class="flex flex-col gap-1.5">
+<span class="font-meta-default text-meta-default text-text-muted-light">7a</span>
+<div class="w-dock-width h-[380px] bg-bg-panel-light border border-border-light rounded-lg panel-shadow flex flex-col justify-between overflow-hidden">
+<div class="h-11 px-space-md border-b border-border-light flex items-center justify-between shrink-0">
+<span class="font-prose-heading-2 text-prose-heading-2 text-primary">Narratrix</span>
+<div class="flex items-center gap-1">
+<button class="w-7 h-7 rounded flex items-center justify-center text-text-muted-light" type="button"><span class="material-symbols-outlined">history</span></button>
+<button class="w-7 h-7 rounded flex items-center justify-center text-text-muted-light" type="button"><span class="material-symbols-outlined">close</span></button>
+</div>
+</div>
+<div class="flex-1 px-space-md py-space-md">
+<div class="border border-[#523817] rounded-lg bg-[#302111] p-3">
+<p class="font-body-default text-body-default text-on-surface mb-3">
+                  Für den Chat ist kein Modell eingerichtet.
+                </p>
+<div class="flex flex-wrap items-center gap-2">
+<button class="h-7 px-3 rounded bg-primary-container text-on-primary font-label-default text-label-default" type="button">
+                    KI-Regeln öffnen
+                  </button>
+<button class="h-7 px-2.5 rounded border border-border-light bg-bg-card-light text-on-surface font-label-default text-label-default" type="button">
+                    Erneut versuchen
+                  </button>
+</div>
+</div>
+</div>
+<div class="p-space-sm border-t border-border-light bg-bg-panel-light shrink-0">
+<div class="bg-bg-card-light border border-border-light rounded-lg p-space-sm">
+<textarea class="w-full resize-none border-0 p-0 bg-transparent font-body-default text-body-default placeholder:text-text-muted-light focus:ring-0" placeholder="Frag, diskutier, teste …" rows="2"></textarea>
+<div class="flex items-center justify-end mt-1">
+<button class="h-7 px-2.5 rounded bg-primary-container text-on-primary flex items-center" type="button"><span class="material-symbols-outlined">arrow_upward</span></button>
+</div>
+</div>
+<p class="font-meta-default text-meta-default text-text-muted-light mt-1.5 px-1">Enter sendet, Shift + Enter für eine neue Zeile</p>
+</div>
+</div>
+</div>
+<!-- 7b -->
+<div class="flex flex-col gap-1.5">
+<span class="font-meta-default text-meta-default text-text-muted-light">7b</span>
+<div class="w-dock-width h-[380px] bg-bg-panel-light border border-border-light rounded-lg panel-shadow flex flex-col justify-between overflow-hidden">
+<div class="h-11 px-space-md border-b border-border-light flex items-center justify-between shrink-0">
+<span class="font-prose-heading-2 text-prose-heading-2 text-primary">Narratrix</span>
+<div class="flex items-center gap-1">
+<button class="w-7 h-7 rounded flex items-center justify-center text-text-muted-light" type="button"><span class="material-symbols-outlined">history</span></button>
+<button class="w-7 h-7 rounded flex items-center justify-center text-text-muted-light" type="button"><span class="material-symbols-outlined">close</span></button>
+</div>
+</div>
+<div class="flex-1 px-space-md py-space-md">
+<div class="border border-[#523817] rounded-lg bg-[#302111] p-3">
+<p class="font-body-default text-body-default text-on-surface mb-3">
+                  Kein Embedding-Modell eingerichtet.
+                </p>
+<button class="h-7 px-3 rounded bg-primary-container text-on-primary font-label-default text-label-default" type="button">
+                  Einstellungen öffnen
+                </button>
+</div>
+</div>
+<div class="p-space-sm border-t border-border-light bg-bg-panel-light shrink-0">
+<div class="bg-bg-card-light border border-border-light rounded-lg p-space-sm">
+<textarea class="w-full resize-none border-0 p-0 bg-transparent font-body-default text-body-default placeholder:text-text-muted-light focus:ring-0" placeholder="Frag, diskutier, teste …" rows="2"></textarea>
+<div class="flex items-center justify-end mt-1">
+<button class="h-7 px-2.5 rounded bg-primary-container text-on-primary flex items-center" type="button"><span class="material-symbols-outlined">arrow_upward</span></button>
+</div>
+</div>
+<p class="font-meta-default text-meta-default text-text-muted-light mt-1.5 px-1">Enter sendet, Shift + Enter für eine neue Zeile</p>
+</div>
+</div>
+</div>
+<!-- 7c -->
+<div class="flex flex-col gap-1.5">
+<span class="font-meta-default text-meta-default text-text-muted-light">7c</span>
+<div class="w-dock-width h-[380px] bg-bg-panel-light border border-border-light rounded-lg panel-shadow flex flex-col justify-between overflow-hidden">
+<div class="h-11 px-space-md border-b border-border-light flex items-center justify-between shrink-0">
+<span class="font-prose-heading-2 text-prose-heading-2 text-primary">Narratrix</span>
+<div class="flex items-center gap-1">
+<button class="w-7 h-7 rounded flex items-center justify-center text-text-muted-light" type="button"><span class="material-symbols-outlined">history</span></button>
+<button class="w-7 h-7 rounded flex items-center justify-center text-text-muted-light" type="button"><span class="material-symbols-outlined">close</span></button>
+</div>
+</div>
+<div class="flex-1 px-space-md py-space-md">
+<div class="border border-border-light rounded-lg bg-surface-container-low p-3">
+<p class="font-body-default text-body-default text-on-surface mb-3">
+                  Der KI-Assistent ist derzeit ausgeschaltet.
+                </p>
+<button class="h-7 px-3 rounded bg-primary-container text-on-primary font-label-default text-label-default" type="button">
+                  Einstellungen öffnen
+                </button>
+</div>
+</div>
+<div class="p-space-sm border-t border-border-light bg-bg-panel-light shrink-0">
+<div class="bg-bg-card-light border border-border-light rounded-lg p-space-sm">
+<textarea class="w-full resize-none border-0 p-0 bg-transparent font-body-default text-body-default placeholder:text-text-muted-light focus:ring-0" placeholder="Frag, diskutier, teste …" rows="2"></textarea>
+<div class="flex items-center justify-end mt-1">
+<button class="h-7 px-2.5 rounded bg-primary-container text-on-primary flex items-center" type="button"><span class="material-symbols-outlined">arrow_upward</span></button>
+</div>
+</div>
+<p class="font-meta-default text-meta-default text-text-muted-light mt-1.5 px-1">Enter sendet, Shift + Enter für eine neue Zeile</p>
+</div>
+</div>
+</div>
+</div>
+</section>
+<!-- ===================================================================== -->
+<!-- 8 EINBETTEN-KONFLIKT                                                  -->
+<!-- ===================================================================== -->
+<section class="flex flex-col gap-space-sm">
+<div class="flex items-center gap-space-sm">
+<span class="font-eyebrow-tracked text-eyebrow-tracked uppercase px-2 py-0.5 rounded bg-bg-soft-light text-primary border border-border-light">8</span>
+<h2 class="font-headline-emph text-headline-emph text-on-surface">8 Einbetten-Konflikt</h2>
+</div>
+<div class="w-dock-width h-[400px] bg-bg-panel-light border border-border-light rounded-lg panel-shadow flex flex-col justify-between overflow-hidden">
+<div class="h-11 px-space-md border-b border-border-light flex items-center justify-between shrink-0">
+<span class="font-prose-heading-2 text-prose-heading-2 text-primary">Narratrix</span>
+<div class="flex items-center gap-1">
+<button class="w-7 h-7 rounded flex items-center justify-center text-text-muted-light" type="button"><span class="material-symbols-outlined">history</span></button>
+<button class="w-7 h-7 rounded flex items-center justify-center text-text-muted-light" type="button"><span class="material-symbols-outlined">close</span></button>
+</div>
+</div>
+<div class="flex-1 px-space-md py-space-md">
+<div class="border border-[#523817] rounded-lg bg-[#302111] p-3">
+<div class="flex items-start gap-2 mb-2.5">
+<span class="material-symbols-outlined text-state-warning">sync_problem</span>
+<p class="font-body-default text-body-default text-on-surface">
+                Der Korpus wurde zwischenzeitlich neu eingebettet. Deine Frage kann jetzt erneut gesendet werden.
+              </p>
+</div>
+<button class="h-7 px-3 rounded bg-primary-container text-on-primary font-label-default text-label-default" type="button">
+              Erneut versuchen
+            </button>
+</div>
+</div>
+<div class="p-space-sm border-t border-border-light bg-bg-panel-light shrink-0">
+<div class="bg-bg-card-light border border-border-light rounded-lg p-space-sm">
+<textarea class="w-full resize-none border-0 p-0 bg-transparent font-body-default text-body-default text-on-surface focus:ring-0" rows="2">Welche Forschungsstation wird im dritten Kapitel erwähnt?</textarea>
+<div class="flex items-center justify-end mt-1">
+<button class="h-7 px-2.5 rounded bg-primary-container text-on-primary flex items-center" type="button"><span class="material-symbols-outlined">arrow_upward</span></button>
+</div>
+</div>
+<p class="font-meta-default text-meta-default text-text-muted-light mt-1.5 px-1">Enter sendet, Shift + Enter für eine neue Zeile</p>
+</div>
+</div>
+</section>
+<!-- ===================================================================== -->
+<!-- 9 FRÜHERE GESPRÄCHE                                                   -->
+<!-- ===================================================================== -->
+<section class="flex flex-col gap-space-sm">
+<div class="flex items-center gap-space-sm">
+<span class="font-eyebrow-tracked text-eyebrow-tracked uppercase px-2 py-0.5 rounded bg-bg-soft-light text-primary border border-border-light">9</span>
+<h2 class="font-headline-emph text-headline-emph text-on-surface">9 Frühere Gespräche</h2>
+</div>
+<div class="w-dock-width h-[480px] bg-bg-panel-light border border-border-light rounded-lg panel-shadow flex flex-col justify-between overflow-hidden">
+<!-- Header -->
+<div class="h-11 px-space-md border-b border-border-light flex items-center justify-between shrink-0">
+<span class="font-prose-heading-2 text-prose-heading-2 text-primary">Narratrix</span>
+<div class="flex items-center gap-1">
+<button class="w-7 h-7 rounded flex items-center justify-center bg-bg-soft-light text-primary" title="Frühere Gespräche" type="button">
+<span class="material-symbols-outlined">history</span>
+</button>
+<button class="w-7 h-7 rounded flex items-center justify-center text-text-muted-light hover:bg-bg-soft-light hover:text-on-surface" title="Ausblenden" type="button">
+<span class="material-symbols-outlined">close</span>
+</button>
+</div>
+</div>
+<!-- History List View -->
+<div class="flex-1 overflow-y-auto px-space-md py-space-md flex flex-col gap-space-md">
+<button class="w-full h-8 rounded bg-primary-container text-on-primary font-label-default text-label-default flex items-center justify-center gap-1.5" type="button">
+<span class="material-symbols-outlined">add</span>
+<span>Neues Gespräch</span>
+</button>
+<h3 class="font-eyebrow-tracked text-eyebrow-tracked uppercase text-text-muted-light">Gespräche</h3>
+<div class="flex flex-col gap-space-sm">
+<!-- Open 1 -->
+<div class="border border-border-light rounded-lg bg-bg-card-light p-2.5 flex flex-col gap-2">
+<div class="flex items-start justify-between gap-2">
+<p class="font-body-default text-body-default text-on-surface line-clamp-1">Welche Forschungsstation wird im dritten …</p>
+<span class="font-meta-default text-meta-default px-1.5 py-0.5 rounded bg-secondary-container text-on-secondary-container shrink-0">offen</span>
+</div>
+<div class="flex items-center gap-2">
+<button class="h-6 px-2 rounded bg-primary-container text-on-primary font-meta-default text-meta-default" type="button">Fortsetzen</button>
+<button class="h-6 px-2 rounded border border-border-light bg-bg-panel-light text-text-muted-light font-meta-default text-meta-default" type="button">Beenden</button>
+</div>
+</div>
+<!-- Open 2 -->
+<div class="border border-border-light rounded-lg bg-bg-card-light p-2.5 flex flex-col gap-2">
+<div class="flex items-start justify-between gap-2">
+<p class="font-body-default text-body-default text-on-surface line-clamp-1">Wie alt ist Dr. Brandt zu Beginn der …</p>
+<span class="font-meta-default text-meta-default px-1.5 py-0.5 rounded bg-secondary-container text-on-secondary-container shrink-0">offen</span>
+</div>
+<div class="flex items-center gap-2">
+<button class="h-6 px-2 rounded bg-primary-container text-on-primary font-meta-default text-meta-default" type="button">Fortsetzen</button>
+<button class="h-6 px-2 rounded border border-border-light bg-bg-panel-light text-text-muted-light font-meta-default text-meta-default" type="button">Beenden</button>
+</div>
+</div>
+<!-- Ended 1 -->
+<div class="border border-border-light rounded-lg bg-surface-container-low p-2.5 flex flex-col gap-2">
+<div class="flex items-start justify-between gap-2">
+<p class="font-body-default text-body-default text-text-muted-light line-clamp-1">Wann trifft das Versorgungsschiff im …</p>
+<span class="font-meta-default text-meta-default px-1.5 py-0.5 rounded bg-bg-soft-light text-text-muted-light shrink-0">beendet</span>
+</div>
+<div class="flex items-center gap-2">
+<button class="h-6 px-2 rounded border border-border-light bg-bg-card-light text-on-surface font-meta-default text-meta-default" type="button">Ansehen</button>
+</div>
+</div>
+</div>
+</div>
+<!-- Composer -->
+<div class="p-space-sm border-t border-border-light bg-bg-panel-light shrink-0">
+<div class="bg-bg-card-light border border-border-light rounded-lg p-space-sm">
+<textarea class="w-full resize-none border-0 p-0 bg-transparent font-body-default text-body-default placeholder:text-text-muted-light focus:ring-0" placeholder="Frag, diskutier, teste …" rows="2"></textarea>
+<div class="flex items-center justify-end mt-1">
+<button class="h-7 px-2.5 rounded bg-primary-container text-on-primary flex items-center" type="button"><span class="material-symbols-outlined">arrow_upward</span></button>
+</div>
+</div>
+<p class="font-meta-default text-meta-default text-text-muted-light mt-1.5 px-1">Enter sendet, Shift + Enter für eine neue Zeile</p>
+</div>
+</div>
+</section>
+<!-- ===================================================================== -->
+<!-- 10 LANGE ANTWORT                                                      -->
+<!-- ===================================================================== -->
+<section class="flex flex-col gap-space-sm">
+<div class="flex items-center gap-space-sm">
+<span class="font-eyebrow-tracked text-eyebrow-tracked uppercase px-2 py-0.5 rounded bg-bg-soft-light text-primary border border-border-light">10</span>
+<h2 class="font-headline-emph text-headline-emph text-on-surface">10 Lange Antwort</h2>
+</div>
+<div class="w-dock-width h-[520px] bg-bg-panel-light border border-border-light rounded-lg panel-shadow flex flex-col justify-between overflow-hidden">
+<!-- Header -->
+<div class="h-11 px-space-md border-b border-border-light flex items-center justify-between shrink-0">
+<span class="font-prose-heading-2 text-prose-heading-2 text-primary">Narratrix</span>
+<div class="flex items-center gap-1">
+<button class="w-7 h-7 rounded flex items-center justify-center text-text-muted-light" title="Frühere Gespräche" type="button"><span class="material-symbols-outlined">history</span></button>
+<button class="w-7 h-7 rounded flex items-center justify-center text-text-muted-light" title="Ausblenden" type="button"><span class="material-symbols-outlined">close</span></button>
+</div>
+</div>
+<!-- Scrolling Transcript with visible scrollbar -->
+<div class="flex-1 overflow-y-scroll custom-scrollbar px-space-md py-space-md flex flex-col gap-space-md">
+<div class="bg-bg-card-light border border-border-light rounded-lg p-3">
+<p class="font-eyebrow-tracked text-eyebrow-tracked uppercase text-primary-container mb-1">Narratrix</p>
+<div class="font-body-default text-body-default text-on-surface flex flex-col gap-2.5">
+<p>
+                Die Chronologie der Überwinterung lässt sich aus den drei erhaltenen Logbüchern rekonstruieren. Bereits Ende Oktober sinken die Temperaturen unter minus zwanzig Grad, wodurch der Funkmast an der Nordseite vereist.
+              </p>
+<p>
+                In Kapitel 4 beschreibt Dr. Brandt den ersten Erkundungsgang entlang des Schelfeises. Die Mannschaft findet dort die verlassene Hütte des Vorgängertrupps, deren Vorräte jedoch unberührt geblieben sind.
+              </p>
+<p>
+                Erst im Januar tritt der Konflikt um die Rückkehr offen zutage: Während der Steuermann auf das Tauwetter warten will, drängt Brandt auf den sofortigen Aufbruch über das Packeis.
+              </p>
+<p>
+                Diese Spannung trägt bis zum sechsten Kapitel, in dem der Kompassverlust die Gruppe zur Umkehr zwingt und das Manuskript seinen ruhigen, fast protokollarischen Tonfall annimmt.
+              </p>
+</div>
+</div>
+<!-- Collapsed Sources Block -->
+<div class="border border-border-light rounded-lg bg-bg-card-light overflow-hidden shrink-0">
+<button class="w-full px-3 py-2 flex items-center justify-between bg-surface-container-low text-left" type="button">
+<span class="font-label-default text-label-default text-on-surface">Quellen (4)</span>
+<span class="material-symbols-outlined text-text-muted-light">chevron_right</span>
+</button>
+</div>
+</div>
+<!-- Pinned Composer -->
+<div class="p-space-sm border-t border-border-light bg-bg-panel-light shrink-0">
+<div class="bg-bg-card-light border border-border-light rounded-lg p-space-sm">
+<textarea class="w-full resize-none border-0 p-0 bg-transparent font-body-default text-body-default placeholder:text-text-muted-light focus:ring-0" placeholder="Frag, diskutier, teste …" rows="2"></textarea>
+<div class="flex items-center justify-end mt-1">
+<button class="h-7 px-2.5 rounded bg-primary-container text-on-primary flex items-center" type="button"><span class="material-symbols-outlined">arrow_upward</span></button>
+</div>
+</div>
+<p class="font-meta-default text-meta-default text-text-muted-light mt-1.5 px-1">Enter sendet, Shift + Enter für eine neue Zeile</p>
+</div>
+</div>
+</section>
+</main>
+</body></html>
