@@ -125,6 +125,7 @@ from app.kernel.embeddings.provision import (
 )
 from app.kernel.errors import ErrorCode, coded, coded_detail
 from app.kernel.jobs import JobLaneBusyError
+from app.kernel.llm.contract import ModelDiscoveryError
 from app.kernel.llm.models import (
     DEFAULT_OUTPUT_PROFILE,
     LLMProvider,
@@ -640,6 +641,9 @@ async def list_provider_models(provider_id: UUID, service: ProviderServiceDep) -
         raise HTTPException(status_code=409, detail=str(error)) from None
     except KeyUnavailableError as error:
         raise HTTPException(status_code=502, detail=str(error)) from None
+    except ModelDiscoveryError:
+        logger.exception("model discovery failed for provider %s", provider_id)
+        raise HTTPException(status_code=502, detail="model discovery failed") from None
     except Exception:
         logger.exception("model discovery failed for provider %s", provider_id)
         raise HTTPException(status_code=502, detail="model discovery failed") from None
