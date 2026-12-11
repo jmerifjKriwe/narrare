@@ -13,6 +13,7 @@
   "planning.causality.empty": "Noch keine Szenen und keine Pläne",
   "planning.causality.emptyDoor": "Zum Storyboard wechseln",
   "planning.causality.emptyNote": "Schreib eine Szene im Editor oder plane eine im Storyboard — die Leiste zeigt danach beide Quellen.",
+  "planning.causality.entriesCount": "{count, plural, one {# Eintrag} other {# Einträge}}",
   "planning.causality.eyebrow": "Dramaturgische Logik",
   "planning.causality.forces": "Erzwingt",
   "planning.causality.gapStatus": "Status: {count, plural, one {# offene Lücke} other {# offene Lücken}}",

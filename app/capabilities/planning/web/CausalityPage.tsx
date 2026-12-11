@@ -84,6 +84,12 @@ interface ChainChapter {
   backfill: number;
 }
 
+/** The React key of one chain entry — a written scene or a planned-only
+ *  plan; the two kinds cannot share an id space. */
+function entryKey(entry: ChainEntry): string {
+  return entry.manuscript !== null ? `scene-${entry.manuscript.id}` : `plan-${entry.plan?.id ?? "unknown"}`;
+}
+
 /** The gap count: a plan missing its conflict or its resolution — the
  *  diagnostics' own definition, computed only over a complete fan. An
  *  unplanned written scene has no plan and is never a gap. */
@@ -173,6 +179,11 @@ export function CausalityPage() {
           position: index + 1,
         };
       });
+      // A linked plan's scene is always in this chapter's manuscript list:
+      // scene_id is ON DELETE SET NULL and a scene never changes chapters,
+      // so no leftover fallback for a linked plan outside the list is
+      // needed here (the drill-in keeps one visible as a defensive display
+      // choice, not because this read can produce it).
       for (const plan of plans) {
         if (plan.scene_id === null) {
           entries.push({
@@ -219,7 +230,6 @@ export function CausalityPage() {
     const title = rawTitle.trim() === "" ? t("planning.storyboard.untitledScene") : rawTitle;
     return (
       <article
-        key={manuscript !== null ? `scene-${manuscript.id}` : `plan-${plan?.id ?? "unknown"}`}
         data-testid="causality-scene"
         className="flex w-72 shrink-0 flex-col justify-between gap-2 rounded-[var(--radius-surface)] border border-rule bg-card p-3 shadow-card"
       >
@@ -367,14 +377,11 @@ export function CausalityPage() {
               </h3>
             </div>
             <span className="text-meta text-muted">
-              {t("planning.storyboard.scenesCount", { count: entry.entries.length })}
+              {t("planning.causality.entriesCount", { count: entry.entries.length })}
             </span>
           </div>
           {entry.entries.map((candidate, index) => (
-            <div
-              key={candidate.manuscript !== null ? `scene-${candidate.manuscript.id}` : `plan-${candidate.plan?.id ?? "unknown"}`}
-              className="flex items-stretch"
-            >
+            <div key={entryKey(candidate)} className="flex items-stretch">
               {index > 0 && sceneLink()}
               {sceneCard(entry, candidate)}
             </div>

@@ -221,7 +221,7 @@ def test_the_chain_renders_the_seeded_scenes(page: Page, installed: Stack) -> No
             t("planning.causality.chapterTransition")
         )
     ).to_be_visible()
-    expect(chapters.filter(has_text="Der Nebel")).to_contain_text("0 Szenen")
+    expect(chapters.filter(has_text="Der Nebel")).to_contain_text("0 Einträge")
     expect(chapters.filter(has_text="Der Aufbruch")).to_contain_text("Szene 4.1: Der Marsch")
 
     # The methodology row counts the same truth.

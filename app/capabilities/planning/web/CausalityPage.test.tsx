@@ -312,6 +312,10 @@ describe("the chain renders the novel's real scenes", () => {
     expect(within(groups[0]).getByText(de["planning.storyboard.chapterCard"].replace("{position}", "1"))).toBeTruthy();
     expect(within(groups[0]).getByText("Ankunft")).toBeTruthy();
     expect(within(groups[1]).getByText("Notfall-Code")).toBeTruthy();
+    // The label counts entries (written scenes plus planned-only plans),
+    // not written scenes alone.
+    expect(within(groups[0]).getByText(format("planning.causality.entriesCount", { count: 2 }))).toBeTruthy();
+    expect(within(groups[1]).getByText(format("planning.causality.entriesCount", { count: 1 }))).toBeTruthy();
 
     // The fan-out asked each chapter once.
     const asks = api.GET.mock.calls.filter(

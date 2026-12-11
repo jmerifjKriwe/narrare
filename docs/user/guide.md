@@ -343,8 +343,8 @@ a scene.
   position, an optional chapter link, a description and the characters
   involved. Events sort by their position; undated fragments stand at the end
   as unordered drafts. Filters narrow by character, chapter or date presence.
-  The scene counters name the written scenes the manuscript holds, including
-  those without a plan.
+  The complete, in-progress and planned counters name plan states; the
+  without-plan counter counts written scenes that no plan links.
 - **Storyboard and story structure** — chapters as cards in the stages of one
   of the five structures. Cards show scene counts, word progress and status. A
   chapter can be moved between stages, and switching the structure offers a

@@ -13,6 +13,7 @@
   "planning.causality.empty": "No written scenes and no plans yet",
   "planning.causality.emptyDoor": "Switch to the storyboard",
   "planning.causality.emptyNote": "Write a scene in the editor or plan one in the storyboard — the strip then shows both sources.",
+  "planning.causality.entriesCount": "{count, plural, one {# entry} other {# entries}}",
   "planning.causality.eyebrow": "Dramaturgical logic",
   "planning.causality.forces": "Forces",
   "planning.causality.gapStatus": "Status: {count, plural, one {# open gap} other {# open gaps}}",
