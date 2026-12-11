@@ -58,18 +58,18 @@ def _create_event(
     page.get_by_role("button", name=t("planning.timeline.newEvent")).click()
     dialog = page.get_by_role("dialog")
     expect(dialog).to_be_visible()
-    dialog.get_by_label("Titel des Ereignisses").fill(title)
+    dialog.get_by_label(t("planning.crud.titleLabel")).fill(title)
     if date_label:
-        dialog.get_by_label("Freies Datumslabel").fill(date_label)
+        dialog.get_by_label(t("planning.crud.dateLabel")).fill(date_label)
     if description:
-        dialog.get_by_label("Beschreibung / Notiz").fill(description)
+        dialog.get_by_label(t("planning.crud.descriptionLabel")).fill(description)
     if chapter is not None:
-        dialog.get_by_label("Kapitel-Zuordnung (optional)").select_option(label=chapter)
+        dialog.get_by_label(t("planning.crud.chapterLabel")).select_option(label=chapter)
     for name in names or []:
-        dialog.get_by_label("Beteiligte Figuren (Klartext)").fill(name)
-        dialog.get_by_label("Beteiligte Figuren (Klartext)").press("Enter")
+        dialog.get_by_label(t("planning.crud.namesLabel")).fill(name)
+        dialog.get_by_label(t("planning.crud.namesLabel")).press("Enter")
     if position is not None:
-        dialog.get_by_label("Position in der Chronologie").fill(position)
+        dialog.get_by_label(t("planning.crud.positionLabel")).fill(position)
     dialog.get_by_role("button", name=t("planning.crud.save")).click()
     expect(page.get_by_role("dialog")).to_have_count(0)
 
@@ -117,15 +117,15 @@ def test_the_chronology_round_trip(page: Page, installed: Stack) -> None:
     card.get_by_text("Der Große Bruch").click()
     edit = page.get_by_role("dialog")
     expect(edit).to_be_visible()
-    expect(edit.get_by_text("Ereignis bearbeiten")).to_be_visible()
-    edit.get_by_label("Freies Datumslabel").fill("Winter 2279")
-    edit.get_by_label("Kapitel-Zuordnung (optional)").select_option(
+    expect(edit.get_by_text(t("planning.crud.editTitle"))).to_be_visible()
+    edit.get_by_label(t("planning.crud.dateLabel")).fill("Winter 2279")
+    edit.get_by_label(t("planning.crud.chapterLabel")).select_option(
         label="Keinem Kapitel zugeordnet"
     )
     edit.get_by_role("button", name=t("planning.crud.saveChanges")).click()
     expect(page.get_by_role("dialog")).to_have_count(0)
     expect(card).to_contain_text("Winter 2279")
-    expect(card).to_contain_text("Kein Kapitel")
+    expect(card).to_contain_text(t("planning.timeline.noChapter"))
     edited = list_events(novel_id)
     assert edited[0]["date_label"] == "Winter 2279"
     assert edited[0]["chapter_id"] is None
@@ -164,18 +164,18 @@ def test_the_unordered_row_stands_last(page: Page, installed: Stack) -> None:
 
     page.get_by_role("button", name=t("planning.timeline.newUndated")).click()
     dialog = page.get_by_role("dialog")
-    expect(dialog.get_by_text("Ereignis anlegen")).to_be_visible()
-    dialog.get_by_label("Titel des Ereignisses").fill("Öffnung von Sektor D-4")
-    dialog.get_by_label("Kapitel-Zuordnung (optional)").select_option(label="Kapitel 1: Ankunft")
-    dialog.get_by_label("Beteiligte Figuren (Klartext)").fill("Maya Chen")
-    dialog.get_by_label("Beteiligte Figuren (Klartext)").press("Enter")
+    expect(dialog.get_by_text(t("planning.crud.createTitle"))).to_be_visible()
+    dialog.get_by_label(t("planning.crud.titleLabel")).fill("Öffnung von Sektor D-4")
+    dialog.get_by_label(t("planning.crud.chapterLabel")).select_option(label="Kapitel 1: Ankunft")
+    dialog.get_by_label(t("planning.crud.namesLabel")).fill("Maya Chen")
+    dialog.get_by_label(t("planning.crud.namesLabel")).press("Enter")
     dialog.get_by_role("button", name=t("planning.crud.save")).click()
     expect(page.get_by_role("dialog")).to_have_count(0)
 
     unordered = page.get_by_test_id("timeline-unordered")
     card = unordered.get_by_test_id("timeline-card").filter(has_text="Öffnung von Sektor D-4")
     expect(card).to_be_visible()
-    expect(card).to_contain_text("Kein Datum")
+    expect(card).to_contain_text(t("planning.timeline.noDate"))
     expect(card).to_contain_text("Geplant Kapitel 1")
     expect(card).to_contain_text("Maya Chen")
     # The seeded row stands in the ordered section above the draft register.
