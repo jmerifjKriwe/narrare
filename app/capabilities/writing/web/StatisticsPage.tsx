@@ -82,21 +82,28 @@ export function StatisticsPage() {
     );
   } else {
     const data = query.data;
-    const series = seriesFor(data, novelId);
+    // A selected book that is no longer in the reading (deleted elsewhere,
+    // or aged out of the window across UTC midnight) falls back to all
+    // books instead of an empty series under its name.
+    const selectedId =
+      novelId !== null && data.novels.some((novel) => novel.novel_id === novelId)
+        ? novelId
+        : null;
+    const series = seriesFor(data, selectedId);
     const atelierTotal = data.points.reduce((sum, point) => sum + point.words, 0);
     body = (
       <>
         <StatisticsStrip activity={data} />
         <StatisticsChart
-          key={`${days}:${novelId ?? "all"}`}
+          key={`${days}:${selectedId ?? "all"}`}
           series={series}
-          goal={novelId === null ? data.daily_goal_words : null}
+          goal={selectedId === null ? data.daily_goal_words : null}
           days={days}
         />
         <StatisticsBooks
           novels={data.novels}
           atelierTotal={atelierTotal}
-          novelId={novelId}
+          novelId={selectedId}
           onSelect={setNovelId}
         />
       </>

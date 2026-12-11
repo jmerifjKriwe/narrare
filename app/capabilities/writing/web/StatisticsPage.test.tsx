@@ -196,6 +196,7 @@ describe("the statistics page", () => {
       formatDay("2026-12-05", { day: "numeric", month: "long" }),
     );
     expect(strip().textContent).toContain(de["writing.shelf.banner.dailyMet"]);
+    expect(strip().textContent).toContain("unabhängig vom Zeitraum");
   });
 
   it("the chart names its window, marks today, keeps a zero day visible and a negative day below the line", async () => {
@@ -304,6 +305,8 @@ describe("the statistics page", () => {
       formatDay("2026-12-06", { day: "numeric", month: "long" }),
     );
     expect(readout().textContent).toContain("50");
+    expect(readout().getAttribute("aria-live")).toBe("polite");
+    expect(chart().contains(readout())).toBe(false);
     fireEvent.mouseOver(column("2026-12-03"));
     expect(readout().textContent).toContain(
       formatDay("2026-12-03", { day: "numeric", month: "long" }),
@@ -311,6 +314,24 @@ describe("the statistics page", () => {
     expect(readout().textContent).toContain(formatNumber(-100));
   });
 
+
+  it("a selected book that vanishes from the reading returns to all books", async () => {
+    const series = points(zeros(30).map((_, i) => (i === 29 ? 40 : 0)));
+    answers = { 30: row(series, [DEAD30], 200) };
+    renderPage();
+    await shows(de["writing.statistics.strip.total"], "40");
+    fireEvent.change(screen.getByRole("combobox", { name: de["writing.statistics.books.pick"] }), {
+      target: { value: DEAD.novel_id },
+    });
+    await waitFor(() => expect(document.querySelectorAll("[data-goal-line]")).toHaveLength(0));
+    answers = { 30: row(series, [], 200) };
+    await act(async () => {
+      await queryClient.refetchQueries({ queryKey: ["activity", { days: 30 }] });
+    });
+    await waitFor(() => expect(dayColumns()).toHaveLength(30));
+    expect(column("2026-12-30").getAttribute("data-words")).toBe("40");
+    expect(document.querySelectorAll("[data-goal-line]")).toHaveLength(1);
+  });
   it("the strip links to the settings where the goal is set", async () => {
     answers = { 30: row(points(zeros(30)), [], 200) };
     renderPage();

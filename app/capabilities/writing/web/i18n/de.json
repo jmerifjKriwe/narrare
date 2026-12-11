@@ -276,7 +276,7 @@
   "writing.statistics.strip.goalMetDays": "Ziel erreicht an Tagen",
   "writing.statistics.strip.label": "Atelier",
   "writing.statistics.strip.meanPerDay": "Durchschnitt pro Tag",
-  "writing.statistics.strip.streak": "Aktuelle Serie",
+  "writing.statistics.strip.streak": "Aktuelle Serie, unabhängig vom Zeitraum",
   "writing.statistics.strip.total": "Gesamt im Zeitraum",
   "writing.statistics.title": "Statistiken",
   "writing.statistics.window.30": "30 Tage",

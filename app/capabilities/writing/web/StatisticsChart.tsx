@@ -59,19 +59,11 @@ export function StatisticsChart({
         {t("writing.statistics.chart.title", { days })}
       </h2>
       <div className="mt-4 overflow-x-auto">
-        <div
-          role="img"
-          data-statistics-chart
-          tabIndex={0}
-          aria-label={t("writing.statistics.chart.label", { days })}
-          onKeyDown={onKeyDown}
-          className={`relative w-full rounded-md ${FOCUS}`}
-          style={{ minWidth: width }}
-        >
+        <div className="relative w-full" style={{ minWidth: width }}>
           {activeColumn !== undefined && (
             <p
               data-readout
-              aria-label={t("writing.statistics.chart.readout")}
+              aria-live="polite"
               className="pointer-events-none absolute top-0 z-10 -translate-x-1/2 rounded-md border border-border bg-surface-container-lowest px-2 py-1 text-label whitespace-nowrap text-foreground shadow-sm"
               style={{
                 left: `min(max(${((activeColumn.x + activeColumn.width / 2) / width) * 100}%, 90px), calc(100% - 90px))`,
@@ -81,6 +73,14 @@ export function StatisticsChart({
               {t("writing.statistics.chart.words", { count: activeColumn.words })}
             </p>
           )}
+          <div
+            role="img"
+            data-statistics-chart
+            tabIndex={0}
+            aria-label={t("writing.statistics.chart.label", { days })}
+            onKeyDown={onKeyDown}
+            className={`rounded-md ${FOCUS}`}
+          >
           <svg
             viewBox={`0 0 ${width} ${BOX_HEIGHT}`}
             className="block w-full"
@@ -165,9 +165,12 @@ export function StatisticsChart({
               );
             })}
           </svg>
-          <p className="mt-1 text-right text-meta text-muted">
-            {formatDay(series.at(-1)?.date ?? "", { day: "numeric", month: "long" })}
-          </p>
+          {series.length > 0 && (
+            <p className="mt-1 text-right text-meta text-muted">
+              {formatDay(series.at(-1)?.date ?? "", { day: "numeric", month: "long" })}
+            </p>
+          )}
+          </div>
         </div>
       </div>
     </section>

@@ -276,7 +276,7 @@
   "writing.statistics.strip.goalMetDays": "Days goal reached",
   "writing.statistics.strip.label": "Atelier",
   "writing.statistics.strip.meanPerDay": "Average per day",
-  "writing.statistics.strip.streak": "Current streak",
+  "writing.statistics.strip.streak": "Current streak, independent of the window",
   "writing.statistics.strip.total": "Total in window",
   "writing.statistics.title": "Statistics",
   "writing.statistics.window.30": "30 days",
