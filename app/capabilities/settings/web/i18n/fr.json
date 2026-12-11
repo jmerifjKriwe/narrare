@@ -238,7 +238,7 @@
   "settings.ai.task.switchHeld": "Le choix du modèle est en attente, pas encore enregistré — complète la cible de sortie, sinon il disparaîtra au rechargement.",
   "settings.ai.tasks.sub": "Ici, tu délègues les quatre tâches centrales de l'atelier à des modèles précis. Sans affectation, une tâche suit la cascade ; sans modèle configuré, elle indique qu'elle n'est pas configurée. Le profil de sortie fixe l'objectif de longueur de l'inférence.",
   "settings.appearance.heading": "Langue & apparence",
-  "settings.appearance.sub": "Options immédiates pour la typographie et l'interface.",
+  "settings.appearance.sub": "Options qui s'appliquent aussitôt, pour la langue et la couleur.",
   "settings.atelier.canon.badge": "Niveau {n} sur 5",
   "settings.atelier.canon.badgeNamed": "Niveau {n} sur 5 · {name}",
   "settings.atelier.canon.balanced": "Équilibré",

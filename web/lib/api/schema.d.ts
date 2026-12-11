@@ -5035,6 +5035,51 @@ export interface components {
             detail: string;
         };
         /**
+         * SetupJobLaneBusyBody
+         * @description The busy-lane refusal's wire body: the facts nested under ``detail``,
+         *     as every ``HTTPException`` body is.
+         */
+        SetupJobLaneBusyBody: {
+            detail: components["schemas"]["SetupJobLaneBusyDetail"];
+        };
+        /**
+         * SetupJobLaneBusyDetail
+         * @description The installation lane's refusal facts: the code and the running job —
+         *     the coded detail the wizard localizes (the settings and knowledge
+         *     capabilities' own copies declare the same shape).
+         */
+        SetupJobLaneBusyDetail: {
+            /**
+             * Code
+             * @constant
+             */
+            code: "job-lane-busy";
+            /**
+             * Job Id
+             * Format: uuid
+             */
+            job_id: string;
+        };
+        /**
+         * SetupLicenseBody
+         * @description The licence refusal's wire body: the facts nested under ``detail``, as
+         *     every ``HTTPException`` body is.
+         */
+        SetupLicenseBody: {
+            detail: components["schemas"]["SetupLicenseRefusal"];
+        };
+        /**
+         * SetupLicenseRefusal
+         * @description The licence refusal's facts: the sentence and the gated entry's licence
+         *     id — the id names the acceptance the wizard's catalogue card must carry.
+         */
+        SetupLicenseRefusal: {
+            /** Detail */
+            detail: string;
+            /** License Id */
+            license_id: string;
+        };
+        /**
          * SetupNotReadyDetail
          * @description The not-ready entry's facts: the sentence, the install state and one
          *     problem per missing file — the 409 names every gap, never a bare word.
@@ -5117,6 +5162,36 @@ export interface components {
         SetupStatus: {
             /** Complete */
             complete: boolean;
+        };
+        /**
+         * SetupValidationBody
+         * @description The field-list refusal's wire body: the gate's per-field refusals and
+         *     the framework's own validation failures share this one shape.
+         */
+        SetupValidationBody: {
+            /** Detail */
+            detail: components["schemas"]["SetupValidationItem"][];
+        };
+        /**
+         * SetupValidationItem
+         * @description One of the framework's request-validation failures, mirrored so the
+         *     setup call's documented 422 union covers the field list its gate refusals
+         *     answer with (the settings capability's validation-item pattern). The
+         *     framework adds ``input`` (and ``ctx`` for value errors) to its items.
+         */
+        SetupValidationItem: {
+            /** Ctx */
+            ctx?: {
+                [key: string]: unknown;
+            } | null;
+            /** Input */
+            input?: unknown;
+            /** Loc */
+            loc: (string | number)[];
+            /** Msg */
+            msg: string;
+            /** Type */
+            type: string;
         };
         /**
          * SkippedRelationRead
@@ -8763,6 +8838,15 @@ export interface operations {
                     "application/json": components["schemas"]["SetupResult"];
                 };
             };
+            /** @description The connection's catalogue entry is unknown */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SetupErrorRead"];
+                };
+            };
             /** @description Setup already complete — or the connection's entry is not ready. */
             409: {
                 headers: {
@@ -8772,13 +8856,13 @@ export interface operations {
                     "application/json": components["schemas"]["SetupErrorRead"] | components["schemas"]["SetupNotReadyRead"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Refused by name — field list, refusal sentence, or licence facts. */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["SetupValidationBody"] | components["schemas"]["SetupErrorRead"] | components["schemas"]["SetupLicenseBody"];
                 };
             };
             /** @description The key store cannot take a key */
@@ -8810,6 +8894,24 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DownloadJobRead"];
+                };
+            };
+            /** @description Job not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SetupErrorRead"];
+                };
+            };
+            /** @description Setup already complete */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SetupErrorRead"];
                 };
             };
             /** @description Validation Error */
@@ -8847,13 +8949,31 @@ export interface operations {
                     "application/json": components["schemas"]["app__capabilities__setup__schemas__DownloadAccepted"];
                 };
             };
-            /** @description Validation Error */
+            /** @description The catalogue carries no such entry */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SetupErrorRead"];
+                };
+            };
+            /** @description Setup already complete — or a download already holds the lane */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SetupErrorRead"] | components["schemas"]["SetupJobLaneBusyBody"];
+                };
+            };
+            /** @description Refused by name — field list, or the refusal's sentence. */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["SetupValidationBody"] | components["schemas"]["SetupErrorRead"];
                 };
             };
         };

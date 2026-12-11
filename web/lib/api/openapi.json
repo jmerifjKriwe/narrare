@@ -6423,6 +6423,72 @@
         "title": "SetupErrorRead",
         "type": "object"
       },
+      "SetupJobLaneBusyBody": {
+        "description": "The busy-lane refusal's wire body: the facts nested under ``detail``,\nas every ``HTTPException`` body is.",
+        "properties": {
+          "detail": {
+            "$ref": "#/components/schemas/SetupJobLaneBusyDetail"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "SetupJobLaneBusyBody",
+        "type": "object"
+      },
+      "SetupJobLaneBusyDetail": {
+        "description": "The installation lane's refusal facts: the code and the running job —\nthe coded detail the wizard localizes (the settings and knowledge\ncapabilities' own copies declare the same shape).",
+        "properties": {
+          "code": {
+            "const": "job-lane-busy",
+            "title": "Code",
+            "type": "string"
+          },
+          "job_id": {
+            "format": "uuid",
+            "title": "Job Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "job_id"
+        ],
+        "title": "SetupJobLaneBusyDetail",
+        "type": "object"
+      },
+      "SetupLicenseBody": {
+        "description": "The licence refusal's wire body: the facts nested under ``detail``, as\nevery ``HTTPException`` body is.",
+        "properties": {
+          "detail": {
+            "$ref": "#/components/schemas/SetupLicenseRefusal"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "SetupLicenseBody",
+        "type": "object"
+      },
+      "SetupLicenseRefusal": {
+        "description": "The licence refusal's facts: the sentence and the gated entry's licence\nid — the id names the acceptance the wizard's catalogue card must carry.",
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "license_id": {
+            "title": "License Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "detail",
+          "license_id"
+        ],
+        "title": "SetupLicenseRefusal",
+        "type": "object"
+      },
       "SetupNotReadyDetail": {
         "description": "The not-ready entry's facts: the sentence, the install state and one\nproblem per missing file — the 409 names every gap, never a bare word.",
         "properties": {
@@ -6684,6 +6750,72 @@
           "complete"
         ],
         "title": "SetupStatus",
+        "type": "object"
+      },
+      "SetupValidationBody": {
+        "description": "The field-list refusal's wire body: the gate's per-field refusals and\nthe framework's own validation failures share this one shape.",
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/SetupValidationItem"
+            },
+            "title": "Detail",
+            "type": "array"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "SetupValidationBody",
+        "type": "object"
+      },
+      "SetupValidationItem": {
+        "description": "One of the framework's request-validation failures, mirrored so the\nsetup call's documented 422 union covers the field list its gate refusals\nanswer with (the settings capability's validation-item pattern). The\nframework adds ``input`` (and ``ctx`` for value errors) to its items.",
+        "properties": {
+          "ctx": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ctx"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Loc",
+            "type": "array"
+          },
+          "msg": {
+            "title": "Msg",
+            "type": "string"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "SetupValidationItem",
         "type": "object"
       },
       "SkippedRelationRead": {
@@ -12163,6 +12295,16 @@
             },
             "description": "Successful Response"
           },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetupErrorRead"
+                }
+              }
+            },
+            "description": "The connection's catalogue entry is unknown"
+          },
           "409": {
             "content": {
               "application/json": {
@@ -12185,11 +12327,22 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/SetupValidationBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SetupErrorRead"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SetupLicenseBody"
+                    }
+                  ],
+                  "title": "Response 422 Complete Api Setup Post"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "Refused by name — field list, refusal sentence, or licence facts."
           },
           "503": {
             "content": {
@@ -12234,6 +12387,26 @@
               }
             },
             "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetupErrorRead"
+                }
+              }
+            },
+            "description": "Job not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetupErrorRead"
+                }
+              }
+            },
+            "description": "Setup already complete"
           },
           "422": {
             "content": {
@@ -12289,15 +12462,51 @@
             },
             "description": "Successful Response"
           },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetupErrorRead"
+                }
+              }
+            },
+            "description": "The catalogue carries no such entry"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/SetupErrorRead"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SetupJobLaneBusyBody"
+                    }
+                  ],
+                  "title": "Response 409 Download Embedding Model Api Setup Embeddings  Entry Id  Download Post"
+                }
+              }
+            },
+            "description": "Setup already complete — or a download already holds the lane"
+          },
           "422": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/SetupValidationBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SetupErrorRead"
+                    }
+                  ],
+                  "title": "Response 422 Download Embedding Model Api Setup Embeddings  Entry Id  Download Post"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "Refused by name — field list, or the refusal's sentence."
           }
         },
         "summary": "Download Embedding Model",

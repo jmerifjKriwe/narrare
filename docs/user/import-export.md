@@ -54,8 +54,15 @@ existing `backups` and `models` lines:
       - /srv/narrare/archives:/archives
 ```
 
-For the single container, pass `-v /srv/narrare/archives:/archives`
-instead. The container paths used below — `/archives/exports/…` and
+Editing the compose file alone mounts nothing in the running container.
+Apply the change — for example with
+`docker compose -f docker-compose.release.yml up -d`, as in the
+installation instructions — so the `app` container is recreated with the
+additional volume, before you use the archive examples below.
+
+For the single container, recreate it passing
+`-v /srv/narrare/archives:/archives` instead; a running container cannot
+gain a mount. The container paths used below — `/archives/exports/…` and
 `/archives/imports/…` — are then the same directories on the host under
 `/srv/narrare/archives/…`: retrieve a path export there, and place an
 import directory there, readable by UID 99. Outside a container, use any

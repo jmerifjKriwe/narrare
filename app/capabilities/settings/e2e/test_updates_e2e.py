@@ -27,6 +27,7 @@ from app.capabilities.settings.e2e.helpers import (
     goto_settings,
     seed_settings,
 )
+from app.kernel.testing.texts import t
 from app.kernel.version import __version__
 
 if TYPE_CHECKING:
@@ -48,11 +49,11 @@ RELEASE_NOTES = (
 BANNER_DE = f"Narrare {RELEASE_TAG} ist verfügbar"
 HEADING_DE = f"Was sich in {RELEASE_TAG} geändert hat"
 NOTES_HEADING = "Was ist neu"
-OPEN_RELEASE = "Die Version auf GitHub öffnen"
-NOTES_BUTTON = "Versionshinweise"
-IGNORE = "Diese Version ignorieren"
-INTERVAL_LABEL = "Prüfintervall (Tage)"
-SAVE_INTERVAL = "Intervall speichern"
+OPEN_RELEASE = t("shell.update.openRelease")
+NOTES_BUTTON = t("shell.update.notes")
+IGNORE = t("shell.update.ignore")
+INTERVAL_LABEL = t("settings.update.label")
+SAVE_INTERVAL = t("settings.update.save")
 
 
 def test_the_newer_release_is_announced_read_and_dismissed(

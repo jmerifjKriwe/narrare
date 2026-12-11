@@ -3,13 +3,60 @@
 
 # Help coverage
 
-One row per topic under each capability that ships help; UI capabilities without help are listed at the bottom.
+One row per topic under each capability that ships help. Every UI capability must ship at least one en topic; the generator refuses otherwise.
 
-## Capabilities without help
+## knowledge
 
-- knowledge
-- planning
-- prompts
-- settings
-- setup
-- writing
+| Topic | en | de | fr |
+| --- | --- | --- | --- |
+| dossiers | ✓ | — | — |
+| entity-interview | ✓ | — | — |
+| knowledge-dock | ✓ | — | — |
+| lore-graph | ✓ | — | — |
+| sources | ✓ | — | — |
+
+## planning
+
+| Topic | en | de | fr |
+| --- | --- | --- | --- |
+| causality | ✓ | — | — |
+| chronology | ✓ | — | — |
+| storyboard | ✓ | — | — |
+
+## prompts
+
+| Topic | en | de | fr |
+| --- | --- | --- | --- |
+| prompt-catalog | ✓ | — | — |
+| prompt-editor | ✓ | — | — |
+| prompt-validation | ✓ | — | — |
+
+## settings
+
+| Topic | en | de | fr |
+| --- | --- | --- | --- |
+| atelier-settings | ✓ | — | — |
+| diagnostics | ✓ | — | — |
+| embedding | ✓ | — | — |
+| models | ✓ | — | — |
+| providers | ✓ | — | — |
+| task-assignment | ✓ | — | — |
+
+## setup
+
+| Topic | en | de | fr |
+| --- | --- | --- | --- |
+| ai-rules | ✓ | — | — |
+| basis-and-structure | ✓ | — | — |
+| connection-and-provisioning | ✓ | — | — |
+| welcome | ✓ | — | — |
+
+## writing
+
+| Topic | en | de | fr |
+| --- | --- | --- | --- |
+| ai-assistant | ✓ | — | — |
+| book-settings | ✓ | — | — |
+| bookshelf | ✓ | — | — |
+| workspace | ✓ | — | — |
+| zen-mode | ✓ | — | — |

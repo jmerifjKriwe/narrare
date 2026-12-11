@@ -1,10 +1,12 @@
-# Reusable lint/typecheck/generated gate: the single definition of `just lint` +
-# `just typecheck` + `just check-generated` + gitleaks. Called as
+# Reusable lint/typecheck/brand/token/generated gate: the single definition of
+# `just lint` + `just typecheck` + `just check-brand` +
+# `just check-design-tokens` + `just check-generated` + gitleaks. Called as
 # `./.github/workflows/_lint.yml` from ci.yml and nightly.yml, which were two
 # copies of the same job. The leading underscore keeps this file triggerless:
 # it does nothing on its own, only when called. A docs-only caller sets
-# `docs_only` and gets the documentation gate in place of code lint and
-# typecheck; generated files and the secrets scan stay on every run.
+# `docs_only` and gets the documentation gate in place of code lint, typecheck
+# and the brand check; the token check stays on every run, because the portable
+# tokens live under docs/. Generated files and the secrets scan stay too.
 
 on:
   workflow_call:
@@ -25,7 +27,9 @@ on:
         required: true
       docs_only:
         description: >-
-          Only documentation changed: skip code lint and typecheck, run the docs gate.
+          Only documentation changed: skip code lint, typecheck and the brand
+          check, run the docs gate. The design-token check still runs, because
+          the portable tokens live under docs/.
         type: boolean
         required: false
         default: false
@@ -72,6 +76,16 @@ jobs:
         if: ${{ !inputs.docs_only }}
       - run: just typecheck
         if: ${{ !inputs.docs_only }}
+      # Issue #1259: `just check` runs the brand and token invariants; CI ran
+      # only its first two steps, so a PR could land a stale brand asset or
+      # stale portable tokens.
+      - name: Brand assets are current
+        if: ${{ !inputs.docs_only }}
+        run: just check-brand
+      # No docs_only guard: the portable tokens live under docs/, which a
+      # docs-only pull request changes.
+      - name: Portable design tokens are current
+        run: just check-design-tokens
       - name: Docs gate
         if: ${{ inputs.docs_only }}
         run: just test-docs

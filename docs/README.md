@@ -13,6 +13,10 @@ Where everything lives, and what each place is for.
   authentication in front of Narrare, and the proxy origin to allow.
 - [Import and export](user/import-export.md) — exporting a book from the
   shelf, and moving a project archive between instances over the API.
+- [Installing Narrare](user/install.md) — the container, the database,
+  upgrades and restore.
+- [German user docs](user/de/install.md) and [French user docs](user/fr/install.md)
+  — translations of the user pages in German and French.
 - [Capability index](user/INDEX.md) — the app's surfaces, generated from the
   capability facts.
 - [Screenshot collection](screenshots/README.md) — every capture of the running
