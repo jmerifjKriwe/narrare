@@ -9,12 +9,14 @@ web server in production, and the reason the catch-all is guarded: an unknown
 turning into HTML the browser parses as JavaScript.
 """
 
+import importlib.util
 import json
 import logging
 from collections.abc import AsyncGenerator  # noqa: TC003
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from importlib import import_module
+from inspect import iscoroutinefunction
 from logging import INFO, Formatter, basicConfig, getLogger
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -26,9 +28,10 @@ from app.api.origin_guard import OriginGuard
 from app.generated.capabilities import CAPABILITIES as REGISTERED
 from app.kernel.configuration import allowed_origins, validate_configuration
 from app.kernel.db.migrate import prepare_database
-from app.kernel.db.session import CONFIG, DATABASE_URL
+from app.kernel.db.session import CONFIG, DATABASE_URL, Session
 from app.kernel.jobs.router import router as jobs_router
 from app.kernel.jobs.runtime import start_worker, stop_worker
+from app.kernel.startup import StartupContext, StartupHook, start_hooks, stop_hooks
 from app.kernel.updates.router import router as updates_router
 from app.kernel.version import __version__
 
@@ -108,6 +111,41 @@ def _job_handlers() -> dict[str, JobHandler]:
     return handlers
 
 
+def _startup_hooks() -> list[StartupHook]:
+    """Every capability's declared start-up hooks, in registry order.
+
+    A capability that wants work at boot writes ``startup.py`` exporting
+    async ``start(ctx)`` and/or async ``stop(ctx)``; at least one must be
+    present (spec §12.1's convention, beside ``_job_handlers``). Presence
+    is probed with ``find_spec`` so an absent module is no import and no
+    side effect, and the walk follows the generated registry's order —
+    ``REGISTERED``, the ``CAPABILITIES`` of ``app.generated.capabilities``
+    — not the filesystem. A module defining neither function, or a
+    present symbol that is not a coroutine function, is an assembly bug:
+    collection refuses it by capability name before any hook has started,
+    the same fail-fast as the registry cross-check below.
+    """
+    hooks: list[StartupHook] = []
+    for capability in REGISTERED:
+        if importlib.util.find_spec(f"app.capabilities.{capability.id}.startup") is None:
+            continue
+        # nosemgrep
+        module = importlib.import_module(f"app.capabilities.{capability.id}.startup")
+        start = getattr(module, "start", None)
+        stop = getattr(module, "stop", None)
+        if start is None and stop is None:
+            raise RuntimeError(
+                f"capability {capability.id} startup.py defines neither start nor stop"
+            )
+        for name, fn in (("start", start), ("stop", stop)):
+            if fn is not None and not iscoroutinefunction(fn):
+                raise RuntimeError(
+                    f"capability {capability.id} startup {name} is not a coroutine function"
+                )
+        hooks.append(StartupHook(capability.id, start, stop))
+    return hooks
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     """Bring the database to the history's head, then validate configuration
@@ -115,20 +153,39 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
 
     The migration runs first: a configuration check against an older schema
     reports the wrong problem — a missing column reads as bad configuration
-    when the real answer is an upgrade that has not run yet. Startup errors
-    (a refused database, bad configuration, a handler collision) propagate;
-    after a successful startup, exiting the context stops the worker.
+    when the real answer is an upgrade that has not run yet. Capability
+    start-up hooks then run in registry order, before the worker starts;
+    they stop in reverse after the worker drains, so jobs may still use
+    hooked resources while they finish. Startup errors (a refused
+    database, bad configuration, a handler collision, a failed hook)
+    propagate; after a successful startup, exiting the context stops the
+    worker and then the hooks.
     """
     # Before the migration: when it fails, this line is how the operator learns
     # which database the app tried — the default included.
     getLogger("narrare").info("database %s", CONFIG.source)
-    await prepare_database(DATABASE_URL)
-    validate_configuration()
-    await start_worker(app, _job_handlers())
+    # The try opens before the hooks start, and ctx stays None until the
+    # context exists: a failure in the migration, the validation or the
+    # handler collection then stops nothing, while a failure after the
+    # hooks started stops exactly the hooks start_hooks returned. When
+    # start_hooks itself raises it has already unwound internally and
+    # started is still empty, so nothing is stopped twice.
+    started: list[StartupHook] = []
+    ctx: StartupContext | None = None
     try:
+        await prepare_database(DATABASE_URL)
+        validate_configuration()
+        handlers = _job_handlers()
+        ctx = StartupContext(session_factory=Session)
+        started = await start_hooks(_startup_hooks(), ctx)
+        await start_worker(app, handlers)
         yield
     finally:
-        await stop_worker(app)
+        try:
+            await stop_worker(app)
+        finally:
+            if ctx is not None:
+                await stop_hooks(started, ctx)
 
 
 def create_app(dist: Path | None = None) -> FastAPI:

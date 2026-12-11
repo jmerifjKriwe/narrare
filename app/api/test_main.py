@@ -10,7 +10,10 @@ the wiring it governs.
 
 import os
 from asyncio import run
+from importlib.machinery import ModuleSpec
 from pathlib import Path
+from sys import modules
+from types import ModuleType, SimpleNamespace
 from typing import TYPE_CHECKING
 
 import pytest
@@ -19,8 +22,10 @@ from sqlalchemy.ext.asyncio import create_async_engine
 
 from app.api import main
 from app.kernel.db.migrate import head_revision
+from app.kernel.db.session import Session
 from app.kernel.db.testsupport import test_database as the_suite_database
 from app.kernel.db.testsupport import url_for
+from app.kernel.startup import StartupContext, StartupHook
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -271,3 +276,143 @@ def test_the_generated_registry_names_exactly_the_mounted_capabilities() -> None
     assert {capability.id for capability in generated.CAPABILITIES} == mounted, (
         "capability folders and capability.yaml disagree: run `just generate`"
     )
+
+
+def _seed_startup_module(
+    monkeypatch: pytest.MonkeyPatch, capability_id: str, module: ModuleType
+) -> None:
+    name = f"app.capabilities.{capability_id}.startup"
+    module.__spec__ = ModuleSpec(name, loader=None)
+    monkeypatch.setitem(modules, name, module)
+    monkeypatch.setattr(main, "REGISTERED", (SimpleNamespace(id=capability_id, needs=()),))
+
+
+def test_startup_module_without_functions_is_rejected(monkeypatch: pytest.MonkeyPatch) -> None:
+    # A startup.py is the declaration: defining neither start nor stop is a
+    # half-built capability and refuses collection by name, before any hook
+    # starts — and a present symbol that is not a coroutine function is the
+    # same assembly bug, not a hook to await and fail on later.
+    _seed_startup_module(monkeypatch, "fake", ModuleType("app.capabilities.fake.startup"))
+    with pytest.raises(RuntimeError, match="fake"):
+        main._startup_hooks()  # pyright: ignore[reportPrivateUsage]
+
+    def start(_ctx: StartupContext) -> None:
+        pass
+
+    module = ModuleType("app.capabilities.fake.startup")
+    module.start = start  # pyright: ignore[reportAttributeAccessIssue]
+    _seed_startup_module(monkeypatch, "fake", module)
+    with pytest.raises(RuntimeError, match="fake"):
+        main._startup_hooks()  # pyright: ignore[reportPrivateUsage]
+
+
+def test_capabilities_without_startup_module_are_skipped() -> None:
+    # No production startup.py exists in this branch: on the real registry
+    # the convention finds nothing and boot is unchanged.
+    assert main._startup_hooks() == []  # pyright: ignore[reportPrivateUsage]
+
+
+def _recording_hooks(events: list[str]) -> list[StartupHook]:
+    def make(capability_id: str) -> StartupHook:
+        async def start(ctx: StartupContext) -> None:
+            assert ctx.session_factory is Session
+            events.append(f"start:{capability_id}")
+
+        async def stop(_ctx: StartupContext) -> None:
+            events.append(f"stop:{capability_id}")
+
+        return StartupHook(capability_id, start, stop)
+
+    return [make("a"), make("b")]
+
+
+async def test_lifespan_starts_and_stops_capability_hooks(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Hooks start inside the lifespan, before the worker serves, and stop
+    # after yield once the worker has drained — in reverse order.
+    events: list[str] = []
+    monkeypatch.setattr(main, "_startup_hooks", lambda: _recording_hooks(events))
+
+    async def start_worker(app: object, handlers: object) -> None:
+        events.append("worker:start")
+
+    async def stop_worker(app: object) -> None:
+        events.append("worker:stop")
+
+    monkeypatch.setattr(main, "start_worker", start_worker)
+    monkeypatch.setattr(main, "stop_worker", stop_worker)
+
+    async with main.lifespan(main.app):
+        assert events == ["start:a", "start:b", "worker:start"]
+    assert events == [
+        "start:a",
+        "start:b",
+        "worker:start",
+        "worker:stop",
+        "stop:b",
+        "stop:a",
+    ]
+
+
+async def test_lifespan_stops_started_hooks_when_worker_start_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The try opens before hook start: a worker that refuses to start still
+    # drains through the finally, the started hooks stop in reverse, and
+    # the worker's error is the one that propagates.
+    events: list[str] = []
+    monkeypatch.setattr(main, "_startup_hooks", lambda: _recording_hooks(events))
+
+    async def start_worker(app: object, handlers: object) -> None:
+        events.append("worker:start")
+        raise RuntimeError("the lane refused to start")
+
+    async def stop_worker(app: object) -> None:
+        events.append("worker:stop")
+
+    monkeypatch.setattr(main, "start_worker", start_worker)
+    monkeypatch.setattr(main, "stop_worker", stop_worker)
+
+    with pytest.raises(RuntimeError, match="the lane refused to start"):
+        async with main.lifespan(main.app):
+            pass
+    assert events == [
+        "start:a",
+        "start:b",
+        "worker:start",
+        "worker:stop",
+        "stop:b",
+        "stop:a",
+    ]
+
+
+async def test_lifespan_runs_hook_stops_when_worker_stop_raises(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The finally is nested: a raising stop_worker cannot skip the hook
+    # stops, and they still run in reverse after the worker drain attempt.
+    events: list[str] = []
+    monkeypatch.setattr(main, "_startup_hooks", lambda: _recording_hooks(events))
+
+    async def start_worker(app: object, handlers: object) -> None:
+        events.append("worker:start")
+
+    async def stop_worker(app: object) -> None:
+        events.append("worker:stop")
+        raise RuntimeError("the lane refused to stop")
+
+    monkeypatch.setattr(main, "start_worker", start_worker)
+    monkeypatch.setattr(main, "stop_worker", stop_worker)
+
+    with pytest.raises(RuntimeError, match="the lane refused to stop"):
+        async with main.lifespan(main.app):
+            pass
+    assert events == [
+        "start:a",
+        "start:b",
+        "worker:start",
+        "worker:stop",
+        "stop:b",
+        "stop:a",
+    ]
