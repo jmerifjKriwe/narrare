@@ -186,6 +186,21 @@ describe("HelpCentreDialog — the topic list", () => {
     expect(within(dialog).queryByRole("alert")).toBeNull();
   });
 
+  it("a body whose first heading repeats the topic title stands the pane heading down", async () => {
+    renderDialog("help-centre");
+
+    const dialog = await screen.findByRole("dialog");
+    // The default topic's body opens with "# Lore Graph", rendered one rank
+    // deeper as the body's own h3: the pane's title heading stands down
+    // rather than printing the title twice.
+    const prose = await within(dialog).findByText("Lore graph body text.");
+    const headings = within(dialog).getAllByRole("heading", { name: "Lore Graph" });
+    expect(headings).toHaveLength(1);
+    // The one title heading is the body's, inside the markdown container —
+    // not the pane's own h3 above it.
+    expect(headings[0].closest("div[lang]")).toBe(prose.closest("div[lang]"));
+  });
+
   it("deep body headings clamp at h6", async () => {
     renderDialog("help-centre");
 

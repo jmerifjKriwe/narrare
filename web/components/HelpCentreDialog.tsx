@@ -177,8 +177,15 @@ export function HelpCentreDialog({
       .split("\n")
       .map((line) => line.trim())
       .find((line) => line !== "");
-    const heading = firstLine?.match(/^#{1,6}\s+(.*)$/)?.[1]?.replace(/[*`]/g, "").trim();
-    return heading !== undefined && heading === selected.title;
+    if (firstLine === undefined) return false;
+    let hashes = 0;
+    while (firstLine[hashes] === "#") hashes += 1;
+    const rest = firstLine.slice(hashes);
+    if (hashes < 1 || hashes > 6 || (rest[0] !== " " && rest[0] !== "\t")) {
+      return false;
+    }
+    const heading = rest.trim().replace(/[*`]/g, "").trim();
+    return heading === selected.title;
   })();
 
   return (

@@ -1168,10 +1168,11 @@ def scan_help(root: Path) -> tuple[HelpCapability, ...]:
                 # emphasis markers) and stands its pane heading down only
                 # on a match, so a drifted heading prints the title twice.
                 first_line = next((line.strip() for line in body.splitlines() if line.strip()), "")
-                heading_match = re.match(r"#{1,6}\s+(.*)$", first_line)
+                hashes = len(first_line) - len(first_line.lstrip("#"))
+                rest = first_line[hashes:]
                 heading = (
-                    heading_match.group(1).replace("*", "").replace("`", "").strip()
-                    if heading_match
+                    rest.strip().replace("*", "").replace("`", "").strip()
+                    if 1 <= hashes <= 6 and rest.startswith((" ", "\t"))
                     else None
                 )
                 if heading != title:
