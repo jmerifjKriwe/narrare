@@ -174,6 +174,14 @@ class ProviderAuthError(RuntimeError):
     """
 
 
+class ModelDiscoveryError(RuntimeError):
+    """The endpoint did not answer with a usable model list."""
+
+
+class NoEndpointError(RuntimeError):
+    """This provider has no endpoint to list models from."""
+
+
 def error_code(failure: BaseException) -> ErrorCode:
     """The wire code a stream failure becomes: a member of the closed list, never prose.
 
@@ -202,4 +210,8 @@ class TextProvider(Protocol):
 
     def stream(self, request: CompletionRequest) -> AsyncIterator[CompletionEvent]:
         """Yield the completion's events: Delta pieces in order, one Usage, then DONE."""
+        ...
+
+    async def list_models(self) -> list[str]:
+        """List the models the configured endpoint offers."""
         ...

@@ -9,9 +9,11 @@ still pointed at the provider instead of a count, and the commit — the one
 thing the kernel never does. The masked-key rules — the plaintext reaches
 exactly one response (the create's), the column holds what
 :mod:`app.kernel.secrets` returned, the hint holds the last four characters —
-stay here. Discovery asks the provider's own list URL over plain httpx — the
-wire headers its kind speaks, the key held to the endpoint's own origin
-(scheme, host and port).
+stay here. Discovery keeps the row's own facts — the lookup, the no-endpoint
+guard, the stored ``models_url`` against the endpoint rules, the key load —
+and then hands the wire to the kernel's adapters: the URL choice, the kind's
+headers, the credential held to the endpoint's own origin (scheme, host and
+port) and the parse live behind ``TextProvider.list_models`` now.
 
 No side effect beyond the request's own transaction: each method commits once.
 """
@@ -21,16 +23,17 @@ from collections.abc import Sequence  # noqa: TC003
 from typing import TYPE_CHECKING
 from uuid import UUID  # noqa: TC003  the service's parameter annotations name it
 
-import httpx
 from sqlalchemy.ext.asyncio import AsyncSession  # noqa: TC002
 
 from app.capabilities.settings.schemas import PresetRead
-from app.kernel.llm.anthropic_messages import ANTHROPIC_VERSION
 from app.kernel.llm.catalog import snapshot_date, vendor_models
+from app.kernel.llm.contract import NoEndpointError
 from app.kernel.llm.models import LLMProvider  # noqa: TC001
 from app.kernel.llm.presets import PRESETS
 from app.kernel.llm.provision import (
     ProviderProvisionRefusedError,
+    adapter_for,
+    endpoint_url_problem,
     gate_endpoint,
     store_key,
 )
@@ -44,10 +47,6 @@ from app.kernel.vendor import needs_api_key
 if TYPE_CHECKING:
     from app.capabilities.settings.schemas import ProviderCreate, ProviderUpdate
     from app.kernel.llm.presets import ProviderPreset
-
-DISCOVERY_TIMEOUT = 30.0
-"""Listing models is request/response: half a minute is generous."""
-
 
 _preset_cache: tuple[tuple[ProviderPreset, tuple[str, ...], str | None], ...] | None = None
 """The presets joined with their catalog vocabulary and the snapshot's date.
@@ -77,10 +76,6 @@ class ProviderHasModelsError(RuntimeError):
     def __init__(self, models: Sequence[str], message: str) -> None:
         super().__init__(message)
         self.models = tuple(models)
-
-
-class NoEndpointError(RuntimeError):
-    """The provider has no endpoint (a fake), so there is nothing to ask."""
 
 
 class ProviderService:
@@ -193,6 +188,7 @@ class ProviderService:
             kind=provider.kind,
             base_url=base_url,
             has_key=bool(payload.api_key) or stored_a_key,
+            models_url=payload.models_url,
         )
         updates: dict[str, object] = {}
         for field in ("name", "models_url", "vendor"):
@@ -275,29 +271,20 @@ class ProviderService:
     async def discover(self, provider_id: UUID) -> list[str]:
         """The model ids the provider's endpoint offers, sorted and deduplicated.
 
-        The request goes to the provider's own list URL — ``models_url`` when
-        the row names one, ``{base_url}/models`` otherwise — with the wire
-        headers its kind speaks: a bearer credential for ``openai-chat``,
-        ``x-api-key`` and the version header for ``anthropic``. The key
-        travels only when the list URL sits on the base URL's exact origin —
-        scheme AND host AND port, an ``httpx.URL`` comparison — and never
-        over plain http for a remote endpoint: a list served from another
-        origin, a same-host ``http://…/models`` beside an ``https`` base
-        included, is asked anonymously, and a keyless local endpoint carries
-        no credential at all. A fake provider has no endpoint to ask.
+        The row's facts stay here: the scoped lookup, the no-endpoint guard
+        (a fake, or a remote row without a base URL — kept verbatim so a fake
+        row still refuses before any key load), the stored ``models_url``
+        against the endpoint rules (a row saved before the gate existed
+        cannot be fetched either) and the key load, whose failure refuses by
+        name before any request runs. The wire is the adapter's: the URL
+        choice, the kind's headers, the credential held to the endpoint's
+        exact origin — scheme AND host AND port — the refused redirect and
+        the parse live behind :meth:`TextProvider.list_models`.
 
-        A redirect is not followed — httpx keeps ``follow_redirects`` off
-        here, so a 302 raises into the router's 502 instead of a second
-        request. That is the conservative reading on purpose: a redirect
-        is a new host answering, and the key-withholding rule above cannot
-        see where a hop would land, so the saved request is refused rather
-        than carried anywhere the row does not name.
-
-        Any transport or endpoint failure propagates for the router to name
-        (502); a key its tier can no longer produce refuses by name before
-        any request runs. A body that is not the wire's shape — non-JSON,
-        no ``data`` list, entries without ``id`` — fails the same way: a
-        list that cannot be parsed is not a list of models.
+        A transport, status, redirect or parse failure raises
+        :class:`ModelDiscoveryError` for the router's generic 502; the
+        endpoint rules' refusal over a stored ``models_url`` is the 409
+        this service has always answered a no-endpoint row with.
         """
         provider = await self._providers().get(provider_id)
         if provider is None:
@@ -307,39 +294,25 @@ class ProviderService:
         endpoint = provider.base_url
         if not endpoint:
             raise NoEndpointError("the provider has no endpoint to discover models on")
-        url = provider.models_url or f"{endpoint}/models"
+        if provider.models_url:
+            problem = endpoint_url_problem(
+                provider.models_url,
+                kind=provider.kind,
+                field="models_url",
+                has_key=bool(provider.api_key) or provider.api_key_hint is not None,
+            )
+            if problem is not None:
+                raise NoEndpointError(problem[0])
         api_key = (
             load_key(provider.id, provider.api_key)
             if provider.api_key or provider.api_key_hint is not None or needs_api_key(endpoint)
             else ""
         )
-        headers: dict[str, str] = {}
-        if provider.kind == "anthropic":
-            # The wire's protocol header rides every request; only the
-            # credential below is gated on the origin (and on existing at
-            # all).
-            headers["anthropic-version"] = ANTHROPIC_VERSION
-        list_url = httpx.URL(url)
-        endpoint_url = httpx.URL(endpoint)
-        if (
-            api_key
-            and list_url.scheme == endpoint_url.scheme
-            and list_url.host == endpoint_url.host
-            and list_url.port == endpoint_url.port
-            and not (list_url.scheme == "http" and needs_api_key(endpoint))
-        ):
-            # The credential follows its exact origin — scheme, host and
-            # port — and never crosses plain http for a remote endpoint: a
-            # list served beside the chat endpoint on another port, another
-            # scheme, or another host never sees the key, whatever the
-            # endpoint it belongs to would accept. The host name alone was
-            # not enough — the same machine listens on many ports, and a
-            # keyless-looking host match is not the endpoint's answer.
-            if provider.kind == "anthropic":
-                headers["x-api-key"] = api_key
-            else:
-                headers["Authorization"] = f"Bearer {api_key}"
-        async with httpx.AsyncClient(timeout=DISCOVERY_TIMEOUT) as client:
-            response = await client.get(url, headers=headers)
-        response.raise_for_status()
-        return sorted({str(entry["id"]) for entry in response.json()["data"]})
+        adapter = adapter_for(
+            kind=provider.kind,
+            base_url=endpoint,
+            api_key=api_key,
+            model="",
+            models_url=provider.models_url,
+        )
+        return await adapter.list_models()

@@ -794,6 +794,10 @@ class _DyingProvider:
         raise self.failure
         yield  # pragma: no cover — the raise above makes this an async generator
 
+    async def list_models(self) -> list[str]:
+        """No test exercises discovery through a double."""
+        return []
+
 
 async def test_a_provider_that_dies_before_its_first_token_is_the_502_face(
     monkeypatch: pytest.MonkeyPatch,
