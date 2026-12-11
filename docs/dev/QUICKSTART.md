@@ -7,22 +7,54 @@ rule files linked below are authoritative; this page only points at them.
 
 - [AGENTS.md](../../AGENTS.md) — the dispatch rules, the lanes, issue taxonomy and
   Git.
-- [docs/_shared/CONSTRAINTS.md](../_shared/CONSTRAINTS.md) — the five standing
+- [docs/_shared/CONSTRAINTS.md](../_shared/CONSTRAINTS.md) — the standing
   rules and the shape of a capability.
-- [CONTRIBUTING.md](../../CONTRIBUTING.md) — setup, branch model, commits, PR
+- [CONTRIBUTING.md](../../CONTRIBUTING.md) — branch model, commits, PR
   process, schema changes and i18n.
 - [TESTING.md](../../TESTING.md) — the test layers and the gates.
+
+## Requirements
+
+You need [Python 3.14+](https://www.python.org/downloads/) with
+[uv](https://docs.astral.sh/uv/), [Node.js](https://nodejs.org/) (the major
+[`.nvmrc`](../../.nvmrc) names) with [pnpm](https://pnpm.io/),
+[Docker](https://docs.docker.com/get-docker/) with Compose,
+[just](https://just.systems/), and the PostgreSQL 17 command-line client
+(`postgresql-client-17`: `pg_dump`/`pg_restore` — the migration tests and the
+release snapshots use them, and they are needed before the first upgrade of a
+populated database, whose pre-upgrade copy is `pg_dump`'s to take and
+`pg_restore`'s to bring back; nothing shipped depends on the tools being on
+`PATH`, and the container image ships 18 for backups).
+
+The embedding models are not part of that toolchain. They are set up in the
+app, under **Settings → AI rules → Einbettung**, and downloaded into the model
+directory — in a dev checkout `~/.cache/narrare/models` (`NARRE_MODEL_DIR`
+moves it), in the shipped image the `models` volume. Each catalogue entry
+carries its own measured minimum, and the download refuses a disk that cannot
+hold it; the derivation is recorded with the
+[embedding bench](../superpowers/reports/embedding-eval/minimums.md).
 
 ## Run it
 
 ```bash
+cp .env.example .env   # the example configures no AI; a start without one is valid
 just dev-setup
-just dev
+just dev               # API on :8000, web on :3100
 ```
 
 `just dev-setup` prepares the Python environment, the web dependencies, the git
 hooks, the Postgres services and the schema. `just dev` serves the API on :8000
-and the web app on :3100; open <http://localhost:3100>.
+and the web app on :3100; open <http://localhost:3100>. A fresh database lands
+on `/setup`: there is no other setup variant — the schema comes from the
+models, brought to the migration history's head by `just db-init` (part of
+`just dev-setup`); a schema change ships as a revision (`just db-revision` —
+see [Changing the Schema](../../CONTRIBUTING.md#changing-the-schema)), and
+`just db-reset` remains for throwing a development database away.
+
+Two checkouts on one machine: copy `.env.example` to `.env` in each, then set
+`NARRE_DEV_DB_PORT` / `NARRE_TEST_DB_PORT` (and `NARRE_E2E_API_PORT` /
+`NARRE_E2E_WEB_PORT`) to disjoint values so the compose stacks and the test
+server do not collide. See `.env.example` (Dev database ports).
 
 ## Daily gates
 
@@ -48,4 +80,5 @@ surface.
 - **Issues and epics** — [AGENTS.md: Issues](../../AGENTS.md#issues) and
   [docs/superpowers/follow-ups.md](../superpowers/follow-ups.md)
 - **Lanes** — [AGENTS.md: Frontend & UI](../../AGENTS.md#frontend--ui)
+- **Review** — [REVIEW.md: Lane B](../../REVIEW.md#lane-b)
 - **Git and commits** — [AGENTS.md: Git](../../AGENTS.md#git)

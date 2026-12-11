@@ -157,7 +157,7 @@ roadmap's design-debt section.
 | Feature | What it is | State | Phase |
 |---|---|---|---|
 | Import a Narrare archive | Move a project between instances, conflicts reported | `backend` | `3` |
-| Export a manuscript | Markdown into a server-side path today | `backend` | `3` |
+| Export a manuscript | ZIP download from the shelf quick menu | `live` | `3` |
 | Import DOCX, Scrivener, ePub | Bring an existing manuscript in, structure intact | `designed` | `3` |
 | Export PDF, ePub, DOCX (IO-001) | A finished file, downloaded from the browser | `designed` | `3` |
 | Typesetting studio | Trim size, fonts, front matter, preview | `designed` | `3` |
