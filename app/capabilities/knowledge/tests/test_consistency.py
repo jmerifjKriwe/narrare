@@ -181,6 +181,10 @@ class _GarbageProvider:
         yield Delta(text="Die Kapitel stimmen überein — aber kein JSON.")
         yield DONE
 
+    async def list_models(self) -> list[str]:
+        """No test exercises discovery through a double."""
+        return []
+
 
 async def test_the_prompts_declare_their_purpose_and_answer_shape() -> None:
     """Verify purpose, object-root answers, source passages, and accepted canon."""
@@ -829,6 +833,10 @@ class _ScriptedProvider:
         yield Delta(text=self.answers.pop(0))
         yield DONE
 
+    async def list_models(self) -> list[str]:
+        """No test exercises discovery through a double."""
+        return []
+
 
 def _findings_json(*summaries: str) -> str:
     """A provider answer carrying one finding per summary, at the object root."""
@@ -875,6 +883,10 @@ class _MidrunSaveProvider:
                 await session.commit()
         yield Delta(text=self.answers.pop(0))
         yield DONE
+
+    async def list_models(self) -> list[str]:
+        """No test exercises discovery through a double."""
+        return []
 
 
 async def test_a_novel_beyond_the_bound_is_checked_in_groups(

@@ -106,7 +106,12 @@ export function ReleaseNotesDialog({
           </button>
         </div>
 
-        <div className="overflow-y-auto px-6 py-4">
+        {/* tabIndex gives the scroll region keyboard access (axe scrollable-region-focusable). */}
+        <div
+          tabIndex={0}
+          data-testid="release-notes-body"
+          className={`overflow-y-auto px-6 py-4 ${FOCUS}`}
+        >
           {update.release_notes !== null && update.release_notes.trim() !== "" ? (
             <ReactMarkdown components={MARKDOWN}>{update.release_notes}</ReactMarkdown>
           ) : (

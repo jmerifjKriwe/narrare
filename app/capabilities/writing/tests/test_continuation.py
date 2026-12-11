@@ -298,6 +298,10 @@ class _DyingProvider:
         yield Delta(text="Halb")
         raise self.failure
 
+    async def list_models(self) -> list[str]:
+        """No test exercises discovery through a double."""
+        return []
+
 
 @pytest.mark.parametrize(
     ("failure", "frame"),
@@ -502,6 +506,10 @@ class _RequestProbe:
         self.request = request
         yield Delta(text="Antwort.")
         yield DONE
+
+    async def list_models(self) -> list[str]:
+        """No test exercises discovery through a double."""
+        return []
 
 
 @pytest.mark.parametrize(

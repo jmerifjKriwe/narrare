@@ -232,6 +232,10 @@ class _PromptRecorder:
         finally:
             self.latency_ms = round((monotonic() - started) * 1000)
 
+    async def list_models(self) -> list[str]:
+        """The wrapped provider's model list."""
+        return await self.provider.list_models()
+
 
 @dataclass(frozen=True)
 class _TurnState:
