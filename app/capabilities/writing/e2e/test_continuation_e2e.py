@@ -52,6 +52,7 @@ from app.kernel.testing.a11y import assert_accessible
 from app.kernel.testing.db_rows import rows
 from app.kernel.testing.stack import ATTACH, WEB_URL
 from app.kernel.testing.streams import event_names
+from app.kernel.testing.texts import t
 
 if TYPE_CHECKING:
     from app.kernel.testing.stack import Stack
@@ -109,8 +110,8 @@ def test_the_scene_continuation_streams_and_audits(installed: object) -> None:
 # fake provider's deterministic prose is the proposal the legs assert on.
 
 BASE = WEB_URL
-PROSE = "Szenenprosa"  # the editor textbox's accessible name
-PROMPT_INPUT = "Anweisung für die Fortsetzung"  # the bar input's name
+PROSE = t("writing.workspace.editor.proseLabel")  # the editor textbox's accessible name
+PROMPT_INPUT = t("writing.workspace.promptBar.inputLabel")  # the bar input's name
 GHOST = "".join(FakeProvider.CHUNKS)  # the proposal the fake streams
 SEED_BODY = "Der Nebel kam von See."
 JOINED = f"{SEED_BODY}\n\n{GHOST}"
@@ -132,13 +133,13 @@ def _open(page: Page, novel_id: str) -> None:
 
 def _continue(page: Page) -> None:
     """The bare ask — the bar's primary with an empty input."""
-    page.get_by_role("button", name="Weiterschreiben").click()
+    page.get_by_role("button", name=t("writing.workspace.promptBar.continue")).click()
     expect(page.get_by_role("button", name=PILL)).to_be_visible(timeout=10_000)
 
 
 # The streaming face's chip (i18n ``writing.workspace.ghost.writing``): only the
 # live phase draws it, so catching it proves the wire is mid-stream.
-CHIP = "ARIA schreibt …"
+CHIP = t("writing.workspace.ghost.writing")
 
 
 def _await_streaming_face(page: Page) -> Locator:
@@ -163,7 +164,7 @@ def _await_streaming_face(page: Page) -> Locator:
             f"replays an already-running instance that never receives {STREAM_CHUNK_DELAY_ENV}, "
             "so the stream ends before the chip can be observed"
         )
-    page.get_by_role("button", name="Weiterschreiben").click()
+    page.get_by_role("button", name=t("writing.workspace.promptBar.continue")).click()
     ghost = page.get_by_test_id("ghost-preview")
     expect(ghost).to_be_visible(timeout=10_000)
     expect(ghost).to_contain_text(CHIP, timeout=10_000)
@@ -210,7 +211,7 @@ def test_continue_streams_into_the_ghost_and_tab_inserts_and_saves(
     # chip's absent role is pinned in the unit suite — the fake crosses
     # localhost too fast to hold the streaming face on this leg.
     expect(page.get_by_test_id("ghost-announcement")).to_have_text(
-        "Vorschlag bereit — Tab übernimmt"
+        t("writing.workspace.ghost.ready")
     )
 
     # Tab accepts (the streaming start seated the caret in the prose).
@@ -223,7 +224,7 @@ def test_continue_streams_into_the_ghost_and_tab_inserts_and_saves(
     assert payload is not None
     assert payload["body"] == JOINED
     expect(page.get_by_role("button", name=PILL)).to_have_count(0)
-    expect(page.get_by_text("Automatisch gesichert")).to_be_visible()
+    expect(page.get_by_text(t("writing.workspace.foot.saved"))).to_be_visible()
     # The live foot count moved with the acceptance (5 + 12 words).
     expect(page.get_by_text("17 Wörter im Gesamtabschnitt")).to_be_visible()
     assert_accessible(page)
@@ -244,7 +245,7 @@ def test_esc_dismisses_the_ghost_and_the_body_stays(page: Page, installed: Stack
     page.keyboard.press("Escape")
     expect(page.get_by_role("button", name=PILL)).to_have_count(0)
     expect(page.get_by_role("textbox", name=PROSE)).to_have_text(SEED_BODY)
-    expect(page.get_by_text("Automatisch gesichert")).to_be_visible()
+    expect(page.get_by_text(t("writing.workspace.foot.saved"))).to_be_visible()
     assert_accessible(page)
 
 
@@ -256,15 +257,15 @@ def test_esc_closes_the_foreground_dialog_before_the_ghost(page: Page, installed
     _open(page, novel_id)
     _continue(page)
 
-    page.get_by_role("button", name="Buch-Einstellungen", exact=True).click()
+    page.get_by_role("button", name=t("writing.workspace.identity.settings"), exact=True).click()
     dialog = page.get_by_role("dialog")
-    expect(dialog.get_by_role("heading", name="Buch-Einstellungen")).to_be_visible()
+    expect(dialog.get_by_role("heading", name=t("writing.settings.title"))).to_be_visible()
     # The dialog opens on its busy loading face while the series read stands
     # (a fresh boot, the ["series"] ask is never cached) — that face binds no
     # modal keys, so Esc is a no-op until the form stands. Wait for the ready
     # face before the press (same race as settings test_ai_rules_e2e.py:418-427,
     # #1012).
-    expect(dialog.get_by_role("button", name="Speichern")).to_be_visible()
+    expect(dialog.get_by_role("button", name=t("writing.workspace.crud.save"))).to_be_visible()
 
     page.keyboard.press("Escape")
     expect(page.get_by_role("dialog")).to_have_count(0)
@@ -290,7 +291,7 @@ def test_esc_closes_the_shell_menu_before_the_ghost(page: Page, installed: Stack
 
     # The topbar's user menu is one shell overlay.
     page.locator("header").get_by_role("button", name=re.compile("Benutzerprofil")).click()
-    expect(page.get_by_role("menu", name="Benutzerprofil")).to_be_visible()
+    expect(page.get_by_role("menu", name=t("shell.rail.user"))).to_be_visible()
     # No wait on the overlay flag before the press: the handover must be done
     # by the time the menu is on screen. Waiting here would hand the async
     # variant exactly the time the defect needed (#1135 review).
@@ -304,7 +305,7 @@ def test_esc_closes_the_shell_menu_before_the_ghost(page: Page, installed: Stack
 
     # The rail's book switcher is the second.
     page.get_by_role("button", name=re.compile("Aktives Buch")).click()
-    expect(page.get_by_role("menu", name="Atelier-Werke")).to_be_visible()
+    expect(page.get_by_role("menu", name=t("shell.rail.menu.title"))).to_be_visible()
 
     page.keyboard.press("Escape")
     expect(page.get_by_role("menu")).to_have_count(0)
@@ -367,9 +368,9 @@ def test_a_leave_with_a_standing_ghost_asks_nothing(page: Page, installed: Stack
     # The route leave: the shelf lands, no Abschiedsschutz stands between.
     # The brand link is the atelier on every face (#1027).
     _continue(page)
-    page.locator("header").get_by_role("link", name="Atelier").click()
+    page.locator("header").get_by_role("link", name=t("shell.topbar.atelier")).click()
     expect(page).to_have_url(BASE + "/")
-    expect(page.get_by_role("heading", name="Das Bücherregal")).to_be_visible()
+    expect(page.get_by_role("heading", name=t("writing.shelf.title"))).to_be_visible()
     expect(page.get_by_role("alertdialog")).to_have_count(0)
     assert seen == []
     assert writes == []
@@ -435,7 +436,7 @@ def test_a_quick_pill_round_trips_its_prompt(page: Page, installed: Stack) -> No
     with page.expect_request(
         lambda r: f"/api/writing/scenes/{scene_id}/continue" in r.url and r.method == "POST"
     ) as asked:
-        page.get_by_role("button", name="Spannungsspitze einbauen").click()
+        page.get_by_role("button", name=t("writing.workspace.promptBar.pillTension")).click()
     assert asked.value.post_data_json == {"prompt": "Spannungsspitze einbauen"}
     expect(page.get_by_role("button", name=PILL)).to_be_visible(timeout=10_000)
 
@@ -483,7 +484,7 @@ def test_an_overlong_instruction_is_refused_before_the_wire(page: Page, installe
     refusal = page.get_by_role("alert")
     expect(refusal).to_be_visible()
     expect(refusal).to_contain_text("2000")
-    page.get_by_role("button", name="Weiterschreiben").click()
+    page.get_by_role("button", name=t("writing.workspace.promptBar.continue")).click()
     expect(refusal).to_be_visible()
     expect(page.get_by_role("button", name=PILL)).to_have_count(0)
     assert continues == []
@@ -496,7 +497,7 @@ def test_an_overlong_instruction_is_refused_before_the_wire(page: Page, installe
     with page.expect_request(
         lambda r: f"/api/writing/scenes/{scene_id}/continue" in r.url and r.method == "POST"
     ) as asked:
-        page.get_by_role("button", name="Weiterschreiben").click()
+        page.get_by_role("button", name=t("writing.workspace.promptBar.continue")).click()
     assert asked.value.post_data_json == {"prompt": "Kurze Anweisung."}
 
 
@@ -509,11 +510,11 @@ def test_the_error_face_names_the_failure_and_retry_lands(page: Page, installed:
 
     installed.stop_api()
     try:
-        page.get_by_role("button", name="Weiterschreiben").click()
+        page.get_by_role("button", name=t("writing.workspace.promptBar.continue")).click()
         face = page.get_by_role("alert")
         expect(face).to_be_visible(timeout=10_000)
-        expect(face).to_contain_text("ARIA konnte nicht weiterschreiben.")
-        expect(face).to_contain_text("KI-Partner nicht erreichbar")
+        expect(face).to_contain_text(t("writing.workspace.ghost.errorTitle"))
+        expect(face).to_contain_text(t("writing.workspace.ghost.errorChip"))
         expect(face).to_contain_text("Die Verbindung zur Schreib-Assistenz wurde unterbrochen.")
         # The reassurance is true: the scene's own words stand untouched.
         expect(page.get_by_role("textbox", name=PROSE)).to_have_text(SEED_BODY)
@@ -522,12 +523,12 @@ def test_the_error_face_names_the_failure_and_retry_lands(page: Page, installed:
         installed.start_api()
 
     # Verwerfen clears the face — no write, no ghost.
-    page.get_by_role("button", name="Verwerfen", exact=True).click()
+    page.get_by_role("button", name=t("writing.workspace.ghost.discard"), exact=True).click()
     expect(page.get_by_role("alert")).to_have_count(0)
     expect(page.get_by_role("textbox", name=PROSE)).to_have_text(SEED_BODY)
 
     # The retry re-runs the very ask against the recovered service.
-    page.get_by_role("button", name="Weiterschreiben").click()
+    page.get_by_role("button", name=t("writing.workspace.promptBar.continue")).click()
     expect(page.get_by_role("button", name=PILL)).to_be_visible(timeout=10_000)
     with page.expect_response(
         lambda r: f"/api/writing/scenes/{scene_id}" in r.url and r.request.method == "PUT"
@@ -536,7 +537,7 @@ def test_the_error_face_names_the_failure_and_retry_lands(page: Page, installed:
     payload = saved.value.request.post_data_json
     assert payload is not None
     assert payload["body"] == JOINED
-    expect(page.get_by_text("Automatisch gesichert")).to_be_visible()
+    expect(page.get_by_text(t("writing.workspace.foot.saved"))).to_be_visible()
 
 
 def test_the_dark_faces_clear_the_axe_floor(page: Page, installed: Stack) -> None:
@@ -553,7 +554,7 @@ def test_the_dark_faces_clear_the_axe_floor(page: Page, installed: Stack) -> Non
     installed.stop_api()
     try:
         page.keyboard.press("Escape")  # drop the pending ghost
-        page.get_by_role("button", name="Weiterschreiben").click()
+        page.get_by_role("button", name=t("writing.workspace.promptBar.continue")).click()
         expect(page.get_by_role("alert")).to_be_visible(timeout=10_000)
         assert_accessible(page)
     finally:
@@ -589,7 +590,7 @@ def test_a_marked_ask_streams_stars_and_accepts_marks(page: Page, installed: Sta
     joined = f"{SEED_BODY}\n\n{marked_ghost}"
     ghost = page.get_by_test_id("ghost-preview")
     page.get_by_role("textbox", name=PROMPT_INPUT).fill(MARKED_CONTINUATION_INSTRUCTION)
-    page.get_by_role("button", name="Weiterschreiben").click()
+    page.get_by_role("button", name=t("writing.workspace.promptBar.continue")).click()
     # The streaming face caught mid-flight: the first piece ends mid-pair —
     # the opener is on the wire, the closer is not yet — and the tolerant
     # projection shows it as the literal star it still is.
