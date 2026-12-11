@@ -9,6 +9,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.capabilities.chat.freechat import FreeChatService
 from app.capabilities.chat.interviews import (
     InterviewRefusalError,
     InterviewService,
@@ -16,6 +17,7 @@ from app.capabilities.chat.interviews import (
 from app.capabilities.chat.schemas import (
     ChatRequest,
     EmbeddingMismatchRead,
+    FreeTurnCreate,
     InterviewNotConfiguredBody,
     InterviewValidationBody,
     ProviderRefusalBody,
@@ -72,6 +74,16 @@ def _interview_service(session: SessionDep, user_id: UserDep) -> InterviewServic
 
 
 InterviewServiceDep = Annotated[InterviewService, Depends(_interview_service)]
+
+
+def _free_chat_service(
+    session: SessionDep, user_id: UserDep, embeddings: EmbeddingsDep
+) -> FreeChatService:
+    """Build the free-chat service with the request session, owner, and embeddings."""
+    return FreeChatService(session, user_id, embeddings)
+
+
+FreeChatServiceDep = Annotated[FreeChatService, Depends(_free_chat_service)]
 
 
 def _refusal(error: InterviewRefusalError) -> HTTPException:
@@ -273,6 +285,53 @@ async def take_turn(
         raise HTTPException(status_code=409, detail=error.payload()) from None
     except InterviewRefusalError as error:
         raise _refusal(error) from None
+
+
+@router.post(
+    "/sessions/{session_id}/turns/stream",
+    response_class=FinalizingStreamingResponse,
+    status_code=200,
+    responses={
+        200: {
+            "content": {
+                "text/event-stream": {
+                    "schema": {"type": "string"},
+                    "description": (
+                        "Server-sent events: the sources prelude, the answer deltas,"
+                        " then one terminal event: done or error."
+                    ),
+                }
+            }
+        },
+        404: {"model": SessionNotFoundBody, "description": "Session not found"},
+        409: {
+            "model": EmbeddingMismatchRead | SessionClosedBody,
+            "description": "Incompatible source embeddings, or the session ended",
+        },
+        422: {
+            "model": InterviewValidationBody,
+            "description": "A framework field list, or a coded mode/context refusal",
+        },
+    },
+)
+async def stream_free_turn(
+    session_id: UUID, payload: FreeTurnCreate, service: FreeChatServiceDep, user_id: UserDep
+) -> FinalizingStreamingResponse:
+    """Stream one free-chat turn; the refusals before the stream opens stay JSON."""
+    try:
+        events = await service.stream_turn(session_id, payload)
+    except EmbeddingMismatchError as error:
+        raise HTTPException(
+            status_code=409,
+            detail=coded(ErrorCode.EMBEDDING_MISMATCH, stored=error.stored, found=error.found),
+        ) from None
+    except InterviewRefusalError as error:
+        raise _refusal(error) from None
+    return FinalizingStreamingResponse(
+        events,
+        media_type="text/event-stream",
+        headers=SSE_HEADERS,
+    )
 
 
 @router.post(

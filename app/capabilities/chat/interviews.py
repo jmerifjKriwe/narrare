@@ -65,7 +65,10 @@ if TYPE_CHECKING:
     from app.kernel.llm.contract import CompletionEvent, CompletionRequest
 
 MODE_KNOWLEDGE_ENTITY: Final = "knowledge.entity"
-"""The one mode cut 1 carries; the vocabulary is checked at the request boundary."""
+"""The entity interview's mode; the vocabulary is checked at the request boundary."""
+
+MODE_FREE_CHAT: Final = "chat.free"
+"""The free conversation's mode: a novel-scoped chat with no entity or target."""
 
 MODEL_ACTS: Final[frozenset[str | None]] = frozenset(
     {None, "accept-suggestion", "no-idea", "fill-all"}
@@ -756,6 +759,16 @@ class InterviewService:
 
     async def open_session(self, payload: SessionCreate) -> AssistantSession:
         """Open an interview after checking the mode, its type and the novel."""
+        if payload.mode == MODE_FREE_CHAT:
+            # The free mode's boundary is the schema's: entity type and target
+            # stay null (a set value never validates), so only the novel's
+            # ownership is checked here — the same absent 404 as the entity
+            # branch, and the proposal stays null.
+            if not await self.novels.exists(payload.novel_id):
+                raise InterviewNotFoundError(f"novel {payload.novel_id} is absent or not yours")
+            session = await self.sessions.create(payload.novel_id, payload.mode, None, None)
+            await self.session.commit()
+            return session
         if payload.mode != MODE_KNOWLEDGE_ENTITY:
             raise InterviewValidationError(
                 ErrorCode.MODE_UNKNOWN,

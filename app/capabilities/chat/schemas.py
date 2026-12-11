@@ -142,6 +142,20 @@ class SessionCreate(BaseModel):
     entity_type: str | None = None
     target_id: UUID | None = None
 
+    @model_validator(mode="after")
+    def _free_mode_carries_no_entity(self) -> Self:
+        """The free chat is novel-scoped only: an entity type or a target refuses.
+
+        The boundary is the schema's, so a free-mode body that sets either
+        answers the framework's 422 before the service sees it; the entity
+        mode's own checks stay coded refusals in the service.
+        """
+        if self.mode == "chat.free" and (
+            self.entity_type is not None or self.target_id is not None
+        ):
+            raise ValueError("the free chat carries no entity type or target")
+        return self
+
 
 class TurnCreate(BaseModel):
     """One writer turn: what the panel sent, and the choice it named.
@@ -157,6 +171,26 @@ class TurnCreate(BaseModel):
     def _text_required_unless_accepting(self) -> Self:
         """Every other act needs the writer's text; accepting may send none."""
         if not self.text and self.act != "accept-suggestion":
+            raise ValueError("the turn needs text")
+        return self
+
+
+class FreeTurnCreate(BaseModel):
+    """One free-chat turn: what the writer sent, or a regenerate of the last answer.
+
+    ``text`` may be empty only when ``regenerate`` asks for a second answer to
+    the stored question; the two shapes never mix.
+    """
+
+    text: str = Field(default="", max_length=4000)
+    regenerate: bool = False
+
+    @model_validator(mode="after")
+    def _text_required_unless_regenerating(self) -> Self:
+        """A send needs its text; a regenerate answers the stored question again."""
+        if self.regenerate and self.text:
+            raise ValueError("a regenerate carries no new text")
+        if not self.regenerate and not self.text:
             raise ValueError("the turn needs text")
         return self
 

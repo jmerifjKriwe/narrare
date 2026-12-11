@@ -1,0 +1,888 @@
+"""The free chat on the session substrate: the mode boundary and the streaming lane.
+
+Step 1 pins `chat.free` beside the entity interview at the open boundary; the
+lane tests then drive real sessions through the app client — sources first,
+deltas, one done — and prove the two write paths (pair on send, assistant-only
+on regenerate) plus the races the plan names: a close landing mid-stream, two
+turns racing on one session, a foreign id, an empty corpus.
+"""
+
+import asyncio
+import json
+from collections.abc import AsyncGenerator, AsyncIterator, Sequence  # noqa: TC003
+from typing import Any, cast
+from uuid import UUID, uuid4
+
+import pytest
+from cryptography.fernet import Fernet
+from httpx import ASGITransport, AsyncClient
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession  # noqa: TC002
+
+from app.api.main import app
+from app.capabilities.chat import freechat
+from app.capabilities.chat.freechat import FreeChatService
+from app.capabilities.chat.prompts import FREE_CHAT_KEY
+from app.capabilities.chat.repository import AssistantSessionRepository
+from app.capabilities.chat.router import stream_free_turn
+from app.capabilities.chat.schemas import FreeTurnCreate
+from app.kernel.auth import LOCAL_USER_ID
+from app.kernel.contracts.models import Chunk, Document, Novel
+from app.kernel.db.session import Session
+from app.kernel.db.testsupport import seed_user
+from app.kernel.embeddings import FakeEmbeddingProvider, get_embedding_provider
+from app.kernel.llm.contract import (
+    DONE,
+    CompletionEvent,
+    CompletionRequest,
+    Delta,
+    Usage,
+)
+from app.kernel.llm.repositories import ProfileRepository, ProviderRepository
+from app.kernel.llm.resolution import AI_DISABLED, ResolvedProvider
+from app.kernel.llm.streaming import DONE_FRAME
+from app.kernel.prompts.models import PromptTemplateRepository
+from app.kernel.testing.streams import RecordingEmbeddings, event_names, interrupt_response
+
+pytestmark = pytest.mark.timeout(60)
+
+OTHER_USER = UUID("00000000-0000-0000-0000-000000000002")
+PASSAGE = "Der Leuchtturm am Horizont war seit Jahren dunkel."
+QUESTION = "Wo war der Leuchtturm?"
+
+
+def _client() -> AsyncClient:
+    """An HTTP client that drives the real application through ASGI."""
+    return AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
+
+
+async def _seed_novel(
+    title: str = "The Fog",
+    genre: str | None = "Mystery",
+    user_id: UUID = LOCAL_USER_ID,
+) -> Novel:
+    """A novels row straight through the session — the row's shape, not a flow."""
+    async with Session() as session:
+        novel = Novel(user_id=user_id, title=title, genre=genre)
+        session.add(novel)
+        await session.commit()
+        return novel
+
+
+async def _open_free(client: AsyncClient, novel_id: UUID) -> UUID:
+    """Open a free-chat session through the API and require the 201."""
+    response = await client.post(
+        "/api/chat/sessions", json={"mode": "chat.free", "novel_id": str(novel_id)}
+    )
+    assert response.status_code == 201, response.text
+    return UUID(response.json()["id"])
+
+
+async def _seed_passage(text: str = PASSAGE, title: str = "Notizen") -> None:
+    """One document, one chunk, through the kernel models — retrieval's corpus."""
+    [vector] = await FakeEmbeddingProvider().embed([text])
+    async with Session() as session:
+        document = Document(user_id=LOCAL_USER_ID, title=title, embedding_width=len(vector))
+        session.add(document)
+        await session.flush()
+        session.add(
+            Chunk(
+                user_id=LOCAL_USER_ID,
+                document_id=document.id,
+                position=0,
+                text=text,
+                embedding=vector,
+            )
+        )
+        await session.commit()
+
+
+def _frames(body: str) -> list[dict[str, Any]]:
+    """Decode the JSON payloads of SSE data lines in their original order."""
+    return [json.loads(line[6:]) for line in body.splitlines() if line.startswith("data: ")]
+
+
+def _answer(body: str) -> str:
+    """The joined deltas of one streamed body."""
+    return "".join(str(frame["delta"]) for frame in _frames(body) if "delta" in frame)
+
+
+async def _stored_turns(client: AsyncClient, session_id: UUID) -> list[dict[str, Any]]:
+    """The transcript as the detail read serves it, oldest first."""
+    response = await client.get(f"/api/chat/sessions/{session_id}")
+    assert response.status_code == 200, response.text
+    return list(response.json()["turns"])
+
+
+async def _audit_rows() -> list[dict[str, Any]]:
+    """Every audit row: task, prompt key, novel, status and error, in insertion order."""
+    async with Session() as session:
+        rows = (
+            await session.execute(
+                text(
+                    "SELECT task_key, prompt_key, novel_id::text AS novel_id, status, error"
+                    " FROM llm_calls ORDER BY id"
+                )
+            )
+        ).all()
+    return [
+        {
+            "task_key": row.task_key,
+            "prompt_key": row.prompt_key,
+            "novel_id": row.novel_id,
+            "status": row.status,
+            "error": row.error,
+        }
+        for row in rows
+    ]
+
+
+def _resolved(provider: Any) -> ResolvedProvider:
+    """A fake-tier resolved carrier for a stand-in provider the tests inject."""
+    return ResolvedProvider(
+        provider=provider,
+        profile_id=None,
+        kind="fake",
+        model="fake",
+        context_window=None,
+        max_output_tokens=None,
+        temperature=None,
+        request_timeout=None,
+        base_url=None,
+        api_key=None,
+    )
+
+
+def _resolving(provider: Any) -> Any:
+    """A resolve_provider stand-in that always serves the scripted provider."""
+
+    async def resolve(session: AsyncSession, user_id: UUID, task_key: str) -> ResolvedProvider:
+        return _resolved(provider)
+
+    return resolve
+
+
+class _DyingProvider:
+    """Answers nothing and dies: the dead-provider mid-stream path."""
+
+    def describe(self) -> str:
+        """Identify the dying provider."""
+        return "dying"
+
+    def configuration_problems(self) -> list[str]:
+        """Ready by construction."""
+        return []
+
+    async def stream(self, request: CompletionRequest) -> AsyncIterator[CompletionEvent]:
+        """Raise before a single event."""
+        raise RuntimeError("the provider died")
+        yield Delta("")  # pragma: no cover — the raise above makes this unreachable
+
+    async def list_models(self) -> list[str]:
+        """No test exercises discovery through a double."""
+        return []
+
+
+class _BarrierProvider:
+    """Two calls, held until both have arrived, then each answers the passage."""
+
+    def __init__(self) -> None:
+        self.calls = 0
+        self.first_arrived = asyncio.Event()
+        self.second_arrived = asyncio.Event()
+
+    def describe(self) -> str:
+        """Identify the barrier provider."""
+        return "barrier"
+
+    def configuration_problems(self) -> list[str]:
+        """Ready by construction."""
+        return []
+
+    async def stream(self, request: CompletionRequest) -> AsyncIterator[CompletionEvent]:
+        """Hold until both calls arrived, then answer."""
+        self.calls += 1
+        if self.calls == 1:
+            self.first_arrived.set()
+            await self.second_arrived.wait()
+        else:
+            await self.first_arrived.wait()
+            self.second_arrived.set()
+        yield Delta(PASSAGE)
+        yield Usage(input_tokens=1, output_tokens=1)
+        yield DONE
+
+    async def list_models(self) -> list[str]:
+        """No test exercises discovery through a double."""
+        return []
+
+
+class _BlockingProvider:
+    """One partial delta, then held until the test releases it."""
+
+    def __init__(self) -> None:
+        self.started = asyncio.Event()
+        self.release = asyncio.Event()
+
+    def describe(self) -> str:
+        """Identify the blocking provider."""
+        return "blocking"
+
+    def configuration_problems(self) -> list[str]:
+        """Ready by construction."""
+        return []
+
+    async def stream(self, request: CompletionRequest) -> AsyncIterator[CompletionEvent]:
+        """Yield a partial answer, park, then finish when released."""
+        yield Delta("partial")
+        self.started.set()
+        await self.release.wait()
+        yield Delta(" answer")
+        yield Usage(input_tokens=1, output_tokens=1)
+        yield DONE
+
+    async def list_models(self) -> list[str]:
+        """No test exercises discovery through a double."""
+        return []
+
+
+class _OtherModel:
+    """A second embedding model at another width: the mismatch path."""
+
+    async def embed(self, texts: Sequence[str], role: str = "passage") -> list[list[float]]:
+        """Return vectors at a different width than the stored corpus."""
+        return [[0.25] * 768 for _ in texts]
+
+    def describe(self) -> str:
+        """Identify the alternate embedding model used by this test."""
+        return "test-other-width"
+
+    def configuration_problems(self) -> list[str]:
+        """Report that this deterministic embedding provider needs no configuration."""
+        return []
+
+
+# --- Step 1: the mode boundary ------------------------------------------------
+
+
+async def test_free_mode_opens_bare_and_with_nulls() -> None:
+    """`chat.free` with no entity or target — absent or null — opens bare."""
+    novel = await _seed_novel()
+    async with _client() as client:
+        for body in (
+            {"mode": "chat.free", "novel_id": str(novel.id)},
+            {
+                "mode": "chat.free",
+                "novel_id": str(novel.id),
+                "entity_type": None,
+                "target_id": None,
+            },
+        ):
+            response = await client.post("/api/chat/sessions", json=body)
+            assert response.status_code == 201, response.text
+            opened = response.json()
+            assert opened["mode"] == "chat.free"
+            assert opened["entity_type"] is None
+            assert opened["target_id"] is None
+            assert opened["proposal"] is None
+            assert opened["closed_at"] is None
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {"entity_type": "character"},
+        {"target_id": "00000000-0000-0000-0000-000000000099"},
+    ],
+)
+async def test_free_mode_with_entity_or_target_is_refused(extra: dict[str, str]) -> None:
+    """The free mode carries neither an entity type nor a target: 422."""
+    novel = await _seed_novel()
+    async with _client() as client:
+        response = await client.post(
+            "/api/chat/sessions",
+            json={"mode": "chat.free", "novel_id": str(novel.id), **extra},
+        )
+    assert response.status_code == 422
+
+
+async def test_unknown_mode_still_answers_mode_unknown() -> None:
+    """Any other mode keeps the coded 422 the entity boundary already answers."""
+    novel = await _seed_novel()
+    async with _client() as client:
+        response = await client.post(
+            "/api/chat/sessions",
+            json={
+                "mode": "writing.chat",
+                "novel_id": str(novel.id),
+                "entity_type": "character",
+            },
+        )
+    assert response.status_code == 422
+    assert response.json()["detail"]["code"] == "mode-unknown"
+
+
+async def test_the_entity_interview_opens_exactly_as_before() -> None:
+    """The entity branch is untouched: type required, valid open lands."""
+    novel = await _seed_novel()
+    async with _client() as client:
+        opened = await client.post(
+            "/api/chat/sessions",
+            json={
+                "mode": "knowledge.entity",
+                "novel_id": str(novel.id),
+                "entity_type": "character",
+            },
+        )
+    assert opened.status_code == 201
+    assert opened.json()["mode"] == "knowledge.entity"
+    assert opened.json()["entity_type"] == "character"
+    assert opened.json()["proposal"] is None
+    assert opened.json()["closed_at"] is None
+
+
+async def test_free_mode_on_an_absent_or_foreign_novel_is_the_404() -> None:
+    """The novel must exist and be the user's — the same absent 404 as today."""
+    await seed_user(OTHER_USER)
+    foreign = await _seed_novel(user_id=OTHER_USER)
+    async with _client() as client:
+        for novel_id in (foreign.id, uuid4()):
+            response = await client.post(
+                "/api/chat/sessions",
+                json={"mode": "chat.free", "novel_id": str(novel_id)},
+            )
+            assert response.status_code == 404
+            assert response.json()["detail"]["code"] == "not-found"
+
+
+# --- Step 3: the lane's frames and write paths --------------------------------
+
+
+async def test_prepare_free_embeds_the_question_and_renders_at_novel_scope() -> None:
+    """prepare_free: query-role embedding, real passages, the sixth key's frame."""
+    from app.capabilities.chat.service import ChatService
+
+    await _seed_passage()
+    novel = await _seed_novel()
+    recording = RecordingEmbeddings()
+    async with Session() as session:
+        prompt, passages = await ChatService(session, LOCAL_USER_ID, recording).prepare_free(
+            question=QUESTION,
+            transcript="USER: Earlier question",
+            novel_id=novel.id,
+            novel_title="The Fog",
+            novel_genre="Mystery",
+        )
+    assert recording.roles == ["query"]
+    assert [passage.text for passage in passages] == [PASSAGE]
+    assert prompt.startswith("PURPOSE: free-chat")
+    assert QUESTION in prompt
+    assert "USER: Earlier question" in prompt
+    assert PASSAGE in prompt
+
+
+async def test_a_send_streams_sources_deltas_done_and_stores_the_pair() -> None:
+    """(a) Sources prelude, deltas, one done; the pair stored; the audit committed.
+
+    Frames are pulled one by one from the response iterator — the exact
+    sequence the response sends — and the pair plus the audit row are
+    asserted the moment the done frame arrives, before the iterator is
+    pulled again or closed: a store that ran after the done frame was
+    yielded would leave both absent at that point. (An httpx client-stream
+    read cannot pin this in-process: the ASGI transport's app task runs
+    ahead of its reader and buffers the whole body.)
+    """
+    await _seed_passage()
+    novel = await _seed_novel()
+    async with _client() as client:
+        session_id = await _open_free(client, novel.id)
+    async with Session() as session:
+        service = FreeChatService(session, LOCAL_USER_ID, FakeEmbeddingProvider())
+        response = await stream_free_turn(
+            session_id, FreeTurnCreate(text=QUESTION), service, LOCAL_USER_ID
+        )
+        assert response.status_code == 200
+        assert response.headers["content-type"].startswith("text/event-stream")
+        frames: list[str] = []
+        iterator = cast("AsyncGenerator[str]", response.body_iterator)
+        while True:
+            frame = await iterator.__anext__()
+            frames.append(frame)
+            if frame == DONE_FRAME:
+                break
+        # The done frame has arrived and the generator is suspended at its
+        # yield: direct reads only — no further pull, not yet closed.
+        async with Session() as read_session:
+            stored = await AssistantSessionRepository(read_session, LOCAL_USER_ID).last_turns(
+                session_id, 100
+            )
+            at_done_turns = [(turn.seq, turn.role, turn.text) for turn in stored]
+        at_done_rows = await _audit_rows()
+        assert at_done_turns == [
+            (1, "user", QUESTION),
+            (2, "assistant", PASSAGE),
+        ]
+        assert len(at_done_rows) == 1
+        assert at_done_rows[0]["task_key"] == "chat.ask"
+        assert at_done_rows[0]["prompt_key"] == "chat.free-chat"
+        assert at_done_rows[0]["novel_id"] == str(novel.id)
+        assert at_done_rows[0]["status"] == "ok"
+        assert at_done_rows[0]["error"] is None
+        await iterator.aclose()
+
+    body = "".join(frames)
+    names = event_names(body)
+    assert names[0] == "message"
+    assert names.count("done") == 1
+    assert names[-1] == "done"
+    assert "error" not in names
+    frames_read = _frames(body)
+    assert set(frames_read[0]) == {"sources"}
+    assert len(frames_read[0]["sources"]) == 1
+    source = frames_read[0]["sources"][0]
+    assert set(source) == {"chunk_id", "document_title", "text"}
+    assert source["document_title"] == "Notizen"
+    assert PASSAGE in source["text"]
+    delta_frames = [frame for frame in frames_read if "delta" in frame]
+    assert len(delta_frames) >= 1
+    assert _answer(body) == PASSAGE
+
+
+async def test_regenerate_appends_one_assistant_turn_and_audits_again() -> None:
+    """(b) Regenerate: no new user turn — the question stands exactly once."""
+    await _seed_passage()
+    novel = await _seed_novel()
+    async with _client() as client:
+        session_id = await _open_free(client, novel.id)
+        first = await client.post(
+            f"/api/chat/sessions/{session_id}/turns/stream", json={"text": QUESTION}
+        )
+        assert first.status_code == 200
+        second = await client.post(
+            f"/api/chat/sessions/{session_id}/turns/stream", json={"regenerate": True}
+        )
+        turns = await _stored_turns(client, session_id)
+
+    assert second.status_code == 200
+    assert event_names(second.text)[-1] == "done"
+    assert _frames(second.text)[0]["sources"][0]["text"] == PASSAGE
+    assert _answer(second.text) == PASSAGE
+    assert [turn["seq"] for turn in turns] == [1, 2, 3]
+    assert [turn["role"] for turn in turns] == ["user", "assistant", "assistant"]
+    assert [turn["text"] for turn in turns].count(QUESTION) == 1
+    assert [turn["text"] for turn in turns if turn["role"] == "assistant"] == [PASSAGE, PASSAGE]
+    rows = await _audit_rows()
+    assert [(row["prompt_key"], row["status"]) for row in rows] == [
+        ("chat.free-chat", "ok"),
+        ("chat.free-chat", "ok"),
+    ]
+
+
+async def test_regenerate_answers_the_stored_question_past_the_prompt_window() -> None:
+    """19 answers under one question: the lookup outlives the prompt window.
+
+    The stored pair (seq 1-2) plus 19 assistant appends (seq 3-21) leaves the
+    last-20 window holding no user turn, yet the completed pair is stored —
+    regenerate must answer the seq-1 question again, landing at seq 22.
+    """
+    await _seed_passage()
+    novel = await _seed_novel()
+    async with _client() as client:
+        session_id = await _open_free(client, novel.id)
+    async with Session() as session:
+        repo = AssistantSessionRepository(session, LOCAL_USER_ID)
+        await repo.append_turn(session_id, 1, "user", QUESTION)
+        await repo.append_turn(session_id, 2, "assistant", PASSAGE)
+        for seq in range(3, 22):
+            await repo.append_turn(session_id, seq, "assistant", PASSAGE)
+        await session.commit()
+    async with _client() as client:
+        response = await client.post(
+            f"/api/chat/sessions/{session_id}/turns/stream", json={"regenerate": True}
+        )
+        turns = await _stored_turns(client, session_id)
+
+    assert response.status_code == 200, response.text
+    assert event_names(response.text)[-1] == "done"
+    assert _answer(response.text) == PASSAGE
+    assert [turn["seq"] for turn in turns] == list(range(1, 23))
+    assert [turn["text"] for turn in turns].count(QUESTION) == 1
+    assert turns[-1]["role"] == "assistant"
+    assert turns[-1]["text"] == PASSAGE
+    rows = await _audit_rows()
+    assert [(row["prompt_key"], row["status"]) for row in rows] == [("chat.free-chat", "ok")]
+
+
+async def test_a_disconnect_mid_stream_writes_no_turns() -> None:
+    """(c) Stop: consumed partway, the stream closes — no turns, interrupted audit."""
+    await _seed_passage()
+    novel = await _seed_novel()
+    async with _client() as client:
+        session_id = await _open_free(client, novel.id)
+    async with Session() as session:
+        service = FreeChatService(session, LOCAL_USER_ID, FakeEmbeddingProvider())
+        response = await stream_free_turn(
+            session_id, FreeTurnCreate(text=QUESTION), service, LOCAL_USER_ID
+        )
+    await interrupt_response(response, spec_version="2.0", frame="delta")
+
+    async with _client() as client:
+        turns = await _stored_turns(client, session_id)
+    assert turns == []
+    rows = await _audit_rows()
+    assert len(rows) == 1
+    assert rows[0]["task_key"] == "chat.ask"
+    assert rows[0]["prompt_key"] == "chat.free-chat"
+    assert rows[0]["novel_id"] == str(novel.id)
+    assert rows[0]["status"] == "error"
+    assert rows[0]["error"] == "stream interrupted"
+
+
+async def test_a_dead_provider_ends_provider_error_and_writes_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """(d) A provider that dies mid-stream: one provider-error frame, no turns."""
+    await _seed_passage()
+    novel = await _seed_novel()
+    monkeypatch.setattr(freechat, "resolve_provider", _resolving(_DyingProvider()))
+    async with _client() as client:
+        session_id = await _open_free(client, novel.id)
+        response = await client.post(
+            f"/api/chat/sessions/{session_id}/turns/stream", json={"text": QUESTION}
+        )
+        turns = await _stored_turns(client, session_id)
+
+    assert response.status_code == 200
+    assert event_names(response.text) == ["message", "error"]
+    assert response.text.endswith(
+        'event: error\ndata: {"code": "provider-error", "detail": "the provider died"}\n\n'
+    )
+    assert turns == []
+    rows = await _audit_rows()
+    assert len(rows) == 1
+    assert rows[0]["status"] == "error"
+
+
+async def test_a_closed_session_answers_409_json_before_any_stream() -> None:
+    """(e) Closed: the JSON refusal, not a stream — and nothing written."""
+    novel = await _seed_novel()
+    async with _client() as client:
+        session_id = await _open_free(client, novel.id)
+        closed = await client.post(f"/api/chat/sessions/{session_id}/close")
+        assert closed.status_code == 200
+        response = await client.post(
+            f"/api/chat/sessions/{session_id}/turns/stream", json={"text": QUESTION}
+        )
+        turns = await _stored_turns(client, session_id)
+
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == "session-closed"
+    assert turns == []
+    assert await _audit_rows() == []
+
+
+async def test_a_foreign_session_answers_the_absent_404() -> None:
+    """(e) Another user's conversation id is indistinguishable from a missing one."""
+    await seed_user(OTHER_USER)
+    novel = await _seed_novel()
+    async with Session() as session:
+        foreign_session = await AssistantSessionRepository(session, OTHER_USER).create(
+            novel.id, "chat.free", None, None
+        )
+        await session.commit()
+        foreign_id = foreign_session.id
+    async with _client() as client:
+        foreign = await client.post(
+            f"/api/chat/sessions/{foreign_id}/turns/stream", json={"text": QUESTION}
+        )
+        absent = await client.post(
+            f"/api/chat/sessions/{uuid4()}/turns/stream", json={"text": QUESTION}
+        )
+
+    assert foreign.status_code == 404
+    assert absent.status_code == 404
+    assert foreign.json() == absent.json()
+    assert foreign.json()["detail"]["code"] == "not-found"
+    assert await _audit_rows() == []
+
+
+async def test_an_entity_mode_session_on_this_route_is_422() -> None:
+    """(e) The lane serves the free mode only; the interview mode is refused."""
+    novel = await _seed_novel()
+    async with _client() as client:
+        opened = await client.post(
+            "/api/chat/sessions",
+            json={
+                "mode": "knowledge.entity",
+                "novel_id": str(novel.id),
+                "entity_type": "character",
+            },
+        )
+        assert opened.status_code == 201
+        session_id = UUID(opened.json()["id"])
+        response = await client.post(
+            f"/api/chat/sessions/{session_id}/turns/stream", json={"text": QUESTION}
+        )
+        turns = await _stored_turns(client, session_id)
+
+    assert response.status_code == 422
+    assert response.json()["detail"]["code"] == "mode-unknown"
+    assert turns == []
+
+
+async def test_regenerate_without_a_completed_pair_is_422_no_context() -> None:
+    """(e) Nothing to answer again: the coded no-context refusal."""
+    novel = await _seed_novel()
+    async with _client() as client:
+        session_id = await _open_free(client, novel.id)
+        response = await client.post(
+            f"/api/chat/sessions/{session_id}/turns/stream", json={"regenerate": True}
+        )
+        turns = await _stored_turns(client, session_id)
+
+    assert response.status_code == 422
+    assert response.json()["detail"]["code"] == "no-context"
+    assert turns == []
+
+
+async def test_the_turn_body_validation_is_framework_422() -> None:
+    """Text is required unless regenerating; regenerate with text is refused."""
+    novel = await _seed_novel()
+    async with _client() as client:
+        session_id = await _open_free(client, novel.id)
+        for body in ({"text": "again", "regenerate": True}, {"text": ""}, {}):
+            response = await client.post(f"/api/chat/sessions/{session_id}/turns/stream", json=body)
+            assert response.status_code == 422, body
+        turns = await _stored_turns(client, session_id)
+
+    assert turns == []
+
+
+async def test_no_embedding_provider_ends_with_its_error_frame() -> None:
+    """(f) No embedding boundary: the one coded frame, no turns, no audit."""
+    novel = await _seed_novel()
+    app.dependency_overrides[get_embedding_provider] = lambda: None
+    try:
+        async with _client() as client:
+            session_id = await _open_free(client, novel.id)
+            response = await client.post(
+                f"/api/chat/sessions/{session_id}/turns/stream", json={"text": QUESTION}
+            )
+            turns = await _stored_turns(client, session_id)
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 200
+    assert response.text == 'event: error\ndata: {"code": "embedding-not-configured"}\n\n'
+    assert turns == []
+    assert await _audit_rows() == []
+
+
+async def test_embedding_mismatch_is_the_http_409_with_its_facts() -> None:
+    """(f) A width switch after ingest: HTTP 409 {stored, found}, never a frame."""
+    await _seed_passage()
+    novel = await _seed_novel()
+    app.dependency_overrides[get_embedding_provider] = lambda: _OtherModel()
+    try:
+        async with _client() as client:
+            session_id = await _open_free(client, novel.id)
+            response = await client.post(
+                f"/api/chat/sessions/{session_id}/turns/stream", json={"text": QUESTION}
+            )
+            turns = await _stored_turns(client, session_id)
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 409
+    detail = response.json()["detail"]
+    assert detail["code"] == "embedding-mismatch"
+    assert detail["stored"] == 384
+    assert detail["found"] == 768
+    assert turns == []
+    assert await _audit_rows() == []
+
+
+async def test_a_refused_override_ends_with_the_prompt_refused_frame() -> None:
+    """(f) An override the render refuses: prompt-refused, never a bundled swap."""
+    novel = await _seed_novel()
+    async with Session() as session:
+        await PromptTemplateRepository(session, LOCAL_USER_ID).save(
+            FREE_CHAT_KEY, "Asked: {{ question }} {{ ghost }}", novel.id
+        )
+        await session.commit()
+    async with _client() as client:
+        session_id = await _open_free(client, novel.id)
+        response = await client.post(
+            f"/api/chat/sessions/{session_id}/turns/stream", json={"text": QUESTION}
+        )
+        turns = await _stored_turns(client, session_id)
+
+    assert response.status_code == 200
+    assert response.text == 'event: error\ndata: {"code": "prompt-refused"}\n\n'
+    assert turns == []
+    assert await _audit_rows() == []
+
+
+async def test_a_lost_key_ends_with_the_key_unavailable_frame(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """(f) A profile whose key no tier can produce: key-unavailable, no call ran."""
+    monkeypatch.setenv("NARRE_KEYRING", "off")
+    monkeypatch.setenv("NARRE_SECRET_KEY", Fernet.generate_key().decode())
+    novel = await _seed_novel()
+    async with Session() as session:
+        providers = ProviderRepository(session, LOCAL_USER_ID)
+        provider = await providers.create(
+            name="Broken",
+            kind="openai-chat",
+            base_url="https://api.vendor.example/v1",
+            api_key="gAAAAABlindtext-not-what-this-key-encrypted",
+            api_key_hint="roken",
+        )
+        await ProfileRepository(session, LOCAL_USER_ID).create(
+            name="Broken model",
+            provider_id=provider.id,
+            model="acme/turbo-3",
+        )
+        await session.commit()
+    async with _client() as client:
+        session_id = await _open_free(client, novel.id)
+        response = await client.post(
+            f"/api/chat/sessions/{session_id}/turns/stream", json={"text": QUESTION}
+        )
+        turns = await _stored_turns(client, session_id)
+
+    assert response.status_code == 200
+    assert response.text == 'event: error\ndata: {"code": "key-unavailable"}\n\n'
+    assert turns == []
+    assert await _audit_rows() == []
+
+
+async def test_the_ai_switch_off_ends_with_the_ai_disabled_frame(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """(f) The user's own switch: ai-disabled, by its own name."""
+    novel = await _seed_novel()
+
+    async def _off(session: AsyncSession, user_id: UUID, task_key: str) -> Any:
+        return AI_DISABLED
+
+    monkeypatch.setattr(freechat, "resolve_provider", _off)
+    async with _client() as client:
+        session_id = await _open_free(client, novel.id)
+        response = await client.post(
+            f"/api/chat/sessions/{session_id}/turns/stream", json={"text": QUESTION}
+        )
+        turns = await _stored_turns(client, session_id)
+
+    assert response.status_code == 200
+    assert response.text == 'event: error\ndata: {"code": "ai-disabled"}\n\n'
+    assert turns == []
+    assert await _audit_rows() == []
+
+
+async def test_no_model_ends_with_the_llm_not_configured_frame(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """(f) No tier serves: llm-not-configured, byte for byte."""
+    novel = await _seed_novel()
+
+    async def _missing(session: AsyncSession, user_id: UUID, task_key: str) -> Any:
+        return None
+
+    monkeypatch.setattr(freechat, "resolve_provider", _missing)
+    async with _client() as client:
+        session_id = await _open_free(client, novel.id)
+        response = await client.post(
+            f"/api/chat/sessions/{session_id}/turns/stream", json={"text": QUESTION}
+        )
+        turns = await _stored_turns(client, session_id)
+
+    assert response.status_code == 200
+    assert response.text == 'event: error\ndata: {"code": "llm-not-configured"}\n\n'
+    assert turns == []
+    assert await _audit_rows() == []
+
+
+async def test_two_racing_streams_land_distinct_seqs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """(g) Two turns racing on one session serialize: distinct seq, both kept."""
+    await _seed_passage()
+    novel = await _seed_novel()
+    monkeypatch.setattr(freechat, "resolve_provider", _resolving(_BarrierProvider()))
+    other_question = "Und woher kam der Nebel?"
+    async with _client() as client:
+        session_id = await _open_free(client, novel.id)
+        first, second = await asyncio.gather(
+            client.post(f"/api/chat/sessions/{session_id}/turns/stream", json={"text": QUESTION}),
+            client.post(
+                f"/api/chat/sessions/{session_id}/turns/stream",
+                json={"text": other_question},
+            ),
+        )
+        turns = await _stored_turns(client, session_id)
+
+    assert first.status_code == 200
+    assert second.status_code == 200
+    assert event_names(first.text)[-1] == "done"
+    assert event_names(second.text)[-1] == "done"
+    assert [turn["seq"] for turn in turns] == [1, 2, 3, 4]
+    assert [turn["role"] for turn in turns] == ["user", "assistant", "user", "assistant"]
+    assert sorted(turn["text"] for turn in turns if turn["role"] == "user") == sorted(
+        [QUESTION, other_question]
+    )
+    assert [turn["text"] for turn in turns if turn["role"] == "assistant"] == [PASSAGE, PASSAGE]
+    rows = await _audit_rows()
+    assert [(row["prompt_key"], row["status"]) for row in rows] == [
+        ("chat.free-chat", "ok"),
+        ("chat.free-chat", "ok"),
+    ]
+
+
+async def test_closing_mid_stream_then_finishing_writes_no_turns(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """(g) Review Focus 1: a close landing server-side wins over the done write."""
+    await _seed_passage()
+    novel = await _seed_novel()
+    provider = _BlockingProvider()
+    monkeypatch.setattr(freechat, "resolve_provider", _resolving(provider))
+    async with _client() as client:
+        session_id = await _open_free(client, novel.id)
+        task = asyncio.create_task(
+            client.post(f"/api/chat/sessions/{session_id}/turns/stream", json={"text": QUESTION})
+        )
+        await asyncio.wait_for(provider.started.wait(), timeout=10)
+        closed = await client.post(f"/api/chat/sessions/{session_id}/close")
+        assert closed.status_code == 200
+        assert closed.json()["closed_at"] is not None
+        provider.release.set()
+        response = await asyncio.wait_for(task, timeout=10)
+        turns = await _stored_turns(client, session_id)
+
+    assert response.status_code == 200
+    assert event_names(response.text)[-1] == "done"
+    assert turns == []
+
+
+async def test_an_empty_corpus_streams_with_empty_sources_and_stores() -> None:
+    """(h) Review Focus 4: no passage — sources [], the answer still lands."""
+    novel = await _seed_novel()
+    async with _client() as client:
+        session_id = await _open_free(client, novel.id)
+        response = await client.post(
+            f"/api/chat/sessions/{session_id}/turns/stream", json={"text": QUESTION}
+        )
+        turns = await _stored_turns(client, session_id)
+
+    assert response.status_code == 200
+    frames = _frames(response.text)
+    assert frames[0] == {"sources": []}
+    answer = _answer(response.text)
+    assert answer
+    assert event_names(response.text)[-1] == "done"
+    assert [(turn["seq"], turn["role"], turn["text"]) for turn in turns] == [
+        (1, "user", QUESTION),
+        (2, "assistant", answer),
+    ]

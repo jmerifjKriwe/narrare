@@ -162,6 +162,34 @@ class AssistantSessionRepository(ScopedRepository[AssistantSession]):
         )
         return list(reversed(result.all()))
 
+    async def last_completed_question(self, session_id: UUID) -> str | None:
+        """The newest question an assistant turn already answered, or None.
+
+        The regenerate lookup, independent of any prompt window: the newest
+        user turn older than the newest assistant turn. Scoped like
+        :meth:`last_turns`, so another user's transcript answers None with
+        no completed pair to find.
+        """
+        latest_assistant = await self.session.scalar(
+            self._turns()
+            .where(AssistantTurn.session_id == session_id, AssistantTurn.role == "assistant")
+            .order_by(AssistantTurn.seq.desc())
+            .limit(1)
+        )
+        if latest_assistant is None:
+            return None
+        return await self.session.scalar(
+            select(AssistantTurn.text)
+            .where(
+                AssistantTurn.user_id == self.user_id,
+                AssistantTurn.session_id == session_id,
+                AssistantTurn.role == "user",
+                AssistantTurn.seq < latest_assistant.seq,
+            )
+            .order_by(AssistantTurn.seq.desc())
+            .limit(1)
+        )
+
     async def next_seq(self, session_id: UUID) -> int:
         """The next free position, read inside the caller's locked transaction.
 

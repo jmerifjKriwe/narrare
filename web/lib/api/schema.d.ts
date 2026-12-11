@@ -110,6 +110,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/chat/sessions/{session_id}/turns/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Stream Free Turn
+         * @description Stream one free-chat turn; the refusals before the stream opens stay JSON.
+         */
+        post: operations["stream_free_turn_api_chat_sessions__session_id__turns_stream_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/jobs/{job_id}": {
         parameters: {
             query?: never;
@@ -3271,6 +3291,25 @@ export interface components {
             /** Summary */
             summary: string;
         };
+        /**
+         * FreeTurnCreate
+         * @description One free-chat turn: what the writer sent, or a regenerate of the last answer.
+         *
+         *     ``text`` may be empty only when ``regenerate`` asks for a second answer to
+         *     the stored question; the two shapes never mix.
+         */
+        FreeTurnCreate: {
+            /**
+             * Regenerate
+             * @default false
+             */
+            regenerate: boolean;
+            /**
+             * Text
+             * @default
+             */
+            text: string;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -6053,6 +6092,60 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProviderRefusalBody"];
+                };
+            };
+        };
+    };
+    stream_free_turn_api_chat_sessions__session_id__turns_stream_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FreeTurnCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /** @description Server-sent events: the sources prelude, the answer deltas, then one terminal event: done or error. */
+                    "text/event-stream": string;
+                };
+            };
+            /** @description Session not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionNotFoundBody"];
+                };
+            };
+            /** @description Incompatible source embeddings, or the session ended */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmbeddingMismatchRead"] | components["schemas"]["SessionClosedBody"];
+                };
+            };
+            /** @description A framework field list, or a coded mode/context refusal */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InterviewValidationBody"];
                 };
             };
         };
