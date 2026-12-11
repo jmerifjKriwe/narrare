@@ -56,9 +56,10 @@ const NEIGHBOUR_SLOTS = [
  * centred at 216 spans 173–259 — clear of that edge and inside the box.
  * Whether a label squeezes is decided by its estimated rendered width,
  * not its character count: at the neighbours' 10.5px a wide glyph (W, M,
- * @, %, …) prices at 10 units, a space at 3.5 and any other glyph at 6.5
- * (the graph page budgets 6.2 for an average glyph; wide glyphs run
- * near or above 10, so twelve W's price past every neighbour budget).
+ * @, %, …) prices at 10 units, an uppercase letter at 7.8, a space at 3.5
+ * and any other glyph at 6.5 (the graph page budgets 6.2 for an average
+ * glyph; wide glyphs run near or above 10 and capitals ≈7.5–8, so twelve
+ * W's — and thirteen capitals — price past the east budget).
  * A label whose estimate fits its seat stands natural, byte-identical;
  * past the budget it squeezes to the seat width, string intact. */
 function glanceLabel(name: string): string {
@@ -67,27 +68,45 @@ function glanceLabel(name: string): string {
 
 const WIDE_GLYPHS = new Set(["W", "M", "@", "%", "…"]);
 
+/** Uppercase letters (A–Z, ÄÖÜ) beyond the wide set (W/M price above):
+ *  at these sizes they run ≈7.5–8 units where an average glyph budgets
+ *  6.2 — an all-caps label priced at the average underestimates and
+ *  escapes its seat (thirteen capitals estimated 84.5 against a real
+ *  ≈98 at the east seat), so capitals price at their own tier. */
+function isUppercaseGlyph(glyph: string): boolean {
+  return (glyph >= "A" && glyph <= "Z") || glyph === "Ä" || glyph === "Ö" || glyph === "Ü";
+}
+
 /** A label's estimated rendered width under per-glyph factors (wide /
- *  other / space), at the seat's font size. */
+ *  uppercase / other / space), at the seat's font size. */
 function estimatedWidth(
   label: string,
   wideGlyph: number,
+  uppercaseGlyph: number,
   otherGlyph: number,
   space: number,
 ): number {
   let width = 0;
   for (const glyph of label) {
-    width += glyph === " " ? space : WIDE_GLYPHS.has(glyph) ? wideGlyph : otherGlyph;
+    width +=
+      glyph === " "
+        ? space
+        : WIDE_GLYPHS.has(glyph)
+          ? wideGlyph
+          : isUppercaseGlyph(glyph)
+            ? uppercaseGlyph
+            : otherGlyph;
   }
   return width;
 }
 
 /** The centre label's clamp: the plate is 140 wide (x 60–200). A label
  *  whose estimated width fits 132 stands natural — the draft's own centre
- *  name ("Forschungsstation 7", estimated ≈119 at 11px semibold factors:
- *  wide 10.5, other 6.8, space 3.5) — past the budget it squeezes to 132
- *  (inside the plate with margin), and past 22 characters the glance
- *  truncates (the svg's aria-label carries the full name). */
+ *  name ("Forschungsstation 7", estimated ≈127 at 11px semibold factors:
+ *  wide 10.5, uppercase 8.2 — the neighbours' 7.8 scaled by 11/10.5 —
+ *  other 6.8, space 3.5) — past the budget it squeezes to 132 (inside the
+ *  plate with margin), and past 22 characters the glance truncates (the
+ *  svg's aria-label carries the full name). */
 const CENTRE_LABEL_MAX_LENGTH = 22;
 const CENTRE_LABEL_MAX_WIDTH = 132;
 
@@ -244,7 +263,7 @@ export function LoreGraphDock() {
                 {drawn.map((neighbour, index) => {
                   const slot = NEIGHBOUR_SLOTS[index];
                   const label = glanceLabel(neighbour.name);
-                  const shrink = estimatedWidth(label, 10, 6.5, 3.5) > slot.maxLabelWidth;
+                  const shrink = estimatedWidth(label, 10, 7.8, 6.5, 3.5) > slot.maxLabelWidth;
                   return (
                     <text
                       key={neighbour.id}
@@ -272,7 +291,7 @@ export function LoreGraphDock() {
                   fontWeight={600}
                   textAnchor="middle"
                   className="fill-primary"
-                  {...(estimatedWidth(centreGlanceLabel(centre.name), 10.5, 6.8, 3.5) >
+                  {...(estimatedWidth(centreGlanceLabel(centre.name), 10.5, 8.2, 6.8, 3.5) >
                   CENTRE_LABEL_MAX_WIDTH
                     ? { textLength: CENTRE_LABEL_MAX_WIDTH, lengthAdjust: "spacingAndGlyphs" as const }
                     : {})}
