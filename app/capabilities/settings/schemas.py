@@ -98,11 +98,14 @@ class SettingsErrorRead(BaseModel):
 class SettingsValidationItem(BaseModel):
     """One of the framework's request-validation failures, mirrored so the
     embedding probe's documented 422 union covers both bodies the route
-    answers with (the prompts capability's ``ValidationItem`` pattern)."""
+    answers with (the prompts capability's ``ValidationItem`` pattern). The
+    framework adds ``input`` (and ``ctx`` for value errors) to its items."""
 
     loc: list[str | int]
     msg: str
     type: str
+    input: Any = None
+    ctx: dict[str, Any] | None = None
 
 
 class SettingsValidationBody(BaseModel):

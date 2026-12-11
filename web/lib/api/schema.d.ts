@@ -5014,9 +5014,16 @@ export interface components {
          * SettingsValidationItem
          * @description One of the framework's request-validation failures, mirrored so the
          *     embedding probe's documented 422 union covers both bodies the route
-         *     answers with (the prompts capability's ``ValidationItem`` pattern).
+         *     answers with (the prompts capability's ``ValidationItem`` pattern). The
+         *     framework adds ``input`` (and ``ctx`` for value errors) to its items.
          */
         SettingsValidationItem: {
+            /** Ctx */
+            ctx?: {
+                [key: string]: unknown;
+            } | null;
+            /** Input */
+            input?: unknown;
             /** Loc */
             loc: (string | number)[];
             /** Msg */
@@ -8060,13 +8067,13 @@ export interface operations {
                     "application/json": components["schemas"]["EmbeddingNotReadyBody"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Refused by name — field list, catalogue sentence, or licence facts. */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["SettingsValidationBody"] | components["schemas"]["EmbeddingProbeRefusalBody"] | components["schemas"]["EmbeddingProbeLicenseBody"];
                 };
             };
         };
@@ -8188,6 +8195,24 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EmbeddingTestResult"];
+                };
+            };
+            /** @description The catalog carries no such entry */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsErrorRead"];
+                };
+            };
+            /** @description The entry is not ready — its state and missing files */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmbeddingNotReadyBody"];
                 };
             };
             /** @description Refused by name — field list, catalogue sentence, or licence facts. */
