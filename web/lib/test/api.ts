@@ -26,16 +26,24 @@ type ResponsesFor<P extends keyof paths, M extends Method> = paths[P][M] extends
 
 type StatusFor<P extends keyof paths, M extends Method> = keyof ResponsesFor<P, M>;
 
-/** The JSON body the schema names for that status; a response without content
- *  (a 204) takes `undefined`; other content resolves to what it declares. */
+/** The bodies the schema names for that status, one per content type; a
+ *  response without content (a 204) takes `undefined`. The export door's
+ *  `application/zip` content (declared `string`/`binary`) is read as the
+ *  `Blob` the client's `parseAs: "blob"` hands the caller; every other
+ *  content type keeps the body the schema names — the union admits
+ *  exactly the shapes the door sends. */
 type BodyFor<P extends keyof paths, M extends Method, S extends StatusFor<P, M>> =
   ResponsesFor<P, M>[S] extends { content?: never }
     ? undefined
-    : ResponsesFor<P, M>[S] extends { content: { "application/json": infer B } }
-      ? B
-      : ResponsesFor<P, M>[S] extends { content: infer C }
-        ? C[keyof C]
-        : undefined;
+    : ResponsesFor<P, M>[S] extends { content: infer C }
+      ? {
+          [K in keyof C]: K extends "application/json"
+            ? C[K]
+            : K extends "application/zip"
+              ? Blob
+              : C[K];
+        }[keyof C]
+      : undefined;
 
 /** The registered 2xx statuses. `build()` answers any 2xx with `data`, so a
  *  future exotic declared 2xx must join this list or it would type as error. */

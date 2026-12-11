@@ -39,11 +39,13 @@ vi.mock("@shell/lib/api/client", () => ({
   },
 }));
 
-import { client, type Novel } from "@shell/lib/api/client";
+import type { Novel } from "@shell/lib/api/client";
 import { formatDate } from "@shell/lib/format";
 import { t } from "@shell/lib/i18n";
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
+import { apiMock, reply } from "@shell/lib/test/api";
+import { settings } from "@shell/lib/test/fixtures";
 import { formatRelative } from "@shell/lib/time";
 import { rootRoute } from "@shell/routes/__root";
 import { de, en, merged } from "@shell/lib/test/catalogs";
@@ -58,15 +60,7 @@ const shelfRoute = createRoute({
   component: ShelfPage,
 });
 
-/** The client's methods as plain mocks; the real client's generics stay out. */
-const api = client as unknown as Record<
-  "GET" | "POST" | "PATCH" | "PUT" | "DELETE",
-  ReturnType<typeof vi.fn>
->;
-
-function ok(): Response {
-  return new Response(null, { status: 200 });
-}
+const api = apiMock();
 
 // The disabled doors' caption, not a programme name (#979): the shelf's
 // captures are read as product pages, not as a build plan.
@@ -186,45 +180,58 @@ function activityRow(overrides: Partial<{ points: { date: string; words: number 
     ...overrides,
   };
 }
-let activityAnswer: () => Promise<{ data?: unknown; response: Response }> = async () => ({
-  data: activityRow(),
-  response: ok(),
-});
+type ActivityAnswer =
+  | ReturnType<typeof reply.get<"/api/writing/activity", 200>>
+  | ReturnType<typeof reply.get<"/api/writing/activity", 422>>;
+let activityAnswer: () => Promise<ActivityAnswer> = async () =>
+  reply.get("/api/writing/activity", 200, activityRow());
 
 /** The settings row's locale, as the backend holds it. */
 let rowLocale: string | null = "de";
 /** What the novels endpoint answers; a test may script a failure or a gap. */
-let novelsAnswer: () => Promise<{ data?: unknown; response: Response }> = async () => ({
-  data: SHELF_ROWS,
-  response: ok(),
-});
+type NovelsAnswer =
+  | ReturnType<typeof reply.get<"/api/writing/novels", 200>>
+  | ReturnType<typeof reply.get<"/api/writing/novels", 422>>;
+let novelsAnswer: () => Promise<NovelsAnswer> = async () =>
+  reply.get("/api/writing/novels", 200, SHELF_ROWS);
 /** The hero door's reads (W4 Task 11, row 3): the hero book's chapters and
  *  their scenes. The default is the empty book — the door keeps the plain
  *  verb and opens the workspace's empty face; a test scripts the resume. */
-let chaptersAnswer: (novelId: string) => Promise<{ data?: unknown; response: Response }> =
-  async () => ({ data: [], response: ok() });
-let scenesAnswer: (chapterId: string) => Promise<{ data?: unknown; response: Response }> =
-  async () => ({ data: [], response: ok() });
+let chaptersAnswer: (novelId: string) => Promise<ReturnType<typeof reply.get<"/api/writing/novels/{novel_id}/chapters", 200>>> =
+  async () => reply.get("/api/writing/novels/{novel_id}/chapters", 200, []);
+let scenesAnswer: (chapterId: string) => Promise<ReturnType<typeof reply.get<"/api/writing/chapters/{chapter_id}/scenes", 200>>> =
+  async () => reply.get("/api/writing/chapters/{chapter_id}/scenes", 200, []);
 /** What the endpoint answers when include_archived asks for the archive. */
-let archivedAnswer: () => Promise<{ data?: unknown; response: Response }> = async () => ({
-  data: [...SHELF_ROWS, ARCHIVED],
-  response: ok(),
-});
+let archivedAnswer: () => Promise<ReturnType<typeof reply.get<"/api/writing/novels", 200>>> = async () =>
+  reply.get("/api/writing/novels", 200, [...SHELF_ROWS, ARCHIVED]);
 /** The quick menu's three writes (Task 8), each scriptable per test. The
  *  defaults refuse loudly so an unscripted write is a test defect, not a
  *  silent pass; a test that exercises an action scripts its answer. */
-let duplicateAnswer: (novelId: string) => Promise<{ data?: unknown; response: Response }> =
+let duplicateAnswer: (
+  novelId: string,
+) => Promise<
+  | ReturnType<typeof reply.post<"/api/writing/novels/{novel_id}/duplicate", 201>>
+  | ReturnType<typeof reply.post<"/api/writing/novels/{novel_id}/duplicate", 409>>
+> =
   async () => {
     throw new Error("duplicate not scripted");
   };
-let exportAnswer: (novelId: string) => Promise<{ data?: unknown; response: Response }> =
+let exportAnswer: (
+  novelId: string,
+) => Promise<
+  | ReturnType<typeof reply.post<"/api/writing/novels/{novel_id}/export", 200>>
+  | ReturnType<typeof reply.post<"/api/writing/novels/{novel_id}/export", 404>>
+> =
   async () => {
     throw new Error("export not scripted");
   };
 let archiveAnswer: (
   novelId: string,
   body: { archived_at?: string | null },
-) => Promise<{ data?: unknown; response: Response }> = async () => {
+) => Promise<
+  | ReturnType<typeof reply.patch<"/api/writing/novels/{novel_id}", 200>>
+  | ReturnType<typeof reply.patch<"/api/writing/novels/{novel_id}", 422>>
+> = async () => {
   throw new Error("archive not scripted");
 };
 /** The new-book dialog's create (Task 9), scriptable per test. The default
@@ -234,14 +241,18 @@ let createAnswer: (body: {
   title?: string;
   genre?: string;
   target_words?: number;
-}) => Promise<{ data?: unknown; response: Response }> = async () => {
+}) => Promise<
+  | ReturnType<typeof reply.post<"/api/writing/novels", 201>>
+  | ReturnType<typeof reply.post<"/api/writing/novels", 422>>
+  | ReturnType<typeof reply.post<"/api/writing/novels", 500>>
+> = async () => {
   throw new Error("create not scripted");
 };
 
 function scriptApi() {
   api.GET.mockImplementation(async (path: string, init?: { params?: { query?: { include_archived?: boolean }; path?: Record<string, string> } }) => {
     if (path === "/api/settings") {
-      return { data: { locale: rowLocale, theme: null }, response: ok() };
+      return reply.get("/api/settings", 200, settings({ locale: rowLocale }));
     }
     if (path === "/api/writing/novels") {
       return init?.params?.query?.include_archived ? archivedAnswer() : novelsAnswer();
@@ -265,7 +276,7 @@ function scriptApi() {
   api.PATCH.mockImplementation(async (path: string, init?: { params?: { path?: { novel_id?: string } }; body?: { locale?: string; archived_at?: string | null } }) => {
     if (path === "/api/settings") {
       rowLocale = init?.body?.locale ?? null;
-      return { data: { locale: rowLocale, theme: null }, response: ok() };
+      return reply.patch("/api/settings", 200, settings({ locale: rowLocale }));
     }
     if (path === "/api/writing/novels/{novel_id}") {
       return archiveAnswer(init?.params?.path?.novel_id ?? "", init?.body ?? {});
@@ -295,11 +306,11 @@ const cardOf = (title: string) =>
 
 beforeEach(() => {
   rowLocale = "de";
-  activityAnswer = async () => ({ data: activityRow(), response: ok() });
-  novelsAnswer = async () => ({ data: SHELF_ROWS, response: ok() });
-  chaptersAnswer = async () => ({ data: [], response: ok() });
-  scenesAnswer = async () => ({ data: [], response: ok() });
-  archivedAnswer = async () => ({ data: [...SHELF_ROWS, ARCHIVED], response: ok() });
+  activityAnswer = async () => reply.get("/api/writing/activity", 200, activityRow());
+  novelsAnswer = async () => reply.get("/api/writing/novels", 200, SHELF_ROWS);
+  chaptersAnswer = async () => reply.get("/api/writing/novels/{novel_id}/chapters", 200, []);
+  scenesAnswer = async () => reply.get("/api/writing/chapters/{chapter_id}/scenes", 200, []);
+  archivedAnswer = async () => reply.get("/api/writing/novels", 200, [...SHELF_ROWS, ARCHIVED]);
   duplicateAnswer = async () => {
     throw new Error("duplicate not scripted");
   };
@@ -402,10 +413,7 @@ describe("the shelf — the hero and the grid speak the rows' own facts", () => 
   });
 
   it("a missing target keeps the landing's honest neutral — no percentage, empty track", async () => {
-    novelsAnswer = async () => ({
-      data: [{ ...HERO, target_words: null, word_count: 3384 }, { ...SECOND, target_words: null }],
-      response: ok(),
-    });
+    novelsAnswer = async () => reply.get("/api/writing/novels", 200, [{ ...HERO, target_words: null, word_count: 3384 }, { ...SECOND, target_words: null }]);
     renderShelf();
     await screen.findByRole("heading", { level: 2, name: "Dead Signal" });
 
@@ -450,10 +458,7 @@ describe("the shelf — the hero and the grid speak the rows' own facts", () => 
   });
 
   it("a series without a volume names the series alone — no invented number", async () => {
-    novelsAnswer = async () => ({
-      data: [{ ...HERO, series_volume: null }],
-      response: ok(),
-    });
+    novelsAnswer = async () => reply.get("/api/writing/novels", 200, [{ ...HERO, series_volume: null }]);
     renderShelf();
     await screen.findByRole("heading", { level: 2, name: "Dead Signal" });
 
@@ -477,10 +482,7 @@ describe("the shelf — the hero and the grid speak the rows' own facts", () => 
   it("a long title wraps in full — no ellipsis, the whole name readable", async () => {
     const longTitle =
       "Die Chroniken von Svalbard und das verschollene Signal von Forschungsstation 7";
-    novelsAnswer = async () => ({
-      data: [HERO, novelRow({ id: "long", title: longTitle, updated_at: "2026-11-12T10:00:00Z" })],
-      response: ok(),
-    });
+    novelsAnswer = async () => reply.get("/api/writing/novels", 200, [HERO, novelRow({ id: "long", title: longTitle, updated_at: "2026-11-12T10:00:00Z" })]);
     renderShelf();
     await screen.findByRole("heading", { level: 2, name: "Dead Signal" });
 
@@ -498,7 +500,7 @@ describe("the shelf — the hero and the grid speak the rows' own facts", () => 
         updated_at: `2026-11-0${index + 1}T10:00:00Z`,
       }),
     );
-    novelsAnswer = async () => ({ data: [...SHELF_ROWS, ...extra], response: ok() });
+    novelsAnswer = async () => reply.get("/api/writing/novels", 200, [...SHELF_ROWS, ...extra]);
     renderShelf();
     await screen.findByRole("heading", { level: 2, name: "Dead Signal" });
 
@@ -623,25 +625,18 @@ describe("the shelf — the hero door resumes the last-edited scene (W4 Task 11,
       story_time: null,
       position,
       word_count: 100,
+      body_version: "v1",
       created_at: "2026-11-01T10:00:00Z",
       updated_at: updatedAt,
     });
-    chaptersAnswer = async (novelId) => ({
-      data:
-        novelId === HERO.id
+    chaptersAnswer = async (novelId) => reply.get("/api/writing/novels/{novel_id}/chapters", 200, novelId === HERO.id
           ? [chapter("ch1", 0, "2026-11-12T10:00:00Z"), chapter("ch2", 1, "2026-11-13T10:00:00Z")]
-          : [],
-      response: ok(),
-    });
-    scenesAnswer = async (chapterId) => ({
-      data:
-        chapterId === "ch1"
+          : []);
+    scenesAnswer = async (chapterId) => reply.get("/api/writing/chapters/{chapter_id}/scenes", 200, chapterId === "ch1"
           ? [scene("sc1", "ch1", 1, "2026-11-12T11:00:00Z")]
           : chapterId === "ch2"
             ? [scene("sc2", "ch2", 3, "2026-11-14T11:00:00Z")]
-            : [],
-      response: ok(),
-    });
+            : []);
     renderShelf();
     await screen.findByRole("heading", { level: 2, name: "Dead Signal" });
 
@@ -673,10 +668,7 @@ describe("the shelf — the language switcher writes the row", () => {
   });
 
   it("a refused switch restores the prior language", async () => {
-    api.PATCH.mockImplementation(async () => ({
-      error: { detail: "refused" },
-      response: new Response(null, { status: 500 }),
-    }));
+    api.PATCH.mockImplementation(async () => reply.patch("/api/settings", 409, { detail: "refused" }));
     renderShelf();
     await screen.findByRole("heading", { level: 2, name: "Dead Signal" });
 
@@ -693,16 +685,16 @@ describe("the shelf — the language switcher writes the row", () => {
 
 describe("the shelf — loading, error and empty answer per the drafts", () => {
   it("while the list is in flight the skeleton stands — nothing invented", async () => {
-    let resolveNovels!: (answer: { data: unknown; response: Response }) => void;
+    let resolveNovels!: (answer: ReturnType<typeof reply.get<"/api/writing/novels", 200>>) => void;
     novelsAnswer = () =>
-      new Promise<{ data: unknown; response: Response }>((resolve) => {
+      new Promise((resolve) => {
         resolveNovels = resolve;
       });
     // The aggregate's ask holds too, so the streak chip's placeholder is
     // pinned deterministically — Task 10 made it wait like its siblings.
-    let resolveActivity!: (answer: { data: unknown; response: Response }) => void;
+    let resolveActivity!: (answer: ReturnType<typeof reply.get<"/api/writing/activity", 200>>) => void;
     activityAnswer = () =>
-      new Promise<{ data: unknown; response: Response }>((resolve) => {
+      new Promise((resolve) => {
         resolveActivity = resolve;
       });
     renderShelf();
@@ -732,7 +724,7 @@ describe("the shelf — loading, error and empty answer per the drafts", () => {
     // No chip-height slab anywhere in the skeleton — the strip above is the only one.
     expect(status.querySelectorAll(".h-14")).toHaveLength(0);
 
-    resolveNovels({ data: SHELF_ROWS, response: ok() });
+    resolveNovels(reply.get("/api/writing/novels", 200, SHELF_ROWS));
     expect(await screen.findByRole("heading", { level: 2, name: "Dead Signal" })).toBeTruthy();
     // The skeleton's status is gone. The one status that stands with the
     // shelf now is the search's polite result announcer (Task 7) — the hero
@@ -740,7 +732,7 @@ describe("the shelf — loading, error and empty answer per the drafts", () => {
     expect(screen.queryByText(de["writing.shelf.loading"])).toBeNull();
     expect(screen.getByRole("status").textContent).toBe(t("writing.shelf.search.results", { count: 4 }));
 
-    resolveActivity({ data: activityRow(), response: ok() });
+    resolveActivity(reply.get("/api/writing/activity", 200, activityRow()));
     expect(await screen.findByText(t("writing.shelf.metrics.streak", { count: 3 }))).toBeTruthy();
   });
 
@@ -749,7 +741,7 @@ describe("the shelf — loading, error and empty answer per the drafts", () => {
     novelsAnswer = async () => {
       attempts += 1;
       if (attempts === 1) throw new TypeError("Failed to fetch");
-      return { data: SHELF_ROWS, response: ok() };
+      return reply.get("/api/writing/novels", 200, SHELF_ROWS);
     };
     renderShelf();
 
@@ -782,11 +774,11 @@ describe("the shelf — loading, error and empty answer per the drafts", () => {
 
   it("the retry names its busy state while the second ask is outstanding", async () => {
     let attempts = 0;
-    let resolveSecond!: (answer: { data: unknown; response: Response }) => void;
+    let resolveSecond!: (answer: ReturnType<typeof reply.get<"/api/writing/novels", 200>>) => void;
     novelsAnswer = async () => {
       attempts += 1;
-      if (attempts === 1) return { data: undefined, response: new Response(null, { status: 503 }) };
-      return new Promise<{ data: unknown; response: Response }>((resolve) => {
+      if (attempts === 1) return reply.get("/api/writing/novels", 422, { detail: [{ loc: ["query", "include_archived"], msg: "unavailable", type: "value_error" }] });
+      return new Promise((resolve) => {
         resolveSecond = resolve;
       });
     };
@@ -797,12 +789,12 @@ describe("the shelf — loading, error and empty answer per the drafts", () => {
     const busy = await screen.findByRole("button", { name: de["writing.shelf.error.retrying"] });
     expect(busy.hasAttribute("disabled")).toBe(true);
 
-    resolveSecond({ data: SHELF_ROWS, response: ok() });
+    resolveSecond(reply.get("/api/writing/novels", 200, SHELF_ROWS));
     expect(await screen.findByRole("heading", { level: 2, name: "Dead Signal" })).toBeTruthy();
   });
 
   it("an empty shelf opens the honest empty state — the new-book door live", async () => {
-    novelsAnswer = async () => ({ data: [], response: ok() });
+    novelsAnswer = async () => reply.get("/api/writing/novels", 200, []);
     renderShelf();
 
     expect(await screen.findByRole("heading", { level: 2, name: "Dein erstes Buch wartet." })).toBeTruthy();
@@ -834,13 +826,10 @@ describe("the shelf — loading, error and empty answer per the drafts", () => {
   });
 
   it("an archived book never leads nor fills the grid", async () => {
-    novelsAnswer = async () => ({
-      data: [
+    novelsAnswer = async () => reply.get("/api/writing/novels", 200, [
         { ...HERO, archived_at: "2026-11-15T08:00:00Z", updated_at: "2026-11-15T08:00:00Z" },
         SECOND,
-      ],
-      response: ok(),
-    });
+      ]);
     renderShelf();
 
     // The API keeps archived books out by default; the model guards the
@@ -854,13 +843,10 @@ describe("the shelf — loading, error and empty answer per the drafts", () => {
     // The composed answer at the page level: no hero, no grid, the honest
     // empty panel — and the metrics count what is on the shelf, which is
     // nothing, never the archived rows' own figures.
-    novelsAnswer = async () => ({
-      data: [
+    novelsAnswer = async () => reply.get("/api/writing/novels", 200, [
         { ...HERO, archived_at: "2026-11-15T08:00:00Z" },
         { ...SECOND, archived_at: "2026-11-14T08:00:00Z" },
-      ],
-      response: ok(),
-    });
+      ]);
     renderShelf();
 
     expect(
@@ -937,10 +923,7 @@ describe("the shelf — search matches titles, genres and figures", () => {
   });
 
   it("a genre word matches the books that carry it", async () => {
-    novelsAnswer = async () => ({
-      data: [...SHELF_ROWS, novelRow({ id: "multi", title: "Grenzgänger", genre: "Mystery, Historisch", updated_at: "2026-11-07T09:00:00Z" })],
-      response: ok(),
-    });
+    novelsAnswer = async () => reply.get("/api/writing/novels", 200, [...SHELF_ROWS, novelRow({ id: "multi", title: "Grenzgänger", genre: "Mystery, Historisch", updated_at: "2026-11-07T09:00:00Z" })]);
     renderShelf();
     await screen.findByRole("heading", { level: 2, name: "Dead Signal" });
 
@@ -1023,13 +1006,10 @@ describe("the shelf — search matches titles, genres and figures", () => {
 
 describe("the shelf — the filter popover facets the real values", () => {
   it("genre facets derive from the rows, joined genres facet by component, with counts", async () => {
-    novelsAnswer = async () => ({
-      data: [
+    novelsAnswer = async () => reply.get("/api/writing/novels", 200, [
         ...SHELF_ROWS,
         novelRow({ id: "multi", title: "Grenzgänger", genre: "Mystery, Historisch", updated_at: "2026-11-07T09:00:00Z" }),
-      ],
-      response: ok(),
-    });
+      ]);
     renderShelf();
     await screen.findByRole("heading", { level: 2, name: "Dead Signal" });
 
@@ -1267,10 +1247,7 @@ describe("the shelf — the archive toggle is a real refetch", () => {
   });
 
   it("the archived book never leads, even when it is the newest row", async () => {
-    archivedAnswer = async () => ({
-      data: [{ ...ARCHIVED, updated_at: "2026-11-16T08:00:00Z" }, ...SHELF_ROWS],
-      response: ok(),
-    });
+    archivedAnswer = async () => reply.get("/api/writing/novels", 200, [{ ...ARCHIVED, updated_at: "2026-11-16T08:00:00Z" }, ...SHELF_ROWS]);
     renderShelf();
     await screen.findByRole("heading", { level: 2, name: "Dead Signal" });
 
@@ -1295,9 +1272,9 @@ describe("the shelf — the archive toggle is a real refetch", () => {
   });
 
   it("the widened list holds the shelf while the ask is in flight — no skeleton flash", async () => {
-    let resolveArchived!: (answer: { data: unknown; response: Response }) => void;
+    let resolveArchived!: (answer: ReturnType<typeof reply.get<"/api/writing/novels", 200>>) => void;
     archivedAnswer = () =>
-      new Promise<{ data: unknown; response: Response }>((resolve) => {
+      new Promise((resolve) => {
         resolveArchived = resolve;
       });
     renderShelf();
@@ -1311,7 +1288,7 @@ describe("the shelf — the archive toggle is a real refetch", () => {
     expect(screen.getByRole("heading", { level: 2, name: "Dead Signal" })).toBeTruthy();
     expect(screen.queryByText(de["writing.shelf.loading"])).toBeNull();
 
-    resolveArchived({ data: [...SHELF_ROWS, ARCHIVED], response: ok() });
+    resolveArchived(reply.get("/api/writing/novels", 200, [...SHELF_ROWS, ARCHIVED]));
     await screen.findByRole("heading", { level: 3, name: "Das stille Archiv" });
   });
 
@@ -1332,8 +1309,8 @@ describe("the shelf — the archive toggle is a real refetch", () => {
     // The disclosed consequence of the drafted empty state (no chrome in
     // `shelf-empty`): with zero active books the archive toggle is not
     // reachable from the shelf; Task 8's archive view owns that path.
-    novelsAnswer = async () => ({ data: [], response: ok() });
-    archivedAnswer = async () => ({ data: [ARCHIVED], response: ok() });
+    novelsAnswer = async () => reply.get("/api/writing/novels", 200, []);
+    archivedAnswer = async () => reply.get("/api/writing/novels", 200, [ARCHIVED]);
     renderShelf();
     await screen.findByRole("heading", { level: 2, name: "Dein erstes Buch wartet." });
     expect(screen.queryByPlaceholderText(de["writing.shelf.search.placeholder"])).toBeNull();
@@ -1472,10 +1449,7 @@ describe("the shelf — the menu's meta line answers the row's own truth", () =>
   });
 
   it("an exported book shows the localized date", async () => {
-    novelsAnswer = async () => ({
-      data: [HERO, { ...SECOND, last_exported_at: "2026-02-14T10:00:00Z" }, THIRD, FOURTH],
-      response: ok(),
-    });
+    novelsAnswer = async () => reply.get("/api/writing/novels", 200, [HERO, { ...SECOND, last_exported_at: "2026-02-14T10:00:00Z" }, THIRD, FOURTH]);
     renderShelf();
     await screen.findByRole("heading", { level: 2, name: "Dead Signal" });
 
@@ -1503,14 +1477,14 @@ describe("the shelf — the menu's meta line answers the row's own truth", () =>
 
 describe("the shelf — duplicate acts for real", () => {
   it("duplicate runs busy, then the copy joins the shelf with its own figures", async () => {
-    let resolveDup!: (answer: { data: unknown; response: Response }) => void;
+    let resolveDup!: (answer: ReturnType<typeof reply.post<"/api/writing/novels/{novel_id}/duplicate", 201>>) => void;
     duplicateAnswer = () =>
-      new Promise<{ data: unknown; response: Response }>((resolve) => {
+      new Promise((resolve) => {
         resolveDup = resolve;
       });
     renderShelf();
     await screen.findByRole("heading", { level: 2, name: "Dead Signal" });
-    novelsAnswer = async () => ({ data: [...SHELF_ROWS, COPY], response: ok() });
+    novelsAnswer = async () => reply.get("/api/writing/novels", 200, [...SHELF_ROWS, COPY]);
 
     const dialog = openMenu("Winterhaus");
     fireEvent.click(within(dialog).getByRole("button", { name: de["writing.shelf.menu.duplicate"] }));
@@ -1527,7 +1501,7 @@ describe("the shelf — duplicate acts for real", () => {
     // The mutation's ask runs in a microtask — yield until it lands so the
     // controlled promise's resolve handle is assigned.
     await waitFor(() => expect(api.POST).toHaveBeenCalled());
-    resolveDup({ data: COPY, response: ok() });
+    resolveDup(reply.post("/api/writing/novels/{novel_id}/duplicate", 201, COPY));
     expect(await screen.findByRole("heading", { level: 3, name: "Winterhaus (Kopie)" })).toBeTruthy();
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(api.POST).toHaveBeenCalledWith("/api/writing/novels/{novel_id}/duplicate", {
@@ -1539,12 +1513,12 @@ describe("the shelf — duplicate acts for real", () => {
     let attempts = 0;
     duplicateAnswer = async () => {
       attempts += 1;
-      if (attempts === 1) return { data: undefined, response: new Response(null, { status: 500 }) };
-      return { data: COPY, response: ok() };
+      if (attempts === 1) return reply.post("/api/writing/novels/{novel_id}/duplicate", 409, { detail: "setup required" });
+      return reply.post("/api/writing/novels/{novel_id}/duplicate", 201, COPY);
     };
     renderShelf();
     await screen.findByRole("heading", { level: 2, name: "Dead Signal" });
-    novelsAnswer = async () => ({ data: [...SHELF_ROWS, COPY], response: ok() });
+    novelsAnswer = async () => reply.get("/api/writing/novels", 200, [...SHELF_ROWS, COPY]);
 
     const dialog = openMenu("Winterhaus");
     fireEvent.click(within(dialog).getByRole("button", { name: de["writing.shelf.menu.duplicate"] }));
@@ -1564,23 +1538,18 @@ describe("the shelf — duplicate acts for real", () => {
 describe("the shelf — export lands the artifact and refreshes the meta line", () => {
   it("export downloads the ZIP the server names and keeps the menu open on the fresh date", async () => {
     const blob = new Blob(["zip-bytes"], { type: "application/zip" });
-    exportAnswer = async () => ({
-      data: blob,
-      response: new Response(null, {
-        status: 200,
-        headers: { "Content-Disposition": 'attachment; filename="winterhaus.zip"' },
-      }),
-    });
+    exportAnswer = async () => {
+      const answer = reply.post("/api/writing/novels/{novel_id}/export", 200, blob);
+      answer.response.headers.set("Content-Disposition", 'attachment; filename="winterhaus.zip"');
+      return answer;
+    };
     let downloadedName = "";
     vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
       downloadedName = this.download;
     });
     renderShelf();
     await screen.findByRole("heading", { level: 2, name: "Dead Signal" });
-    novelsAnswer = async () => ({
-      data: [HERO, { ...SECOND, last_exported_at: "2026-11-15T12:00:00Z" }, THIRD, FOURTH],
-      response: ok(),
-    });
+    novelsAnswer = async () => reply.get("/api/writing/novels", 200, [HERO, { ...SECOND, last_exported_at: "2026-11-15T12:00:00Z" }, THIRD, FOURTH]);
 
     const dialog = openMenu("Winterhaus");
     fireEvent.click(within(dialog).getByRole("button", { name: de["writing.shelf.menu.export"] }));
@@ -1600,7 +1569,7 @@ describe("the shelf — export lands the artifact and refreshes the meta line", 
   });
 
   it("a refused export names the loss-free error with a retry", async () => {
-    exportAnswer = async () => ({ data: undefined, response: new Response(null, { status: 500 }) });
+    exportAnswer = async () => reply.post("/api/writing/novels/{novel_id}/export", 404, { detail: "novel not found" });
     renderShelf();
     await screen.findByRole("heading", { level: 2, name: "Dead Signal" });
 
@@ -1645,13 +1614,10 @@ describe("the shelf — archive confirms in the draft's own words, then moves th
   });
 
   it("confirming archives — the PATCH carries a timestamp and the card leaves the default grid", async () => {
-    archiveAnswer = async (_id, body) => ({
-      data: { ...SECOND, archived_at: body.archived_at },
-      response: ok(),
-    });
+    archiveAnswer = async (_id, body) => reply.patch("/api/writing/novels/{novel_id}", 200, { ...SECOND, archived_at: body.archived_at });
     renderShelf();
     await screen.findByRole("heading", { level: 2, name: "Dead Signal" });
-    novelsAnswer = async () => ({ data: [HERO, THIRD, FOURTH], response: ok() });
+    novelsAnswer = async () => reply.get("/api/writing/novels", 200, [HERO, THIRD, FOURTH]);
 
     const dialog = openMenu("Winterhaus");
     fireEvent.click(within(dialog).getByRole("button", { name: de["writing.shelf.menu.archive"] }));
@@ -1672,9 +1638,9 @@ describe("the shelf — archive confirms in the draft's own words, then moves th
     let attempts = 0;
     archiveAnswer = async (_id, body) => {
       attempts += 1;
-      if (attempts === 1) return { data: undefined, response: new Response(null, { status: 500 }) };
-      novelsAnswer = async () => ({ data: [HERO, THIRD, FOURTH], response: ok() });
-      return { data: { ...SECOND, archived_at: body.archived_at }, response: ok() };
+      if (attempts === 1) return reply.patch("/api/writing/novels/{novel_id}", 422, { detail: "refused" });
+      novelsAnswer = async () => reply.get("/api/writing/novels", 200, [HERO, THIRD, FOURTH]);
+      return reply.patch("/api/writing/novels/{novel_id}", 200, { ...SECOND, archived_at: body.archived_at });
     };
     renderShelf();
     await screen.findByRole("heading", { level: 2, name: "Dead Signal" });
@@ -1701,7 +1667,7 @@ describe("the shelf — archive confirms in the draft's own words, then moves th
   });
 
   it("a refused archive's retry dismisses the notice; cancel and close never resurrect it", async () => {
-    archiveAnswer = async () => ({ data: undefined, response: new Response(null, { status: 500 }) });
+    archiveAnswer = async () => reply.patch("/api/writing/novels/{novel_id}", 422, { detail: "refused" });
     renderShelf();
     await screen.findByRole("heading", { level: 2, name: "Dead Signal" });
 
@@ -1747,19 +1713,13 @@ describe("the shelf — archive confirms in the draft's own words, then moves th
 
 describe("the shelf — the archived book restores without a confirm", () => {
   it("the archived menu offers Wiederherstellen and restores on one click", async () => {
-    archiveAnswer = async (_id, body) => ({
-      data: { ...ARCHIVED, archived_at: body.archived_at },
-      response: ok(),
-    });
+    archiveAnswer = async (_id, body) => reply.patch("/api/writing/novels/{novel_id}", 200, { ...ARCHIVED, archived_at: body.archived_at });
     renderShelf();
     await screen.findByRole("heading", { level: 2, name: "Dead Signal" });
     fireEvent.click(within(openPopover()).getByRole("switch", { name: de["writing.shelf.filter.archive"] }));
     await screen.findByRole("heading", { level: 3, name: "Das stille Archiv" });
     fireEvent.keyDown(document, { key: "Escape" });
-    archivedAnswer = async () => ({
-      data: [...SHELF_ROWS, { ...ARCHIVED, archived_at: null }],
-      response: ok(),
-    });
+    archivedAnswer = async () => reply.get("/api/writing/novels", 200, [...SHELF_ROWS, { ...ARCHIVED, archived_at: null }]);
 
     const dialog = openMenu("Das stille Archiv");
     expect(within(dialog).getByRole("button", { name: de["writing.shelf.menu.restore"] })).toBeTruthy();
@@ -1780,7 +1740,7 @@ describe("the shelf — the archived book restores without a confirm", () => {
   });
 
   it("a refused restore names the loss-free error", async () => {
-    archiveAnswer = async () => ({ data: undefined, response: new Response(null, { status: 500 }) });
+    archiveAnswer = async () => reply.patch("/api/writing/novels/{novel_id}", 422, { detail: "refused" });
     renderShelf();
     await screen.findByRole("heading", { level: 2, name: "Dead Signal" });
     fireEvent.click(within(openPopover()).getByRole("switch", { name: de["writing.shelf.filter.archive"] }));
@@ -1796,8 +1756,8 @@ describe("the shelf — the archived book restores without a confirm", () => {
 
 describe("the shelf — the empty shelf's archive door closes Task 7's gap", () => {
   it("the empty shelf offers a live archive door that opens the archive-included list", async () => {
-    novelsAnswer = async () => ({ data: [], response: ok() });
-    archivedAnswer = async () => ({ data: [ARCHIVED], response: ok() });
+    novelsAnswer = async () => reply.get("/api/writing/novels", 200, []);
+    archivedAnswer = async () => reply.get("/api/writing/novels", 200, [ARCHIVED]);
     renderShelf();
     await screen.findByRole("heading", { level: 2, name: "Dein erstes Buch wartet." });
 
@@ -1813,8 +1773,8 @@ describe("the shelf — the empty shelf's archive door closes Task 7's gap", () 
   });
 
   it("an empty archive answers the draft's honest line, not a dead door", async () => {
-    novelsAnswer = async () => ({ data: [], response: ok() });
-    archivedAnswer = async () => ({ data: [], response: ok() });
+    novelsAnswer = async () => reply.get("/api/writing/novels", 200, []);
+    archivedAnswer = async () => reply.get("/api/writing/novels", 200, []);
     renderShelf();
     await screen.findByRole("heading", { level: 2, name: "Dein erstes Buch wartet." });
 
@@ -1858,9 +1818,9 @@ describe("the shelf — the quick menu's review fixes", () => {
   });
 
   it("the trigger holds the menu open while an action is busy", async () => {
-    let resolveExport!: (answer: { data: unknown; response: Response }) => void;
+    let resolveExport!: (answer: ReturnType<typeof reply.post<"/api/writing/novels/{novel_id}/export", 200>>) => void;
     exportAnswer = () =>
-      new Promise<{ data: unknown; response: Response }>((resolve) => {
+      new Promise((resolve) => {
         resolveExport = resolve;
       });
     renderShelf();
@@ -1877,15 +1837,14 @@ describe("the shelf — the quick menu's review fixes", () => {
     expect(screen.getByRole("dialog")).toBeTruthy();
     expect(menuTriggerOf("Winterhaus").getAttribute("aria-expanded")).toBe("true");
 
-    resolveExport({
-      data: new Blob(["zip"], { type: "application/zip" }),
-      response: new Response(null, { status: 200, headers: { "Content-Disposition": 'attachment; filename="w.zip"' } }),
-    });
+    const answered = reply.post("/api/writing/novels/{novel_id}/export", 200, new Blob(["zip"], { type: "application/zip" }));
+    answered.response.headers.set("Content-Disposition", 'attachment; filename="w.zip"');
+    resolveExport(answered);
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeTruthy());
   });
 
   it("opening the menu dismisses a standing error notice for good", async () => {
-    duplicateAnswer = async () => ({ data: undefined, response: new Response(null, { status: 500 }) });
+    duplicateAnswer = async () => reply.post("/api/writing/novels/{novel_id}/duplicate", 409, { detail: "setup required" });
     renderShelf();
     await screen.findByRole("heading", { level: 2, name: "Dead Signal" });
 
@@ -1904,9 +1863,9 @@ describe("the shelf — the quick menu's review fixes", () => {
   });
 
   it("export restores focus to its row once busy clears — no keyboard strand", async () => {
-    let resolveExport!: (answer: { data: unknown; response: Response }) => void;
+    let resolveExport!: (answer: ReturnType<typeof reply.post<"/api/writing/novels/{novel_id}/export", 200>>) => void;
     exportAnswer = () =>
-      new Promise<{ data: unknown; response: Response }>((resolve) => {
+      new Promise((resolve) => {
         resolveExport = resolve;
       });
     renderShelf();
@@ -1924,10 +1883,9 @@ describe("the shelf — the quick menu's review fixes", () => {
     (document.activeElement as HTMLElement).blur();
     expect(document.activeElement).toBe(document.body);
 
-    resolveExport({
-      data: new Blob(["zip"], { type: "application/zip" }),
-      response: new Response(null, { status: 200, headers: { "Content-Disposition": 'attachment; filename="w.zip"' } }),
-    });
+    const answered = reply.post("/api/writing/novels/{novel_id}/export", 200, new Blob(["zip"], { type: "application/zip" }));
+    answered.response.headers.set("Content-Disposition", 'attachment; filename="w.zip"');
+    resolveExport(answered);
     // The menu stays open and focus lands back on the live export row.
     await waitFor(() => expect(document.activeElement).toBe(exportRow));
     expect(screen.getByRole("dialog")).toBeTruthy();
@@ -2010,14 +1968,14 @@ describe("the shelf — the hero book acts through the same quick menu", () => {
   });
 
   it("duplicate from the hero runs busy, then the copy joins the grid", async () => {
-    let resolveDup!: (answer: { data: unknown; response: Response }) => void;
+    let resolveDup!: (answer: ReturnType<typeof reply.post<"/api/writing/novels/{novel_id}/duplicate", 201>>) => void;
     duplicateAnswer = () =>
-      new Promise<{ data: unknown; response: Response }>((resolve) => {
+      new Promise((resolve) => {
         resolveDup = resolve;
       });
     renderShelf();
     await screen.findByRole("heading", { level: 2, name: "Dead Signal" });
-    novelsAnswer = async () => ({ data: [...SHELF_ROWS, COPY], response: ok() });
+    novelsAnswer = async () => reply.get("/api/writing/novels", 200, [...SHELF_ROWS, COPY]);
 
     const dialog = openHeroMenu();
     fireEvent.click(within(dialog).getByRole("button", { name: de["writing.shelf.menu.duplicate"] }));
@@ -2028,7 +1986,7 @@ describe("the shelf — the hero book acts through the same quick menu", () => {
     ).toBe(true);
 
     await waitFor(() => expect(api.POST).toHaveBeenCalled());
-    resolveDup({ data: COPY, response: ok() });
+    resolveDup(reply.post("/api/writing/novels/{novel_id}/duplicate", 201, COPY));
     expect(await screen.findByRole("heading", { level: 3, name: "Winterhaus (Kopie)" })).toBeTruthy();
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(api.POST).toHaveBeenCalledWith("/api/writing/novels/{novel_id}/duplicate", {
@@ -2038,23 +1996,18 @@ describe("the shelf — the hero book acts through the same quick menu", () => {
 
   it("export from the hero downloads the ZIP and keeps the menu open on the fresh date", async () => {
     const blob = new Blob(["zip-bytes"], { type: "application/zip" });
-    exportAnswer = async () => ({
-      data: blob,
-      response: new Response(null, {
-        status: 200,
-        headers: { "Content-Disposition": 'attachment; filename="dead-signal.zip"' },
-      }),
-    });
+    exportAnswer = async () => {
+      const answer = reply.post("/api/writing/novels/{novel_id}/export", 200, blob);
+      answer.response.headers.set("Content-Disposition", 'attachment; filename="dead-signal.zip"');
+      return answer;
+    };
     let downloadedName = "";
     vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
       downloadedName = this.download;
     });
     renderShelf();
     await screen.findByRole("heading", { level: 2, name: "Dead Signal" });
-    novelsAnswer = async () => ({
-      data: [{ ...HERO, last_exported_at: "2026-11-15T12:00:00Z" }, SECOND, THIRD, FOURTH],
-      response: ok(),
-    });
+    novelsAnswer = async () => reply.get("/api/writing/novels", 200, [{ ...HERO, last_exported_at: "2026-11-15T12:00:00Z" }, SECOND, THIRD, FOURTH]);
 
     const dialog = openHeroMenu();
     fireEvent.click(within(dialog).getByRole("button", { name: de["writing.shelf.menu.export"] }));
@@ -2095,13 +2048,10 @@ describe("the shelf — the hero book acts through the same quick menu", () => {
   });
 
   it("confirming archives the hero — the next active book leads, no empty gap", async () => {
-    archiveAnswer = async (_id, body) => ({
-      data: { ...HERO, archived_at: body.archived_at },
-      response: ok(),
-    });
+    archiveAnswer = async (_id, body) => reply.patch("/api/writing/novels/{novel_id}", 200, { ...HERO, archived_at: body.archived_at });
     renderShelf();
     await screen.findByRole("heading", { level: 2, name: "Dead Signal" });
-    novelsAnswer = async () => ({ data: [SECOND, THIRD, FOURTH], response: ok() });
+    novelsAnswer = async () => reply.get("/api/writing/novels", 200, [SECOND, THIRD, FOURTH]);
 
     const dialog = openHeroMenu();
     fireEvent.click(within(dialog).getByRole("button", { name: de["writing.shelf.menu.archive"] }));
@@ -2126,14 +2076,11 @@ describe("the shelf — the hero book acts through the same quick menu", () => {
   });
 
   it("archiving the shelf's last active book answers the honest empty state", async () => {
-    archiveAnswer = async (_id, body) => ({
-      data: { ...HERO, archived_at: body.archived_at },
-      response: ok(),
-    });
-    novelsAnswer = async () => ({ data: [HERO], response: ok() });
+    archiveAnswer = async (_id, body) => reply.patch("/api/writing/novels/{novel_id}", 200, { ...HERO, archived_at: body.archived_at });
+    novelsAnswer = async () => reply.get("/api/writing/novels", 200, [HERO]);
     renderShelf();
     await screen.findByRole("heading", { level: 2, name: "Dead Signal" });
-    novelsAnswer = async () => ({ data: [], response: ok() });
+    novelsAnswer = async () => reply.get("/api/writing/novels", 200, []);
 
     const dialog = openHeroMenu();
     fireEvent.click(within(dialog).getByRole("button", { name: de["writing.shelf.menu.archive"] }));
@@ -2150,9 +2097,9 @@ describe("the shelf — the hero book acts through the same quick menu", () => {
     let attempts = 0;
     archiveAnswer = async (_id, body) => {
       attempts += 1;
-      if (attempts === 1) return { data: undefined, response: new Response(null, { status: 500 }) };
-      novelsAnswer = async () => ({ data: [SECOND, THIRD, FOURTH], response: ok() });
-      return { data: { ...HERO, archived_at: body.archived_at }, response: ok() };
+      if (attempts === 1) return reply.patch("/api/writing/novels/{novel_id}", 422, { detail: "refused" });
+      novelsAnswer = async () => reply.get("/api/writing/novels", 200, [SECOND, THIRD, FOURTH]);
+      return reply.patch("/api/writing/novels/{novel_id}", 200, { ...HERO, archived_at: body.archived_at });
     };
     renderShelf();
     await screen.findByRole("heading", { level: 2, name: "Dead Signal" });
@@ -2179,7 +2126,7 @@ describe("the shelf — the hero book acts through the same quick menu", () => {
   });
 
   it("a refused duplicate leaves the hero's error line; opening the menu dismisses it for good", async () => {
-    duplicateAnswer = async () => ({ data: undefined, response: new Response(null, { status: 500 }) });
+    duplicateAnswer = async () => reply.post("/api/writing/novels/{novel_id}/duplicate", 409, { detail: "setup required" });
     renderShelf();
     await screen.findByRole("heading", { level: 2, name: "Dead Signal" });
 
@@ -2213,9 +2160,9 @@ describe("the shelf — the hero book acts through the same quick menu", () => {
   });
 
   it("the trigger holds the hero menu open while an action is busy", async () => {
-    let resolveExport!: (answer: { data: unknown; response: Response }) => void;
+    let resolveExport!: (answer: ReturnType<typeof reply.post<"/api/writing/novels/{novel_id}/export", 200>>) => void;
     exportAnswer = () =>
-      new Promise<{ data: unknown; response: Response }>((resolve) => {
+      new Promise((resolve) => {
         resolveExport = resolve;
       });
     renderShelf();
@@ -2230,10 +2177,9 @@ describe("the shelf — the hero book acts through the same quick menu", () => {
     expect(screen.getByRole("dialog")).toBeTruthy();
     expect(heroTrigger().getAttribute("aria-expanded")).toBe("true");
 
-    resolveExport({
-      data: new Blob(["zip"], { type: "application/zip" }),
-      response: new Response(null, { status: 200, headers: { "Content-Disposition": 'attachment; filename="d.zip"' } }),
-    });
+    const answered = reply.post("/api/writing/novels/{novel_id}/export", 200, new Blob(["zip"], { type: "application/zip" }));
+    answered.response.headers.set("Content-Disposition", 'attachment; filename="d.zip"');
+    resolveExport(answered);
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeTruthy());
   });
 
@@ -2286,11 +2232,12 @@ const CREATED = novelRow({
 /** A create that lands: the server's list grows, the refetch carries it. */
 function scriptCreate() {
   createAnswer = async (body) => {
-    novelsAnswer = async () => ({ data: [CREATED, ...SHELF_ROWS], response: ok() });
-    return {
-      data: { ...CREATED, title: body.title ?? CREATED.title, genre: body.genre ?? null, target_words: body.target_words ?? null },
-      response: new Response(null, { status: 201 }),
-    };
+    novelsAnswer = async () => reply.get("/api/writing/novels", 200, [CREATED, ...SHELF_ROWS]);
+    return reply.post(
+      "/api/writing/novels",
+      201,
+      { ...CREATED, title: body.title ?? CREATED.title, genre: body.genre ?? null, target_words: body.target_words ?? null },
+    );
   };
 }
 
@@ -2443,9 +2390,9 @@ describe("the shelf — the dialog creates for real and closes honestly", () => 
   });
 
   it("the CTA names its busy state and holds the dialog while the ask runs", async () => {
-    let resolveCreate!: (answer: { data: unknown; response: Response }) => void;
+    let resolveCreate!: (answer: ReturnType<typeof reply.post<"/api/writing/novels", 201>>) => void;
     createAnswer = () =>
-      new Promise<{ data: unknown; response: Response }>((resolve) => {
+      new Promise((resolve) => {
         resolveCreate = resolve;
       });
     renderShelf();
@@ -2463,7 +2410,7 @@ describe("the shelf — the dialog creates for real and closes honestly", () => 
     fireEvent.click(dialog.parentElement as HTMLElement);
     expect(screen.getByRole("dialog")).toBeTruthy();
 
-    resolveCreate({ data: CREATED, response: new Response(null, { status: 201 }) });
+    resolveCreate(reply.post("/api/writing/novels", 201, CREATED));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
@@ -2471,9 +2418,9 @@ describe("the shelf — the dialog creates for real and closes honestly", () => 
     let attempts = 0;
     createAnswer = async (body) => {
       attempts += 1;
-      if (attempts === 1) return { data: undefined, response: new Response(null, { status: 422 }) };
-      novelsAnswer = async () => ({ data: [CREATED, ...SHELF_ROWS], response: ok() });
-      return { data: { ...CREATED, title: body.title ?? CREATED.title }, response: new Response(null, { status: 201 }) };
+      if (attempts === 1) return reply.post("/api/writing/novels", 422, { detail: [{ loc: ["body", "title"], msg: "refused", type: "value_error" }] });
+      novelsAnswer = async () => reply.get("/api/writing/novels", 200, [CREATED, ...SHELF_ROWS]);
+      return reply.post("/api/writing/novels", 201, { ...CREATED, title: body.title ?? CREATED.title });
     };
     renderShelf();
     await screen.findByRole("heading", { level: 2, name: "Dead Signal" });
@@ -2508,7 +2455,7 @@ describe("the shelf — the dialog creates for real and closes honestly", () => 
   });
 
   it("the retry never idles — it waits for the same standing title as the CTA", async () => {
-    createAnswer = async () => ({ data: undefined, response: new Response(null, { status: 503 }) });
+    createAnswer = async () => reply.post("/api/writing/novels", 500, undefined);
     renderShelf();
     await screen.findByRole("heading", { level: 2, name: "Dead Signal" });
 
@@ -2534,7 +2481,7 @@ describe("the shelf — the dialog creates for real and closes honestly", () => 
   });
 
   it("a language switch re-renders the new-book dialog's refused create", async () => {
-    createAnswer = async () => ({ data: undefined, response: new Response(null, { status: 503 }) });
+    createAnswer = async () => reply.post("/api/writing/novels", 500, undefined);
     renderShelf();
     await screen.findByRole("heading", { level: 2, name: "Dead Signal" });
 
@@ -2622,7 +2569,7 @@ describe("the shelf — the dialog creates for real and closes honestly", () => 
   });
 
   it("creating from the empty shelf lands focus on the stable top-bar door", async () => {
-    novelsAnswer = async () => ({ data: [], response: ok() });
+    novelsAnswer = async () => reply.get("/api/writing/novels", 200, []);
     scriptCreate();
     renderShelf();
     await screen.findByRole("heading", { level: 2, name: "Dein erstes Buch wartet." });
@@ -2643,14 +2590,14 @@ describe("the shelf — the dialog creates for real and closes honestly", () => 
 
 describe("the shelf — the streak chip and the banner ride the real aggregate", () => {
   it("a zero streak is an honest 0 — never hidden, never a dash", async () => {
-    activityAnswer = async () => ({ data: activityRow({ streak_days: 0 }), response: ok() });
+    activityAnswer = async () => reply.get("/api/writing/activity", 200, activityRow({ streak_days: 0 }));
     renderShelf();
     await screen.findByRole("heading", { level: 2, name: "Dead Signal" });
     expect(screen.getByText(t("writing.shelf.metrics.streak", { count: 0 }))).toBeTruthy();
   });
 
   it("an unreachable aggregate leaves the chip neutral — the shelf still stands", async () => {
-    activityAnswer = async () => ({ data: undefined, response: new Response(null, { status: 503 }) });
+    activityAnswer = async () => reply.get("/api/writing/activity", 422, { detail: [{ loc: ["query", "days"], msg: "unavailable", type: "value_error" }] });
     renderShelf();
     await screen.findByRole("heading", { level: 2, name: "Dead Signal" });
     const chipValue = screen
@@ -2670,22 +2617,20 @@ describe("the shelf — the streak chip and the banner ride the real aggregate",
     activityAnswer = async () => {
       calls += 1;
       const today = calls === 1 ? 412 : 900;
-      return {
-        data: activityRow({
+      return reply.get(
+        "/api/writing/activity",
+        200,
+        activityRow({
           today_words: today,
           points: [...ACTIVITY_POINTS.slice(0, 29), { date: ACTIVITY_POINTS[29].date, words: today }],
         }),
-        response: ok(),
-      };
+      );
     };
-    archiveAnswer = async (_id, body) => ({
-      data: { ...SECOND, archived_at: body.archived_at },
-      response: ok(),
-    });
+    archiveAnswer = async (_id, body) => reply.patch("/api/writing/novels/{novel_id}", 200, { ...SECOND, archived_at: body.archived_at });
     renderShelf();
     await screen.findByRole("heading", { level: 2, name: "Dead Signal" });
     expect(screen.getByText(/Du hast heute bereits 412 Wörter verfasst\./)).toBeTruthy();
-    novelsAnswer = async () => ({ data: [HERO, THIRD, FOURTH], response: ok() });
+    novelsAnswer = async () => reply.get("/api/writing/novels", 200, [HERO, THIRD, FOURTH]);
 
     const dialog = openMenu("Winterhaus");
     fireEvent.click(within(dialog).getByRole("button", { name: de["writing.shelf.menu.archive"] }));
