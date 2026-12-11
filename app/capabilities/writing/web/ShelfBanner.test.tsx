@@ -13,6 +13,7 @@
  * no book title and no book pair stand in it.
  */
 import { QueryClientProvider } from "@tanstack/react-query";
+import { createMemoryHistory, createRoute, createRouter, RouterProvider } from "@tanstack/react-router";
 import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 
 // Full-suite load: see WorkspacePage.test.tsx.
@@ -34,34 +35,15 @@ import { t } from "@shell/lib/i18n";
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
 import { apiMock, reply } from "@shell/lib/test/api";
-import { de, en, merged } from "@shell/lib/test/catalogs";
+import { de, en } from "@shell/lib/test/catalogs";
+
+import { rootRoute } from "@shell/routes/__root";
 
 import { sparkline } from "./activity";
 import { ShelfBanner } from "./ShelfBanner";
 
 const api = apiMock();
 
-// The disabled statistics door names its state, not a shared-CTA promise
-// (#979). The banner key is separate from writing.shelf.comingSoon, which
-// stays on the shelf's live-CTA-adjacent notes.
-const STATUS_NOTE = {
-  en: "Not available yet.",
-  de: "Noch nicht verfügbar.",
-  fr: "Pas encore disponible.",
-} as const;
-
-const FUTURE_PROMISE =
-  /build-out|aufbau|wave|welle|vague|appear|erschein|appara|coming soon|kommt mit|arrive avec|future|becomes available|later|options/i;
-
-describe("the banner status note speaks to the reader", () => {
-  it("is status-only in every catalog, never a future promise", () => {
-    for (const locale of ["en", "de", "fr"] as const) {
-      const note = merged[locale]["writing.shelf.banner.statsNote"];
-      expect(note).toBe(STATUS_NOTE[locale]);
-      expect(note).not.toMatch(FUTURE_PROMISE);
-    }
-  });
-});
 
 /** Thirty days, zero-days dense, the last three written — today 412. */
 const WORDS30 = [
@@ -96,13 +78,27 @@ type ActivityAnswer =
 let activityAnswer: () => Promise<ActivityAnswer> = async () =>
   reply.get("/api/writing/activity", 200, activityRow());
 
+/** The banner's door is a link into the router, so the harness mounts it
+ *  under the real root route as the shelf's own harness does. */
+const bannerRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/banner-test",
+  component: ShelfBanner,
+});
+
 function renderBanner() {
+  const router = createRouter({
+    routeTree: rootRoute.addChildren([bannerRoute]),
+    history: createMemoryHistory({ initialEntries: ["/banner-test"] }),
+  });
   return render(
     <QueryClientProvider client={queryClient}>
-      <ShelfBanner noteId="banner-note" />
+      <RouterProvider router={router} />
     </QueryClientProvider>,
   );
 }
+
+const door = () => screen.getByRole("link", { name: de["writing.shelf.banner.stats"] });
 
 /** The banner's own section — the one this harness renders. */
 const banner = () => document.querySelector("section") as HTMLElement;
@@ -186,15 +182,22 @@ describe("the banner — a populated window speaks the aggregate's own figures",
     expect(dot?.getAttribute("cy")).toBe(String(today?.y));
   });
 
-  it("the statistics door stays honestly disabled with the status-only note", async () => {
+  it("the statistics door is a link to the statistics page", async () => {
     renderBanner();
     await screen.findByText(goalHeading());
-    const door = screen.getByRole("button", { name: de["writing.shelf.banner.stats"] });
-    expect(door.hasAttribute("disabled")).toBe(true);
-    const noteId = door.getAttribute("aria-describedby");
-    expect(document.getElementById(noteId as string)?.textContent).toBe(
-      de["writing.shelf.banner.statsNote"],
-    );
+    expect(door().getAttribute("href")).toBe("/statistics");
+    expect(document.getElementById("banner-note")).toBeNull();
+  });
+
+  it("the door stays a link on the loading face and on the error face", async () => {
+    activityAnswer = async () =>
+      reply.get("/api/writing/activity", 422, {
+        detail: [{ loc: ["query", "days"], msg: "unavailable", type: "value_error" }],
+      });
+    renderBanner();
+    expect((await screen.findByRole("link", { name: de["writing.shelf.banner.stats"] })).getAttribute("href")).toBe("/statistics");
+    await screen.findByRole("alert");
+    expect(door().getAttribute("href")).toBe("/statistics");
   });
 
   it("the hero-book pin is gone — no book title, no book pair in the banner", async () => {
@@ -362,11 +365,9 @@ describe("the banner — loading stands in the shelf's skeleton family", () => {
     }
     expect(screen.queryByRole("img")).toBeNull();
     expect(screen.queryByText(/Wörter/)).toBeNull();
-    // The chrome stands: the weekly eyebrow and the disabled statistics door.
+    // The chrome stands: the weekly eyebrow and the statistics door.
     expect(screen.getByText(de["writing.shelf.banner.weekly"])).toBeTruthy();
-    expect(
-      screen.getByRole("button", { name: de["writing.shelf.banner.stats"] }).hasAttribute("disabled"),
-    ).toBe(true);
+    expect(screen.getByRole("link", { name: de["writing.shelf.banner.stats"] }).getAttribute("href")).toBe("/statistics");
 
     resolveActivity(reply.get("/api/writing/activity", 200, activityRow()));
     expect(await screen.findByText(goalHeading())).toBeTruthy();
@@ -391,7 +392,7 @@ describe("the banner — error answers the honest retry family", () => {
     expect(alert.textContent).not.toContain("activity unavailable");
     expect(alert.textContent).toContain(de["writing.shelf.banner.error.body"]);
     expect(screen.queryByRole("img")).toBeNull();
-    expect(screen.getByText("—")).toBeTruthy();
+    expect(within(banner()).getByText("—")).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: de["writing.shelf.error.retry"] }));
     expect(await screen.findByText(goalHeading())).toBeTruthy();

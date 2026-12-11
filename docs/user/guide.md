@@ -127,6 +127,10 @@ writing is reported as such, and a day that removed more words than it added is
 reported honestly. The daily goal itself is set in **Settings**, not on the
 shelf.
 
+## Writing statistics
+
+**Open Statistics** in the activity banner opens the statistics page. It shows one bar per day for a window of 7, 30, 90 or 365 days, the window's total, mean per day, best day and active days, and, per book, the window total, share, active days and best day. Choosing a book narrows the chart and that book's figures; the atelier-wide figures do not change. The daily goal is atelier-wide, so its line appears only with all books shown. Days end at UTC midnight, as on the banner.
+
 ## The writing workspace
 
 ![The scene-centric workspace with the explorer, editor and docks together](../../assets/screenshots/20-workspace-rebuilt.png)

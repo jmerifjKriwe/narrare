@@ -465,3 +465,18 @@ def test_the_empty_sheet_keeps_the_structure_door(page: Page, installed: Stack) 
     expect(page.locator(EXPLORER)).to_be_visible()
     expect(page.get_by_role("button", name=t("writing.workspace.tree.newScene"))).to_be_visible()
     assert_page_fits(page)
+
+
+@pytest.mark.parametrize("width", [360, 390])
+def test_the_statistics_page_fits_a_phone(page: Page, installed: Stack, width: int) -> None:
+    """The statistics page at phone width: the page fits, axe is clean, and
+    the 365-day window switches in — the chart scrolls inside its own
+    region, the page itself never overflows (#1037, D3-A)."""
+    page.set_viewport_size({"width": width, "height": 844})
+    page.goto(f"{BASE}/statistics")
+    expect(page.get_by_role("heading", name=t("writing.statistics.title"))).to_be_visible()
+    assert_page_fits(page)
+    page.get_by_role("button", name=t("writing.statistics.window.365"), exact=True).click()
+    expect(page.locator("[data-day]")).to_have_count(365)
+    assert_page_fits(page)
+    assert_accessible(page)
