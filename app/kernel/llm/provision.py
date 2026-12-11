@@ -84,6 +84,19 @@ def _cleartext_message(kind: str, *, has_key: bool) -> str:
     )
 
 
+def _needs_key(url: str) -> bool:
+    """:func:`needs_api_key`, with a URL it cannot read counted as remote.
+
+    The locality read must never be the crash: an endpoint ``httpx``
+    refuses to parse could never answer a fetch, so the gate enters the
+    remote branch and the shape refusal below names the field.
+    """
+    try:
+        return needs_api_key(url)
+    except httpx.InvalidURL:
+        return True
+
+
 def endpoint_url_problem(
     url: str, *, kind: str, field: str, has_key: bool
 ) -> tuple[str, bool] | None:
@@ -92,7 +105,9 @@ def endpoint_url_problem(
     The rules :func:`gate_endpoint` applies to ``base_url``, written once so
     ``models_url`` answers to the same ones: a field with no usable authority
     and a scheme the fetch could never speak are missing or unusable, and
-    plain ``http`` to a public target is the cleartext refusal. The tuple is
+    plain ``http`` to a public target is the cleartext refusal. A URL
+    ``httpx`` itself refuses to parse — a nonnumeric port, say — is
+    missing or unusable too. The tuple is
     ``(message, is_cleartext)`` — the flag is what separates the scheme rule
     (its own detail type, the ``cleartext_fields`` mark) from the shape rule.
 
@@ -105,7 +120,10 @@ def endpoint_url_problem(
     local one — the second exemption exists for a ``models_url`` asked on
     this machine beside a remote endpoint.
     """
-    parsed = httpx.URL(url)
+    try:
+        parsed = httpx.URL(url)
+    except httpx.InvalidURL:
+        return _missing_field(kind, field), False
     if not parsed.host:
         return _missing_field(kind, field), False
     if parsed.scheme == "http":
@@ -184,7 +202,7 @@ def gate_endpoint(
     cleartext_fields: list[str] = []
     if not base_url:
         messages["base_url"] = _missing_field(kind, "base_url")
-    elif needs_api_key(base_url):
+    elif _needs_key(base_url):
         if not has_key:
             messages["api_key"] = _missing_field(kind, "api_key")
         problem = endpoint_url_problem(base_url, kind=kind, field="base_url", has_key=has_key)

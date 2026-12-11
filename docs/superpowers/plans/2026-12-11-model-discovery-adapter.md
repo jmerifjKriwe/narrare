@@ -17,7 +17,7 @@
 - `gate_endpoint` behaviour for `base_url` is byte-identical after the extraction: same nesting under the key-required branch, same messages (`_cleartext_message`, `_missing_field`), same `cleartext_fields` contents.
 - No schema, migration, frontend or probe changes. `probe_provider` and its request schema gain no `models_url`.
 - Pyright strict type-checks `app/` including tests; every `TextProvider` implementer (production, wrapper, test doubles) must implement `list_models`. Coordinator's call: test doubles return `[]`.
-- Commits: conventional, hidden types (`refactor(kernel)`, `refactor(settings)`), trailer `Assisted-by: OpenCode (<model>)` via `git commit --trailer`; never `--no-verify`; stage exact files only. Commit only after the task's reviewer gate is green; push to remote `narrare` after each green task group (lead pushes, implementers do not).
+- Commits: conventional, `refactor(kernel)` hidden; the observable `models_url` validation is recorded by a `feat(settings)` commit with a `User-visible:` line, trailer `Assisted-by: OpenCode (<model>)` via `git commit --trailer`; never `--no-verify`; stage exact files only. Commit only after the task's reviewer gate is green; push to remote `narrare` after each green task group (lead pushes, implementers do not).
 
 ## Review Focus
 

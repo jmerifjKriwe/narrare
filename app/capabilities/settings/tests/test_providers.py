@@ -790,6 +790,32 @@ async def test_an_endpoint_without_a_host_is_refused_as_base_url(
     assert (await client.get("/api/settings/providers")).json() == []
 
 
+async def test_a_base_url_with_an_unusable_port_is_refused(client: AsyncClient) -> None:
+    """A port ``httpx`` cannot read is an endpoint no fetch could speak to.
+
+    ``https://example.com:abc/v1`` parses for nobody: the locality read
+    treats it as remote, and the shape refusal lands on the field as the
+    shared missing-or-unusable sentence — never a crash of the save.
+    """
+    response = await client.post(
+        "/api/settings/providers",
+        json={
+            "name": "Falscher Port",
+            "kind": "openai-chat",
+            "base_url": "https://example.com:abc/v1",
+            "api_key": SECRET,
+        },
+    )
+    assert response.status_code == 422, response.text
+    detail = response.json()["detail"]
+    assert [entry["loc"] for entry in detail] == [["body", "base_url"]]
+    assert detail[0]["type"] == "value_error"
+    assert detail[0]["msg"] == (
+        "a half-configured openai-chat provider is refused; missing or unusable: base_url"
+    )
+    assert (await client.get("/api/settings/providers")).json() == []
+
+
 async def test_create_refuses_a_cleartext_remote_models_url(client: AsyncClient) -> None:
     """A list URL over public http is refused at create, like a cleartext base URL.
 
@@ -857,6 +883,32 @@ async def test_create_refuses_a_models_url_with_a_foreign_scheme(client: AsyncCl
     )
 
 
+async def test_create_refuses_a_models_url_with_an_unusable_port(client: AsyncClient) -> None:
+    """A list URL with a nonnumeric port is missing or unusable, named on its field.
+
+    ``httpx`` refuses the URL before the gate can read its shape — the
+    refusal must still land on ``models_url``, not crash the save.
+    """
+    response = await client.post(
+        "/api/settings/providers",
+        json={
+            "name": "Falscher Port",
+            "kind": "openai-chat",
+            "base_url": REMOTE,
+            "api_key": SECRET,
+            "models_url": "https://example.com:abc/models",
+        },
+    )
+    assert response.status_code == 422, response.text
+    detail = response.json()["detail"]
+    assert [entry["loc"] for entry in detail] == [["body", "models_url"]]
+    assert detail[0]["type"] == "value_error"
+    assert detail[0]["msg"] == (
+        "a half-configured openai-chat provider is refused; missing or unusable: models_url"
+    )
+    assert (await client.get("/api/settings/providers")).json() == []
+
+
 async def test_create_accepts_https_and_private_http_models_urls(client: AsyncClient) -> None:
     """The exemption rides the second URL too: https anywhere, http only private."""
     secure = await _create(
@@ -880,6 +932,23 @@ async def test_a_patch_to_a_cleartext_remote_models_url_is_refused(client: Async
     detail = response.json()["detail"]
     assert [entry["loc"] for entry in detail] == [["body", "models_url"]]
     assert detail[0]["type"] == "value_error.cleartext_refused"
+
+
+async def test_a_patch_to_a_models_url_with_an_unusable_port_is_refused(
+    client: AsyncClient,
+) -> None:
+    """Redirecting the list to a URL ``httpx`` cannot read is refused at update."""
+    provider = await _create(
+        client, "Umzug", base_url=REMOTE, models_url="https://8.8.8.8/v1/models"
+    )
+    response = await client.patch(
+        f"/api/settings/providers/{provider['id']}",
+        json={"models_url": "https://example.com:abc/models"},
+    )
+    assert response.status_code == 422, response.text
+    detail = response.json()["detail"]
+    assert [entry["loc"] for entry in detail] == [["body", "models_url"]]
+    assert detail[0]["type"] == "value_error"
 
 
 async def test_a_local_endpoint_still_needs_no_key(client: AsyncClient) -> None:
@@ -1285,6 +1354,37 @@ async def test_discovery_refuses_a_stored_cleartext_remote_models_url(
 
     assert response.status_code == 409, response.text
     assert "cleartext" in response.json()["detail"]
+    # The stand-in heard nothing: the refusal came before any request.
+    assert vendor.received == []
+
+
+async def test_discovery_refuses_a_stored_models_url_with_an_unusable_port(
+    client: AsyncClient,
+) -> None:
+    """A legacy row whose stored models_url no fetch could speak: 409, no request.
+
+    ``httpx`` refuses the nonnumeric port before the gate can read the
+    URL's shape — the refusal must still land in the 409 the fake answers
+    with, not the generic 502.
+    """
+    with chat_vendor() as vendor:
+        provider = await _create(
+            client, base_url=vendor.base_url, models_url="https://8.8.8.8/v1/models"
+        )
+        provider_id = provider["id"]
+        async with Session() as session:
+            await session.execute(
+                text(
+                    "UPDATE llm_providers SET models_url = 'https://example.com:abc/models'"
+                    " WHERE id = :id"
+                ),
+                {"id": provider_id},
+            )
+            await session.commit()
+        response = await client.get(f"/api/settings/providers/{provider_id}/models")
+
+    assert response.status_code == 409, response.text
+    assert "unusable" in response.json()["detail"]
     # The stand-in heard nothing: the refusal came before any request.
     assert vendor.received == []
 

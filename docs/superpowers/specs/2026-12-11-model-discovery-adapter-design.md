@@ -185,7 +185,8 @@ discovery-time gate covers them).
 
 ## Calls left to implementation
 
-- Commit type: `refactor(kernel)` / `refactor(settings)` (hidden types; the
-  `models_url` tightening is the one observable edge).
+- Commit types: the kernel refactor stays hidden (`refactor(kernel)`); the
+  observable `models_url` validation is recorded by a `feat(settings)`
+  commit with a `User-visible:` line.
 - Exact refusal message wording reuses the gate's existing builders; field
   key is `models_url`.
