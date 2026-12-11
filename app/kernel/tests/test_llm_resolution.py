@@ -384,6 +384,7 @@ async def test_a_stored_fake_row_serves_only_under_the_switch(
         await session.commit()
 
     monkeypatch.delenv("NARRE_ALLOW_FAKE", raising=False)
+    monkeypatch.delenv("NARRE_LLM_PROVIDER", raising=False)
     async with Session() as session:
         assert await resolve_provider(session, OWNER, "writing.continuation") is None
 

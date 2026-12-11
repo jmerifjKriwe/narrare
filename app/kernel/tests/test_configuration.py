@@ -77,6 +77,7 @@ def test_a_fake_embedding_without_the_switch_refuses_at_start_by_name(
 ) -> None:
     """An explicit embedding fake without the switch names both variables."""
     monkeypatch.delenv("NARRE_ALLOW_FAKE", raising=False)
+    monkeypatch.delenv("NARRE_LLM_PROVIDER", raising=False)
     monkeypatch.setenv("NARRE_EMBEDDING_PROVIDER", "fake")
     with pytest.raises(RuntimeError, match=r"NARRE_EMBEDDING_PROVIDER.*NARRE_ALLOW_FAKE"):
         validate_configuration()
