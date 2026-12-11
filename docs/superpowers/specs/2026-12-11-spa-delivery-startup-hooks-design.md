@@ -166,6 +166,11 @@ Execution (new app/kernel/startup.py, pure and unit-testable):
   loop is worse than a failed boot.
 - stop_hooks(hooks, ctx): runs stops in reverse order; each failure is
   logged and the remaining stops still run (stop_worker precedent).
+  Cancellation is deferred until cleanup completes: external cancellation
+  during a start or stop still unwinds/runs the remaining hooks shielded
+  before the original exception (or a deferred CancelledError from
+  stop_hooks) propagates, while a hook raising CancelledError on its own
+  (task.cancelling() == 0) counts as that hook's ordinary failure.
 
 Lifespan structure (corrected after builder check): the try opens
 before hook start — not after start_worker returns, as today
