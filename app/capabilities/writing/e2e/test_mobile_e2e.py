@@ -28,6 +28,7 @@ from playwright.sync_api import Browser, FloatRect, Page, Route, expect
 from app.capabilities.writing.e2e.helpers import (
     create_chapter,
     create_novel,
+    word_body,
     write_scene,
 )
 from app.kernel.testing.a11y import assert_accessible
@@ -472,12 +473,19 @@ def test_the_statistics_page_fits_a_phone(page: Page, installed: Stack, width: i
     """The statistics page at phone width: the page fits, axe is clean, and
     the 365-day window switches in — the chart scrolls inside its own
     region, the page itself never overflows (#1037, D3-A)."""
-    create_novel("Ein sehr langer Buchtitel, der auf einem schmalen Handy nicht überlaufen darf")
+    novel = create_novel(
+        "Ein sehr langer Buchtitel, der auf einem schmalen Handy nicht überlaufen darf"
+    )
+    chapter = create_chapter(str(novel["id"]), "Erstes Kapitel")
+    write_scene(str(chapter["id"]), word_body(10))
     page.set_viewport_size({"width": width, "height": 844})
     page.goto(f"{BASE}/statistics")
     expect(page.get_by_role("heading", name=t("writing.statistics.title"))).to_be_visible()
-    assert_page_fits(page)
+    # A long-form report page: it scrolls vertically inside the shell's
+    # main by design, so only the width faces judge it — those are the
+    # ones a too-wide selector would break.
+    assert_page_fits(page, document_scrolls=True)
     page.get_by_role("button", name=t("writing.statistics.window.365"), exact=True).click()
     expect(page.locator("[data-day]")).to_have_count(365)
-    assert_page_fits(page)
+    assert_page_fits(page, document_scrolls=True)
     assert_accessible(page)

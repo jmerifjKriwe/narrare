@@ -37,19 +37,24 @@ export function StatisticsChart({
   const cols = columns(series, box, goal);
   const s = scale(series, BOX_HEIGHT, goal);
   const activeColumn = cols[active];
+  const focusedColumn = cols[focused];
+  const focusedX = focusedColumn?.x;
+  const focusedWidth = focusedColumn?.width;
 
   // Keep the keyboard-selected day inside the visible region: when the
-  // chart scrolls horizontally, scrolling follows the focus.
+  // chart scrolls horizontally, scrolling follows the focus. The deps are
+  // the focused column's geometry, not the columns array — that array is
+  // rebuilt every render, and depending on it would reset a reader's
+  // manual scrolling on every hover.
   useEffect(() => {
     const scroller = scrollerRef.current;
-    const column = cols[focused];
-    if (scroller === null || column === undefined) return;
-    const target = column.x + column.width / 2 - scroller.clientWidth / 2;
+    if (scroller === null || focusedX === undefined || focusedWidth === undefined) return;
+    const target = focusedX + focusedWidth / 2 - scroller.clientWidth / 2;
     scroller.scrollLeft = Math.min(
       Math.max(0, target),
       Math.max(0, scroller.scrollWidth - scroller.clientWidth),
     );
-  }, [focused, cols]);
+  }, [focusedX, focusedWidth]);
 
   const onKeyDown = (event: React.KeyboardEvent) => {
     // A key press is the reader's latest word: a stationary hover must

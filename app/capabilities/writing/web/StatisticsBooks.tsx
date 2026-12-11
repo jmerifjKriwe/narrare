@@ -48,7 +48,10 @@ export function StatisticsBooks({
           ))}
         </select>
       </label>
-      <div className="overflow-x-auto rounded-xl border border-border bg-surface-container-lowest">
+      <div
+        tabIndex={0}
+        className="overflow-x-auto rounded-xl border border-border bg-surface-container-lowest"
+      >
         <table className="w-full border-collapse text-body">
           <caption className="sr-only">{t("writing.statistics.books.label")}</caption>
           <thead>

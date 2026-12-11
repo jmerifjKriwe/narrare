@@ -357,6 +357,23 @@ describe("the statistics page", () => {
     expect(scroller.scrollLeft).toBeGreaterThan(0);
   });
 
+  it("hovering a bar does not reset manual chart scrolling", async () => {
+    answers = { 7: row(WEEK, [], 200) };
+    renderPage();
+    await pick(7);
+    await waitFor(() => expect(dayColumns()).toHaveLength(7));
+    const scroller = chart().parentElement?.parentElement as HTMLElement;
+    Object.defineProperties(scroller, {
+      clientWidth: { value: 300, configurable: true },
+      scrollWidth: { value: 730, configurable: true },
+    });
+    fireEvent.keyDown(chart(), { key: "ArrowLeft" });
+    expect(scroller.scrollLeft).toBeGreaterThan(0);
+    scroller.scrollLeft = 0;
+    fireEvent.mouseOver(column("2026-12-03"));
+    expect(scroller.scrollLeft).toBe(0);
+  });
+
   it("the strip links to the settings where the goal is set", async () => {
     answers = { 30: row(points(zeros(30)), [], 200) };
     renderPage();
