@@ -23,7 +23,10 @@ from scripts.demo_video.packages.writing_continuation import (
 )
 from scripts.demo_video.recorder import Recorder
 from scripts.demo_video_manifest import (
+    CAPTURE_HEIGHT,
+    CAPTURE_WIDTH,
     CaptureError,
+    Focus,
     OutroCopy,
     Recipe,
     build_video_props,
@@ -36,7 +39,8 @@ if TYPE_CHECKING:
 
 
 SEED_BODY = "Lila was out there. And I was going to bring her home."
-SCENE_URL = "http://narrare.test/api/writing/scenes/scene-1"
+FIRST_SCENE_BODY = "I was in the middle of recalibrating the quantum sensors — again."
+SCENE_URL = "http://narrare.test/api/writing/scenes/scene-2"
 # A read-back this slow would read as navigation if its latency sat between two chapters.
 READ_BACK_SECONDS = 0.7
 # The editor article: the scene card's prose and the autosave footer in one block.
@@ -47,6 +51,30 @@ ROLES: dict[tuple[str, str | None], str] = {
     ("button", "Continue writing"): "continue",
     ("button", "Accept suggestion"): "accept",
 }
+# The instruction bar at the page bottom and the ghost centred above it: the two
+# blocks the review (and, inheriting them, the acceptance) keep the caption clear of.
+PROMPT_BOX = {"x": 320.0, "y": 540.0, "width": 640.0, "height": 90.0}
+GHOST_BOX = {"x": 320.0, "y": 180.0, "width": 640.0, "height": 180.0}
+
+
+def _normalized(box: dict[str, float]) -> Focus:
+    x = max(0.0, min(1.0, box["x"] / CAPTURE_WIDTH))
+    y = max(0.0, min(1.0, box["y"] / CAPTURE_HEIGHT))
+    right = max(0.0, min(1.0, (box["x"] + box["width"]) / CAPTURE_WIDTH))
+    bottom = max(0.0, min(1.0, (box["y"] + box["height"]) / CAPTURE_HEIGHT))
+    return Focus(x=x, y=y, width=right - x, height=bottom - y)
+
+
+def _union(boxes: list[dict[str, float]]) -> Focus:
+    return _normalized(
+        {
+            "x": min(box["x"] for box in boxes),
+            "y": min(box["y"] for box in boxes),
+            "width": max(box["x"] + box["width"] for box in boxes) - min(box["x"] for box in boxes),
+            "height": max(box["y"] + box["height"] for box in boxes)
+            - min(box["y"] for box in boxes),
+        }
+    )
 
 
 def test_bundled_recipe_selects_the_english_writing_continuation_package() -> None:
@@ -70,7 +98,7 @@ def test_bundled_recipe_selects_the_english_writing_continuation_package() -> No
 def test_continuation_copy_is_the_approved_english_film() -> None:
     copy = continuation_copy("en")
 
-    assert tuple(copy) == ("open", "ask", "review", "accept", "saved")
+    assert tuple(copy) == ("open", "ask", "send", "review", "accept", "saved")
     assert copy == {
         "open": (
             "The scene ends on a hook",
@@ -78,7 +106,11 @@ def test_continuation_copy_is_the_approved_english_film() -> None:
         ),
         "ask": (
             "Ask for the next lines",
-            "Type a short instruction, then Continue writing.",
+            "Type a short instruction for the next lines.",
+        ),
+        "send": (
+            "Send the instruction",
+            "Press Continue writing to send it.",
         ),
         "review": (
             "A ghost, not your text",
@@ -90,6 +122,7 @@ def test_continuation_copy_is_the_approved_english_film() -> None:
             "The accepted lines are in the chapter. Autosave does the rest.",
         ),
     }
+    assert all(len(title) <= 32 and len(caption) <= 90 for title, caption in copy.values())
     assert INSTRUCTION == fake_provider.DEMO_CONTINUATION_INSTRUCTION
     assert CONTINUATION == (
         "Somewhere behind the console a relay clicked, once. "
@@ -103,20 +136,26 @@ def test_continuation_copy_is_the_approved_english_film() -> None:
 
 def test_find_demo_scene_selects_chapter_one_and_checks_the_body() -> None:
     chapter = {"id": "chapter-1", "title": "Ghost in the Machine", "position": 0}
-    scene = {"id": "scene-1", "position": 1, "body": SEED_BODY}
+    # The archive imports one scene per section: the hook line ends Scene 2, so the
+    # scene the film continues is the one whose body carries the marker, not the
+    # chapter's first scene.
+    first = {"id": "scene-1", "position": 1, "body": "I was recalibrating the sensors again."}
+    hooking = {"id": "scene-2", "position": 2, "body": SEED_BODY}
 
-    assert find_demo_scene([chapter], [scene]) == (chapter, scene)
+    assert find_demo_scene([chapter], [first, hooking]) == (chapter, hooking)
 
     with pytest.raises(CaptureError, match="Ghost in the Machine"):
-        find_demo_scene([], [scene])
+        find_demo_scene([], [first, hooking])
     with pytest.raises(CaptureError, match="scene"):
         find_demo_scene([chapter], [])
     with pytest.raises(CaptureError, match="already contains"):
-        find_demo_scene([chapter], [{**scene, "body": f"{SEED_BODY}\n\n{CONTINUATION}"}])
+        find_demo_scene([chapter], [first, {**hooking, "body": f"{SEED_BODY}\n\n{CONTINUATION}"}])
     with pytest.raises(CaptureError, match="expected hook"):
-        find_demo_scene([chapter], [{**scene, "body": ""}])
+        find_demo_scene([chapter], [first])
     with pytest.raises(CaptureError, match="expected hook"):
-        find_demo_scene([chapter], [{**scene, "body": "A different hook entirely."}])
+        find_demo_scene([chapter], [{**hooking, "body": ""}])
+    with pytest.raises(CaptureError, match="expected hook"):
+        find_demo_scene([chapter], [{**hooking, "body": "A different hook entirely."}])
 
 
 def test_chapter_button_name_matches_the_tree_rows_accessible_name() -> None:
@@ -147,7 +186,17 @@ def _capture_writing_continuation(
             # The read-back runs once the saved chapter has closed; however slow it is,
             # its latency must fall outside every chapter's start.
             clock.advance(READ_BACK_SECONDS)
-        return [{"id": "scene-1", "position": 1, "body": body["text"], "title": ""}]
+        # Chapter 1 imports as its two sections: the opening scene the chapter click
+        # lands on, then the hook scene the film selects and continues.
+        return [
+            {
+                "id": "scene-1",
+                "position": 1,
+                "body": FIRST_SCENE_BODY,
+                "title": "Scene 1: The Signal",
+            },
+            {"id": "scene-2", "position": 2, "body": body["text"], "title": "Scene 2: The Voice"},
+        ]
 
     api = FakeAPI(
         {
@@ -158,8 +207,12 @@ def _capture_writing_continuation(
     page.api = api
     page.roles.update(ROLES)
     page.text_queries.update({"Automatically saved": "saved-foot", CONTINUATION: "accepted"})
-    page.texts.update({"prose": SEED_BODY, "workspace-ribbon": "Chapter 1"})
+    # Selecting the chapter opens its first scene; the hook scene's row must be
+    # picked before the prose holds the marker the open caption names.
+    page.texts.update({"prose": FIRST_SCENE_BODY, "workspace-ribbon": "Chapter 1"})
     page.boxes["accept"] = {"x": 400.0, "y": 300.0, "width": 200.0, "height": 40.0}
+    page.boxes["prompt"] = PROMPT_BOX
+    page.boxes["ghost-preview"] = GHOST_BOX
     page.visible_delays["ghost-preview"] = 0.3
     page.response = FakeResponse(
         url=SCENE_URL, method="PUT", ok=saved_ok, status=200 if saved_ok else 500
@@ -173,6 +226,8 @@ def _capture_writing_continuation(
             super().hold(seconds)
 
     def react_to_click(key: str) -> None:
+        if "tree-scene-scene-2" in key:
+            page.texts["prose"] = body["text"]
         if key == "continue":
             page.counts.update({"accept": 1, "ghost-preview": 1})
             page.texts["ghost-preview"] = CONTINUATION
@@ -229,18 +284,28 @@ def test_capture_accepts_before_saved_and_returns_no_suggestions(
     assert tab_time < saved_time <= saved_start
     assert "saved-foot" in page.visible
     # Full frame for the review and the acceptance, so the page-bottom band with the
-    # real Tab cap stays inside the shot; the ghost is the caption's keep-clear and
-    # the acceptance inherits both, so the camera does not move.
+    # real Tab cap stays inside the shot; the ghost and the instruction bar are the
+    # caption's keep-clear union and the acceptance inherits both, so neither the
+    # camera nor the caption moves.
     assert chapters["review"].focus is None
-    assert chapters["review"].keep_clear is not None
+    assert chapters["review"].keep_clear == _union([GHOST_BOX, PROMPT_BOX])
     assert chapters["accept"].focus == chapters["review"].focus
     assert chapters["accept"].keep_clear == chapters["review"].keep_clear
+    # Typing and sending frame the same instruction bar, on the same page.
+    assert chapters["ask"].focus == _normalized(PROMPT_BOX)
+    assert chapters["send"].focus == _normalized(PROMPT_BOX)
     assert chapters["review"].camera == "ease"
     assert {chapter.camera for chapter in clip.chapters} == {"ease"}
     # The chapter row is clicked inside its element, by the name the product builds.
     assert any(
         event[0] == "click"
         and event[1] == "tree-chapter-chapter-1:button:Chapter 1 — Ghost in the Machine"
+        for event in page.events
+    )
+    # The hook scene's own tree row is then picked by the name the product builds
+    # for it, so the editor, the ghost and the save all address that scene.
+    assert any(
+        event[0] == "click" and event[1] == "tree-scene-scene-2:button:Scene 2 · Scene 2: The Voice"
         for event in page.events
     )
     # The pointer rests on the Accept suggestion control without pressing it; the
@@ -261,10 +326,11 @@ def test_capture_accepts_before_saved_and_returns_no_suggestions(
     assert chapters["open"].focus is not None
     assert chapters["saved"].focus is None
     assert chapters["saved"].keep_clear is not None
-    assert captured.holds == [0.3, 3.0, 0.8, 3.4, 1.6, 3.5]
+    assert captured.holds == [0.3, 3.0, 2.2, 3.4, 1.6, 3.5]
     for identifier, minimum in {
         "open": 3.0,
-        "ask": 2.8,
+        "ask": 3.5,
+        "send": 2.4,
         "review": 3.0,
         "accept": 2.2,
         "saved": 3.2,

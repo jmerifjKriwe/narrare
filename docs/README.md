@@ -9,6 +9,10 @@ Where everything lives, and what each place is for.
 - [Glossary](user/glossary.md) — the vocabulary the interface and the guide use.
 - [Troubleshooting](user/troubleshooting.md) — startup, origins, keys,
   extensions, upgrades, and provider or embedding errors.
+- [Reverse proxy and TLS](user/reverse-proxy.md) — TLS termination and
+  authentication in front of Narrare, and the proxy origin to allow.
+- [Import and export](user/import-export.md) — exporting a book from the
+  shelf, and moving a project archive between instances over the API.
 - [Capability index](user/INDEX.md) — the app's surfaces, generated from the
   capability facts.
 - [Screenshot collection](screenshots/README.md) — every capture of the running
@@ -56,7 +60,7 @@ packages — read one only when a comment points at it. Its
 [follow-ups page](superpowers/follow-ups.md) indexes the open bugs, enhancements and epics.
 
 [`design/stitch/`](design/stitch/README.md) holds the exported Stitch design
-drafts of the shell — 78 screens by area, the design system behind them, and
+drafts of the shell — screens by area, the design system behind them, and
 the project documents Stitch produced.
 
 [`archive/`](archive/README.md) holds what a live document replaced: the v1

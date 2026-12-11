@@ -15,23 +15,21 @@ vi.mock("@shell/lib/api/client", () => ({
   client: { GET: vi.fn(), POST: vi.fn(), PATCH: vi.fn(), PUT: vi.fn(), DELETE: vi.fn() },
 }));
 
-import { client, type Entity } from "@shell/lib/api/client";
+import { type Entity } from "@shell/lib/api/client";
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
+import { apiMock, reply } from "@shell/lib/test/api";
 import { de } from "@shell/lib/test/catalogs";
 
 import { EntityCreateDialog } from "./EntityCreateDialog";
 import type { EntityPrefill } from "../entityCreate";
 
-const api = client as unknown as Record<"GET" | "POST" | "PATCH" | "DELETE", ReturnType<typeof vi.fn>>;
+const api = apiMock();
 
 configure({ asyncUtilTimeout: 5000 });
 
 const NOVEL_ID = "11111111-1111-1111-1111-111111111111";
 
-function ok(status = 200): Response {
-  return new Response(null, { status });
-}
 
 function entityRow(overrides: Partial<Entity> & { id: string; name: string }): Entity {
   return {
@@ -127,10 +125,7 @@ describe("EntityCreateDialog — create by hand", () => {
   });
 
   it("an added relation row is sent", async () => {
-    api.POST.mockResolvedValue({
-      data: entityRow({ id: "e9", name: "Nevada-Trümmerfeld", type: "location" }),
-      response: ok(201),
-    });
+    api.POST.mockResolvedValue(reply.post("/api/knowledge/entities", 201, entityRow({ id: "e9", name: "Nevada-Trümmerfeld", type: "location" })));
     openCreate();
     fireEvent.change(screen.getByTestId("entity-create-name"), {
       target: { value: "Nevada-Trümmerfeld" },
@@ -226,7 +221,7 @@ describe("EntityCreateDialog — create by hand", () => {
   });
 
   it("the fields hold while the save is pending", async () => {
-    let resolve: (value: { data: Entity; response: Response }) => void = () => {};
+    let resolve: (value: ReturnType<typeof reply.post<"/api/knowledge/entities", 201>>) => void = () => {};
     api.POST.mockImplementation(() => new Promise((r) => { resolve = r; }));
     openCreate();
     const name = screen.getByTestId("entity-create-name") as HTMLInputElement;
@@ -240,7 +235,7 @@ describe("EntityCreateDialog — create by hand", () => {
     expect(name.matches(":disabled")).toBe(true);
     expect(type.matches(":disabled")).toBe(true);
     expect(screen.getByTestId("entity-create-tags").matches(":disabled")).toBe(true);
-    resolve({ data: entityRow({ id: "e9", name: "Nevada-Trümmerfeld", type: "location" }), response: ok(201) });
+    resolve(reply.post("/api/knowledge/entities", 201, entityRow({ id: "e9", name: "Nevada-Trümmerfeld", type: "location" })));
     await waitFor(() => expect(screen.queryByTestId("entity-create-dialog")).toBeNull());
   });
 
@@ -254,10 +249,7 @@ describe("EntityCreateDialog — create by hand", () => {
   });
 
   it("a chip draft the writer never confirmed still rides the save and is capped at 200", async () => {
-    api.POST.mockResolvedValue({
-      data: entityRow({ id: "e9", name: "Nevada-Trümmerfeld", type: "location" }),
-      response: ok(201),
-    });
+    api.POST.mockResolvedValue(reply.post("/api/knowledge/entities", 201, entityRow({ id: "e9", name: "Nevada-Trümmerfeld", type: "location" })));
     openCreate();
     fireEvent.change(screen.getByTestId("entity-create-name"), {
       target: { value: "Nevada-Trümmerfeld" },
@@ -300,7 +292,7 @@ describe("EntityCreateDialog — create by hand", () => {
   });
 
   it("an HTTP failure without a coded detail speaks the catalog, not the raw message", async () => {
-    api.POST.mockResolvedValue({ data: undefined, response: ok(500) });
+    api.POST.mockResolvedValue(reply.post("/api/knowledge/entities", 500, undefined));
     openCreate();
     fireEvent.change(screen.getByTestId("entity-create-name"), {
       target: { value: "Nevada-Trümmerfeld" },
@@ -333,17 +325,7 @@ describe("EntityCreateDialog — create by hand", () => {
   });
 
   it("a coded refusal speaks the catalog and keeps the code chip", async () => {
-    api.POST.mockResolvedValue({
-      data: undefined,
-      error: {
-        detail: {
-          code: "relation-target-invalid",
-          detail: "relation row 0 names an entity outside the novel",
-          row: 0,
-        },
-      },
-      response: ok(422),
-    });
+    api.POST.mockResolvedValue(reply.post("/api/knowledge/entities", 422, { detail: { code: "relation-target-invalid", detail: "relation row 0 names an entity outside the novel", row: 0 } }));
     openCreate();
     fireEvent.change(screen.getByTestId("entity-create-name"), {
       target: { value: "Nevada-Trümmerfeld" },
@@ -379,17 +361,7 @@ describe("EntityCreateDialog — create by hand", () => {
   });
 
   it("a duplicate refusal's sent row maps to the visible row it names", async () => {
-    api.POST.mockResolvedValue({
-      data: undefined,
-      error: {
-        detail: {
-          code: "relation-duplicate",
-          detail: "relation row 1 duplicates an earlier relation",
-          row: 1,
-        },
-      },
-      response: ok(422),
-    });
+    api.POST.mockResolvedValue(reply.post("/api/knowledge/entities", 422, { detail: { code: "relation-duplicate", detail: "relation row 1 duplicates an earlier relation", row: 1 } }));
     openCreate();
     fireEvent.change(screen.getByTestId("entity-create-name"), {
       target: { value: "Nevada-Trümmerfeld" },
@@ -477,17 +449,7 @@ describe("EntityCreateDialog — create by hand", () => {
   });
 
   it("a refused and duplicated row describes both the duplicate and the failure", async () => {
-    api.POST.mockResolvedValue({
-      data: undefined,
-      error: {
-        detail: {
-          code: "relation-duplicate",
-          detail: "relation row 0 duplicates an earlier relation",
-          row: 0,
-        },
-      },
-      response: ok(422),
-    });
+    api.POST.mockResolvedValue(reply.post("/api/knowledge/entities", 422, { detail: { code: "relation-duplicate", detail: "relation row 0 duplicates an earlier relation", row: 0 } }));
     openCreate();
     fireEvent.change(screen.getByTestId("entity-create-name"), {
       target: { value: "Nevada-Trümmerfeld" },
@@ -685,10 +647,7 @@ describe("EntityCreateDialog — from the interview", () => {
   });
 
   it("save sends the locked type and the suggested parts", async () => {
-    api.POST.mockResolvedValue({
-      data: entityRow({ id: "e9", name: "Resonanz-Transponder LC-89", type: "object" }),
-      response: ok(201),
-    });
+    api.POST.mockResolvedValue(reply.post("/api/knowledge/entities", 201, entityRow({ id: "e9", name: "Resonanz-Transponder LC-89", type: "object" })));
     openInterview(INTERVIEW_PREFILL);
     expect(screen.getByTestId("entity-create-save").textContent).toContain(
       de["knowledge.create.save"],
@@ -709,10 +668,7 @@ describe("EntityCreateDialog — from the interview", () => {
   });
 
   it("a target naming one row and aliasing another stays unresolved until the writer picks", async () => {
-    api.POST.mockResolvedValue({
-      data: entityRow({ id: "e9", name: "LC-89", type: "object" }),
-      response: ok(201),
-    });
+    api.POST.mockResolvedValue(reply.post("/api/knowledge/entities", 201, entityRow({ id: "e9", name: "LC-89", type: "object" })));
     // The browser leg's collision shape: «Kavic» names the location and is
     // Mira's alias, so the typed word resolves to both rows.
     const KAVIC = entityRow({ id: "e5", name: "Kavic", type: "location" });
@@ -752,10 +708,7 @@ describe("EntityCreateDialog — from the interview", () => {
   });
 
   it("unresolved rows are counted and left out", async () => {
-    api.POST.mockResolvedValue({
-      data: entityRow({ id: "e9", name: "LC-89", type: "object" }),
-      response: ok(201),
-    });
+    api.POST.mockResolvedValue(reply.post("/api/knowledge/entities", 201, entityRow({ id: "e9", name: "LC-89", type: "object" })));
     openInterview({
       name: "LC-89",
       type: "object",

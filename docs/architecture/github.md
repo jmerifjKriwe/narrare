@@ -80,12 +80,12 @@ Three named, deliberate shapes a reader should not "fix":
 
 - **The `./` vs `$/` trade.** Every internal `uses:` is written
   `./.github/...` with a `zizmor: ignore[self-repository]` comment. zizmor
-  prefers the `$/{...}` self-repository template, but actionlint has no
-  release that knows that syntax — 1.7.12, the current release (2026-11-05),
-  still rejects it, and rhysd/actionlint#732 is open. This gate needs both
-  probes green together, so the suppressions stay. Flip to `$/` when either
-  trigger fires:
-  1. an actionlint release ships `$/` support and the pin is bumped to it, or
+  prefers the `$/{...}` self-repository template, and the pinned actionlint
+  (kjanat/actionlint 1.17.1) has not been probed for that syntax; upstream
+  rhysd/actionlint#732 is still open. This gate needs both probes green
+  together, so the suppressions stay. Flip to `$/` when either trigger fires:
+  1. the pinned actionlint is proven to accept `$/` (a local probe against
+     the tree) and the suppressions are dropped together, or
   2. `sha_pinning_required` (see settings below) rejects the `./`
      self-reference.
   The trade is commented at every site (`ci.yml`, `release-gates.yml`,
@@ -94,9 +94,13 @@ Three named, deliberate shapes a reader should not "fix":
   comment; Dependabot's weekly `github-actions` group keeps them current.
   Five values it cannot see are read from the tree by
   `scripts/check_pins.py` and reported monthly by `pins.yml` in one
-  `ci/tool-pins` issue: actionlint's version comment **and** its image
+  `ci/tool-pins` issue: actionlint's version comment **and** its GHCR image
   digest, zizmor's `version:` input, `pip-audit`, and the
-  Postgres image digest. The same monthly run now also resolves every
+  Postgres image digest. actionlint itself comes from the kjanat/actionlint
+  fork: rhysd/actionlint is dormant — 1.7.12 predates `concurrency.queue`
+  (rhysd/actionlint#657) and the author's activity is in question (#719) —
+  and the fork's 1.17.1 knows `queue: max`, verified locally. The same
+  monthly run now also resolves every
   `owner/repo@<sha>` action pin against the GitHub API, so a SHA that never
   existed (a typo, a fabricated pin) reddens the run instead of waiting for
   the next release to notice. The check is advisory; a pin it cannot read or
@@ -104,9 +108,8 @@ Three named, deliberate shapes a reader should not "fix":
   Dependabot's `github-actions` updater reads `.github/workflows/**` only
   (dependabot-core#6949), so a second entry names `/.github/actions/*` and
   keeps the composite's five pins current too.
-  The `pnpm` image digest is not in that list: it comes from ghcr, where
-  `check_pins.py` cannot ask (its registry client speaks Docker Hub, and
-  `pnpm/pnpm` has no tag there), so it moves by hand — tag and
+  The `pnpm` image digest is not in that list: `check_pins.py` asks GHCR only
+  for the actionlint image, so `pnpm/pnpm` moves by hand — tag and
   `package.json`'s `packageManager` together, because pnpm otherwise follows
   `packageManager` into the registry and the pin becomes decoration.
 - **The upgrade smoke's files, not pipes.** `container-upgrade` writes each

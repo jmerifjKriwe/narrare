@@ -8,7 +8,9 @@ unit and integration tests exist to make failures cheap to find and fix.
 - **E2E is the gate for what a user can reach.** A capability is done when a
   green E2E drives the real UI, the real backend and the real database. A
   maintainer- or developer-only tool has no user-reachable path and is tested at
-  its own layer instead. Nothing else counts as "done" for a capability.
+  its own layer instead (Owner:
+  [docs/_shared/CONSTRAINTS.md#the-nine-rules](docs/_shared/CONSTRAINTS.md#the-nine-rules),
+  rule 2). Nothing else counts as "done" for a capability.
 - **Unit and integration tests are leverage, not gates.** They exist to catch
   regressions in logic cheaply and to document intent. They do not replace E2E.
   For a maintainer-only tool they are the proof, because the E2E gate does not
@@ -47,13 +49,11 @@ unit and integration tests exist to make failures cheap to find and fix.
 E2E covers these sufficiently; adding unit tests would add maintenance cost
 without catching new failures.
 
-Maintainer- and developer-only tools — demos, generators, screenshot and
-showcase tooling, and CI hooks — expose no user-reachable path, so they get no
-E2E suite; the logic they carry ships with unit or integration tests
-(`scripts/tests/` for a script). The narrow exception is a change to
-`.github/workflows/` or `.github/actions/`, which owes the smoke suite `settings`
-(the answer `scripts/affected.py` already encodes), proof the harness runs — not
-every capability suite.
+Maintainer- and developer-only tools owe no E2E — Owner:
+[docs/_shared/CONSTRAINTS.md#the-nine-rules](docs/_shared/CONSTRAINTS.md#the-nine-rules)
+(rule 2). Test such a tool at its own layer — `scripts/tests/` for a script; a
+`.github/workflows/` or `.github/actions/` change is proved by the smoke suite
+`settings` (`scripts/affected.py` encodes the narrowing).
 
 ## Mandatory unit tests
 
@@ -82,9 +82,9 @@ Pure rendering and wiring do not require unit tests.
 - `just test-e2e` — the E2E suites the change touches (`all`, or a capability name, for more).
   Two workers when the machine has 6 GB available, one below that; the second argument
   overrides. An attached run always uses `-n 0` because one image has one database.
-
-A CI-harness change runs the smoke suite `settings`; it does not owe every
-capability suite, because it can break the harness, not a capability's code.
+  A CI-harness change owes only the smoke suite `settings` — Owner:
+  [docs/_shared/CONSTRAINTS.md#the-nine-rules](docs/_shared/CONSTRAINTS.md#the-nine-rules)
+  (rule 2), because it can break the harness, not a capability's code.
 - `just test-e2e-file <path|node>` — one E2E file or node, with the suite's marker and
   timeout and no resolver: the inner loop for a browser test (`--lf` passes through;
   just joins the arguments unquoted, so a `-k` selection must be a single word).
@@ -114,8 +114,9 @@ development switch `NARRE_ALLOW_FAKE=1` (`app/conftest.py`); a stack without the
 switch is the honest-state leg, where every AI surface reports that no model is
 configured.
 
-All of them must pass. No new gate or
-tool is introduced by this document — it states expectations, not mechanisms.
+All of them must pass. No new gate or tool is introduced here: it states
+expectations, not mechanisms. Adding a gate is governed by
+[docs/_shared/CONSTRAINTS.md#changing-a-rule](docs/_shared/CONSTRAINTS.md#changing-a-rule).
 
 ## Data and fixtures
 
@@ -156,9 +157,9 @@ When reviewing a change, check:
 - [ ] No database mock was introduced.
 - [ ] E2E still passes for touched capabilities.
 - [ ] Frontend changes that add state have corresponding vitest coverage.
-- [ ] No E2E was added for a maintainer- or developer-only tool; its proof is a
-      unit or integration test.
-- [ ] A CI-harness change ran the smoke suite, not every capability suite.
+- [ ] Maintainer-tool proof follows rule 2 — Owner:
+      [docs/_shared/CONSTRAINTS.md#the-nine-rules](docs/_shared/CONSTRAINTS.md#the-nine-rules)
+      (no E2E for such a tool; smoke suite `settings` only for a CI-harness change).
 - [ ] A suite that serves a fake sets `NARRE_ALLOW_FAKE=1`; a stack without
       the switch is the honest-state leg.
 

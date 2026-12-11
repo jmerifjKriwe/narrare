@@ -28,15 +28,16 @@ vi.mock("@shell/lib/api/client", () => ({
   client: { GET: vi.fn(), POST: vi.fn(), PATCH: vi.fn(), PUT: vi.fn(), DELETE: vi.fn() },
 }));
 
-import { client, type Entity, type Relation } from "@shell/lib/api/client";
+import { type Entity, type Relation } from "@shell/lib/api/client";
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
+import { apiMock, reply } from "@shell/lib/test/api";
 import { ToastProvider } from "@shell/ui/toast";
 import { de, en, fr, merged } from "@shell/lib/test/catalogs";
 
 import { DossiersPage } from "./DossiersPage";
 
-const api = client as unknown as Record<"GET" | "POST" | "DELETE", ReturnType<typeof vi.fn>>;
+const api = apiMock();
 
 // Disabled features carry a status, never a future promise (#979): the six
 // remaining placeholder keys all say the feature is unavailable now.
@@ -87,9 +88,6 @@ const NOVEL_ID = "11111111-1111-1111-1111-111111111111";
 const DOSSIERS_PATH = "/novels/$novelId/knowledge/dossiers";
 const GRAPH_PATH = "/novels/$novelId/knowledge/graph";
 
-function ok(): Response {
-  return new Response(null, { status: 200 });
-}
 
 function entityRow(overrides: Partial<Entity> & { id: string; name: string }): Entity {
   return {
@@ -132,12 +130,12 @@ const R3 = relationRow({ id: "r3", from_entity_id: "e2", to_entity_id: "e3", rel
 let entities: Entity[];
 let relations: Relation[];
 
-function baseGet(path: string): Promise<{ data: unknown; response: Response }> {
+function baseGet(path: string) {
   if (path === "/api/knowledge/novels/{novel_id}/entities") {
-    return Promise.resolve({ data: entities, response: ok() });
+    return Promise.resolve(reply.get("/api/knowledge/novels/{novel_id}/entities", 200, entities));
   }
   if (path === "/api/knowledge/novels/{novel_id}/relations") {
-    return Promise.resolve({ data: relations, response: ok() });
+    return Promise.resolve(reply.get("/api/knowledge/novels/{novel_id}/relations", 200, relations));
   }
   throw new Error(`unexpected GET: ${path}`);
 }
@@ -419,7 +417,7 @@ describe("a card opens the shared dossier — one component, two homes", () => {
   });
 
   it("an entity delete folds the dossier and lands focus on the dossiers page", async () => {
-    api.DELETE.mockResolvedValue({ data: undefined, response: new Response(null, { status: 204 }) });
+    api.DELETE.mockResolvedValue(reply.delete("/api/knowledge/entities/{entity_id}", 204, undefined));
     await renderDossiers();
     const cards = await screen.findAllByTestId("dossier-card");
     fireEvent.click(within(cards[0]).getByRole("button"));
@@ -447,10 +445,7 @@ describe("the new-dossier door and the honest gaps", () => {
   });
 
   it("a saved row confirms in the shell's toast with its landed relation count", async () => {
-    api.POST.mockResolvedValue({
-      data: entityRow({ id: "e9", name: "Nebelhaus", type: "location" }),
-      response: new Response(null, { status: 201 }),
-    });
+    api.POST.mockResolvedValue(reply.post("/api/knowledge/entities", 201, entityRow({ id: "e9", name: "Nebelhaus", type: "location" })));
     await renderDossiers();
     await screen.findAllByTestId("dossier-card");
     fireEvent.click(screen.getByRole("button", { name: de["knowledge.dossiers.newDossier"] }));
@@ -589,7 +584,7 @@ describe("the honest states", () => {
   });
 
   it("a pending ask shows the loading face, never an invented cast", async () => {
-    let resolveEntities: (value: { data: Entity[]; response: Response }) => void = () => {};
+    let resolveEntities: (value: ReturnType<typeof reply.get<"/api/knowledge/novels/{novel_id}/entities", 200>>) => void = () => {};
     api.GET.mockImplementation((path: string) => {
       if (path === "/api/knowledge/novels/{novel_id}/entities") {
         return new Promise((resolve) => {
@@ -601,14 +596,14 @@ describe("the honest states", () => {
     await renderDossiers();
     expect(await screen.findByTestId("dossiers-loading")).toBeTruthy();
     expect(screen.queryByTestId("dossier-card")).toBeNull();
-    resolveEntities({ data: [MAYA], response: ok() });
+    resolveEntities(reply.get("/api/knowledge/novels/{novel_id}/entities", 200, [MAYA]));
     expect(await screen.findByTestId("dossier-card")).toBeTruthy();
   });
 
   it("an unavailable cast names itself and offers the retry", async () => {
     api.GET.mockImplementation((path: string) => {
       if (path === "/api/knowledge/novels/{novel_id}/entities") {
-        return Promise.resolve({ data: undefined, response: new Response(null, { status: 500 }) });
+        return Promise.resolve(reply.get("/api/knowledge/novels/{novel_id}/entities", 500, undefined));
       }
       return baseGet(path);
     });
@@ -626,7 +621,7 @@ describe("the honest states", () => {
     api.GET.mockImplementation((path: string) => {
       asked.push(path);
       if (path === "/api/knowledge/novels/{novel_id}/relations") {
-        return Promise.resolve({ data: undefined, response: new Response(null, { status: 500 }) });
+        return Promise.resolve(reply.get("/api/knowledge/novels/{novel_id}/relations", 500, undefined));
       }
       return baseGet(path);
     });
@@ -677,7 +672,7 @@ describe("the subbar stands in every state — the sibling doors never vanish (P
   it("the failed face keeps the doors — the outage answer still navigates", async () => {
     api.GET.mockImplementation((path: string) => {
       if (path === "/api/knowledge/novels/{novel_id}/entities") {
-        return Promise.resolve({ data: undefined, response: new Response(null, { status: 500 }) });
+        return Promise.resolve(reply.get("/api/knowledge/novels/{novel_id}/entities", 500, undefined));
       }
       return baseGet(path);
     });

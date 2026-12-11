@@ -31,6 +31,7 @@ from app.capabilities.writing.e2e.helpers import (
 )
 from app.kernel.testing.a11y import assert_accessible
 from app.kernel.testing.stack import API_URL, WEB_URL
+from app.kernel.testing.texts import t
 
 if TYPE_CHECKING:
     from app.kernel.testing.stack import Stack
@@ -38,7 +39,9 @@ if TYPE_CHECKING:
 pytestmark = [pytest.mark.e2e, pytest.mark.timeout(240)]
 
 BASE = WEB_URL
-PROSE = "Szenenprosa"  # the textbox's accessible name (editor.proseLabel)
+PROSE = t(
+    "writing.workspace.editor.proseLabel"
+)  # the textbox's accessible name (editor.proseLabel)
 # The E2E checkout drives Linux/Windows chromium: the platform modifier label
 # the toggles draw is splitShortcutLabel's non-Apple branch ("Ctrl"), like the
 # German UI strings above assume the default locale.
@@ -53,7 +56,7 @@ def _seed_scene(title: str = "Die Szene", body: str = "") -> tuple[str, str]:
     return str(novel["id"]), str(scene["id"])
 
 
-CONFLICT_NOTE = "In einem anderen Tab geändert — deine Fassung steht noch hier."
+CONFLICT_NOTE = t("writing.workspace.foot.conflict")
 
 
 def _stored_body(scene_id: str) -> str:
@@ -156,7 +159,9 @@ def _rail(page: Page) -> Locator:
     """The icon rail's aside — the one that owns the Navigation landmark.
     The sync foot sits beside the nav, not inside it, so the landmark alone
     cannot scope the rail's save face."""
-    return page.locator("aside").filter(has=page.get_by_role("navigation", name="Navigation"))
+    return page.locator("aside").filter(
+        has=page.get_by_role("navigation", name=t("shell.nav.label"))
+    )
 
 
 def _scene_rows(page: Page) -> Locator:
@@ -196,7 +201,7 @@ def _confirm_split(page: Page, scene_id: str, title: str) -> str:
             response.url.endswith(f"/scenes/{scene_id}/split") and response.request.method == "POST"
         )
     ) as answer:
-        panel.get_by_role("button", name="Szene teilen").click()
+        panel.get_by_role("button", name=t("writing.workspace.split.confirm")).click()
     assert answer.value.ok
     return str(answer.value.json()["created"]["id"])
 
@@ -216,30 +221,32 @@ def test_typing_autosaves_and_survives_a_reload(page: Page, installed: Stack) ->
     _open(page, novel_id)
 
     # A clean workspace rests at the green face before a word is typed.
-    expect(page.get_by_text("Automatisch gesichert")).to_be_visible()
-    expect(page.locator("header").get_by_text("Gespeichert")).to_be_visible()
+    expect(page.get_by_text(t("writing.workspace.foot.saved"))).to_be_visible()
+    expect(page.locator("header").get_by_text(t("shell.rail.saved"))).to_be_visible()
 
     with page.expect_response(
         lambda r: f"/api/writing/scenes/{scene_id}" in r.url and r.request.method == "PUT"
     ) as saved:
         _type(page, "Der erste Satz.")
         # The engaged indicator stands while the debounce runs (Kachel 9's pill).
-        expect(page.get_by_text("Ungesicherte Änderungen")).to_be_visible()
+        expect(page.get_by_text(t("writing.workspace.ribbon.unsaved"))).to_be_visible()
         # The saving face on all three surfaces the one owner feeds — the
         # foot, the topbar chip and the rail's sync label (the collapsed
         # rail keeps its label in the DOM): one status, three faces, never
-        # a disagreement, proven in the same debounce window.
-        expect(page.get_by_text("Sicherung läuft …", exact=True)).to_have_count(3)
+        # a disagreement, proven in the same debounce window. The foot's
+        # key is foot.saving; topbar and rail share shell.rail.saving
+        # (identical values in de/en/fr), so one lookup counts all three.
+        expect(page.get_by_text(t("writing.workspace.foot.saving"), exact=True)).to_have_count(3)
     assert saved.value.ok
 
     # The landed save: the foot's live count, the green faces, no failure.
     expect(page.get_by_text("3 Wörter im Gesamtabschnitt")).to_be_visible()
-    expect(page.get_by_text("Automatisch gesichert")).to_be_visible()
-    expect(page.locator("header").get_by_text("Gespeichert")).to_be_visible()
-    expect(page.get_by_text("Ungesicherte Änderungen")).to_have_count(0)
+    expect(page.get_by_text(t("writing.workspace.foot.saved"))).to_be_visible()
+    expect(page.locator("header").get_by_text(t("shell.rail.saved"))).to_be_visible()
+    expect(page.get_by_text(t("writing.workspace.ribbon.unsaved"))).to_have_count(0)
     # The rail's sync face rests green beside the chip — its label rides
     # collapsed in the DOM; the hover reveal is styling, not wiring.
-    expect(_rail(page).get_by_text("Gespeichert", exact=True)).to_have_count(1)
+    expect(_rail(page).get_by_text(t("shell.rail.saved"), exact=True)).to_have_count(1)
     # The tree's scene count follows the saved row (the invalidation family).
     expect(page.get_by_text("3 W.").first).to_be_visible()
 
@@ -259,24 +266,22 @@ def test_a_refused_save_is_named_and_retries(page: Page, installed: Stack) -> No
     installed.stop_api()
     try:
         _type(page, "Den niemand speichert.")
-        expect(page.get_by_text("Automatische Sicherung fehlgeschlagen")).to_be_visible(
-            timeout=10_000
-        )
-        expect(page.get_by_text("Wiederholen")).to_be_visible()
-        expect(page.locator("header").get_by_text("Sicherung fehlgeschlagen")).to_be_visible()
-        expect(page.get_by_text("Automatisch gesichert")).to_have_count(0)
+        expect(page.get_by_text(t("writing.workspace.foot.failed"))).to_be_visible(timeout=10_000)
+        expect(page.get_by_text(t("writing.workspace.foot.retry"))).to_be_visible()
+        expect(page.locator("header").get_by_text(t("shell.rail.failed"))).to_be_visible()
+        expect(page.get_by_text(t("writing.workspace.foot.saved"))).to_have_count(0)
         # The rail's sync face wears the refusal beside the chip — the
         # third surface of the one owner, on the failure state too.
-        expect(_rail(page).get_by_text("Sicherung fehlgeschlagen", exact=True)).to_have_count(1)
+        expect(_rail(page).get_by_text(t("shell.rail.failed"), exact=True)).to_have_count(1)
         # The failure face clears the axe floor before the retry.
         assert_accessible(page)
     finally:
         installed.start_api()
 
     # The retry re-sends the body still held in the editor.
-    page.get_by_role("button", name="Wiederholen").click()
-    expect(page.get_by_text("Automatisch gesichert")).to_be_visible(timeout=10_000)
-    expect(page.locator("header").get_by_text("Gespeichert")).to_be_visible()
+    page.get_by_role("button", name=t("writing.workspace.foot.retry")).click()
+    expect(page.get_by_text(t("writing.workspace.foot.saved"))).to_be_visible(timeout=10_000)
+    expect(page.locator("header").get_by_text(t("shell.rail.saved"))).to_be_visible()
 
     page.reload()
     expect(page.get_by_role("textbox", name=PROSE)).to_contain_text("Den niemand speichert.")
@@ -309,7 +314,7 @@ def test_a_second_tabs_save_refuses_the_stale_body_and_the_overwrite_lands(
     # The refusal is named beside the text; the generic failure sentence
     # would hide the cause and does not stand in for it.
     expect(page.get_by_text(CONFLICT_NOTE)).to_be_visible(timeout=10_000)
-    expect(page.get_by_text("Automatische Sicherung fehlgeschlagen")).to_have_count(0)
+    expect(page.get_by_text(t("writing.workspace.foot.failed"))).to_have_count(0)
     # The draft is still in the editor, the row still the other tab's words.
     expect(page.get_by_role("textbox", name=PROSE)).to_contain_text("Aus diesem Tab.")
     assert _stored_body(scene_id) == "Aus dem anderen Tab."
@@ -351,8 +356,8 @@ def test_a_second_tabs_save_refuses_the_stale_body_and_the_overwrite_lands(
             page.set_viewport_size(wide)
 
     # The one door: the named overwrite lands this page's words.
-    page.get_by_role("button", name="Trotzdem speichern").click()
-    expect(page.get_by_text("Automatisch gesichert")).to_be_visible(timeout=10_000)
+    page.get_by_role("button", name=t("writing.workspace.foot.overwrite")).click()
+    expect(page.get_by_text(t("writing.workspace.foot.saved"))).to_be_visible(timeout=10_000)
     await_stored_body(scene_id, "Aus diesem Tab.")
 
     page.reload()
@@ -376,27 +381,25 @@ def test_leaving_with_a_failed_save_asks_first(page: Page, installed: Stack) -> 
     installed.stop_api()
     try:
         _type(page, "Bleibt hier.")
-        expect(page.get_by_text("Automatische Sicherung fehlgeschlagen")).to_be_visible(
-            timeout=10_000
-        )
+        expect(page.get_by_text(t("writing.workspace.foot.failed"))).to_be_visible(timeout=10_000)
 
         # A scene switch flushes, fails, asks. Bleiben keeps the scene + text.
         page.get_by_role("button", name=re.compile("Szene 1 · Die erste")).click()
         guard = page.get_by_role("alertdialog")
         expect(guard).to_be_visible(timeout=10_000)
-        expect(guard.get_by_text("Ungesicherte Änderungen verlassen?")).to_be_visible()
+        expect(guard.get_by_text(t("writing.workspace.guard.title"))).to_be_visible()
         assert_accessible(page)
-        guard.get_by_role("button", name="Bleiben").click()
+        guard.get_by_role("button", name=t("writing.workspace.guard.stay")).click()
         expect(guard).to_have_count(0)
         expect(page.get_by_role("heading", name="Die zweite", exact=True)).to_be_visible()
         expect(page.get_by_role("textbox", name=PROSE)).to_contain_text("Bleibt hier.")
 
         # A route leave (the topbar's brand link, named Atelier on every
         # face — #1027) asks the same way.
-        page.locator("header").get_by_role("link", name="Atelier").click()
+        page.locator("header").get_by_role("link", name=t("shell.topbar.atelier")).click()
         guard = page.get_by_role("alertdialog")
         expect(guard).to_be_visible(timeout=10_000)
-        guard.get_by_role("button", name="Bleiben").click()
+        guard.get_by_role("button", name=t("writing.workspace.guard.stay")).click()
         expect(guard).to_have_count(0)
         expect(page.get_by_role("heading", name="Die zweite", exact=True)).to_be_visible()
 
@@ -404,7 +407,7 @@ def test_leaving_with_a_failed_save_asks_first(page: Page, installed: Stack) -> 
         page.get_by_role("button", name=re.compile("Szene 1 · Die erste")).click()
         guard = page.get_by_role("alertdialog")
         expect(guard).to_be_visible(timeout=10_000)
-        guard.get_by_role("button", name="Verwerfen und verlassen").click()
+        guard.get_by_role("button", name=t("writing.workspace.guard.discard")).click()
         expect(page.get_by_role("heading", name="Die erste", exact=True)).to_be_visible()
         expect(guard).to_have_count(0)
     finally:
@@ -440,9 +443,7 @@ def test_closing_a_tab_with_a_failed_save_asks(page: Page, installed: Stack) -> 
     installed.stop_api()
     try:
         _type(page, "Nicht verlieren.")
-        expect(page.get_by_text("Automatische Sicherung fehlgeschlagen")).to_be_visible(
-            timeout=10_000
-        )
+        expect(page.get_by_text(t("writing.workspace.foot.failed"))).to_be_visible(timeout=10_000)
         # The reload leaves the page; the browser's own dialog answers for the
         # text that never reached the server. Accepting lets it through; the
         # fresh page loads against the stopped service and names it.
@@ -465,17 +466,15 @@ def test_the_dark_editor_face_clears_the_axe_floor(page: Page, installed: Stack)
         lambda r: f"/api/writing/scenes/{scene_id}" in r.url and r.request.method == "PUT"
     ):
         _type(page, "Im Dunkeln geschrieben.")
-    expect(page.get_by_text("Automatisch gesichert")).to_be_visible()
+    expect(page.get_by_text(t("writing.workspace.foot.saved"))).to_be_visible()
     assert_accessible(page)
 
     # The dark failure face and the amber pill clear the same floor.
     installed.stop_api()
     try:
         _type(page, " Und ein Wort zu viel.")
-        expect(page.get_by_text("Automatische Sicherung fehlgeschlagen")).to_be_visible(
-            timeout=10_000
-        )
-        expect(page.get_by_text("Ungesicherte Änderungen")).to_be_visible()
+        expect(page.get_by_text(t("writing.workspace.foot.failed"))).to_be_visible(timeout=10_000)
+        expect(page.get_by_text(t("writing.workspace.ribbon.unsaved"))).to_be_visible()
         assert_accessible(page)
     finally:
         installed.start_api()
@@ -736,7 +735,11 @@ def test_paste_and_drop_normalize_with_a_visible_report(page: Page, installed: S
     _paste(page, "# Kapitel\n\n- eins\n- zwei\n\n`code`\n\n[Site](https://example.com)")
     report = page.get_by_test_id("paste-report")
     expect(report).to_be_visible()
-    for label in ("Überschrift", "Inline-Code", "Link"):
+    for label in (
+        t("writing.workspace.editor.pasteConstruct.heading"),
+        t("writing.workspace.editor.pasteConstruct.code"),
+        t("writing.workspace.editor.pasteConstruct.link"),
+    ):
         expect(report).to_contain_text(label)
     expect(report).not_to_contain_text("Liste")
     expect(box).not_to_contain_text("#")
@@ -753,7 +756,7 @@ def test_paste_and_drop_normalize_with_a_visible_report(page: Page, installed: S
     _drop(page, "## Szene\n\nText.")
     drop_report = page.get_by_test_id("paste-report")
     expect(drop_report).to_be_visible()
-    expect(drop_report).to_contain_text("Überschrift")
+    expect(drop_report).to_contain_text(t("writing.workspace.editor.pasteConstruct.heading"))
     expect(box).not_to_contain_text("##")
     expect(box).to_contain_text("Szene")
     for _ in range(50):
@@ -835,10 +838,12 @@ def test_the_hash_accelerator_previews_and_creates_nothing_until_confirmed(
 
     panel = _start_hash_split(page)
     expect(panel).to_have_attribute("aria-label", "Szene teilen")
-    expect(panel.get_by_test_id("scene-split-preview")).to_contain_text("Unbenannte Szene")
+    expect(panel.get_by_test_id("scene-split-preview")).to_contain_text(
+        t("writing.workspace.split.titlePlaceholder")
+    )
     expect(rows).to_have_count(1)
 
-    panel.get_by_role("button", name="Abbrechen").click()
+    panel.get_by_role("button", name=t("writing.workspace.split.cancel")).click()
     expect(panel).to_have_count(0)
     box = page.get_by_role("textbox", name=PROSE)
     marker = _marker_paragraph(page)
@@ -872,7 +877,7 @@ def test_escape_cancels_the_split_and_returns_focus_to_the_prose(
     novel_id, scene_id = _seed_scene(body="Vorher.\n\nNachher.")
     _open(page, novel_id)
     panel = _start_hash_split(page)
-    expect(panel.get_by_label("Titel der neuen Szene")).to_be_focused()
+    expect(panel.get_by_label(t("writing.workspace.split.titleLabel"))).to_be_focused()
 
     page.keyboard.press("Escape")
     expect(panel).to_have_count(0)
@@ -933,7 +938,7 @@ def test_the_split_undo_restores_the_original_scene(page: Page, installed: Stack
             and response.request.method == "POST"
         )
     ) as undone:
-        offer.get_by_role("button", name="Teilen rückgängig").click()
+        offer.get_by_role("button", name=t("writing.workspace.split.undoAction")).click()
     assert undone.value.ok
 
     expect(offer).to_have_count(0)
@@ -962,15 +967,17 @@ def test_the_scene_menu_and_shortcut_reach_the_split(page: Page, installed: Stac
     _open(page, novel_id)
 
     row = page.get_by_test_id(f"tree-scene-{scene_id}")
-    row.get_by_role("button", name="Szenen-Optionen").click()
-    menu = page.get_by_role("dialog", name="Szenen-Optionen")
+    row.get_by_role("button", name=t("writing.workspace.tree.sceneOptions")).click()
+    menu = page.get_by_role("dialog", name=t("writing.workspace.tree.sceneOptions"))
     expect(menu).to_be_visible()
-    menu.get_by_role("button", name="Szene teilen").click()
+    menu.get_by_role("button", name=t("writing.workspace.tree.splitScene")).click()
     panel = _split_panel(page)
     expect(panel).to_be_visible()
-    expect(panel.get_by_test_id("scene-split-preview")).to_contain_text("Unbenannte Szene")
+    expect(panel.get_by_test_id("scene-split-preview")).to_contain_text(
+        t("writing.workspace.split.titlePlaceholder")
+    )
     assert_accessible(page)
-    panel.get_by_role("button", name="Abbrechen").click()
+    panel.get_by_role("button", name=t("writing.workspace.split.cancel")).click()
     expect(panel).to_have_count(0)
 
     box = page.get_by_role("textbox", name=PROSE)
@@ -981,9 +988,9 @@ def test_the_scene_menu_and_shortcut_reach_the_split(page: Page, installed: Stac
     # The shortcut carries the caret's block into the command, but the spec
     # fixes only the title input as the preview's source — not a visual
     # default — so the leg pins the panel/input state.
-    expect(panel.get_by_label("Titel der neuen Szene")).to_be_visible()
+    expect(panel.get_by_label(t("writing.workspace.split.titleLabel"))).to_be_visible()
     assert_accessible(page)
-    panel.get_by_role("button", name="Abbrechen").click()
+    panel.get_by_role("button", name=t("writing.workspace.split.cancel")).click()
     expect(panel).to_have_count(0)
     expect(_scene_rows(page)).to_have_count(1)
     assert _stored_scene_count(novel_id) == 1
@@ -1000,7 +1007,7 @@ def test_pasting_a_hash_line_never_opens_the_split(page: Page, installed: Stack)
     expect(_split_panel(page)).to_have_count(0)
     report = page.get_by_test_id("paste-report")
     expect(report).to_be_visible()
-    expect(report).to_contain_text("Überschrift")
+    expect(report).to_contain_text(t("writing.workspace.editor.pasteConstruct.heading"))
     expect(box).to_contain_text("Titel")
     expect(box).not_to_contain_text("##")
     await_stored_body(scene_id, "Titel")
@@ -1028,8 +1035,8 @@ def test_the_floating_control_toggles_presses_and_clears_axe_in_both_themes(
     novel_id, scene_id = _seed_scene()
     _open(page, novel_id)
     box = page.get_by_role("textbox", name=PROSE)
-    bar = page.get_by_role("toolbar", name="Textformatierung")
-    block_row = page.get_by_role("group", name="Blockformatierung")
+    bar = page.get_by_role("toolbar", name=t("writing.workspace.editor.formatting"))
+    block_row = page.get_by_role("group", name=t("writing.workspace.editor.blockFormatting"))
     note = page.get_by_test_id("editor-read-only-note")
 
     # The sentence, caret at its end: an empty selection floats no bar, and
@@ -1076,8 +1083,8 @@ def test_the_floating_control_toggles_presses_and_clears_axe_in_both_themes(
     # Ctrl+I presses the drafted face; the pointer click on Fett joins bold
     # without dropping the selection (the bar takes the mousedown, the prose
     # keeps it). The stored span is the underscore-safe both-marks form.
-    italic_button = bar.get_by_role("button", name="Kursiv")
-    bold_button = bar.get_by_role("button", name="Fett")
+    italic_button = bar.get_by_role("button", name=t("writing.workspace.editor.italic"))
+    bold_button = bar.get_by_role("button", name=t("writing.workspace.editor.bold"))
     page.keyboard.press("Control+i")
     expect(italic_button).to_have_attribute("aria-pressed", "true")
     bold_button.click()
@@ -1117,9 +1124,9 @@ def test_the_floating_control_toggles_presses_and_clears_axe_in_both_themes(
     page.reload()
     expect(page.locator("html")).to_have_attribute("data-theme", "dark")
     box = page.get_by_role("textbox", name=PROSE)
-    bar = page.get_by_role("toolbar", name="Textformatierung")
-    italic_button = bar.get_by_role("button", name="Kursiv")
-    bold_button = bar.get_by_role("button", name="Fett")
+    bar = page.get_by_role("toolbar", name=t("writing.workspace.editor.formatting"))
+    italic_button = bar.get_by_role("button", name=t("writing.workspace.editor.italic"))
+    bold_button = bar.get_by_role("button", name=t("writing.workspace.editor.bold"))
     # The reloaded document reads the marks back; the same span takes the
     # same character steps from the caret's fresh start.
     for _ in range(10):
@@ -1143,10 +1150,10 @@ def test_the_floating_control_toggles_presses_and_clears_axe_in_both_themes(
     panel = _split_panel(page)
     expect(panel).to_be_visible()
     expect(note).to_be_visible()
-    expect(note).to_have_text("Nur lesen — diese Szene ist gesperrt")
+    expect(note).to_have_text(t("writing.workspace.editor.readOnly"))
     expect(bar).to_have_count(0)
     expect(block_row).to_have_count(0)
-    panel.get_by_role("button", name="Abbrechen").click()
+    panel.get_by_role("button", name=t("writing.workspace.split.cancel")).click()
     expect(panel).to_have_count(0)
 
     # Zen draws no formatting chrome in all three presets — no toolbar role
@@ -1155,10 +1162,18 @@ def test_the_floating_control_toggles_presses_and_clears_axe_in_both_themes(
     page.keyboard.press("F9")
     room = page.get_by_test_id("zen-mode")
     expect(room).to_be_visible()
-    for preset in ("Absatz-Fokus", "Satz-Fokus", "Normal"):
+    for preset in (
+        t("writing.workspace.zen.focus.paragraph"),
+        t("writing.workspace.zen.focus.sentence"),
+        t("writing.workspace.zen.focus.normal"),
+    ):
         room.get_by_role("button", name=preset, exact=True).click()
-        expect(page.get_by_role("toolbar", name="Textformatierung")).to_have_count(0)
-        expect(page.get_by_role("group", name="Blockformatierung")).to_have_count(0)
+        expect(
+            page.get_by_role("toolbar", name=t("writing.workspace.editor.formatting"))
+        ).to_have_count(0)
+        expect(
+            page.get_by_role("group", name=t("writing.workspace.editor.blockFormatting"))
+        ).to_have_count(0)
     zen_box = room.get_by_role("textbox", name=PROSE)
     zen_box.click()
     page.keyboard.press("Control+End")

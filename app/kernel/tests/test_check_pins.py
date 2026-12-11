@@ -1,6 +1,8 @@
 """The pin check reads every pin from the tree, and its comparisons bite."""
 
+import json
 import re
+import urllib.request
 from collections import Counter
 from dataclasses import replace
 from pathlib import Path
@@ -775,3 +777,102 @@ def test_compare_ignores_the_v_prefix(current: str, upstream: str, is_behind: bo
 def test_a_changed_digest_is_behind() -> None:
     assert check_pins.compare("sha256:aaa", "sha256:bbb")
     assert not check_pins.compare("sha256:aaa", "sha256:aaa")
+
+
+class _FakeHTTPResponse:
+    """The parts of the urlopen response `_ghcr_digest` reads: a JSON body and headers."""
+
+    def __init__(self, payload: object = None, headers: dict[str, str] | None = None) -> None:
+        self._payload = payload
+        self.headers = headers or {}
+
+    def __enter__(self) -> _FakeHTTPResponse:
+        return self
+
+    def __exit__(self, *exc: object) -> bool:
+        return False
+
+    def read(self) -> bytes:
+        return json.dumps(self._payload).encode("utf-8")
+
+
+def _ghcr_pin() -> check_pins.Pin:
+    return next(pin for pin in check_pins.PINS if pin.name == "actionlint-digest")
+
+
+def test_the_ghcr_digest_reads_the_manifest_header(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The token request carries the repository scope; the manifest HEAD answers the digest."""
+    digest = "sha256:" + "a" * 64
+    requests: list[str | urllib.request.Request] = []
+
+    def fake_urlopen(request: str | urllib.request.Request, timeout: float) -> _FakeHTTPResponse:
+        requests.append(request)
+        if isinstance(request, str):
+            return _FakeHTTPResponse({"token": "pull-token"})
+        return _FakeHTTPResponse(headers={"Docker-Content-Digest": digest})
+
+    monkeypatch.setattr(check_pins.urllib.request, "urlopen", fake_urlopen)
+
+    assert check_pins.latest(_ghcr_pin(), {"actionlint": "1.17.1"}) == digest
+    assert requests[0] == "https://ghcr.io/token?scope=repository:kjanat/actionlint:pull"
+    manifest = requests[1]
+    assert isinstance(manifest, urllib.request.Request)
+    assert manifest.full_url == f"{check_pins.GHCR}/kjanat/actionlint/manifests/1.17.1"
+    assert manifest.get_method() == "HEAD"
+    assert manifest.get_header("Authorization") == "Bearer pull-token"
+
+
+def test_the_ghcr_token_endpoint_without_a_token_is_an_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def fake_urlopen(request: str | urllib.request.Request, timeout: float) -> _FakeHTTPResponse:
+        return _FakeHTTPResponse({"token": ""})
+
+    monkeypatch.setattr(check_pins.urllib.request, "urlopen", fake_urlopen)
+
+    with pytest.raises(check_pins.PinError, match="token endpoint answered without a token"):
+        check_pins.latest(_ghcr_pin(), {"actionlint": "1.17.1"})
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [{}, {"Docker-Content-Digest": "md5:not-a-digest"}],
+    ids=["missing", "not-sha256"],
+)
+def test_a_ghcr_manifest_without_a_sha256_digest_is_an_error(
+    monkeypatch: pytest.MonkeyPatch, headers: dict[str, str]
+) -> None:
+    def fake_urlopen(request: str | urllib.request.Request, timeout: float) -> _FakeHTTPResponse:
+        if isinstance(request, str):
+            return _FakeHTTPResponse({"token": "pull-token"})
+        return _FakeHTTPResponse(headers=headers)
+
+    monkeypatch.setattr(check_pins.urllib.request, "urlopen", fake_urlopen)
+
+    with pytest.raises(check_pins.PinError, match="answered without a digest"):
+        check_pins.latest(_ghcr_pin(), {"actionlint": "1.17.1"})
+
+
+def test_a_failed_ghcr_lookup_is_a_pin_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    def fake_urlopen(request: str | urllib.request.Request, timeout: float) -> _FakeHTTPResponse:
+        raise OSError("connection refused")
+
+    monkeypatch.setattr(check_pins.urllib.request, "urlopen", fake_urlopen)
+
+    with pytest.raises(check_pins.PinError, match="lookup failed: connection refused"):
+        check_pins.latest(_ghcr_pin(), {"actionlint": "1.17.1"})
+
+
+def test_latest_asks_ghcr_for_the_version_tag(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A GHCR pin resolves its "@" tag from the version pin, then reads that tag's digest."""
+    pin = _ghcr_pin()
+    asked: dict[str, str] = {}
+
+    def fake_digest(image: str, tag: str) -> str:
+        asked.update(image=image, tag=tag)
+        return "sha256:" + "b" * 64
+
+    monkeypatch.setattr(check_pins, "_ghcr_digest", fake_digest)
+
+    assert check_pins.latest(pin, {"actionlint": "1.17.1"}) == "sha256:" + "b" * 64
+    assert asked == {"image": "kjanat/actionlint", "tag": "1.17.1"}

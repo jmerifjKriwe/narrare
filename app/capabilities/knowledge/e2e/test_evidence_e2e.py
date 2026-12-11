@@ -50,6 +50,7 @@ from app.kernel.testing.a11y import assert_accessible
 from app.kernel.testing.db_rows import rows
 from app.kernel.testing.jobs import wait_for_job
 from app.kernel.testing.stack import API_URL
+from app.kernel.testing.texts import t
 
 if TYPE_CHECKING:
     from app.kernel.testing.stack import Stack
@@ -103,7 +104,7 @@ def _run_check(page: Page) -> str:
     with page.expect_response(
         lambda r: "/api/knowledge/consistency/" in r.url and r.request.method == "POST"
     ) as accepted:
-        page.get_by_role("button", name="Konsistenz prüfen").click()
+        page.get_by_role("button", name=t("knowledge.dock.check")).click()
     job_id: str = accepted.value.json()["job_id"]
     return job_id
 

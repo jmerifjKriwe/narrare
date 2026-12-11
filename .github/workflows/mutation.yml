@@ -31,6 +31,16 @@ on:
         type: string
         required: false
 
+# One slice at a time: a dispatch waits behind the monthly run instead of
+# cancelling it, because a cancelled slice leaves no report and the rotation
+# has still used its turn. `queue: max` keeps up to 100 pending runs in FIFO
+# order — without it a second pending dispatch would replace the first, and an
+# explicitly chosen slice would be lost.
+concurrency:
+  group: mutation
+  cancel-in-progress: false
+  queue: max
+
 # Deny by default: the jobs below grant the one scope they use.
 permissions: {}
 

@@ -17,6 +17,7 @@ from playwright.sync_api import Page, expect
 
 from app.kernel.db import testsupport
 from app.kernel.testing.stack import API_URL, WEB_URL
+from app.kernel.testing.texts import t
 
 DATABASE = testsupport.test_database("narrare_v2_settings_e2e")
 
@@ -280,7 +281,7 @@ def goto_settings(page: Page) -> Page:
 
 
 # The AI page's hero heading (de-DE context) — the ready face leans on it.
-AI_HEADING_DE = "KI-Regeln & Modell-Architektur"
+AI_HEADING_DE = t("settings.ai.heading")
 
 
 def goto_ai_rules(page: Page) -> Page:
@@ -297,7 +298,7 @@ def expect_ai_rules(page: Page) -> None:
     (the provider section's heading is behind the read gate)."""
     expect(page.get_by_test_id("ai-rules-page")).to_be_visible()
     expect(page.get_by_role("heading", name=AI_HEADING_DE)).to_be_visible()
-    expect(page.get_by_role("heading", name="1. Provider & Schnittstellen")).to_be_visible()
+    expect(page.get_by_role("heading", name=t("settings.ai.section.providers"))).to_be_visible()
 
 
 def expect_settings(page: Page) -> None:

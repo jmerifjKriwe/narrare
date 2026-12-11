@@ -34,7 +34,7 @@ if TYPE_CHECKING:
     from playwright.sync_api import Locator, Page
 
 
-CHAPTER_IDS = ("storyboard", "remap", "scene_plan", "causality")
+CHAPTER_IDS = ("storyboard", "remap", "scene_add", "scene_write", "causality")
 NAVIGATION_SETTLE_SECONDS = 0.8
 CHAPTER_TITLE = "Ghost in the Machine"
 GRID_BOX = {"x": 140.0, "y": 300.0, "width": 1100.0, "height": 420.0}
@@ -127,7 +127,11 @@ def test_planning_copy_is_the_approved_english_film() -> None:
         "Switch the structure",
         "Pick another structure: Narrare remaps every chapter.",
     )
-    assert COPY["scene_plan"] == (
+    assert COPY["scene_add"] == (
+        "Add two scenes",
+        "Add two scenes to chapter 1's drill-in.",
+    )
+    assert COPY["scene_write"] == (
         "Plan a scene",
         "Conflict and resolution, typed before the first word.",
     )
@@ -135,6 +139,7 @@ def test_planning_copy_is_the_approved_english_film() -> None:
         "The chain shows the gap",
         "Scenes without conflict or resolution show as idling.",
     )
+    assert all(len(title) <= 32 and len(caption) <= 90 for title, caption in COPY.values())
 
 
 def _capture_plot_planning(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
@@ -226,12 +231,13 @@ def test_capture_walks_the_real_planning_flow(monkeypatch: pytest.MonkeyPatch) -
     )
     assert clip.chapters[0].start == 0.0
     assert clip.chapters[-1].end == pytest.approx(clip.duration)
-    assert captured.holds == [0.3, 3.2, 0.5, 3.0]
+    assert captured.holds == [0.3, 3.2, 0.5, 0.5, 3.0]
 
     for identifier, minimum in {
         "storyboard": 3.1,
         "remap": 2.9,
-        "scene_plan": 2.6,
+        "scene_add": 2.2,
+        "scene_write": 5.5,
         "causality": 3.0,
     }.items():
         chapter = chapters[identifier]
@@ -250,8 +256,11 @@ def test_capture_walks_the_real_planning_flow(monkeypatch: pytest.MonkeyPatch) -
     # The remap keeps clear of the dialog it unmounts on confirm.
     assert chapters["remap"].focus is None
     assert chapters["remap"].keep_clear == _normalized(DIALOG_BOX)
-    # The scene plan frames the drill-in dock.
-    assert chapters["scene_plan"].focus == _normalized(DOCK_BOX)
+    # Adding and writing the scenes frame the same drill-in dock, on the same page.
+    assert chapters["scene_add"].focus == _normalized(DOCK_BOX)
+    assert chapters["scene_write"].focus == _normalized(DOCK_BOX)
+    assert chapters["scene_add"].camera == "ease"
+    assert chapters["scene_write"].camera == "ease"
     # The causality chapter is the owner-authorised 1.23x crop: the gap chip and
     # the first chapter's two scenes, including the positional link between them.
     strip = _union([CHAIN_BOX, *SCENE_BOXES])

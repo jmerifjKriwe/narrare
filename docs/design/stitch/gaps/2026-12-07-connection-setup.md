@@ -1,7 +1,7 @@
 # The PR 3 connection step — the design round's record: boards, gaps, and the port's requirements
 
 > **Status:** the design round for PR 3, Task 1 (the plan
-> [`docs/superpowers/plans/2026-12-07-real-ai-without-fakes-pr3-plan.md`](../../superpowers/plans/2026-12-07-real-ai-without-fakes-pr3-plan.md),
+> [`docs/superpowers/plans/2026-12-07-real-ai-without-fakes-pr3-plan.md`](../../../superpowers/plans/2026-12-07-real-ai-without-fakes-pr3-plan.md),
 > "Task 1: The Stitch round"). Round complete and decided on 2026-12-07.
 > Canvas: Design Chamber slug `narrare-connection-step` (Design Chamber
 > folder `/home/kiesow/Documents/Designs/narrare-connection-step/`), 18
