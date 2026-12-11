@@ -82,7 +82,7 @@ reportUnknownLambdaType = false
 reportUnknownParameterType = false
 reportMissingParameterType = false
 
-include = ["app", "scripts"]
+include = ["app", "scripts", "e2e"]
 
 exclude = [
   "**/.*",
