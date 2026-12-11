@@ -126,7 +126,9 @@ class ScenePlanRepository(ScopedRepository[ScenePlan]):
 
         The partial unique index spans chapters, so a scene planned in
         another chapter is a refusal; a plan of this chapter that is absent
-        from the payload is deleted by the save, so it does not count.
+        from the payload is deleted by the save, so it does not count. It
+        spans users too: the index is global on `scene_id`, so a plan any
+        user already links still occupies the scene.
         """
         if not scene_ids:
             return set()

@@ -536,7 +536,7 @@ async def test_storyboard_does_not_read_empty_for_a_written_scene_with_an_empty_
 
 
 async def test_storyboard_reports_on_track_for_a_linked_plan() -> None:
-    """A written scene whose plan is linked and in progress is on track —
+    """A written scene whose plan is linked and still planned is on track —
     the words are there and the plan is attached."""
     async with _client() as client:
         novel_id = await _novel(client)
@@ -563,3 +563,16 @@ async def test_storyboard_reports_on_track_for_a_linked_plan() -> None:
         body = (await client.get(_storyboard(novel_id))).json()
 
         assert _chapters_by_title(body)["Verlinkt"]["sync_status"] == "on_track"
+
+
+async def test_put_stage_reports_unplanned_for_a_written_scene_without_a_plan() -> None:
+    """The stage PUT answers the same row the board reads: a written scene
+    with no linked plan is unplanned there too, never on_track."""
+    async with _client() as client:
+        novel_id = await _novel(client)
+        chapter_id = await _chapter(client, novel_id, "Frisch", body="zwei Wörter")
+
+        moved = await client.put(_stage(novel_id, chapter_id), json={"stage_key": "setup"})
+
+        assert moved.status_code == 200
+        assert moved.json()["sync_status"] == "unplanned"

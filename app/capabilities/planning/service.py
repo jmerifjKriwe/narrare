@@ -64,6 +64,26 @@ class SceneConflictError(Exception):
         self.aggregate = aggregate
 
 
+def _is_scene_link_conflict(orig: object) -> bool:
+    """Whether a database refusal is the one-plan-per-scene unique index.
+
+    asyncpg exposes the violated constraint on the error itself; SQLAlchemy's
+    adapter keeps the asyncpg error as the cause, and the diagnostic
+    namespace is the fallback. Anything unrecognized answers False, so the
+    caller keeps its existing answer for other conflicts.
+    """
+    for candidate in (orig, getattr(orig, "__cause__", None)):
+        if candidate is None:
+            continue
+        constraint = getattr(candidate, "constraint_name", None)
+        if constraint is None:
+            diag = getattr(candidate, "diag", None)
+            constraint = getattr(diag, "constraint_name", None)
+        if constraint == "uq_scene_plans_scene_id":
+            return True
+    return False
+
+
 class TimelineRefusedError(ValueError):
     """An event write the timeline law refuses: a blank title, or a chapter
     link that is absent, foreign, or filed under another novel."""
@@ -164,7 +184,10 @@ class PlanningService:
         in one payload is a 422 before any write, so a refused PUT leaves
         the aggregate exactly as the refetch found it. An absent id deletes,
         and positions renumber 1..N by payload order. The PUT
-        replaces the chapter's whole scene list. Every aggregate save takes
+        replaces the chapter's whole scene list. The save is a set diff, not a
+        script: links the payload drops or moves away are settled before the
+        additions, so a link handed from one plan to another lands the same
+        way whatever the payload order. Every aggregate save takes
         the chapter's row lock first, before any scene row, so a guarded save
         and an explicit overwrite of one chapter cannot deadlock on opposite
         lock orders — one waits, then answers. A carried `expected_version`
@@ -187,14 +210,33 @@ class PlanningService:
         current = {scene.id: scene for scene in await self.scenes.list_for_chapter(chapter.id)}
         held = await self._refuse_before_write(payload.scenes, set(current), chapter.id)
         created = [upsert.id for upsert in payload.scenes if upsert.id not in current]
+        # The links as they stood before the write, so the user-claims rule
+        # still sees an explicit null as the change it is even though the
+        # removals phase has already cleared the column.
+        original_links = {plan_id: scene.scene_id for plan_id, scene in current.items()}
+        by_id = {upsert.id: upsert for upsert in payload.scenes}
         try:
+            # Phase 1 — settle removals before additions. The whole-list PUT
+            # is a set diff, not a script: a link the payload drops or moves
+            # away releases its scene first, so the one-plan-per-scene index
+            # is free when the new link is written, whatever the payload
+            # order or whether the formerly linked plan survives. A plan
+            # absent from the payload is deleted in phase 3; freeing its
+            # link here changes nothing observable.
+            for plan_id, existing in current.items():
+                upsert = by_id.get(plan_id)
+                if existing.scene_id is not None and (
+                    upsert is None or upsert.scene_id != existing.scene_id
+                ):
+                    await self.scenes.save(existing, {"scene_id": None})
+            # Phase 2 — additions and updates in payload order. A changed
+            # link is the writer's own choice; an unchanged backfill link
+            # becomes theirs only on an explicit confirm.
             for position, upsert in enumerate(payload.scenes, start=1):
                 changes = self._changes(upsert, position)
                 if upsert.id in current:
                     existing = current[upsert.id]
-                    # A changed link is the writer's own choice; an unchanged
-                    # backfill link becomes theirs only on an explicit confirm.
-                    claims = existing.scene_id != upsert.scene_id or (
+                    claims = original_links[upsert.id] != upsert.scene_id or (
                         upsert.confirm_link and existing.link_source == "backfill"
                     )
                     if claims:
@@ -202,6 +244,7 @@ class PlanningService:
                     await self.scenes.save(existing, changes)
                 else:
                     await self.scenes.create(chapter.id, changes)
+            # Phase 3 — deletions, once no live row still claims their place.
             for stale_id in set(current) - held:
                 await self.scenes.delete(current[stale_id])
             # The chapter carries the version: an aggregate write counts as
@@ -209,12 +252,16 @@ class PlanningService:
             # every PUT — a scenes-only write would leave it honestly stale.
             chapter.updated_at = datetime.now(UTC)
             await self.session.commit()
-        except IntegrityError:
+        except IntegrityError as error:
+            await self.session.rollback()
+            if _is_scene_link_conflict(error.orig):
+                # The partial unique index itself refused: one live plan per
+                # scene, the same law the pre-check names in its own words.
+                raise SceneRefusedError("scene already planned") from None
             # A client id that reached the INSERT but belongs to another
             # user's plans: the primary key says so, and the answer is the
             # same 422 the elsewhere check gives for this user's own rows —
             # naming the created ids the way that check names its id.
-            await self.session.rollback()
             detail = (
                 "unknown scene id"
                 if not created
