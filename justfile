@@ -112,9 +112,35 @@ format:
     uv run ruff check --fix app scripts e2e
     uv run ruff format app scripts e2e
 
-# Every integration test, including the script tests under scripts/tests.
-test:
-    uv run pytest app scripts/tests -v
+# xdist by default: each worker mints its own per-run test database
+# (app/kernel/db/testsupport.py), so workers never truncate each other's
+# tables. Memory is read as test-e2e reads it (MemAvailable), with its own
+# thresholds (4 workers at 4 GB or more, 2 at 2 GB or more, else 1), capped
+# at 4 workers and at the core count; an explicit count wins (`just test 2`,
+# `0` is serial). An attached run (NARRE_E2E_ATTACH) is always serial: one
+# instance, one database. test-cov stays serial: its coverage report feeds
+# SonarCloud. Measured on the 9-GB dev VM: 243s serial, 141s on 2 workers,
+# 91s on 4 (4149 passed at 2 and 4).
+# Every integration test, including the script tests under scripts/tests — xdist by default.
+test workers="":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    workers="{{workers}}"
+    if [ -n "${NARRE_E2E_ATTACH:-}" ]; then
+      echo "tests serial on the attached instance"
+      workers=0
+    elif [ -z "$workers" ]; then
+      available_mb=$(awk '/^MemAvailable:/ {printf "%d", $2 / 1024}' /proc/meminfo || echo 0)
+      cores=$(nproc 2>/dev/null || echo 4)
+      if [ "${available_mb}" -ge 4000 ]; then workers=4
+      elif [ "${available_mb}" -ge 2000 ]; then workers=2
+      else workers=1; fi
+      if [ "$workers" -gt "$cores" ]; then workers="$cores"; fi
+      echo "tests on $workers worker(s); $available_mb MB available"
+    else
+      echo "tests on $workers worker(s)"
+    fi
+    uv run pytest app scripts/tests -v -n "$workers"
 
 # One file or one node: just test-file app/capabilities/chat/tests/test_chat.py
 test-file file:

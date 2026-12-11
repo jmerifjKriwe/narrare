@@ -74,7 +74,9 @@ Pure rendering and wiring do not require unit tests.
   the typed client and the docs index; fails if the committed files change (CI
   only: `pnpm dlx` needs the network).
 - `just test` — backend integration suite, including the script tests under
-  `scripts/tests/`.
+  `scripts/tests/`. It runs on xdist workers by default — four at 4 GB or
+  more available, two at 2 GB or more, else one, capped at the core count;
+  `just test N` overrides (`0` is serial) and an attached run is always serial.
 - `just test-frontend` — vitest unit suite. One isolated worker per file, but a
   local run runs at most half the machine's available parallelism at once (CI:
   two), so the runner's main process and foreign work keep the other half;
