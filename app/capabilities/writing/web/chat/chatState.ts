@@ -147,8 +147,9 @@ export function newestOpenSessionId(
 /** The last-session pointer: a stopped or refused first send leaves a
  *  turn-less session the list never shows (the lazy guarantee), so the
  *  draft's key alone cannot find it after a reload. The pointer names
- *  the session beside its draft; the list's newest open row still wins
- *  on entry whenever one exists. */
+ *  the session beside its draft; on entry a draft-carrying pointer wins
+ *  over the list's newest open row (see resolveEntrySession), otherwise
+ *  the newest open row wins. */
 export function sessionPointerKey(novelId: string): string {
   return "narrare.chatSession." + novelId;
 }
