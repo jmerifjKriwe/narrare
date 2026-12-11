@@ -393,6 +393,10 @@ class _DyingProvider:
         raise self.failure
         yield  # pragma: no cover — the raise above makes this an async generator
 
+    async def list_models(self) -> list[str]:
+        """No test exercises discovery through a double."""
+        return []
+
 
 @pytest.mark.parametrize(
     ("failure", "frame"),

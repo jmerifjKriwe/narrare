@@ -355,6 +355,26 @@ def test_two_docks_at_one_path_stop_the_scan_naming_both_capabilities() -> None:
     assert "['chat', 'notes']" in str(failure.value)
 
 
+def test_the_workspace_host_may_also_export_its_own_dock() -> None:
+    # #870's shape in miniature: the host (writing) exports workspaceRoute
+    # and dockRoutes beside it. The host count and the dock count are
+    # independent scans, so the host contributes its own registry row — in
+    # source order, its title key named from its own folder like every row.
+    host = (
+        'const novel = createRoute({ path: "/novels/$id" });\n'
+        "export const workspaceRoute = novel;\n"
+        'export const dockRoutes = [() => createRoute({ path: "lore" })] as const;\n'
+    )
+    knowledge = 'export const dockRoutes = [() => createRoute({ path: "knowledge" })] as const;'
+
+    scan = scan_docks({"knowledge": knowledge, "writing": host})
+    assert scan.host == "writing"
+    assert [(dock.id, dock.path, dock.title_key) for dock in scan.docks] == [
+        ("knowledge", "/novels/$id/knowledge", "knowledge.dockTitle"),
+        ("writing", "/novels/$id/lore", "writing.dockTitle"),
+    ]
+
+
 # The settings convention in miniature, the same shape the dock test builds:
 # one host whose settingsRoute path the pages parent under, and one path
 # literal per settingsRoutes export. `settingsRoutes` contains
@@ -523,6 +543,37 @@ def test_no_settings_exports_leave_an_empty_registry_and_no_route_block(
     assert "{ id:" not in pages
     table = typescript_routes(root)
     assert "settings" not in table.lower()
+
+
+def test_routes_table_wires_the_host_capabilitys_own_dock_beside_the_others(
+    tmp_path: Path,
+) -> None:
+    # The host's own dock factories call with the host's own workspace
+    # route — the generated table is the one composition point, so writing
+    # imports its dockRoutes and its workspaceRoute in the same line and
+    # maps its factories beside knowledge's, parent before children.
+    sources = {
+        "knowledge": "export const dockRoutes = "
+        '[() => createRoute({ path: "knowledge" })] as const;',
+        "writing": "export const routes = [] as const;\n"
+        'const workspace = createRoute({ path: "/novels/$id" });\n'
+        "export const workspaceRoute = workspace;\n"
+        'export const workspaceRouteId = "/novels/$id";\n'
+        'export const dockRoutes = [() => createRoute({ path: "lore" })] as const;',
+    }
+    root = _routes_repo(tmp_path, sources)
+    table = typescript_routes(root)
+    assert (
+        "import { routes as writing, dockRoutes as writingDocks, workspaceRoute }"
+        ' from "../../../app/capabilities/writing/web/routes";\n' in table
+    )
+    assert "const writingDockRoutes = writingDocks.map((dock) => dock(workspaceRoute));\n" in table
+    assert (
+        "const knowledgeDockRoutes = knowledgeDocks.map((dock) => dock(workspaceRoute));\n" in table
+    )
+    assert "  ...knowledgeDockRoutes,\n" in table
+    assert "  ...writingDockRoutes,\n" in table
+    assert table.index("  ...writing,\n") < table.index("  ...writingDockRoutes,\n")
 
 
 # The commands convention in miniature: the file's presence is the whole

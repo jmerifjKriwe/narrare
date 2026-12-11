@@ -42,6 +42,14 @@ Each screen is a pair in `screens/<area>/`:
   `/setup/connection`, nine faces each light and dark — remains on the Design
   Chamber canvas; its record and gap ledger:
   [`gaps/2026-12-07-connection-setup.md`](gaps/2026-12-07-connection-setup.md).
+  The 2026-12-11 free-chat round supersedes the AI-dock faces of the older dock
+  drafts — `workspace-ai-dock`, `knowledge-ai-dock` and `integrated-suite` drew
+  the dock with an invented persona («ARIA», «Narrare Muse 4.5»), model badges,
+  completion percentages and «verifiziert» marks — with `writing-chat-dock`,
+  `writing-chat-dock-states` and `writing-chat-prose-sink-states`, each light and
+  dark; git history keeps them. The assistant carries the owner-set name
+  Narratrix (2026-12-11). The round's checkpoint decisions and gap ledger:
+  [`gaps/2026-12-11-free-chat.md`](gaps/2026-12-11-free-chat.md).
   The 2026-11-14 `cover-system` sheet is a clarification of the cover object, not
   a screen template: Stitch offers it only as a downscaled export (412×1600 of a
   2560×9934 desktop canvas), so its preview is a thumbnail and the HTML is the
@@ -92,7 +100,7 @@ Documents from the same project are under [`documents/`](documents/):
 |  | [`shelf-empty`](screens/library/shelf-empty.webp) | Bücherregal — Leerstand (G-4) | 2048 px |
 |  | [`shelf-states`](screens/library/shelf-states.webp) | Bücherregal — Zustände: laden, Fehler, viele Bücher, langer Titel (G-4) | 2048 px |
 |  | [`welcome-onboarding`](screens/library/welcome-onboarding.webp) | Willkommen & Autoren-Onboarding | 2570 px |
-|  | [`integrated-suite`](screens/library/integrated-suite.webp) | Narrare — Integrierte Gesamtsuite (Regal, Workspace & KI-Dock) — Chrome-Teile überholt durch `chrome-rail-topbar`; bleibt Referenz für das Dock | 3664 px |
+|  | [`integrated-suite`](screens/library/integrated-suite.webp) | Narrare — Integrierte Gesamtsuite (Regal, Workspace & KI-Dock) — Chrome-Teile überholt durch `chrome-rail-topbar`, Dock-Teile überholt durch `writing-chat-dock` | 3664 px |
 |  | [`welcome-atelier`](screens/library/welcome-atelier.webp) | Willkommen im Atelier (Überarbeitet) | 1600 px |
 |  | [`setup-step1-basis-vorlage`](screens/library/setup-step1-basis-vorlage.webp) | Projekt-Setup: Start oder Demo-Vorlage wählen | 1600 px |
 |  | [`setup-step2-dramaturgie-struktur`](screens/library/setup-step2-dramaturgie-struktur.webp) | Projekt-Setup: Dramaturgie & Struktur (5 Paradigmen) | 1600 px |
@@ -109,7 +117,7 @@ Documents from the same project are under [`documents/`](documents/):
 |  | [`shelf-quick-menu`](screens/library/shelf-quick-menu.webp) | Zustands-Referenz: Schnellmenü im Bücherregal | 2672 px |
 |  | [`shelf-hero-menu`](screens/library/shelf-hero-menu.webp) | Zustands-Referenz: Schnellmenü der Hero-Karte | 3128 px |
 | Writing | [`workspace`](screens/writing/workspace.webp) | Schreib-Workspace (kapitelzentrierte Basis — überholt durch `workspace-scene-centric`) | 3434 px |
-|  | [`workspace-ai-dock`](screens/writing/workspace-ai-dock.webp) | Schreib-Workspace & KI-Dock | 4410 px |
+|  | [`workspace-ai-dock`](screens/writing/workspace-ai-dock.webp) | Schreib-Workspace & KI-Dock (überholt durch `writing-chat-dock`) | 4410 px |
 |  | [`workspace-lore-dock`](screens/writing/workspace-lore-dock.webp) | Schreib-Workspace & Lore-Dock (Kausalitäts-Konflikt gelöst) | 4104 px |
 |  | [`workspace-continued-manuscript`](screens/writing/workspace-continued-manuscript.webp) | Schreib-Workspace — Manuskript fortgeführt | 5154 px |
 |  | [`workspace-aria-dialogue`](screens/writing/workspace-aria-dialogue.webp) | Schreib-Workspace — ARIAs Dialogreaktion eingefügt | 5814 px |
@@ -137,9 +145,15 @@ Documents from the same project are under [`documents/`](documents/):
 |  | [`writing-statistics-empty-dark`](screens/writing/writing-statistics-empty-dark.webp) | Schreibstatistik — Leerzustand (Midnight Ink) | 2048 px |
 |  | [`writing-statistics-book-dark`](screens/writing/writing-statistics-book-dark.webp) | Schreibstatistik — ein Buch gewählt (Midnight Ink) | 2048 px |
 |  | [`writing-statistics-phone-dark`](screens/writing/writing-statistics-phone-dark.webp) | Schreibstatistik — Handybreite 390 px, 365 Tage (Midnight Ink) | 2272 px |
+|  | [`writing-chat-dock`](screens/writing/writing-chat-dock.webp) | Schreib-Workspace — Narratrix-Dock mit Quellen — Narrare, maßgeblich Free-Chat-Runde 2026-12-11 | 2048 px |
+|  | [`writing-chat-dock-dark`](screens/writing/writing-chat-dock-dark.webp) | Schreib-Workspace — Narratrix-Dock mit Quellen (Midnight Ink) — Narrare, maßgeblich Free-Chat-Runde 2026-12-11 | 2048 px |
+|  | [`writing-chat-dock-states`](screens/writing/writing-chat-dock-states.webp) | Zustandsübersicht: KI-Chat-Assistent „Narratrix“ — Narrare, maßgeblich Free-Chat-Runde 2026-12-11 | 11354 px |
+|  | [`writing-chat-dock-states-dark`](screens/writing/writing-chat-dock-states-dark.webp) | Zustandsübersicht: KI-Chat-Assistent „Narratrix“ (Midnight Ink) — Narrare, maßgeblich Free-Chat-Runde 2026-12-11 | 11354 px |
+|  | [`writing-chat-prose-sink-states`](screens/writing/writing-chat-prose-sink-states.webp) | Zustandsübersicht: Prosenken — Textübernahme aus Narratrix — Narrare, maßgeblich Free-Chat-Runde 2026-12-11 | 5210 px |
+|  | [`writing-chat-prose-sink-states-dark`](screens/writing/writing-chat-prose-sink-states-dark.webp) | Zustandsübersicht: Prosenken — Textübernahme aus Narratrix (Midnight Ink) — Narrare, maßgeblich Free-Chat-Runde 2026-12-11 | 5210 px |
 | Editing and revision | [`editorial-comments`](screens/editing/editorial-comments.webp) | Lektorats- & Kommentar-Workspace | 3878 px |
 |  | [`revision-history`](screens/editing/revision-history.webp) | Revisions- & Diff-Historie (Time-Machine) | 4038 px |
-| Knowledge and lore | [`knowledge-ai-dock`](screens/knowledge/knowledge-ai-dock.webp) | Knowledge- & KI-Dock | 3172 px |
+| Knowledge and lore | [`knowledge-ai-dock`](screens/knowledge/knowledge-ai-dock.webp) | Knowledge- & KI-Dock (KI-Dock-Teile überholt durch `writing-chat-dock`) | 3172 px |
 |  | [`lore-graph`](screens/knowledge/lore-graph.webp) | Großansicht Entitäten- & Lore-Graph | 2232 px |
 |  | [`lore-graph-2`](screens/knowledge/lore-graph-2.webp) | Großansicht Entitäten- & Lore-Graph — Atelier Narrare (harmonisiert) | 2048 px |
 |  | [`lore-graph-causality-harmonized`](screens/knowledge/lore-graph-causality-harmonized.webp) | Großansicht Entitäten- & Lore-Graph (Kausal harmonisiert) | 2252 px |

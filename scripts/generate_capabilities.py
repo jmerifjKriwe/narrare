@@ -34,7 +34,9 @@ committed:
   module so chrome imports no route table;
 * ``web/lib/generated/docks.ts`` — the dock registry the workspace renders its
   dock tabs from, one row per capability exporting ``dockRoutes``: a new dock
-  appears by existing, with zero generator changes;
+  appears by existing, with zero generator changes. The workspace's host
+  capability may itself be one of those rows (#870: writing's lore dock
+  stands beside knowledge's, both parented at writing's workspace route);
 * ``web/lib/generated/settingsPages.ts`` — the settings registry the settings
   hub renders its cluster list from, one row per capability exporting
   ``settingsRoutes``: a new cluster appears by existing, with zero generator
@@ -829,10 +831,13 @@ def scan_docks(sources: dict[str, str]) -> DockScan:
     ``export const dockRoutes`` and as the host when it contains ``export
     const workspaceRoute``. The host export must alias a createRoute
     declaration with a readable path; each dock export must contain exactly
-    one path literal before ``] as const;``. No host and no docks returns
-    an empty scan. Raise SystemExit for multiple hosts, docks without a host,
-    unreadable paths, or duplicate full dock paths. Other source drift may
-    still require inspection of the generated output.
+    one path literal before ``] as const;``. The host may also export
+    dockRoutes itself: the two counts are independent scans, so a host
+    that contributes a dock contributes a row in its own registry, in source
+    order beside the other capabilities' rows (#870's lore dock). No host and
+    no docks returns an empty scan. Raise SystemExit for multiple hosts, docks
+    without a host, unreadable paths, or duplicate full dock paths. Other
+    source drift may still require inspection of the generated output.
     """
     docks = [
         capability for capability, text in sources.items() if "export const dockRoutes" in text

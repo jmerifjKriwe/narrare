@@ -2823,6 +2823,29 @@ export interface components {
             detail: components["schemas"]["EmbeddingMismatchDetail"];
         };
         /**
+         * EmbeddingNotConfiguredBody
+         * @description The re-embed lane's missing-model wire body: the facts nested under
+         *     ``detail``, as every ``HTTPException`` body is.
+         */
+        EmbeddingNotConfiguredBody: {
+            detail: components["schemas"]["EmbeddingNotConfiguredDetail"];
+        };
+        /**
+         * EmbeddingNotConfiguredDetail
+         * @description The re-embed lane's missing-model facts: the code and, when the
+         *     refusal carries one, its sentence — the not-configured payload and
+         *     the user's own AI switch.
+         */
+        EmbeddingNotConfiguredDetail: {
+            /**
+             * Code
+             * @enum {string}
+             */
+            code: "embedding-not-configured" | "ai-disabled";
+            /** Detail */
+            detail?: string | null;
+        };
+        /**
          * EmbeddingNotReadyBody
          * @description The activation refusal's wire body: the facts nested under
          *     ``detail``, as every ``HTTPException`` body is.
@@ -2953,6 +2976,25 @@ export interface components {
             name: string;
             /** Normalisation */
             normalisation: string;
+        };
+        /**
+         * EmbeddingProfileSnapshotBody
+         * @description The snapshot refusal's wire body: the facts nested under ``detail``,
+         *     as every ``HTTPException`` body is.
+         */
+        EmbeddingProfileSnapshotBody: {
+            detail: components["schemas"]["EmbeddingProfileSnapshotDetail"];
+        };
+        /**
+         * EmbeddingProfileSnapshotDetail
+         * @description The snapshot refusal's facts: the sentence and the hashed column
+         *     the patch carried.
+         */
+        EmbeddingProfileSnapshotDetail: {
+            /** Detail */
+            detail: string;
+            /** Field */
+            field: string;
         };
         /**
          * EmbeddingProfileUpdate
@@ -3349,6 +3391,28 @@ export interface components {
             detail?: string | null;
         };
         /**
+         * InterviewOpenRefusalBody
+         * @description The open-session refusal's wire body: the facts nested under
+         *     ``detail``, as every ``HTTPException`` body is.
+         */
+        InterviewOpenRefusalBody: {
+            detail: components["schemas"]["InterviewOpenRefusalDetail"];
+        };
+        /**
+         * InterviewOpenRefusalDetail
+         * @description The open-session refusal's facts: the code naming the refused
+         *     mode or entity type, and its sentence.
+         */
+        InterviewOpenRefusalDetail: {
+            /**
+             * Code
+             * @enum {string}
+             */
+            code: "mode-unknown" | "entity-type-required" | "entity-type-unknown";
+            /** Detail */
+            detail: string;
+        };
+        /**
          * InterviewValidationBody
          * @description The framework's own 422 body, mirrored for the union beside the
          *     suggestion refusal — FastAPI builds its schema from a dict, so
@@ -3636,6 +3700,28 @@ export interface components {
             target_words?: number | null;
             /** Title */
             title: string;
+        };
+        /**
+         * NovelNotFoundBody
+         * @description The absent-novel wire body: the facts nested under ``detail``,
+         *     as every ``HTTPException`` body is.
+         */
+        NovelNotFoundBody: {
+            detail: components["schemas"]["NovelNotFoundDetail"];
+        };
+        /**
+         * NovelNotFoundDetail
+         * @description The absent-novel refusal's facts on entity create: the code and its
+         *     sentence.
+         */
+        NovelNotFoundDetail: {
+            /**
+             * Code
+             * @constant
+             */
+            code: "not-found";
+            /** Detail */
+            detail: string;
         };
         /** NovelRead */
         NovelRead: {
@@ -5858,6 +5944,15 @@ export interface operations {
                     "application/json": components["schemas"]["SessionList"];
                 };
             };
+            /** @description Novel not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionNotFoundBody"];
+                };
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -5900,13 +5995,13 @@ export interface operations {
                     "application/json": components["schemas"]["SessionNotFoundBody"];
                 };
             };
-            /** @description Validation Error */
+            /** @description A framework field list, or a coded mode/type refusal */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["InterviewOpenRefusalBody"] | components["schemas"]["InterviewValidationBody"];
                 };
             };
         };
@@ -6127,6 +6222,15 @@ export interface operations {
                     "application/json": components["schemas"]["ConsistencyAccepted"];
                 };
             };
+            /** @description Novel not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnowledgeErrorRead"];
+                };
+            };
             /** @description Setup required, no model serves, or the lane already holds a job */
             409: {
                 headers: {
@@ -6259,6 +6363,15 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Document not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnowledgeErrorRead"];
+                };
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -6326,6 +6439,15 @@ export interface operations {
                     "application/json": components["schemas"]["EntityRead"];
                 };
             };
+            /** @description Novel not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NovelNotFoundBody"];
+                };
+            };
             /** @description A framework field list, or a coded refusal naming its row or field */
             422: {
                 headers: {
@@ -6361,6 +6483,15 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Entity not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnowledgeErrorRead"];
+                };
             };
             /** @description Validation Error */
             422: {
@@ -6404,13 +6535,22 @@ export interface operations {
                     "application/json": components["schemas"]["EntityRead"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Entity not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnowledgeErrorRead"];
+                };
+            };
+            /** @description A framework field list or a refusal sentence */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["KnowledgeValidationBody"] | components["schemas"]["KnowledgeErrorRead"];
                 };
             };
             /** @description A server fault answers 500, with no body the client reads */
@@ -6446,13 +6586,22 @@ export interface operations {
                     "application/json": components["schemas"]["EntityRead"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Entity not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnowledgeErrorRead"];
+                };
+            };
+            /** @description A framework field list or a merge refusal sentence */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["KnowledgeValidationBody"] | components["schemas"]["KnowledgeErrorRead"];
                 };
             };
             /** @description A server fault answers 500, with no body the client reads */
@@ -6482,6 +6631,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RelationRead"][];
+                };
+            };
+            /** @description Entity not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnowledgeErrorRead"];
                 };
             };
             /** @description Validation Error */
@@ -6519,6 +6677,15 @@ export interface operations {
                     "application/json": components["schemas"]["RelationRead"];
                 };
             };
+            /** @description Entity not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnowledgeErrorRead"];
+                };
+            };
             /** @description This relation exists already */
             409: {
                 headers: {
@@ -6528,13 +6695,13 @@ export interface operations {
                     "application/json": components["schemas"]["KnowledgeErrorRead"];
                 };
             };
-            /** @description Validation Error */
+            /** @description A framework field list or a coded relation-type refusal */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["KnowledgeValidationBody"] | components["schemas"]["EntityInvalidRefusalBody"];
                 };
             };
         };
@@ -6563,6 +6730,15 @@ export interface operations {
                     "application/json": components["schemas"]["ExtractionAccepted"];
                 };
             };
+            /** @description Novel or chapter not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnowledgeErrorRead"];
+                };
+            };
             /** @description Setup required, no model serves, or the lane already holds a job */
             409: {
                 headers: {
@@ -6579,6 +6755,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description The serving profile's key cannot be produced */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KeyUnavailableBody"];
                 };
             };
         };
@@ -6601,6 +6786,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["FindingRead"];
+                };
+            };
+            /** @description Finding not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnowledgeErrorRead"];
                 };
             };
             /** @description Finding already reviewed */
@@ -6641,6 +6835,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["FindingRead"];
+                };
+            };
+            /** @description Finding not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnowledgeErrorRead"];
                 };
             };
             /** @description Finding already reviewed */
@@ -6687,6 +6890,15 @@ export interface operations {
                     "application/json": components["schemas"]["EntityRead"][];
                 };
             };
+            /** @description Novel not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnowledgeErrorRead"];
+                };
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -6727,6 +6939,15 @@ export interface operations {
                     "application/json": components["schemas"]["FindingRead"][];
                 };
             };
+            /** @description Novel not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnowledgeErrorRead"];
+                };
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -6763,6 +6984,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RelationRead"][];
+                };
+            };
+            /** @description Novel not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnowledgeErrorRead"];
                 };
             };
             /** @description Validation Error */
@@ -6805,6 +7035,15 @@ export interface operations {
                     "application/json": components["schemas"]["SuggestionRead"][];
                 };
             };
+            /** @description Novel not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnowledgeErrorRead"];
+                };
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -6841,13 +7080,22 @@ export interface operations {
                     "application/json": components["schemas"]["ReembedAccepted"];
                 };
             };
-            /** @description A re-embed already holds the lane, naming its job */
+            /** @description No embedding model serves, setup required, nothing is stale, or the lane is busy */
             409: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["app__capabilities__knowledge__schemas__JobLaneBusyBody"];
+                    "application/json": components["schemas"]["app__capabilities__knowledge__schemas__JobLaneBusyBody"] | components["schemas"]["EmbeddingNotConfiguredBody"] | components["schemas"]["KnowledgeErrorRead"];
+                };
+            };
+            /** @description The active profile's key cannot be produced */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KeyUnavailableBody"];
                 };
             };
         };
@@ -6869,6 +7117,15 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Relation not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnowledgeErrorRead"];
+                };
             };
             /** @description Validation Error */
             422: {
@@ -6905,6 +7162,15 @@ export interface operations {
                     "application/json": components["schemas"]["RelationRead"];
                 };
             };
+            /** @description Relation not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnowledgeErrorRead"];
+                };
+            };
             /** @description This relation exists already */
             409: {
                 headers: {
@@ -6914,13 +7180,13 @@ export interface operations {
                     "application/json": components["schemas"]["KnowledgeErrorRead"];
                 };
             };
-            /** @description Validation Error */
+            /** @description A framework field list or a coded relation-type refusal */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["KnowledgeValidationBody"] | components["schemas"]["EntityInvalidRefusalBody"];
                 };
             };
         };
@@ -7003,6 +7269,15 @@ export interface operations {
                     "application/json": components["schemas"]["AcceptRead"];
                 };
             };
+            /** @description Suggestion not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnowledgeErrorRead"];
+                };
+            };
             /** @description Suggestion already reviewed, or a relation that exists already */
             409: {
                 headers: {
@@ -7041,6 +7316,24 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SuggestionRead"];
+                };
+            };
+            /** @description Suggestion not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnowledgeErrorRead"];
+                };
+            };
+            /** @description Suggestion already reviewed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnowledgeErrorRead"];
                 };
             };
             /** @description Validation Error */
@@ -8195,6 +8488,15 @@ export interface operations {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
+            /** @description The key store cannot take or produce a key */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsErrorRead"];
+                };
+            };
         };
     };
     probe_embedding_endpoint_api_settings_embedding_profiles_probe_post: {
@@ -8328,13 +8630,40 @@ export interface operations {
                     "application/json": components["schemas"]["EmbeddingProfileRead"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Profile not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsErrorRead"];
+                };
+            };
+            /** @description Documents still embed with this profile */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmbeddingDeleteGuardBody"];
+                };
+            };
+            /** @description A framework field list or a refused snapshot column */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["SettingsValidationBody"] | components["schemas"]["EmbeddingProfileSnapshotBody"];
+                };
+            };
+            /** @description The key store cannot take or produce a key */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsErrorRead"];
                 };
             };
         };
@@ -8428,6 +8757,15 @@ export interface operations {
                     "application/json": components["schemas"]["ModelRead"];
                 };
             };
+            /** @description The default create lost its race */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DefaultProfileBody"];
+                };
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -8456,6 +8794,24 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Profile not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsErrorRead"];
+                };
+            };
+            /** @description The default model cannot be deleted */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DefaultProfileBody"];
+                };
             };
             /** @description Validation Error */
             422: {
@@ -8499,6 +8855,15 @@ export interface operations {
                     "application/json": components["schemas"]["ModelRead"];
                 };
             };
+            /** @description Profile not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsErrorRead"];
+                };
+            };
             /** @description The default handover lost its race */
             409: {
                 headers: {
@@ -8537,6 +8902,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ModelTestResult"];
+                };
+            };
+            /** @description Profile not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsErrorRead"];
                 };
             };
             /** @description Validation Error */
@@ -8626,6 +9000,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description The key store cannot take or produce a key */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsErrorRead"];
                 };
             };
         };
@@ -8741,6 +9124,15 @@ export interface operations {
                     "application/json": components["schemas"]["ProviderRead"];
                 };
             };
+            /** @description Provider not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsErrorRead"];
+                };
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -8748,6 +9140,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description The key store cannot take or produce a key */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsErrorRead"];
                 };
             };
         };
@@ -8817,6 +9218,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TaskEffectiveRead"][];
+                };
+            };
+            /** @description A provider key its tier cannot produce fails the read by name */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsErrorRead"];
                 };
             };
         };

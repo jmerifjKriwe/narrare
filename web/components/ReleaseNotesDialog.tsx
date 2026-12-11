@@ -106,6 +106,7 @@ export function ReleaseNotesDialog({
           </button>
         </div>
 
+        {/* tabIndex gives the scroll region keyboard access (axe scrollable-region-focusable). */}
         <div
           tabIndex={0}
           data-testid="release-notes-body"
