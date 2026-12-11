@@ -37,6 +37,7 @@ from app.kernel.testing.a11y import assert_accessible
 from app.kernel.testing.db_rows import reset
 from app.kernel.testing.db_rows import rows as _shared_rows
 from app.kernel.testing.stack import API_URL, WEB_URL
+from app.kernel.testing.texts import t
 from app.kernel.testing.viewport import assert_page_fits
 
 if TYPE_CHECKING:
@@ -47,13 +48,13 @@ pytestmark = [pytest.mark.e2e, pytest.mark.timeout(240)]
 BASE = WEB_URL
 
 # The wizard's doors (the connection leg's own words — the walk rides them).
-BASIS_HERO = "Wie möchtest du dein literarisches Werk beginnen?"
-CONNECTION_HERO = "Sprachmodell und Einbettung verbinden"
-CONTINUE_TO_STRUCTURE = "Weiter zu Schritt 2 — Dramaturgie & Struktur"
-CONTINUE_TO_AI_RULES = "Weiter zu Schritt 3 — KI-Partner & Kausalitätsregeln"
-CONTINUE_TO_CONNECTION = "Weiter zu Schritt 4 — Verbindung & Modelle"
-CONTINUE_TO_PROVISIONING = "Weiter zu Schritt 5 — Bereitstellung & Start"
-GATE_HINT = "Freischaltet sich, wenn beide Prüfungen grün sind."
+BASIS_HERO = t("setup.basis.heroTitle")
+CONNECTION_HERO = t("setup.connection.heroTitle")
+CONTINUE_TO_STRUCTURE = t("setup.basis.continue")
+CONTINUE_TO_AI_RULES = t("setup.structure.continue")
+CONTINUE_TO_CONNECTION = t("setup.aiRules.continue")
+CONTINUE_TO_PROVISIONING = t("setup.connection.continue")
+GATE_HINT = t("setup.connection.gateHint")
 
 # The test catalog's preselected entry: the embedding face is loaded when the
 # card stands, so axe and the fit measure a rendered face, never a half one.
@@ -63,10 +64,10 @@ FIRST_ENTRY = "tiny-embedder-test"
 # there, so the check fails fast with the honest sentence and its retry.
 DEAD_URL = "http://127.0.0.1:9"
 PROBE_FAILED = "Endpunkt nicht erreichbar"
-PROBE_RETRY = "Erneut prüfen"
+PROBE_RETRY = t("setup.connection.llm.retry")
 
 # The shared confirmation's words (the shell's app.aiOff.* catalog).
-AI_OFF_TITLE = "Ohne KI fortfahren?"
+AI_OFF_TITLE = t("app.aiOff.title")
 
 # The code the switch outranks every tier with, the word the driver read
 # answers while it stands, and the one SSE error frame the streaming doors
@@ -127,14 +128,14 @@ def _walk_to_connection(page: Page, title: str) -> None:
     """Basis → structure → ai-rules → connection, the wizard's own doors."""
     page.goto(BASE + "/setup/basis")
     expect(page.get_by_role("heading", name=BASIS_HERO)).to_be_visible()
-    page.get_by_label("Arbeitstitel des Manuskripts").fill(title)
+    page.get_by_label(t("setup.basis.titleLabel")).fill(title)
     page.get_by_role("button", name=CONTINUE_TO_STRUCTURE, exact=True).click()
     expect(page).to_have_url(re.compile(r"/setup/structure"))
-    page.get_by_role("radio", name="Der Hybrid (Plantser)").check()
-    page.get_by_role("radio", name="Die Heldenreise").check()
+    page.get_by_role("radio", name=t("setup.structure.typology.plantser.label")).check()
+    page.get_by_role("radio", name=t("setup.structure.form.herosJourney.label")).check()
     page.get_by_role("button", name=CONTINUE_TO_AI_RULES, exact=True).click()
     expect(page).to_have_url(re.compile(r"/setup/ai-rules"))
-    page.get_by_role("radio", name="Sokratischer Lektor").check()
+    page.get_by_role("radio", name=t("setup.aiRules.role.lektor.label")).check()
     page.get_by_role("button", name=CONTINUE_TO_CONNECTION, exact=True).click()
     expect(page).to_have_url(re.compile(r"/setup/connection"))
     expect(page.get_by_role("heading", name=CONNECTION_HERO)).to_be_visible()
@@ -161,9 +162,11 @@ def test_the_red_probe_yields_only_to_the_acknowledged_confirmation(
     # a private endpoint (this machine), so the gate asks no key and the
     # probe runs. The red box with its retry is the check's own answer.
     llm = _llm_section(page)
-    expect(llm.get_by_label("Basis-URL")).to_have_value("https://api.openai.com/v1")
-    llm.get_by_label("Basis-URL").fill(DEAD_URL)
-    probe = llm.get_by_role("button", name="Verbindung prüfen")
+    expect(llm.get_by_label(t("setup.connection.llm.baseUrl"))).to_have_value(
+        "https://api.openai.com/v1"
+    )
+    llm.get_by_label(t("setup.connection.llm.baseUrl")).fill(DEAD_URL)
+    probe = llm.get_by_role("button", name=t("setup.connection.llm.probe"))
     expect(probe).to_be_enabled()
     probe.click()
     expect(llm.get_by_text(PROBE_FAILED)).to_be_visible()
@@ -201,7 +204,7 @@ def test_the_red_probe_yields_only_to_the_acknowledged_confirmation(
     expect(
         page.get_by_role("heading", name=f"Dein Atelier für „{title}“ wird gebunden.")
     ).to_be_visible()
-    expect(page.get_by_text("Bereit (100 %)")).to_be_visible()
+    expect(page.get_by_text(t("setup.provisioning.bound.ready"))).to_be_visible()
     assert_accessible(page)
 
     assert _rows("SELECT ai_disabled FROM users") == [(True,)]
