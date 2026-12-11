@@ -171,3 +171,37 @@ async def test_start_hook_raising_cancelled_error_itself_unwinds(ctx: StartupCon
     with pytest.raises(asyncio.CancelledError):
         await start_hooks(hooks, ctx)
     assert calls == ["start:a", "stop:a"]
+
+
+async def test_external_cancellation_overlapping_a_failing_stop_still_propagates(
+    ctx: StartupContext,
+) -> None:
+    # Same-tick ordering: B's stop becomes runnable and raises, but the
+    # surrounding task is cancelled before it resumes, so the delivery
+    # overlaps B finishing with an ordinary Exception. The failure is
+    # B's (logged, remaining stops run), and the external cancellation
+    # must still propagate from stop_hooks after cleanup — tracked by
+    # the cancelling() count rising during B's stop, not by which task
+    # happened to complete first.
+    calls: list[str] = []
+    entered = asyncio.Event()
+    go = asyncio.Event()
+
+    async def b_stop(_ctx: StartupContext) -> None:
+        calls.append("stop:b")
+        entered.set()
+        await go.wait()
+        raise RuntimeError("b")
+
+    hooks = [fake_hook("a", calls), StartupHook("b", None, b_stop)]
+    task = asyncio.create_task(stop_hooks(hooks, ctx))
+    await asyncio.wait_for(entered.wait(), timeout=5)
+    # No await between set() and cancel(): both wakeups are queued before
+    # the loop resumes either task, B first (it raises), then the
+    # cancellation delivery into the shielded await.
+    go.set()
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert task.cancelled()
+    assert calls == ["stop:b", "stop:a"]

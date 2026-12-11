@@ -57,13 +57,19 @@ async def _run_stop_hook(
     exception the hook itself raised — an ``Exception``, or a
     ``CancelledError`` raised as the hook's own result while the
     surrounding task was not being cancelled — or ``None`` on success.
-    ``external_cancelled`` is True when cancellation was delivered to
-    the surrounding task while this stop was still running (the
-    shielded inner task is then not done, which is how external
-    cancellation is told apart from the hook's own ``CancelledError``,
-    where the inner task is done): the shielded await is retried
-    until the stop actually finishes, and the caller defers
-    re-raising ``CancelledError`` until every stop has run.
+    ``external_cancelled`` is True when the surrounding task's
+    ``cancelling()`` count rose above its entry baseline while this
+    stop ran. The count is tracked independently of the hook's
+    outcome, so a same-tick race — the inner stop finishing (success,
+    an ``Exception``, or its own ``CancelledError``) as the outer
+    cancellation lands — still records the external cancellation on
+    every exit path, while cancellation already pending on entry
+    (baseline already raised) does not count, and a hook's own
+    ``CancelledError`` with no count rise stays a hook failure. When
+    cancellation arrives while the inner task is still running, the
+    shielded await is retried until the stop actually finishes, and
+    the caller defers re-raising ``CancelledError`` until every stop
+    has run.
 
     The task's cancellation count is deliberately left untouched (no
     ``uncancel()``): the cancellation is deferred, not suppressed, so
@@ -80,27 +86,36 @@ async def _run_stop_hook(
         await stop(ctx)
 
     inner = asyncio.create_task(run_stop())
-    external_cancelled = False
+    # External cancellation delivered to the surrounding task during this
+    # stop shows up as cancelling() rising above this entry baseline,
+    # whatever the inner outcome. The retry flag covers a delivery that a
+    # cancelling scope has since uncancel()ed back to the baseline.
+    task = asyncio.current_task()
+    entry_cancelling = task.cancelling() if task is not None else 0
+    retried_after_cancel = False
+
+    def external_cancelled() -> bool:
+        return retried_after_cancel or (task is not None and task.cancelling() > entry_cancelling)
+
     while True:
         try:
             await asyncio.shield(inner)
-            return None, external_cancelled
+            return None, external_cancelled()
         except asyncio.CancelledError as exc:
             if not inner.done():
-                external_cancelled = True
+                retried_after_cancel = True
                 continue
             if inner.cancelled():
-                return exc, external_cancelled
+                return exc, external_cancelled()
             # Inner finished in the same tick outer cancellation was
-            # delivered: its own outcome wins for this hook, and a
-            # still-pending outer cancellation counts as external.
+            # delivered: its own outcome wins for this hook, and the
+            # count check above still records the external delivery.
             inner_exc = inner.exception()
             if inner_exc is not None:
-                return inner_exc, external_cancelled
-            task = asyncio.current_task()
-            return None, external_cancelled or (task is not None and task.cancelling() > 0)
+                return inner_exc, external_cancelled()
+            return None, external_cancelled()
         except Exception as exc:  # returned as the hook's failure, logged by the caller
-            return exc, external_cancelled
+            return exc, external_cancelled()
 
 
 async def start_hooks(hooks: Sequence[StartupHook], ctx: StartupContext) -> list[StartupHook]:
