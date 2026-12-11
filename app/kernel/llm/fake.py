@@ -30,6 +30,7 @@ from app.kernel.llm.contract import (
     CompletionEvent,
     CompletionRequest,
     Delta,
+    NoEndpointError,
     Usage,
 )
 
@@ -693,3 +694,7 @@ class FakeProvider:
             output_tokens=int(len(answer_text) / CHARS_PER_TOKEN),
         )
         yield DONE
+
+    async def list_models(self) -> list[str]:
+        """Refuse: the fake has no endpoint to ask for a model list."""
+        raise NoEndpointError("the fake provider has no endpoint")

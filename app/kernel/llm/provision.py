@@ -169,6 +169,7 @@ def adapter_for(
     model: str,
     request_timeout: float | None = None,
     temperature_default: float | None = None,
+    models_url: str | None = None,
 ) -> TextProvider:
     """The kind's adapter over the endpoint values — the one construction.
 
@@ -178,7 +179,9 @@ def adapter_for(
     profile-built and a value-built adapter of one configuration are
     constructed identically. ``base_url`` arrives resolved: the caller has
     already applied its default and stripped its trailing slash (the row's
-    normalized spelling). An unknown kind has no adapter and refuses by name.
+    normalized spelling). ``models_url`` rides to the remote adapters for
+    discovery (:meth:`TextProvider.list_models`); streaming ignores it. An
+    unknown kind has no adapter and refuses by name.
     """
     if kind == "openai-chat":
         return OpenAIChatProvider(
@@ -187,6 +190,7 @@ def adapter_for(
             api_key=api_key,
             request_timeout=request_timeout,
             temperature_default=temperature_default,
+            models_url=models_url,
         )
     if kind == "anthropic":
         return AnthropicMessagesProvider(
@@ -195,6 +199,7 @@ def adapter_for(
             api_key=api_key,
             request_timeout=request_timeout,
             temperature_default=temperature_default,
+            models_url=models_url,
         )
     if kind == "fake":
         # A fake stores no key and names no endpoint; the model string is
