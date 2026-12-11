@@ -15,8 +15,9 @@ note; the dark face clears the same axe WCAG A/AA floor the shelf rides.
 """
 
 import re
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
+import httpx
 import pytest
 from playwright.sync_api import Page, expect
 
@@ -34,7 +35,7 @@ from app.capabilities.writing.e2e.helpers import (
 from app.kernel.auth import LOCAL_USER_ID
 from app.kernel.testing.a11y import assert_accessible
 from app.kernel.testing.db_rows import rows
-from app.kernel.testing.stack import WEB_URL
+from app.kernel.testing.stack import API_URL, WEB_URL
 from app.kernel.testing.texts import t
 
 if TYPE_CHECKING:
@@ -211,6 +212,93 @@ def test_the_workspace_reads_the_seeded_book(page: Page, installed: Stack) -> No
     )
     expect(active).not_to_have_attribute("aria-current", "true")
 
+    assert_accessible(page)
+
+
+def _create_canon_entity(novel_id: str, name: str, entity_type: str) -> dict[str, Any]:
+    """One canon row through the knowledge API — the HTTP composition the
+    dock face reads (the storyboard read's own precedent: no capability
+    import across the e2e seam)."""
+    with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+        response = client.post(
+            "/api/knowledge/entities",
+            json={"novel_id": novel_id, "name": name, "type": entity_type, "content": ""},
+        )
+    response.raise_for_status()
+    entity: dict[str, Any] = response.json()
+    return entity
+
+
+def _link_canon(entity_id: str, to_entity_id: str, relation_type: str) -> None:
+    """One directed edge through the entity's own relations door."""
+    with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+        response = client.post(
+            f"/api/knowledge/entities/{entity_id}/relations",
+            json={"to_entity_id": to_entity_id, "relation_type": relation_type},
+        )
+    response.raise_for_status()
+
+
+def test_the_lore_graph_tab_centres_the_entity_and_opens_the_graph(
+    page: Page, installed: Stack
+) -> None:
+    """#870: the inspector's second tab — the shared scene-context line over
+    the tabs, the mini-graph centred on the first entity with its real
+    neighbour chipped, the context sources honestly disabled over the
+    standing slots, and "Graph öffnen" landing on the graph page with the
+    centre selected."""
+    novel = _seed_klang()
+    novel_id = str(novel["id"])
+    station = _create_canon_entity(novel_id, "Forschungsstation 7", "location")
+    maya = _create_canon_entity(novel_id, "Maya Chen", "character")
+    _link_canon(str(maya["id"]), str(station["id"]), "related_to")
+
+    _goto_workspace(page, novel_id)
+    # The shared context line names the last-edited scene — K1-S2, written
+    # out — above the dock tabs.
+    context_line = page.get_by_test_id("dock-context-line")
+    expect(context_line).to_contain_text("K1-S2")
+    expect(context_line).to_contain_text("Kapitel 1, Szene 2")
+
+    group = page.get_by_role("group", name=t("writing.workspace.dock.tabs"))
+    lore_tab = group.get_by_role("button", name=t("writing.dockTitle"))
+    expect(lore_tab).to_be_visible()
+    expect(lore_tab).to_have_attribute("aria-pressed", "false")
+    lore_tab.click()
+    expect(page).to_have_url(f"{BASE}/novels/{novel_id}/lore")
+    expect(lore_tab).to_have_attribute("aria-pressed", "true")
+
+    # The mini-graph centres the station (the canon's first row) with Maya
+    # as its chipped neighbour; the writing-owned slots stand behind it.
+    graph = page.get_by_test_id("lore-graph")
+    expect(graph).to_be_visible()
+    expect(graph.get_by_text("Forschungsstation 7", exact=True)).to_be_visible()
+    chip = page.get_by_test_id("lore-neighbour-chip").filter(has_text="Maya Chen")
+    expect(chip).to_be_visible()
+    expect(page.get_by_test_id("dock-atmosphere")).to_be_visible()
+    expect(page.get_by_test_id("dock-cover")).to_be_visible()
+    expect(page.get_by_test_id("dock-foot")).to_be_visible()
+
+    # The context sources: attach disabled, the neutral standing — no
+    # invented source chip.
+    contexts = page.get_by_test_id("lore-contexts")
+    expect(contexts).to_be_visible()
+    expect(contexts.get_by_role("button", name=t("writing.loreDock.attachSource"))).to_be_disabled()
+    expect(contexts.get_by_text("—", exact=True)).to_be_visible()
+
+    # A neighbour chip recentres through the search param.
+    chip.click()
+    expect(page).to_have_url(re.compile(rf"entity={maya['id']}"))
+    expect(page.get_by_test_id("lore-graph").get_by_text("Maya Chen", exact=True)).to_be_visible()
+
+    # "Graph öffnen" deep-links to the graph page, centre selected.
+    page.get_by_test_id("lore-graph").get_by_role(
+        "button", name=t("writing.loreDock.openGraph")
+    ).click()
+    expect(page).to_have_url(
+        re.compile(rf"/novels/{novel_id}/knowledge/graph\?entity={maya['id']}")
+    )
+    expect(page.get_by_test_id("graph-page")).to_be_visible(timeout=15_000)
     assert_accessible(page)
 
 

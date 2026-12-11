@@ -39,6 +39,11 @@
  * (rule 1): this file imports no capability, only the registry, the
  * router and the shell's shared seams. The URL is the dock's whole open
  * state, so the back button closes it.
+ *
+ * #870 adds the registry's second row — this capability's own lore dock
+ * (writing's dockRoutes, the host beside knowledge's) — and the shared
+ * scene-context line above the tabs: the active scene's code and its
+ * written-out chapter/scene, standing only while a scene is active.
  */
 
 import { Outlet, useChildMatches, useNavigate } from "@tanstack/react-router";
@@ -53,11 +58,18 @@ import { CARD_EYEBROW, FOCUS } from "@shell/ui/card";
 import { Icon } from "@shell/ui/icons";
 
 import { progress } from "./shelf";
+import { sceneCodeNumbers, type SceneEntry } from "./workspace";
 
 /** The brand serif, the BookCover pattern: one stack, read from the token. */
 const SERIF = "[font-family:var(--font-serif)]";
 
-export function InspectorDock({ novel }: { novel: Novel }) {
+export function InspectorDock({
+  novel,
+  entry,
+}: {
+  novel: Novel;
+  entry: SceneEntry | undefined;
+}) {
   const t = useTranslation();
   const navigate = useNavigate();
   // The checker's own count (W5 Task 2 — #866 retired): the pending
@@ -76,6 +88,10 @@ export function InspectorDock({ novel }: { novel: Novel }) {
     childMatches.some((match) => match.routeId === dock.path),
   );
   const result = progress(novel.word_count, novel.target_words);
+  // The shared scene-context line (#870): the active scene's code beside
+  // its written-out chapter and scene — the editor ribbon's own words, one
+  // line above the tabs. No active scene, no line: never an invented one.
+  const sceneCode = entry !== undefined ? sceneCodeNumbers(entry) : null;
   // The assistant chip's modifier follows the platform (#1023): Linux and
   // Windows keyboards have no ⌘; the cap and its name spell Ctrl there.
   const mac = isMac();
@@ -110,6 +126,17 @@ export function InspectorDock({ novel }: { novel: Novel }) {
           {findings.isSuccess ? findingCount : "—"}
         </span>
       </div>
+
+      {sceneCode !== null && (
+        <div
+          data-testid="dock-context-line"
+          className="shrink-0 border-b border-border bg-surface-container-low/60 px-3.5 py-2 text-meta font-medium text-muted"
+        >
+          {t("writing.workspace.sceneCode", sceneCode)} ·{" "}
+          {t("writing.workspace.tree.chapterLabel", { number: sceneCode.chapter })},{" "}
+          {t("writing.workspace.tree.sceneWord", { number: sceneCode.scene })}
+        </div>
+      )}
 
       {/* The dock registry's tabs (W5 Task 1) — the AI-dock draft's tab
           switcher, one tab per registry row, the row's own glyph (the

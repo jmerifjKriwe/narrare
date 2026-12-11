@@ -1176,7 +1176,7 @@ export function WorkspacePage() {
                 </button>
               </div>
               <div className="flex min-h-0 flex-1 lg:h-full">
-                <InspectorDock novel={novel.data} />
+                <InspectorDock novel={novel.data} entry={activeEntry ?? undefined} />
               </div>
             </div>
           </div>
