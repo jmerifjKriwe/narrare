@@ -22,6 +22,34 @@ LOOPBACK_ORIGINS = frozenset(
     }
 )
 
+# Every variable the startup configuration, the environment provider tier
+# and the embedding environment read. A developer .env (loaded by just's
+# dotenv-load) must not decide what these tests assert: each test sets the
+# variables it means to exercise, on top of this cleared baseline.
+_ENVIRONMENT = (
+    "NARRE_ALLOWED_ORIGINS",
+    "NARRE_ALLOW_FAKE",
+    "NARRE_EMBEDDING_API_KEY",
+    "NARRE_EMBEDDING_BASE_URL",
+    "NARRE_EMBEDDING_BATCH_SIZE",
+    "NARRE_EMBEDDING_CATALOG",
+    "NARRE_EMBEDDING_DIMENSIONS",
+    "NARRE_EMBEDDING_MODEL",
+    "NARRE_EMBEDDING_MODEL_SOURCE",
+    "NARRE_EMBEDDING_PROVIDER",
+    "NARRE_LLM_API_KEY",
+    "NARRE_LLM_BASE_URL",
+    "NARRE_LLM_MODEL",
+    "NARRE_LLM_PROVIDER",
+    "NARRE_MODEL_DIR",
+)
+
+
+@pytest.fixture(autouse=True)
+def _clean_configuration_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in _ENVIRONMENT:
+        monkeypatch.delenv(name, raising=False)
+
 
 def test_the_active_providers_are_logged(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
@@ -52,11 +80,9 @@ def test_only_the_exact_switch_value_admits_the_fake(
 
 
 def test_a_fresh_configuration_starts_without_providers(
-    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     """No AI configuration at all is a valid start: both boundaries report none."""
-    for name in ("NARRE_LLM_PROVIDER", "NARRE_EMBEDDING_PROVIDER", "NARRE_ALLOW_FAKE"):
-        monkeypatch.delenv(name, raising=False)
     with caplog.at_level(logging.INFO, logger="narrare"):
         validate_configuration()
     assert "llm=none" in caplog.text and "embedding=none" in caplog.text
@@ -66,7 +92,6 @@ def test_a_fake_without_the_switch_refuses_at_start_by_name(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """An explicit LLM fake without the switch names both variables."""
-    monkeypatch.delenv("NARRE_ALLOW_FAKE", raising=False)
     monkeypatch.setenv("NARRE_LLM_PROVIDER", "fake")
     with pytest.raises(RuntimeError, match=r"NARRE_LLM_PROVIDER.*NARRE_ALLOW_FAKE"):
         validate_configuration()
@@ -76,8 +101,6 @@ def test_a_fake_embedding_without_the_switch_refuses_at_start_by_name(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """An explicit embedding fake without the switch names both variables."""
-    monkeypatch.delenv("NARRE_ALLOW_FAKE", raising=False)
-    monkeypatch.delenv("NARRE_LLM_PROVIDER", raising=False)
     monkeypatch.setenv("NARRE_EMBEDDING_PROVIDER", "fake")
     with pytest.raises(RuntimeError, match=r"NARRE_EMBEDDING_PROVIDER.*NARRE_ALLOW_FAKE"):
         validate_configuration()
@@ -88,8 +111,6 @@ def test_a_half_configured_real_provider_fails_fast(
 ) -> None:
     monkeypatch.setenv("NARRE_LLM_PROVIDER", "openai-compatible")
     monkeypatch.setenv("NARRE_LLM_BASE_URL", "https://api.openai.com/v1")
-    monkeypatch.delenv("NARRE_LLM_MODEL", raising=False)
-    monkeypatch.delenv("NARRE_LLM_API_KEY", raising=False)
     with pytest.raises(RuntimeError, match="NARRE_LLM_MODEL"):
         validate_configuration()
 
@@ -99,8 +120,6 @@ def test_a_half_configured_real_embedding_provider_fails_fast(
 ) -> None:
     monkeypatch.setenv("NARRE_EMBEDDING_PROVIDER", "openai-compatible")
     monkeypatch.setenv("NARRE_EMBEDDING_BASE_URL", "https://api.openai.com/v1")
-    monkeypatch.delenv("NARRE_EMBEDDING_MODEL", raising=False)
-    monkeypatch.delenv("NARRE_EMBEDDING_API_KEY", raising=False)
     with pytest.raises(RuntimeError, match="NARRE_EMBEDDING_MODEL"):
         validate_configuration()
 
@@ -153,8 +172,7 @@ def test_an_unknown_provider_fails_fast(monkeypatch: pytest.MonkeyPatch) -> None
         validate_configuration()
 
 
-def test_loopback_origins_are_allowed_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("NARRE_ALLOWED_ORIGINS", raising=False)
+def test_loopback_origins_are_allowed_by_default() -> None:
     assert DEFAULT_ALLOWED_ORIGINS == LOOPBACK_ORIGINS
     assert allowed_origins() == LOOPBACK_ORIGINS
 
