@@ -38,7 +38,7 @@ from typing import TYPE_CHECKING
 import pytest
 from playwright.sync_api import Page, Request, expect
 
-from app.capabilities.settings.e2e.conftest import (
+from app.capabilities.settings.e2e.helpers import (
     DATABASE,
     SETUP_ANSWERS,
     await_settings,
@@ -56,6 +56,7 @@ from app.kernel.auth import LOCAL_USER_ID
 from app.kernel.testing.a11y import assert_accessible
 from app.kernel.testing.db_rows import rows
 from app.kernel.testing.stack import WEB_URL
+from app.kernel.testing.texts import t
 from app.kernel.testing.viewport import assert_page_fits
 
 if TYPE_CHECKING:
@@ -66,31 +67,32 @@ pytestmark = [pytest.mark.e2e, pytest.mark.timeout(240)]
 BASE = WEB_URL
 
 # The catalog's own words, pinned where a leg leans on them (de-DE context).
-HEADING_DE = "Atelier-Einstellungen"
+HEADING_DE = t("settings.heading")
 HEADING_EN = "Atelier settings"
 HEADING_FR = "Réglages de l'atelier"
-LANGUAGE_LABEL_DE = "Oberflächensprache"
-NAME_LABEL = "Autorenname"
-GOAL_LABEL = "Tagesziel (Wörter)"
-SAVE = "Änderungen speichern"
-DISCARD = "Verwerfen"
-DIRTY = "Ungespeicherte Eingaben"
-NEUTRAL_HINT = "Leerlassen, um den neutralen Bezeichner des Ateliers zu behalten."
-GOAL_INVALID = "Das Tagesziel muss eine ganze Zahl zwischen 1 und 2.147.483.647 sein."
-FOLLOW_DE = "Dem Browser folgen (Spracherkennung beim Start)"
+LANGUAGE_LABEL_DE = t("settings.language.label")
+NAME_LABEL = t("settings.author.label")
+GOAL_LABEL = t("settings.goal.label")
+SAVE = t("settings.save")
+DISCARD = t("settings.discard")
+PROFILE_DIRTY = t("settings.profile.dirty")
+ATELIER_DIRTY = t("settings.atelier.dirty")
+NEUTRAL_HINT = t("settings.author.hint.neutral")
+GOAL_INVALID = t("settings.goal.invalid")
+FOLLOW_DE = t("settings.language.followBrowser")
 FOLLOW_EN = "Follow the browser (language detection at start)"
 FOLLOW_FR = "Suivre le navigateur (détection de la langue au démarrage)"
-OFFLINE_TITLE = "Offline-Kompensation"
-OFFLINE_BODY = "Lokaler Fake-Treiber aktiv. Eingaben verbleiben auf diesem Rechner."
+OFFLINE_TITLE = t("settings.offline.title")
+OFFLINE_BODY = t("settings.offline.body")
 MENU_TRIGGER = re.compile(r"^Benutzerprofil:")
 RAIL_THEME_SYSTEM = "Erscheinungsbild: System. Wechseln zu Hell."
 
 # The Atelier-Standard section's own words (#905), de-DE context.
-ATELIER_HEADING = "Atelier-Standard"
-ATELIER_SAVE = "Atelier-Standard speichern"
-ATELIER_NOTE = "Bücher-Einstellungen können diese Antworten pro Buch überschreiben."
-FORM_LABEL = "Dramatische Form"
-CANON_LABEL = "Kanon-Strenge"
+ATELIER_HEADING = t("settings.atelier.heading")
+ATELIER_SAVE = t("settings.atelier.save")
+ATELIER_NOTE = t("settings.atelier.note")
+FORM_LABEL = t("settings.atelier.form.label")
+CANON_LABEL = t("settings.atelier.canon.label")
 
 
 def _author(page: Page):
@@ -138,7 +140,7 @@ def test_the_profile_round_trip_lands_on_the_row(page: Page, installed: Stack) -
     expect(_goal(page)).to_have_value("")
     expect(page.get_by_text(NEUTRAL_HINT)).to_be_visible()
     expect(page.get_by_text(OFFLINE_TITLE)).to_be_visible()
-    expect(page.get_by_text(DIRTY)).to_have_count(0)
+    expect(page.get_by_text(PROFILE_DIRTY)).to_have_count(0)
 
     # The pristine save rests: no diff, no ask — the row stays as it was,
     # and the wire listener heard nothing reach /api at all (the silence is
@@ -161,10 +163,10 @@ def test_the_profile_round_trip_lands_on_the_row(page: Page, installed: Stack) -
     # The one dirty form: both fields dirtied ride together in one save, the
     # goal as the grouped de figure („1.000" parses to 1000).
     _author(page).fill("Erika Quell")
-    expect(page.get_by_text(DIRTY)).to_be_visible()
+    expect(page.get_by_text(PROFILE_DIRTY)).to_be_visible()
     _goal(page).fill("1.000")
     page.get_by_role("button", name=SAVE).click()
-    expect(page.get_by_text(DIRTY)).to_have_count(0)
+    expect(page.get_by_text(PROFILE_DIRTY)).to_have_count(0)
     # The saved truth stands in the fields: the goal reads back the grouped
     # figure — the local PATCH answers inside one frame, so a busy-window
     # wait would race it (the writing suite's finding).
@@ -179,7 +181,7 @@ def test_the_profile_round_trip_lands_on_the_row(page: Page, installed: Stack) -
     # The carried null clears the name; the goal rides absent and keeps.
     _author(page).fill("")
     page.get_by_role("button", name=SAVE).click()
-    expect(page.get_by_text(DIRTY)).to_have_count(0)
+    expect(page.get_by_text(PROFILE_DIRTY)).to_have_count(0)
     await_settings(author_name=None, daily_goal_words=1000)
     expect(page.get_by_text(NEUTRAL_HINT)).to_be_visible()
     expect(_goal(page)).to_have_value("1.000")
@@ -199,7 +201,7 @@ def test_the_language_cards_flip_at_once_and_carry_the_wire(page: Page, installe
     # the radio marks the resolved Deutsch — the browser's de-DE.
     follow = page.get_by_role("checkbox", name=FOLLOW_DE)
     expect(follow).to_be_checked()
-    expect(page.get_by_role("radio", name="Deutsch")).to_be_checked()
+    expect(page.get_by_role("radio", name=t("locale.name"))).to_be_checked()
 
     # English: the heading flips AT ONCE, then the PATCH answers — the wire
     # carries the locale alone, and the checkbox ends (the row holds a
@@ -209,7 +211,9 @@ def test_the_language_cards_flip_at_once_and_carry_the_wire(page: Page, installe
     # not just the surface.
     page.get_by_text("English", exact=True).click()
     expect(page.get_by_role("heading", name=HEADING_EN)).to_be_visible()
-    rail = page.locator("aside").filter(has=page.get_by_role("navigation", name="Navigation"))
+    rail = page.locator("aside").filter(
+        has=page.get_by_role("navigation", name=t("shell.nav.label"))
+    )
     expect(rail.get_by_role("link", name="Settings")).to_be_visible()
     await_settings(locale="en")
     assert read_settings()["theme"] is None  # one mechanism: no theme ride-along
@@ -219,7 +223,7 @@ def test_the_language_cards_flip_at_once_and_carry_the_wire(page: Page, installe
     # Storing Deutsch ends nothing — the checkbox stays off, the row keeps
     # the choice (a checked radio's re-click is no transition, so every
     # card click here is a real change).
-    page.get_by_text("Deutsch", exact=True).click()
+    page.get_by_text(t("locale.name"), exact=True).click()
     await_settings(locale="de")
     expect(page.get_by_role("checkbox", name=FOLLOW_DE)).not_to_be_checked()
 
@@ -232,10 +236,10 @@ def test_the_language_cards_flip_at_once_and_carry_the_wire(page: Page, installe
     follow_en.check()
     expect(page.get_by_role("heading", name=HEADING_DE)).to_be_visible()
     await_settings(locale=None)
-    expect(rail.get_by_role("link", name="Einstellungen")).to_be_visible()
+    expect(rail.get_by_role("link", name=t("shell.nav.settings"))).to_be_visible()
     follow = page.get_by_role("checkbox", name=FOLLOW_DE)
     expect(follow).to_be_checked()
-    expect(page.get_by_role("radio", name="Deutsch")).to_be_checked()
+    expect(page.get_by_role("radio", name=t("locale.name"))).to_be_checked()
 
 
 def test_the_language_cards_follow_the_registry_order(page: Page, installed: Stack) -> None:
@@ -287,35 +291,35 @@ def test_the_theme_flips_persists_and_shares_the_one_seam(page: Page, installed:
 
     # The fresh row keeps no theme: the system card is the checked face, the
     # document wears no theme (the de-DE context's light system).
-    expect(page.get_by_role("radio", name="Systemstandard")).to_be_checked()
+    expect(page.get_by_role("radio", name=t("settings.theme.system"))).to_be_checked()
     expect(page.locator("html")).not_to_have_attribute("data-theme", ".+")
 
     # Dunkel: at once on the document, then the theme door answers — the
     # card's visible face is clicked, not the sr-only input beneath it.
-    page.get_by_text("Dunkel (Tinte)", exact=True).click()
+    page.get_by_text(t("settings.theme.dark"), exact=True).click()
     expect(page.locator("html")).to_have_attribute("data-theme", "dark")
     await_settings(theme="dark")
-    expect(page.get_by_role("radio", name="Dunkel (Tinte)")).to_be_checked()
+    expect(page.get_by_role("radio", name=t("settings.theme.dark"))).to_be_checked()
 
     # It persists: a fresh boot adopts the row's choice.
     page.reload()
     expect_settings(page)
     expect(page.locator("html")).to_have_attribute("data-theme", "dark")
-    expect(page.get_by_role("radio", name="Dunkel (Tinte)")).to_be_checked()
+    expect(page.get_by_role("radio", name=t("settings.theme.dark"))).to_be_checked()
 
     # Systemstandard: the carried null — the attribute goes, the row keeps
     # the null, the system card is the checked face again.
-    page.get_by_text("Systemstandard", exact=True).click()
+    page.get_by_text(t("settings.theme.system"), exact=True).click()
     expect(page.locator("html")).not_to_have_attribute("data-theme", ".+")
     await_settings(theme=None)
-    expect(page.get_by_role("radio", name="Systemstandard")).to_be_checked()
+    expect(page.get_by_role("radio", name=t("settings.theme.system"))).to_be_checked()
 
     # The rail's toggle shares the seam: system → Hell lands on the wire and
     # marks the page's card — no second mechanism.
     page.get_by_role("button", name=RAIL_THEME_SYSTEM).click()
     expect(page.locator("html")).to_have_attribute("data-theme", "light")
     await_settings(theme="light")
-    expect(page.get_by_role("radio", name="Hell (Pergament)")).to_be_checked()
+    expect(page.get_by_role("radio", name=t("settings.theme.light"))).to_be_checked()
 
 
 def test_the_doors_land_focused_on_the_addresses(page: Page, installed: Stack) -> None:
@@ -338,8 +342,10 @@ def test_the_doors_land_focused_on_the_addresses(page: Page, installed: Stack) -
     # The gear door: live with no book standing (the one global one), the
     # active face on the route it stands on.
     page.goto(f"{BASE}/")
-    rail = page.locator("aside").filter(has=page.get_by_role("navigation", name="Navigation"))
-    gear = rail.get_by_role("link", name="Einstellungen")
+    rail = page.locator("aside").filter(
+        has=page.get_by_role("navigation", name=t("shell.nav.label"))
+    )
+    gear = rail.get_by_role("link", name=t("shell.nav.settings"))
     expect(gear).to_have_attribute("href", "/settings")
     gear.click()
     expect(page).to_have_url(f"{BASE}/settings")
@@ -354,25 +360,25 @@ def test_the_doors_land_focused_on_the_addresses(page: Page, installed: Stack) -
     # Autorenname bearbeiten → the profile section's address, focused.
     def open_menu() -> None:
         trigger.click()
-        expect(page.get_by_role("menu", name="Benutzerprofil")).to_be_visible()
+        expect(page.get_by_role("menu", name=t("shell.rail.user"))).to_be_visible()
 
     open_menu()
-    page.get_by_role("menuitem", name="Autorenname bearbeiten").click()
+    page.get_by_role("menuitem", name=t("shell.menu.authorName")).click()
     expect(page).to_have_url(f"{BASE}/settings#profil-sektion")
     expect(_author(page)).to_be_focused()
 
     # Tagesziel festlegen → the goal field's address — the same-page door
     # the menu walks while the page stands.
     open_menu()
-    page.get_by_role("menuitem", name="Tagesziel festlegen").click()
+    page.get_by_role("menuitem", name=t("shell.menu.goal")).click()
     expect(page).to_have_url(f"{BASE}/settings#tagesziel-feld")
     expect(_goal(page)).to_be_focused()
 
     # The Einstellungen row wears the Aktiv face on its own surface and
     # walks there from anywhere.
     open_menu()
-    settings_row = page.get_by_role("menuitem", name="Einstellungen")
-    expect(settings_row).to_contain_text("Aktiv")
+    settings_row = page.get_by_role("menuitem", name=t("shell.menu.settings"))
+    expect(settings_row).to_contain_text(t("shell.menu.settingsActive"))
     expect(settings_row).to_have_attribute("aria-current", "true")
     settings_row.click()
     expect(page).to_have_url(f"{BASE}/settings")
@@ -383,7 +389,7 @@ def test_the_doors_land_focused_on_the_addresses(page: Page, installed: Stack) -
     open_menu()
     assert_accessible(page)
     page.keyboard.press("Escape")
-    expect(page.get_by_role("menu", name="Benutzerprofil")).to_have_count(0)
+    expect(page.get_by_role("menu", name=t("shell.rail.user"))).to_have_count(0)
     assert_accessible(page)
 
 
@@ -435,7 +441,7 @@ def test_the_refusals_keep_every_answer(page: Page, installed: Stack) -> None:
     # discard carries the section name, so the profile's is exact.
     page.get_by_role("button", name=DISCARD, exact=True).click()
     expect(_author(page)).to_have_value("")
-    expect(page.get_by_text(DIRTY)).to_have_count(0)
+    expect(page.get_by_text(PROFILE_DIRTY)).to_have_count(0)
 
     # The wire's own refusals, asked directly — a bad locale, an
     # out-of-bounds goal and an empty body are 422s, and the row keeps what
@@ -456,7 +462,7 @@ def test_the_refusals_keep_every_answer(page: Page, installed: Stack) -> None:
     expect_settings(page)
     expect(_author(page)).to_have_value("")
     expect(_goal(page)).to_have_value("")
-    expect(page.get_by_text(DIRTY)).to_have_count(0)
+    expect(page.get_by_text(PROFILE_DIRTY)).to_have_count(0)
 
 
 def test_the_writes_never_wipe_a_standing_sibling(page: Page, installed: Stack) -> None:
@@ -482,7 +488,7 @@ def test_the_writes_never_wipe_a_standing_sibling(page: Page, installed: Stack) 
 
     # The language write over the standing theme: Deutsch lands, the dark
     # boot stays on the document and on the row.
-    page.get_by_text("Deutsch", exact=True).click()
+    page.get_by_text(t("locale.name"), exact=True).click()
     expect(page.get_by_role("heading", name=HEADING_DE)).to_be_visible()
     await_settings(locale="de", theme="dark")
     expect(page.locator("html")).to_have_attribute("data-theme", "dark")
@@ -492,12 +498,12 @@ def test_the_writes_never_wipe_a_standing_sibling(page: Page, installed: Stack) 
     _author(page).fill("Erika Quell")
     _goal(page).fill("500")
     page.get_by_role("button", name=SAVE).click()
-    expect(page.get_by_text(DIRTY)).to_have_count(0)
+    expect(page.get_by_text(PROFILE_DIRTY)).to_have_count(0)
     await_settings(author_name="Erika Quell", daily_goal_words=500, locale="de", theme="dark")
 
     # The theme write over the standing profile: the carried null lands on
     # the theme door alone, the profile and the language keep their answers.
-    page.get_by_text("Systemstandard", exact=True).click()
+    page.get_by_text(t("settings.theme.system"), exact=True).click()
     await_settings(theme=None, author_name="Erika Quell", daily_goal_words=500, locale="de")
     expect(page.locator("html")).not_to_have_attribute("data-theme", ".+")
 
@@ -537,7 +543,7 @@ def test_the_dark_settings_clear_the_axe_floor(page: Page, installed: Stack) -> 
     trigger = page.get_by_role("button", name=MENU_TRIGGER)
     expect(trigger).to_have_accessible_name("Benutzerprofil: EQ Erika Quell")
     trigger.click()
-    expect(page.get_by_role("menu", name="Benutzerprofil")).to_be_visible()
+    expect(page.get_by_role("menu", name=t("shell.rail.user"))).to_be_visible()
     assert_accessible(page)
 
 
@@ -556,32 +562,36 @@ def test_the_atelier_standard_saves_and_survives_a_reload(page: Page, installed:
     # The fresh face: setup wrote both rows, so the atelier opens on the same
     # four answers the setup book carries — clean, with the override note.
     expect(section.get_by_role("heading", name=ATELIER_HEADING)).to_be_visible()
-    expect(section.get_by_role("radio", name="Plantser")).to_be_checked()
+    expect(
+        section.get_by_role("radio", name=t("settings.atelier.typology.plantser.label"))
+    ).to_be_checked()
     expect(section.get_by_label(FORM_LABEL)).to_have_value(SETUP_ANSWERS["dramatic_form"])
-    expect(section.get_by_role("radio", name="Lektor")).to_be_checked()
+    expect(
+        section.get_by_role("radio", name=t("settings.atelier.role.lektor.label"))
+    ).to_be_checked()
     expect(section.get_by_role("slider", name=CANON_LABEL)).to_have_value(
         str(SETUP_ANSWERS["canon_strictness"])
     )
     expect(section.get_by_text(ATELIER_NOTE)).to_be_visible()
     expect(save).to_be_disabled()
-    expect(page.get_by_text(DIRTY)).to_have_count(0)
+    expect(page.get_by_text(ATELIER_DIRTY)).to_have_count(0)
 
     # The four answers, dirtied through the real controls. The canon track
     # starts at its stored 3, so the arrows move natively: 4, then 5.
-    section.get_by_text("Plotter", exact=True).click()
+    section.get_by_text(t("settings.atelier.typology.plotter.label"), exact=True).click()
     section.get_by_label(FORM_LABEL).select_option("heros-journey")
-    section.get_by_text("Sparring", exact=True).click()
+    section.get_by_text(t("settings.atelier.role.sparring.label"), exact=True).click()
     canon = section.get_by_role("slider", name=CANON_LABEL)
     canon.press("ArrowRight")
     canon.press("ArrowRight")
     expect(canon).to_have_value("5")
-    expect(page.get_by_text(DIRTY)).to_be_visible()
+    expect(page.get_by_text(ATELIER_DIRTY)).to_be_visible()
     expect(save).to_be_enabled()
 
     # One explicit save: the badge retires, the button rests, and the wire's
     # own row carries the four answers — a diff-only PATCH that changed them.
     save.click()
-    expect(page.get_by_text(DIRTY)).to_have_count(0)
+    expect(page.get_by_text(ATELIER_DIRTY)).to_have_count(0)
     expect(save).to_be_disabled()
     await_settings(
         author_typology="plotter",
@@ -596,9 +606,13 @@ def test_the_atelier_standard_saves_and_survives_a_reload(page: Page, installed:
     page.reload()
     expect_settings(page)
     section = _atelier(page)
-    expect(section.get_by_role("radio", name="Plotter")).to_be_checked()
+    expect(
+        section.get_by_role("radio", name=t("settings.atelier.typology.plotter.label"))
+    ).to_be_checked()
     expect(section.get_by_label(FORM_LABEL)).to_have_value("heros-journey")
-    expect(section.get_by_role("radio", name="Sparring")).to_be_checked()
+    expect(
+        section.get_by_role("radio", name=t("settings.atelier.role.sparring.label"))
+    ).to_be_checked()
     expect(section.get_by_role("slider", name=CANON_LABEL)).to_have_value("5")
     expect(section.get_by_text("Stufe 5 von 5 · Strikt")).to_be_visible()
     expect(section.get_by_role("button", name=ATELIER_SAVE)).to_be_disabled()

@@ -539,7 +539,11 @@ configuration. The mutable provider row alone is no sufficient reproducibility.
 BGE-M3 is a sensible first candidate, but not yet a decision. Decided on
 2026-12-06 (the real-AI design's D4 measurement and owner decision O4): the
 catalogue is EmbeddingGemma int8 first, Granite fp32 second, with the per-entry
-minimums in `docs/superpowers/reports/embedding-eval/minimums.md`.
+minimums in `docs/superpowers/reports/embedding-eval/minimums.md`. (2026-12-10,
+#1208: the catalogue is now three entries — EmbeddingGemma int8 first, Granite
+fp32 second, Qwen3-Embedding-0.6B fp16 third — and the minimums page carries
+Qwen3's derived minimums, 3072 MiB RAM and 1412 MiB disk; the preselection
+stays EmbeddingGemma.)
 
 ### 10.4 Re-embedding
 

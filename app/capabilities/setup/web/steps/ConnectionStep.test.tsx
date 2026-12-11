@@ -37,77 +37,71 @@ vi.mock("@shell/lib/api/client", () => ({
   },
 }));
 
-import { client } from "@shell/lib/api/client";
+import type { components } from "@shell/lib/api/schema";
 import { t } from "@shell/lib/i18n";
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
 import { rootRoute } from "@shell/routes/__root";
 
 import { storePreSetupLocale } from "@shell/lib/preSetupLocale";
+import { apiMock, reply } from "@shell/lib/test/api";
 import { de } from "@shell/lib/test/catalogs";
+import { settings } from "@shell/lib/test/fixtures";
 import { peekSecrets, resetSecrets, setSecrets } from "../connectionSecrets";
 import { routes } from "../routes";
 
-/** The client's methods as plain mocks; the real client's generics stay out. */
-const api = client as unknown as Record<
-  "GET" | "POST" | "PATCH" | "PUT" | "DELETE",
-  ReturnType<typeof vi.fn>
->;
+type CatalogEntry = components["schemas"]["CatalogEntryRead"];
 
-function ok(): Response {
-  return new Response(null, { status: 200 });
-}
+const api = apiMock();
 
 /** The embedding catalogue as the wire carries it (the shipped catalog's
  *  shape): the gated, not-yet-downloaded EmbeddingGemma first — the
  *  preselected card — and the open Granite second. Tests mutate the clone
  *  the mock hands out (a download flips the state; the acceptance rides). */
-function freshCatalog(): Record<string, unknown>[] {
-  return JSON.parse(
-    JSON.stringify([
-      {
-        id: "embeddinggemma-300m",
-        label_key: "settings.ai.embedding.catalog.embeddinggemma.name",
-        languages_key: "settings.ai.embedding.catalog.embeddinggemma.languages",
-        license_key: "settings.ai.embedding.license.gemma",
-        license_url: "https://ai.google.dev/gemma/terms",
-        license_id: "Gemma Terms of Use",
-        license_requires_acceptance: true,
-        license_accepted_at: null,
-        languages: [],
-        variant: "int8",
-        bytes: 330_000_000,
-        dimensions: 768,
-        min_ram_mb: 2304,
-        min_disk_mb: 571,
-        batch_size: 4,
-        state: "absent",
-        downloaded_bytes: null,
-      },
-      {
-        id: "granite-embedding-278m",
-        label_key: "settings.ai.embedding.catalog.granite.name",
-        languages_key: "settings.ai.embedding.catalog.granite.languages",
-        license_key: "settings.ai.embedding.license.apache",
-        license_url: "https://www.apache.org/licenses/LICENSE-2.0",
-        license_id: "Apache-2.0",
-        license_requires_acceptance: false,
-        license_accepted_at: null,
-        languages: [],
-        variant: "fp32",
-        bytes: 1_120_000_000,
-        dimensions: 768,
-        min_ram_mb: 2560,
-        min_disk_mb: 1326,
-        batch_size: 4,
-        state: "absent",
-        downloaded_bytes: null,
-      },
-    ]),
-  ) as Record<string, unknown>[];
+function freshCatalog(): CatalogEntry[] {
+  return [
+    {
+      id: "embeddinggemma-300m",
+      label_key: "settings.ai.embedding.catalog.embeddinggemma.name",
+      languages_key: "settings.ai.embedding.catalog.embeddinggemma.languages",
+      license_key: "settings.ai.embedding.license.gemma",
+      license_url: "https://ai.google.dev/gemma/terms",
+      license_id: "Gemma Terms of Use",
+      license_requires_acceptance: true,
+      license_accepted_at: null,
+      languages: [],
+      variant: "int8",
+      bytes: 330_000_000,
+      dimensions: 768,
+      min_ram_mb: 2304,
+      min_disk_mb: 571,
+      batch_size: 4,
+      state: "absent",
+      downloaded_bytes: null,
+    },
+    {
+      id: "granite-embedding-278m",
+      label_key: "settings.ai.embedding.catalog.granite.name",
+      languages_key: "settings.ai.embedding.catalog.granite.languages",
+      license_key: "settings.ai.embedding.license.apache",
+      license_url: "https://www.apache.org/licenses/LICENSE-2.0",
+      license_id: "Apache-2.0",
+      license_requires_acceptance: false,
+      license_accepted_at: null,
+      languages: [],
+      variant: "fp32",
+      bytes: 1_120_000_000,
+      dimensions: 768,
+      min_ram_mb: 2560,
+      min_disk_mb: 1326,
+      batch_size: 4,
+      state: "absent",
+      downloaded_bytes: null,
+    },
+  ];
 }
 
-let catalogFixture: Record<string, unknown>[];
+let catalogFixture: CatalogEntry[];
 
 const PRESETS = [
   {
@@ -140,16 +134,16 @@ function scriptApi(): void {
   catalogFixture = freshCatalog();
   api.GET.mockImplementation(async (path: string) => {
     if (path === "/api/settings") {
-      return { data: { locale: null, theme: null }, response: ok() };
+      return reply.get("/api/settings", 200, settings());
     }
     if (path === "/api/setup/status") {
-      return { data: { complete: false }, response: ok() };
+      return reply.get("/api/setup/status", 200, { complete: false });
     }
     if (path === "/api/settings/presets") {
-      return { data: PRESETS, response: ok() };
+      return reply.get("/api/settings/presets", 200, PRESETS);
     }
     if (path === "/api/settings/embedding-catalog") {
-      return { data: catalogFixture, response: ok() };
+      return reply.get("/api/settings/embedding-catalog", 200, catalogFixture);
     }
     throw new Error(`unexpected request: ${path}`);
   });
@@ -162,10 +156,7 @@ function scriptApi(): void {
 function scriptProbe(outcome: { ok: boolean; error?: string | null }): void {
   api.POST.mockImplementation(async (path: string) => {
     if (path === "/api/settings/providers/probe") {
-      return {
-        data: { ok: outcome.ok, latency_ms: 214, error: outcome.error ?? null },
-        response: ok(),
-      };
+      return reply.post("/api/settings/providers/probe", 200, { ok: outcome.ok, latency_ms: 214, error: outcome.error ?? null });
     }
     throw new Error(`unexpected POST: ${path}`);
   });
@@ -174,15 +165,15 @@ function scriptProbe(outcome: { ok: boolean; error?: string | null }): void {
 /** A non-200 LLM probe answer with the refusal's field list — the status is
  *  the fact under test: the 422 is the designed refusal, any other status a
  *  server fault. */
-function scriptProbeStatus(status: number): void {
+function scriptProbeStatus(status: 422 | 500): void {
   api.POST.mockImplementation(async (path: string) => {
     if (path === "/api/settings/providers/probe") {
-      return {
-        error: {
+      if (status === 422) {
+        return reply.post("/api/settings/providers/probe", 422, {
           detail: [{ loc: ["body", "base_url"], msg: "missing", type: "value_error" }],
-        },
-        response: new Response(null, { status }),
-      };
+        });
+      }
+      return reply.post("/api/settings/providers/probe", 500, undefined);
     }
     throw new Error(`unexpected POST: ${path}`);
   });
@@ -195,7 +186,7 @@ function scriptEmbedProbe(
   outcome:
     | { ok: true; dim?: number }
     | { ok: false; error: string }
-    | { status: number; detail?: string },
+    | { status: 422; detail?: string },
 ): void {
   const previous = api.POST.getMockImplementation() as
     | ((path: string, init?: { body?: unknown }) => unknown)
@@ -203,20 +194,11 @@ function scriptEmbedProbe(
   api.POST.mockImplementation(async (path: string, init?: { body?: unknown }) => {
     if (path === "/api/settings/embedding-profiles/probe") {
       if ("status" in outcome) {
-        return {
-          error: { detail: outcome.detail ?? "refused" },
-          response: new Response(null, { status: outcome.status }),
-        };
+        return reply.post("/api/settings/embedding-profiles/probe", 422, {
+          detail: outcome.detail ?? "refused",
+        });
       }
-      return {
-        data: {
-          ok: outcome.ok,
-          dimension: "dim" in outcome ? (outcome.dim ?? null) : null,
-          latency_ms: 186,
-          error: outcome.ok ? null : outcome.error,
-        },
-        response: ok(),
-      };
+      return reply.post("/api/settings/embedding-profiles/probe", 200, { ok: outcome.ok, dimension: "dim" in outcome ? (outcome.dim ?? null) : null, latency_ms: 186, error: outcome.ok ? null : outcome.error });
     }
     if (previous) return previous(path, init);
     throw new Error(`unexpected POST: ${path}`);
@@ -347,33 +329,30 @@ describe("the connection step — the frame", () => {
     // reaches the select, so no kind can enter the address unfiltered.
     api.GET.mockImplementation(async (path: string) => {
       if (path === "/api/settings") {
-        return { data: { locale: null, theme: null }, response: ok() };
+        return reply.get("/api/settings", 200, settings());
       }
       if (path === "/api/setup/status") {
-        return { data: { complete: false }, response: ok() };
+        return reply.get("/api/setup/status", 200, { complete: false });
       }
       if (path === "/api/settings/presets") {
-        return {
-          data: [
-            ...PRESETS,
-            {
-              id: "vendor-weird",
-              label: "Weird",
-              kind: "vendor-weird",
-              base_url: "https://weird.example/v1",
-              models: ["weird-1"],
-              models_url: null,
-              note_key: null,
-              snapshot_date: "2026-12-01",
-              vendor: "weird",
-              model: "weird-1",
-            },
-          ],
-          response: ok(),
-        };
+        return reply.get("/api/settings/presets", 200, [
+          ...PRESETS,
+          {
+            id: "vendor-weird",
+            label: "Weird",
+            kind: "vendor-weird",
+            base_url: "https://weird.example/v1",
+            models: ["weird-1"],
+            models_url: null,
+            note_key: null,
+            snapshot_date: "2026-12-01",
+            vendor: "weird",
+            model: "weird-1",
+          },
+        ]);
       }
       if (path === "/api/settings/embedding-catalog") {
-        return { data: catalogFixture, response: ok() };
+        return reply.get("/api/settings/embedding-catalog", 200, catalogFixture);
       }
       throw new Error(`unexpected request: ${path}`);
     });
@@ -420,16 +399,16 @@ describe("the connection step — the frame", () => {
   it("degrades to the own entry when the presets read fails — with a notice, not silence", async () => {
     api.GET.mockImplementation(async (path: string) => {
       if (path === "/api/settings") {
-        return { data: { locale: null, theme: null }, response: ok() };
+        return reply.get("/api/settings", 200, settings());
       }
       if (path === "/api/setup/status") {
-        return { data: { complete: false }, response: ok() };
+        return reply.get("/api/setup/status", 200, { complete: false });
       }
       if (path === "/api/settings/presets") {
-        return { error: { detail: "boom" }, response: new Response(null, { status: 500 }) };
+        return reply.get("/api/settings/presets", 500, undefined);
       }
       if (path === "/api/settings/embedding-catalog") {
-        return { data: catalogFixture, response: ok() };
+        return reply.get("/api/settings/embedding-catalog", 200, catalogFixture);
       }
       throw new Error(`unexpected request: ${path}`);
     });
@@ -510,16 +489,16 @@ describe("the connection step — the embedding face", () => {
     // works can complete the step whatever the catalogue answered.
     api.GET.mockImplementation(async (path: string) => {
       if (path === "/api/settings") {
-        return { data: { locale: null, theme: null }, response: ok() };
+        return reply.get("/api/settings", 200, settings());
       }
       if (path === "/api/setup/status") {
-        return { data: { complete: false }, response: ok() };
+        return reply.get("/api/setup/status", 200, { complete: false });
       }
       if (path === "/api/settings/presets") {
-        return { data: PRESETS, response: ok() };
+        return reply.get("/api/settings/presets", 200, PRESETS);
       }
       if (path === "/api/settings/embedding-catalog") {
-        return { error: { detail: "boom" }, response: new Response(null, { status: 500 }) };
+        return reply.get("/api/settings/embedding-catalog", 500, undefined);
       }
       throw new Error(`unexpected request: ${path}`);
     });
@@ -590,37 +569,35 @@ describe("the connection step — the embedding face", () => {
     api.POST.mockImplementation(async (path: string, init?: { body?: unknown }) => {
       if (path === "/api/setup/embeddings/{entry_id}/download") {
         downloadAsk = init?.body;
-        return { data: { job_id: "job-1" }, response: new Response(null, { status: 202 }) };
+        return reply.post("/api/setup/embeddings/{entry_id}/download", 202, { job_id: "job-1" });
       }
       throw new Error(`unexpected POST: ${path}`);
     });
     api.GET.mockImplementation(async (path: string) => {
       if (path === "/api/settings/embedding-catalog") {
-        return { data: catalogFixture, response: ok() };
+        return reply.get("/api/settings/embedding-catalog", 200, catalogFixture);
       }
       if (path === "/api/settings") {
-        return { data: { locale: null, theme: null }, response: ok() };
+        return reply.get("/api/settings", 200, settings());
       }
       if (path === "/api/setup/status") {
-        return { data: { complete: false }, response: ok() };
+        return reply.get("/api/setup/status", 200, { complete: false });
       }
       if (path === "/api/settings/presets") {
-        return { data: PRESETS, response: ok() };
+        return reply.get("/api/settings/presets", 200, PRESETS);
       }
       if (path === "/api/setup/embeddings/downloads/{job_id}") {
         polls += 1;
         if (polls === 1) {
-          return {
-            data: { id: "job-1", kind: "embedding-download", status: "running", progress: 40, error: null, result: null },
-            response: ok(),
-          };
+          return reply.get("/api/setup/embeddings/downloads/{job_id}", 200, {
+            id: "job-1", kind: "embedding-download", status: "running", progress: 40, error: null, result: null,
+          });
         }
         catalogFixture[0].state = "ready";
         catalogFixture[0].downloaded_bytes = 330_000_000;
-        return {
-          data: { id: "job-1", kind: "embedding-download", status: "done", progress: 100, error: null, result: null },
-          response: ok(),
-        };
+        return reply.get("/api/setup/embeddings/downloads/{job_id}", 200, {
+          id: "job-1", kind: "embedding-download", status: "done", progress: 100, error: null, result: null,
+        });
       }
       throw new Error(`unexpected request: ${path}`);
     });
@@ -654,30 +631,29 @@ describe("the connection step — the embedding face", () => {
     // the job runs.
     api.POST.mockImplementation(async (path: string) => {
       if (path === "/api/setup/embeddings/{entry_id}/download") {
-        return { data: { job_id: "job-anchor" }, response: new Response(null, { status: 202 }) };
+        return reply.post("/api/setup/embeddings/{entry_id}/download", 202, { job_id: "job-anchor" });
       }
       throw new Error(`unexpected POST: ${path}`);
     });
     api.GET.mockImplementation(async (path: string) => {
       if (path === "/api/settings/embedding-catalog") {
-        return { data: catalogFixture, response: ok() };
+        return reply.get("/api/settings/embedding-catalog", 200, catalogFixture);
       }
       if (path === "/api/settings") {
-        return { data: { locale: null, theme: null }, response: ok() };
+        return reply.get("/api/settings", 200, settings());
       }
       if (path === "/api/setup/status") {
-        return { data: { complete: false }, response: ok() };
+        return reply.get("/api/setup/status", 200, { complete: false });
       }
       if (path === "/api/settings/presets") {
-        return { data: PRESETS, response: ok() };
+        return reply.get("/api/settings/presets", 200, PRESETS);
       }
       if (path === "/api/setup/embeddings/downloads/{job_id}") {
         // Running for the test's whole budget: the face stays on the job's
         // card whatever the selection does.
-        return {
-          data: { id: "job-anchor", kind: "embedding-download", status: "running", progress: 40, error: null, result: null },
-          response: ok(),
-        };
+        return reply.get("/api/setup/embeddings/downloads/{job_id}", 200, {
+          id: "job-anchor", kind: "embedding-download", status: "running", progress: 40, error: null, result: null,
+        });
       }
       throw new Error(`unexpected request: ${path}`);
     });
@@ -718,10 +694,9 @@ describe("the connection step — the embedding face", () => {
     api.POST.mockImplementation(async (path: string, init?: { body?: unknown }) => {
       if (path === "/api/settings/embedding-profiles/probe") {
         probeAsk = init?.body;
-        return {
-          data: { ok: true, dimension: 768, latency_ms: 186, error: null },
-          response: ok(),
-        };
+        return reply.post("/api/settings/embedding-profiles/probe", 200, {
+          ok: true, dimension: 768, latency_ms: 186, error: null,
+        });
       }
       throw new Error(`unexpected POST: ${path}`);
     });
@@ -830,31 +805,30 @@ describe("the connection step — the embedding face", () => {
         downloadAsks += 1;
         return new Promise((resolve) => {
           releaseAsk = () =>
-            resolve({ data: { job_id: "job-double" }, response: new Response(null, { status: 202 }) });
+            resolve(reply.post("/api/setup/embeddings/{entry_id}/download", 202, { job_id: "job-double" }));
         });
       }
       throw new Error(`unexpected POST: ${path}`);
     });
     api.GET.mockImplementation(async (path: string) => {
       if (path === "/api/settings/embedding-catalog") {
-        return { data: catalogFixture, response: ok() };
+        return reply.get("/api/settings/embedding-catalog", 200, catalogFixture);
       }
       if (path === "/api/settings") {
-        return { data: { locale: null, theme: null }, response: ok() };
+        return reply.get("/api/settings", 200, settings());
       }
       if (path === "/api/setup/status") {
-        return { data: { complete: false }, response: ok() };
+        return reply.get("/api/setup/status", 200, { complete: false });
       }
       if (path === "/api/settings/presets") {
-        return { data: PRESETS, response: ok() };
+        return reply.get("/api/settings/presets", 200, PRESETS);
       }
       if (path === "/api/setup/embeddings/downloads/{job_id}") {
         // Running for the test's whole budget: the card keeps its
         // downloading face, the button stays closed behind the ask.
-        return {
-          data: { id: "job-double", kind: "embedding-download", status: "running", progress: 10, error: null, result: null },
-          response: ok(),
-        };
+        return reply.get("/api/setup/embeddings/downloads/{job_id}", 200, {
+          id: "job-double", kind: "embedding-download", status: "running", progress: 10, error: null, result: null,
+        });
       }
       throw new Error(`unexpected request: ${path}`);
     });
@@ -896,7 +870,10 @@ describe("the connection step — the embedding face", () => {
     // is the door and it answers.
     catalogFixture[0].state = "ready";
     scriptEmbedProbe({ ok: true, dim: 768 });
-    renderConnection();
+    const router = renderConnection();
+    await waitFor(() => expect(address(router)).toMatchObject({ catalog: GEMMA }), {
+      timeout: 10000,
+    });
     await screen.findByTestId(`embed-card-${GEMMA}`, undefined, { timeout: 10000 });
 
     expect(screen.queryByTestId(`embed-licence-${GEMMA}`)).toBeNull();
@@ -1028,6 +1005,9 @@ describe("the connection step — the walk-back", () => {
     await waitFor(() => expect(address(router)).toMatchObject({ preset: "openai" }), {
       timeout: 10000,
     });
+    await waitFor(() => expect(address(router)).toMatchObject({ catalog: GEMMA }), {
+      timeout: 10000,
+    });
 
     // Fill the key, probe both halves green, proceed: the store holds the
     // key and says ready while provisioning reads it.
@@ -1086,6 +1066,9 @@ describe("the connection step — the gate", () => {
     await waitFor(() => expect(address(router)).toMatchObject({ preset: "openai" }), {
       timeout: 10000,
     });
+    await waitFor(() => expect(address(router)).toMatchObject({ catalog: GEMMA }), {
+      timeout: 10000,
+    });
 
     // Embedding green alone is not enough.
     fireEvent.click(embedProbe());
@@ -1118,6 +1101,9 @@ describe("the connection step — the gate", () => {
     scriptEmbedProbe({ ok: true, dim: 768 });
     const router = renderConnection("/setup/connection?ohne-ki=1");
     await waitFor(() => expect(address(router)).toMatchObject({ preset: "openai" }), {
+      timeout: 10000,
+    });
+    await waitFor(() => expect(address(router)).toMatchObject({ catalog: GEMMA }), {
       timeout: 10000,
     });
     await screen.findByTestId(`embed-card-${GEMMA}`, undefined, { timeout: 10000 });

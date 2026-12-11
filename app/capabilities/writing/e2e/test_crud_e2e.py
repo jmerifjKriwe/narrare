@@ -22,7 +22,7 @@ import httpx
 import pytest
 from playwright.sync_api import Locator, Page, expect
 
-from app.capabilities.writing.e2e.conftest import (
+from app.capabilities.writing.e2e.helpers import (
     create_chapter,
     create_novel,
     set_theme,
@@ -31,6 +31,7 @@ from app.capabilities.writing.e2e.conftest import (
 )
 from app.kernel.testing.a11y import assert_accessible
 from app.kernel.testing.stack import API_URL, WEB_URL
+from app.kernel.testing.texts import t
 
 if TYPE_CHECKING:
     from app.kernel.testing.stack import Stack
@@ -38,8 +39,10 @@ if TYPE_CHECKING:
 pytestmark = [pytest.mark.e2e, pytest.mark.timeout(240)]
 
 BASE = WEB_URL
-PROSE = "Szenenprosa"  # the textbox's accessible name (editor.proseLabel)
-CONFLICT_NOTE = "Die Struktur wurde anderswo geändert — der Baum zeigt den aktuellen Stand."
+PROSE = t(
+    "writing.workspace.editor.proseLabel"
+)  # the textbox's accessible name (editor.proseLabel)
+CONFLICT_NOTE = t("writing.workspace.crud.reorderConflict")
 
 
 def _open(page: Page, novel_id: str) -> None:
@@ -94,21 +97,27 @@ def test_create_chapter_then_scene_and_the_counts_go_live(page: Page, installed:
     novel = create_novel("Das CRUD-Buch")
     novel_id = str(novel["id"])
     _open(page, novel_id)
-    expect(page.get_by_role("heading", name="Ein unbeschriebenes Werk")).to_be_visible()
+    expect(
+        page.get_by_role("heading", name=t("writing.workspace.emptyBook.editorTitle"))
+    ).to_be_visible()
     assert_accessible(page)
 
     # The invitation door → the chapter with zero scenes → Kachel 4's face.
-    page.get_by_role("button", name="+ Erstes Kapitel anlegen").click()
-    expect(page.get_by_role("heading", name="Erste Szene starten")).to_be_visible()
+    page.get_by_role("button", name=t("writing.workspace.emptyBook.action")).click()
+    expect(
+        page.get_by_role("heading", name=t("writing.workspace.emptyChapter.title"))
+    ).to_be_visible()
     expect(page.get_by_text("Kapitel 1 — Unbenanntes Kapitel")).to_be_visible()
-    expect(page.get_by_text("Keine Szenen angelegt")).to_be_visible()
+    expect(page.get_by_text(t("writing.workspace.tree.emptyChapter"))).to_be_visible()
     assert_accessible(page)
 
     # Kachel 4's door → the scene, born empty, the editor open on it.
-    page.get_by_role("button", name="+ Szene 1 anlegen").click()
+    page.get_by_role("button", name=t("writing.workspace.emptyChapter.action")).click()
     box = page.get_by_role("textbox", name=PROSE)
     expect(box).to_be_visible()
-    expect(page.get_by_role("heading", name="Unbenannte Szene", exact=True)).to_be_visible()
+    expect(
+        page.get_by_role("heading", name=t("writing.workspace.untitledScene"), exact=True)
+    ).to_be_visible()
 
     # Type → the landed save → the tree's live counts (the invalidation
     # family: scene row, chapter Σ, the book total, the topbar chip).
@@ -126,9 +135,11 @@ def test_create_chapter_then_scene_and_the_counts_go_live(page: Page, installed:
 
     # The tree's chapter door: a second chapter, zero scenes, selected —
     # the empty-chapter face again (no auto-created scene).
-    page.get_by_role("button", name="Neues Kapitel", exact=True).click()
+    page.get_by_role("button", name=t("writing.workspace.tree.newChapter"), exact=True).click()
     expect(page.get_by_text("Kapitel 2 — Unbenanntes Kapitel")).to_be_visible()
-    expect(page.get_by_role("heading", name="Erste Szene starten")).to_be_visible()
+    expect(
+        page.get_by_role("heading", name=t("writing.workspace.emptyChapter.title"))
+    ).to_be_visible()
     assert _chapter_ids(novel_id) and len(_chapter_ids(novel_id)) == 2
 
     # The words survive the reload — the row, not the in-memory body.
@@ -217,7 +228,7 @@ def test_a_reorder_conflict_surfaces_and_reconciles(page: Page, installed: Stack
     assert_accessible(page)
 
     # The retry asks the truth again — a refetch, no stale PUT re-sent.
-    notice.get_by_role("button", name="Erneut versuchen").click()
+    notice.get_by_role("button", name=t("writing.shelf.error.retry")).click()
     expect(notice).to_have_count(0)
     expect(page.get_by_text("Szene 3 · Gamma")).to_be_visible()
 
@@ -247,25 +258,29 @@ def test_delete_the_last_scene_leaves_the_chapter_empty(page: Page, installed: S
     _open(page, novel_id)
     expect(page.get_by_text("Gesamt: 5 W.")).to_be_visible()
 
-    _row_menu(page, f"tree-scene-{scene['id']}", "Szenen-Optionen")
-    page.get_by_role("button", name="Löschen", exact=True).click()
+    _row_menu(page, f"tree-scene-{scene['id']}", t("writing.workspace.tree.sceneOptions"))
+    page.get_by_role("button", name=t("writing.workspace.tree.delete"), exact=True).click()
     dialog = page.get_by_role("alertdialog")
-    expect(dialog.get_by_text("Szene löschen?")).to_be_visible()
+    expect(dialog.get_by_text(t("writing.workspace.crud.deleteSceneTitle"))).to_be_visible()
     expect(
         dialog.get_by_text("«Die einzige» wird endgültig gelöscht. Das Kapitel bleibt bestehen.")
     ).to_be_visible()
     assert_accessible(page)
-    dialog.get_by_role("button", name="Endgültig löschen").click()
+    dialog.get_by_role("button", name=t("writing.workspace.crud.deleteConfirm")).click()
 
-    expect(page.get_by_role("heading", name="Erste Szene starten")).to_be_visible()
-    expect(page.get_by_text("Keine Szenen angelegt")).to_be_visible()
+    expect(
+        page.get_by_role("heading", name=t("writing.workspace.emptyChapter.title"))
+    ).to_be_visible()
+    expect(page.get_by_text(t("writing.workspace.tree.emptyChapter"))).to_be_visible()
     expect(page.get_by_text("Kapitel 1 — Erstes Kapitel")).to_be_visible()
     expect(page.get_by_text("Gesamt: 0 W.")).to_be_visible()
     assert _scene_ids(chapter_id) == []
     assert_accessible(page)
 
     page.reload()
-    expect(page.get_by_role("heading", name="Erste Szene starten")).to_be_visible()
+    expect(
+        page.get_by_role("heading", name=t("writing.workspace.emptyChapter.title"))
+    ).to_be_visible()
     expect(page.get_by_text("Kapitel 1 — Erstes Kapitel")).to_be_visible()
 
 
@@ -285,20 +300,22 @@ def test_delete_a_chapter_cascades_its_scenes(page: Page, installed: Stack) -> N
     expect(page.get_by_text("Gesamt: 12 W.")).to_be_visible()
 
     # Abbrechen keeps the chapter — no write, the tree stands.
-    _row_menu(page, f"tree-chapter-{c1}", "Kapitel-Optionen")
-    page.get_by_role("button", name="Löschen", exact=True).click()
+    _row_menu(page, f"tree-chapter-{c1}", t("writing.workspace.tree.chapterOptions"))
+    page.get_by_role("button", name=t("writing.workspace.tree.delete"), exact=True).click()
     dialog = page.get_by_role("alertdialog")
     expect(dialog.get_by_text("«Erstes» wird mit 2 Szenen endgültig gelöscht.")).to_be_visible()
     assert_accessible(page)
-    dialog.get_by_role("button", name="Abbrechen").click()
+    dialog.get_by_role("button", name=t("writing.workspace.crud.cancel")).click()
     expect(dialog).to_have_count(0)
     expect(page.get_by_text("Kapitel 1 — Erstes")).to_be_visible()
 
     # The delete cascades: the chapter and both scenes go, Gamma's chapter
     # renumbers to Kapitel 1, the total is Gamma's own.
-    _row_menu(page, f"tree-chapter-{c1}", "Kapitel-Optionen")
-    page.get_by_role("button", name="Löschen", exact=True).click()
-    page.get_by_role("alertdialog").get_by_role("button", name="Endgültig löschen").click()
+    _row_menu(page, f"tree-chapter-{c1}", t("writing.workspace.tree.chapterOptions"))
+    page.get_by_role("button", name=t("writing.workspace.tree.delete"), exact=True).click()
+    page.get_by_role("alertdialog").get_by_role(
+        "button", name=t("writing.workspace.crud.deleteConfirm")
+    ).click()
     expect(page.get_by_text("Kapitel 1 — Zweites")).to_be_visible()
     expect(page.get_by_text("Szene 1 · Alpha")).to_have_count(0)
     expect(page.get_by_text("Szene 2 · Beta")).to_have_count(0)
@@ -325,27 +342,31 @@ def test_rename_and_metadata_round_trip(page: Page, installed: Stack) -> None:
     _open(page, novel_id)
 
     # The chapter rename — the stored title in the field, the tree follows.
-    _row_menu(page, f"tree-chapter-{chapter_id}", "Kapitel-Optionen")
-    page.get_by_role("button", name="Umbenennen").click()
+    _row_menu(page, f"tree-chapter-{chapter_id}", t("writing.workspace.tree.chapterOptions"))
+    page.get_by_role("button", name=t("writing.workspace.tree.rename")).click()
     dialog = page.get_by_role("dialog")
-    expect(dialog.get_by_text("Kapitel umbenennen")).to_be_visible()
-    title = dialog.get_by_role("textbox", name="Titel")
+    expect(dialog.get_by_text(t("writing.workspace.crud.editChapterTitle"))).to_be_visible()
+    title = dialog.get_by_role("textbox", name=t("writing.workspace.crud.titleLabel"))
     expect(title).to_have_value("Alter Name")
     assert_accessible(page)
     title.fill("Neuer Name")
-    dialog.get_by_role("button", name="Speichern").click()
+    dialog.get_by_role("button", name=t("writing.workspace.crud.save")).click()
     expect(page.get_by_text("Kapitel 1 — Neuer Name")).to_be_visible()
 
     # The scene edit — title and both labels; the overline appears.
-    _row_menu(page, f"tree-scene-{scene_id}", "Szenen-Optionen")
-    page.get_by_role("button", name="Bearbeiten").click()
+    _row_menu(page, f"tree-scene-{scene_id}", t("writing.workspace.tree.sceneOptions"))
+    page.get_by_role("button", name=t("writing.workspace.tree.editScene")).click()
     dialog = page.get_by_role("dialog")
-    expect(dialog.get_by_text("Szene bearbeiten")).to_be_visible()
-    dialog.get_by_role("textbox", name="Titel").fill("Neue Szene")
-    dialog.get_by_role("textbox", name="Ort").fill("Hafen bei Nacht")
-    dialog.get_by_role("textbox", name="Zeit").fill("Dritte Stunde")
+    expect(dialog.get_by_text(t("writing.workspace.crud.editSceneTitle"))).to_be_visible()
+    dialog.get_by_role("textbox", name=t("writing.workspace.crud.titleLabel")).fill("Neue Szene")
+    dialog.get_by_role("textbox", name=t("writing.workspace.crud.settingLabel")).fill(
+        "Hafen bei Nacht"
+    )
+    dialog.get_by_role("textbox", name=t("writing.workspace.crud.storyTimeLabel")).fill(
+        "Dritte Stunde"
+    )
     assert_accessible(page)
-    dialog.get_by_role("button", name="Speichern").click()
+    dialog.get_by_role("button", name=t("writing.workspace.crud.save")).click()
     expect(page.get_by_role("heading", name="Neue Szene", exact=True)).to_be_visible()
     expect(page.get_by_text("Hafen bei Nacht · Dritte Stunde")).to_be_visible()
     expect(page.get_by_text("Szene 1 · Neue Szene")).to_be_visible()
@@ -357,12 +378,12 @@ def test_rename_and_metadata_round_trip(page: Page, installed: Stack) -> None:
     assert_accessible(page)
 
     # Empty labels clear to the honest unset — the overline goes.
-    _row_menu(page, f"tree-scene-{scene_id}", "Szenen-Optionen")
-    page.get_by_role("button", name="Bearbeiten").click()
+    _row_menu(page, f"tree-scene-{scene_id}", t("writing.workspace.tree.sceneOptions"))
+    page.get_by_role("button", name=t("writing.workspace.tree.editScene")).click()
     dialog = page.get_by_role("dialog")
-    dialog.get_by_role("textbox", name="Ort").fill("")
-    dialog.get_by_role("textbox", name="Zeit").fill("")
-    dialog.get_by_role("button", name="Speichern").click()
+    dialog.get_by_role("textbox", name=t("writing.workspace.crud.settingLabel")).fill("")
+    dialog.get_by_role("textbox", name=t("writing.workspace.crud.storyTimeLabel")).fill("")
+    dialog.get_by_role("button", name=t("writing.workspace.crud.save")).click()
     expect(page.get_by_text("Hafen bei Nacht · Dritte Stunde")).to_have_count(0)
     expect(page.get_by_role("heading", name="Neue Szene", exact=True)).to_be_visible()
     with httpx.Client(base_url=API_URL, timeout=30.0) as client:
@@ -388,32 +409,36 @@ def test_the_dark_crud_faces_clear_the_axe_floor(page: Page, installed: Stack) -
     expect(page.locator("html")).to_have_attribute("data-theme", "dark")
 
     # The open menu and the edit dialog.
-    _row_menu(page, f"tree-scene-{scene_id}", "Szenen-Optionen")
+    _row_menu(page, f"tree-scene-{scene_id}", t("writing.workspace.tree.sceneOptions"))
     assert_accessible(page)
-    page.get_by_role("button", name="Bearbeiten").click()
+    page.get_by_role("button", name=t("writing.workspace.tree.editScene")).click()
     dialog = page.get_by_role("dialog")
-    dialog.get_by_role("textbox", name="Ort").fill("Nacht")
+    dialog.get_by_role("textbox", name=t("writing.workspace.crud.settingLabel")).fill("Nacht")
     assert_accessible(page)
-    dialog.get_by_role("button", name="Speichern").click()
+    dialog.get_by_role("button", name=t("writing.workspace.crud.save")).click()
     expect(page.get_by_text("Nacht")).to_be_visible()
 
     # The delete confirm — and Abbrechen keeps the scene.
-    _row_menu(page, f"tree-scene-{scene_id}", "Szenen-Optionen")
-    page.get_by_role("button", name="Löschen", exact=True).click()
+    _row_menu(page, f"tree-scene-{scene_id}", t("writing.workspace.tree.sceneOptions"))
+    page.get_by_role("button", name=t("writing.workspace.tree.delete"), exact=True).click()
     assert_accessible(page)
-    page.get_by_role("alertdialog").get_by_role("button", name="Abbrechen").click()
+    page.get_by_role("alertdialog").get_by_role(
+        "button", name=t("writing.workspace.crud.cancel")
+    ).click()
 
     # The create flow in the dark: a second chapter, its first scene, a
     # landed save — every face on the dark halves.
-    page.get_by_role("button", name="Neues Kapitel", exact=True).click()
-    expect(page.get_by_role("heading", name="Erste Szene starten")).to_be_visible()
+    page.get_by_role("button", name=t("writing.workspace.tree.newChapter"), exact=True).click()
+    expect(
+        page.get_by_role("heading", name=t("writing.workspace.emptyChapter.title"))
+    ).to_be_visible()
     assert_accessible(page)
-    page.get_by_role("button", name="+ Szene 1 anlegen").click()
+    page.get_by_role("button", name=t("writing.workspace.emptyChapter.action")).click()
     box = page.get_by_role("textbox", name=PROSE)
     with page.expect_response(
         lambda r: "/api/writing/scenes/" in r.url and r.request.method == "PUT"
     ):
         box.click()
         page.keyboard.type("Im Dunkeln geschrieben.")
-    expect(page.get_by_text("Automatisch gesichert")).to_be_visible()
+    expect(page.get_by_text(t("writing.workspace.foot.saved"))).to_be_visible()
     assert_accessible(page)

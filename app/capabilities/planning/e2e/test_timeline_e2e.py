@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING
 import pytest
 from playwright.sync_api import Page, expect
 
-from app.capabilities.planning.e2e.conftest import (
+from app.capabilities.planning.e2e.helpers import (
     create_chapter,
     create_event,
     create_novel,
@@ -31,6 +31,7 @@ from app.capabilities.planning.e2e.conftest import (
     set_theme,
 )
 from app.kernel.testing.a11y import assert_accessible
+from app.kernel.testing.texts import t
 
 if TYPE_CHECKING:
     from app.kernel.testing.stack import Stack
@@ -54,22 +55,22 @@ def _create_event(
 ) -> None:
     """The create dialog's fields, one lead at a time. ``chapter`` names the
     option's visible label („Kapitel 1: …"), the names commit on Enter."""
-    page.get_by_role("button", name="Neues Ereignis anlegen").click()
+    page.get_by_role("button", name=t("planning.timeline.newEvent")).click()
     dialog = page.get_by_role("dialog")
     expect(dialog).to_be_visible()
-    dialog.get_by_label("Titel des Ereignisses").fill(title)
+    dialog.get_by_label(t("planning.crud.titleLabel")).fill(title)
     if date_label:
-        dialog.get_by_label("Freies Datumslabel").fill(date_label)
+        dialog.get_by_label(t("planning.crud.dateLabel")).fill(date_label)
     if description:
-        dialog.get_by_label("Beschreibung / Notiz").fill(description)
+        dialog.get_by_label(t("planning.crud.descriptionLabel")).fill(description)
     if chapter is not None:
-        dialog.get_by_label("Kapitel-Zuordnung (optional)").select_option(label=chapter)
+        dialog.get_by_label(t("planning.crud.chapterLabel")).select_option(label=chapter)
     for name in names or []:
-        dialog.get_by_label("Beteiligte Figuren (Klartext)").fill(name)
-        dialog.get_by_label("Beteiligte Figuren (Klartext)").press("Enter")
+        dialog.get_by_label(t("planning.crud.namesLabel")).fill(name)
+        dialog.get_by_label(t("planning.crud.namesLabel")).press("Enter")
     if position is not None:
-        dialog.get_by_label("Position in der Chronologie").fill(position)
-    dialog.get_by_role("button", name="Speichern").click()
+        dialog.get_by_label(t("planning.crud.positionLabel")).fill(position)
+    dialog.get_by_role("button", name=t("planning.crud.save")).click()
     expect(page.get_by_role("dialog")).to_have_count(0)
 
 
@@ -116,15 +117,15 @@ def test_the_chronology_round_trip(page: Page, installed: Stack) -> None:
     card.get_by_text("Der Große Bruch").click()
     edit = page.get_by_role("dialog")
     expect(edit).to_be_visible()
-    expect(edit.get_by_text("Ereignis bearbeiten")).to_be_visible()
-    edit.get_by_label("Freies Datumslabel").fill("Winter 2279")
-    edit.get_by_label("Kapitel-Zuordnung (optional)").select_option(
+    expect(edit.get_by_text(t("planning.crud.editTitle"))).to_be_visible()
+    edit.get_by_label(t("planning.crud.dateLabel")).fill("Winter 2279")
+    edit.get_by_label(t("planning.crud.chapterLabel")).select_option(
         label="Keinem Kapitel zugeordnet"
     )
-    edit.get_by_role("button", name="Änderungen speichern").click()
+    edit.get_by_role("button", name=t("planning.crud.saveChanges")).click()
     expect(page.get_by_role("dialog")).to_have_count(0)
     expect(card).to_contain_text("Winter 2279")
-    expect(card).to_contain_text("Kein Kapitel")
+    expect(card).to_contain_text(t("planning.timeline.noChapter"))
     edited = list_events(novel_id)
     assert edited[0]["date_label"] == "Winter 2279"
     assert edited[0]["chapter_id"] is None
@@ -133,10 +134,10 @@ def test_the_chronology_round_trip(page: Page, installed: Stack) -> None:
     # the loss; the list then answers honestly — nothing left.
     card.get_by_text("Der Große Bruch").click()
     edit = page.get_by_role("dialog")
-    edit.get_by_role("button", name="Ereignis unwiderruflich aus der Chronologie entfernen").click()
+    edit.get_by_role("button", name=t("planning.crud.remove")).click()
     confirm = page.get_by_role("alertdialog")
     expect(confirm).to_contain_text("„Der Große Bruch“ verschwindet aus der Chronologie.")
-    confirm.get_by_role("button", name="Löschen").click()
+    confirm.get_by_role("button", name=t("planning.crud.deleteConfirm")).click()
     expect(page.get_by_role("alertdialog")).to_have_count(0)
     expect(page.get_by_test_id("timeline-empty")).to_be_visible()
     assert list_events(novel_id) == []
@@ -161,20 +162,20 @@ def test_the_unordered_row_stands_last(page: Page, installed: Stack) -> None:
     )
     _open(page, novel_id)
 
-    page.get_by_role("button", name="Neues undatiertes Ereignis anlegen").click()
+    page.get_by_role("button", name=t("planning.timeline.newUndated")).click()
     dialog = page.get_by_role("dialog")
-    expect(dialog.get_by_text("Ereignis anlegen")).to_be_visible()
-    dialog.get_by_label("Titel des Ereignisses").fill("Öffnung von Sektor D-4")
-    dialog.get_by_label("Kapitel-Zuordnung (optional)").select_option(label="Kapitel 1: Ankunft")
-    dialog.get_by_label("Beteiligte Figuren (Klartext)").fill("Maya Chen")
-    dialog.get_by_label("Beteiligte Figuren (Klartext)").press("Enter")
-    dialog.get_by_role("button", name="Speichern").click()
+    expect(dialog.get_by_text(t("planning.crud.createTitle"))).to_be_visible()
+    dialog.get_by_label(t("planning.crud.titleLabel")).fill("Öffnung von Sektor D-4")
+    dialog.get_by_label(t("planning.crud.chapterLabel")).select_option(label="Kapitel 1: Ankunft")
+    dialog.get_by_label(t("planning.crud.namesLabel")).fill("Maya Chen")
+    dialog.get_by_label(t("planning.crud.namesLabel")).press("Enter")
+    dialog.get_by_role("button", name=t("planning.crud.save")).click()
     expect(page.get_by_role("dialog")).to_have_count(0)
 
     unordered = page.get_by_test_id("timeline-unordered")
     card = unordered.get_by_test_id("timeline-card").filter(has_text="Öffnung von Sektor D-4")
     expect(card).to_be_visible()
-    expect(card).to_contain_text("Kein Datum")
+    expect(card).to_contain_text(t("planning.timeline.noDate"))
     expect(card).to_contain_text("Geplant Kapitel 1")
     expect(card).to_contain_text("Maya Chen")
     # The seeded row stands in the ordered section above the draft register.
@@ -236,7 +237,7 @@ def test_the_filters_narrow_and_clear_honestly(page: Page, installed: Stack) -> 
 
     # „Ohne Datum" composes with the names (AND across): Maya carries the
     # undated fragment, so the pair's intersection keeps it — one card.
-    page.get_by_role("button", name="Ohne Datum").click()
+    page.get_by_role("button", name=t("planning.timeline.withoutDate")).click()
     expect(cards).to_have_count(1)
     expect(cards.filter(has_text="Öffnung von Sektor D-4")).to_be_visible()
 
@@ -244,11 +245,11 @@ def test_the_filters_narrow_and_clear_honestly(page: Page, installed: Stack) -> 
     # honest no-results face stands, and its clear door resets both kinds.
     page.get_by_test_id("timeline-name-filters").get_by_role("button", name="Maya Chen").click()
     expect(page.get_by_test_id("timeline-no-results")).to_be_visible()
-    page.get_by_role("button", name="Filter zurücksetzen").click()
+    page.get_by_role("button", name=t("planning.timeline.clearFilters")).click()
     expect(cards).to_have_count(3)
 
     # The quick filters alone: „Mit Kapitel" keeps the linked row alone.
-    page.get_by_role("button", name="Mit Kapitel").click()
+    page.get_by_role("button", name=t("planning.timeline.withChapter")).click()
     expect(cards).to_have_count(1)
     expect(cards.filter(has_text="Unglück auf Station 7")).to_be_visible()
     assert_accessible(page)
@@ -276,8 +277,10 @@ def test_the_empty_chronology_keeps_the_sibling_doors(page: Page, installed: Sta
 
     # The rail's Planung door: live with a book standing, the active face
     # on the planning route it stands on.
-    rail = page.locator("aside").filter(has=page.get_by_role("navigation", name="Navigation"))
-    planung = rail.get_by_role("link", name="Planung")
+    rail = page.locator("aside").filter(
+        has=page.get_by_role("navigation", name=t("shell.nav.label"))
+    )
+    planung = rail.get_by_role("link", name=t("shell.nav.planning"))
     expect(planung).to_have_attribute("href", f"/novels/{novel_id}/planning/timeline")
     expect(planung).to_have_attribute("aria-current", "page")
     planung.click()

@@ -20,17 +20,13 @@ vi.mock("@shell/lib/api/client", () => ({
 
 vi.mock("./TimelinePage", () => ({ TimelinePage: () => <p>timeline placeholder</p> }));
 
-import { client } from "@shell/lib/api/client";
 import { capabilityRoutes } from "@shell/lib/generated/routes";
 import { t } from "@shell/lib/i18n";
 import { queryClient } from "@shell/lib/query";
+import { apiMock, reply } from "@shell/lib/test/api";
 import { rootRoute } from "@shell/routes/__root";
 
-const api = client as unknown as Record<"GET", ReturnType<typeof vi.fn>>;
-
-function ok(): Response {
-  return new Response(null, { status: 200 });
-}
+const api = apiMock();
 
 afterEach(() => {
   cleanup();
@@ -40,8 +36,22 @@ afterEach(() => {
 
 it("hands an unconfigured instance to the welcome at /setup", async () => {
   api.GET.mockImplementation(async (path: string) => {
-    if (path === "/api/settings") return { data: { locale: null, theme: null }, response: ok() };
-    if (path === "/api/setup/status") return { data: { complete: false }, response: ok() };
+    if (path === "/api/settings") {
+      return reply.get("/api/settings", 200, {
+        ai_disabled: null,
+        ai_role: null,
+        author_name: null,
+        author_typology: null,
+        canon_strictness: null,
+        daily_goal_words: null,
+        dramatic_form: null,
+        email: null,
+        locale: null,
+        theme: null,
+        update_check_interval_days: null,
+      });
+    }
+    if (path === "/api/setup/status") return reply.get("/api/setup/status", 200, { complete: false });
     throw new Error(`unexpected request: ${path}`);
   });
   const router = createRouter({

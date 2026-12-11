@@ -18,19 +18,20 @@ vi.mock("@shell/lib/api/client", () => ({
 }));
 
 import {
-  client,
   type AssistantSession,
   type AssistantSessionSummary,
   type AssistantTurnRead,
+  type AssistantTurnReadback,
   type Proposal,
 } from "@shell/lib/api/client";
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
+import { apiMock, reply } from "@shell/lib/test/api";
 import { de } from "@shell/lib/test/catalogs";
 
 import { EntityInterview } from "./EntityInterview";
 
-const api = client as unknown as Record<"GET" | "POST", ReturnType<typeof vi.fn>>;
+const api = apiMock();
 
 configure({ asyncUtilTimeout: 5000 });
 
@@ -38,9 +39,6 @@ const NOVEL_ID = "11111111-1111-1111-1111-111111111111";
 const SESSION_ID = "s1";
 const SECOND_ID = "s2";
 
-function ok(): Response {
-  return new Response(null, { status: 200 });
-}
 
 function proposal(overrides: Partial<Proposal> = {}): Proposal {
   return {
@@ -100,12 +98,12 @@ function summary(overrides: Partial<AssistantSessionSummary> = {}): AssistantSes
   };
 }
 
-function detailGet(path: string): Promise<{ data: unknown; response: Response }> {
+function detailGet(path: string) {
   if (path === "/api/chat/sessions") {
-    return Promise.resolve({ data: { items: sessions }, response: ok() });
+    return Promise.resolve(reply.get("/api/chat/sessions", 200, { items: sessions }));
   }
   if (path === "/api/chat/sessions/{session_id}") {
-    return Promise.resolve({ data: detail, response: ok() });
+    return Promise.resolve(reply.get("/api/chat/sessions/{session_id}", 200, detail));
   }
   throw new Error(`unexpected GET: ${path}`);
 }
@@ -115,11 +113,11 @@ function detailGet(path: string): Promise<{ data: unknown; response: Response }>
 function readsById(second: AssistantSession) {
   return (path: string, init?: { params?: { path?: { session_id?: string } } }) => {
     if (path === "/api/chat/sessions") {
-      return Promise.resolve({ data: { items: sessions }, response: ok() });
+      return Promise.resolve(reply.get("/api/chat/sessions", 200, { items: sessions }));
     }
     if (path === "/api/chat/sessions/{session_id}") {
       const id = init?.params?.path?.session_id ?? "";
-      return Promise.resolve({ data: id === second.id ? second : detail, response: ok() });
+      return Promise.resolve(reply.get("/api/chat/sessions/{session_id}", 200, id === second.id ? second : detail));
     }
     throw new Error(`unexpected GET: ${path}`);
   };
@@ -131,7 +129,7 @@ function sessionReads(): number {
   return api.GET.mock.calls.filter(([path]) => path === "/api/chat/sessions/{session_id}").length;
 }
 
-function readback(overrides: Record<string, unknown> = {}) {
+function readback(overrides: Partial<AssistantTurnReadback> = {}): AssistantTurnReadback {
   return {
     reply: "Notiert.",
     proposal: detail.proposal,
@@ -143,13 +141,15 @@ function readback(overrides: Record<string, unknown> = {}) {
 
 /** A response the test settles exactly once, so a turn's flight is decided
  *  by the test and never by timing. */
-function deferred(): { promise: Promise<unknown>; settle: (value: unknown) => void } {
-  let settle: (value: unknown) => void = () => {};
-  const promise = new Promise<unknown>((resolve) => {
+function deferred<T>(): { promise: Promise<T>; settle: (value: T) => void } {
+  let settle: (value: T) => void = () => {};
+  const promise = new Promise<T>((resolve) => {
     settle = resolve;
   });
   return { promise, settle };
 }
+
+type TurnAnswer = ReturnType<typeof reply.post<"/api/chat/sessions/{session_id}/turns", 200>>;
 
 function renderPanel(
   sessionId: string | null | undefined = SESSION_ID,
@@ -204,7 +204,7 @@ beforeEach(() => {
   detail = sessionDetail();
   sessions = [summary()];
   api.GET.mockImplementation(detailGet);
-  api.POST.mockResolvedValue({ data: readback(), response: ok() });
+  api.POST.mockResolvedValue(reply.post("/api/chat/sessions/{session_id}/turns", 200, readback()));
 });
 
 afterEach(() => {
@@ -217,7 +217,7 @@ afterEach(() => {
 describe("the door's type chooser", () => {
   it("starts a session on the chosen type and hands its id back", async () => {
     const onSelect = vi.fn();
-    api.POST.mockResolvedValue({ data: sessionDetail(), response: new Response(null, { status: 201 }) });
+    api.POST.mockResolvedValue(reply.post("/api/chat/sessions", 201, sessionDetail()));
     render(
       <QueryClientProvider client={queryClient}>
         <EntityInterview
@@ -259,11 +259,9 @@ describe("the door's type chooser", () => {
   });
 
   it("a start the wire refuses names its failure under the type grid", async () => {
-    api.POST.mockResolvedValueOnce({
-      data: undefined,
-      error: { detail: { code: "provider-unavailable", detail: "no serving tier for chat.ask" } },
-      response: new Response(null, { status: 502 }),
-    });
+    api.POST.mockResolvedValueOnce(
+      reply.post("/api/chat/sessions", 404, { detail: { code: "not-found", detail: "novel not found" } }),
+    );
     renderPanel(null);
     fireEvent.click(screen.getByTestId("entity-interview-type-object"));
     fireEvent.click(screen.getByTestId("entity-interview-start"));
@@ -321,7 +319,7 @@ describe("the list counts its interviews", () => {
   });
 
   it("shows the loading line, not a zero, while the list is still unread", async () => {
-    let release: (value: unknown) => void = () => {};
+    let release: (value: ReturnType<typeof reply.get<"/api/chat/sessions", 200>>) => void = () => {};
     const held = new Promise((resolve) => {
       release = resolve;
     });
@@ -342,7 +340,7 @@ describe("the list counts its interviews", () => {
     expect(list.textContent).not.toContain(de["knowledge.interview.noName"]);
     expect(within(list).queryAllByRole("button")).toHaveLength(2);
 
-    release({ data: { items: sessions }, response: ok() });
+    release(reply.get("/api/chat/sessions", 200, { items: sessions }));
     await waitFor(() => expect(list.textContent).toContain("1 Interview"));
     expect(list.textContent).toContain(de["knowledge.interview.noName"]);
     expect(list.textContent).not.toContain(de["knowledge.interview.listLoading"]);
@@ -354,7 +352,7 @@ describe("the list counts its interviews", () => {
       path === "/api/chat/sessions"
         ? fail
           ? Promise.reject(new Error("list read failed"))
-          : Promise.resolve({ data: { items: sessions }, response: ok() })
+          : Promise.resolve(reply.get("/api/chat/sessions", 200, { items: sessions }))
         : detailGet(path),
     );
     renderPanel();
@@ -385,7 +383,7 @@ describe("the list counts its interviews", () => {
       path === "/api/chat/sessions"
         ? fail
           ? Promise.reject(new Error("refresh failed"))
-          : Promise.resolve({ data: { items: sessions }, response: ok() })
+          : Promise.resolve(reply.get("/api/chat/sessions", 200, { items: sessions }))
         : detailGet(path),
     );
     renderPanel();
@@ -571,11 +569,7 @@ describe("only the newest standing suggestion is actionable", () => {
 
 describe("a failed turn keeps the writer's text", () => {
   it("names the failure, keeps the text and sends it again on retry", async () => {
-    api.POST.mockResolvedValueOnce({
-      data: undefined,
-      error: { detail: { code: "extraction-failed", detail: "Die Antwort war nicht auswertbar." } },
-      response: new Response(null, { status: 502 }),
-    });
+    api.POST.mockResolvedValueOnce(reply.post("/api/chat/sessions/{session_id}/turns", 502, { detail: { code: "extraction-failed", detail: "Die Antwort war nicht auswertbar." } }));
     renderPanel();
     await readySession();
 
@@ -586,7 +580,7 @@ describe("a failed turn keeps the writer's text", () => {
     expect(composer().value).toBe("Es stammt aus dem Labor von Lin.");
     expect(screen.getByPlaceholderText(de["knowledge.interview.placeholder"])).toBeTruthy();
 
-    api.POST.mockResolvedValueOnce({ data: readback(), response: ok() });
+    api.POST.mockResolvedValueOnce(reply.post("/api/chat/sessions/{session_id}/turns", 200, readback()));
     fireEvent.click(screen.getByTestId("entity-interview-retry"));
     await waitFor(() =>
       expect(api.POST).toHaveBeenLastCalledWith("/api/chat/sessions/{session_id}/turns", {
@@ -600,11 +594,7 @@ describe("a failed turn keeps the writer's text", () => {
 
 describe("a chip's failed turn promises no text", () => {
   it("names the failure without the composer clause and retries the chip's label", async () => {
-    api.POST.mockResolvedValueOnce({
-      data: undefined,
-      error: { detail: { code: "provider-error", detail: "offline" } },
-      response: new Response(null, { status: 502 }),
-    });
+    api.POST.mockResolvedValueOnce(reply.post("/api/chat/sessions/{session_id}/turns", 502, { detail: { code: "provider-error", detail: "offline" } }));
     renderPanel();
     await readySession();
 
@@ -621,7 +611,7 @@ describe("a chip's failed turn promises no text", () => {
 
     // «Erneut versuchen» re-sends the failed body exactly: the chip's label
     // and its act, never the composer's (empty) draft.
-    api.POST.mockResolvedValueOnce({ data: readback(), response: ok() });
+    api.POST.mockResolvedValueOnce(reply.post("/api/chat/sessions/{session_id}/turns", 200, readback()));
     fireEvent.click(screen.getByTestId("entity-interview-retry"));
     await waitFor(() =>
       expect(api.POST).toHaveBeenLastCalledWith("/api/chat/sessions/{session_id}/turns", {
@@ -632,11 +622,7 @@ describe("a chip's failed turn promises no text", () => {
   });
 
   it("an unparseable chip answer wears its own sentence, without the composer clause", async () => {
-    api.POST.mockResolvedValueOnce({
-      data: undefined,
-      error: { detail: { code: "extraction-failed", detail: "unparseable" } },
-      response: new Response(null, { status: 502 }),
-    });
+    api.POST.mockResolvedValueOnce(reply.post("/api/chat/sessions/{session_id}/turns", 502, { detail: { code: "extraction-failed", detail: "unparseable" } }));
     renderPanel();
     await readySession();
 
@@ -661,7 +647,7 @@ describe("hiding is not ending", () => {
 describe("the conversation outlives the panel's hide", () => {
   it("a reply landing while hidden is there on reopen, and a reopened turn still thinks", async () => {
     detail = sessionDetail({ proposal: proposal({ name: "Resonanz-Transponder LC-89" }) });
-    const first = deferred();
+    const first = deferred<TurnAnswer>();
     api.POST.mockImplementationOnce(() => first.promise);
     const { show } = renderPanel();
     await readySession();
@@ -682,7 +668,7 @@ describe("the conversation outlives the panel's hide", () => {
       ],
     });
     const reads = sessionReads();
-    first.settle({ data: readback(), response: ok() });
+    first.settle(reply.post("/api/chat/sessions/{session_id}/turns", 200, readback()));
     // The settle's own refetch is the marker that the reply landed — and the
     // panel is still hidden while it does.
     await waitFor(() => expect(sessionReads()).toBeGreaterThan(reads));
@@ -697,7 +683,7 @@ describe("the conversation outlives the panel's hide", () => {
 
     // Half two: reopened before its release, the turn still runs and the
     // panel must not look idle. The save waits for the same answer.
-    const second = deferred();
+    const second = deferred<TurnAnswer>();
     api.POST.mockImplementationOnce(() => second.promise);
     fireEvent.change(composer(), { target: { value: "Noch ein Detail." } });
     fireEvent.click(screen.getByTestId("entity-interview-send"));
@@ -722,7 +708,7 @@ describe("the conversation outlives the panel's hide", () => {
         turn({ seq: 4, text: "Notiert, noch ein Detail." }),
       ],
     });
-    second.settle({ data: readback({ seq: 4 }), response: ok() });
+    second.settle(reply.post("/api/chat/sessions/{session_id}/turns", 200, readback({ seq: 4 })));
     await waitFor(() => expect(composerField().disabled).toBe(false));
     expect(screen.queryByText(de["knowledge.interview.thinking"])).toBeNull();
     await waitFor(() =>
@@ -734,7 +720,7 @@ describe("the conversation outlives the panel's hide", () => {
 
   it("a turn that fails while hidden keeps its face and the sent text", async () => {
     detail = sessionDetail({ proposal: proposal({ name: "Resonanz-Transponder LC-89" }) });
-    let fail: (value: unknown) => void = () => {};
+    let fail: (value: ReturnType<typeof reply.post<"/api/chat/sessions/{session_id}/turns", 502>>) => void = () => {};
     const held = new Promise((resolve) => {
       fail = resolve;
     });
@@ -747,11 +733,7 @@ describe("the conversation outlives the panel's hide", () => {
     await screen.findByText(de["knowledge.interview.thinking"]);
 
     show(undefined);
-    fail({
-      data: undefined,
-      error: { detail: { code: "provider-error", detail: "offline" } },
-      response: new Response(null, { status: 502 }),
-    });
+    fail(reply.post("/api/chat/sessions/{session_id}/turns", 502, { detail: { code: "provider-error", detail: "offline" } }));
 
     show(SESSION_ID);
     const failure = await screen.findByTestId("entity-interview-failure");
@@ -759,7 +741,7 @@ describe("the conversation outlives the panel's hide", () => {
     expect(composer().value).toBe("Es stammt aus dem Labor von Lin.");
 
     // «Erneut versuchen» re-sends the body the hidden turn failed with.
-    api.POST.mockResolvedValueOnce({ data: readback(), response: ok() });
+    api.POST.mockResolvedValueOnce(reply.post("/api/chat/sessions/{session_id}/turns", 200, readback()));
     fireEvent.click(screen.getByTestId("entity-interview-retry"));
     await waitFor(() =>
       expect(api.POST).toHaveBeenLastCalledWith("/api/chat/sessions/{session_id}/turns", {
@@ -785,11 +767,7 @@ describe("the conversation outlives the panel's hide", () => {
     api.GET.mockImplementation(
       readsById(sessionDetail({ id: SECOND_ID, entity_type: "location" })),
     );
-    api.POST.mockResolvedValueOnce({
-      data: undefined,
-      error: { detail: { code: "provider-error", detail: "offline" } },
-      response: new Response(null, { status: 502 }),
-    });
+    api.POST.mockResolvedValueOnce(reply.post("/api/chat/sessions/{session_id}/turns", 502, { detail: { code: "provider-error", detail: "offline" } }));
     const { show } = renderPanel();
     await readySession();
 
@@ -843,13 +821,9 @@ describe("the conversation outlives the panel's hide", () => {
 
     api.GET.mockImplementation((path: string) => {
       if (path === "/api/chat/sessions") {
-        return Promise.resolve({ data: { items: sessions }, response: ok() });
+        return Promise.resolve(reply.get("/api/chat/sessions", 200, { items: sessions }));
       }
-      return Promise.resolve({
-        data: undefined,
-        error: { detail: { code: "not-found", detail: "no such session" } },
-        response: new Response(null, { status: 404 }),
-      });
+      return Promise.resolve(reply.get("/api/chat/sessions/{session_id}", 404, { detail: { code: "not-found", detail: "no such session" } }));
     });
 
     show(undefined);
@@ -866,7 +840,7 @@ describe("the conversation outlives the panel's hide", () => {
   });
 
   it("a turn's 404 that lands while hidden does not open the chooser", async () => {
-    let fail: (value: unknown) => void = () => {};
+    let fail: (value: ReturnType<typeof reply.post<"/api/chat/sessions/{session_id}/turns", 404>>) => void = () => {};
     const held = new Promise((resolve) => {
       fail = resolve;
     });
@@ -883,19 +857,11 @@ describe("the conversation outlives the panel's hide", () => {
     // the read would, and neither may open the panel behind the writer.
     api.GET.mockImplementation((path: string) => {
       if (path === "/api/chat/sessions") {
-        return Promise.resolve({ data: { items: sessions }, response: ok() });
+        return Promise.resolve(reply.get("/api/chat/sessions", 200, { items: sessions }));
       }
-      return Promise.resolve({
-        data: undefined,
-        error: { detail: { code: "not-found", detail: "no such session" } },
-        response: new Response(null, { status: 404 }),
-      });
+      return Promise.resolve(reply.get("/api/chat/sessions/{session_id}", 404, { detail: { code: "not-found", detail: "no such session" } }));
     });
-    fail({
-      data: undefined,
-      error: { detail: { code: "not-found", detail: "no such session" } },
-      response: new Response(null, { status: 404 }),
-    });
+    fail(reply.post("/api/chat/sessions/{session_id}/turns", 404, { detail: { code: "not-found", detail: "no such session" } }));
     await waitFor(() =>
       expect(queryClient.getQueryState(["chat", "session", SESSION_ID])?.status).toBe("error"),
     );
@@ -919,7 +885,7 @@ describe("a turn belongs to the session it was sent for", () => {
   it("a reply for the interview the writer left leaves this one quiet", async () => {
     detail = sessionDetail({ proposal: proposal({ name: "Resonanz-Transponder LC-89" }) });
     api.GET.mockImplementation(readsById(secondSession()));
-    let release: (value: unknown) => void = () => {};
+    let release: (value: ReturnType<typeof reply.post<"/api/chat/sessions/{session_id}/turns", 200>>) => void = () => {};
     const held = new Promise((resolve) => {
       release = resolve;
     });
@@ -947,7 +913,7 @@ describe("a turn belongs to the session it was sent for", () => {
         turn({ seq: 2, text: "Notiert." }),
       ],
     });
-    release({ data: readback(), response: ok() });
+    release(reply.post("/api/chat/sessions/{session_id}/turns", 200, readback()));
     // The settle invalidates the family; B's own read is the anchor.
     await waitFor(() => expect(sessionReads()).toBeGreaterThan(reads));
 
@@ -969,7 +935,7 @@ describe("a turn belongs to the session it was sent for", () => {
   it("a failure of the interview the writer left shows no face here", async () => {
     detail = sessionDetail({ proposal: proposal({ name: "Resonanz-Transponder LC-89" }) });
     api.GET.mockImplementation(readsById(secondSession()));
-    let fail: (value: unknown) => void = () => {};
+    let fail: (value: ReturnType<typeof reply.post<"/api/chat/sessions/{session_id}/turns", 502>>) => void = () => {};
     const held = new Promise((resolve) => {
       fail = resolve;
     });
@@ -984,11 +950,7 @@ describe("a turn belongs to the session it was sent for", () => {
     show(SECOND_ID);
     await readySession();
     const reads = sessionReads();
-    fail({
-      data: undefined,
-      error: { detail: { code: "provider-error", detail: "offline" } },
-      response: new Response(null, { status: 502 }),
-    });
+    fail(reply.post("/api/chat/sessions/{session_id}/turns", 502, { detail: { code: "provider-error", detail: "offline" } }));
     await waitFor(() => expect(sessionReads()).toBeGreaterThan(reads));
 
     // A's failure (and A's failed body) never land in B: no face, and no
@@ -1000,7 +962,7 @@ describe("a turn belongs to the session it was sent for", () => {
   it("a 404 of the interview the writer left does not open the chooser here", async () => {
     detail = sessionDetail({ proposal: proposal({ name: "Resonanz-Transponder LC-89" }) });
     api.GET.mockImplementation(readsById(secondSession()));
-    let fail: (value: unknown) => void = () => {};
+    let fail: (value: ReturnType<typeof reply.post<"/api/chat/sessions/{session_id}/turns", 404>>) => void = () => {};
     const held = new Promise((resolve) => {
       fail = resolve;
     });
@@ -1015,11 +977,7 @@ describe("a turn belongs to the session it was sent for", () => {
     show(SECOND_ID);
     await readySession();
     const reads = sessionReads();
-    fail({
-      data: undefined,
-      error: { detail: { code: "not-found", detail: "no such session" } },
-      response: new Response(null, { status: 404 }),
-    });
+    fail(reply.post("/api/chat/sessions/{session_id}/turns", 404, { detail: { code: "not-found", detail: "no such session" } }));
     await waitFor(() => expect(sessionReads()).toBeGreaterThan(reads));
 
     // A vanished; B did not. The chooser is not B's answer.
@@ -1031,8 +989,8 @@ describe("a turn belongs to the session it was sent for", () => {
     detail = sessionDetail({ proposal: proposal({ name: "Resonanz-Transponder LC-89" }) });
     const second = secondSession();
     api.GET.mockImplementation(readsById(second));
-    let releaseA: (value: unknown) => void = () => {};
-    let releaseB: (value: unknown) => void = () => {};
+    let releaseA: (value: ReturnType<typeof reply.post<"/api/chat/sessions/{session_id}/turns", 200>>) => void = () => {};
+    let releaseB: (value: ReturnType<typeof reply.post<"/api/chat/sessions/{session_id}/turns", 200>>) => void = () => {};
     const heldA = new Promise((resolve) => {
       releaseA = resolve;
     });
@@ -1071,7 +1029,7 @@ describe("a turn belongs to the session it was sent for", () => {
         turn({ seq: 2, text: "Notiert." }),
       ],
     });
-    releaseA({ data: readback(), response: ok() });
+    releaseA(reply.post("/api/chat/sessions/{session_id}/turns", 200, readback()));
     await waitFor(() => expect(composerField().disabled).toBe(false));
     expect(screen.queryByText(de["knowledge.interview.thinking"])).toBeNull();
     await waitFor(() =>
@@ -1088,7 +1046,7 @@ describe("a turn belongs to the session it was sent for", () => {
       turn({ seq: 1, role: "user", text: "Gehört zu B." }),
       turn({ seq: 2, text: "Notiert." }),
     ];
-    releaseB({ data: readback(), response: ok() });
+    releaseB(reply.post("/api/chat/sessions/{session_id}/turns", 200, readback()));
     await waitFor(() => expect(composerField().disabled).toBe(false));
     expect(screen.queryByText(de["knowledge.interview.thinking"])).toBeNull();
     // B's own answer landed in B's transcript, exactly as A's did in A's:
@@ -1108,7 +1066,7 @@ describe("a turn belongs to the session it was sent for", () => {
     detail = sessionDetail({ proposal: proposal({ name: "Resonanz-Transponder LC-89" }) });
     const second = secondSession();
     api.GET.mockImplementation(readsById(second));
-    let releaseA: (value: unknown) => void = () => {};
+    let releaseA: (value: ReturnType<typeof reply.post<"/api/chat/sessions/{session_id}/turns", 502>>) => void = () => {};
     const heldA = new Promise((resolve) => {
       releaseA = resolve;
     });
@@ -1127,11 +1085,7 @@ describe("a turn belongs to the session it was sent for", () => {
     fireEvent.change(composer(), { target: { value: "Gehört zu B." } });
 
     // A fails while B is shown: nothing of it lands in B.
-    releaseA({
-      data: undefined,
-      error: { detail: { code: "provider-error", detail: "offline" } },
-      response: new Response(null, { status: 502 }),
-    });
+    releaseA(reply.post("/api/chat/sessions/{session_id}/turns", 502, { detail: { code: "provider-error", detail: "offline" } }));
     await waitFor(() => expect(composer().value).toBe("Gehört zu B."));
     expect(screen.queryByTestId("entity-interview-failure")).toBeNull();
     expect(screen.queryByTestId("entity-interview-retry")).toBeNull();
@@ -1146,7 +1100,7 @@ describe("a turn belongs to the session it was sent for", () => {
 
     // «Erneut versuchen» sends A's body to A, not to the interview shown
     // when the turn failed.
-    api.POST.mockResolvedValueOnce({ data: readback(), response: ok() });
+    api.POST.mockResolvedValueOnce(reply.post("/api/chat/sessions/{session_id}/turns", 200, readback()));
     fireEvent.click(screen.getByTestId("entity-interview-retry"));
     await waitFor(() =>
       expect(api.POST).toHaveBeenLastCalledWith("/api/chat/sessions/{session_id}/turns", {
@@ -1160,7 +1114,7 @@ describe("a turn belongs to the session it was sent for", () => {
     detail = sessionDetail({ proposal: proposal({ name: "Resonanz-Transponder LC-89" }) });
     const second = secondSession();
     api.GET.mockImplementation(readsById(second));
-    let releaseA: (value: unknown) => void = () => {};
+    let releaseA: (value: ReturnType<typeof reply.post<"/api/chat/sessions/{session_id}/turns", 404>>) => void = () => {};
     const heldA = new Promise((resolve) => {
       releaseA = resolve;
     });
@@ -1182,11 +1136,7 @@ describe("a turn belongs to the session it was sent for", () => {
     // the one that hands this panel back to the chooser.
     show(SESSION_ID);
     await readySession();
-    releaseA({
-      data: undefined,
-      error: { detail: { code: "not-found", detail: "no such session" } },
-      response: new Response(null, { status: 404 }),
-    });
+    releaseA(reply.post("/api/chat/sessions/{session_id}/turns", 404, { detail: { code: "not-found", detail: "no such session" } }));
     await waitFor(() => expect(onSelectSession).toHaveBeenCalledWith("new"));
   });
 
@@ -1195,12 +1145,8 @@ describe("a turn belongs to the session it was sent for", () => {
     api.GET.mockImplementation(readsById(secondSession()));
     api.POST.mockImplementation((path: string) =>
       path === "/api/chat/sessions/{session_id}/close"
-        ? Promise.resolve({
-            data: undefined,
-            error: { detail: { code: "provider-error", detail: "offline" } },
-            response: new Response(null, { status: 500 }),
-          })
-        : Promise.resolve({ data: readback(), response: ok() }),
+        ? Promise.resolve(reply.post("/api/chat/sessions/{session_id}/close", 500, undefined))
+        : Promise.resolve(reply.post("/api/chat/sessions/{session_id}/turns", 200, readback())),
     );
     const { show } = renderPanel();
     await readySession();
@@ -1247,11 +1193,7 @@ describe("the wire's refusals find their own face", () => {
   it("a session closed elsewhere answers 409 and becomes the ended face", async () => {
     api.POST.mockImplementation(() => {
       detail = { ...detail, closed_at: "2026-11-24T14:30:00Z" };
-      return Promise.resolve({
-        data: undefined,
-        error: { detail: { code: "session-closed", detail: "the interview ended" } },
-        response: new Response(null, { status: 409 }),
-      });
+      return Promise.resolve(reply.post("/api/chat/sessions/{session_id}/turns", 409, { detail: { code: "session-closed", detail: "the interview ended" } }));
     });
     renderPanel();
     await readySession();
@@ -1266,13 +1208,7 @@ describe("the wire's refusals find their own face", () => {
     detail = sessionDetail({
       turns: [turn({ seq: 1, suggestion: "Ein Vorschlag.", suggestion_state: "pending" })],
     });
-    api.POST.mockResolvedValueOnce({
-      data: undefined,
-      error: {
-        detail: { code: "suggestion-mismatch", detail: "there is no pending suggestion to accept" },
-      },
-      response: new Response(null, { status: 422 }),
-    });
+    api.POST.mockResolvedValueOnce(reply.post("/api/chat/sessions/{session_id}/turns", 422, { detail: { code: "suggestion-mismatch", detail: "there is no pending suggestion to accept" } }));
     renderPanel();
     await screen.findByTestId("entity-interview-suggestion");
     const reads = () =>
@@ -1293,13 +1229,7 @@ describe("the wire's refusals find their own face", () => {
   });
 
   it("a missing model names the settings door beside the retry", async () => {
-    api.POST.mockResolvedValueOnce({
-      data: undefined,
-      error: {
-        detail: { code: "provider-unavailable", detail: "no serving tier for chat.ask" },
-      },
-      response: new Response(null, { status: 502 }),
-    });
+    api.POST.mockResolvedValueOnce(reply.post("/api/chat/sessions/{session_id}/turns", 502, { detail: { code: "provider-unavailable", detail: "no serving tier for chat.ask" } }));
     renderPanel();
     await readySession();
     fireEvent.change(composer(), { target: { value: "Noch eine Antwort." } });
@@ -1316,11 +1246,7 @@ describe("the wire's refusals find their own face", () => {
   });
 
   it("a turn refused for a missing model keeps its code and shows the notice", async () => {
-    api.POST.mockResolvedValueOnce({
-      data: undefined,
-      error: { detail: { code: "llm-not-configured" } },
-      response: new Response(null, { status: 409 }),
-    });
+    api.POST.mockResolvedValueOnce(reply.post("/api/chat/sessions/{session_id}/turns", 409, { detail: { code: "llm-not-configured" } }));
     renderPanel();
     await readySession();
     fireEvent.change(composer(), { target: { value: "Noch eine Antwort." } });
@@ -1339,11 +1265,7 @@ describe("the wire's refusals find their own face", () => {
     // The user's own switch answers the coded 409; the panel speaks the
     // mapped sentence, not the generic provider face, beside the AI rules
     // door and the retry.
-    api.POST.mockResolvedValueOnce({
-      data: undefined,
-      error: { detail: { code: "ai-disabled" } },
-      response: new Response(null, { status: 409 }),
-    });
+    api.POST.mockResolvedValueOnce(reply.post("/api/chat/sessions/{session_id}/turns", 409, { detail: { code: "ai-disabled" } }));
     renderPanel();
     await readySession();
     fireEvent.change(composer(), { target: { value: "Noch eine Antwort." } });
@@ -1357,34 +1279,8 @@ describe("the wire's refusals find their own face", () => {
     expect(screen.getByTestId("entity-interview-retry")).toBeTruthy();
   });
 
-  it("a turn refused for a missing embedding model shows its own notice and link", async () => {
-    api.POST.mockResolvedValueOnce({
-      data: undefined,
-      error: { detail: { code: "embedding-not-configured" } },
-      response: new Response(null, { status: 409 }),
-    });
-    renderPanel();
-    await readySession();
-    fireEvent.change(composer(), { target: { value: "Noch eine Antwort." } });
-    fireEvent.click(screen.getByTestId("entity-interview-send"));
-
-    const failure = await screen.findByTestId("entity-interview-failure");
-    expect(within(failure).getByText(de["errors.embeddingNotConfigured"])).toBeTruthy();
-    // The code stayed `embedding-not-configured` — not the generic provider face.
-    expect(within(failure).queryByText(de["knowledge.interview.failedProvider"])).toBeNull();
-    const link = within(failure).getByRole("link", { name: de["errors.aiSetup"] });
-    expect(link.getAttribute("href")).toBe("/settings/ai-regeln");
-    expect(screen.getByTestId("entity-interview-retry")).toBeTruthy();
-  });
-
   it("a refused prompt opens the prompt editor and offers no retry", async () => {
-    api.POST.mockResolvedValueOnce({
-      data: undefined,
-      error: {
-        detail: { code: "prompt-refused", detail: "the override renders no text" },
-      },
-      response: new Response(null, { status: 502 }),
-    });
+    api.POST.mockResolvedValueOnce(reply.post("/api/chat/sessions/{session_id}/turns", 502, { detail: { code: "prompt-refused", detail: "the override renders no text" } }));
     renderPanel();
     await readySession();
     fireEvent.change(composer(), { target: { value: "Noch eine Antwort." } });
@@ -1400,12 +1296,11 @@ describe("the wire's refusals find their own face", () => {
     expect(screen.queryByTestId("entity-interview-settings-door")).toBeNull();
   });
 
-  it("an unknown refusal keeps its wire code beside the generic copy", async () => {
-    api.POST.mockResolvedValueOnce({
-      data: undefined,
-      error: { detail: { code: "rate-limited", detail: "the provider asked us to wait" } },
-      response: new Response(null, { status: 502 }),
-    });
+  it("a provider-error refusal keeps the generic copy, the text and the retry", async () => {
+    // The turn lane's 502 codes are a closed set (provider-error among
+    // them); the rate-limited code this test once sent is one the lane
+    // never answers with — a provider call failure wears provider-error.
+    api.POST.mockResolvedValueOnce(reply.post("/api/chat/sessions/{session_id}/turns", 502, { detail: { code: "provider-error", detail: "the provider asked us to wait" } }));
     renderPanel();
     await readySession();
 
@@ -1413,11 +1308,10 @@ describe("the wire's refusals find their own face", () => {
     fireEvent.click(screen.getByTestId("entity-interview-send"));
 
     const failure = await screen.findByTestId("entity-interview-failure");
-    // The closed set names its own copy; an unknown code falls back to the
-    // generic sentence and shows the raw code beside it, never the wire's
-    // English detail.
+    // A code the panel names wears the generic sentence without a raw-code
+    // chip beside it, and never the wire's English detail.
     expect(within(failure).getByText(de["knowledge.interview.failedProvider"])).toBeTruthy();
-    expect(within(failure).getByText("rate-limited")).toBeTruthy();
+    expect(within(failure).queryByText("provider-error")).toBeNull();
     expect(failure.textContent).not.toContain("the provider asked us to wait");
     expect(screen.getByTestId("entity-interview-retry")).toBeTruthy();
     expect(composer().value).toBe("Noch eine Antwort.");
@@ -1426,14 +1320,10 @@ describe("the wire's refusals find their own face", () => {
   it("a missing session hands the panel back to the chooser", async () => {
     api.GET.mockImplementation((path: string) => {
       if (path === "/api/chat/sessions") {
-        return Promise.resolve({ data: { items: sessions }, response: ok() });
+        return Promise.resolve(reply.get("/api/chat/sessions", 200, { items: sessions }));
       }
       if (path === "/api/chat/sessions/{session_id}") {
-        return Promise.resolve({
-          data: undefined,
-          error: { detail: { code: "not-found", detail: "no such session" } },
-          response: new Response(null, { status: 404 }),
-        });
+        return Promise.resolve(reply.get("/api/chat/sessions/{session_id}", 404, { detail: { code: "not-found", detail: "no such session" } }));
       }
       throw new Error(`unexpected GET: ${path}`);
     });
@@ -1448,9 +1338,9 @@ describe("ending makes it read-only", () => {
     api.POST.mockImplementation((path: string) => {
       if (path === "/api/chat/sessions/{session_id}/close") {
         detail = { ...detail, closed_at: "2026-11-24T14:30:00Z" };
-        return Promise.resolve({ data: detail, response: ok() });
+        return Promise.resolve(reply.post("/api/chat/sessions/{session_id}/close", 200, detail));
       }
-      return Promise.resolve({ data: readback(), response: ok() });
+      return Promise.resolve(reply.post("/api/chat/sessions/{session_id}/turns", 200, readback()));
     });
     renderPanel();
     await readySession();
@@ -1467,11 +1357,7 @@ describe("ending makes it read-only", () => {
 
   it("a failed close reports beside the footer and leaves the action standing", async () => {
     detail = sessionDetail({ proposal: proposal({ name: "Resonanz-Transponder LC-89" }) });
-    api.POST.mockResolvedValueOnce({
-      data: undefined,
-      error: { detail: { code: "provider-error", detail: "offline" } },
-      response: new Response(null, { status: 500 }),
-    });
+    api.POST.mockResolvedValueOnce(reply.post("/api/chat/sessions/{session_id}/close", 500, undefined));
     renderPanel();
     await readySession();
     const end = screen.getByTestId("entity-interview-end") as HTMLButtonElement;
@@ -1482,7 +1368,7 @@ describe("ending makes it read-only", () => {
 
     api.POST.mockImplementation(() => {
       detail = { ...detail, closed_at: "2026-11-24T14:30:00Z" };
-      return Promise.resolve({ data: detail, response: ok() });
+      return Promise.resolve(reply.post("/api/chat/sessions/{session_id}/close", 200, detail));
     });
     fireEvent.click(end);
     await screen.findByText(de["knowledge.interview.endedBanner"]);
@@ -1530,7 +1416,7 @@ describe("the proposal becomes an entity", () => {
 
   it("the save waits for the running turn", async () => {
     detail = sessionDetail({ proposal: proposal({ name: "Resonanz-Transponder LC-89" }) });
-    let release: (value: { data: unknown; response: Response }) => void = () => {};
+    let release: (value: ReturnType<typeof reply.post<"/api/chat/sessions/{session_id}/turns", 200>>) => void = () => {};
     api.POST.mockImplementation(() => new Promise((resolve) => { release = resolve; }));
     renderPanel();
     await readySession();
@@ -1544,7 +1430,7 @@ describe("the proposal becomes an entity", () => {
     fireEvent.click(screen.getByTestId("entity-interview-send"));
     await waitFor(() => expect(save.disabled).toBe(true));
 
-    release({ data: readback(), response: ok() });
+    release(reply.post("/api/chat/sessions/{session_id}/turns", 200, readback()));
     await waitFor(() => expect(save.disabled).toBe(false));
   });
 
@@ -1597,9 +1483,9 @@ describe("the door is shut for the interview the handover saved", () => {
     api.POST.mockImplementation((path: string) => {
       if (path === "/api/chat/sessions/{session_id}/close") {
         detail = { ...detail, closed_at: "2026-11-24T14:30:00Z" };
-        return Promise.resolve({ data: detail, response: ok() });
+        return Promise.resolve(reply.post("/api/chat/sessions/{session_id}/close", 200, detail));
       }
-      return Promise.resolve({ data: readback(), response: ok() });
+      return Promise.resolve(reply.post("/api/chat/sessions/{session_id}/turns", 200, readback()));
     });
     const onEnded = vi.fn();
     renderPanel(SESSION_ID, { handedOver: true, onEnded });

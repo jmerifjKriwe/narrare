@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 import httpx
 import pytest
 
-from app.capabilities.settings.e2e.conftest import (
+from app.capabilities.settings.e2e.helpers import (
     DATABASE,
     complete_setup,
     delete_novel,
@@ -20,6 +20,7 @@ from app.capabilities.settings.e2e.conftest import (
 )
 from app.kernel.testing.db_rows import reset
 from app.kernel.testing.stack import API_URL
+from app.kernel.testing.texts import t
 
 if TYPE_CHECKING:
     from playwright.sync_api import Page
@@ -30,7 +31,7 @@ pytestmark = [pytest.mark.e2e, pytest.mark.timeout(240)]
 
 # The catalog's own words (de-DE context): the diagnose card's unconfigured
 # title.
-UNCONFIGURED_TITLE = "Kein Modell eingerichtet"
+UNCONFIGURED_TITLE = t("settings.ai.diag.unconfiguredTitle")
 
 
 def test_the_ai_rules_say_the_instance_is_unconfigured(bare_stack: Stack, page: Page) -> None:

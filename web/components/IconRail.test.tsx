@@ -34,25 +34,19 @@ vi.mock("@shell/lib/api/client", () => ({
   },
 }));
 
-import { client, type Novel } from "@shell/lib/api/client";
+import { type Novel } from "@shell/lib/api/client";
 import { t } from "@shell/lib/i18n";
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
 import { setSaveStatus } from "@shell/lib/saveStatus";
 import { ShellOverlayProvider, useShellOverlaysOpen } from "@shell/lib/shellOverlays";
 import { applyTheme } from "@shell/lib/theme";
+import { apiMock, reply } from "@shell/lib/test/api";
 import { de } from "@shell/lib/test/catalogs";
+import { settings } from "@shell/lib/test/fixtures";
 import { IconRail } from "./IconRail";
 
-/** The client's methods as plain mocks; the real client's generics stay out. */
-const api = client as unknown as Record<
-  "GET" | "POST" | "PATCH" | "PUT" | "DELETE",
-  ReturnType<typeof vi.fn>
->;
-
-function ok(): Response {
-  return new Response(null, { status: 200 });
-}
+const api = apiMock();
 
 /** A novel row as the API answers it. */
 function novelRow(overrides: Partial<Novel> & { id: string; title: string }): Novel {
@@ -102,7 +96,9 @@ const ARCHIVED = novelRow({
 });
 const ROWS = [DEAD_SIGNAL, WINTERHAUS, ARCHIVED];
 
-let novelsAnswer: () => Promise<{ data?: unknown; response: Response }>;
+let novelsAnswer: () => Promise<
+  ReturnType<typeof reply.get<"/api/writing/novels", 200>> | ReturnType<typeof reply.get<"/api/writing/novels", 422>>
+>;
 let authorName: string | null;
 let email: string | null;
 let storedTheme: string | null;
@@ -110,10 +106,11 @@ let storedTheme: string | null;
 function scriptApi() {
   api.GET.mockImplementation(async (path: string) => {
     if (path === "/api/settings") {
-      return {
-        data: { locale: "de", theme: storedTheme, author_name: authorName, email },
-        response: ok(),
-      };
+      return reply.get(
+        "/api/settings",
+        200,
+        settings({ locale: "de", theme: storedTheme, author_name: authorName, email }),
+      );
     }
     if (path === "/api/writing/novels") return novelsAnswer();
     throw new Error(`unexpected request: ${path}`);
@@ -121,7 +118,7 @@ function scriptApi() {
   api.PATCH.mockImplementation(async (path: string, init?: { body?: { theme?: string | null } }) => {
     if (path === "/api/settings/theme") {
       storedTheme = init?.body?.theme ?? null;
-      return { data: { theme: storedTheme }, response: ok() };
+      return reply.patch("/api/settings/theme", 200, { theme: storedTheme });
     }
     throw new Error(`unexpected request: ${path}`);
   });
@@ -305,7 +302,7 @@ function OverlayState() {
 }
 
 beforeEach(() => {
-  novelsAnswer = async () => ({ data: ROWS, response: ok() });
+  novelsAnswer = async () => reply.get("/api/writing/novels", 200, ROWS);
   authorName = "H. Calder";
   email = "h.calder@station7.de";
   storedTheme = null;
@@ -421,7 +418,10 @@ describe("the rail — brand and book switcher", () => {
   });
 
   it("an unreachable list degrades honestly — no invented book", async () => {
-    novelsAnswer = async () => ({ data: undefined, response: new Response(null, { status: 503 }) });
+    novelsAnswer = async () =>
+      reply.get("/api/writing/novels", 422, {
+        detail: [{ loc: ["query", "include_archived"], msg: "down", type: "value_error" }],
+      });
     renderRail();
     const trigger = await screen.findByRole("button", { name: de["shell.rail.switcher"] });
     fireEvent.click(trigger);
@@ -431,7 +431,7 @@ describe("the rail — brand and book switcher", () => {
   });
 
   it("an empty library answers the honest empty line and the new-book door", async () => {
-    novelsAnswer = async () => ({ data: [], response: ok() });
+    novelsAnswer = async () => reply.get("/api/writing/novels", 200, []);
     const router = renderRail();
     const trigger = await screen.findByRole("button", { name: de["shell.rail.switcher"] });
     fireEvent.click(trigger);
@@ -472,7 +472,7 @@ describe("the rail — nav", () => {
   });
 
   it("with no book standing the editor waits disabled — the two later-wave doors keep their notes", async () => {
-    novelsAnswer = async () => ({ data: [], response: ok() });
+    novelsAnswer = async () => reply.get("/api/writing/novels", 200, []);
     renderRail();
     const editor = await screen.findByRole("button", { name: de["shell.nav.editor"] });
     expect(editor.hasAttribute("disabled")).toBe(true);
@@ -639,10 +639,7 @@ describe("the rail — foot: sync, theme, user", () => {
   it("a refused theme write restores the prior appearance", async () => {
     renderRail();
     const toggle = await screen.findByRole("button", { name: /Erscheinungsbild/ });
-    api.PATCH.mockResolvedValueOnce({
-      error: { detail: "refused" },
-      response: new Response(null, { status: 503 }),
-    });
+    api.PATCH.mockResolvedValueOnce(reply.patch("/api/settings/theme", 409, { detail: "refused" }));
     fireEvent.click(toggle);
     await waitFor(() => expect(api.PATCH).toHaveBeenCalledTimes(1));
     // The optimistic light gave way back to the system's own.

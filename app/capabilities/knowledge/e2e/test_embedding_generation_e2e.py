@@ -24,7 +24,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from playwright.sync_api import Page, expect
 
-from app.capabilities.knowledge.e2e.conftest import (
+from app.capabilities.knowledge.e2e.helpers import (
     BOOT_TIMEOUT,
     api_client,
     create_novel,
@@ -33,6 +33,7 @@ from app.capabilities.knowledge.e2e.conftest import (
 from app.kernel.testing.a11y import assert_accessible
 from app.kernel.testing.jobs import wait_for_job
 from app.kernel.testing.stack import WEB_URL
+from app.kernel.testing.texts import t
 from app.kernel.testing.viewport import assert_page_fits
 
 if TYPE_CHECKING:
@@ -100,7 +101,7 @@ def test_a_switch_marks_counts_and_reembeds(page: Page, installed_catalog: Stack
 
     _goto_sources(page, novel_id)
     alert = page.get_by_test_id("sources-reembed-alert")
-    expect(alert).to_contain_text("Das Einbettungsprofil hat gewechselt.")
+    expect(alert).to_contain_text(t("knowledge.sources.embedding.mismatchTitle"))
     expect(alert).to_contain_text(
         "2 Dokumente stehen auf dem alten Stand und werden von Suche und Chat ausgeschlossen."
     )

@@ -16,10 +16,11 @@ vi.mock("@shell/lib/api/client", () => ({
   client: { GET: vi.fn(), POST: vi.fn(), PATCH: vi.fn(), PUT: vi.fn(), DELETE: vi.fn() },
 }));
 
-import { client } from "@shell/lib/api/client";
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
+import { apiMock, reply } from "@shell/lib/test/api";
 import { de, en, fr } from "@shell/lib/test/catalogs";
+import { settings } from "@shell/lib/test/fixtures";
 
 import { UpdatesSection } from "./UpdatesSection";
 import { UPDATE_INTERVAL_MAX, UPDATE_INTERVAL_MIN } from "./updateInterval";
@@ -32,13 +33,9 @@ const INVALID = de["settings.update.invalid"]
   .replace("{min}", String(UPDATE_INTERVAL_MIN))
   .replace("{max}", String(UPDATE_INTERVAL_MAX));
 
-const api = client as unknown as Record<"PATCH", ReturnType<typeof vi.fn>>;
+const api = apiMock();
 
 configure({ asyncUtilTimeout: 5000 });
-
-function ok(): Response {
-  return new Response(null, { status: 200 });
-}
 
 function row(interval: number | null = 7) {
   return { locale: "de" as string | null, update_check_interval_days: interval };
@@ -62,7 +59,7 @@ function saveButton(): HTMLButtonElement {
 
 beforeEach(() => {
   api.PATCH.mockReset();
-  api.PATCH.mockResolvedValue({ data: {}, response: ok() });
+  api.PATCH.mockResolvedValue(reply.patch("/api/settings", 200, settings()));
   applyLocale("de");
 });
 
@@ -143,8 +140,8 @@ describe("the Updates section", () => {
   it("a refused save keeps the answer and the retry re-runs the ask", async () => {
     let refuse = true;
     api.PATCH.mockImplementation(async () => {
-      if (refuse) return { data: undefined, response: new Response(null, { status: 500 }) };
-      return { data: {}, response: ok() };
+      if (refuse) return reply.patch("/api/settings", 409, { detail: "refused" });
+      return reply.patch("/api/settings", 200, settings());
     });
     renderSection(7);
 
@@ -161,10 +158,7 @@ describe("the Updates section", () => {
   });
 
   it("a language switch re-renders the refusal in the reader's language", async () => {
-    api.PATCH.mockImplementation(async () => ({
-      data: undefined,
-      response: new Response(null, { status: 500 }),
-    }));
+    api.PATCH.mockImplementation(async () => reply.patch("/api/settings", 409, { detail: "refused" }));
     renderSection(7);
 
     fireEvent.change(intervalInput(), { target: { value: "3" } });

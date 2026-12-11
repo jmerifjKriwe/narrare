@@ -19,20 +19,17 @@ vi.mock("@shell/lib/api/client", () => ({
   client: { GET: vi.fn(), POST: vi.fn(), PATCH: vi.fn(), PUT: vi.fn(), DELETE: vi.fn() },
 }));
 
-import { client } from "@shell/lib/api/client";
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
+import { apiMock, reply } from "@shell/lib/test/api";
 import { de } from "@shell/lib/test/catalogs";
+import { settings } from "@shell/lib/test/fixtures";
 
 import { AtelierDefaultsForm, type AtelierRow } from "./AtelierDefaultsForm";
 
-const api = client as unknown as Record<"PATCH", ReturnType<typeof vi.fn>>;
+const api = apiMock();
 
 configure({ asyncUtilTimeout: 5000 });
-
-function ok(status = 200): Response {
-  return new Response(null, { status });
-}
 
 function row(overrides: Partial<AtelierRow> = {}): AtelierRow {
   return {
@@ -79,7 +76,7 @@ function clearButton(field: string): HTMLButtonElement {
 
 beforeEach(() => {
   api.PATCH.mockReset();
-  api.PATCH.mockResolvedValue({ data: {}, response: ok() });
+  api.PATCH.mockResolvedValue(reply.patch("/api/settings", 200, settings()));
   queryClient.clear();
   applyLocale("de");
 });
@@ -322,12 +319,11 @@ describe("the Atelier-Standard section", () => {
     api.PATCH.mockImplementation(async (path: string) => {
       if (path !== "/api/settings") throw new Error(`unexpected request: ${path}`);
       if (refuse) {
-        return {
-          error: { detail: [{ loc: ["body", "author_typology"], msg: "unknown" }] },
-          response: new Response(null, { status: 422 }),
-        };
+        return reply.patch("/api/settings", 422, {
+          detail: [{ loc: ["body", "author_typology"], msg: "unknown", type: "value_error" }],
+        });
       }
-      return { data: {}, response: ok() };
+      return reply.patch("/api/settings", 200, settings());
     });
     renderForm();
     fireEvent.click(radio(de["settings.atelier.typology.plotter.label"]));
@@ -343,7 +339,7 @@ describe("the Atelier-Standard section", () => {
   });
 
   it("any other refusal wears the family's loss-free line", async () => {
-    api.PATCH.mockResolvedValueOnce({ data: undefined, response: new Response(null, { status: 500 }) });
+    api.PATCH.mockResolvedValueOnce(reply.patch("/api/settings", 409, { detail: "refused" }));
     renderForm();
     fireEvent.click(radio(de["settings.atelier.role.archivar.label"]));
     fireEvent.click(saveButton());
@@ -358,7 +354,7 @@ describe("the Atelier-Standard section", () => {
     });
     api.PATCH.mockImplementationOnce(async () => {
       await gate;
-      return { data: {}, response: ok() };
+      return reply.patch("/api/settings", 200, settings());
     });
     renderForm();
     fireEvent.click(radio(de["settings.atelier.typology.plotter.label"]));
@@ -383,7 +379,7 @@ describe("the Atelier-Standard section", () => {
     });
     api.PATCH.mockImplementationOnce(async () => {
       await gate;
-      return { data: {}, response: ok() };
+      return reply.patch("/api/settings", 200, settings());
     });
     renderForm();
     fireEvent.click(radio(de["settings.atelier.typology.plotter.label"]));

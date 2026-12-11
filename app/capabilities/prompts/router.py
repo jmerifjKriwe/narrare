@@ -32,7 +32,7 @@ from app.capabilities.prompts.schemas import (
     PromptLiveTestBody,
     PromptPreview,
     PromptPreviewBody,
-    PromptRefusal,
+    PromptRefusalBody,
     PromptSave,
     PromptSummary,
     ValidationBody,
@@ -82,7 +82,7 @@ ServiceDep = Annotated[PromptService, Depends(_service)]
 _REFUSED_RESPONSES: dict[int | str, dict[str, Any]] = {
     422: {
         "description": "Refused by name — or the request failed validation.",
-        "model": PromptRefusal | ValidationBody,
+        "model": PromptRefusalBody | ValidationBody,
     },
 }
 _NOT_FOUND_RESPONSES: dict[int | str, dict[str, Any]] = {

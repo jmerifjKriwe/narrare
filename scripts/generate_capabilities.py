@@ -1031,21 +1031,46 @@ def scan_help(root: Path) -> tuple[HelpCapability, ...]:
     language appears on the next `just generate` with zero generator
     changes. Unlike the route scans this one reads the files: frontmatter
     must parse as a mapping, ``topic`` must equal the filename stem,
-    ``title`` must be non-empty prose, ``surfaces`` a list of surface
-    identifiers (the UI owns which exist, so they are not checked against a
-    closed set) and ``order`` an optional int — surfaces and order are read
+    ``title`` must be non-empty prose and must equal the body's first
+    heading text — the dialog stands its pane heading down only on that
+    exact match, so a drifted heading would print the title twice —
+    ``surfaces`` a list of surface identifiers (the UI owns which exist, so
+    they are not checked against a closed set) and ``order`` an optional
+    int — surfaces and order are read
     from the source language's file, which every topic must have. Locale
     subdirectories are checked against ``locales(root)`` so a typo'd code
     stops generation instead of orphaning its prose, and a help directory
     that carries no topic file at all stops instead of registering an empty
-    capability. A capability without a help directory is simply absent.
+    capability. A capability that owns a ``web/`` directory — a UI — must
+    ship en topics: a capability named by its ``capability.yaml`` that owns
+    ``web/`` but has no help directory stops generation, naming each such
+    capability and its missing ``web/help/en/`` directory. A capability
+    without ``web/`` owes no help and is simply absent.
     Raise HelpScanError — a SystemExit — for every one of these.
     """
+    capabilities_dir = root / "app" / "capabilities"
+    folders = sorted(capabilities_dir.iterdir()) if capabilities_dir.is_dir() else []
     help_dirs = {
         folder.name: folder / "web" / "help"
-        for folder in sorted((root / "app" / "capabilities").iterdir())
+        for folder in folders
         if (folder / "web" / "help").is_dir()
     }
+    ui_ids = web_ids(root)
+    missing = [
+        folder.name
+        for folder in folders
+        if (folder / "capability.yaml").exists()
+        and folder.name in ui_ids
+        and folder.name not in help_dirs
+    ]
+    if missing:
+        named = ", ".join(
+            f"{name} (app/capabilities/{name}/web/help/{SOURCE_LOCALE}/)" for name in missing
+        )
+        raise HelpScanError(
+            f"UI capabilities without en help topics: {named} — every capability"
+            f" that owns a web/ directory ships at least one {SOURCE_LOCALE} topic"
+        )
     if not help_dirs:
         return ()
     for capability in help_dirs:
@@ -1138,6 +1163,23 @@ def scan_help(root: Path) -> tuple[HelpCapability, ...]:
                 if locale == SOURCE_LOCALE:
                     surfaces = tuple(cast("list[str]", raw_surfaces))
                     order = raw_order if isinstance(raw_order, int) else None
+                # The body's first heading is the topic's title in prose:
+                # the dialog compares the two exactly (after stripping
+                # emphasis markers) and stands its pane heading down only
+                # on a match, so a drifted heading prints the title twice.
+                first_line = next((line.strip() for line in body.splitlines() if line.strip()), "")
+                hashes = len(first_line) - len(first_line.lstrip("#"))
+                rest = first_line[hashes:]
+                heading = (
+                    rest.strip().replace("*", "").replace("`", "").strip()
+                    if 1 <= hashes <= 6 and rest.startswith((" ", "\t"))
+                    else None
+                )
+                if heading != title:
+                    raise HelpScanError(
+                        f"{present[locale]}: body first heading {heading!r} must"
+                        f" equal the frontmatter title {title!r} (expected {title!r})"
+                    )
                 locale_data.append(HelpTopicLocale(locale=locale, title=title, body=body))
             topics.append(
                 HelpTopic(
@@ -1178,8 +1220,10 @@ def typescript_help(root: Path) -> str:
 
     One group per topic, in scan order (capability id, then slug), keyed by
     the canonical ``<capability>.<slug>`` id. Each group carries every locale
-    the topic exists in as a lazy ``?raw`` import — a topic's markdown body
-    is fetched only when a reader asks for it, never bundled eagerly.
+    the topic exists in as a lazy ``?raw`` import, stripped of its YAML
+    frontmatter by the emitted ``stripFrontmatter`` — a topic's markdown
+    body is fetched only when a reader asks for it, never bundled eagerly,
+    and the metadata the scan read never reaches the reader as text.
     ``helpFor`` does the locale resolution: the requested locale when the
     topic carries it, otherwise the source language with ``fallback`` set —
     a missing translation degrades to English, never to nothing. Groups and
@@ -1195,7 +1239,8 @@ def typescript_help(root: Path) -> str:
                 f"      {_ts_string(entry.locale)}: {{"
                 f" title: {_ts_string(entry.title)},"
                 f' load: () => import("../../../app/capabilities/{capability.capability}'
-                f'/web/help/{entry.locale}/{topic.slug}.md?raw").then((m) => m.default) }},\n'
+                f'/web/help/{entry.locale}/{topic.slug}.md?raw")\n'
+                f"                  .then((m) => stripFrontmatter(m.default)) }},\n"
                 for entry in topic.locale_data
             )
             surfaces = ", ".join(_ts_string(surface) for surface in topic.surfaces)
@@ -1221,7 +1266,8 @@ def typescript_help(root: Path) -> str:
         "// Generated by scripts/generate_capabilities.py from\n"
         "// app/capabilities/*/web/help/ — DO NOT EDIT.\n"
         "// The help registry: one group per topic, keyed by the canonical\n"
-        "// <capability>.<slug> id. Bodies are lazy ?raw imports, and helpFor\n"
+        "// <capability>.<slug> id. Bodies are lazy ?raw imports, stripped of\n"
+        "// their frontmatter by stripFrontmatter below, and helpFor\n"
         "// resolves the requested locale, falling back to the source language\n"
         "// with fallback set where a topic has no translation in it. A new\n"
         "// topic appears here by existing, with zero generator changes.\n"
@@ -1244,6 +1290,19 @@ def typescript_help(root: Path) -> str:
         "  surfaces: readonly string[];\n"
         "  order: number;\n"
         "  locales: Record<string, { title: string; load: () => Promise<string> }>;\n"
+        "}\n"
+        "\n"
+        "// A topic file opens with its YAML frontmatter between two --- lines\n"
+        "// (the scan rejects a file without the block or its closing line);\n"
+        "// the body a reader sees is everything after the closing delimiter.\n"
+        "function stripFrontmatter(text: string): string {\n"
+        '  if (!text.startsWith("---")) return text;\n'
+        '  const closing = text.indexOf("\\n---", 3);\n'
+        "  if (closing < 0) return text;\n"
+        "  const rest = text.slice(closing + 4);\n"
+        '  if (rest.startsWith("\\r\\n")) return rest.slice(2);\n'
+        '  if (rest.startsWith("\\n")) return rest.slice(1);\n'
+        '  return rest === "" ? rest : text;\n'
         "}\n"
         "\n"
         f"{table}\n"
@@ -1278,21 +1337,13 @@ def help_coverage(root: Path) -> str:
     One ``## <capability>`` section per capability the help scan found, in
     scan order (alphabetical by id); its table is one row per topic (by
     slug) and one column per catalog locale in ``locales()`` order — a
-    ``—`` marks a translation the topic does not carry yet. A capability
-    that owns a ``web/`` directory (``web_ids``) and no help the scan found
-    closes the report as a plain list, so a reader sees at a glance where
-    help is still missing for a UI surface. A capability without ``web/``
-    owes no help: it is absent from the report entirely, never listed as
-    missing. With every UI capability covered, the list (and its heading)
-    is absent.
+    ``—`` marks a translation the topic does not carry yet. The scan
+    refuses a UI capability (one that owns ``web/``) with no en help
+    topics, so every UI capability appears here and the report never lists
+    missing help. A capability without ``web/`` owes no help: it is absent
+    from the report entirely.
     """
-    capabilities = tuple(
-        folder.name
-        for folder in sorted((root / "app" / "capabilities").iterdir())
-        if (folder / "capability.yaml").exists()
-    )
     scan = scan_help(root)
-    helped = {capability.capability for capability in scan}
     known = locales(root)
     columns = " | ".join(known)
     rule = " | ".join(["---"] * (len(known) + 1))
@@ -1305,14 +1356,6 @@ def help_coverage(root: Path) -> str:
             for topic in capability.topics
         )
         blocks.append(f"## {capability.capability}\n\n| Topic | {columns} |\n| {rule} |\n{rows}")
-    # The debt list counts capabilities with a UI only: a capability whose
-    # web/ directory is gone owes no help — it is absent from this report
-    # entirely, not listed as missing.
-    present = web_ids(root)
-    missing = [name for name in capabilities if name not in helped and name in present]
-    if missing:
-        bullets = "".join(f"- {name}\n" for name in missing)
-        blocks.append(f"## Capabilities without help\n\n{bullets}")
     return (
         "<!-- Generated by scripts/generate_capabilities.py from"
         " app/capabilities/*/web/help/ — DO NOT EDIT. -->\n"
@@ -1321,8 +1364,9 @@ def help_coverage(root: Path) -> str:
         "\n"
         "# Help coverage\n"
         "\n"
-        "One row per topic under each capability that ships help; UI"
-        " capabilities without help are listed at the bottom.\n"
+        "One row per topic under each capability that ships help. Every UI"
+        " capability must ship at least one en topic; the generator refuses"
+        " otherwise.\n"
         "\n" + "\n".join(blocks)
     )
 

@@ -32,26 +32,19 @@ vi.mock("@shell/lib/api/client", () => ({
   client: { GET: vi.fn(), POST: vi.fn(), PATCH: vi.fn(), PUT: vi.fn(), DELETE: vi.fn() },
 }));
 
-import { client } from "@shell/lib/api/client";
 import { type Locale } from "@shell/lib/generated/catalogs";
 import { t } from "@shell/lib/i18n";
 import { applyLocale } from "@shell/lib/locale";
 import { adoptServerTheme } from "@shell/lib/theme";
 import { queryClient } from "@shell/lib/query";
+import { apiMock, reply } from "@shell/lib/test/api";
 import { de, en, fr } from "@shell/lib/test/catalogs";
 
 import { SettingsPage } from "./SettingsPage";
 
-const api = client as unknown as Record<
-  "GET" | "POST" | "PATCH" | "PUT" | "DELETE",
-  ReturnType<typeof vi.fn>
->;
+const api = apiMock();
 
 configure({ asyncUtilTimeout: 5000 });
-
-function ok(status = 200): Response {
-  return new Response(null, { status });
-}
 
 /** The mock instance's row — the boot-adopted answers and the form's baseline. */
 let settingsRow: {
@@ -64,6 +57,8 @@ let settingsRow: {
   dramatic_form: string | null;
   ai_role: string | null;
   canon_strictness: number | null;
+  update_check_interval_days: number | null;
+  ai_disabled: boolean | null;
 };
 
 /** The mock instance's driver kind — the backend's one-word truth for the
@@ -82,25 +77,27 @@ function row(overrides: Partial<typeof settingsRow> = {}): typeof settingsRow {
     dramatic_form: null,
     ai_role: null,
     canon_strictness: null,
+    update_check_interval_days: 7,
+    ai_disabled: false,
     ...overrides,
   };
 }
 
 function scriptApi() {
   api.GET.mockImplementation(async (path: string) => {
-    if (path === "/api/settings") return { data: { ...settingsRow }, response: ok() };
-    if (path === "/api/setup/status") return { data: { complete: true }, response: ok() };
-    if (path === "/api/settings/driver") return { data: { kind: driverKind, fakeAllowed: true }, response: ok() };
+    if (path === "/api/settings") return reply.get("/api/settings", 200, { ...settingsRow });
+    if (path === "/api/setup/status") return reply.get("/api/setup/status", 200, { complete: true });
+    if (path === "/api/settings/driver") return reply.get("/api/settings/driver", 200, { kind: driverKind, fakeAllowed: true });
     throw new Error(`unexpected request: ${path}`);
   });
   api.PATCH.mockImplementation(async (path: string, init?: { body?: Record<string, unknown> }) => {
     if (path === "/api/settings") {
       settingsRow = { ...settingsRow, ...(init?.body as Partial<typeof settingsRow>) };
-      return { data: { ...settingsRow }, response: ok() };
+      return reply.patch("/api/settings", 200, { ...settingsRow });
     }
     if (path === "/api/settings/theme") {
       settingsRow = { ...settingsRow, theme: (init?.body?.theme as string | null) ?? null };
-      return { data: { theme: settingsRow.theme }, response: ok() };
+      return reply.patch("/api/settings/theme", 200, { theme: settingsRow.theme });
     }
     throw new Error(`unexpected request: ${path}`);
   });
@@ -229,7 +226,7 @@ describe("the Allgemein surface — the draft's geometry", () => {
   });
 
   it("the loading state answers with the honest line while the ask stands", async () => {
-    api.GET.mockImplementation(async () => new Promise<{ data?: unknown; response: Response }>(() => {}));
+    api.GET.mockImplementation(async () => new Promise<ReturnType<typeof reply.get<"/api/settings", 200>>>(() => {}));
     renderSettings();
     expect(await screen.findByText(de["settings.loading"])).toBeTruthy();
     expect(screen.queryByLabelText(de["settings.author.label"])).toBeNull();
@@ -238,9 +235,9 @@ describe("the Allgemein surface — the draft's geometry", () => {
   it("an outage names itself and the retry re-asks", async () => {
     let refuse = true;
     api.GET.mockImplementation(async (path: string) => {
-      if (path === "/api/setup/status") return { data: { complete: true }, response: ok() };
+      if (path === "/api/setup/status") return reply.get("/api/setup/status", 200, { complete: true });
       if (refuse) throw new Error("offline");
-      return { data: { ...settingsRow }, response: ok() };
+      return reply.get("/api/settings", 200, { ...settingsRow });
     });
     renderSettings();
     expect(await screen.findByText(de["settings.loadFailed"])).toBeTruthy();
@@ -254,10 +251,10 @@ describe("the Allgemein surface — the draft's geometry", () => {
   it("a failed background refetch keeps the form and its typed answer — no outage face", async () => {
     let refuse = false;
     api.GET.mockImplementation(async (path: string) => {
-      if (path === "/api/setup/status") return { data: { complete: true }, response: ok() };
-      if (path === "/api/settings/driver") return { data: { kind: driverKind, fakeAllowed: true }, response: ok() };
+      if (path === "/api/setup/status") return reply.get("/api/setup/status", 200, { complete: true });
+      if (path === "/api/settings/driver") return reply.get("/api/settings/driver", 200, { kind: driverKind, fakeAllowed: true });
       if (refuse) throw new Error("offline");
-      if (path === "/api/settings") return { data: { ...settingsRow }, response: ok() };
+      if (path === "/api/settings") return reply.get("/api/settings", 200, { ...settingsRow });
       throw new Error(`unexpected request: ${path}`);
     });
     renderSettings();
@@ -287,10 +284,10 @@ describe("the Allgemein surface — the draft's geometry", () => {
   it("a failed background refetch and its recovery never re-land the door's focus", async () => {
     let refuse = false;
     api.GET.mockImplementation(async (path: string) => {
-      if (path === "/api/setup/status") return { data: { complete: true }, response: ok() };
-      if (path === "/api/settings/driver") return { data: { kind: driverKind, fakeAllowed: true }, response: ok() };
+      if (path === "/api/setup/status") return reply.get("/api/setup/status", 200, { complete: true });
+      if (path === "/api/settings/driver") return reply.get("/api/settings/driver", 200, { kind: driverKind, fakeAllowed: true });
       if (refuse) throw new Error("offline");
-      if (path === "/api/settings") return { data: { ...settingsRow }, response: ok() };
+      if (path === "/api/settings") return reply.get("/api/settings", 200, { ...settingsRow });
       throw new Error(`unexpected request: ${path}`);
     });
     renderSettings("/settings#profil-sektion");
@@ -379,11 +376,11 @@ describe("the immediate controls — the existing seams, no second mechanism", (
   it("a refused language choice restores the prior one — the contract's own honesty", async () => {
     api.PATCH.mockImplementation(async (path: string, init?: { body?: { locale?: string } }) => {
       if (path === "/api/settings" && init?.body?.locale === "en") {
-        return { error: { detail: "refused" }, response: new Response(null, { status: 503 }) };
+        return reply.patch("/api/settings", 409, { detail: "refused" });
       }
       if (path === "/api/settings") {
         settingsRow = { ...settingsRow, ...(init?.body as Partial<typeof settingsRow>) };
-        return { data: { ...settingsRow }, response: ok() };
+        return reply.patch("/api/settings", 200, { ...settingsRow });
       }
       throw new Error(`unexpected request: ${path}`);
     });
@@ -419,7 +416,7 @@ describe("the immediate controls — the existing seams, no second mechanism", (
   it("a refused theme choice restores the prior appearance", async () => {
     api.PATCH.mockImplementation(async (path: string, init?: { body?: { theme?: string | null } }) => {
       if (path === "/api/settings/theme" && init?.body?.theme === "dark") {
-        return { error: { detail: "refused" }, response: new Response(null, { status: 503 }) };
+        return reply.patch("/api/settings/theme", 409, { detail: "refused" });
       }
       throw new Error(`unexpected request: ${path}`);
     });
@@ -589,10 +586,10 @@ describe("the profile form — its own dirty form", () => {
         // The page's two reads answer; everything after — the choice's
         // invalidation refetch — never lands. The window stays open.
         if (reads > 2) return new Promise(() => {});
-        return { data: { ...settingsRow }, response: ok() };
+        return reply.get("/api/settings", 200, { ...settingsRow });
       }
-      if (path === "/api/setup/status") return { data: { complete: true }, response: ok() };
-      if (path === "/api/settings/driver") return { data: { kind: driverKind, fakeAllowed: true }, response: ok() };
+      if (path === "/api/setup/status") return reply.get("/api/setup/status", 200, { complete: true });
+      if (path === "/api/settings/driver") return reply.get("/api/settings/driver", 200, { kind: driverKind, fakeAllowed: true });
       throw new Error(`unexpected request: ${path}`);
     });
     await open();
@@ -629,14 +626,14 @@ describe("the profile form — its own dirty form", () => {
         // test lands its stale answer.
         if (reads === 3) {
           const frozen = { ...settingsRow, locale: "de" as const };
-          return new Promise<{ data: typeof frozen; response: Response }>((resolve) => {
-            releaseStale = () => resolve({ data: frozen, response: ok() });
+          return new Promise<ReturnType<typeof reply.get<"/api/settings", 200>>>((resolve) => {
+            releaseStale = () => resolve(reply.get("/api/settings", 200, frozen));
           });
         }
-        return { data: { ...settingsRow }, response: ok() };
+        return reply.get("/api/settings", 200, { ...settingsRow });
       }
-      if (path === "/api/setup/status") return { data: { complete: true }, response: ok() };
-      if (path === "/api/settings/driver") return { data: { kind: driverKind, fakeAllowed: true }, response: ok() };
+      if (path === "/api/setup/status") return reply.get("/api/setup/status", 200, { complete: true });
+      if (path === "/api/settings/driver") return reply.get("/api/settings/driver", 200, { kind: driverKind, fakeAllowed: true });
       throw new Error(`unexpected request: ${path}`);
     });
     api.PATCH.mockImplementation(async (path: string, init?: { body?: Record<string, unknown> }) => {
@@ -646,19 +643,19 @@ describe("the profile form — its own dirty form", () => {
         // span before this write commits. The profile save (its body
         // names a field beside the locale) answers normally.
         if (body !== undefined && !("author_name" in body) && !("daily_goal_words" in body)) {
-          return new Promise<{ data: typeof settingsRow; response: Response }>((resolve) => {
+          return new Promise<ReturnType<typeof reply.patch<"/api/settings", 200>>>((resolve) => {
             releaseChoiceWrite = () => {
               const written = { ...settingsRow, locale: body.locale ?? null };
-              resolve({ data: written, response: ok() });
+              resolve(reply.patch("/api/settings", 200, written));
             };
           });
         }
         settingsRow = { ...settingsRow, ...(body as Partial<typeof settingsRow>) };
-        return { data: { ...settingsRow }, response: ok() };
+        return reply.patch("/api/settings", 200, { ...settingsRow });
       }
       if (path === "/api/settings/theme") {
         settingsRow = { ...settingsRow, theme: (init?.body?.theme as string | null) ?? null };
-        return { data: { theme: settingsRow.theme }, response: ok() };
+        return reply.patch("/api/settings/theme", 200, { theme: settingsRow.theme });
       }
       throw new Error(`unexpected request: ${path}`);
     });
@@ -720,7 +717,7 @@ describe("the profile form — its own dirty form", () => {
     });
     api.PATCH.mockImplementationOnce(async () => {
       await gate;
-      return { data: { ...settingsRow }, response: ok() };
+      return reply.patch("/api/settings", 200, { ...settingsRow });
     });
     await open();
     fireEvent.change(authorInput(), { target: { value: "Neuer Name" } });
@@ -747,13 +744,12 @@ describe("the profile form — its own dirty form", () => {
     api.PATCH.mockImplementation(async (path: string) => {
       if (path !== "/api/settings") throw new Error(`unexpected request: ${path}`);
       if (refuse) {
-        return {
-          error: { detail: [{ loc: ["body", "daily_goal_words"], msg: "out of bounds" }] },
-          response: new Response(null, { status: 422 }),
-        };
+        return reply.patch("/api/settings", 422, {
+          detail: [{ loc: ["body", "daily_goal_words"], msg: "out of bounds", type: "value_error" }],
+        });
       }
       settingsRow = { ...settingsRow, author_name: "Neuer Name" };
-      return { data: { ...settingsRow }, response: ok() };
+      return reply.patch("/api/settings", 200, { ...settingsRow });
     });
     await open();
     fireEvent.change(authorInput(), { target: { value: "Neuer Name" } });
@@ -770,10 +766,7 @@ describe("the profile form — its own dirty form", () => {
   });
 
   it("any other refusal wears the family's loss-free line", async () => {
-    api.PATCH.mockResolvedValueOnce({
-      data: undefined,
-      response: new Response(null, { status: 500 }),
-    });
+    api.PATCH.mockResolvedValueOnce(reply.patch("/api/settings", 409, { detail: "refused" }));
     await open();
     fireEvent.change(authorInput(), { target: { value: "Neuer Name" } });
     fireEvent.click(saveButton());
@@ -883,9 +876,9 @@ describe("the offline card — the driver read's word, not a printed claim", () 
   it("no answer, no claim — a failed driver read hides the card", async () => {
     api.GET.mockImplementation(async (path: string) => {
       if (path === "/api/settings/driver") {
-        return { data: undefined, response: new Response(null, { status: 500 }) };
+        return reply.get("/api/settings/driver", 502, { detail: "the stored key cannot be produced" });
       }
-      if (path === "/api/settings") return { data: { ...settingsRow }, response: ok() };
+      if (path === "/api/settings") return reply.get("/api/settings", 200, { ...settingsRow });
       throw new Error(`unexpected request: ${path}`);
     });
     renderSettings();

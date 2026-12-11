@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING
 import pytest
 from playwright.sync_api import Page, expect
 
-from app.capabilities.writing.e2e.conftest import (
+from app.capabilities.writing.e2e.helpers import (
     DATABASE,
     create_chapter,
     create_novel,
@@ -35,6 +35,7 @@ from app.kernel.auth import LOCAL_USER_ID
 from app.kernel.testing.a11y import assert_accessible
 from app.kernel.testing.db_rows import rows
 from app.kernel.testing.stack import WEB_URL
+from app.kernel.testing.texts import t
 
 if TYPE_CHECKING:
     from app.kernel.testing.stack import Stack
@@ -46,10 +47,10 @@ BASE = WEB_URL
 KLANG = "Der Klang des Eises"
 KLANG_GENRE = "Mystery & Noir"
 AUTHOR = "H. Calder"
-SHELF_TITLE = "Das Bücherregal"
-EMPTY_BOOK_TITLE = "Ein unbeschriebenes Werk"
-EMPTY_CHAPTER_TITLE = "Erste Szene starten"
-DELETED_NOTE = "Das Buch wurde anderswo gelöscht — das Regal zeigt den aktuellen Stand."
+SHELF_TITLE = t("writing.shelf.title")
+EMPTY_BOOK_TITLE = t("writing.workspace.emptyBook.editorTitle")
+EMPTY_CHAPTER_TITLE = t("writing.workspace.emptyChapter.title")
+DELETED_NOTE = t("writing.shelf.deletedElsewhere")
 
 
 def _seed_klang() -> dict[str, object]:
@@ -111,7 +112,7 @@ def test_the_workspace_reads_the_seeded_book(page: Page, installed: Stack) -> No
     expect(page.get_by_text("Forschungsstation 7 · 27. Oktober 2094, 03:14 UTC")).to_be_visible()
     expect(page.get_by_text(f"{KLANG} — {AUTHOR}")).to_be_visible()
     expect(page.get_by_text("423 Wörter im Gesamtabschnitt")).to_be_visible()
-    expect(page.get_by_text("Automatisch gesichert")).to_be_visible()
+    expect(page.get_by_text(t("writing.workspace.foot.saved"))).to_be_visible()
     expect(page.get_by_test_id("workspace-ribbon").get_by_text("K1-S2")).to_be_visible()
     expect(page.get_by_text(re.compile("Seite .* von"))).to_have_count(0)
 
@@ -132,13 +133,13 @@ def test_the_workspace_reads_the_seeded_book(page: Page, installed: Stack) -> No
     expect(page.get_by_text("1.855 / 2.000 W.")).to_be_visible()
     expect(page.get_by_text("92 %")).to_be_visible()
     expect(page.get_by_text("Noch 145 Wörter bis zum Etappenziel")).to_be_visible()
-    expect(page.get_by_text("Exposition")).to_be_visible()
+    expect(page.get_by_text(t("storyboard.stage.setup"))).to_be_visible()
     expect(page.get_by_text("K1-S1")).to_be_visible()
     expect(page.get_by_text("K2-S1")).to_be_visible()
 
     # The dock's one real card: the cover miniature, target, count, progress.
     expect(page.get_by_text("2 % Gesamt")).to_be_visible()
-    expect(page.get_by_text("Geplante Länge:")).to_be_visible()
+    expect(page.get_by_text(t("writing.workspace.dock.target"))).to_be_visible()
     expect(page.get_by_text("85.000 W.")).to_be_visible()
     expect(page.get_by_text("Erfasst: 1.855 Wörter")).to_be_visible()
     # The knowledge interims retired (W5 #866/#867): the finding card and
@@ -149,16 +150,18 @@ def test_the_workspace_reads_the_seeded_book(page: Page, installed: Stack) -> No
     expect(page.get_by_text("Fokussierte Entität")).to_have_count(0)
     # The dock's own tab (the rail's disabled Wissen door is a namesake).
     expect(
-        page.get_by_role("group", name="Dock-Ansichten").get_by_role("button", name="Wissen")
+        page.get_by_role("group", name=t("writing.workspace.dock.tabs")).get_by_role(
+            "button", name=t("knowledge.dockTitle")
+        )
     ).to_be_visible()
     expect(
-        page.get_by_role("heading", name="Konsistenz-Prüfer", exact=True, level=2)
+        page.get_by_role("heading", name=t("writing.workspace.dock.title"), exact=True, level=2)
     ).to_be_visible()
 
     # Keyboard focus reaches the prompt input and lays out the same ring as
     # the bar's controls. jsdom cannot prove this computed geometry.
-    prompt = page.get_by_role("textbox", name="Anweisung für die Fortsetzung")
-    page.get_by_role("button", name="Weiterschreiben", exact=True).focus()
+    prompt = page.get_by_role("textbox", name=t("writing.workspace.promptBar.inputLabel"))
+    page.get_by_role("button", name=t("writing.workspace.promptBar.continue"), exact=True).focus()
     page.keyboard.press("Shift+Tab")
     expect(prompt).to_be_focused()
     expect(prompt).to_have_css("box-shadow", re.compile(r"0px 0px 0px 2px(?:,|$)"))
@@ -167,11 +170,15 @@ def test_the_workspace_reads_the_seeded_book(page: Page, installed: Stack) -> No
     # word chip the book's own count, the rail's editor door current.
     topbar = page.locator("header")
     # The brand link keeps the atelier's name on the book face too (#1027).
-    expect(topbar.get_by_role("link", name="Atelier")).to_have_attribute("href", "/")
+    expect(topbar.get_by_role("link", name=t("shell.topbar.atelier"))).to_have_attribute(
+        "href", "/"
+    )
     expect(topbar.get_by_text(KLANG)).to_be_visible()
     expect(topbar.get_by_text("1.855 Wörter")).to_be_visible()
-    rail = page.get_by_role("navigation", name="Navigation")
-    expect(rail.get_by_role("link", name="Editor")).to_have_attribute("aria-current", "page")
+    rail = page.get_by_role("navigation", name=t("shell.nav.label"))
+    expect(rail.get_by_role("link", name=t("shell.nav.editor"))).to_have_attribute(
+        "aria-current", "page"
+    )
 
     # Every unbuilt door stays disabled with its note — the ribbon's
     # history/export (#875/#876) and the layout tune (#881); the ⌘J chip
@@ -180,14 +187,18 @@ def test_the_workspace_reads_the_seeded_book(page: Page, installed: Stack) -> No
     # The CRUD doors are LIVE (Task 13) — the create suite drives them;
     # Fokus is LIVE (Task 18) — the zen suite drives it.
     for name in (
-        "Verlauf",
-        "Export",
-        "Workspace-Layout",
+        t("writing.workspace.ribbon.history"),
+        t("writing.workspace.ribbon.export"),
+        t("writing.workspace.dock.layout"),
     ):
         expect(page.get_by_role("button", name=name, exact=True)).to_be_disabled()
-    for name in ("Neues Kapitel", "Neue Szene", "Fokus (F9)"):
+    for name in (
+        t("writing.workspace.tree.newChapter"),
+        t("writing.workspace.tree.newScene"),
+        t("writing.workspace.ribbon.focus"),
+    ):
         expect(page.get_by_role("button", name=name, exact=True)).to_be_enabled()
-    expect(page.get_by_text("Noch nicht verfügbar.")).to_be_visible()
+    expect(page.get_by_text(t("writing.workspace.dock.soon"))).to_be_visible()
 
     # Selecting another scene moves the editor and the marker — read-only
     # navigation, no write.
@@ -212,9 +223,9 @@ def test_the_empty_book_and_empty_chapter_faces(page: Page, installed: Stack) ->
 
     _goto_workspace(page, novel_id)
     expect(page.get_by_role("heading", name=EMPTY_BOOK_TITLE)).to_be_visible()
-    expect(page.get_by_text("Noch keine Kapitel")).to_be_visible()
-    expect(page.get_by_text("Beginne mit dem ersten Kapitel deines Romans.")).to_be_visible()
-    expect(page.get_by_role("button", name="+ Erstes Kapitel anlegen")).to_be_enabled()
+    expect(page.get_by_text(t("writing.workspace.emptyBook.title"))).to_be_visible()
+    expect(page.get_by_text(t("writing.workspace.emptyBook.body"))).to_be_visible()
+    expect(page.get_by_role("button", name=t("writing.workspace.emptyBook.action"))).to_be_enabled()
     # The book is real, only empty: identity card and dock stand.
     expect(page.get_by_text("Leeres Buch").first).to_be_visible()
     expect(page.get_by_text("Erfasst: 0 Wörter")).to_be_visible()
@@ -225,9 +236,11 @@ def test_the_empty_book_and_empty_chapter_faces(page: Page, installed: Stack) ->
     create_chapter(novel_id, "Erstes Kapitel")
     page.reload()
     expect(page.get_by_role("heading", name=EMPTY_CHAPTER_TITLE)).to_be_visible()
-    expect(page.get_by_text("Eine Szene ist der Ort, an dem du schreibst.")).to_be_visible()
-    expect(page.get_by_text("Keine Szenen angelegt")).to_be_visible()
-    expect(page.get_by_role("button", name="+ Szene 1 anlegen")).to_be_enabled()
+    expect(page.get_by_text(t("writing.workspace.emptyChapter.body"))).to_be_visible()
+    expect(page.get_by_text(t("writing.workspace.tree.emptyChapter"))).to_be_visible()
+    expect(
+        page.get_by_role("button", name=t("writing.workspace.emptyChapter.action"))
+    ).to_be_enabled()
     assert_accessible(page)
 
 
@@ -296,41 +309,49 @@ def test_the_book_settings_edit_the_real_family(page: Page, installed: Stack) ->
     patch_novel(str(novel["id"]), status="draft")
     _goto_workspace(page, str(novel["id"]))
 
-    page.get_by_role("button", name="Buch-Einstellungen", exact=True).click()
+    page.get_by_role("button", name=t("writing.workspace.identity.settings"), exact=True).click()
     dialog = page.get_by_role("dialog")
-    expect(dialog.get_by_role("heading", name="Buch-Einstellungen")).to_be_visible()
-    expect(dialog.get_by_label("Romantitel", exact=True)).to_have_value(KLANG)
-    expect(dialog.get_by_label("Autor", exact=True)).to_have_value(AUTHOR)
-    expect(dialog.get_by_label("Zielumfang (Wörter gesamt)", exact=True)).to_have_value("85.000")
-    expect(dialog.get_by_role("radio", name="Entwurf", exact=True)).to_have_attribute(
-        "aria-checked", "true"
+    expect(dialog.get_by_role("heading", name=t("writing.settings.title"))).to_be_visible()
+    expect(dialog.get_by_label(t("writing.settings.titleLabel"), exact=True)).to_have_value(KLANG)
+    expect(dialog.get_by_label(t("writing.settings.authorLabel"), exact=True)).to_have_value(AUTHOR)
+    expect(dialog.get_by_label(t("writing.settings.targetLabel"), exact=True)).to_have_value(
+        "85.000"
     )
+    expect(
+        dialog.get_by_role("radio", name=t("writing.shelf.status.draft"), exact=True)
+    ).to_have_attribute("aria-checked", "true")
     # The atelier section retired (W7): the profile's fields live on
     # /settings — the retired section's door stands in its place.
-    expect(dialog.get_by_role("button", name="Profil in den Einstellungen öffnen")).to_be_visible()
+    expect(
+        dialog.get_by_role("button", name=t("writing.settings.profileDoor.action"))
+    ).to_be_visible()
 
     # The diff rides the save — the target and the status change.
-    dialog.get_by_label("Zielumfang (Wörter gesamt)", exact=True).fill("90000")
-    dialog.get_by_role("radio", name="Überarbeitung", exact=True).click()
-    dialog.get_by_role("button", name="Speichern", exact=True).click()
+    dialog.get_by_label(t("writing.settings.targetLabel"), exact=True).fill("90000")
+    dialog.get_by_role("radio", name=t("writing.shelf.status.revision"), exact=True).click()
+    dialog.get_by_role("button", name=t("writing.workspace.crud.save"), exact=True).click()
     expect(page.get_by_role("dialog")).to_have_count(0)
     # The dock's planned length reads the new target.
     expect(page.get_by_text("90.000 W.")).to_be_visible()
 
     # Reopen — the stored answers stand, the series create lands inline.
-    page.get_by_role("button", name="Buch-Einstellungen", exact=True).click()
+    page.get_by_role("button", name=t("writing.workspace.identity.settings"), exact=True).click()
     dialog = page.get_by_role("dialog")
-    expect(dialog.get_by_label("Zielumfang (Wörter gesamt)", exact=True)).to_have_value("90.000")
-    expect(dialog.get_by_role("radio", name="Überarbeitung", exact=True)).to_have_attribute(
-        "aria-checked", "true"
+    expect(dialog.get_by_label(t("writing.settings.targetLabel"), exact=True)).to_have_value(
+        "90.000"
     )
-    dialog.get_by_role("button", name="Neue Reihe anlegen", exact=True).click()
-    dialog.get_by_label("Name der neuen Reihe", exact=True).fill("Tiefsee-Chroniken")
-    dialog.get_by_role("button", name="Anlegen", exact=True).click()
-    series_select = dialog.get_by_label("Zugehörige Buchreihe", exact=True)
+    expect(
+        dialog.get_by_role("radio", name=t("writing.shelf.status.revision"), exact=True)
+    ).to_have_attribute("aria-checked", "true")
+    dialog.get_by_role("button", name=t("writing.settings.seriesCreate"), exact=True).click()
+    dialog.get_by_label(t("writing.settings.seriesCreateLabel"), exact=True).fill(
+        "Tiefsee-Chroniken"
+    )
+    dialog.get_by_role("button", name=t("writing.settings.seriesCreateConfirm"), exact=True).click()
+    series_select = dialog.get_by_label(t("writing.settings.seriesLabel"), exact=True)
     expect(series_select.locator("option:checked")).to_have_text("Tiefsee-Chroniken")
-    dialog.get_by_label("Band", exact=True).fill("2")
-    dialog.get_by_role("button", name="Speichern", exact=True).click()
+    dialog.get_by_label(t("writing.settings.volumeLabel"), exact=True).fill("2")
+    dialog.get_by_role("button", name=t("writing.workspace.crud.save"), exact=True).click()
     expect(page.get_by_role("dialog")).to_have_count(0)
 
     # The shelf's hero series line speaks the link and the volume.
@@ -348,20 +369,22 @@ def test_the_inline_goal_setters_write_the_real_rows(page: Page, installed: Stac
 
     # The daily goal: 2.000 → 2.500, the ring's pair follows.
     ring = page.get_by_test_id("explorer-ring")
-    ring.get_by_role("button", name="Tagesziel anpassen", exact=True).click()
+    ring.get_by_role("button", name=t("writing.workspace.ring.edit"), exact=True).click()
     goal = page.get_by_role("dialog")
-    expect(goal.get_by_label("Tagesziel (Wörter)", exact=True)).to_have_value("2.000")
-    goal.get_by_label("Tagesziel (Wörter)", exact=True).fill("2500")
-    goal.get_by_role("button", name="Speichern", exact=True).click()
+    expect(goal.get_by_label(t("writing.workspace.goal.dailyLabel"), exact=True)).to_have_value(
+        "2.000"
+    )
+    goal.get_by_label(t("writing.workspace.goal.dailyLabel"), exact=True).fill("2500")
+    goal.get_by_role("button", name=t("writing.workspace.crud.save"), exact=True).click()
     expect(page.get_by_role("dialog")).to_have_count(0)
     expect(page.get_by_text("1.855 / 2.500 W.")).to_be_visible()
 
     # The chapter goal: the neutral „—" becomes the real pair and fill.
     ribbon = page.get_by_test_id("workspace-ribbon")
-    ribbon.get_by_role("button", name="Kapitelziel anpassen", exact=True).click()
+    ribbon.get_by_role("button", name=t("writing.workspace.ribbon.targetEdit"), exact=True).click()
     goal = page.get_by_role("dialog")
-    goal.get_by_label("Kapitelziel (Wörter)", exact=True).fill("1000")
-    goal.get_by_role("button", name="Speichern", exact=True).click()
+    goal.get_by_label(t("writing.workspace.goal.chapterLabel"), exact=True).fill("1000")
+    goal.get_by_role("button", name=t("writing.workspace.crud.save"), exact=True).click()
     expect(page.get_by_role("dialog")).to_have_count(0)
     expect(ribbon.get_by_text("765 / 1.000 Wörter")).to_be_visible()
     assert_accessible(page)
@@ -373,9 +396,9 @@ def test_the_dark_book_settings_clear_the_axe_floor(page: Page, installed: Stack
     set_theme("dark")
     novel = _seed_klang()
     _goto_workspace(page, str(novel["id"]))
-    page.get_by_role("button", name="Buch-Einstellungen", exact=True).click()
+    page.get_by_role("button", name=t("writing.workspace.identity.settings"), exact=True).click()
     dialog = page.get_by_role("dialog")
-    expect(dialog.get_by_role("heading", name="Buch-Einstellungen")).to_be_visible()
+    expect(dialog.get_by_role("heading", name=t("writing.settings.title"))).to_be_visible()
     assert_accessible(page)
 
 
@@ -384,9 +407,9 @@ def test_the_light_book_settings_clear_the_axe_floor(page: Page, installed: Stac
     the dark face rides (Task 21's fidelity gate, both themes)."""
     novel = _seed_klang()
     _goto_workspace(page, str(novel["id"]))
-    page.get_by_role("button", name="Buch-Einstellungen", exact=True).click()
+    page.get_by_role("button", name=t("writing.workspace.identity.settings"), exact=True).click()
     dialog = page.get_by_role("dialog")
-    expect(dialog.get_by_role("heading", name="Buch-Einstellungen")).to_be_visible()
+    expect(dialog.get_by_role("heading", name=t("writing.settings.title"))).to_be_visible()
     assert_accessible(page)
 
 
@@ -404,25 +427,27 @@ def test_the_settings_save_lands_on_the_db_rows(page: Page, installed: Stack) ->
     patch_novel(novel_id, status="draft")
     _goto_workspace(page, novel_id)
 
-    page.get_by_role("button", name="Buch-Einstellungen", exact=True).click()
+    page.get_by_role("button", name=t("writing.workspace.identity.settings"), exact=True).click()
     dialog = page.get_by_role("dialog")
-    expect(dialog.get_by_role("heading", name="Buch-Einstellungen")).to_be_visible()
+    expect(dialog.get_by_role("heading", name=t("writing.settings.title"))).to_be_visible()
 
     # The novel's own fields: author, target, status.
-    dialog.get_by_label("Autor", exact=True).fill("M. Reyes")
-    dialog.get_by_label("Zielumfang (Wörter gesamt)", exact=True).fill("90000")
-    dialog.get_by_role("radio", name="Überarbeitung", exact=True).click()
+    dialog.get_by_label(t("writing.settings.authorLabel"), exact=True).fill("M. Reyes")
+    dialog.get_by_label(t("writing.settings.targetLabel"), exact=True).fill("90000")
+    dialog.get_by_role("radio", name=t("writing.shelf.status.revision"), exact=True).click()
 
     # The series create lands inline, the link and volume ride the save.
-    dialog.get_by_role("button", name="Neue Reihe anlegen", exact=True).click()
-    dialog.get_by_label("Name der neuen Reihe", exact=True).fill("Tiefsee-Chroniken")
-    dialog.get_by_role("button", name="Anlegen", exact=True).click()
+    dialog.get_by_role("button", name=t("writing.settings.seriesCreate"), exact=True).click()
+    dialog.get_by_label(t("writing.settings.seriesCreateLabel"), exact=True).fill(
+        "Tiefsee-Chroniken"
+    )
+    dialog.get_by_role("button", name=t("writing.settings.seriesCreateConfirm"), exact=True).click()
     expect(
-        dialog.get_by_label("Zugehörige Buchreihe", exact=True).locator("option:checked")
+        dialog.get_by_label(t("writing.settings.seriesLabel"), exact=True).locator("option:checked")
     ).to_have_text("Tiefsee-Chroniken")
-    dialog.get_by_label("Band", exact=True).fill("2")
+    dialog.get_by_label(t("writing.settings.volumeLabel"), exact=True).fill("2")
 
-    dialog.get_by_role("button", name="Speichern", exact=True).click()
+    dialog.get_by_role("button", name=t("writing.workspace.crud.save"), exact=True).click()
     expect(page.get_by_role("dialog")).to_have_count(0)
 
     # The novel row: the diff landed, the series link and volume with it.
@@ -450,21 +475,21 @@ def test_the_settings_save_lands_on_the_db_rows(page: Page, installed: Stack) ->
     # The profile (W7): the dialog's door routes to the settings surface at
     # the profile section's address — the landing is the name field — and
     # the atelier's author name and daily goal land on the users row there.
-    page.get_by_role("button", name="Buch-Einstellungen", exact=True).click()
+    page.get_by_role("button", name=t("writing.workspace.identity.settings"), exact=True).click()
     dialog = page.get_by_role("dialog")
-    dialog.get_by_role("button", name="Profil in den Einstellungen öffnen").click()
+    dialog.get_by_role("button", name=t("writing.settings.profileDoor.action")).click()
     expect(page).to_have_url(re.compile(r"/settings#profil-sektion"))
-    author_name = page.get_by_label("Autorenname", exact=True)
+    author_name = page.get_by_label(t("settings.author.label"), exact=True)
     expect(author_name).to_be_focused()
     author_name.fill("M. Reyes Atelier")
-    page.get_by_label("Tagesziel (Wörter)", exact=True).fill("2500")
-    page.get_by_role("button", name="Änderungen speichern", exact=True).click()
+    page.get_by_label(t("settings.goal.label"), exact=True).fill("2500")
+    page.get_by_role("button", name=t("settings.save"), exact=True).click()
     # The saved truth stands in the fields: the dirty badge retires once the
     # invalidated row answered, and the goal reads back the grouped figure —
     # the local PATCH answers inside one frame, so a busy-window wait would
     # race it.
-    expect(page.get_by_text("Ungespeicherte Eingaben")).to_have_count(0)
-    expect(page.get_by_label("Tagesziel (Wörter)", exact=True)).to_have_value("2.500")
+    expect(page.get_by_text(t("settings.profile.dirty"))).to_have_count(0)
+    expect(page.get_by_label(t("settings.goal.label"), exact=True)).to_have_value("2.500")
 
     # The atelier row: the profile's author name and the daily goal landed.
     user_row = rows(
@@ -489,7 +514,9 @@ def test_the_last_line_scrolls_clear_of_the_floating_prompt_bar(
     chapter = create_chapter(str(novel["id"]), "Kapitel")
     write_scene(str(chapter["id"]), word_body(2000), title="Der Schluss")
     _goto_workspace(page, str(novel["id"]))
-    expect(page.get_by_role("textbox", name="Szenenprosa")).to_be_visible()
+    expect(
+        page.get_by_role("textbox", name=t("writing.workspace.editor.proseLabel"))
+    ).to_be_visible()
 
     page.evaluate(
         """() => {

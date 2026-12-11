@@ -47,7 +47,7 @@ from typing import TYPE_CHECKING, TypedDict
 import pytest
 from playwright.sync_api import Page, Route, expect
 
-from app.capabilities.writing.e2e.conftest import (
+from app.capabilities.writing.e2e.helpers import (
     DATABASE,
     SETUP_ANSWERS,
     create_chapter,
@@ -66,6 +66,7 @@ from app.capabilities.writing.e2e.conftest import (
 from app.kernel.testing.a11y import assert_accessible
 from app.kernel.testing.db_rows import rows as _shared_rows
 from app.kernel.testing.stack import WEB_URL
+from app.kernel.testing.texts import t
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -79,35 +80,30 @@ pytestmark = [pytest.mark.e2e, pytest.mark.timeout(240)]
 BASE = WEB_URL
 
 # The shelf's German face (de-DE context, pinned in app/capabilities/conftest.py).
-SHELF_TITLE = "Das Bücherregal"
-HERO_EYEBROW = "Aktuell in Arbeit"
-NEW_BOOK = "Neues Buch anlegen"
-SEARCH_LABEL = "Titel, Genres oder Zahlen suchen..."
-FILTER_TITLE = "Filtern"
-CARD_OPTIONS = "Projekt-Optionen"
-MENU_TITLE = "Buch-Optionen"
-MENU_ARCHIVED = "Archivierte Optionen"
-CONFIRM_TITLE = "Ins Archiv stellen?"
-ARCHIVE_SWITCH = "Archiv einbeziehen"
-ARCHIVED_PILL = "Archiviert"
-LAST_EXPORT = "Letzter Export:"
-ARCHIVED_AT = "Archiviert am:"
-SEARCH_EMPTY_TITLE = "Kein Buch passt zu deiner Suche."
-SEARCH_EMPTY_CLEAR = "Suche und Filter zurücksetzen"
-BANNER_NEUTRAL = (
-    "Noch keine Schreibaktivität — der erste Schreibtag beginnt mit dem ersten Kapitel."
-)
-DIALOG_TITLE = "Neues Werk aufschlagen"
-TITLE_LABEL = "Arbeitstitel des Manuskripts"
-TITLE_MISSING = "Ein Arbeitstitel fehlt noch — er trägt dein Werk bis zur ersten Seite."
-WORDS_LABEL = "Ziel-Umfang des Manuskripts"
-CREATE = "Anlegen"
-INHERITANCE_NOTE = (
-    "Autorentyp, Dramaturgie, KI-Rolle und Kanon-Strenge übernimmt das Buch "
-    "aus deinen Atelier-Einstellungen — änderbar in den Buch-Einstellungen."
-)
-EMPTY_TITLE = "Dein erstes Buch wartet."
-WELCOME_HEADING = "Tritt ein. Dein ungeschriebenes Werk wartet."
+SHELF_TITLE = t("writing.shelf.title")
+HERO_EYEBROW = t("writing.shelf.hero.eyebrow")
+NEW_BOOK = t("writing.shelf.newBook")
+SEARCH_LABEL = t("writing.shelf.search.placeholder")
+FILTER_TITLE = t("writing.shelf.filter.title")
+CARD_OPTIONS = t("writing.shelf.card.options")
+MENU_TITLE = t("writing.shelf.menu.title")
+MENU_ARCHIVED = t("writing.shelf.menu.titleArchived")
+CONFIRM_TITLE = t("writing.shelf.menu.confirm.title")
+ARCHIVE_SWITCH = t("writing.shelf.filter.archive")
+ARCHIVED_PILL = t("writing.shelf.archived")
+LAST_EXPORT = t("writing.shelf.menu.lastExport")
+ARCHIVED_AT = t("writing.shelf.menu.archivedAt")
+SEARCH_EMPTY_TITLE = t("writing.shelf.search.empty.title")
+SEARCH_EMPTY_CLEAR = t("writing.shelf.search.empty.clear")
+BANNER_NEUTRAL = t("writing.shelf.banner.body")
+DIALOG_TITLE = t("writing.shelf.dialog.title")
+TITLE_LABEL = t("writing.shelf.dialog.titleLabel")
+TITLE_MISSING = t("writing.shelf.dialog.titleError")
+WORDS_LABEL = t("writing.shelf.dialog.wordsLabel")
+CREATE = t("writing.shelf.dialog.create")
+INHERITANCE_NOTE = t("writing.shelf.dialog.inheritance")
+EMPTY_TITLE = t("writing.shelf.empty.title")
+WELCOME_HEADING = t("setup.welcome.heroTitle")
 
 # The seeded population's own facts — the figures the shelf must render.
 KLANG = "Der Klang des Eises"
@@ -178,7 +174,9 @@ def _hero(page: Page) -> Locator:
 
 def _banner(page: Page) -> Locator:
     """The activity banner — the section wearing the „Wochenschnitt" eyebrow."""
-    return page.locator("section").filter(has=page.get_by_text("Wochenschnitt", exact=True))
+    return page.locator("section").filter(
+        has=page.get_by_text(t("writing.shelf.banner.weekly"), exact=True)
+    )
 
 
 def _metric(page: Page, label: str) -> Locator:
@@ -203,10 +201,10 @@ def _open_card_menu(page: Page, title: str, *, archived: bool = False) -> Locato
 def _archive_through_confirm(page: Page, title: str) -> None:
     """The drafted archive path: menu → confirm → the confirm's own action."""
     menu = _open_card_menu(page, title)
-    menu.get_by_role("button", name="Archivieren").click()
+    menu.get_by_role("button", name=t("writing.shelf.menu.archive")).click()
     confirm = page.get_by_role("dialog", name=CONFIRM_TITLE)
     expect(confirm).to_be_visible()
-    confirm.get_by_role("button", name="Archivieren", exact=True).click()
+    confirm.get_by_role("button", name=t("writing.shelf.menu.archive"), exact=True).click()
 
 
 def _seed_klang_with_chapter(words: int) -> dict[str, object]:
@@ -278,10 +276,10 @@ def test_the_shelf_renders_the_rows_own_facts(page: Page, installed: Stack) -> N
     expect(hero).to_contain_text("Zuletzt bearbeitet:")
     # #919: the lore door is live — it opens the active book's knowledge
     # graph, and the coming-soon note retired with the knowledge wave.
-    expect(hero.get_by_role("link", name="Lore-Graph")).to_have_attribute(
+    expect(hero.get_by_role("link", name=t("writing.shelf.hero.lore"))).to_have_attribute(
         "href", f"/novels/{klang['id']}/knowledge/graph"
     )
-    expect(hero.get_by_text("Weitere Optionen werden später verfügbar.")).to_have_count(0)
+    expect(hero.get_by_text(t("writing.shelf.comingSoon"))).to_have_count(0)
 
     # The grid: the rest, newest first — Winterhaus (no genre, no target)
     # before Gärtnerin; the neutral is the count alone and a dash.
@@ -301,9 +299,9 @@ def test_the_shelf_renders_the_rows_own_facts(page: Page, installed: Stack) -> N
     # The metrics strip and the banner read the same rows. The banner's
     # goal line is the daily goal — the hero-book pin ended (row 25); the
     # hero panel above keeps the book's own pair.
-    expect(_metric(page, "Aktive Projekte")).to_contain_text("3 Romane")
-    expect(_metric(page, "Gesamtwörter")).to_contain_text("1.200")
-    expect(_metric(page, "Schreibstreak")).to_contain_text("1 Tag")
+    expect(_metric(page, t("writing.shelf.metrics.booksLabel"))).to_contain_text("3 Romane")
+    expect(_metric(page, t("writing.shelf.metrics.wordsLabel"))).to_contain_text("1.200")
+    expect(_metric(page, t("writing.shelf.metrics.streakLabel"))).to_contain_text("1 Tag")
     banner = _banner(page)
     expect(banner).to_contain_text("Heutiges Schreibziel: 2.000 Wörter")
     expect(banner).to_contain_text("Du hast heute bereits 1.200 Wörter verfasst.")
@@ -434,7 +432,7 @@ def test_filter_facets_compose_within_and_across_groups(page: Page, installed: S
 
     _goto_shelf(page)
     expect(page.get_by_role("article")).to_have_count(4)
-    page.get_by_role("button", name="Filter", exact=True).click()
+    page.get_by_role("button", name=t("writing.shelf.search.filter"), exact=True).click()
     dialog = page.get_by_role("dialog", name=FILTER_TITLE)
     expect(dialog).to_be_visible()
 
@@ -448,9 +446,9 @@ def test_filter_facets_compose_within_and_across_groups(page: Page, installed: S
     expect(labels.nth(1).locator("span.tabular-nums")).to_have_text("2")
     expect(labels.nth(2)).to_contain_text("Historischer Roman")
     expect(labels.nth(2).locator("span.tabular-nums")).to_have_text("1")
-    expect(labels.nth(3)).to_contain_text("Entwurf")
-    expect(labels.nth(4)).to_contain_text("Überarbeitung")
-    expect(labels.nth(5)).to_contain_text("Final")
+    expect(labels.nth(3)).to_contain_text(t("writing.shelf.status.draft"))
+    expect(labels.nth(4)).to_contain_text(t("writing.shelf.status.revision"))
+    expect(labels.nth(5)).to_contain_text(t("writing.shelf.status.final"))
 
     # OR within the genre group.
     dialog.locator("label").filter(has_text="Mystery & Noir").click()
@@ -473,10 +471,10 @@ def test_filter_facets_compose_within_and_across_groups(page: Page, installed: S
     expect(dialog.get_by_text("2 ausgewählt", exact=True)).to_be_visible()
 
     # Reset clears the facets and the archive toggle — the whole grid returns.
-    dialog.get_by_role("button", name="Zurücksetzen").click()
+    dialog.get_by_role("button", name=t("writing.shelf.filter.reset")).click()
     expect(page.get_by_role("article")).to_have_count(4)
     expect(dialog.get_by_text("0 ausgewählt", exact=True)).to_be_visible()
-    expect(dialog.get_by_role("checkbox", name="Final")).not_to_be_checked()
+    expect(dialog.get_by_role("checkbox", name=t("writing.shelf.status.final"))).not_to_be_checked()
 
     # AND with the search: genre facet and title query together.
     dialog.locator("label").filter(has_text="Mystery & Noir").click()
@@ -491,7 +489,7 @@ def test_filter_facets_compose_within_and_across_groups(page: Page, installed: S
     expect(dialog).to_be_visible()
     expect(page.get_by_role("article")).to_have_count(2)
     assert_accessible(page)
-    dialog.get_by_role("button", name="Filter schließen").click()
+    dialog.get_by_role("button", name=t("writing.shelf.filter.close")).click()
     expect(dialog).to_have_count(0)
 
 
@@ -513,7 +511,7 @@ def test_duplicate_grows_the_shelf_with_an_equal_copy(page: Page, installed: Sta
     menu = _open_card_menu(page, KLANG)
     expect(menu.get_by_text(LAST_EXPORT, exact=True)).to_be_visible()
     expect(menu.get_by_text("—", exact=True)).to_be_visible()
-    menu.get_by_role("button", name="Duplizieren").click()
+    menu.get_by_role("button", name=t("writing.shelf.menu.duplicate")).click()
 
     # The copy is the newest row: it leads as the hero, and the grid grows by
     # the displaced hero — three books on the shelf now.
@@ -527,9 +525,9 @@ def test_duplicate_grows_the_shelf_with_an_equal_copy(page: Page, installed: Sta
     expect(copy_hero.get_by_text("2", exact=True)).to_be_visible()
     expect(copy_hero.get_by_text(KLANG_GENRE, exact=True)).to_be_visible()
     expect(copy_hero.get_by_text(KLANG_BLURB, exact=True)).to_be_visible()
-    expect(copy_hero.get_by_text("Entwurf", exact=True)).to_be_visible()
-    expect(_metric(page, "Aktive Projekte")).to_contain_text("3 Romane")
-    expect(_metric(page, "Gesamtwörter")).to_contain_text("1.000")
+    expect(copy_hero.get_by_text(t("writing.shelf.status.draft"), exact=True)).to_be_visible()
+    expect(_metric(page, t("writing.shelf.metrics.booksLabel"))).to_contain_text("3 Romane")
+    expect(_metric(page, t("writing.shelf.metrics.wordsLabel"))).to_contain_text("1.000")
     assert_accessible(page)
 
     # The honest check: content equality chapter by chapter, and the copy's
@@ -568,7 +566,7 @@ def test_export_lands_the_zip_and_stamps_the_menu(
     expect(menu.get_by_text("—", exact=True)).to_be_visible()
 
     with page.expect_download() as download_info:
-        menu.get_by_role("button", name="Exportieren").click()
+        menu.get_by_role("button", name=t("writing.shelf.menu.export")).click()
     download = download_info.value
     assert download.suggested_filename == "der-klang-des-eises.zip"
 
@@ -616,31 +614,33 @@ def test_archive_confirm_leaves_and_wiederherstellen_returns(page: Page, install
 
     # The confirm names the book; Abbrechen returns to the menu, nothing leaves.
     menu = _open_card_menu(page, KLANG)
-    menu.get_by_role("button", name="Archivieren").click()
+    menu.get_by_role("button", name=t("writing.shelf.menu.archive")).click()
     confirm = page.get_by_role("dialog", name=CONFIRM_TITLE)
     expect(confirm).to_be_visible()
     expect(confirm).to_contain_text(
         f"«{KLANG}» verlässt das Regal und ruht im Archiv — jederzeit wiederherstellbar."
     )
-    confirm.get_by_role("button", name="Abbrechen").click()
+    confirm.get_by_role("button", name=t("writing.shelf.menu.confirm.cancel")).click()
     expect(page.get_by_role("dialog", name=MENU_TITLE)).to_be_visible()
     expect(_card(page, KLANG)).to_be_visible()
 
     # Confirmed: the book leaves the grid, the hero stands, the row carries the stamp.
-    page.get_by_role("dialog", name=MENU_TITLE).get_by_role("button", name="Archivieren").click()
+    page.get_by_role("dialog", name=MENU_TITLE).get_by_role(
+        "button", name=t("writing.shelf.menu.archive")
+    ).click()
     page.get_by_role("dialog", name=CONFIRM_TITLE).get_by_role(
-        "button", name="Archivieren", exact=True
+        "button", name=t("writing.shelf.menu.archive"), exact=True
     ).click()
     expect(page.get_by_role("article")).to_have_count(0)
     expect(page.get_by_role("heading", name=WINTERHAUS, exact=True)).to_be_visible()
-    expect(_metric(page, "Aktive Projekte")).to_contain_text("1 Roman")
+    expect(_metric(page, t("writing.shelf.metrics.booksLabel"))).to_contain_text("1 Roman")
     assert _rows("SELECT archived_at IS NOT NULL FROM novels WHERE title = :t", {"t": KLANG}) == [
         (True,)
     ]
 
     # The archive toggle is a real refetch: the book returns with its marking,
     # and the archived never leads — Winterhaus is still the hero.
-    page.get_by_role("button", name="Filter", exact=True).click()
+    page.get_by_role("button", name=t("writing.shelf.search.filter"), exact=True).click()
     switch = page.get_by_role("switch", name=ARCHIVE_SWITCH)
     expect(switch).to_have_attribute("aria-checked", "false")
     switch.click()
@@ -654,7 +654,7 @@ def test_archive_confirm_leaves_and_wiederherstellen_returns(page: Page, install
     # The archived menu: its own header, its own meta line, the restore row.
     archived_menu = _open_card_menu(page, KLANG, archived=True)
     expect(archived_menu.get_by_text(ARCHIVED_AT, exact=True)).to_be_visible()
-    archived_menu.get_by_role("button", name="Wiederherstellen").click()
+    archived_menu.get_by_role("button", name=t("writing.shelf.menu.restore")).click()
     # The restore advances the row's updated_at: the returned book leads as
     # the hero again (the shelf's newest-first truth), the marking is gone
     # from the whole page, and Winterhaus falls back into the grid.
@@ -667,14 +667,14 @@ def test_archive_confirm_leaves_and_wiederherstellen_returns(page: Page, install
 
     # Toggle off: the restored book stays on the shelf — it is active again.
     # (The card menu's outside press closed the popover; reopen it.)
-    page.get_by_role("button", name="Filter", exact=True).click()
+    page.get_by_role("button", name=t("writing.shelf.search.filter"), exact=True).click()
     switch = page.get_by_role("switch", name=ARCHIVE_SWITCH)
     expect(switch).to_have_attribute("aria-checked", "true")
     switch.click()
     expect(switch).to_have_attribute("aria-checked", "false")
     expect(page.get_by_role("heading", name=KLANG, exact=True)).to_be_visible()
     expect(_card(page, WINTERHAUS)).to_be_visible()
-    expect(_metric(page, "Aktive Projekte")).to_contain_text("2 Romane")
+    expect(_metric(page, t("writing.shelf.metrics.booksLabel"))).to_contain_text("2 Romane")
 
 
 def test_archive_retry_returns_to_confirm_without_patching(page: Page, installed: Stack) -> None:
@@ -700,10 +700,10 @@ def test_archive_retry_returns_to_confirm_without_patching(page: Page, installed
     page.route("**/api/writing/novels/*", fail_first_patch)
     try:
         menu = _open_card_menu(page, KLANG)
-        menu.get_by_role("button", name="Archivieren").click()
+        menu.get_by_role("button", name=t("writing.shelf.menu.archive")).click()
         confirm = page.get_by_role("dialog", name=CONFIRM_TITLE)
         expect(confirm).to_be_visible()
-        confirm.get_by_role("button", name="Archivieren", exact=True).click()
+        confirm.get_by_role("button", name=t("writing.shelf.menu.archive"), exact=True).click()
 
         alert = _card(page, KLANG).get_by_role("alert")
         expect(alert).to_be_visible()
@@ -711,7 +711,7 @@ def test_archive_retry_returns_to_confirm_without_patching(page: Page, installed
         expect(_card(page, KLANG)).to_be_visible()
 
         # The retry reopens the confirm; it dispatches nothing by itself.
-        alert.get_by_role("button", name="Erneut versuchen").click()
+        alert.get_by_role("button", name=t("writing.shelf.error.retry")).click()
         expect(page.get_by_role("dialog", name=CONFIRM_TITLE)).to_be_visible()
         assert len(patches) == 1
         expect(_card(page, KLANG)).to_be_visible()
@@ -726,7 +726,7 @@ def test_archive_retry_returns_to_confirm_without_patching(page: Page, installed
         )
     ) as second_patch:
         page.get_by_role("dialog", name=CONFIRM_TITLE).get_by_role(
-            "button", name="Archivieren", exact=True
+            "button", name=t("writing.shelf.menu.archive"), exact=True
         ).click()
     assert second_patch.value.ok
     expect(page.get_by_role("article")).to_have_count(0)
@@ -755,28 +755,32 @@ def test_the_hero_menu_archives_and_the_next_book_leads(page: Page, installed: S
     hero.get_by_role("button", name=CARD_OPTIONS).click()
     menu = page.get_by_role("dialog", name=MENU_TITLE)
     expect(menu).to_be_visible()
-    for action in ("Duplizieren", "Exportieren", "Archivieren"):
+    for action in (
+        t("writing.shelf.menu.duplicate"),
+        t("writing.shelf.menu.export"),
+        t("writing.shelf.menu.archive"),
+    ):
         expect(menu.get_by_role("button", name=action)).to_be_visible()
-    expect(menu.get_by_role("button", name="Wiederherstellen")).to_have_count(0)
+    expect(menu.get_by_role("button", name=t("writing.shelf.menu.restore"))).to_have_count(0)
     expect(menu.get_by_text(LAST_EXPORT, exact=True)).to_be_visible()
     expect(menu.get_by_text("—", exact=True)).to_be_visible()
     assert_accessible(page)
 
     # The drafted confirm names the hero; confirming archives it and the
     # next active book leads — Gärtnerin becomes the hero, no grid remains.
-    menu.get_by_role("button", name="Archivieren").click()
+    menu.get_by_role("button", name=t("writing.shelf.menu.archive")).click()
     confirm = page.get_by_role("dialog", name=CONFIRM_TITLE)
     expect(confirm).to_be_visible()
     expect(confirm).to_contain_text(
         f"«{KLANG}» verlässt das Regal und ruht im Archiv — jederzeit wiederherstellbar."
     )
-    confirm.get_by_role("button", name="Archivieren", exact=True).click()
+    confirm.get_by_role("button", name=t("writing.shelf.menu.archive"), exact=True).click()
     expect(page.get_by_role("dialog")).to_have_count(0)
     expect(page.get_by_role("heading", name=GAERTNERIN, exact=True)).to_be_visible()
     expect(_hero(page)).to_contain_text(GAERTNERIN)
     expect(page.get_by_role("heading", name=KLANG, exact=True)).to_have_count(0)
     expect(page.get_by_role("article")).to_have_count(0)
-    expect(_metric(page, "Aktive Projekte")).to_contain_text("1 Roman")
+    expect(_metric(page, t("writing.shelf.metrics.booksLabel"))).to_contain_text("1 Roman")
     assert_accessible(page)
 
     # The honest check: the archive stamp is on the row, set by the menu alone.
@@ -800,7 +804,7 @@ def test_the_new_book_dialog_creates_the_hero_end_to_end(
         page.get_by_role("heading", name=SETUP_ANSWERS["novel_title"], exact=True)
     ).to_be_visible()
     expect(page.get_by_role("article")).to_have_count(0)
-    expect(_metric(page, "Aktive Projekte")).to_contain_text("1 Roman")
+    expect(_metric(page, t("writing.shelf.metrics.booksLabel"))).to_contain_text("1 Roman")
 
     # The top bar's door opens the modal over the scrimmed shelf.
     page.get_by_role("button", name=NEW_BOOK).click()
@@ -822,15 +826,15 @@ def test_the_new_book_dialog_creates_the_hero_end_to_end(
     expect(dialog.get_by_role("button", name=CREATE, exact=True)).to_be_enabled()
 
     # Two genre pills, pressed; the slider's default band and Normseiten.
-    dialog.get_by_role("button", name="Mystery & Noir", exact=True).click()
-    dialog.get_by_role("button", name="Literarische Belletristik", exact=True).click()
-    expect(dialog.get_by_role("button", name="Mystery & Noir", exact=True)).to_have_attribute(
-        "aria-pressed", "true"
-    )
+    dialog.get_by_role("button", name=t("writing.shelf.dialog.genre.mystery"), exact=True).click()
+    dialog.get_by_role("button", name=t("writing.shelf.dialog.genre.literary"), exact=True).click()
+    expect(
+        dialog.get_by_role("button", name=t("writing.shelf.dialog.genre.mystery"), exact=True)
+    ).to_have_attribute("aria-pressed", "true")
     slider = dialog.get_by_label(WORDS_LABEL)
     expect(slider).to_have_value("65000")
     expect(dialog.get_by_text("65.000", exact=True)).to_be_visible()
-    expect(dialog.get_by_text("Standard-Roman", exact=True)).to_be_visible()
+    expect(dialog.get_by_text(t("writing.shelf.dialog.band.novel"), exact=True)).to_be_visible()
     expect(dialog.get_by_text("(60–80k W.)", exact=True)).to_be_visible()
     expect(dialog.get_by_text("Entspricht ca. 240 Normseiten im Buchdruckformat.")).to_be_visible()
     expect(dialog.get_by_text(INHERITANCE_NOTE)).to_be_visible()
@@ -842,7 +846,7 @@ def test_the_new_book_dialog_creates_the_hero_end_to_end(
     slider.press("ArrowRight")
     expect(slider).to_have_value("30000")
     expect(dialog.get_by_text("30.000", exact=True)).to_be_visible()
-    expect(dialog.get_by_text("Novelle", exact=True)).to_be_visible()
+    expect(dialog.get_by_text(t("writing.shelf.dialog.band.novella"), exact=True)).to_be_visible()
     expect(dialog.get_by_text("(20–40k W.)", exact=True)).to_be_visible()
     expect(dialog.get_by_text("Entspricht ca. 111 Normseiten im Buchdruckformat.")).to_be_visible()
 
@@ -862,10 +866,10 @@ def test_the_new_book_dialog_creates_the_hero_end_to_end(
     expect(hero.get_by_text("0 %", exact=True)).to_be_visible()
     # The banner's goal is the atelier's — none is stored on this fresh
     # instance, so the honest unset stands (row 25), not the new book's pin.
-    expect(_banner(page)).to_contain_text("Noch kein Schreibziel")
-    expect(_metric(page, "Aktive Projekte")).to_contain_text("2 Romane")
-    expect(_metric(page, "Gesamtwörter")).to_contain_text("0")
-    expect(_metric(page, "Schreibstreak")).to_contain_text("0 Tage")
+    expect(_banner(page)).to_contain_text(t("writing.shelf.banner.noGoal"))
+    expect(_metric(page, t("writing.shelf.metrics.booksLabel"))).to_contain_text("2 Romane")
+    expect(_metric(page, t("writing.shelf.metrics.wordsLabel"))).to_contain_text("0")
+    expect(_metric(page, t("writing.shelf.metrics.streakLabel"))).to_contain_text("0 Tage")
     # Focus returns to the opener — the top bar's door, which survives.
     expect(page.get_by_role("button", name=NEW_BOOK)).to_be_focused()
     assert_accessible(page)
@@ -903,7 +907,7 @@ def test_the_new_book_dialog_creates_the_hero_end_to_end(
     reopened = page.get_by_role("dialog", name=DIALOG_TITLE)
     expect(reopened.get_by_label(TITLE_LABEL)).to_have_value("")
     expect(reopened.get_by_label(TITLE_LABEL)).to_have_attribute("aria-invalid", "true")
-    reopened.get_by_role("button", name="Abbrechen").click()
+    reopened.get_by_role("button", name=t("writing.shelf.dialog.cancel")).click()
     expect(reopened).to_have_count(0)
 
 
@@ -915,8 +919,8 @@ def test_the_empty_shelf_door_inherits_from_the_atelier_row(page: Page, installe
     create, and focus lands on the surviving top-bar door."""
     _goto_shelf(page)
     expect(page.get_by_role("heading", name=EMPTY_TITLE)).to_be_visible()
-    expect(_metric(page, "Aktive Projekte")).to_contain_text("0 Romane")
-    expect(_metric(page, "Schreibstreak")).to_contain_text("0 Tage")
+    expect(_metric(page, t("writing.shelf.metrics.booksLabel"))).to_contain_text("0 Romane")
+    expect(_metric(page, t("writing.shelf.metrics.streakLabel"))).to_contain_text("0 Tage")
 
     # The empty panel's own door opens the modal over the scrimmed shelf.
     empty_panel = page.locator("section").filter(has=page.get_by_text(EMPTY_TITLE, exact=True))
@@ -931,7 +935,7 @@ def test_the_empty_shelf_door_inherits_from_the_atelier_row(page: Page, installe
     expect(dialog).to_have_count(0)
     expect(page.get_by_role("heading", name="Die Prüferin", exact=True)).to_be_visible()
     expect(page.get_by_role("article")).to_have_count(0)
-    expect(_metric(page, "Aktive Projekte")).to_contain_text("1 Roman")
+    expect(_metric(page, t("writing.shelf.metrics.booksLabel"))).to_contain_text("1 Roman")
     # The create retired the empty panel's door: focus lands on the top bar's.
     expect(page.get_by_role("button", name=NEW_BOOK)).to_be_focused()
     assert_accessible(page)
@@ -1058,7 +1062,7 @@ def test_an_api_chapter_write_moves_the_banner_through_the_seam(
     banner = _banner(page)
     expect(banner).to_contain_text(BANNER_NEUTRAL)
     expect(banner).to_contain_text("Heutiges Schreibziel: 600 Wörter")
-    expect(_metric(page, "Schreibstreak")).to_contain_text("0 Tage")
+    expect(_metric(page, t("writing.shelf.metrics.streakLabel"))).to_contain_text("0 Tage")
     expect(banner.get_by_text("0,0 W/Tag", exact=True)).to_be_visible()
 
     # The API write: 150 words land on today's ledger row.
@@ -1068,7 +1072,7 @@ def test_an_api_chapter_write_moves_the_banner_through_the_seam(
     # The cache holds — no invalidation has fired, the banner still speaks the
     # old answer (the 30 s staleTime, honestly stale until the family asks).
     expect(banner).to_contain_text(BANNER_NEUTRAL)
-    expect(_metric(page, "Schreibstreak")).to_contain_text("0 Tage")
+    expect(_metric(page, t("writing.shelf.metrics.streakLabel"))).to_contain_text("0 Tage")
 
     # A real shelf write through the family: archive the grid book via the
     # drafted confirm. The one seam invalidates novels AND activity.
@@ -1080,7 +1084,7 @@ def test_an_api_chapter_write_moves_the_banner_through_the_seam(
     expect(banner).to_contain_text("Du hast heute bereits 150 Wörter verfasst.")
     expect(banner).to_contain_text("Noch 450 Wörter bis zum Tagesziel.")
     expect(banner).to_contain_text("Heutiges Schreibziel: 600 Wörter")
-    expect(_metric(page, "Schreibstreak")).to_contain_text("1 Tag")
+    expect(_metric(page, t("writing.shelf.metrics.streakLabel"))).to_contain_text("1 Tag")
     expect(banner.get_by_text("5,0 W/Tag", exact=True)).to_be_visible()
     assert_accessible(page)
 
@@ -1110,7 +1114,7 @@ def test_the_banners_daily_goal_speaks_unset_open_and_met(page: Page, installed:
     banner = _banner(page)
     # Unset: the honest neutral — the book's 80.000-word target is the
     # book's truth (the hero panel carries it), never the banner's goal.
-    expect(banner).to_contain_text("Noch kein Schreibziel")
+    expect(banner).to_contain_text(t("writing.shelf.banner.noGoal"))
     expect(banner).to_contain_text("Du hast heute bereits 1.200 Wörter verfasst.")
     expect(banner).not_to_contain_text("Ziel für")
     expect(banner).not_to_contain_text("Tagesziel")
@@ -1139,7 +1143,7 @@ def test_the_banners_daily_goal_speaks_unset_open_and_met(page: Page, installed:
     expect(page.get_by_role("heading", name=SHELF_TITLE)).to_be_visible()
     banner = _banner(page)
     expect(banner).to_contain_text("Heutiges Schreibziel: 1.000 Wörter")
-    expect(banner).to_contain_text("Tagesziel erreicht.")
+    expect(banner).to_contain_text(t("writing.shelf.banner.dailyMet"))
     expect(banner).not_to_contain_text("bis zum Tagesziel")
     aggregate = get_activity()
     assert aggregate["daily_goal_words"] == 1000
@@ -1159,7 +1163,7 @@ def test_pre_setup_root_hands_off_to_the_welcome(page: Page, uninstalled: Stack)
     expect(page).to_have_url(BASE + "/setup")
     expect(page.get_by_role("heading", name=WELCOME_HEADING)).to_be_visible()
     expect(page).to_have_title("Willkommen im Atelier — Narrare")
-    expect(page.get_by_role("link", name="Atelier einrichten")).to_have_attribute(
+    expect(page.get_by_role("link", name=t("setup.welcome.card1.cta"))).to_have_attribute(
         "href", "/setup/basis"
     )
     assert _rows("SELECT id FROM users") == []
@@ -1206,45 +1210,49 @@ def test_the_chrome_frames_the_shelf(page: Page, installed: Stack) -> None:
     # graph), the Planung door live with the planning wave (W6 Task 3 —
     # the active book's chronology), and the Einstellungen door live with
     # the settings wave (W7 Task 3 — the one global route, no book param).
-    rail = page.get_by_role("navigation", name="Navigation")
-    expect(rail.get_by_role("link", name="Bücherregal")).to_have_attribute("aria-current", "page")
-    editor = rail.get_by_role("link", name="Editor")
+    rail = page.get_by_role("navigation", name=t("shell.nav.label"))
+    expect(rail.get_by_role("link", name=t("shell.nav.shelf"))).to_have_attribute(
+        "aria-current", "page"
+    )
+    editor = rail.get_by_role("link", name=t("shell.nav.editor"))
     expect(editor).to_have_attribute("href", f"/novels/{novel['id']}")
     expect(editor).not_to_have_attribute("aria-current", "page")
-    wissen = rail.get_by_role("link", name="Wissen")
+    wissen = rail.get_by_role("link", name=t("shell.nav.knowledge"))
     expect(wissen).to_have_attribute("href", f"/novels/{novel['id']}/knowledge/graph")
     expect(wissen).not_to_have_attribute("aria-current", "page")
-    planung = rail.get_by_role("link", name="Planung")
+    planung = rail.get_by_role("link", name=t("shell.nav.planning"))
     expect(planung).to_have_attribute("href", f"/novels/{novel['id']}/planning/timeline")
     expect(planung).not_to_have_attribute("aria-current", "page")
-    einstellungen = rail.get_by_role("link", name="Einstellungen")
+    einstellungen = rail.get_by_role("link", name=t("shell.nav.settings"))
     expect(einstellungen).to_have_attribute("href", "/settings")
     expect(einstellungen).not_to_have_attribute("aria-current", "page")
 
     # The topbar's shelf face (tile 7): the breadcrumb, the real total over
     # the active population, the interim save chip the rail foot shares.
-    expect(topbar.get_by_role("link", name="Atelier")).to_have_attribute("href", "/")
-    expect(topbar.get_by_text("Das Bücherregal")).to_be_visible()
+    expect(topbar.get_by_role("link", name=t("shell.topbar.atelier"))).to_have_attribute(
+        "href", "/"
+    )
+    expect(topbar.get_by_text(t("shell.topbar.shelf"))).to_be_visible()
     expect(topbar.get_by_text("1.200 W. Gesamt")).to_be_visible()
-    expect(topbar.get_by_text("Gespeichert")).to_be_visible()
+    expect(topbar.get_by_text(t("shell.rail.saved"))).to_be_visible()
     # The rail's own label stands when the rail glides open on hover — the
     # collapsed face is the dot alone (the draft's two faces).
     rail.hover()
-    expect(aside.get_by_text("Gespeichert")).to_be_visible()
+    expect(aside.get_by_text(t("shell.rail.saved"))).to_be_visible()
 
     # The ⌘K chip: honestly disabled until the shell palette wave (#882).
-    expect(topbar.get_by_role("button", name="Suchen")).to_be_disabled()
+    expect(topbar.get_by_role("button", name=t("shell.topbar.search"))).to_be_disabled()
 
     # The book switcher: the user's real novels, the active one marked, and
     # the workspace navigation (W4 Task 11 — each row opens its book).
     aside.get_by_role("button", name=re.compile("Aktives Buch")).click()
-    menu = page.get_by_role("menu", name="Atelier-Werke")
+    menu = page.get_by_role("menu", name=t("shell.rail.menu.title"))
     expect(menu).to_be_visible()
     expect(menu.get_by_text("2 Romane")).to_be_visible()
     active_row = menu.get_by_role("menuitem", name=re.compile(KLANG))
     expect(active_row).to_have_attribute("aria-current", "true")
     expect(active_row).to_contain_text("1 %")  # 1.200 / 80.000, the row's own
-    expect(menu.get_by_role("menuitem", name="Neues Buch anlegen")).to_be_visible()
+    expect(menu.get_by_role("menuitem", name=t("shell.rail.newBook"))).to_be_visible()
     # The rows open their book's workspace; the menu closes on the choice.
     # Winterhaus holds no chapters — the empty-book face answers honestly.
     winter_row = menu.get_by_role("menuitem", name=re.compile(WINTERHAUS))
@@ -1252,7 +1260,9 @@ def test_the_chrome_frames_the_shelf(page: Page, installed: Stack) -> None:
     winter_row.click()
     expect(menu).to_have_count(0)
     expect(page).to_have_url(f"{BASE}/novels/{winter_id}")
-    expect(page.get_by_role("heading", name="Ein unbeschriebenes Werk")).to_be_visible()
+    expect(
+        page.get_by_role("heading", name=t("writing.workspace.emptyBook.editorTitle"))
+    ).to_be_visible()
     # Back to the shelf for the chrome's remaining faces.
     page.goto(BASE + "/")
     expect(page.get_by_role("heading", name=SHELF_TITLE)).to_be_visible()
@@ -1267,7 +1277,7 @@ def test_the_chrome_frames_the_shelf(page: Page, installed: Stack) -> None:
             response.url.endswith("/api/settings") and response.request.method == "PATCH"
         )
     ) as locale_write:
-        page.get_by_role("menu", name="Sprache").get_by_role(
+        page.get_by_role("menu", name=t("shell.language")).get_by_role(
             "menuitemradio", name=re.compile("English")
         ).click()
     assert locale_write.value.ok
@@ -1332,7 +1342,7 @@ def test_the_dark_shelf_face_clears_the_axe_floor(page: Page, installed: Stack) 
     expect(page.get_by_role("heading", name=KLANG, exact=True)).to_be_visible()
     expect(_card(page, WINTERHAUS)).to_be_visible()
     # No goal stored on this instance — the banner's honest unset (row 25).
-    expect(_banner(page)).to_contain_text("Noch kein Schreibziel")
+    expect(_banner(page)).to_contain_text(t("writing.shelf.banner.noGoal"))
     assert_accessible(page)
 
     # The quick menu's dark face — the popover over the dark card.
@@ -1351,8 +1361,10 @@ def test_the_dark_shelf_face_clears_the_axe_floor(page: Page, installed: Stack) 
     # The chrome's dark face (W4 Task 10) — the same rail and topbar on the
     # tokens' dark halves, the theme toggle naming the stored choice, and
     # the language chip's open menu clearing the floor too.
-    rail = page.get_by_role("navigation", name="Navigation")
-    expect(rail.get_by_role("link", name="Bücherregal")).to_have_attribute("aria-current", "page")
+    rail = page.get_by_role("navigation", name=t("shell.nav.label"))
+    expect(rail.get_by_role("link", name=t("shell.nav.shelf"))).to_have_attribute(
+        "aria-current", "page"
+    )
     expect(page.locator("header").get_by_text("1.200 W. Gesamt")).to_be_visible()
     expect(
         page.get_by_role("complementary").get_by_role(
@@ -1360,5 +1372,5 @@ def test_the_dark_shelf_face_clears_the_axe_floor(page: Page, installed: Stack) 
         )
     ).to_be_visible()
     page.locator("header").get_by_role("button", name=re.compile("Sprache")).click()
-    expect(page.get_by_role("menu", name="Sprache")).to_be_visible()
+    expect(page.get_by_role("menu", name=t("shell.language"))).to_be_visible()
     assert_accessible(page)

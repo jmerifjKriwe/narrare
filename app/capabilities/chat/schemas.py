@@ -43,6 +43,97 @@ class EmbeddingMismatchRead(BaseModel):
     detail: EmbeddingMismatchDetail
 
 
+class SessionNotFoundDetail(BaseModel):
+    """The absent-session refusal's facts: the code and its sentence."""
+
+    code: Literal["not-found"]
+    detail: str
+
+
+class SessionNotFoundBody(BaseModel):
+    """The absent-session wire body: the facts nested under ``detail``,
+    as every ``HTTPException`` body is."""
+
+    detail: SessionNotFoundDetail
+
+
+class SessionClosedDetail(BaseModel):
+    """The ended-interview refusal's facts: the code and its sentence."""
+
+    code: Literal["session-closed"]
+    detail: str
+
+
+class SessionClosedBody(BaseModel):
+    """The ended-interview wire body: the facts nested under ``detail``,
+    as every ``HTTPException`` body is."""
+
+    detail: SessionClosedDetail
+
+
+class SuggestionMismatchDetail(BaseModel):
+    """The stale-suggestion refusal's facts: the code and its sentence."""
+
+    code: Literal["suggestion-mismatch"]
+    detail: str
+
+
+class SuggestionMismatchBody(BaseModel):
+    """The stale-suggestion wire body: the facts nested under ``detail``,
+    as every ``HTTPException`` body is."""
+
+    detail: SuggestionMismatchDetail
+
+
+class InterviewNotConfiguredDetail(BaseModel):
+    """The turn lane's missing-model facts: the code and, when the
+    refusal carries one, its sentence — the not-configured payload and
+    the user's own AI switch."""
+
+    code: Literal["llm-not-configured", "ai-disabled"]
+    detail: str | None = None
+
+
+class InterviewNotConfiguredBody(BaseModel):
+    """The turn lane's missing-model wire body: the facts nested under
+    ``detail``, as every ``HTTPException`` body is."""
+
+    detail: InterviewNotConfiguredDetail
+
+
+class ProviderRefusalDetail(BaseModel):
+    """A provider-side turn refusal's facts: one of the four codes the
+    turn lane answers 502 with, and its sentence."""
+
+    code: Literal["extraction-failed", "provider-unavailable", "provider-error", "prompt-refused"]
+    detail: str
+
+
+class ProviderRefusalBody(BaseModel):
+    """The provider refusal's wire body: the facts nested under
+    ``detail``, as every ``HTTPException`` body is."""
+
+    detail: ProviderRefusalDetail
+
+
+class InterviewValidationItem(BaseModel):
+    """One of the framework's request-validation failures, mirrored so
+    the documented 422 union covers both bodies the turn can answer
+    with."""
+
+    loc: list[str | int]
+    msg: str
+    type: str
+
+
+class InterviewValidationBody(BaseModel):
+    """The framework's own 422 body, mirrored for the union beside the
+    suggestion refusal — FastAPI builds its schema from a dict, so
+    nothing imports."""
+
+    detail: list[InterviewValidationItem]
+
+
 class SessionCreate(BaseModel):
     """The door's request: one novel, one mode, and the type the panel fixed."""
 

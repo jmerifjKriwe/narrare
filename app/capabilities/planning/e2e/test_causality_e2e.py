@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING
 import pytest
 from playwright.sync_api import Page, expect
 
-from app.capabilities.planning.e2e.conftest import (
+from app.capabilities.planning.e2e.helpers import (
     create_chapter,
     create_novel,
     goto_causality,
@@ -26,6 +26,7 @@ from app.capabilities.planning.e2e.conftest import (
     set_theme,
 )
 from app.kernel.testing.a11y import assert_accessible
+from app.kernel.testing.texts import t
 
 if TYPE_CHECKING:
     from app.kernel.testing.stack import Stack
@@ -193,10 +194,10 @@ def test_the_chain_renders_the_seeded_scenes(page: Page, installed: Stack) -> No
     )
     expect(kalibrierung).to_contain_text("Die Sonde schlägt bei 14.2 Hz aus.")
     expect(kalibrierung).to_contain_text("Der Außenposten wird evakuiert.")
-    expect(kalibrierung).to_contain_text("Verfasst")
+    expect(kalibrierung).to_contain_text(t("planning.sceneStatus.complete"))
     ausfall = page.get_by_test_id("causality-scene").filter(has_text="Der Ausfall")
     expect(ausfall).to_contain_text("Der Strom fällt aus.")
-    expect(ausfall).to_contain_text("Geplant")
+    expect(ausfall).to_contain_text(t("planning.sceneStatus.planned"))
     expect(ausfall.get_by_text("—", exact=True)).to_have_count(1)
 
     # The connectors: „Erzwingt" between the two scenes of one chapter,
@@ -206,10 +207,14 @@ def test_the_chain_renders_the_seeded_scenes(page: Page, installed: Stack) -> No
     # is broken, and the next chapter's scenes claim no forcing through
     # the void.
     expect(page.get_by_test_id("causality-link")).to_have_count(1)
-    expect(page.get_by_test_id("causality-link").get_by_text("Erzwingt")).to_be_visible()
+    expect(
+        page.get_by_test_id("causality-link").get_by_text(t("planning.causality.forces"))
+    ).to_be_visible()
     expect(page.get_by_test_id("causality-transition")).to_have_count(1)
     expect(
-        page.get_by_test_id("causality-transition").get_by_text("Kapitel-Übergang")
+        page.get_by_test_id("causality-transition").get_by_text(
+            t("planning.causality.chapterTransition")
+        )
     ).to_be_visible()
     expect(chapters.filter(has_text="Der Nebel")).to_contain_text("0 Szenen")
     expect(chapters.filter(has_text="Der Aufbruch")).to_contain_text("Szene 4.1: Der Marsch")
@@ -267,7 +272,7 @@ def test_the_gapless_chain_reads_as_closed(page: Page, installed: Stack) -> None
     )
     goto_causality(page, novel_id)
     expect(page.get_by_test_id("causality-chain")).to_contain_text(
-        "Kausaler Faden: lückenlos geschlossen"
+        t("planning.causality.chainWhole")
     )
     expect(page.get_by_test_id("causality-bento")).to_contain_text("Status: 0 offene Lücken")
     expect(page.get_by_test_id("causality-scene")).to_have_count(2)
@@ -283,7 +288,7 @@ def test_the_empty_novel_doors_to_the_storyboard(page: Page, installed: Stack) -
     goto_causality(page, novel_id)
 
     empty = page.get_by_test_id("causality-empty")
-    expect(empty).to_contain_text("Noch keine Szenen verfasst")
+    expect(empty).to_contain_text(t("planning.causality.empty"))
     manuscript = page.get_by_test_id("causality-manuscript-door")
     expect(manuscript).to_have_attribute("href", f"/novels/{novel_id}")
 
@@ -292,14 +297,14 @@ def test_the_empty_novel_doors_to_the_storyboard(page: Page, installed: Stack) -
     page.get_by_test_id("causality-verketten-door").click()
     expect(page.get_by_test_id("storyboard-page")).to_be_visible()
     expect(page.get_by_test_id("storyboard-empty")).to_be_visible()
-    expect(page.get_by_role("link", name="Im Schreib-Workspace weitermachen")).to_have_attribute(
+    expect(page.get_by_role("link", name=t("planning.storyboard.emptyDoor"))).to_have_attribute(
         "href", f"/novels/{novel_id}"
     )
 
     # Back to the strip: its empty face keeps its own doors.
     page.get_by_test_id("storyboard-causality-door").click()
     expect(page.get_by_test_id("causality-empty")).to_be_visible()
-    page.get_by_role("button", name="Zum Storyboard wechseln").click()
+    page.get_by_role("button", name=t("planning.causality.emptyDoor")).click()
     expect(page.get_by_test_id("storyboard-empty")).to_be_visible()
 
 

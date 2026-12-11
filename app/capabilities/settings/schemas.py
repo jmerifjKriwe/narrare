@@ -87,6 +87,165 @@ class SettingsRead(BaseModel):
     ai_disabled: bool | None
 
 
+class SettingsErrorRead(BaseModel):
+    """The settings write's refusal body: ``HTTPException`` nests its
+    sentence under ``detail`` — the pre-setup 409 is this shape, never a
+    bare string or a field list."""
+
+    detail: str
+
+
+class SettingsValidationItem(BaseModel):
+    """One of the framework's request-validation failures, mirrored so the
+    embedding probe's documented 422 union covers both bodies the route
+    answers with (the prompts capability's ``ValidationItem`` pattern). The
+    framework adds ``input`` (and ``ctx`` for value errors) to its items."""
+
+    loc: list[str | int]
+    msg: str
+    type: str
+    input: Any = None
+    ctx: dict[str, Any] | None = None
+
+
+class SettingsValidationBody(BaseModel):
+    """The framework's own 422 body, mirrored for the probe's union."""
+
+    detail: list[SettingsValidationItem]
+
+
+class EmbeddingProbeRefusalBody(BaseModel):
+    """The catalogue probe branch's refusal body: a failed catalogue check
+    raises ``HTTPException(detail=<sentence>)``, so the wire carries the
+    sentence as a string under ``detail`` — beside the endpoint branch's
+    field list and the licence refusal's facts, one status, three bodies
+    the union declares."""
+
+    detail: str
+
+
+class EmbeddingProbeLicenseRefusal(BaseModel):
+    """The licence refusal's facts: the sentence and the gated entry's id —
+    the id names the checkbox the catalogue card must tick."""
+
+    detail: str
+    license_id: str
+
+
+class EmbeddingProbeLicenseBody(BaseModel):
+    """The licence refusal's wire body: the facts nested under ``detail``,
+    as every ``HTTPException`` body is."""
+
+    detail: EmbeddingProbeLicenseRefusal
+
+
+class ProviderHasModelsRefusal(BaseModel):
+    """The provider delete guard's facts: the blocking models'
+    identifiers beside the sentence."""
+
+    code: Literal["provider-has-models"]
+    detail: str
+    models: list[str]
+
+
+class ProviderHasModelsBody(BaseModel):
+    """The provider delete guard's wire body: the facts nested under
+    ``detail``, as every ``HTTPException`` body is."""
+
+    detail: ProviderHasModelsRefusal
+
+
+class ProviderHasModelsBackstopDetail(BaseModel):
+    """The FK backstop's guard facts: the same code and sentence, no
+    models — the pointer the guard could not see names none."""
+
+    code: Literal["provider-has-models"]
+    detail: str
+
+
+class ProviderHasModelsBackstopBody(BaseModel):
+    """The FK backstop's wire body: the facts nested under ``detail``,
+    as every ``HTTPException`` body is."""
+
+    detail: ProviderHasModelsBackstopDetail
+
+
+class DefaultProfileRefusal(BaseModel):
+    """The default handover's lost race: the code and its sentence — the
+    models face names the default family from the code alone."""
+
+    code: Literal["default-profile"]
+    detail: str
+
+
+class DefaultProfileBody(BaseModel):
+    """The default handover's wire body: the facts nested under
+    ``detail``, as every ``HTTPException`` body is."""
+
+    detail: DefaultProfileRefusal
+
+
+class EmbeddingDeleteGuardDetail(BaseModel):
+    """The in-use guard's facts: the sentence and the document count the
+    refusal names."""
+
+    detail: str
+    count: int
+
+
+class EmbeddingDeleteGuardBody(BaseModel):
+    """The in-use guard's wire body: the facts nested under ``detail``,
+    as every ``HTTPException`` body is."""
+
+    detail: EmbeddingDeleteGuardDetail
+
+
+class EmbeddingDeleteBackstopDetail(BaseModel):
+    """The FK backstop's facts: the sentence alone — the refusal the
+    count could not see names no count."""
+
+    detail: str
+
+
+class EmbeddingDeleteBackstopBody(BaseModel):
+    """The FK backstop's wire body: the facts nested under ``detail``,
+    as every ``HTTPException`` body is."""
+
+    detail: EmbeddingDeleteBackstopDetail
+
+
+class EmbeddingNotReadyDetail(BaseModel):
+    """The activation refusal's facts: the sentence, the entry's state
+    and every missing file — the not-ready 409 names the gaps."""
+
+    detail: str
+    state: str
+    problems: list[str]
+
+
+class EmbeddingNotReadyBody(BaseModel):
+    """The activation refusal's wire body: the facts nested under
+    ``detail``, as every ``HTTPException`` body is."""
+
+    detail: EmbeddingNotReadyDetail
+
+
+class JobLaneBusyDetail(BaseModel):
+    """The download lane's refusal facts: the code and the running job —
+    the coded detail the surfaces localize (the knowledge capability's
+    own copy declares the re-embed door's same shape)."""
+
+    code: Literal["job-lane-busy"]
+    job_id: UUID
+
+
+class JobLaneBusyBody(BaseModel):
+    """The download lane's wire body: the facts nested under ``detail``,
+    as every ``HTTPException`` body is."""
+
+    detail: JobLaneBusyDetail
+
+
 class SettingsUpdate(BaseModel):
     # Partial like every sibling field: an absent locale keeps the stored
     # answer — the AI switch carries the flag alone, so another tab's language

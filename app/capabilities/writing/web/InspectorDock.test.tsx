@@ -46,15 +46,16 @@ vi.mock("@shell/lib/api/client", () => ({
   client: { GET: vi.fn(), POST: vi.fn(), PATCH: vi.fn(), PUT: vi.fn(), DELETE: vi.fn() },
 }));
 
-import { client, type Finding, type Novel } from "@shell/lib/api/client";
+import type { Finding, Novel } from "@shell/lib/api/client";
 import { docks } from "@shell/lib/generated/docks";
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
+import { apiMock, reply } from "@shell/lib/test/api";
 import { de, en, fr, merged } from "@shell/lib/test/catalogs";
 
 import { InspectorDock } from "./InspectorDock";
 
-const api = client as unknown as Record<"GET", ReturnType<typeof vi.fn>>;
+const api = apiMock();
 
 // The dock foot's ⌘J chip and layout tune name their state, not a future
 // release (#979).
@@ -165,7 +166,7 @@ beforeEach(() => {
   findingQueue = [findingRow()];
   api.GET.mockImplementation(async (path: string) => {
     if (path === "/api/knowledge/novels/{novel_id}/findings") {
-      return { data: findingQueue, response: new Response(null, { status: 200 }) };
+      return reply.get("/api/knowledge/novels/{novel_id}/findings", 200, findingQueue);
     }
     throw new Error(`unexpected GET: ${path}`);
   });
@@ -258,7 +259,7 @@ describe("the badges read the real queue (#866 retired)", () => {
   });
 
   it("a pending ask keeps the badge neutral — no invented count", async () => {
-    let resolveFindings: (value: { data: Finding[]; response: Response }) => void = () => {};
+    let resolveFindings: (value: ReturnType<typeof reply.get<"/api/knowledge/novels/{novel_id}/findings", 200>>) => void = () => {};
     api.GET.mockImplementation(
       (path: string) =>
         new Promise((resolve) => {
@@ -269,15 +270,16 @@ describe("the badges read the real queue (#866 retired)", () => {
     const badge = await screen.findByTestId("dock-findings-badge");
     expect(badge.textContent).toBe("—");
     expect(screen.queryByTestId("dock-tab-badge")).toBeNull();
-    resolveFindings({ data: [findingRow()], response: new Response(null, { status: 200 }) });
+    resolveFindings(reply.get("/api/knowledge/novels/{novel_id}/findings", 200, [findingRow()]));
     await waitFor(() => expect(badge.textContent).toBe("1"));
   });
 
   it("an unavailable queue keeps the badge neutral — the face names the outage", async () => {
-    api.GET.mockImplementation(async () => ({
-      data: undefined,
-      response: new Response(null, { status: 500 }),
-    }));
+    api.GET.mockImplementation(async () =>
+      reply.get("/api/knowledge/novels/{novel_id}/findings", 422, {
+        detail: [{ loc: ["query", "status"], msg: "queue unavailable", type: "value_error" }],
+      }),
+    );
     await renderDock();
     const badge = await screen.findByTestId("dock-findings-badge");
     // The error settles; the badge never invents a number from a failure.

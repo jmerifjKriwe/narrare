@@ -25,13 +25,14 @@ from typing import TYPE_CHECKING, Any, cast
 import pytest
 from playwright.sync_api import Browser, FloatRect, Page, Route, expect
 
-from app.capabilities.writing.e2e.conftest import (
+from app.capabilities.writing.e2e.helpers import (
     create_chapter,
     create_novel,
     write_scene,
 )
 from app.kernel.testing.a11y import assert_accessible
 from app.kernel.testing.stack import WEB_URL
+from app.kernel.testing.texts import t
 from app.kernel.testing.viewport import assert_overlay, assert_page_fits
 
 if TYPE_CHECKING:
@@ -40,7 +41,7 @@ if TYPE_CHECKING:
 pytestmark = [pytest.mark.e2e, pytest.mark.timeout(240)]
 
 BASE = WEB_URL
-PROSE = "Szenenprosa"
+PROSE = t("writing.workspace.editor.proseLabel")
 
 EXPLORER = 'aside[aria-label="Manuskript-Explorer"]'
 DOCK = 'aside[aria-label="Inspektor"]'
@@ -83,7 +84,7 @@ def test_the_loading_faces_fit_on_a_phone(page: Page, installed: Stack, width: i
     page.route("**/api/writing/novels*", hold)
     page.route("**/api/writing/activity*", hold)
     page.goto(BASE + "/")
-    expect(page.get_by_role("heading", name="Das Bücherregal")).to_be_visible()
+    expect(page.get_by_role("heading", name=t("writing.shelf.title"))).to_be_visible()
     # The skeletons stand only while the asks are held, so wait for the
     # handlers themselves — the interception, not the page's mood.
     deadline = time.monotonic() + 10
@@ -189,7 +190,7 @@ def test_the_workspace_opens_a_scene_and_types_on_a_phone(
     # The shelf: no editor on screen, the whole page must fit — the topbar's
     # rigid cluster was the measured overflow (~484 px).
     page.goto(BASE + "/")
-    expect(page.get_by_role("heading", name="Das Bücherregal")).to_be_visible()
+    expect(page.get_by_role("heading", name=t("writing.shelf.title"))).to_be_visible()
     assert_page_fits(page)
     assert_accessible(page)
 
@@ -209,7 +210,7 @@ def test_the_workspace_opens_a_scene_and_types_on_a_phone(
 
     # The structure is one visible door away; the drawer covers the editor
     # without widening the page.
-    page.get_by_role("button", name="Struktur").click()
+    page.get_by_role("button", name=t("writing.workspace.mobile.structure")).click()
     expect(page.locator(EXPLORER)).to_be_visible()
     assert_page_fits(page)
     assert_accessible(page)
@@ -237,7 +238,7 @@ def test_the_workspace_opens_a_scene_and_types_on_a_phone(
     expect(page.get_by_role("textbox", name=PROSE)).to_contain_text("Auf dem Telefon geschrieben.")
 
     # The inspector is the second door: it covers, fits and answers Escape.
-    page.get_by_role("button", name="Prüfung").click()
+    page.get_by_role("button", name=t("writing.workspace.mobile.inspector")).click()
     expect(page.locator(DOCK)).to_be_visible()
     assert_page_fits(page)
     assert_accessible(page)
@@ -282,7 +283,7 @@ def test_the_rail_is_a_drawer_on_a_touch_phone(phone: Page, installed: Stack) ->
     assert closed_box["x"] + closed_box["width"] <= 0, closed_box
     assert_accessible(phone)
 
-    door = phone.get_by_role("button", name="Navigation", exact=True)
+    door = phone.get_by_role("button", name=t("shell.nav.label"), exact=True)
     rail = phone.locator("#shell-rail")
     door.click()
     expect(rail).to_be_visible()
@@ -293,7 +294,7 @@ def test_the_rail_is_a_drawer_on_a_touch_phone(phone: Page, installed: Stack) ->
     assert phone.evaluate("document.querySelector('#main').hasAttribute('inert')")
     # The same rail, open: its nav is the page's navigation, and it covers
     # the editor instead of pushing it (a fixed sheet, no width delta).
-    expect(rail.get_by_role("link", name="Editor")).to_be_visible()
+    expect(rail.get_by_role("link", name=t("shell.nav.editor"))).to_be_visible()
     assert_page_fits(phone)
     assert_accessible(phone)
     assert_overlay(
@@ -317,14 +318,14 @@ def test_the_rail_is_a_drawer_on_a_touch_phone(phone: Page, installed: Stack) ->
     # Two drawers, one keyboard: with the workspace's structure drawer open
     # the shell drawer opens above it, Escape folds the shell's first, and
     # the page's drawer still stands for its own close.
-    phone.get_by_role("button", name="Struktur").click()
+    phone.get_by_role("button", name=t("writing.workspace.mobile.structure")).click()
     expect(phone.locator(EXPLORER)).to_be_visible()
     door.click()
     expect(rail).to_be_visible()
     phone.keyboard.press("Escape")
     expect(rail).to_be_hidden()
     expect(phone.locator(EXPLORER)).to_be_visible()
-    phone.get_by_role("button", name="Schließen").click()
+    phone.get_by_role("button", name=t("writing.workspace.mobile.close")).click()
     expect(phone.locator(EXPLORER)).to_be_hidden()
     assert_page_fits(phone)
 
@@ -341,13 +342,13 @@ def test_the_switcher_menu_escapes_the_drawer(phone: Page, installed: Stack) -> 
     phone.goto(f"{BASE}/novels/{novel['id']}")
     expect(phone.get_by_role("textbox", name=PROSE)).to_be_visible()
 
-    door = phone.get_by_role("button", name="Navigation", exact=True)
+    door = phone.get_by_role("button", name=t("shell.nav.label"), exact=True)
     door.click()
     rail = phone.locator("#shell-rail")
     expect(rail).to_be_visible()
 
     rail.get_by_role("button", name=re.compile("Aktives Buch")).click()
-    menu = phone.get_by_role("menu", name="Atelier-Werke")
+    menu = phone.get_by_role("menu", name=t("shell.rail.menu.title"))
     expect(menu).to_be_visible()
     box = menu.bounding_box()
     assert box is not None, "the switcher menu did not render"
@@ -388,7 +389,7 @@ def test_the_small_tablet_drawers_the_rail_and_folds_the_chips(
     page.goto(f"{BASE}/novels/{novel_id}")
     expect(page.get_by_role("textbox", name=PROSE)).to_be_visible()
     assert_page_fits(page)
-    door = page.get_by_role("button", name="Navigation", exact=True)
+    door = page.get_by_role("button", name=t("shell.nav.label"), exact=True)
     expect(door).to_be_visible()
     breadcrumb = page.locator('header a[href="/"]').first.bounding_box()
     door_box = door.bounding_box()
@@ -410,7 +411,7 @@ def test_the_tablet_drawers_the_rail_and_returns_the_chips(page: Page, installed
     page.goto(f"{BASE}/novels/{novel_id}")
     expect(page.get_by_role("textbox", name=PROSE)).to_be_visible()
     assert_page_fits(page)
-    door = page.get_by_role("button", name="Navigation", exact=True)
+    door = page.get_by_role("button", name=t("shell.nav.label"), exact=True)
     expect(door).to_be_visible()
     breadcrumb = page.locator('header a[href="/"]').first.bounding_box()
     door_box = door.bounding_box()
@@ -441,7 +442,7 @@ def test_the_desk_returns_the_rail_column_at_1024(page: Page, installed: Stack) 
     expect(door).to_be_hidden()
     rail = page.locator("#shell-rail")
     expect(rail).to_be_visible()
-    expect(rail.get_by_role("navigation", name="Navigation")).to_be_visible()
+    expect(rail.get_by_role("navigation", name=t("shell.nav.label"))).to_be_visible()
     rail_box = rail.bounding_box()
     assert rail_box is not None, "the standing rail did not render"
     assert rail_box["width"] >= 60, rail_box  # the 64 px fine-pointer column
@@ -458,9 +459,9 @@ def test_the_empty_sheet_keeps_the_structure_door(page: Page, installed: Stack) 
     create_chapter(str(novel["id"]), "Erstes Kapitel")
     page.set_viewport_size({"width": 390, "height": 844})
     page.goto(f"{BASE}/novels/{novel['id']}")
-    expect(page.get_by_text("Erste Szene starten").first).to_be_visible()
+    expect(page.get_by_text(t("writing.workspace.emptyChapter.title")).first).to_be_visible()
     assert_page_fits(page)
-    page.get_by_role("button", name="Struktur").click()
+    page.get_by_role("button", name=t("writing.workspace.mobile.structure")).click()
     expect(page.locator(EXPLORER)).to_be_visible()
-    expect(page.get_by_role("button", name="Neue Szene")).to_be_visible()
+    expect(page.get_by_role("button", name=t("writing.workspace.tree.newScene"))).to_be_visible()
     assert_page_fits(page)

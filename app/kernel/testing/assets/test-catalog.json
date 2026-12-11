@@ -78,6 +78,25 @@
       "license_id": "test-terms",
       "license_requires_acceptance": true,
       "languages": ["de"]
+    },
+    {
+      "id": "tiny-kv-test",
+      "repo": "test/tiny-kv-embedder",
+      "model_file": "model.onnx",
+      "tokenizer_file": "tokenizer.json",
+      "files": [
+        {"path": "tokenizer.json", "sha256": "5402555cb30d0db0f12a42a2b0c56677e7b6ecb84111b04c81083b6c6252b323", "bytes": 820},
+        {"path": "model.onnx", "sha256": "075ed573c6ca5956bba92fa08c8dc9b8943a3ef74d43c2075f3fd567e8d024a5", "bytes": 1898}
+      ],
+      "dimensions": 8,
+      "pooling": "last",
+      "normalize": true,
+      "role_rules": {},
+      "max_tokens": 16,
+      "batch_size": 2,
+      "license_id": "test",
+      "license_requires_acceptance": false,
+      "languages": ["de"]
     }
   ]
 }

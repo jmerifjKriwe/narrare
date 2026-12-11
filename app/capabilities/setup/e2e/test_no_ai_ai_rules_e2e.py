@@ -33,11 +33,12 @@ import httpx
 import pytest
 from playwright.sync_api import Page, expect
 
-from app.capabilities.setup.e2e.conftest import DATABASE
+from app.capabilities.setup.e2e.helpers import DATABASE
 from app.kernel.testing.a11y import assert_accessible
 from app.kernel.testing.db_rows import reset
 from app.kernel.testing.db_rows import rows as _shared_rows
 from app.kernel.testing.stack import API_URL, ATTACH, WEB_URL, acquire_stack
+from app.kernel.testing.texts import t
 from app.kernel.testing.viewport import assert_page_fits
 
 if TYPE_CHECKING:
@@ -48,16 +49,16 @@ pytestmark = [pytest.mark.e2e, pytest.mark.timeout(240)]
 BASE = WEB_URL
 
 # The shared confirmation's words (the shell's app.aiOff.* catalog).
-AI_OFF_TITLE = "Ohne KI fortfahren?"
-AI_OFF_BACK = "Zurück"
+AI_OFF_TITLE = t("app.aiOff.title")
+AI_OFF_BACK = t("app.aiOff.back")
 
 # The AI rules page's and the diagnose card's own words (de-DE context).
-AI_RULES_HEADING = "KI-Regeln & Modell-Architektur"
-PROVIDER_SECTION = "1. Provider & Schnittstellen"
-OFF_FACE_TITLE = "KI ist ausgeschaltet"
-SWITCH_ON = "KI wieder einschalten"
-SWITCH_OFF = "KI ausschalten"
-UNCONFIGURED_TITLE = "Kein Modell eingerichtet"
+AI_RULES_HEADING = t("settings.ai.heading")
+PROVIDER_SECTION = t("settings.ai.section.providers")
+OFF_FACE_TITLE = t("settings.ai.diag.disabledTitle")
+SWITCH_ON = t("settings.ai.diag.switchOn")
+SWITCH_OFF = t("settings.ai.diag.switchOff")
+UNCONFIGURED_TITLE = t("settings.ai.diag.unconfiguredTitle")
 
 
 @pytest.fixture(autouse=True)

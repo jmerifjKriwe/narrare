@@ -27,7 +27,15 @@ from sqlalchemy import select
 
 from app.api.main import app
 from app.capabilities.settings.embedding_service import EmbeddingService
-from app.capabilities.settings.schemas import EmbeddingProfileCreate, EmbeddingProfileUpdate
+from app.capabilities.settings.schemas import (
+    EmbeddingNotReadyBody,
+    EmbeddingProbeLicenseBody,
+    EmbeddingProbeRefusalBody,
+    EmbeddingProfileCreate,
+    EmbeddingProfileUpdate,
+    SettingsErrorRead,
+    SettingsValidationBody,
+)
 from app.kernel.auth import LOCAL_USER_ID
 from app.kernel.contracts.knowledge import Document
 from app.kernel.db.session import Session
@@ -48,6 +56,8 @@ from app.kernel.testing.vendor import (
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Generator, Iterator
+
+    from pydantic import BaseModel
 
 TEST_CATALOG = (
     Path(__file__).resolve().parents[3] / "kernel" / "testing" / "assets" / "test-catalog.json"
@@ -73,6 +83,20 @@ pytestmark = pytest.mark.timeout(30)
 def _file_pin(row: dict[str, Any], path: str) -> dict[str, Any]:
     """One file's pin record out of a catalog row's ``files`` list."""
     return next(file for file in row["files"] if file["path"] == path)
+
+
+SPEC = app.openapi()
+
+
+def _assert_declared(path: str, status: int, body: object, model: type[BaseModel]) -> None:
+    """The actual body validates against the schema this status declares (#1264)."""
+    schema = SPEC["paths"][path]["post"]["responses"][str(status)]["content"]["application/json"][
+        "schema"
+    ]
+    refs = schema.get("anyOf", [schema])
+    names = {ref["$ref"].rsplit("/", 1)[-1] for ref in refs}
+    assert model.__name__ in names, f"POST {path} {status} declares {names}"
+    model.model_validate(body)
 
 
 def _onnx_values(**overrides: object) -> dict[str, object]:
@@ -305,6 +329,12 @@ async def test_a_failed_catalog_activation_leaves_the_previous_profile_active(
     (tmp_model_dir / ENTRY_ID / "model.onnx").write_bytes(b"not a graph")
     response = await client.post(f"/api/settings/embedding-catalog/{ENTRY_ID}/activate", json={})
     assert response.status_code == 422
+    _assert_declared(
+        "/api/settings/embedding-catalog/{entry_id}/activate",
+        422,
+        response.json(),
+        EmbeddingProbeRefusalBody,
+    )
     body = await _list(client)
     assert body[0]["is_active"] is True
     assert body[0]["last_check_ok"] is None
@@ -320,6 +350,12 @@ async def test_a_gated_entry_refuses_activation_until_the_licence_is_accepted(
     )
     assert response.status_code == 422
     assert "gated" in response.text and "licence" in response.text
+    _assert_declared(
+        "/api/settings/embedding-catalog/{entry_id}/activate",
+        422,
+        response.json(),
+        EmbeddingProbeLicenseBody,
+    )
 
 
 async def test_an_unpinned_entry_refuses_activation_naming_the_catalog(
@@ -329,12 +365,24 @@ async def test_an_unpinned_entry_refuses_activation_naming_the_catalog(
     response = await client.post("/api/settings/embedding-catalog/unpinned-test/activate", json={})
     assert response.status_code == 422
     assert "NARRE_EMBEDDING_CATALOG" in response.text
+    _assert_declared(
+        "/api/settings/embedding-catalog/{entry_id}/activate",
+        422,
+        response.json(),
+        EmbeddingProbeRefusalBody,
+    )
 
 
 async def test_an_unknown_entry_answers_404(client: AsyncClient, test_catalog: None) -> None:
     """An activation for an entry no catalog carries is the scoped absence."""
     response = await client.post("/api/settings/embedding-catalog/nope/activate", json={})
     assert response.status_code == 404 and "nope" in response.text
+    _assert_declared(
+        "/api/settings/embedding-catalog/{entry_id}/activate",
+        404,
+        response.json(),
+        SettingsErrorRead,
+    )
 
 
 async def test_an_absent_entry_refuses_activation_naming_the_state_and_the_files(
@@ -346,6 +394,12 @@ async def test_an_absent_entry_refuses_activation_naming_the_state_and_the_files
     assert response.status_code == 409
     assert "absent" in response.text
     assert "model.onnx" in response.text and "tokenizer.json" in response.text
+    _assert_declared(
+        "/api/settings/embedding-catalog/{entry_id}/activate",
+        409,
+        response.json(),
+        EmbeddingNotReadyBody,
+    )
 
 
 async def test_a_downloaded_gated_entry_activates_and_copies_the_acceptance(
@@ -880,6 +934,9 @@ async def test_an_unknown_catalogue_entry_answers_404(
     )
     assert response.status_code == 404
     assert "nope" in response.text
+    _assert_declared(
+        "/api/settings/embedding-profiles/probe", 404, response.json(), SettingsErrorRead
+    )
 
 
 async def test_an_unpinned_catalogue_entry_refuses_naming_the_catalog(
@@ -891,6 +948,9 @@ async def test_an_unpinned_catalogue_entry_refuses_naming_the_catalog(
     )
     assert response.status_code == 422
     assert "NARRE_EMBEDDING_CATALOG" in response.text
+    _assert_declared(
+        "/api/settings/embedding-profiles/probe", 422, response.json(), EmbeddingProbeRefusalBody
+    )
 
 
 async def test_a_gated_catalogue_entry_refuses_the_licence(
@@ -902,6 +962,9 @@ async def test_a_gated_catalogue_entry_refuses_the_licence(
     )
     assert response.status_code == 422
     assert response.json()["detail"]["license_id"] == "gated"
+    _assert_declared(
+        "/api/settings/embedding-profiles/probe", 422, response.json(), EmbeddingProbeLicenseBody
+    )
 
 
 async def test_a_not_downloaded_catalogue_entry_refuses_not_ready(
@@ -915,6 +978,9 @@ async def test_a_not_downloaded_catalogue_entry_refuses_not_ready(
     detail = response.json()["detail"]
     assert detail["state"] == "absent"
     assert "model.onnx" in detail["problems"][1] and "tokenizer.json" in detail["problems"][0]
+    _assert_declared(
+        "/api/settings/embedding-profiles/probe", 409, response.json(), EmbeddingNotReadyBody
+    )
 
 
 async def test_a_broken_graph_refuses_the_catalogue_probe_as_a_422(
@@ -932,5 +998,31 @@ async def test_a_broken_graph_refuses_the_catalogue_probe_as_a_422(
     )
     assert response.status_code == 422
     assert isinstance(response.json()["detail"], str) and response.json()["detail"]
+    _assert_declared(
+        "/api/settings/embedding-profiles/probe", 422, response.json(), EmbeddingProbeRefusalBody
+    )
     rows = await _list(client)
     assert rows == []
+
+
+async def test_the_malformed_probe_and_activation_422s_are_declared(
+    client: AsyncClient, test_catalog: None
+) -> None:
+    """Framework validation items carry input/ctx — the declared item keys."""
+    declared = SPEC["components"]["schemas"]["SettingsValidationItem"]["properties"]
+    assert set(declared) == {"loc", "msg", "type", "input", "ctx"}
+    cases: list[tuple[str, str, dict[str, object]]] = [
+        ("/api/settings/embedding-profiles/probe", "/api/settings/embedding-profiles/probe", {}),
+        (
+            "/api/settings/embedding-catalog/{entry_id}/activate",
+            f"/api/settings/embedding-catalog/{ENTRY_ID}/activate",
+            {"name": 123},
+        ),
+    ]
+    for spec_path, path, body in cases:
+        response = await client.post(path, json=body)
+        assert response.status_code == 422, response.text
+        _assert_declared(spec_path, 422, response.json(), SettingsValidationBody)
+        for item in response.json()["detail"]:
+            assert set(item) <= {"loc", "msg", "type", "input", "ctx"}
+            assert "input" in item

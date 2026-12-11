@@ -9,20 +9,30 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.capabilities.knowledge.schemas import (
     AcceptRead,
     ConsistencyAccepted,
+    DocumentEmptyBody,
     DocumentRead,
+    DocumentRefusalBody,
     EmbeddingStateRead,
     EntityCreate,
+    EntityInvalidRefusalBody,
     EntityMerge,
     EntityRead,
     EntityUpdate,
     ExtractionAccepted,
     ExtractionRequest,
     FindingRead,
+    JobLaneBusyBody,
+    KeyUnavailableBody,
+    KnowledgeErrorRead,
+    KnowledgeValidationBody,
+    LlmNotConfiguredBody,
     ReembedAccepted,
     RelationCreate,
     RelationPatch,
     RelationRead,
+    RelationRowRefusalBody,
     SearchHit,
+    SearchRefusalBody,
     SearchRequest,
     SkippedRelationRead,
     SuggestionRead,
@@ -83,7 +93,11 @@ def _embedding_service(
 EmbeddingServiceDep = Annotated[KnowledgeService, Depends(_embedding_service)]
 
 
-@router.get("/embedding", response_model=EmbeddingStateRead)
+@router.get(
+    "/embedding",
+    response_model=EmbeddingStateRead,
+    responses={500: {"description": "A server fault answers 500, with no body the client reads"}},
+)
 async def embedding_state(service: ServiceDep) -> EmbeddingStateRead:
     """The corpus's position: which generation serves, how many documents
     sit outside it, and where the last re-embed job stands. The settings
@@ -92,7 +106,11 @@ async def embedding_state(service: ServiceDep) -> EmbeddingStateRead:
     return EmbeddingStateRead.model_validate(await service.embedding_state())
 
 
-@router.get("/documents", response_model=list[DocumentRead])
+@router.get(
+    "/documents",
+    response_model=list[DocumentRead],
+    responses={500: {"description": "A server fault answers 500, with no body the client reads"}},
+)
 async def list_documents(service: ServiceDep) -> list[DocumentRead]:
     state = await service.embedding_state()
     return [
@@ -105,7 +123,23 @@ async def list_documents(service: ServiceDep) -> list[DocumentRead]:
     ]
 
 
-@router.post("/documents", response_model=DocumentRead, status_code=201)
+@router.post(
+    "/documents",
+    response_model=DocumentRead,
+    status_code=201,
+    responses={
+        409: {
+            "model": KnowledgeErrorRead | DocumentRefusalBody,
+            "description": "Setup required, a generation mismatch, or no embedding model serves",
+        },
+        413: {"model": KnowledgeErrorRead, "description": "Document too large"},
+        422: {
+            "model": KnowledgeValidationBody | KnowledgeErrorRead | DocumentEmptyBody,
+            "description": "A framework field list, a sentence, or the empty-document refusal",
+        },
+        500: {"description": "A server fault answers 500, with no body the client reads"},
+    },
+)
 async def upload_document(
     service: EmbeddingServiceDep,
     file: Annotated[UploadFile, File()],
@@ -141,7 +175,11 @@ async def upload_document(
     return DocumentRead.of(document, await service.chunk_count(document.id), stale=False)
 
 
-@router.delete("/documents/{document_id}", status_code=204)
+@router.delete(
+    "/documents/{document_id}",
+    status_code=204,
+    responses={500: {"description": "A server fault answers 500, with no body the client reads"}},
+)
 async def delete_document(document_id: UUID, service: ServiceDep) -> None:
     """Delete a document. Its chunks' foreign key cascades: the passages go
     with the row, and search cannot find its text again.
@@ -154,7 +192,17 @@ async def delete_document(document_id: UUID, service: ServiceDep) -> None:
         raise HTTPException(status_code=404, detail="document not found") from None
 
 
-@router.post("/reembed", response_model=ReembedAccepted, status_code=202)
+@router.post(
+    "/reembed",
+    response_model=ReembedAccepted,
+    status_code=202,
+    responses={
+        409: {
+            "model": JobLaneBusyBody,
+            "description": "A re-embed already holds the lane, naming its job",
+        }
+    },
+)
 async def reembed(service: EmbeddingServiceDep) -> ReembedAccepted:
     """Enqueue the re-embed: the job moves the corpus into the active
     generation; poll ``GET /api/jobs/{job_id}`` — the row's state and the
@@ -184,7 +232,18 @@ async def reembed(service: EmbeddingServiceDep) -> ReembedAccepted:
     return ReembedAccepted(job_id=job.id)
 
 
-@router.post("/search", response_model=list[SearchHit])
+@router.post(
+    "/search",
+    response_model=list[SearchHit],
+    responses={
+        409: {"model": SearchRefusalBody, "description": "The corpus cannot serve the search"},
+        503: {
+            "model": SearchRefusalBody,
+            "description": "The active profile's key cannot be produced",
+        },
+        500: {"description": "A server fault answers 500, with no body the client reads"},
+    },
+)
 async def search(payload: SearchRequest, service: EmbeddingServiceDep) -> list[SearchHit]:
     try:
         hits = await service.search(payload.query, payload.limit)
@@ -207,7 +266,17 @@ async def search(payload: SearchRequest, service: EmbeddingServiceDep) -> list[S
     ]
 
 
-@router.post("/extraction/{novel_id}", response_model=ExtractionAccepted, status_code=202)
+@router.post(
+    "/extraction/{novel_id}",
+    response_model=ExtractionAccepted,
+    status_code=202,
+    responses={
+        409: {
+            "model": KnowledgeErrorRead | LlmNotConfiguredBody | JobLaneBusyBody,
+            "description": "Setup required, no model serves, or the lane already holds a job",
+        },
+    },
+)
 async def start_extraction(
     novel_id: UUID, payload: ExtractionRequest, service: ServiceDep
 ) -> ExtractionAccepted:
@@ -250,7 +319,11 @@ async def start_extraction(
     return ExtractionAccepted(job_id=job.id)
 
 
-@router.get("/novels/{novel_id}/entities", response_model=list[EntityRead])
+@router.get(
+    "/novels/{novel_id}/entities",
+    response_model=list[EntityRead],
+    responses={500: {"description": "A server fault answers 500, with no body the client reads"}},
+)
 async def list_entities(
     novel_id: UUID,
     service: ServiceDep,
@@ -270,7 +343,11 @@ async def list_entities(
     return [EntityRead.model_validate(entity) for entity in entities]
 
 
-@router.get("/novels/{novel_id}/suggestions", response_model=list[SuggestionRead])
+@router.get(
+    "/novels/{novel_id}/suggestions",
+    response_model=list[SuggestionRead],
+    responses={500: {"description": "A server fault answers 500, with no body the client reads"}},
+)
 async def list_suggestions(
     novel_id: UUID,
     service: ServiceDep,
@@ -287,7 +364,16 @@ async def list_suggestions(
     return [SuggestionRead.model_validate(suggestion) for suggestion in suggestions]
 
 
-@router.post("/suggestions/{suggestion_id}/accept", response_model=AcceptRead)
+@router.post(
+    "/suggestions/{suggestion_id}/accept",
+    response_model=AcceptRead,
+    responses={
+        409: {
+            "model": KnowledgeErrorRead,
+            "description": "Suggestion already reviewed, or a relation that exists already",
+        }
+    },
+)
 async def accept_suggestion(suggestion_id: UUID, service: ServiceDep) -> AcceptRead:
     """Accept: the entity is created, its proposed relations placed, and the
     suggestion consumed, once.
@@ -333,7 +419,21 @@ async def discard_suggestion(suggestion_id: UUID, service: ServiceDep) -> Sugges
     return SuggestionRead.model_validate(suggestion)
 
 
-@router.post("/consistency/{novel_id}", response_model=ConsistencyAccepted, status_code=202)
+@router.post(
+    "/consistency/{novel_id}",
+    response_model=ConsistencyAccepted,
+    status_code=202,
+    responses={
+        409: {
+            "model": KnowledgeErrorRead | LlmNotConfiguredBody | JobLaneBusyBody,
+            "description": "Setup required, no model serves, or the lane already holds a job",
+        },
+        503: {
+            "model": KeyUnavailableBody,
+            "description": "The serving profile's key cannot be produced",
+        },
+    },
+)
 async def start_consistency(novel_id: UUID, service: ServiceDep) -> ConsistencyAccepted:
     """Enqueue the whole-novel consistency check. The worker does the rest;
     poll ``GET /api/jobs/{job_id}`` — the row's state is the answer.
@@ -372,7 +472,11 @@ async def start_consistency(novel_id: UUID, service: ServiceDep) -> ConsistencyA
     return ConsistencyAccepted(job_id=job.id)
 
 
-@router.get("/novels/{novel_id}/findings", response_model=list[FindingRead])
+@router.get(
+    "/novels/{novel_id}/findings",
+    response_model=list[FindingRead],
+    responses={500: {"description": "A server fault answers 500, with no body the client reads"}},
+)
 async def list_findings(
     novel_id: UUID,
     service: ServiceDep,
@@ -390,7 +494,11 @@ async def list_findings(
     return list(findings)
 
 
-@router.post("/findings/{finding_id}/acknowledge", response_model=FindingRead)
+@router.post(
+    "/findings/{finding_id}/acknowledge",
+    response_model=FindingRead,
+    responses={409: {"model": KnowledgeErrorRead, "description": "Finding already reviewed"}},
+)
 async def acknowledge_finding(finding_id: UUID, service: ServiceDep) -> FindingRead:
     """Acknowledge: the finding is consumed — seen, the text stays as it is.
 
@@ -406,7 +514,11 @@ async def acknowledge_finding(finding_id: UUID, service: ServiceDep) -> FindingR
     return finding
 
 
-@router.post("/findings/{finding_id}/dismiss", response_model=FindingRead)
+@router.post(
+    "/findings/{finding_id}/dismiss",
+    response_model=FindingRead,
+    responses={409: {"model": KnowledgeErrorRead, "description": "Finding already reviewed"}},
+)
 async def dismiss_finding(finding_id: UUID, service: ServiceDep) -> FindingRead:
     """Dismiss a finding and return its composed read with status dismissed.
 
@@ -421,7 +533,18 @@ async def dismiss_finding(finding_id: UUID, service: ServiceDep) -> FindingRead:
     return finding
 
 
-@router.post("/entities", response_model=EntityRead, status_code=201)
+@router.post(
+    "/entities",
+    response_model=EntityRead,
+    status_code=201,
+    responses={
+        422: {
+            "model": KnowledgeValidationBody | RelationRowRefusalBody | EntityInvalidRefusalBody,
+            "description": "A framework field list, or a coded refusal naming its row or field",
+        },
+        500: {"description": "A server fault answers 500, with no body the client reads"},
+    },
+)
 async def create_entity(payload: EntityCreate, service: ServiceDep) -> EntityRead:
     """Create an entity by hand, with its relation lines, in one transaction.
 
@@ -467,7 +590,11 @@ async def create_entity(payload: EntityCreate, service: ServiceDep) -> EntityRea
     return EntityRead.model_validate(entity)
 
 
-@router.patch("/entities/{entity_id}", response_model=EntityRead)
+@router.patch(
+    "/entities/{entity_id}",
+    response_model=EntityRead,
+    responses={500: {"description": "A server fault answers 500, with no body the client reads"}},
+)
 async def update_entity(entity_id: UUID, payload: EntityUpdate, service: ServiceDep) -> EntityRead:
     """Correct an entity by hand: only the fields the body carries change.
 
@@ -484,7 +611,11 @@ async def update_entity(entity_id: UUID, payload: EntityUpdate, service: Service
     return EntityRead.model_validate(entity)
 
 
-@router.delete("/entities/{entity_id}", status_code=204)
+@router.delete(
+    "/entities/{entity_id}",
+    status_code=204,
+    responses={500: {"description": "A server fault answers 500, with no body the client reads"}},
+)
 async def delete_entity(entity_id: UUID, service: ServiceDep) -> None:
     """Delete an entity. Its relations' foreign keys cascade: the edges go
     with the row.
@@ -497,7 +628,11 @@ async def delete_entity(entity_id: UUID, service: ServiceDep) -> None:
         raise HTTPException(status_code=404, detail="entity not found") from None
 
 
-@router.get("/novels/{novel_id}/relations", response_model=list[RelationRead])
+@router.get(
+    "/novels/{novel_id}/relations",
+    response_model=list[RelationRead],
+    responses={500: {"description": "A server fault answers 500, with no body the client reads"}},
+)
 async def list_novel_relations(novel_id: UUID, service: ServiceDep) -> list[RelationRead]:
     """The novel's whole relation set, oldest first — the graph canvas's one
     read call instead of a per-entity fan-out.
@@ -525,7 +660,12 @@ async def list_relations(entity_id: UUID, service: ServiceDep) -> list[RelationR
     return [RelationRead.model_validate(relation) for relation in relations]
 
 
-@router.post("/entities/{entity_id}/relations", response_model=RelationRead, status_code=201)
+@router.post(
+    "/entities/{entity_id}/relations",
+    response_model=RelationRead,
+    status_code=201,
+    responses={409: {"model": KnowledgeErrorRead, "description": "This relation exists already"}},
+)
 async def add_relation(
     entity_id: UUID, payload: RelationCreate, service: ServiceDep
 ) -> RelationRead:
@@ -554,7 +694,11 @@ async def add_relation(
     return RelationRead.model_validate(relation)
 
 
-@router.patch("/relations/{relation_id}", response_model=RelationRead)
+@router.patch(
+    "/relations/{relation_id}",
+    response_model=RelationRead,
+    responses={409: {"model": KnowledgeErrorRead, "description": "This relation exists already"}},
+)
 async def update_relation(
     relation_id: UUID, payload: RelationPatch, service: ServiceDep
 ) -> RelationRead:
@@ -593,7 +737,11 @@ async def delete_relation(relation_id: UUID, service: ServiceDep) -> None:
         raise HTTPException(status_code=404, detail="relation not found") from None
 
 
-@router.post("/entities/{entity_id}/merge", response_model=EntityRead)
+@router.post(
+    "/entities/{entity_id}/merge",
+    response_model=EntityRead,
+    responses={500: {"description": "A server fault answers 500, with no body the client reads"}},
+)
 async def merge_entity(entity_id: UUID, payload: EntityMerge, service: ServiceDep) -> EntityRead:
     """Fold this entity into another: the target survives, the source is
     deleted, and the source's edges re-point and its fields fold into the

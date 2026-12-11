@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING
 import pytest
 from playwright.sync_api import Page, expect
 
-from app.capabilities.knowledge.e2e.conftest import (
+from app.capabilities.knowledge.e2e.helpers import (
     BOOT_TIMEOUT,
     add_relation,
     create_chapter,
@@ -33,6 +33,7 @@ from app.capabilities.knowledge.e2e.conftest import (
 )
 from app.kernel.testing.a11y import assert_accessible
 from app.kernel.testing.stack import WEB_URL
+from app.kernel.testing.texts import t
 
 if TYPE_CHECKING:
     from app.kernel.testing.stack import Stack
@@ -116,7 +117,7 @@ def test_the_graph_draws_the_deterministic_web(page: Page, installed: Stack) -> 
     expect(page.get_by_test_id("graph-legend")).to_contain_text("3 Entitäten • 2 Relationen")
     # The cards carry the rows' own facts: name, type, the body's first line.
     mira = page.get_by_test_id("graph-node").filter(has_text="Mira")
-    expect(mira).to_contain_text("Figur")
+    expect(mira).to_contain_text(t("knowledge.type.character"))
     expect(mira).to_contain_text("Mira appears in the chapter.")
     expect(page.get_by_test_id("graph-edge").nth(0)).to_have_attribute(
         "aria-label", "Kavic → Vulkan, Verbunden mit"
@@ -196,7 +197,7 @@ def test_the_type_filter_and_name_search_narrow_the_web(page: Page, installed: S
     page.get_by_test_id("graph-search").fill("mira")
     expect(page.get_by_test_id("graph-no-results")).to_be_visible()
     page.get_by_test_id("graph-no-results").get_by_role(
-        "button", name="Filter zurücksetzen"
+        "button", name=t("knowledge.graph.clearFilters")
     ).click()
     expect(nodes).to_have_count(3)
     expect(page.get_by_test_id("graph-search")).to_have_value("")
@@ -239,11 +240,11 @@ def test_the_edge_speaks_to_the_keyboard(page: Page, installed: Stack) -> None:
     popover = page.get_by_test_id("edge-popover")
     expect(popover).to_be_visible()
     expect(popover).to_contain_text("Kavic → Vulkan")
-    expect(popover).to_contain_text("Verbunden mit")
-    expect(popover).to_contain_text("Keine Notiz hinterlegt.")
+    expect(popover).to_contain_text(t("knowledge.relation.related_to"))
+    expect(popover).to_contain_text(t("knowledge.graph.edgeNoNote"))
     # Opening hands the focus to the dialog's own control, and Tab cannot
     # leave the open dialog (#1018).
-    close = popover.get_by_role("button", name="Notiz schließen")
+    close = popover.get_by_role("button", name=t("knowledge.graph.closeNote"))
     expect(close).to_be_focused()
     page.keyboard.press("Tab")
     expect(close).to_be_focused()
@@ -260,7 +261,7 @@ def test_the_edge_speaks_to_the_keyboard(page: Page, installed: Stack) -> None:
     page.keyboard.press("Enter")
     expect(popover).to_contain_text("Mira → Kavic")
     expect(popover).to_contain_text(EDGE_NOTE)
-    page.get_by_role("button", name="Notiz schließen").click()
+    page.get_by_role("button", name=t("knowledge.graph.closeNote")).click()
     expect(popover).to_have_count(0)
     assert page.evaluate("document.activeElement?.getAttribute('data-edge-id')") == second_id
 
@@ -276,12 +277,12 @@ def test_a_node_opens_its_dossier_and_the_edit_is_real(page: Page, installed: St
     dossier = page.get_by_test_id("entity-dossier")
     expect(dossier).to_be_visible()
     expect(dossier.get_by_role("heading", name="Kavic")).to_be_visible()
-    expect(dossier).to_contain_text("Ort")
+    expect(dossier).to_contain_text(t("knowledge.type.location"))
     expect(dossier).to_contain_text("Kavic appears in the chapter.")
     # The invented status stays a neutral gap row; the excerpts gap stands.
-    expect(dossier).to_contain_text("Status")
-    expect(dossier.get_by_text("Manuskript-Fundstellen").locator("..")).to_contain_text(
-        "Noch nicht verfügbar."
+    expect(dossier).to_contain_text(t("knowledge.dossier.status"))
+    expect(dossier.get_by_text(t("knowledge.dossier.excerpts")).locator("..")).to_contain_text(
+        t("knowledge.dossier.excerptsGap")
     )
     # Both real edges, both directions — the other end named as a door. The
     # select door's name STARTS with the end's name; the edit/delete
@@ -295,7 +296,7 @@ def test_a_node_opens_its_dossier_and_the_edit_is_real(page: Page, installed: St
     relations.get_by_role("button", name=re.compile(r"^Mira")).click()
     expect(dossier.get_by_role("heading", name="Mira")).to_be_visible()
     # The close folds the panel and clears the URL's selection.
-    page.get_by_role("button", name="Dossier schließen").click()
+    page.get_by_role("button", name=t("knowledge.dossier.close")).click()
     expect(dossier).to_have_count(0)
     expect(page).to_have_url(f"{BASE}/novels/{novel_id}/knowledge/graph")
 
@@ -303,10 +304,10 @@ def test_a_node_opens_its_dossier_and_the_edit_is_real(page: Page, installed: St
     page.get_by_test_id("graph-node").filter(has_text="Vulkan").get_by_role("button").click()
     expect(dossier.get_by_role("heading", name="Vulkan")).to_be_visible()
     page.locator("#dossier-edit").click()
-    dialog = page.get_by_role("dialog", name="Entität bearbeiten")
+    dialog = page.get_by_role("dialog", name=t("knowledge.crud.editEntityTitle"))
     expect(dialog).to_be_visible()
-    dialog.get_by_label("Name").fill("Vulkanbund")
-    dialog.get_by_role("button", name="Speichern").click()
+    dialog.get_by_label(t("knowledge.crud.nameLabel")).fill("Vulkanbund")
+    dialog.get_by_role("button", name=t("knowledge.crud.save")).click()
     expect(dialog).to_have_count(0)
     expect(dossier.get_by_role("heading", name="Vulkanbund")).to_be_visible()
     expect(page.get_by_test_id("graph-node").filter(has_text="Vulkanbund")).to_be_visible()

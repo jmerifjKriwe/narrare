@@ -29,6 +29,82 @@ class SetupStatus(BaseModel):
     complete: bool
 
 
+class SetupErrorRead(BaseModel):
+    """The setup refusals' wire body: ``HTTPException`` nests its sentence
+    under ``detail`` — the already-complete 409 and the key-store 503 are
+    this shape, never a bare string."""
+
+    detail: str
+
+
+class SetupNotReadyDetail(BaseModel):
+    """The not-ready entry's facts: the sentence, the install state and one
+    problem per missing file — the 409 names every gap, never a bare word."""
+
+    detail: str
+    state: str
+    problems: list[str]
+
+
+class SetupNotReadyRead(BaseModel):
+    """The not-ready 409's wire body: the facts nested under ``detail``, as
+    every ``HTTPException`` body is — beside the already-complete sentence
+    the same status answers with."""
+
+    detail: SetupNotReadyDetail
+
+
+class SetupValidationItem(BaseModel):
+    """One of the framework's request-validation failures, mirrored so the
+    setup call's documented 422 union covers the field list its gate refusals
+    answer with (the settings capability's validation-item pattern). The
+    framework adds ``input`` (and ``ctx`` for value errors) to its items."""
+
+    loc: list[str | int]
+    msg: str
+    type: str
+    input: Any = None
+    ctx: dict[str, Any] | None = None
+
+
+class SetupValidationBody(BaseModel):
+    """The field-list refusal's wire body: the gate's per-field refusals and
+    the framework's own validation failures share this one shape."""
+
+    detail: list[SetupValidationItem]
+
+
+class SetupLicenseRefusal(BaseModel):
+    """The licence refusal's facts: the sentence and the gated entry's licence
+    id — the id names the acceptance the wizard's catalogue card must carry."""
+
+    detail: str
+    license_id: str
+
+
+class SetupLicenseBody(BaseModel):
+    """The licence refusal's wire body: the facts nested under ``detail``, as
+    every ``HTTPException`` body is."""
+
+    detail: SetupLicenseRefusal
+
+
+class SetupJobLaneBusyDetail(BaseModel):
+    """The installation lane's refusal facts: the code and the running job —
+    the coded detail the wizard localizes (the settings and knowledge
+    capabilities' own copies declare the same shape)."""
+
+    code: Literal["job-lane-busy"]
+    job_id: UUID
+
+
+class SetupJobLaneBusyBody(BaseModel):
+    """The busy-lane refusal's wire body: the facts nested under ``detail``,
+    as every ``HTTPException`` body is."""
+
+    detail: SetupJobLaneBusyDetail
+
+
 class SetupRequest(BaseModel):
     novel_title: str = Field(min_length=1, max_length=200)
     # A demo slug imports that bundled archive instead of the blank novel.

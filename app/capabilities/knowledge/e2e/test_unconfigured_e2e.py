@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING
 import pytest
 from playwright.sync_api import Page, expect
 
-from app.capabilities.knowledge.e2e.conftest import (
+from app.capabilities.knowledge.e2e.helpers import (
     BOOT_TIMEOUT,
     DATABASE,
     complete_setup,
@@ -25,6 +25,7 @@ from app.capabilities.knowledge.e2e.conftest import (
 )
 from app.kernel.testing.db_rows import reset
 from app.kernel.testing.stack import WEB_URL
+from app.kernel.testing.texts import t
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -36,15 +37,9 @@ pytestmark = [pytest.mark.e2e, pytest.mark.timeout(240)]
 BASE = WEB_URL
 
 # The shared catalogs' de-DE text (i18n/de.json).
-EMBEDDING_NOT_CONFIGURED = (
-    "Für diese Aufgabe ist noch kein Embedding-Modell eingerichtet. "
-    "Der Weg führt über Einstellungen → KI-Regeln."
-)
-LLM_NOT_CONFIGURED = (
-    "Für diese Aufgabe ist noch kein Textmodell eingerichtet. "
-    "Der Weg führt über Einstellungen → KI-Regeln."
-)
-AI_SETUP = "KI-Regeln öffnen"
+EMBEDDING_NOT_CONFIGURED = t("errors.embeddingNotConfigured")
+LLM_NOT_CONFIGURED = t("errors.llmNotConfigured")
+AI_SETUP = t("errors.aiSetup")
 
 UPLOAD_PROSE = "Mira und Kavic im Hafen. Der Leuchtturm schwieg."
 EXTRACTION_PROSE = "Mira ist 34. Mira trifft Kavic."
@@ -58,7 +53,9 @@ def _goto_sources(page: Page, novel_id: str) -> None:
 def _open_dock(page: Page, novel_id: str) -> None:
     """The workspace's Wissen tab — the dock registry's own door."""
     page.goto(f"{BASE}/novels/{novel_id}")
-    page.get_by_role("group", name="Dock-Ansichten").get_by_role("button", name="Wissen").click()
+    page.get_by_role("group", name=t("writing.workspace.dock.tabs")).get_by_role(
+        "button", name=t("knowledge.dockTitle")
+    ).click()
     expect(page.get_by_test_id("knowledge-dock")).to_be_visible()
 
 
@@ -88,7 +85,7 @@ def test_an_upload_and_an_extraction_on_a_bare_instance_show_the_notice(
     )
 
     _open_dock(page, novel_id)
-    page.get_by_role("button", name="Kapitel extrahieren").click()
+    page.get_by_role("button", name=t("knowledge.dock.extract")).click()
     dock = page.get_by_test_id("knowledge-dock")
     alert = dock.get_by_role("alert")
     expect(alert).to_contain_text(LLM_NOT_CONFIGURED)

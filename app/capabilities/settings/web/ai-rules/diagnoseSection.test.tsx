@@ -19,23 +19,17 @@ vi.mock("@shell/lib/api/client", () => ({
   client: { GET: vi.fn(), POST: vi.fn(), PATCH: vi.fn(), PUT: vi.fn(), DELETE: vi.fn() },
 }));
 
-import { client } from "@shell/lib/api/client";
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
+import { apiMock, reply } from "@shell/lib/test/api";
 import { de } from "@shell/lib/test/catalogs";
+import { settings } from "@shell/lib/test/fixtures";
 
 import { DiagnoseSection } from "./diagnoseSection";
 
-const api = client as unknown as Record<
-  "GET" | "POST" | "PATCH" | "PUT" | "DELETE",
-  ReturnType<typeof vi.fn>
->;
+const api = apiMock();
 
 configure({ asyncUtilTimeout: 5000 });
-
-function ok(status = 200): Response {
-  return new Response(null, { status });
-}
 
 /** The driver read's answer — flipped per case, so a switch write's
  *  invalidation re-asks the mock and the card follows the new word. The
@@ -52,10 +46,13 @@ function scriptReads() {
   api.GET.mockImplementation(async (path: string) => {
     requests.push(`GET ${path}`);
     if (path === "/api/settings/driver") {
-      return { data: { kind: driverKind, fakeAllowed: driverKind !== "unconfigured" }, response: ok() };
+      return reply.get("/api/settings/driver", 200, {
+        kind: driverKind,
+        fakeAllowed: driverKind !== "unconfigured",
+      });
     }
     if (path === "/api/settings") {
-      return { data: { locale: "de" }, response: ok() };
+      return reply.get("/api/settings", 200, settings({ locale: "de" }));
     }
     throw new Error(`unexpected GET: ${path}`);
   });
@@ -83,7 +80,7 @@ beforeEach(() => {
   scriptReads();
   api.PATCH.mockImplementation(async (path: string) => {
     requests.push(`PATCH ${path}`);
-    return { data: {}, response: ok() };
+    return reply.patch("/api/settings", 200, settings());
   });
   localStorage.clear();
   applyLocale("de");
@@ -255,11 +252,7 @@ describe("the switch's two directions", () => {
   });
 
   it("a refused write appears in the usual notice form, and the switch keeps its truth", async () => {
-    api.PATCH.mockResolvedValue({
-      data: undefined,
-      error: { detail: "refused" },
-      response: new Response(null, { status: 409 }),
-    });
+    api.PATCH.mockResolvedValue(reply.patch("/api/settings", 409, { detail: "refused" }));
     driverKind = "disabled";
     renderSection();
     fireEvent.click(await screen.findByTestId("ai-master-switch"));

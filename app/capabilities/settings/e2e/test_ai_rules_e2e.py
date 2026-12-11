@@ -28,7 +28,7 @@ from typing import TYPE_CHECKING
 import pytest
 from playwright.sync_api import Page, expect
 
-from app.capabilities.settings.e2e.conftest import (
+from app.capabilities.settings.e2e.helpers import (
     await_assignments,
     await_tasks,
     create_default_model,
@@ -46,6 +46,7 @@ from app.capabilities.settings.e2e.conftest import (
 )
 from app.kernel.testing.a11y import assert_accessible
 from app.kernel.testing.stack import WEB_URL
+from app.kernel.testing.texts import t
 
 if TYPE_CHECKING:
     from app.kernel.testing.stack import Stack
@@ -55,30 +56,30 @@ pytestmark = [pytest.mark.e2e, pytest.mark.timeout(240)]
 BASE = WEB_URL
 
 # The catalog's own words, pinned where a leg leans on them (de-DE context).
-HUB_LABEL = "Einstellungen Navigation"
-GENERAL = "Allgemein"
-AI_RULES = "KI-Regeln"
-ATELIER = "Atelier"
-SETTINGS_LABEL = "Einstellungen"
-SHELF_LABEL = "Das Bücherregal"
-PROVIDERS_HEADING = "1. Provider & Schnittstellen"
-CREATE_SUBMIT = "+ Provider anlegen"
+HUB_LABEL = t("shell.hub.label")
+GENERAL = t("shell.hub.general")
+AI_RULES = t("shell.hub.aiRules")
+ATELIER = t("shell.topbar.atelier")
+SETTINGS_LABEL = t("shell.nav.settings")
+SHELF_LABEL = t("shell.topbar.shelf")
+PROVIDERS_HEADING = t("settings.ai.section.providers")
+CREATE_SUBMIT = t("settings.ai.create.submit")
 KEY_ONCE_NOTE = re.compile(r"nur jetzt sichtbar")
-DONE = "Fertig"
-FAKE_TILE = "100 % lokal"
-OFFLINE_TITLE = "Standard: Offline-Betrieb"
-NO_ACTION = "Keine Aktion erforderlich · Aktiv"
-TEST_BUTTON = "Verbindung testen"
+DONE = t("settings.ai.created.done")
+FAKE_TILE = t("settings.ai.stat.localValue")
+OFFLINE_TITLE = t("settings.ai.diag.fakeTitle")
+NO_ACTION = t("settings.ai.diag.noAction")
+TEST_BUTTON = t("settings.ai.models.test")
 TEST_OK = re.compile(r"Test bestanden · \d[\d.]* ms")
-FAKE_MARK = "Offline-Treiber"
+FAKE_MARK = t("settings.ai.task.fakeMark")
 EFFECTIVE_4096 = "Effektiv: 4.096 Tok."
 EFFECTIVE_8192 = "Effektiv: 8.192 Tok."
-CAPPED_NOTE = "* am Modell-Deckel begrenzt"
-MODEL_LABEL = "Zugewiesenes Modell"
-PROFILE_LABEL = "Ausgabe-Profil"
+CAPPED_NOTE = t("settings.ai.task.capped")
+MODEL_LABEL = t("settings.ai.task.model")
+PROFILE_LABEL = t("settings.ai.task.profile")
 PROFILE_DISABLED_NOTE = re.compile(r"Ein Ausgabe-Profil speichert mit der Modell-Zuweisung")
-AUDIT_BADGE = "Prüfaufgabe"
-REFUSED = "Das Atelier hat diese Änderung abgelehnt. Prüfe deine Angaben."
+AUDIT_BADGE = t("settings.ai.task.audit.badge")
+REFUSED = t("settings.refused")
 KEY = "sk-test-keyonce-7a3f"
 
 
@@ -96,7 +97,9 @@ def test_the_hub_chrome_carries_the_area_routes_on_both_pages(page: Page, instal
     expect(links).to_have_count(3)
     expect(nav.get_by_role("link", name=GENERAL)).to_have_attribute("aria-current", "page")
     expect(nav.get_by_role("link", name=AI_RULES)).not_to_have_attribute("aria-current", "page")
-    expect(nav.get_by_role("link", name="Prompts")).not_to_have_attribute("aria-current", "page")
+    expect(nav.get_by_role("link", name=t("shell.hub.prompts"))).not_to_have_attribute(
+        "aria-current", "page"
+    )
     # The Allgemein content stands below the chrome (the chrome sits above it,
     # never inside the content): the strict read answered, the form opened
     # (the W7 legs' own ready face).
@@ -137,8 +140,8 @@ def test_the_provider_create_keeps_the_key_exactly_once(page: Page, installed: S
     # caught). The section id is the page's own region, never a position and
     # never a wait.
     provider_section = page.locator("#sektion-provider")
-    provider_section.get_by_label("Name des Providers").fill("Cloud E2E")
-    provider_section.get_by_label("API-Schlüssel", exact=True).fill(KEY)
+    provider_section.get_by_label(t("settings.ai.create.name")).fill("Cloud E2E")
+    provider_section.get_by_label(t("settings.ai.create.apiKey"), exact=True).fill(KEY)
     provider_section.get_by_role("button", name=CREATE_SUBMIT).click()
 
     # The face holds the plaintext — exactly once on the whole page.
@@ -182,8 +185,10 @@ def test_the_model_test_face_answers_through_the_fake(page: Page, installed: Sta
     goto_ai_rules(page)
 
     card = page.locator('[data-testid="model-card"]', has_text="Lokal-Schreiber")
-    expect(card.get_by_text("100 % lokal")).to_be_visible()
-    expect(card.get_by_text("Standard")).to_be_visible()  # the first model is the default
+    expect(card.get_by_text(t("settings.ai.stat.localValue"))).to_be_visible()
+    expect(
+        card.get_by_text(t("settings.ai.models.default"))
+    ).to_be_visible()  # the first model is the default
 
     # The diagnose section speaks the driver read's word: offline, active.
     expect(page.get_by_text(OFFLINE_TITLE)).to_be_visible()
@@ -223,14 +228,14 @@ def test_the_delete_asks_first_and_cancel_writes_nothing(page: Page, installed: 
     goto_ai_rules(page)
 
     card = page.locator('[data-testid="provider-card"]', has_text="Lokal-E2E")
-    opener = card.get_by_role("button", name="Entfernen")
+    opener = card.get_by_role("button", name=t("settings.ai.provider.remove"))
     opener.focus()
     opener.click()
 
     dialog = page.get_by_role("alertdialog")
     expect(dialog).to_be_visible()
     expect(dialog).to_contain_text("Lokal-E2E")
-    expect(dialog.get_by_role("button", name="Abbrechen")).to_be_focused()
+    expect(dialog.get_by_role("button", name=t("settings.ai.cancel"))).to_be_focused()
     assert_accessible(page)
 
     # Escape is the same calm answer: no write, the focus returns to the
@@ -252,7 +257,7 @@ def test_the_model_delete_asks_first_and_names_its_consequence(
     goto_ai_rules(page)
 
     card = page.locator('[data-testid="model-card"]', has_text="Zweit-Modell")
-    card.get_by_role("button", name="Entfernen").click()
+    card.get_by_role("button", name=t("settings.ai.models.remove")).click()
 
     dialog = page.get_by_role("alertdialog")
     expect(dialog).to_be_visible()
@@ -260,7 +265,7 @@ def test_the_model_delete_asks_first_and_names_its_consequence(
     expect(dialog).to_contain_text("Kaskade")
     assert_accessible(page)
 
-    dialog.get_by_role("button", name="Löschen").click()
+    dialog.get_by_role("button", name=t("settings.ai.deleteConfirm")).click()
     expect(page.get_by_role("alertdialog")).to_have_count(0)
     # The card is gone; focus lands on the section heading (its tabindex is
     # what makes it focusable), never back on body.
@@ -278,9 +283,9 @@ def test_a_refused_provider_delete_names_the_models_and_the_remedy(
     goto_ai_rules(page)
 
     card = page.locator('[data-testid="provider-card"]', has_text="Cloud")
-    card.get_by_role("button", name="Entfernen").click()
+    card.get_by_role("button", name=t("settings.ai.provider.remove")).click()
     dialog = page.get_by_role("alertdialog")
-    dialog.get_by_role("button", name="Löschen").click()
+    dialog.get_by_role("button", name=t("settings.ai.deleteConfirm")).click()
     alert = card.get_by_role("alert")
     expect(alert).to_contain_text("test-model")
     expect(alert).to_contain_text("Richte sie auf einen anderen Provider aus")
@@ -288,8 +293,8 @@ def test_a_refused_provider_delete_names_the_models_and_the_remedy(
 
     # A second visit answered with Abbrechen writes nothing, so the guard's
     # explanation must stay on the card rather than vanish behind the close.
-    card.get_by_role("button", name="Entfernen").click()
-    page.get_by_role("alertdialog").get_by_role("button", name="Abbrechen").click()
+    card.get_by_role("button", name=t("settings.ai.provider.remove")).click()
+    page.get_by_role("alertdialog").get_by_role("button", name=t("settings.ai.cancel")).click()
     expect(alert).to_contain_text("test-model")
     assert_accessible(page)
 
@@ -346,7 +351,7 @@ def test_the_assignment_rides_with_its_profile_and_the_resolved_number(
     # choice. A server-side refusal needs an in-cap value the API rejects;
     # that family is pinned in the unit suite.
     profile_select.select_option(label="Benutzerdefiniert (eigener Wert)")
-    custom = row.get_by_label("Eigene Token-Zahl")
+    custom = row.get_by_label(t("settings.ai.profile.customInput"))
     custom.fill("999999")
     custom.blur()
     expect(
@@ -416,17 +421,17 @@ def test_the_pointer_door_walks_to_the_book_settings_dialog(page: Page, installe
     goto_ai_rules(page)
 
     door = page.get_by_test_id("pointer-door")
-    expect(door).to_contain_text("Roman-Tonalität & Kausalitätsregeln")
+    expect(door).to_contain_text(t("settings.ai.pointer.title"))
     door.click()
     page.wait_for_url(f"**/novels/{novel_id}#buch-einstellungen")
     dialog = page.get_by_role("dialog")
-    expect(dialog.get_by_role("heading", name="Buch-Einstellungen")).to_be_visible()
+    expect(dialog.get_by_role("heading", name=t("writing.settings.title"))).to_be_visible()
     # The dialog opens on its busy loading face while the series read stands
     # (the fresh boot's ["series"] ask is never cached) — that face holds Esc
     # by the family's own contract (aria-busy, no modal keys bound). Esc
     # answers only once the form stands, so the ready face is waited here
     # exactly like every other read-gated assertion in this suite.
-    expect(dialog.get_by_role("button", name="Speichern")).to_be_visible()
+    expect(dialog.get_by_role("button", name=t("writing.workspace.crud.save"))).to_be_visible()
 
     # The walk home is the dialog's own door: Esc closes it, the workspace
     # stays — the AI page carried no editor of its own.
@@ -453,7 +458,7 @@ def test_the_dark_ai_rules_clear_the_axe_floor(page: Page, installed: Stack) -> 
     # The confirmation surface on the dark tokens too: the sibling contrast
     # defect was a token issue and would hide in a light-only run.
     card = page.locator('[data-testid="model-card"]', has_text="Zweit-Modell")
-    card.get_by_role("button", name="Entfernen").click()
+    card.get_by_role("button", name=t("settings.ai.models.remove")).click()
     dialog = page.get_by_role("alertdialog")
     expect(dialog).to_be_visible()
     assert_accessible(page)

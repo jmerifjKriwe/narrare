@@ -64,6 +64,8 @@
   "settings.ai.embedding.catalog.notDownloaded": "Pas encore téléchargé",
   "settings.ai.embedding.catalog.partial": "Incomplet (déposé à la main)",
   "settings.ai.embedding.catalog.progress": "{percent} % · {done} sur {total} Mo",
+  "settings.ai.embedding.catalog.qwen3.languages": "100+ langues, dont l'allemand, l'anglais, le français",
+  "settings.ai.embedding.catalog.qwen3.name": "Qwen3 Embedding 0.6B",
   "settings.ai.embedding.catalog.recommended": "Recommandé",
   "settings.ai.embedding.catalog.retry": "Réessayer",
   "settings.ai.embedding.catalog.subtitle": "Les modèles ne sont téléchargés qu'une fois nécessaires. Le téléchargement s'appuie sur des sommes de contrôle et requiert de l'espace disque.",

@@ -25,19 +25,11 @@ vi.mock("./api/client", async (importOriginal) => {
   };
 });
 
-import { client } from "./api/client";
 import { ApiError, failureKey } from "./api/errors";
+import { apiMock, reply } from "./test/api";
 import { UPDATE_KEY, fetchUpdate, useUpdateCheck, type UpdateRead } from "./updates";
 
-/** The client's methods as plain mocks; the real client's generics stay out. */
-const api = client as unknown as Record<
-  "GET" | "POST" | "PATCH" | "PUT" | "DELETE",
-  ReturnType<typeof vi.fn>
->;
-
-function ok(): Response {
-  return new Response(null, { status: 200 });
-}
+const api = apiMock();
 
 const ANSWER: UpdateRead = {
   current_version: "0.5.0",
@@ -67,7 +59,7 @@ afterEach(() => {
 
 describe("fetchUpdate", () => {
   it("asks /api/updates with the force flag and answers the body", async () => {
-    api.GET.mockResolvedValue({ data: ANSWER, response: ok() });
+    api.GET.mockResolvedValue(reply.get("/api/updates", 200, ANSWER));
 
     await expect(fetchUpdate(true)).resolves.toEqual(ANSWER);
 
@@ -77,20 +69,18 @@ describe("fetchUpdate", () => {
   });
 
   it("keeps a refusal as the failure it is — the status rides the error", async () => {
-    api.GET.mockResolvedValue({
-      data: undefined,
-      response: new Response(null, { status: 503 }),
-    });
+    api.GET.mockResolvedValue(reply.get("/api/updates", 500, undefined));
 
     const failure = (await fetchUpdate(false).catch((error: unknown) => error)) as ApiError;
     expect(failure).toBeInstanceOf(ApiError);
-    expect(failure.message).toContain("503");
-    expect(failure.status).toBe(503);
+    expect(failure.message).toContain("500");
+    expect(failure.status).toBe(500);
     expect(failureKey(failure)).toBe("errors.server");
   });
 
   it("a 200 with no body is a failure too, never an empty update", async () => {
-    api.GET.mockResolvedValue({ data: undefined, response: ok() });
+    // The 2xx-without-a-body face: the typed answer with its body dropped.
+    api.GET.mockResolvedValue({ ...reply.get("/api/updates", 200, ANSWER), data: undefined });
 
     const failure = (await fetchUpdate(false).catch((error: unknown) => error)) as ApiError;
     expect(failure).toBeInstanceOf(ApiError);
@@ -102,7 +92,7 @@ describe("fetchUpdate", () => {
 
 describe("useUpdateCheck — the start check, one cache entry", () => {
   it("runs the start ask with force=true and caches it under [\"updates\"]", async () => {
-    api.GET.mockResolvedValue({ data: ANSWER, response: ok() });
+    api.GET.mockResolvedValue(reply.get("/api/updates", 200, ANSWER));
     const queryClient = freshClient();
 
     const hook = renderHook(() => useUpdateCheck(), {
@@ -132,7 +122,7 @@ describe("useUpdateCheck — the start check, one cache entry", () => {
   });
 
   it("the hourly re-check skips while the tab is hidden", async () => {
-    api.GET.mockResolvedValue({ data: ANSWER, response: ok() });
+    api.GET.mockResolvedValue(reply.get("/api/updates", 200, ANSWER));
     const queryClient = freshClient();
     const intervals = vi.spyOn(window, "setInterval");
 

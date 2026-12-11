@@ -7,6 +7,77 @@ from uuid import UUID  # noqa: TC003
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field
 
 
+class KnowledgeErrorRead(BaseModel):
+    """The knowledge refusals' wire body: ``HTTPException`` nests its
+    sentence under ``detail`` — the relation-exists 409s are this shape,
+    never a bare string."""
+
+    detail: str
+
+
+class KnowledgeValidationItem(BaseModel):
+    """One of the framework's request-validation failures, mirrored so the
+    documented 422 union covers both bodies a route can answer with."""
+
+    loc: list[str | int]
+    msg: str
+    type: str
+
+
+class KnowledgeValidationBody(BaseModel):
+    """The framework's own 422 body, mirrored for the unions beside the
+    coded refusals — FastAPI builds its schema from a dict, so nothing
+    imports."""
+
+    detail: list[KnowledgeValidationItem]
+
+
+class RelationRowRefusalDetail(BaseModel):
+    """A relation-line refusal's facts: the code, its sentence and the
+    sent row it names — the create-by-hand door's row refusals."""
+
+    code: Literal["relation-limit", "relation-target-invalid", "relation-duplicate"]
+    detail: str
+    row: int
+
+
+class RelationRowRefusalBody(BaseModel):
+    """The row refusal's wire body: the facts nested under ``detail``,
+    as every ``HTTPException`` body is."""
+
+    detail: RelationRowRefusalDetail
+
+
+class EntityInvalidRefusalDetail(BaseModel):
+    """The field refusal's facts: the code, its sentence and the field
+    it names."""
+
+    code: Literal["entity-invalid"]
+    detail: str
+    field: str
+
+
+class EntityInvalidRefusalBody(BaseModel):
+    """The field refusal's wire body: the facts nested under ``detail``,
+    as every ``HTTPException`` body is."""
+
+    detail: EntityInvalidRefusalDetail
+
+
+class DocumentEmptyDetail(BaseModel):
+    """The empty upload's facts: the code and its sentence."""
+
+    code: Literal["document-empty"]
+    detail: str
+
+
+class DocumentEmptyBody(BaseModel):
+    """The empty upload's wire body: the facts nested under ``detail``,
+    as every ``HTTPException`` body is."""
+
+    detail: DocumentEmptyDetail
+
+
 class DocumentRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -57,6 +128,98 @@ class ReembedAccepted(BaseModel):
     """The re-embed enqueue's whole answer: what to poll."""
 
     job_id: UUID
+
+
+class JobLaneBusyDetail(BaseModel):
+    """The re-embed lane's refusal facts: the code and the running job —
+    the coded detail the surfaces localize."""
+
+    code: Literal["job-lane-busy"]
+    job_id: UUID
+
+
+class JobLaneBusyBody(BaseModel):
+    """The re-embed lane's wire body: the facts nested under ``detail``,
+    as every ``HTTPException`` body is."""
+
+    detail: JobLaneBusyDetail
+
+
+class SearchMismatchDetail(BaseModel):
+    """The search refusal's facts when the corpus sits in another model's
+    generation: the code and the two widths — the coded detail the
+    surfaces localize."""
+
+    code: Literal["embedding-mismatch"]
+    stored: int
+    found: int
+
+
+class CodedSentenceDetail(BaseModel):
+    """The coded refusal's facts with their sentence: the code and, when
+    the refusal carries one, its sentence — the search door's other
+    refusals (not-configured, the user's own AI switch, the lost key).
+    The code set is closed so the mismatch answer cannot slip through
+    this branch without its widths."""
+
+    code: Literal["embedding-not-configured", "ai-disabled", "key-unavailable"]
+    detail: str | None = None
+
+
+class SearchRefusalBody(BaseModel):
+    """The search door's refusal wire body: the facts nested under
+    ``detail``, as every ``HTTPException`` body is."""
+
+    detail: SearchMismatchDetail | CodedSentenceDetail
+
+
+class DocumentNotConfiguredDetail(BaseModel):
+    """The upload door's missing-model facts: the code and, when the
+    refusal carries one, its sentence — the not-configured payload and
+    the user's own AI switch, never the mismatch widths."""
+
+    code: Literal["embedding-not-configured", "ai-disabled"]
+    detail: str | None = None
+
+
+class DocumentRefusalBody(BaseModel):
+    """The upload door's coded refusal wire body: the mismatch facts or
+    the missing-model facts nested under ``detail``, as every
+    ``HTTPException`` body is."""
+
+    detail: SearchMismatchDetail | DocumentNotConfiguredDetail
+
+
+class LlmNotConfiguredDetail(BaseModel):
+    """The job lanes' missing-model facts: the code and, when the
+    refusal carries one, its sentence — the not-configured payload and
+    the user's own AI switch, beside the lane-busy code the same 409
+    answers with."""
+
+    code: Literal["llm-not-configured", "ai-disabled"]
+    detail: str | None = None
+
+
+class LlmNotConfiguredBody(BaseModel):
+    """The job lanes' missing-model wire body: the facts nested under
+    ``detail``, as every ``HTTPException`` body is."""
+
+    detail: LlmNotConfiguredDetail
+
+
+class KeyUnavailableDetail(BaseModel):
+    """The lost-key facts: the code and the sentence naming the row
+    whose key its tier cannot produce."""
+
+    code: Literal["key-unavailable"]
+    detail: str
+
+
+class KeyUnavailableBody(BaseModel):
+    """The lost-key wire body: the facts nested under ``detail``, as
+    every ``HTTPException`` body is."""
+
+    detail: KeyUnavailableDetail
 
 
 class EmbeddingJobRead(BaseModel):

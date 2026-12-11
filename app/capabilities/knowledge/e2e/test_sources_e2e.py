@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING
 import pytest
 from playwright.sync_api import Page, expect
 
-from app.capabilities.knowledge.e2e.conftest import (
+from app.capabilities.knowledge.e2e.helpers import (
     BOOT_TIMEOUT,
     DATABASE,
     create_novel,
@@ -26,6 +26,7 @@ from app.capabilities.knowledge.e2e.conftest import (
 from app.kernel.testing.a11y import assert_accessible
 from app.kernel.testing.db_rows import rows
 from app.kernel.testing.stack import WEB_URL
+from app.kernel.testing.texts import t
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -107,17 +108,13 @@ def test_the_size_and_type_refusals_never_send(page: Page, installed: Stack) -> 
         {"name": "Riesig.txt", "mimeType": "text/plain", "buffer": b"x" * 1_000_001}
     )
     error = page.get_by_test_id("sources-upload-error")
-    expect(error).to_contain_text(
-        "Die Datei überschreitet das Limit von 1 MB und wurde nicht aufgenommen."
-    )
+    expect(error).to_contain_text(t("knowledge.sources.uploadTooLarge"))
     assert posts == []
 
     page.get_by_test_id("sources-file-input").set_input_files(
         {"name": "Bild.png", "mimeType": "image/png", "buffer": b"\x89PNG\r\n\x1a\n"}
     )
-    expect(error).to_contain_text(
-        "Nur Textdateien (.txt, .md) werden aufgenommen — die Datei wurde nicht gesendet."
-    )
+    expect(error).to_contain_text(t("knowledge.sources.uploadWrongType"))
     assert posts == []
     expect(page.get_by_test_id("sources-document")).to_have_count(0)
 
@@ -144,7 +141,7 @@ def test_the_delete_confirm_and_the_honest_list(page: Page, installed: Stack) ->
     # The confirm names the row and its chunk consequence; the safe answer
     # owns the focus.
     documents.nth(0).get_by_test_id("sources-delete").click()
-    dialog = page.get_by_role("alertdialog", name="Dokument löschen?")
+    dialog = page.get_by_role("alertdialog", name=t("knowledge.sources.deleteTitle"))
     expect(dialog).to_be_visible()
     expect(dialog).to_contain_text(
         "„Zweite Notiz.md“ wird mit 1 Chunk gelöscht. Die Suche findet seinen Text nicht wieder."
@@ -158,14 +155,14 @@ def test_the_delete_confirm_and_the_honest_list(page: Page, installed: Stack) ->
 
     # Abbrechen cancels too.
     documents.nth(0).get_by_test_id("sources-delete").click()
-    dialog.get_by_role("button", name="Abbrechen").click()
+    dialog.get_by_role("button", name=t("knowledge.crud.cancel")).click()
     expect(dialog).to_have_count(0)
     expect(documents).to_have_count(2)
 
     # The delete: the settled list refetches — the server's truth, the
     # chunks cascade, the focus lands on the page root that survives.
     documents.nth(0).get_by_test_id("sources-delete").click()
-    dialog.get_by_role("button", name="Löschen", exact=True).click()
+    dialog.get_by_role("button", name=t("knowledge.crud.deleteConfirm"), exact=True).click()
     expect(dialog).to_have_count(0)
     expect(documents).to_have_count(1)
     expect(documents.nth(0)).to_contain_text("Erste Notiz.md")
@@ -223,13 +220,13 @@ def test_the_disabled_areas_stay_inert(page: Page, installed: Stack) -> None:
     expect(view).to_be_disabled()
     expect(view).to_have_attribute("title", "Noch nicht verfügbar.")
     for testid, label in (
-        ("sources-footnote-gap", "Automatische Fußnoten- & Zitatverknüpfung ins Manuskript"),
-        ("sources-factcheck-gap", "Automatisierter Faktencheck & Kausalitäts-Abgleich"),
+        ("sources-footnote-gap", t("knowledge.sources.footnote")),
+        ("sources-factcheck-gap", t("knowledge.sources.factCheck")),
     ):
         gap = page.get_by_test_id(testid)
         expect(gap).to_have_attribute("aria-disabled", "true")
         expect(gap).to_contain_text(label)
-        expect(gap).to_contain_text("Noch nicht verfügbar.")
+        expect(gap).to_contain_text(t("knowledge.sources.laterNote"))
         expect(gap.get_by_role("button")).to_have_count(0)
 
     # The hit card's original door is the same honest gap.

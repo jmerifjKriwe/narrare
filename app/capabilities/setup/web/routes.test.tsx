@@ -34,35 +34,26 @@ vi.mock("@shell/lib/api/client", () => ({
 // pins — the welcome's own contract lives in its own test file.
 vi.mock("./WelcomePage", () => ({ WelcomePage: () => <p>welcome placeholder</p> }));
 
-import { client } from "@shell/lib/api/client";
 import { capabilityRoutes } from "@shell/lib/generated/routes";
 import { t } from "@shell/lib/i18n";
 import { queryClient } from "@shell/lib/query";
 import { rootRoute } from "@shell/routes/__root";
+import { apiMock, reply } from "@shell/lib/test/api";
+import { settings } from "@shell/lib/test/fixtures";
 
-/** The client's methods as plain mocks; the real client's generics stay out. */
-const api = client as unknown as Record<
-  "GET" | "POST" | "PATCH" | "PUT" | "DELETE",
-  ReturnType<typeof vi.fn>
->;
-
-function ok(): Response {
-  return new Response(null, { status: 200 });
-}
-
-type StatusAnswer = { data?: { complete: boolean }; response: Response };
+const api = apiMock();
 
 /** The shell root's settings read always answers (the pre-paint gate opens
  *  on it); the gate's status read answers what the case scripts. The shelf
  *  the redirect lands on reads the novels list — an empty one here, so the
  *  gate's choice stays the fact under test, not the shelf's own content. */
-function scriptStatus(answer: () => Promise<StatusAnswer>) {
+function scriptStatus(complete: boolean) {
   api.GET.mockImplementation(async (path: string) => {
     if (path === "/api/settings") {
-      return { data: { locale: null, theme: null }, response: ok() };
+      return reply.get("/api/settings", 200, settings());
     }
-    if (path === "/api/setup/status") return answer();
-    if (path === "/api/writing/novels") return { data: [], response: ok() };
+    if (path === "/api/setup/status") return reply.get("/api/setup/status", 200, { complete });
+    if (path === "/api/writing/novels") return reply.get("/api/writing/novels", 200, []);
     throw new Error(`unexpected request: ${path}`);
   });
 }
@@ -88,7 +79,7 @@ afterEach(() => {
 
 describe("the /setup door — the inverse gate", () => {
   it("renders the welcome while setup is incomplete", async () => {
-    scriptStatus(async () => ({ data: { complete: false }, response: ok() }));
+    scriptStatus(false);
     const router = renderTree("/setup");
 
     expect(await screen.findByText("welcome placeholder")).toBeTruthy();
@@ -98,7 +89,7 @@ describe("the /setup door — the inverse gate", () => {
   });
 
   it("redirects to the shelf once setup is complete — a fresh load of /setup", async () => {
-    scriptStatus(async () => ({ data: { complete: true }, response: ok() }));
+    scriptStatus(true);
     const router = renderTree("/setup");
 
     // An installed instance has no wizard: the door hands it to writing's
@@ -114,7 +105,7 @@ describe("the /setup door — the inverse gate", () => {
 
 describe("the wizard's steps — the inverse gate", () => {
   it("a post-setup deep link to any step redirects to the shelf", async () => {
-    scriptStatus(async () => ({ data: { complete: true }, response: ok() }));
+    scriptStatus(true);
     for (const path of [
       "/setup/basis",
       "/setup/structure",
@@ -134,7 +125,7 @@ describe("the wizard's steps — the inverse gate", () => {
   });
 
   it("a pre-setup deep link renders the step — the wizard keeps working mid-setup", async () => {
-    scriptStatus(async () => ({ data: { complete: false }, response: ok() }));
+    scriptStatus(false);
     const router = renderTree("/setup/basis");
 
     expect(
@@ -146,7 +137,7 @@ describe("the wizard's steps — the inverse gate", () => {
 
 describe("the wizard's steps — the address is the memory", () => {
   it("an empty /setup/provisioning falls back to the basis without posting", async () => {
-    scriptStatus(async () => ({ data: { complete: false }, response: ok() }));
+    scriptStatus(false);
     const router = renderTree("/setup/provisioning");
 
     // The real provisioning step mounts, finds no basis in the address, and

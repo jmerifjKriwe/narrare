@@ -56,16 +56,17 @@ it("a route that fails before the boot settles paints the named wait, then the s
   const { createMemoryHistory, createRoute, createRouter, RouterProvider } = await import(
     "@tanstack/react-router"
   );
-  const { client } = await import("../lib/api/client");
+  const { apiMock, reply } = await import("../lib/test/api");
+  const { settings } = await import("../lib/test/fixtures");
   const { queryClient } = await import("../lib/query");
   const { en, de } = await import("../lib/test/catalogs");
   const { rootRoute } = await import("./__root");
 
-  const api = client as unknown as Record<"GET", ReturnType<typeof vi.fn>>;
-  let answer!: (value: { data: { locale: string | null; theme: string | null }; response: Response }) => void;
+  const api = apiMock();
+  let answer!: (value: ReturnType<typeof reply.get<"/api/settings", 200>>) => void;
   api.GET.mockImplementation(
     () =>
-      new Promise((resolve) => {
+      new Promise<ReturnType<typeof reply.get<"/api/settings", 200>>>((resolve) => {
         answer = resolve;
       }),
   );
@@ -95,7 +96,7 @@ it("a route that fails before the boot settles paints the named wait, then the s
   expect(screen.getByTestId("shell-boot").textContent).toContain(en["shell.loading"]);
   expect(screen.queryByRole("heading", { name: en["shell.error"] })).toBeNull();
 
-  answer({ data: { locale: null, theme: null }, response: new Response(null, { status: 200 }) });
+  answer(reply.get("/api/settings", 200, settings({ locale: null, theme: null })));
 
   expect(await screen.findByRole("heading", { name: en["shell.error"] })).toBeTruthy();
   const alert = screen.getByRole("alert");

@@ -133,13 +133,28 @@ def test_timing_table_names_each_chapters_pace() -> None:
         "held_s",
         "gap_s",
         "output_s",
+        "need_s",
+        "live_over_need",
         "characters",
         "characters_per_s",
         "camera",
     ]
+    # a: 54 characters need 132 frames (4.4 s at 30 fps); 90 live frames are 0.7 of that.
+    # b: 31 characters need 86 frames (2.9 s); 90 live frames are 1.0 of that.
     row = lines[1].split()
-    assert row == ["demo/a", "3.0", "1.0", "1.0", "4.0", "54", "13.5", "ease"]
-    assert lines[2].split() == ["demo/b", "3.0", "0.0", "0.0", "3.0", "31", "10.3", "cut"]
+    assert row == ["demo/a", "3.0", "1.0", "1.0", "4.0", "4.4", "0.7", "54", "13.5", "ease"]
+    assert lines[2].split() == [
+        "demo/b",
+        "3.0",
+        "0.0",
+        "0.0",
+        "3.0",
+        "2.9",
+        "1.0",
+        "31",
+        "10.3",
+        "cut",
+    ]
 
 
 def test_timing_table_separates_the_hold_from_the_raw_gap() -> None:
@@ -171,8 +186,10 @@ def test_timing_table_separates_the_hold_from_the_raw_gap() -> None:
     row = timing_table(props).splitlines()[1].split()
 
     assert row[:5] == ["demo/a", "3.0", "1.5", "0.4", "4.5"]
+    # 54 characters need 132 frames (4.4 s); the 90 live frames cover 0.7 of that need.
+    assert row[5:7] == ["4.4", "0.7"]
     # Pace is over the 134 output frames (4.467 s), not the 90 live frames: 54 / 4.467.
-    assert row[6] == "12.1"
+    assert row[8] == "12.1"
 
 
 def _fake_ffmpeg(

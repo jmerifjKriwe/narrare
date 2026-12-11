@@ -1,7 +1,7 @@
 # The PR 3 connection step — the design round's record: boards, gaps, and the port's requirements
 
 > **Status:** the design round for PR 3, Task 1 (the plan
-> [`docs/superpowers/plans/2026-12-07-real-ai-without-fakes-pr3-plan.md`](../../superpowers/plans/2026-12-07-real-ai-without-fakes-pr3-plan.md),
+> [`docs/superpowers/plans/2026-12-07-real-ai-without-fakes-pr3-plan.md`](../../../superpowers/plans/2026-12-07-real-ai-without-fakes-pr3-plan.md),
 > "Task 1: The Stitch round"). Round complete and decided on 2026-12-07.
 > Canvas: Design Chamber slug `narrare-connection-step` (Design Chamber
 > folder `/home/kiesow/Documents/Designs/narrare-connection-step/`), 18
@@ -67,7 +67,7 @@ stay here so the record is complete.
 | F1 | 5, 6 (green/red LLM probe) | The probe door `POST /api/settings/providers/probe` did not exist | Task 4 | **Built** — PR 3b (#1218) |
 | F2 | 3–5 (download, green embedding probe) | The installation download routes and the catalogue `catalog_id` probe branch did not exist | Tasks 5 and 6 | **Built** — PR 3b (#1218) |
 | F3 | 9 („KI ist ausgeschaltet") | `users.ai_disabled`, the `disabled` driver kind and the PATCH field | PR 3a | **Built** — PR 3a (#1217) |
-| F4 | all boards | 360 px without horizontal overflow is a port requirement, not a draft: the boards are desktop designs (no phone drafts, owner decision 2026-12-06); at 390 px the header line overflows by 19–33 px (`dc check` error class, accepted) | the port folds the header responsively (the PR 1 wizard header already wraps); the E2E proves the floor (`assert_page_fits`) | **Port requirement** — proof on the branch: PR 3d's E2E legs assert the 360 px floor on the wizard step and on the changed AI-rules faces (`test_no_ai_e2e.py`, `test_no_ai_ai_rules_e2e.py`); standing until the merged proof |
+| F4 | all boards | 360 px without horizontal overflow is a port requirement, not a draft: the boards are desktop designs (no phone drafts, owner decision 2026-12-06); at 390 px the header line overflows by 19–33 px (`dc check` error class, accepted) | the port folds the header responsively (the PR 1 wizard header already wraps); the E2E proves the floor (`assert_page_fits`) | **Port requirement** — proof on the branch: PR 3d's E2E legs assert the 360 px floor on the wizard step and on the changed AI-rules faces (`test_no_ai_e2e.py`, `test_no_ai_ai_rules_e2e.py`); standing until the merged proof (Status update 2026-12-10: resolved — the 360 px proof merged with PR 3d #1220, `b494e694b`, 2026-12-09; proof: `app/capabilities/setup/e2e/test_no_ai_e2e.py:184-185` and `test_no_ai_ai_rules_e2e.py:229-230`.) |
 
 ## Draft gaps (what a draft leaves open, shows contradictorily, or invents)
 

@@ -37,7 +37,7 @@ import httpx
 import pytest
 from playwright.sync_api import Page, Route, expect
 
-from app.capabilities.knowledge.e2e.conftest import (
+from app.capabilities.knowledge.e2e.helpers import (
     BOOT_TIMEOUT,
     create_chapter,
     create_novel,
@@ -47,6 +47,7 @@ from app.capabilities.knowledge.e2e.conftest import (
 )
 from app.kernel.testing.a11y import assert_accessible
 from app.kernel.testing.stack import API_URL, WEB_URL
+from app.kernel.testing.texts import t
 
 if TYPE_CHECKING:
     from app.kernel.testing.stack import Stack
@@ -58,9 +59,7 @@ BASE = WEB_URL
 
 CAST_PROSE = "Mira trifft Kavic auf Forschungsstation."
 NAME = "Resonanz-Transponder LC-89"
-OPENING_OBJECT = (
-    "Was möchtest du anlegen? Nenn mir den Namen des Objekts und sag in einem Satz, was es ist."
-)
+OPENING_OBJECT = t("knowledge.interview.opening.object")
 
 
 def _seed_canon() -> str:
@@ -136,7 +135,7 @@ def _resume(page: Page, entity_type: str) -> None:
         has=page.get_by_text(entity_type, exact=True)
     )
     expect(row).to_have_count(1)
-    row.get_by_role("button", name="Fortsetzen").click()
+    row.get_by_role("button", name=t("knowledge.interview.resume")).click()
 
 
 def test_the_interview_asks_and_collects(page: Page, installed: Stack) -> None:
@@ -149,7 +148,9 @@ def test_the_interview_asks_and_collects(page: Page, installed: Stack) -> None:
     page.get_by_test_id("entity-interview-type-object").click()
     page.get_by_test_id("entity-interview-start").click()
     expect(page.get_by_test_id("entity-interview-transcript")).to_contain_text(OPENING_OBJECT)
-    expect(page.get_by_test_id("entity-interview-proposal")).to_contain_text("Objekt")
+    expect(page.get_by_test_id("entity-interview-proposal")).to_contain_text(
+        t("knowledge.type.object")
+    )
     assert_accessible(page)
 
     _say(page, f"Name: {NAME}")
@@ -213,7 +214,7 @@ def test_the_newest_standing_suggestion_alone_is_actionable(page: Page, installe
 
     # The one card's press settles the newest suggestion.
     page.get_by_test_id("entity-interview-suggestion-accept").click()
-    expect(transcript).to_contain_text("übernommen")
+    expect(transcript).to_contain_text(t("knowledge.interview.accepted"))
     # The suggestion that was older is the newest pending now: it carries the
     # actions, and no second card stands beside it.
     expect(page.get_by_test_id("entity-interview-suggestion")).to_have_count(1)
@@ -239,12 +240,12 @@ def test_a_stale_suggestion_has_its_own_face(page: Page, installed: Stack) -> No
 
     page.get_by_test_id("entity-interview-suggestion-accept").click()
     failure = page.get_by_test_id("entity-interview-failure")
-    expect(failure).to_contain_text(
-        "Der Vorschlag hat sich inzwischen geändert. Sieh dir den aktuellen Vorschlag an."
-    )
+    expect(failure).to_contain_text(t("knowledge.interview.failure.suggestion-mismatch"))
     expect(page.get_by_test_id("entity-interview-retry")).not_to_be_visible()
     # The refetch brings the suggestion that stands now: settled and marked.
-    expect(page.get_by_test_id("entity-interview-transcript")).to_contain_text("übernommen")
+    expect(page.get_by_test_id("entity-interview-transcript")).to_contain_text(
+        t("knowledge.interview.accepted")
+    )
 
 
 def test_hiding_the_panel_while_the_model_answers_keeps_the_turn(
@@ -277,7 +278,7 @@ def test_hiding_the_panel_while_the_model_answers_keeps_the_turn(
         # First half: the answer lands while the panel is hidden.
         _say(page, f"Name: {NAME}")
         expect(page.get_by_test_id("entity-interview-transcript")).to_contain_text(
-            "Der Assistent überlegt ..."
+            t("knowledge.interview.thinking")
         )
         page.get_by_test_id("entity-interview-close").click()
         expect(page.get_by_test_id("entity-interview")).not_to_be_visible()
@@ -305,14 +306,14 @@ def test_hiding_the_panel_while_the_model_answers_keeps_the_turn(
         # Second half: reopening during the turn still shows it thinking.
         second = "Zweites Relais"
         _say(page, f"Name: {second}")
-        expect(panel).to_contain_text("Der Assistent überlegt ...")
+        expect(panel).to_contain_text(t("knowledge.interview.thinking"))
         page.get_by_test_id("entity-interview-close").click()
         expect(panel).not_to_be_visible()
 
         page.get_by_test_id("graph-new-entity").click()
         panel = page.get_by_test_id("entity-interview")
         expect(panel).to_be_visible()
-        expect(panel).to_contain_text("Der Assistent überlegt ...")
+        expect(panel).to_contain_text(t("knowledge.interview.thinking"))
         expect(_composer(page)).to_be_disabled()
         expect(page.get_by_test_id("entity-interview-save")).to_be_disabled()
         # The thinking face gets the same axe pass as every other face.
@@ -356,7 +357,7 @@ def test_hiding_the_panel_when_the_answer_fails_keeps_its_explanation(
     try:
         _say(page, sent)
         expect(page.get_by_test_id("entity-interview-transcript")).to_contain_text(
-            "Der Assistent überlegt ..."
+            t("knowledge.interview.thinking")
         )
         page.get_by_test_id("entity-interview-close").click()
         expect(page.get_by_test_id("entity-interview")).not_to_be_visible()
@@ -376,7 +377,7 @@ def test_hiding_the_panel_when_the_answer_fails_keeps_its_explanation(
         expect(page.get_by_test_id("entity-interview")).not_to_be_visible()
         page.get_by_test_id("graph-new-entity").click()
         expect(page.get_by_test_id("entity-interview-failure")).to_contain_text(
-            "Die Antwort war nicht auswertbar. Dein Text ist noch im Eingabefeld."
+            t("knowledge.interview.failedExtraction")
         )
         expect(_composer(page)).to_have_value(sent)
     finally:
@@ -407,27 +408,27 @@ def test_returning_to_an_interview_whose_answer_is_out_keeps_it_busy(
     try:
         _say(page, f"Name: {NAME}")
         expect(page.get_by_test_id("entity-interview-transcript")).to_contain_text(
-            "Der Assistent überlegt ..."
+            t("knowledge.interview.thinking")
         )
         assert ready[0].wait(timeout=10), "A's turn never reached the route handler"
 
         # A second interview while A's answer is still out.
         page.get_by_test_id("entity-interview-sessions").click()
         page.get_by_test_id("entity-interview-list").get_by_role(
-            "button", name="Neues Interview"
+            "button", name=t("knowledge.interview.newInterview")
         ).click()
         _start(page, "location")
         _say(page, "Ein Ort an der Küste.")
         expect(page.get_by_test_id("entity-interview-transcript")).to_contain_text(
-            "Der Assistent überlegt ..."
+            t("knowledge.interview.thinking")
         )
         assert ready[1].wait(timeout=10), "B's turn never reached the route handler"
 
         # Back in A before its answer lands: it is still thinking, whoever
         # was answered after it; its save door and end button wait too.
-        _resume(page, "Objekt")
+        _resume(page, t("knowledge.type.object"))
         panel = page.get_by_test_id("entity-interview")
-        expect(panel).to_contain_text("Der Assistent überlegt ...")
+        expect(panel).to_contain_text(t("knowledge.interview.thinking"))
         expect(_composer(page)).to_be_disabled()
         expect(page.get_by_test_id("entity-interview-save")).to_be_disabled()
         expect(page.get_by_test_id("entity-interview-end")).to_be_disabled()
@@ -438,9 +439,9 @@ def test_returning_to_an_interview_whose_answer_is_out_keeps_it_busy(
         expect(_composer(page)).to_be_enabled()
 
         # A's settle leaves B alone: B's own answer is still out.
-        _resume(page, "Ort")
+        _resume(page, t("knowledge.type.location"))
         expect(page.get_by_test_id("entity-interview")).to_contain_text(
-            "Der Assistent überlegt ..."
+            t("knowledge.interview.thinking")
         )
         expect(_composer(page)).to_be_disabled()
 
@@ -478,14 +479,14 @@ def test_a_failure_of_the_interview_the_writer_left_waits_there(
     try:
         _say(page, "unparseable")
         expect(page.get_by_test_id("entity-interview-transcript")).to_contain_text(
-            "Der Assistent überlegt ..."
+            t("knowledge.interview.thinking")
         )
         assert ready.wait(timeout=10), "the turn never reached the route handler"
 
         # A second interview while the first answer is still out.
         page.get_by_test_id("entity-interview-sessions").click()
         page.get_by_test_id("entity-interview-list").get_by_role(
-            "button", name="Neues Interview"
+            "button", name=t("knowledge.interview.newInterview")
         ).click()
         _start(page, "location")
 
@@ -499,18 +500,16 @@ def test_a_failure_of_the_interview_the_writer_left_waits_there(
         # The writer's next action is the settle marker: the interview that
         # stood in between is opened again, so the failure's queued state has
         # been written before «B unchanged» is asserted.
-        _resume(page, "Ort")
+        _resume(page, t("knowledge.type.location"))
         expect(page.get_by_test_id("entity-interview")).not_to_contain_text(
-            "Die Antwort war nicht auswertbar."
+            t("knowledge.interview.failedExtractionChip")
         )
         expect(_composer(page)).to_be_enabled()
 
         # Back in it: the face, the words, the retry.
-        _resume(page, "Objekt")
+        _resume(page, t("knowledge.type.object"))
         failure = page.get_by_test_id("entity-interview-failure")
-        expect(failure).to_contain_text(
-            "Die Antwort war nicht auswertbar. Dein Text ist noch im Eingabefeld."
-        )
+        expect(failure).to_contain_text(t("knowledge.interview.failedExtraction"))
         expect(_composer(page)).to_have_value("unparseable")
         expect(page.get_by_test_id("entity-interview-retry")).to_be_visible()
     finally:
@@ -679,7 +678,7 @@ def test_ending_makes_the_interview_read_only_and_keeps_it_savable(
 
     page.get_by_test_id("entity-interview-end").click()
     expect(page.get_by_test_id("entity-interview")).to_contain_text(
-        "Dieses Interview ist beendet. Das Gespräch bleibt lesbar."
+        t("knowledge.interview.endedBanner")
     )
     expect(page.get_by_test_id("entity-interview-composer")).not_to_be_visible()
     expect(page.get_by_test_id("entity-interview-proposal")).to_contain_text(NAME)
@@ -687,7 +686,7 @@ def test_ending_makes_the_interview_read_only_and_keeps_it_savable(
 
     page.get_by_test_id("entity-interview-sessions").click()
     listing = page.get_by_test_id("entity-interview-list")
-    expect(listing).to_contain_text("Beendet")
+    expect(listing).to_contain_text(t("knowledge.interview.closedTitle"))
     expect(listing).to_contain_text(NAME)
     assert_accessible(page)
 
@@ -703,7 +702,9 @@ def test_rejecting_a_suggestion_returns_to_the_question(page: Page, installed: S
 
     page.get_by_test_id("entity-interview-suggestion-reject").click()
     expect(page.get_by_test_id("entity-interview-suggestion")).not_to_be_visible()
-    expect(page.get_by_test_id("entity-interview-transcript")).to_contain_text("Verwerfen")
+    expect(page.get_by_test_id("entity-interview-transcript")).to_contain_text(
+        t("knowledge.interview.reject")
+    )
     expect(_composer(page)).to_be_enabled()
     expect(page.get_by_test_id("entity-interview-no-idea")).to_be_enabled()
 
@@ -719,15 +720,15 @@ def test_suggestions_can_be_discarded(page: Page, installed: Stack) -> None:
 
     page.get_by_test_id("entity-interview-fill-all").click()
     proposal = page.get_by_test_id("entity-interview-proposal")
-    expect(proposal).to_contain_text("vorgeschlagen")
+    expect(proposal).to_contain_text(t("knowledge.interview.suggested"))
     expect(proposal).to_contain_text("Ein Vorschlag des Fake-Treibers.")
     expect(page.get_by_test_id("entity-interview-drop-suggestions")).to_be_visible()
 
     page.get_by_test_id("entity-interview-drop-suggestions").click()
-    expect(proposal).not_to_contain_text("vorgeschlagen")
+    expect(proposal).not_to_contain_text(t("knowledge.interview.suggested"))
     # The writer's own name stays; the open slots are open again.
     expect(proposal).to_contain_text(NAME)
-    expect(proposal).to_contain_text("noch offen")
+    expect(proposal).to_contain_text(t("knowledge.interview.openValue"))
     expect(page.get_by_test_id("entity-interview-drop-suggestions")).not_to_be_visible()
 
 
@@ -741,9 +742,7 @@ def test_unparseable_shows_the_named_face_and_keeps_the_text(page: Page, install
     _say(page, "unparseable")
     failure = page.get_by_test_id("entity-interview-failure")
     expect(failure).to_be_visible()
-    expect(failure).to_contain_text(
-        "Die Antwort war nicht auswertbar. Dein Text ist noch im Eingabefeld."
-    )
+    expect(failure).to_contain_text(t("knowledge.interview.failedExtraction"))
     expect(_composer(page)).to_have_value("unparseable")
     expect(page.get_by_test_id("entity-interview-retry")).to_be_visible()
     assert_accessible(page)
@@ -767,9 +766,9 @@ def test_the_interview_ends_in_an_entity_with_relations(page: Page, installed: S
 
     page.get_by_test_id("entity-interview-fill-all").click()
     proposal = page.get_by_test_id("entity-interview-proposal")
-    expect(proposal).to_contain_text("vorgeschlagen")
+    expect(proposal).to_contain_text(t("knowledge.interview.suggested"))
     expect(proposal).to_contain_text("Forschungsstation")
-    expect(proposal).to_contain_text("Verbunden mit")
+    expect(proposal).to_contain_text(t("knowledge.relation.related_to"))
 
     save_door = page.get_by_test_id("entity-interview-save")
     expect(save_door).to_be_enabled()
@@ -777,14 +776,14 @@ def test_the_interview_ends_in_an_entity_with_relations(page: Page, installed: S
 
     dialog = page.get_by_test_id("entity-create-dialog")
     expect(dialog).to_be_visible()
-    expect(dialog).to_contain_text("Aus dem Interview")
+    expect(dialog).to_contain_text(t("knowledge.create.sourceInterview"))
     # The session fixed the type: a locked chip, no select.
     expect(dialog.get_by_test_id("entity-create-type")).to_have_count(0)
     locked = dialog.get_by_test_id("entity-create-type-locked")
-    expect(locked).to_contain_text("Objekt")
-    expect(locked).to_contain_text("Fixiert")
+    expect(locked).to_contain_text(t("knowledge.type.object"))
+    expect(locked).to_contain_text(t("knowledge.create.locked"))
     # The proposed parts keep their mark; the relation resolves to the real row.
-    expect(dialog).to_contain_text("vorgeschlagen")
+    expect(dialog).to_contain_text(t("knowledge.interview.suggested"))
     expect(dialog.get_by_test_id("entity-create-relation-0-entity")).to_have_value(
         "Forschungsstation"
     )
@@ -796,7 +795,7 @@ def test_the_interview_ends_in_an_entity_with_relations(page: Page, installed: S
     target = dialog.get_by_test_id("entity-create-relation-0-entity")
     target.fill("Kavic")
     many = dialog.get_by_test_id("entity-create-relation-0-many")
-    expect(many).to_contain_text("Mehrere Treffer — wählen")
+    expect(many).to_contain_text(t("knowledge.create.multipleMatches"))
     expect(many).to_contain_text("Kavic")
     expect(many).to_contain_text("Mira")
     assert_accessible(page)
@@ -813,7 +812,7 @@ def test_the_interview_ends_in_an_entity_with_relations(page: Page, installed: S
     expect(dossier).to_be_visible()
     expect(dossier).to_contain_text(NAME)
     expect(dossier).to_contain_text("Kavic")
-    expect(dossier).to_contain_text("Verbunden mit")
+    expect(dossier).to_contain_text(t("knowledge.relation.related_to"))
     assert_accessible(page)
 
     # The interview is closed; its row moved to «Beendet» in the list.
@@ -821,6 +820,6 @@ def test_the_interview_ends_in_an_entity_with_relations(page: Page, installed: S
     expect(page.get_by_test_id("entity-interview")).to_be_visible()
     page.get_by_test_id("entity-interview-sessions").click()
     listing = page.get_by_test_id("entity-interview-list")
-    expect(listing).to_contain_text("Beendet")
+    expect(listing).to_contain_text(t("knowledge.interview.closedTitle"))
     expect(listing).to_contain_text(NAME)
     assert_accessible(page)

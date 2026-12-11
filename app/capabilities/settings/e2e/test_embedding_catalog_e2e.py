@@ -18,6 +18,12 @@ The second test is the multi-file leg: the same walk for the three-file entry
 upload with the data file deleted is the 409 that names it, the re-download
 fetches exactly the one missing file, and the first upload after that loads
 the session lazily and embeds through the sources page.
+
+The third test is the KV-shaped leg: the same walk for ``tiny-kv-test``,
+whose graph declares ``position_ids`` and empty-cache inputs. The download
+installs it, the restart names it, and the upload and search embed through
+the adapter's generic feeds, so the hit proves the KV-shaped graph runs over
+the real stack.
 """
 
 import json
@@ -26,7 +32,7 @@ from typing import TYPE_CHECKING
 import pytest
 from playwright.sync_api import expect
 
-from app.capabilities.settings.e2e.conftest import api_client, create_novel
+from app.capabilities.settings.e2e.helpers import api_client, create_novel
 from app.kernel.testing.jobs import wait_for_job
 from app.kernel.testing.stack import WEB_URL
 
@@ -45,6 +51,10 @@ pytestmark = [pytest.mark.e2e, pytest.mark.timeout(240)]
 
 # The shell's first paint waits for the settings row and its catalog, so a
 # cold stack can legitimately take longer than expect()'s five seconds.
+# The same budget covers the first upload after a restart: the ingest POST
+# embeds synchronously, and the first embed lazily builds the ONNX session
+# and tokenizer in the fresh process — the document row cannot exist until
+# that build, the embedding and the commit have all landed.
 BOOT_TIMEOUT = 15_000
 
 # The catalog leg's baseline: the stack every one of these tests starts on is
@@ -60,16 +70,20 @@ MODEL_FILE = "model.onnx"
 MULTI_ID = "tiny-multifile-test"
 MULTI_FILES = ("model.onnx", "model.onnx_data", "tokenizer.json")
 
+# The KV-shaped entry: its graph declares position_ids and past cache inputs,
+# the leg the third test walks end to end.
+KV_ID = "tiny-kv-test"
+
 
 @pytest.fixture(autouse=True)
 def provider_less(catalog_stack: Stack) -> Iterator[Stack]:
-    """Both catalog tests start provider-less, whatever order pytest-randomly
+    """Every catalog test starts provider-less, whatever order pytest-randomly
     picks.
 
     A test's own restart names its entry on the module-scoped stack's very
     environment dict, and the dict outlives the test: without this fixture
     the test that runs second would inherit the first one's named model and
-    lose its own provider-less start. Running before each of the two tests,
+    lose its own provider-less start. Running before each of the tests,
     it stops the API when one is running, resets the two variables to the
     baseline — the same normalization the module fixture applies once — and
     starts the API again only when a previous test left the stack named (or
@@ -87,7 +101,7 @@ def provider_less(catalog_stack: Stack) -> Iterator[Stack]:
 
 @pytest.fixture(autouse=True)
 def empty_corpus(provider_less: Stack) -> Iterator[None]:
-    """Both catalog tests search a corpus of their own making.
+    """Every catalog test searches a corpus of their own making.
 
     Depends on ``provider_less`` explicitly: its deletions need the API the
     other fixture guarantees is running and provider-less. The knowledge
@@ -157,10 +171,12 @@ def test_a_downloaded_model_embeds_a_source_through_the_ui(
     page.goto(f"{WEB_URL}/novels/{novel_id}/knowledge/sources")
     expect(page.get_by_test_id("sources-page")).to_be_visible(timeout=BOOT_TIMEOUT)
     page.get_by_test_id("sources-file-input").set_input_files(str(note))
-    expect(page.get_by_test_id("sources-document")).to_contain_text("Notiz.md")
+    expect(page.get_by_test_id("sources-document")).to_contain_text(
+        "Notiz.md", timeout=BOOT_TIMEOUT
+    )
     page.get_by_test_id("sources-search").fill("Mühle")
     page.get_by_test_id("sources-search-button").click()
-    expect(page.get_by_test_id("sources-hit")).to_contain_text("Mühle")
+    expect(page.get_by_test_id("sources-hit")).to_contain_text("Mühle", timeout=BOOT_TIMEOUT)
 
 
 def test_a_multifile_entry_installs_whole_and_embeds(
@@ -225,7 +241,52 @@ def test_a_multifile_entry_installs_whole_and_embeds(
     page.goto(f"{WEB_URL}/novels/{novel_id}/knowledge/sources")
     expect(page.get_by_test_id("sources-page")).to_be_visible(timeout=BOOT_TIMEOUT)
     page.get_by_test_id("sources-file-input").set_input_files(str(note))
-    expect(page.get_by_test_id("sources-document")).to_contain_text("Notiz.md")
+    expect(page.get_by_test_id("sources-document")).to_contain_text(
+        "Notiz.md", timeout=BOOT_TIMEOUT
+    )
     page.get_by_test_id("sources-search").fill("Mühle")
     page.get_by_test_id("sources-search-button").click()
-    expect(page.get_by_test_id("sources-hit")).to_contain_text("Mühle")
+    expect(page.get_by_test_id("sources-hit")).to_contain_text("Mühle", timeout=BOOT_TIMEOUT)
+
+
+def test_a_kv_shaped_entry_installs_and_embeds(
+    catalog_stack: Stack,
+    catalog_vendor: FilesVendor,
+    page: Page,
+    tmp_path: Path,
+) -> None:
+    """The KV-shaped entry downloads, restarts named, and embeds end to end.
+
+    The graph declares ``position_ids`` and empty-cache inputs, so the first
+    upload after the restart runs the adapter's generic feeds over the real
+    in-process provider: the document lands and the query finds it, both
+    embedded by the 8-dimensional KV-shaped model the download installed.
+    """
+    novel_id = create_novel("Die Mühle")
+    with api_client() as client:
+        assert _entry_state(client, KV_ID) == "absent"
+        sent = len(catalog_vendor.requests)
+        job_id = client.post(
+            f"/api/settings/embedding-catalog/{KV_ID}/download",
+            json={"accept_license": True},
+        ).json()["job_id"]
+        job = wait_for_job(client, job_id)
+        assert job["status"] == "done" and job["progress"] == 100
+        assert _entry_state(client, KV_ID) == "ready"
+        served = [request.path for request in catalog_vendor.requests[sent:]]
+        assert "/test/tiny-kv-embedder/resolve/main/model.onnx" in served
+    catalog_stack.stop_api()
+    catalog_stack.environment["NARRE_EMBEDDING_PROVIDER"] = "onnx"
+    catalog_stack.environment["NARRE_EMBEDDING_MODEL"] = KV_ID
+    catalog_stack.start_api()
+    note = tmp_path / "Notiz.md"
+    note.write_text("Die Mühle am Fluss gehört der Familie Brandt.", encoding="utf-8")
+    page.goto(f"{WEB_URL}/novels/{novel_id}/knowledge/sources")
+    expect(page.get_by_test_id("sources-page")).to_be_visible(timeout=BOOT_TIMEOUT)
+    page.get_by_test_id("sources-file-input").set_input_files(str(note))
+    expect(page.get_by_test_id("sources-document")).to_contain_text(
+        "Notiz.md", timeout=BOOT_TIMEOUT
+    )
+    page.get_by_test_id("sources-search").fill("Mühle")
+    page.get_by_test_id("sources-search-button").click()
+    expect(page.get_by_test_id("sources-hit")).to_contain_text("Mühle", timeout=BOOT_TIMEOUT)

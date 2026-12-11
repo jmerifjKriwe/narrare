@@ -76,6 +76,14 @@ class PromptRefusal(BaseModel):
     name: str | None = None
 
 
+class PromptRefusalBody(BaseModel):
+    """The refusal's wire body: ``HTTPException`` nests the gate's payload
+    under ``detail``, as every HTTPException does — the declared 422 model
+    is this wrapper, not the flat payload the server never sends bare."""
+
+    detail: PromptRefusal
+
+
 class PromptKeyNotFound(BaseModel):
     """The 404 body: no bundled prompt carries the key."""
 
