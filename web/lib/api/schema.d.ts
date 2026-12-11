@@ -2933,6 +2933,25 @@ export interface components {
             normalisation: string;
         };
         /**
+         * EmbeddingProfileSnapshotBody
+         * @description The snapshot refusal's wire body: the facts nested under ``detail``,
+         *     as every ``HTTPException`` body is.
+         */
+        EmbeddingProfileSnapshotBody: {
+            detail: components["schemas"]["EmbeddingProfileSnapshotDetail"];
+        };
+        /**
+         * EmbeddingProfileSnapshotDetail
+         * @description The snapshot refusal's facts: the sentence and the hashed column
+         *     the patch carried.
+         */
+        EmbeddingProfileSnapshotDetail: {
+            /** Detail */
+            detail: string;
+            /** Field */
+            field: string;
+        };
+        /**
          * EmbeddingProfileUpdate
          * @description What a patch may change: name, base URL, key, activity — nothing else.
          *
@@ -8173,6 +8192,15 @@ export interface operations {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
+            /** @description The key store cannot take or produce a key */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsErrorRead"];
+                };
+            };
         };
     };
     probe_embedding_endpoint_api_settings_embedding_profiles_probe_post: {
@@ -8306,13 +8334,40 @@ export interface operations {
                     "application/json": components["schemas"]["EmbeddingProfileRead"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Profile not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsErrorRead"];
+                };
+            };
+            /** @description Documents still embed with this profile */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmbeddingDeleteGuardBody"];
+                };
+            };
+            /** @description A framework field list or a refused snapshot column */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["SettingsValidationBody"] | components["schemas"]["EmbeddingProfileSnapshotBody"];
+                };
+            };
+            /** @description The key store cannot take or produce a key */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsErrorRead"];
                 };
             };
         };
@@ -8406,6 +8461,15 @@ export interface operations {
                     "application/json": components["schemas"]["ModelRead"];
                 };
             };
+            /** @description The default create lost its race */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DefaultProfileBody"];
+                };
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -8434,6 +8498,24 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Profile not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsErrorRead"];
+                };
+            };
+            /** @description The default model cannot be deleted */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DefaultProfileBody"];
+                };
             };
             /** @description Validation Error */
             422: {
@@ -8477,6 +8559,15 @@ export interface operations {
                     "application/json": components["schemas"]["ModelRead"];
                 };
             };
+            /** @description Profile not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsErrorRead"];
+                };
+            };
             /** @description The default handover lost its race */
             409: {
                 headers: {
@@ -8515,6 +8606,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ModelTestResult"];
+                };
+            };
+            /** @description Profile not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsErrorRead"];
                 };
             };
             /** @description Validation Error */
@@ -8604,6 +8704,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description The key store cannot take or produce a key */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsErrorRead"];
                 };
             };
         };
@@ -8719,6 +8828,15 @@ export interface operations {
                     "application/json": components["schemas"]["ProviderRead"];
                 };
             };
+            /** @description Provider not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsErrorRead"];
+                };
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -8726,6 +8844,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description The key store cannot take or produce a key */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsErrorRead"];
                 };
             };
         };
@@ -8795,6 +8922,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TaskEffectiveRead"][];
+                };
+            };
+            /** @description A provider key its tier cannot produce fails the read by name */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsErrorRead"];
                 };
             };
         };

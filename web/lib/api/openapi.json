@@ -1729,6 +1729,38 @@
         "title": "EmbeddingProfileRead",
         "type": "object"
       },
+      "EmbeddingProfileSnapshotBody": {
+        "description": "The snapshot refusal's wire body: the facts nested under ``detail``,\nas every ``HTTPException`` body is.",
+        "properties": {
+          "detail": {
+            "$ref": "#/components/schemas/EmbeddingProfileSnapshotDetail"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "EmbeddingProfileSnapshotBody",
+        "type": "object"
+      },
+      "EmbeddingProfileSnapshotDetail": {
+        "description": "The snapshot refusal's facts: the sentence and the hashed column\nthe patch carried.",
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "field": {
+            "title": "Field",
+            "type": "string"
+          }
+        },
+        "required": [
+          "detail",
+          "field"
+        ],
+        "title": "EmbeddingProfileSnapshotDetail",
+        "type": "object"
+      },
       "EmbeddingProfileUpdate": {
         "additionalProperties": true,
         "description": "What a patch may change: name, base URL, key, activity — nothing else.\n\n``extra=\"allow\"`` is deliberate: the service must see *which* extra the\nbody carried to refuse it by name — a snapshot's hashed column gets the\nsnapshot's sentence, any other unknown field its own 422 — where\n``extra=\"forbid\"`` would fold both into a generic validation error. An\nabsent, empty or null ``api_key`` keeps the stored one (a non-empty\nstring replaces it, endpoint profiles only); ``is_active`` flips,\n``false`` refused with the document count while documents embed.",
@@ -11427,6 +11459,16 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsErrorRead"
+                }
+              }
+            },
+            "description": "The key store cannot take or produce a key"
           }
         },
         "summary": "Create Embedding Profile",
@@ -11629,15 +11671,53 @@
             },
             "description": "Successful Response"
           },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsErrorRead"
+                }
+              }
+            },
+            "description": "Profile not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmbeddingDeleteGuardBody"
+                }
+              }
+            },
+            "description": "Documents still embed with this profile"
+          },
           "422": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/SettingsValidationBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/EmbeddingProfileSnapshotBody"
+                    }
+                  ],
+                  "title": "Response 422 Update Embedding Profile Api Settings Embedding Profiles  Profile Id  Patch"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "A framework field list or a refused snapshot column"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsErrorRead"
+                }
+              }
+            },
+            "description": "The key store cannot take or produce a key"
           }
         },
         "summary": "Update Embedding Profile",
@@ -11752,6 +11832,16 @@
             },
             "description": "Successful Response"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DefaultProfileBody"
+                }
+              }
+            },
+            "description": "The default create lost its race"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -11788,6 +11878,26 @@
         "responses": {
           "204": {
             "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsErrorRead"
+                }
+              }
+            },
+            "description": "Profile not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DefaultProfileBody"
+                }
+              }
+            },
+            "description": "The default model cannot be deleted"
           },
           "422": {
             "content": {
@@ -11844,6 +11954,16 @@
             },
             "description": "Successful Response"
           },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsErrorRead"
+                }
+              }
+            },
+            "description": "Profile not found"
+          },
           "409": {
             "content": {
               "application/json": {
@@ -11897,6 +12017,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsErrorRead"
+                }
+              }
+            },
+            "description": "Profile not found"
           },
           "422": {
             "content": {
@@ -12002,6 +12132,16 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsErrorRead"
+                }
+              }
+            },
+            "description": "The key store cannot take or produce a key"
           }
         },
         "summary": "Create Provider",
@@ -12155,6 +12295,16 @@
             },
             "description": "Successful Response"
           },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsErrorRead"
+                }
+              }
+            },
+            "description": "Provider not found"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -12164,6 +12314,16 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsErrorRead"
+                }
+              }
+            },
+            "description": "The key store cannot take or produce a key"
           }
         },
         "summary": "Update Provider",
@@ -12258,6 +12418,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsErrorRead"
+                }
+              }
+            },
+            "description": "A provider key its tier cannot produce fails the read by name"
           }
         },
         "summary": "List Tasks",
