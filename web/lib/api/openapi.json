@@ -854,6 +854,68 @@
         "title": "DefaultProfileRefusal",
         "type": "object"
       },
+      "DocumentEmptyBody": {
+        "description": "The empty upload's wire body: the facts nested under ``detail``,\nas every ``HTTPException`` body is.",
+        "properties": {
+          "detail": {
+            "$ref": "#/components/schemas/DocumentEmptyDetail"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "DocumentEmptyBody",
+        "type": "object"
+      },
+      "DocumentEmptyDetail": {
+        "description": "The empty upload's facts: the code and its sentence.",
+        "properties": {
+          "code": {
+            "const": "document-empty",
+            "title": "Code",
+            "type": "string"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "detail"
+        ],
+        "title": "DocumentEmptyDetail",
+        "type": "object"
+      },
+      "DocumentNotConfiguredDetail": {
+        "description": "The upload door's missing-model facts: the code and, when the\nrefusal carries one, its sentence — the not-configured payload and\nthe user's own AI switch, never the mismatch widths.",
+        "properties": {
+          "code": {
+            "enum": [
+              "embedding-not-configured",
+              "ai-disabled"
+            ],
+            "title": "Code",
+            "type": "string"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "title": "DocumentNotConfiguredDetail",
+        "type": "object"
+      },
       "DocumentRead": {
         "properties": {
           "byte_size": {
@@ -899,6 +961,27 @@
           "stale"
         ],
         "title": "DocumentRead",
+        "type": "object"
+      },
+      "DocumentRefusalBody": {
+        "description": "The upload door's coded refusal wire body: the mismatch facts or\nthe missing-model facts nested under ``detail``, as every\n``HTTPException`` body is.",
+        "properties": {
+          "detail": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SearchMismatchDetail"
+              },
+              {
+                "$ref": "#/components/schemas/DocumentNotConfiguredDetail"
+              }
+            ],
+            "title": "Detail"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "DocumentRefusalBody",
         "type": "object"
       },
       "DownloadAsk": {
@@ -1873,6 +1956,44 @@
         "title": "EntityCreate",
         "type": "object"
       },
+      "EntityInvalidRefusalBody": {
+        "description": "The field refusal's wire body: the facts nested under ``detail``,\nas every ``HTTPException`` body is.",
+        "properties": {
+          "detail": {
+            "$ref": "#/components/schemas/EntityInvalidRefusalDetail"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "EntityInvalidRefusalBody",
+        "type": "object"
+      },
+      "EntityInvalidRefusalDetail": {
+        "description": "The field refusal's facts: the code, its sentence and the field\nit names.",
+        "properties": {
+          "code": {
+            "const": "entity-invalid",
+            "title": "Code",
+            "type": "string"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "field": {
+            "title": "Field",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "detail",
+          "field"
+        ],
+        "title": "EntityInvalidRefusalDetail",
+        "type": "object"
+      },
       "EntityMerge": {
         "description": "The merge's whole ask: which row survives.",
         "properties": {
@@ -2423,6 +2544,113 @@
         "title": "ImportReportRead",
         "type": "object"
       },
+      "InterviewNotConfiguredBody": {
+        "description": "The turn lane's missing-model wire body: the facts nested under\n``detail``, as every ``HTTPException`` body is.",
+        "properties": {
+          "detail": {
+            "$ref": "#/components/schemas/InterviewNotConfiguredDetail"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "InterviewNotConfiguredBody",
+        "type": "object"
+      },
+      "InterviewNotConfiguredDetail": {
+        "description": "The turn lane's missing-model facts: the code and, when the\nrefusal carries one, its sentence — the not-configured payload and\nthe user's own AI switch.",
+        "properties": {
+          "code": {
+            "enum": [
+              "llm-not-configured",
+              "ai-disabled"
+            ],
+            "title": "Code",
+            "type": "string"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "title": "InterviewNotConfiguredDetail",
+        "type": "object"
+      },
+      "InterviewValidationBody": {
+        "description": "The framework's own 422 body, mirrored for the union beside the\nsuggestion refusal — FastAPI builds its schema from a dict, so\nnothing imports.",
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/InterviewValidationItem"
+            },
+            "title": "Detail",
+            "type": "array"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "InterviewValidationBody",
+        "type": "object"
+      },
+      "InterviewValidationItem": {
+        "description": "One of the framework's request-validation failures, mirrored so\nthe documented 422 union covers both bodies the turn can answer\nwith.",
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Loc",
+            "type": "array"
+          },
+          "msg": {
+            "title": "Msg",
+            "type": "string"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "InterviewValidationItem",
+        "type": "object"
+      },
+      "JobErrorRead": {
+        "description": "The job read's refusal body: ``HTTPException`` nests its sentence\nunder ``detail`` — an absent or unowned job is this shape.",
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "JobErrorRead",
+        "type": "object"
+      },
       "JobRead": {
         "description": "What a UI polls: the row's state, not its payload.",
         "properties": {
@@ -2483,6 +2711,146 @@
           "result"
         ],
         "title": "JobRead",
+        "type": "object"
+      },
+      "KeyUnavailableBody": {
+        "description": "The lost-key wire body: the facts nested under ``detail``, as\nevery ``HTTPException`` body is.",
+        "properties": {
+          "detail": {
+            "$ref": "#/components/schemas/KeyUnavailableDetail"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "KeyUnavailableBody",
+        "type": "object"
+      },
+      "KeyUnavailableDetail": {
+        "description": "The lost-key facts: the code and the sentence naming the row\nwhose key its tier cannot produce.",
+        "properties": {
+          "code": {
+            "const": "key-unavailable",
+            "title": "Code",
+            "type": "string"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "detail"
+        ],
+        "title": "KeyUnavailableDetail",
+        "type": "object"
+      },
+      "KnowledgeErrorRead": {
+        "description": "The knowledge refusals' wire body: ``HTTPException`` nests its\nsentence under ``detail`` — the relation-exists 409s are this shape,\nnever a bare string.",
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "KnowledgeErrorRead",
+        "type": "object"
+      },
+      "KnowledgeValidationBody": {
+        "description": "The framework's own 422 body, mirrored for the unions beside the\ncoded refusals — FastAPI builds its schema from a dict, so nothing\nimports.",
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/KnowledgeValidationItem"
+            },
+            "title": "Detail",
+            "type": "array"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "KnowledgeValidationBody",
+        "type": "object"
+      },
+      "KnowledgeValidationItem": {
+        "description": "One of the framework's request-validation failures, mirrored so the\ndocumented 422 union covers both bodies a route can answer with.",
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Loc",
+            "type": "array"
+          },
+          "msg": {
+            "title": "Msg",
+            "type": "string"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "KnowledgeValidationItem",
+        "type": "object"
+      },
+      "LlmNotConfiguredBody": {
+        "description": "The job lanes' missing-model wire body: the facts nested under\n``detail``, as every ``HTTPException`` body is.",
+        "properties": {
+          "detail": {
+            "$ref": "#/components/schemas/LlmNotConfiguredDetail"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "LlmNotConfiguredBody",
+        "type": "object"
+      },
+      "LlmNotConfiguredDetail": {
+        "description": "The job lanes' missing-model facts: the code and, when the\nrefusal carries one, its sentence — the not-configured payload and\nthe user's own AI switch, beside the lane-busy code the same 409\nanswers with.",
+        "properties": {
+          "code": {
+            "enum": [
+              "llm-not-configured",
+              "ai-disabled"
+            ],
+            "title": "Code",
+            "type": "string"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "title": "LlmNotConfiguredDetail",
         "type": "object"
       },
       "ModelCreate": {
@@ -4330,6 +4698,44 @@
         "title": "ProviderRead",
         "type": "object"
       },
+      "ProviderRefusalBody": {
+        "description": "The provider refusal's wire body: the facts nested under\n``detail``, as every ``HTTPException`` body is.",
+        "properties": {
+          "detail": {
+            "$ref": "#/components/schemas/ProviderRefusalDetail"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "ProviderRefusalBody",
+        "type": "object"
+      },
+      "ProviderRefusalDetail": {
+        "description": "A provider-side turn refusal's facts: one of the four codes the\nturn lane answers 502 with, and its sentence.",
+        "properties": {
+          "code": {
+            "enum": [
+              "extraction-failed",
+              "provider-unavailable",
+              "provider-error",
+              "prompt-refused"
+            ],
+            "title": "Code",
+            "type": "string"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "detail"
+        ],
+        "title": "ProviderRefusalDetail",
+        "type": "object"
+      },
       "ProviderUpdate": {
         "description": "What a patch may change. The kind is what the provider is: not editable.\n\nAbsent fields stay unchanged; present nulls clear the nullable columns.",
         "properties": {
@@ -4550,6 +4956,48 @@
           "created_at"
         ],
         "title": "RelationRead",
+        "type": "object"
+      },
+      "RelationRowRefusalBody": {
+        "description": "The row refusal's wire body: the facts nested under ``detail``,\nas every ``HTTPException`` body is.",
+        "properties": {
+          "detail": {
+            "$ref": "#/components/schemas/RelationRowRefusalDetail"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "RelationRowRefusalBody",
+        "type": "object"
+      },
+      "RelationRowRefusalDetail": {
+        "description": "A relation-line refusal's facts: the code, its sentence and the\nsent row it names — the create-by-hand door's row refusals.",
+        "properties": {
+          "code": {
+            "enum": [
+              "relation-limit",
+              "relation-target-invalid",
+              "relation-duplicate"
+            ],
+            "title": "Code",
+            "type": "string"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "row": {
+            "title": "Row",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "code",
+          "detail",
+          "row"
+        ],
+        "title": "RelationRowRefusalDetail",
         "type": "object"
       },
       "RemapEntry": {
@@ -5206,6 +5654,39 @@
         "title": "SeriesRead",
         "type": "object"
       },
+      "SessionClosedBody": {
+        "description": "The ended-interview wire body: the facts nested under ``detail``,\nas every ``HTTPException`` body is.",
+        "properties": {
+          "detail": {
+            "$ref": "#/components/schemas/SessionClosedDetail"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "SessionClosedBody",
+        "type": "object"
+      },
+      "SessionClosedDetail": {
+        "description": "The ended-interview refusal's facts: the code and its sentence.",
+        "properties": {
+          "code": {
+            "const": "session-closed",
+            "title": "Code",
+            "type": "string"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "detail"
+        ],
+        "title": "SessionClosedDetail",
+        "type": "object"
+      },
       "SessionCreate": {
         "description": "The door's request: one novel, one mode, and the type the panel fixed.",
         "properties": {
@@ -5359,6 +5840,39 @@
           "items"
         ],
         "title": "SessionList",
+        "type": "object"
+      },
+      "SessionNotFoundBody": {
+        "description": "The absent-session wire body: the facts nested under ``detail``,\nas every ``HTTPException`` body is.",
+        "properties": {
+          "detail": {
+            "$ref": "#/components/schemas/SessionNotFoundDetail"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "SessionNotFoundBody",
+        "type": "object"
+      },
+      "SessionNotFoundDetail": {
+        "description": "The absent-session refusal's facts: the code and its sentence.",
+        "properties": {
+          "code": {
+            "const": "not-found",
+            "title": "Code",
+            "type": "string"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "detail"
+        ],
+        "title": "SessionNotFoundDetail",
         "type": "object"
       },
       "SessionRead": {
@@ -6340,6 +6854,39 @@
           }
         },
         "title": "SuggestedParts",
+        "type": "object"
+      },
+      "SuggestionMismatchBody": {
+        "description": "The stale-suggestion wire body: the facts nested under ``detail``,\nas every ``HTTPException`` body is.",
+        "properties": {
+          "detail": {
+            "$ref": "#/components/schemas/SuggestionMismatchDetail"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "SuggestionMismatchBody",
+        "type": "object"
+      },
+      "SuggestionMismatchDetail": {
+        "description": "The stale-suggestion refusal's facts: the code and its sentence.",
+        "properties": {
+          "code": {
+            "const": "suggestion-mismatch",
+            "title": "Code",
+            "type": "string"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "detail"
+        ],
+        "title": "SuggestionMismatchDetail",
         "type": "object"
       },
       "SuggestionRead": {
@@ -7399,6 +7946,16 @@
             },
             "description": "Successful Response"
           },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionNotFoundBody"
+                }
+              }
+            },
+            "description": "Novel not found"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -7442,6 +7999,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionNotFoundBody"
+                }
+              }
+            },
+            "description": "Session not found"
           },
           "422": {
             "content": {
@@ -7487,6 +8054,16 @@
             },
             "description": "Successful Response"
           },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionNotFoundBody"
+                }
+              }
+            },
+            "description": "Session not found"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -7496,6 +8073,9 @@
               }
             },
             "description": "Validation Error"
+          },
+          "500": {
+            "description": "A server fault answers 500, with no body the client reads"
           }
         },
         "summary": "Close Session",
@@ -7541,15 +8121,61 @@
             },
             "description": "Successful Response"
           },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionNotFoundBody"
+                }
+              }
+            },
+            "description": "Session not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/SessionClosedBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InterviewNotConfiguredBody"
+                    }
+                  ],
+                  "title": "Response 409 Take Turn Api Chat Sessions  Session Id  Turns Post"
+                }
+              }
+            },
+            "description": "The interview ended, or no model serves the turn"
+          },
           "422": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InterviewValidationBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SuggestionMismatchBody"
+                    }
+                  ],
+                  "title": "Response 422 Take Turn Api Chat Sessions  Session Id  Turns Post"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "A framework field list, or a stale suggestion"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderRefusalBody"
+                }
+              }
+            },
+            "description": "The provider could not answer the turn"
           }
         },
         "summary": "Take Turn",
@@ -7585,6 +8211,16 @@
             },
             "description": "Successful Response"
           },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobErrorRead"
+                }
+              }
+            },
+            "description": "Job not found"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -7594,6 +8230,9 @@
               }
             },
             "description": "Validation Error"
+          },
+          "500": {
+            "description": "A server fault answers 500, with no body the client reads"
           }
         },
         "summary": "Get Job",
@@ -7629,6 +8268,27 @@
             },
             "description": "Successful Response"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/KnowledgeErrorRead"
+                    },
+                    {
+                      "$ref": "#/components/schemas/LlmNotConfiguredBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/app__capabilities__knowledge__schemas__JobLaneBusyBody"
+                    }
+                  ],
+                  "title": "Response 409 Start Consistency Api Knowledge Consistency  Novel Id  Post"
+                }
+              }
+            },
+            "description": "Setup required, no model serves, or the lane already holds a job"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -7638,6 +8298,16 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KeyUnavailableBody"
+                }
+              }
+            },
+            "description": "The serving profile's key cannot be produced"
           }
         },
         "summary": "Start Consistency",
@@ -7663,6 +8333,9 @@
               }
             },
             "description": "Successful Response"
+          },
+          "500": {
+            "description": "A server fault answers 500, with no body the client reads"
           }
         },
         "summary": "List Documents",
@@ -7694,15 +8367,57 @@
             },
             "description": "Successful Response"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/KnowledgeErrorRead"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DocumentRefusalBody"
+                    }
+                  ],
+                  "title": "Response 409 Upload Document Api Knowledge Documents Post"
+                }
+              }
+            },
+            "description": "Setup required, a generation mismatch, or no embedding model serves"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeErrorRead"
+                }
+              }
+            },
+            "description": "Document too large"
+          },
           "422": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/KnowledgeValidationBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/KnowledgeErrorRead"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DocumentEmptyBody"
+                    }
+                  ],
+                  "title": "Response 422 Upload Document Api Knowledge Documents Post"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "A framework field list, a sentence, or the empty-document refusal"
+          },
+          "500": {
+            "description": "A server fault answers 500, with no body the client reads"
           }
         },
         "summary": "Upload Document",
@@ -7740,6 +8455,9 @@
               }
             },
             "description": "Validation Error"
+          },
+          "500": {
+            "description": "A server fault answers 500, with no body the client reads"
           }
         },
         "summary": "Delete Document",
@@ -7762,6 +8480,9 @@
               }
             },
             "description": "Successful Response"
+          },
+          "500": {
+            "description": "A server fault answers 500, with no body the client reads"
           }
         },
         "summary": "Embedding State",
@@ -7799,11 +8520,25 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/KnowledgeValidationBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RelationRowRefusalBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/EntityInvalidRefusalBody"
+                    }
+                  ],
+                  "title": "Response 422 Create Entity Api Knowledge Entities Post"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "A framework field list, or a coded refusal naming its row or field"
+          },
+          "500": {
+            "description": "A server fault answers 500, with no body the client reads"
           }
         },
         "summary": "Create Entity",
@@ -7841,6 +8576,9 @@
               }
             },
             "description": "Validation Error"
+          },
+          "500": {
+            "description": "A server fault answers 500, with no body the client reads"
           }
         },
         "summary": "Delete Entity",
@@ -7893,6 +8631,9 @@
               }
             },
             "description": "Validation Error"
+          },
+          "500": {
+            "description": "A server fault answers 500, with no body the client reads"
           }
         },
         "summary": "Update Entity",
@@ -7947,6 +8688,9 @@
               }
             },
             "description": "Validation Error"
+          },
+          "500": {
+            "description": "A server fault answers 500, with no body the client reads"
           }
         },
         "summary": "Merge Entity",
@@ -8038,6 +8782,16 @@
             },
             "description": "Successful Response"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeErrorRead"
+                }
+              }
+            },
+            "description": "This relation exists already"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -8092,6 +8846,27 @@
             },
             "description": "Successful Response"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/KnowledgeErrorRead"
+                    },
+                    {
+                      "$ref": "#/components/schemas/LlmNotConfiguredBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/app__capabilities__knowledge__schemas__JobLaneBusyBody"
+                    }
+                  ],
+                  "title": "Response 409 Start Extraction Api Knowledge Extraction  Novel Id  Post"
+                }
+              }
+            },
+            "description": "Setup required, no model serves, or the lane already holds a job"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -8136,6 +8911,16 @@
             },
             "description": "Successful Response"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeErrorRead"
+                }
+              }
+            },
+            "description": "Finding already reviewed"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -8179,6 +8964,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeErrorRead"
+                }
+              }
+            },
+            "description": "Finding already reviewed"
           },
           "422": {
             "content": {
@@ -8285,6 +9080,9 @@
               }
             },
             "description": "Validation Error"
+          },
+          "500": {
+            "description": "A server fault answers 500, with no body the client reads"
           }
         },
         "summary": "List Entities",
@@ -8348,6 +9146,9 @@
               }
             },
             "description": "Validation Error"
+          },
+          "500": {
+            "description": "A server fault answers 500, with no body the client reads"
           }
         },
         "summary": "List Findings",
@@ -8396,6 +9197,9 @@
               }
             },
             "description": "Validation Error"
+          },
+          "500": {
+            "description": "A server fault answers 500, with no body the client reads"
           }
         },
         "summary": "List Novel Relations",
@@ -8459,6 +9263,9 @@
               }
             },
             "description": "Validation Error"
+          },
+          "500": {
+            "description": "A server fault answers 500, with no body the client reads"
           }
         },
         "summary": "List Suggestions",
@@ -8571,6 +9378,16 @@
             },
             "description": "Successful Response"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeErrorRead"
+                }
+              }
+            },
+            "description": "This relation exists already"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -8636,6 +9453,9 @@
             },
             "description": "Validation Error"
           },
+          "500": {
+            "description": "A server fault answers 500, with no body the client reads"
+          },
           "503": {
             "content": {
               "application/json": {
@@ -8679,6 +9499,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeErrorRead"
+                }
+              }
+            },
+            "description": "Suggestion already reviewed, or a relation that exists already"
           },
           "422": {
             "content": {
@@ -12446,6 +13276,9 @@
               }
             },
             "description": "Validation Error"
+          },
+          "500": {
+            "description": "A server fault answers 500, with no body the client reads"
           }
         },
         "summary": "List Chapters",

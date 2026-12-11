@@ -35,7 +35,11 @@ COPY = {
         "Switch the structure",
         "Pick another structure: Narrare remaps every chapter.",
     ),
-    "scene_plan": (
+    "scene_add": (
+        "Add two scenes",
+        "Add two scenes to chapter 1's drill-in.",
+    ),
+    "scene_write": (
         "Plan a scene",
         "Conflict and resolution, typed before the first word.",
     ),
@@ -110,11 +114,15 @@ def capture(page: Page, api: httpx.Client, novel_id: str, locale: str) -> Clip:
     # The dock stands before its scene fan answers; the enabled add control is the
     # screen the chapter can start on, so that load waits in the unseen gap.
     expect(add).to_be_enabled()
-    with recorder.chapter("scene_plan", dock, ready=dock) as handle:
+    with recorder.chapter("scene_add", dock, ready=dock) as handle:
         handle.click(add)
         handle.click(add)
         rows = dock.get_by_test_id("drill-in-scene")
         expect(rows).to_have_count(2)
+        handle.hold(0.5)
+
+    with recorder.chapter("scene_write", dock, ready=dock) as handle:
+        rows = dock.get_by_test_id("drill-in-scene")
         handle.click(rows.first.get_by_role("button", name="Edit the scene"))
         editor = page.get_by_role("dialog")
         expect(editor).to_be_visible()

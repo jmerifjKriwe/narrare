@@ -26,6 +26,7 @@ from app.capabilities.planning.e2e.helpers import (
     set_theme,
 )
 from app.kernel.testing.a11y import assert_accessible
+from app.kernel.testing.texts import t
 
 if TYPE_CHECKING:
     from app.kernel.testing.stack import Stack
@@ -292,14 +293,14 @@ def test_the_empty_novel_doors_to_the_storyboard(page: Page, installed: Stack) -
     page.get_by_test_id("causality-verketten-door").click()
     expect(page.get_by_test_id("storyboard-page")).to_be_visible()
     expect(page.get_by_test_id("storyboard-empty")).to_be_visible()
-    expect(page.get_by_role("link", name="Im Schreib-Workspace weitermachen")).to_have_attribute(
+    expect(page.get_by_role("link", name=t("planning.storyboard.emptyDoor"))).to_have_attribute(
         "href", f"/novels/{novel_id}"
     )
 
     # Back to the strip: its empty face keeps its own doors.
     page.get_by_test_id("storyboard-causality-door").click()
     expect(page.get_by_test_id("causality-empty")).to_be_visible()
-    page.get_by_role("button", name="Zum Storyboard wechseln").click()
+    page.get_by_role("button", name=t("planning.causality.emptyDoor")).click()
     expect(page.get_by_test_id("storyboard-empty")).to_be_visible()
 
 

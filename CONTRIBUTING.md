@@ -7,33 +7,11 @@ more.
 
 ## Getting Started
 
-You need [Python 3.14+](https://www.python.org/downloads/) with
-[uv](https://docs.astral.sh/uv/), [Node.js](https://nodejs.org/) (the major
-[`.nvmrc`](.nvmrc) names) with [pnpm](https://pnpm.io/),
-[Docker](https://docs.docker.com/get-docker/) with Compose,
-[just](https://just.systems/), and the PostgreSQL 17 command-line
-client (`postgresql-client-17`: `pg_dump`/`pg_restore` — the migration tests
-and the release snapshots use them; nothing shipped depends on the tools
-being on `PATH`; the container image ships 18 for backups). One command sets
-everything else up — the Python environment, web dependencies, git hooks, the
-Postgres services and the schema:
-
-```bash
-cp .env.example .env   # the example configures no AI; a start without one is valid
-just dev-setup
-just dev          # API on :8000, web on :3100
-```
-
-Two checkouts on one machine: copy `.env.example` to `.env` in each, then set
-`NARRE_DEV_DB_PORT` / `NARRE_TEST_DB_PORT` (and `NARRE_E2E_API_PORT` /
-`NARRE_E2E_WEB_PORT`) to disjoint values so the compose stacks and the test
-server do not collide. See `.env.example` (Dev database ports).
-
-Open <http://localhost:3100> — a fresh database lands on `/setup`. There is no
-other setup variant: the schema comes from the models, brought to the migration
-history's head by `just db-init`. A schema change ships as a revision
-(`just db-revision` — see [Changing the Schema](#changing-the-schema));
-`just db-reset` remains for throwing a development database away.
+Requirements and setup commands — Owner:
+[docs/dev/QUICKSTART.md#requirements](docs/dev/QUICKSTART.md#requirements) and
+[docs/dev/QUICKSTART.md#run-it](docs/dev/QUICKSTART.md#run-it): copy
+`.env.example` to `.env`, then `just dev-setup` and `just dev`, and open
+<http://localhost:3100>.
 
 ## Branch Model
 
@@ -93,22 +71,26 @@ The scope convention lives in [`AGENTS.md`](AGENTS.md) and is checked in review.
 
 ## Internationalization (i18n)
 
-User-visible text lives in the catalogs, never in a component. The shell's and
-shared text lives in `i18n/<code>.json`; a capability's own text lives in
-`app/capabilities/<id>/web/i18n/<code>.json`. The generator merges both into
+The normative i18n rules are rule 5 — Owner:
+[docs/_shared/CONSTRAINTS.md#the-nine-rules](docs/_shared/CONSTRAINTS.md#the-nine-rules).
+This section is the practice for meeting it. The generator merges the shell's
+and shared text in `i18n/<code>.json` and a capability's own text in
+`app/capabilities/<id>/web/i18n/<code>.json` into
 `web/lib/generated/catalogs.ts` for the source language and into one lazy module
 per other language under `web/lib/generated/catalogs/`, which the shell loads
-when that language is first read; a missing key in any catalog is a build error.
-Ownership follows the key's namespace, not the component that renders it:
-`settings.*` lives in the settings capability even though the shell's bar
-renders it.
+when that language is first read. For example, `settings.*` lives in the
+settings capability even though the shell's bar renders it.
 
 - **Prefix keys with their feature namespace**, not the capability id:
   `novels.heading`, `settings.language`, `knowledge.type.character`. The file
   path carries capability ownership; the key keeps the feature readable.
-- **Sort keys alphabetically** in every catalog file. The generator refuses an
-  unsorted file, so a new key lands where it belongs instead of at the end.
-- **Write a branch for every plural and ordinal category its language has.**
+- **Sort keys alphabetically** (rule 5 — Owner:
+  [docs/_shared/CONSTRAINTS.md#the-nine-rules](docs/_shared/CONSTRAINTS.md#the-nine-rules))
+  in every catalog file. The generator refuses an unsorted file, so a new key
+  lands where it belongs instead of at the end.
+- **Write a branch for every plural and ordinal category its language has**
+  (rule 5 — Owner:
+  [docs/_shared/CONSTRAINTS.md#the-nine-rules](docs/_shared/CONSTRAINTS.md#the-nine-rules)).
   For a message with `{count, plural, …}` or `{rank, selectordinal, …}`,
   `Intl.PluralRules("<code>")` reports the categories the language
   distinguishes — `{type: "ordinal"}` for `selectordinal` — and the message
@@ -122,8 +104,10 @@ renders it.
   the braces, not the value. Use typographic quotes in prose or escape them.
 - **Name languages in their own words** via `locale.name` (Deutsch, Français,
   English); the switcher shows the endonym whatever the app currently speaks.
-- **Never hardcode a locale list.** The languages and their display order come
-  from `i18n/registry/locales.json`. The generator refuses a registry entry
+- **Never hardcode a locale list** (rule 5 — Owner:
+  [docs/_shared/CONSTRAINTS.md#the-nine-rules](docs/_shared/CONSTRAINTS.md#the-nine-rules)).
+  The languages and their display order come from `i18n/registry/locales.json`.
+  The generator refuses a registry entry
   without a catalog and a catalog without an entry, and writes the list into
   the generated views on the next `just generate`.
 - **Format through `web/lib/format.ts`.** `formatDate`, `formatNumber` and

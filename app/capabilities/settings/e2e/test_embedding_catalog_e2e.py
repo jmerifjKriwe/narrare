@@ -51,6 +51,10 @@ pytestmark = [pytest.mark.e2e, pytest.mark.timeout(240)]
 
 # The shell's first paint waits for the settings row and its catalog, so a
 # cold stack can legitimately take longer than expect()'s five seconds.
+# The same budget covers the first upload after a restart: the ingest POST
+# embeds synchronously, and the first embed lazily builds the ONNX session
+# and tokenizer in the fresh process — the document row cannot exist until
+# that build, the embedding and the commit have all landed.
 BOOT_TIMEOUT = 15_000
 
 # The catalog leg's baseline: the stack every one of these tests starts on is
@@ -167,10 +171,12 @@ def test_a_downloaded_model_embeds_a_source_through_the_ui(
     page.goto(f"{WEB_URL}/novels/{novel_id}/knowledge/sources")
     expect(page.get_by_test_id("sources-page")).to_be_visible(timeout=BOOT_TIMEOUT)
     page.get_by_test_id("sources-file-input").set_input_files(str(note))
-    expect(page.get_by_test_id("sources-document")).to_contain_text("Notiz.md")
+    expect(page.get_by_test_id("sources-document")).to_contain_text(
+        "Notiz.md", timeout=BOOT_TIMEOUT
+    )
     page.get_by_test_id("sources-search").fill("Mühle")
     page.get_by_test_id("sources-search-button").click()
-    expect(page.get_by_test_id("sources-hit")).to_contain_text("Mühle")
+    expect(page.get_by_test_id("sources-hit")).to_contain_text("Mühle", timeout=BOOT_TIMEOUT)
 
 
 def test_a_multifile_entry_installs_whole_and_embeds(
@@ -235,10 +241,12 @@ def test_a_multifile_entry_installs_whole_and_embeds(
     page.goto(f"{WEB_URL}/novels/{novel_id}/knowledge/sources")
     expect(page.get_by_test_id("sources-page")).to_be_visible(timeout=BOOT_TIMEOUT)
     page.get_by_test_id("sources-file-input").set_input_files(str(note))
-    expect(page.get_by_test_id("sources-document")).to_contain_text("Notiz.md")
+    expect(page.get_by_test_id("sources-document")).to_contain_text(
+        "Notiz.md", timeout=BOOT_TIMEOUT
+    )
     page.get_by_test_id("sources-search").fill("Mühle")
     page.get_by_test_id("sources-search-button").click()
-    expect(page.get_by_test_id("sources-hit")).to_contain_text("Mühle")
+    expect(page.get_by_test_id("sources-hit")).to_contain_text("Mühle", timeout=BOOT_TIMEOUT)
 
 
 def test_a_kv_shaped_entry_installs_and_embeds(
@@ -276,7 +284,9 @@ def test_a_kv_shaped_entry_installs_and_embeds(
     page.goto(f"{WEB_URL}/novels/{novel_id}/knowledge/sources")
     expect(page.get_by_test_id("sources-page")).to_be_visible(timeout=BOOT_TIMEOUT)
     page.get_by_test_id("sources-file-input").set_input_files(str(note))
-    expect(page.get_by_test_id("sources-document")).to_contain_text("Notiz.md")
+    expect(page.get_by_test_id("sources-document")).to_contain_text(
+        "Notiz.md", timeout=BOOT_TIMEOUT
+    )
     page.get_by_test_id("sources-search").fill("Mühle")
     page.get_by_test_id("sources-search-button").click()
-    expect(page.get_by_test_id("sources-hit")).to_contain_text("Mühle")
+    expect(page.get_by_test_id("sources-hit")).to_contain_text("Mühle", timeout=BOOT_TIMEOUT)
