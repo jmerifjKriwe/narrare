@@ -32,6 +32,7 @@ if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
 DOCKER_HUB = "https://registry.hub.docker.com/v2/repositories"
+GHCR = "https://ghcr.io/v2"
 
 
 class PinError(Exception):
@@ -44,9 +45,10 @@ class Pin:
 
     `files` is (path, expected matches in that file). Every file is read on
     its own: a lost site in one file is an error even when another file gained
-    a copy, and every match must agree. `upstream` is ("github", "owner/repo")
-    or ("docker", "image", "tag"), where a tag starting with "@" names another
-    pin whose current value is the tag.
+    a copy, and every match must agree. `upstream` is ("github", "owner/repo"),
+    ("docker", "image", "tag") for a Docker Hub image, or ("ghcr", "image",
+    "tag") for GHCR, where a tag starting with "@" names another pin whose
+    current value is the tag.
 
     Two images can share `owner/image@digest` on the same kind of line. The
     one that belongs to another upstream tag marks its site instead — a
@@ -78,14 +80,14 @@ PINS: tuple[Pin, ...] = (
     Pin(
         name="actionlint",
         files=((".github/workflows/ci.yml", 1),),
-        pattern=r"^[ \t]+run:.*# rhysd/actionlint:(\d+\.\d+\.\d+)$",
-        upstream=("github", "rhysd/actionlint"),
+        pattern=r"^[ \t]+run:.*# kjanat/actionlint:(\d+\.\d+\.\d+)$",
+        upstream=("github", "kjanat/actionlint"),
     ),
     Pin(
         name="actionlint-digest",
         files=((".github/workflows/ci.yml", 1),),
-        pattern=r"^[ \t]+run:.*rhysd/actionlint@(sha256:[0-9a-f]{64})",
-        upstream=("docker", "rhysd/actionlint", "@actionlint"),
+        pattern=r"^[ \t]+run:.*ghcr\.io/kjanat/actionlint@(sha256:[0-9a-f]{64})",
+        upstream=("ghcr", "kjanat/actionlint", "@actionlint"),
     ),
     Pin(
         name="zizmor",
@@ -187,6 +189,11 @@ def latest(pin: Pin, current: Mapping[str, str]) -> str:
         if tag.startswith("@"):
             tag = current[tag[1:]]
         return _docker_digest(pin.upstream[1], tag)
+    if kind == "ghcr":
+        tag = pin.upstream[2]
+        if tag.startswith("@"):
+            tag = current[tag[1:]]
+        return _ghcr_digest(pin.upstream[1], tag)
     raise PinError(f"{pin.name}: unknown upstream {pin.upstream!r}")
 
 
@@ -215,6 +222,34 @@ def _docker_digest(image: str, tag: str) -> str:
     except (OSError, ValueError) as error:
         raise PinError(f"{image}:{tag} lookup failed: {error}") from error
     digest = payload.get("digest")
+    if not isinstance(digest, str) or not digest.startswith("sha256:"):
+        raise PinError(f"{image}:{tag} answered without a digest")
+    return digest
+
+
+def _ghcr_digest(image: str, tag: str) -> str:
+    """The digest GHCR serves for `image:tag`; even a public package needs a token."""
+    token_url = f"https://ghcr.io/token?scope=repository:{image}:pull"
+    try:
+        with urllib.request.urlopen(token_url, timeout=30) as response:  # nosec
+            token = json.load(response).get("token")
+        if not isinstance(token, str) or not token:
+            raise PinError(f"{image}:{tag} token endpoint answered without a token")
+        request = urllib.request.Request(  # noqa: S310  # nosec
+            f"{GHCR}/{image}/manifests/{tag}",
+            method="HEAD",
+            headers={
+                "Authorization": f"Bearer {token}",
+                "Accept": (
+                    "application/vnd.oci.image.index.v1+json, "
+                    "application/vnd.docker.distribution.manifest.list.v2+json"
+                ),
+            },
+        )
+        with urllib.request.urlopen(request, timeout=30) as response:  # noqa: S310  # nosec
+            digest = response.headers.get("Docker-Content-Digest")
+    except (OSError, ValueError) as error:
+        raise PinError(f"{image}:{tag} lookup failed: {error}") from error
     if not isinstance(digest, str) or not digest.startswith("sha256:"):
         raise PinError(f"{image}:{tag} answered without a digest")
     return digest
