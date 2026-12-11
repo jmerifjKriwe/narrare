@@ -2660,6 +2660,43 @@
         "title": "InterviewNotConfiguredDetail",
         "type": "object"
       },
+      "InterviewOpenRefusalBody": {
+        "description": "The open-session refusal's wire body: the facts nested under\n``detail``, as every ``HTTPException`` body is.",
+        "properties": {
+          "detail": {
+            "$ref": "#/components/schemas/InterviewOpenRefusalDetail"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "InterviewOpenRefusalBody",
+        "type": "object"
+      },
+      "InterviewOpenRefusalDetail": {
+        "description": "The open-session refusal's facts: the code naming the refused\nmode or entity type, and its sentence.",
+        "properties": {
+          "code": {
+            "enum": [
+              "mode-unknown",
+              "entity-type-required",
+              "entity-type-unknown"
+            ],
+            "title": "Code",
+            "type": "string"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "detail"
+        ],
+        "title": "InterviewOpenRefusalDetail",
+        "type": "object"
+      },
       "InterviewValidationBody": {
         "description": "The framework's own 422 body, mirrored for the union beside the\nsuggestion refusal — FastAPI builds its schema from a dict, so\nnothing imports.",
         "properties": {
@@ -8160,6 +8197,16 @@
             },
             "description": "Successful Response"
           },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionNotFoundBody"
+                }
+              }
+            },
+            "description": "Novel not found"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -8214,11 +8261,19 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InterviewOpenRefusalBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InterviewValidationBody"
+                    }
+                  ],
+                  "title": "Response 422 Open Session Api Chat Sessions Post"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "A framework field list, or a coded mode/type refusal"
           }
         },
         "summary": "Open Session",

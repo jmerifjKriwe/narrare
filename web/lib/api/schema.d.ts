@@ -3369,6 +3369,28 @@ export interface components {
             detail?: string | null;
         };
         /**
+         * InterviewOpenRefusalBody
+         * @description The open-session refusal's wire body: the facts nested under
+         *     ``detail``, as every ``HTTPException`` body is.
+         */
+        InterviewOpenRefusalBody: {
+            detail: components["schemas"]["InterviewOpenRefusalDetail"];
+        };
+        /**
+         * InterviewOpenRefusalDetail
+         * @description The open-session refusal's facts: the code naming the refused
+         *     mode or entity type, and its sentence.
+         */
+        InterviewOpenRefusalDetail: {
+            /**
+             * Code
+             * @enum {string}
+             */
+            code: "mode-unknown" | "entity-type-required" | "entity-type-unknown";
+            /** Detail */
+            detail: string;
+        };
+        /**
          * InterviewValidationBody
          * @description The framework's own 422 body, mirrored for the union beside the
          *     suggestion refusal — FastAPI builds its schema from a dict, so
@@ -5900,6 +5922,15 @@ export interface operations {
                     "application/json": components["schemas"]["SessionList"];
                 };
             };
+            /** @description Novel not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionNotFoundBody"];
+                };
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -5942,13 +5973,13 @@ export interface operations {
                     "application/json": components["schemas"]["SessionNotFoundBody"];
                 };
             };
-            /** @description Validation Error */
+            /** @description A framework field list, or a coded mode/type refusal */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["InterviewOpenRefusalBody"] | components["schemas"]["InterviewValidationBody"];
                 };
             };
         };
