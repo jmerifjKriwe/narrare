@@ -42,21 +42,23 @@ const GRAPH_PATH = "/novels/$novelId/knowledge/graph";
  *  clear of every edge in both faces). */
 const CENTRE = { x: 130, y: 88 } as const;
 const NEIGHBOUR_SLOTS = [
-  { x: 74, y: 34, labelY: 18, maxLabelWidth: 140, shrinkFromLength: 19 },
-  { x: 186, y: 34, labelY: 18, maxLabelWidth: 140, shrinkFromLength: 19 },
+  { x: 74, y: 34, labelY: 18, maxLabelWidth: 108, shrinkFromLength: 16 },
+  { x: 186, y: 34, labelY: 18, maxLabelWidth: 108, shrinkFromLength: 16 },
   { x: 216, y: 88, labelY: 64, maxLabelWidth: 86, shrinkFromLength: 13 },
 ] as const;
 
 /** Per-seat label budgets, derived from the seat geometry in the 260-wide
- * box: the top seats' label bands (y≈8–21) sit above their edges' ends
- * (y=34), so only the viewport binds — 140 wide spans 4–144 and 116–256.
- * The east label's band (y≈54–66) crosses the NE edge, which reaches
- * x≈165 there; an 86-wide label centred at 216 spans 173–259 — clear of
- * that edge and inside the box. At 10.5px a realistic name runs ≈6–7
- * units per character (the graph page budgets 6.2), so the east seat
- * squeezes from 13 characters and the top seats only once truncated
- * (>18, the glance's character cap). A squeezed label keeps its full
- * string; the chip below carries every name regardless. */
+ * box: the top seats centre 112 units apart (x=74 and x=186), so their
+ * labels bind each other before the viewport — 108 wide spans 20–128 and
+ * 132–240, a 4-unit gap at the midpoint x=130, and the bands (y≈8–21)
+ * sit above their edges' ends (y=34). The east label's band (y≈54–66)
+ * crosses the NE edge, which reaches x≈165 there; an 86-wide label
+ * centred at 216 spans 173–259 — clear of that edge and inside the box.
+ * At 10.5px a realistic name runs ≈6–7 units per character (the graph
+ * page budgets 6.2): the top seats squeeze from 16 characters (where the
+ * natural label can first exceed 108) and the east seat from 13. Below
+ * those thresholds names stand natural, byte-identical. A squeezed label
+ * keeps its full string; the chip below carries every name regardless. */
 function glanceLabel(name: string): string {
   return name.length <= 18 ? name : `${name.slice(0, 17)}…`;
 }

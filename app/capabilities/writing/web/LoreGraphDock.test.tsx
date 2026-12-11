@@ -252,14 +252,42 @@ describe("glance label containment — long names stay inside their seats", () =
     const eastHalf = Number(eastLabel?.getAttribute("textLength")) / 2;
     expect(216 - eastHalf).toBeGreaterThan(165); // clear of the NE edge in its band
     expect(216 + eastHalf).toBeLessThanOrEqual(259); // inside the 260 box
-    // The NE seat's long label clamps to its own budget (116..256).
+    // The NE seat's long label clamps to its own budget (132..240).
     const neLabel = texts.find((t) => t.getAttribute("x") === "186");
     expect(neLabel?.textContent).toBe("Himmelskörperstat…");
-    expect(neLabel?.getAttribute("textLength")).toBe("140");
+    expect(neLabel?.getAttribute("textLength")).toBe("108");
     // A short neighbour label stands untouched — no clamp forced on it.
     const nwLabel = texts.find((t) => t.getAttribute("x") === "74");
     expect(nwLabel?.textContent).toBe("Maya Chen");
     expect(nwLabel?.getAttribute("textLength")).toBeNull();
+  });
+
+  it("two long top neighbours never overlap — each clamped label keeps a gap at the midpoint", async () => {
+    // The top seats centre 112 units apart (x=74 and x=186, midpoint 130):
+    // two clamped labels must leave a positive gap there, or the glance
+    // prints one name over the other.
+    const northWest = entityRow({ id: "e-nw", name: "Forschungsstation Nord", type: "location" });
+    const northEast = entityRow({ id: "e-ne2", name: "Himmelskörperstation West", type: "location" });
+    entityQueue = [STATION, northWest, northEast];
+    relationQueue = [
+      relationRow({ id: "r1", from_entity_id: northWest.id, to_entity_id: STATION.id }),
+      relationRow({ id: "r2", from_entity_id: STATION.id, to_entity_id: northEast.id }),
+    ];
+    await renderFace(`/novels/${NOVEL_ID}/lore?entity=${STATION.id}`);
+    const card = await screen.findByTestId("lore-graph");
+    await waitFor(() =>
+      expect(glanceTexts(card).some((t) => t.getAttribute("x") === "74" && t.textContent === "Forschungsstation…")).toBe(true),
+    );
+    const texts = glanceTexts(card);
+    const nwLabel = texts.find((t) => t.getAttribute("x") === "74");
+    const neLabel = texts.find((t) => t.getAttribute("x") === "186");
+    expect(nwLabel?.getAttribute("textLength")).toBe("108");
+    expect(neLabel?.getAttribute("textLength")).toBe("108");
+    const nwRight = 74 + Number(nwLabel?.getAttribute("textLength")) / 2;
+    const neLeft = 186 - Number(neLabel?.getAttribute("textLength")) / 2;
+    expect(nwRight).toBeLessThan(neLeft);
+    expect(nwRight).toBe(128); // 20..128 and 132..240 — a 4-unit gap at x=130
+    expect(neLeft).toBe(132);
   });
 
   it("a long centre name is clamped to its 140-wide plate", async () => {
