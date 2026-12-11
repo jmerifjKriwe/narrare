@@ -307,6 +307,17 @@ describe("ReleaseNotesDialog — the markdown and the two answers", () => {
     expect(within(dialog).getByText("No release notes were provided.")).toBeTruthy();
   });
 
+  it("keeps the scroll region keyboard-focusable when the notes contain no links", async () => {
+    renderBanner({ ...AVAILABLE, release_notes: "Plain release notes without any links." });
+    const dialog = await openNotes();
+
+    const scrollRegion = within(dialog).getByTestId("release-notes-body");
+    expect(scrollRegion.getAttribute("tabindex")).toBe("0");
+    expect(scrollRegion.className).toContain("focus-visible:ring-");
+    scrollRegion.focus();
+    expect(document.activeElement).toBe(scrollRegion);
+  });
+
   it("Ignore this version posts the version, caches the answer and closes the strip", async () => {
     const { queryClient } = renderBanner(AVAILABLE);
     api.POST.mockResolvedValue(reply.post("/api/updates/dismiss", 200, DISMISSED));
