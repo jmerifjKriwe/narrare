@@ -523,21 +523,38 @@ beforeEach(() => {
           confirm_link?: boolean;
         }[];
       };
-      const saved = body.scenes.map((scene, at) => ({
-        id: scene.id,
-        chapter_id: chapterId,
-        scene_id: scene.scene_id ?? null,
-        link_source: "user",
-        position: at + 1,
-        title: scene.title,
-        purpose: scene.purpose,
-        conflict: scene.conflict,
-        resolution: scene.resolution,
-        beats: scene.beats,
-        status: scene.status,
-        created_at: "2026-11-19T10:00:00Z",
-        updated_at: sceneVersion,
-      }));
+      // The link's source follows the server's own rule: a confirm or a
+      // changed link is the writer's claim, an untouched backfill link keeps
+      // its badge through an ordinary content save.
+      const previousById = new Map(
+        (AGGREGATES.get(chapterId)?.scenes ?? []).map((existing) => [existing.id, existing]),
+      );
+      const saved = body.scenes.map((scene, at) => {
+        const previous = previousById.get(scene.id);
+        let linkSource = "user";
+        if (
+          previous !== undefined &&
+          scene.confirm_link !== true &&
+          previous.scene_id === (scene.scene_id ?? null)
+        ) {
+          linkSource = previous.link_source;
+        }
+        return {
+          id: scene.id,
+          chapter_id: chapterId,
+          scene_id: scene.scene_id ?? null,
+          link_source: linkSource,
+          position: at + 1,
+          title: scene.title,
+          purpose: scene.purpose,
+          conflict: scene.conflict,
+          resolution: scene.resolution,
+          beats: scene.beats,
+          status: scene.status,
+          created_at: "2026-11-19T10:00:00Z",
+          updated_at: sceneVersion,
+        };
+      });
       // The server's truth after the write: the saved plans beside the
       // chapter's written scenes, so the settle's refetch reads the same
       // aggregate the PUT answered.
@@ -1677,12 +1694,12 @@ describe("the manuscript scenes in the storyboard and the drill-in", () => {
   it("the drill-in lists a written scene without a plan", async () => {
     setSignalAggregate([manuscriptRow("m-2-1", 1, "Die leere Station")], []);
     const dock = await openSignalDock();
-    const row = await within(dock).findByTestId("drill-in-unplanned");
+    const row = await within(dock).findByTestId("drill-in-unplanned-m-2-1");
     expect(within(row).getByText("Die leere Station")).toBeTruthy();
     expect(within(row).getByText(de["planning.storyboard.unplannedScene"])).toBeTruthy();
-    expect(within(row).getByTestId("plan-from-scene")).toBeTruthy();
+    expect(within(row).getByTestId("plan-from-scene-m-2-1")).toBeTruthy();
     // No planned-only plan stands — so no link door either.
-    expect(within(row).queryByTestId("link-plan")).toBeNull();
+    expect(within(row).queryByTestId("link-plan-m-2-1")).toBeNull();
     // The dock's chip counts the written scenes.
     expect(within(dock).getByText("KAPITEL 2 · 1 SZENE")).toBeTruthy();
   });
@@ -1690,12 +1707,12 @@ describe("the manuscript scenes in the storyboard and the drill-in", () => {
   it("the drill-in creates a plan from a written scene", async () => {
     setSignalAggregate([manuscriptRow("m-2-1", 1, "Die leere Station")], []);
     const dock = await openSignalDock();
-    fireEvent.click(within(await within(dock).findByTestId("drill-in-unplanned")).getByTestId("plan-from-scene"));
+    fireEvent.click(within(await within(dock).findByTestId("drill-in-unplanned-m-2-1")).getByTestId("plan-from-scene-m-2-1"));
 
     // The scene now stands as a plan draft; no unplanned row remains.
     const row = await within(dock).findByTestId("drill-in-scene");
     expect(within(row).getByText(/Szene 2\.1: Die leere Station/)).toBeTruthy();
-    expect(within(dock).queryByTestId("drill-in-unplanned")).toBeNull();
+    expect(within(dock).queryByTestId("drill-in-unplanned-m-2-1")).toBeNull();
 
     fireEvent.click(within(dock).getByRole("button", { name: de["planning.storyboard.saveAggregate"] }));
     await waitFor(() => expect(api.PUT).toHaveBeenCalled());
@@ -1720,6 +1737,16 @@ describe("the manuscript scenes in the storyboard and the drill-in", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Der Ausfall" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 
+    // The linked row takes the manuscript title at once, and focus lands on
+    // its persistent edit control — not on the link door that just unmounted.
+    expect(within(plannedOnly).getByText(/Szene 2\.1: Der Ausfall/)).toBeTruthy();
+    expect(within(plannedOnly).queryByText(/Plan ohne Szene/)).toBeNull();
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        within(plannedOnly).getByRole("button", { name: de["planning.storyboard.editScene"] }),
+      ),
+    );
+
     // The pick dirties the copy; the save is what writes the link.
     fireEvent.click(within(dock).getByRole("button", { name: de["planning.storyboard.saveAggregate"] }));
     await waitFor(() => expect(api.PUT).toHaveBeenCalled());
@@ -1733,13 +1760,21 @@ describe("the manuscript scenes in the storyboard and the drill-in", () => {
       [planRow("c2", { id: "s-2-1", title: "Der geplante Ausfall" })],
     );
     const dock = await openSignalDock();
-    const unplanned = await within(dock).findByTestId("drill-in-unplanned");
+    const unplanned = await within(dock).findByTestId("drill-in-unplanned-m-2-1");
 
-    fireEvent.click(within(unplanned).getByTestId("link-plan"));
+    fireEvent.click(within(unplanned).getByTestId("link-plan-m-2-1"));
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByText(de["planning.storyboard.linkPlanTitle"])).toBeTruthy();
     fireEvent.click(within(dialog).getByRole("button", { name: "Der geplante Ausfall" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+    // The unplanned row is gone; focus returns to the picked plan's own edit
+    // control, which persists where the opener could not.
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        within(dock).getByRole("button", { name: de["planning.storyboard.editScene"] }),
+      ),
+    );
 
     fireEvent.click(within(dock).getByRole("button", { name: de["planning.storyboard.saveAggregate"] }));
     await waitFor(() => expect(api.PUT).toHaveBeenCalled());
@@ -1779,14 +1814,27 @@ describe("the manuscript scenes in the storyboard and the drill-in", () => {
   it("unlinking restores the planned-only marker", async () => {
     setSignalAggregate(
       [manuscriptRow("m-2-1", 1, "Der Ausfall")],
-      [planRow("c2", { id: "s-2-1", title: "Der Ausfall", scene_id: "m-2-1" })],
+      [
+        planRow("c2", {
+          id: "s-2-1",
+          title: "Der Ausfall",
+          scene_id: "m-2-1",
+          link_source: "backfill",
+        }),
+      ],
     );
     const dock = await openSignalDock();
     const row = (await within(dock).findAllByTestId("drill-in-scene"))[0];
+    expect(within(row).getByText(de["planning.storyboard.autoLinked"])).toBeTruthy();
+    expect(within(row).getByTestId("confirm-link")).toBeTruthy();
 
     fireEvent.click(within(row).getByTestId("unlink-scene"));
+    // The migration's pairing is gone from the working copy at once: the
+    // badge and its confirm door fold with the unsaved unlink.
+    expect(within(dock).queryByText(de["planning.storyboard.autoLinked"])).toBeNull();
+    expect(within(dock).queryByTestId("confirm-link")).toBeNull();
     // The released scene stands unplanned again, before any write.
-    const unplanned = await within(dock).findByTestId("drill-in-unplanned");
+    const unplanned = await within(dock).findByTestId("drill-in-unplanned-m-2-1");
     expect(within(unplanned).getByText("Der Ausfall")).toBeTruthy();
 
     fireEvent.click(within(dock).getByRole("button", { name: de["planning.storyboard.saveAggregate"] }));
@@ -1797,6 +1845,102 @@ describe("the manuscript scenes in the storyboard and the drill-in", () => {
     await waitFor(() =>
       expect(within(dock).getByText(de["planning.storyboard.plannedOnly"])).toBeTruthy(),
     );
+  });
+
+  it("an ordinary content save keeps a backfill badge", async () => {
+    setSignalAggregate(
+      [manuscriptRow("m-2-1", 1, "Der Ausfall")],
+      [
+        planRow("c2", {
+          id: "s-2-1",
+          title: "Der Ausfall",
+          scene_id: "m-2-1",
+          link_source: "backfill",
+        }),
+      ],
+    );
+    const dock = await openSignalDock();
+    const row = (await within(dock).findAllByTestId("drill-in-scene"))[0];
+    fireEvent.click(within(row).getByRole("button", { name: de["planning.storyboard.editScene"] }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText(de["planning.storyboard.purpose"]), {
+      target: { value: "Nur Inhalt." },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: de["planning.crud.saveChanges"] }));
+    fireEvent.click(within(dock).getByRole("button", { name: de["planning.storyboard.saveAggregate"] }));
+    await waitFor(() => expect(api.PUT).toHaveBeenCalled());
+    expect(savedScenes()[0].scene_id).toBe("m-2-1");
+    expect(savedScenes()[0].confirm_link).not.toBe(true);
+
+    // The pairing was not confirmed and the link did not move: it is still
+    // the migration's, badge and all.
+    await waitFor(() =>
+      expect(
+        within(dock).queryByRole("button", { name: de["planning.storyboard.saveAggregate"] }),
+      ).toBeNull(),
+    );
+    expect(within(dock).getByText(de["planning.storyboard.autoLinked"])).toBeTruthy();
+  });
+
+  it("orders a written scene before a linked row created from a later scene", async () => {
+    setSignalAggregate(
+      [
+        manuscriptRow("m-2-1", 1, "Zuerst geschrieben"),
+        manuscriptRow("m-2-2", 2, "Danach geschrieben"),
+      ],
+      [planRow("c2", { id: "s-2-2", title: "Danach geschrieben", scene_id: "m-2-2" })],
+    );
+    const dock = await openSignalDock();
+    const entries = dock.querySelectorAll(
+      '[data-testid="drill-in-scene"], [data-testid^="drill-in-unplanned-"]',
+    );
+    expect(entries).toHaveLength(2);
+    // The manuscript leads: A (unplanned) before B (its linked plan).
+    expect(entries[0].getAttribute("data-testid")).toBe("drill-in-unplanned-m-2-1");
+    expect(entries[0].textContent).toContain("Zuerst geschrieben");
+    expect(entries[1].getAttribute("data-testid")).toBe("drill-in-scene");
+    expect(entries[1].textContent).toContain("Danach geschrieben");
+  });
+
+  it("puts a planned-only row after every written scene, whatever its plan position", async () => {
+    setSignalAggregate(
+      [
+        manuscriptRow("m-2-1", 1, "Zuerst geschrieben"),
+        manuscriptRow("m-2-2", 2, "Danach geschrieben"),
+      ],
+      [
+        // The plan list leads with the unlinked plan — its plan position must
+        // not put it before the written scenes.
+        planRow("c2", { id: "s-early", position: 1, title: "Frueher Plan" }),
+        planRow("c2", {
+          id: "s-2-2",
+          position: 2,
+          title: "Danach geschrieben",
+          scene_id: "m-2-2",
+        }),
+      ],
+    );
+    const dock = await openSignalDock();
+    const entries = dock.querySelectorAll(
+      '[data-testid="drill-in-scene"], [data-testid^="drill-in-unplanned-"]',
+    );
+    expect(entries).toHaveLength(3);
+    expect(entries[0].getAttribute("data-testid")).toBe("drill-in-unplanned-m-2-1");
+    expect(entries[1].textContent).toContain("Danach geschrieben");
+    expect(entries[2].textContent).toContain("Frueher Plan");
+  });
+
+  it("names a chapter with neither written scenes nor plans", async () => {
+    setSignalAggregate([], []);
+    const dock = await openSignalDock();
+    expect(within(dock).getByTestId("drill-in-empty").textContent).toBe(
+      de["planning.storyboard.drillInEmpty"],
+    );
+    expect(
+      dock.querySelectorAll(
+        '[data-testid="drill-in-scene"], [data-testid^="drill-in-unplanned-"]',
+      ),
+    ).toHaveLength(0);
   });
 
   it("a linked plan shows the manuscript title and locks the title field", async () => {

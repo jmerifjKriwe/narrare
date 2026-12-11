@@ -94,6 +94,7 @@ const scrimRole = "presentation" as const;
  *  returns to the opener on unmount. */
 function Modal({
   openerId,
+  returnFocusId,
   role,
   headingId,
   bodyId,
@@ -106,6 +107,9 @@ function Modal({
   children,
 }: {
   openerId: string;
+  /** A stable target when the opener unmounts with the dialog (the link
+   *  picker's row changes shape on a pick); absent restores to the opener. */
+  returnFocusId?: () => string | null;
   role: "dialog" | "alertdialog";
   headingId: string;
   bodyId?: string;
@@ -121,13 +125,15 @@ function Modal({
   children: ReactNode;
 }) {
   const panelRef = useRef<HTMLDivElement | null>(null);
+  const returnFocusRef = useRef(returnFocusId);
+  returnFocusRef.current = returnFocusId;
   const escapeNotice = useModalKeys(panelRef, onDismiss, { enabled: true, refusal });
   useEffect(() => {
     focusRef.current?.focus();
   }, [focusRef]);
   useEffect(() => {
     return () => {
-      document.getElementById(openerId)?.focus();
+      document.getElementById(returnFocusRef.current?.() ?? openerId)?.focus();
     };
   }, [openerId]);
   return (
@@ -661,6 +667,7 @@ export function LinkDialog({
   onPick,
   onClose,
   openerId,
+  returnFocusId,
 }: {
   titleKey: MessageKey;
   emptyKey: MessageKey;
@@ -668,9 +675,13 @@ export function LinkDialog({
   onPick: (id: string) => void;
   onClose: () => void;
   openerId: string;
+  /** The pick changes the row's shape and unmounts the opener; the caller
+   *  names a stable control behind it. `null` is the cancelled pick. */
+  returnFocusId?: (pickedId: string | null) => string | null;
 }) {
   const t = useTranslation();
   const closeRef = useRef<HTMLButtonElement | null>(null);
+  const pickedRef = useRef<string | null>(null);
   const headingId = useId();
 
   return (
@@ -683,6 +694,7 @@ export function LinkDialog({
       focusRef={closeRef}
       panelClassName={FORM_PANEL}
       scrimTestId="modal-scrim-link"
+      returnFocusId={() => returnFocusId?.(pickedRef.current) ?? openerId}
     >
       <FormHeader
         headingId={headingId}
@@ -700,6 +712,7 @@ export function LinkDialog({
               <button
                 type="button"
                 onClick={() => {
+                  pickedRef.current = option.id;
                   onPick(option.id);
                   onClose();
                 }}

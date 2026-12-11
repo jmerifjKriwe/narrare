@@ -63,6 +63,7 @@ const CAUSALITY_PATH = "/novels/$novelId/planning/causality";
 const SYNC_DOT: Record<string, string> = {
   empty: "bg-outline",
   planned: "bg-primary",
+  unplanned: "bg-secondary",
   deviated: "bg-warning",
   completed: "bg-success",
   on_track: "bg-success",

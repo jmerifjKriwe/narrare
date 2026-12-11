@@ -14,7 +14,7 @@ rows, never the surface's optimism.
 from typing import TYPE_CHECKING
 
 import pytest
-from playwright.sync_api import Page, expect
+from playwright.sync_api import Locator, Page, expect
 
 from app.capabilities.planning.e2e.helpers import (
     create_chapter,
@@ -32,6 +32,12 @@ if TYPE_CHECKING:
     from app.kernel.testing.stack import Stack
 
 pytestmark = [pytest.mark.e2e, pytest.mark.timeout(240)]
+
+
+def _unplanned_scenes(dock: Locator) -> Locator:
+    """The dock's unplanned written rows — one per scene, test id suffixed
+    with the scene id, so several scenes stay distinguishable."""
+    return dock.locator('[data-testid^="drill-in-unplanned-"]')
 
 
 def _open_dock(page: Page, novel_id: str, chapter_title: str):
@@ -72,11 +78,11 @@ def test_the_drill_in_creates_a_plan_from_a_written_scene(page: Page, installed:
     written = write_scene(chapter_id, "Der Schnee fiel seit Tagen.", title="Ankunft im Schnee")
 
     dock = _open_dock(page, novel_id, "Ankunft")
-    unplanned = dock.get_by_test_id("drill-in-unplanned")
+    unplanned = _unplanned_scenes(dock)
     expect(unplanned).to_contain_text("Ankunft im Schnee")
     expect(unplanned).to_contain_text(t("planning.storyboard.unplannedScene"))
-    unplanned.get_by_test_id("plan-from-scene").click()
-    expect(dock.get_by_test_id("drill-in-unplanned")).to_have_count(0)
+    unplanned.get_by_role("button", name=t("planning.storyboard.addPlanForScene")).click()
+    expect(_unplanned_scenes(dock)).to_have_count(0)
 
     row = dock.get_by_test_id("drill-in-scene")
     expect(row).to_contain_text("Ankunft im Schnee")
@@ -98,7 +104,7 @@ def test_the_drill_in_creates_a_plan_from_a_written_scene(page: Page, installed:
 
     # The reload reads the same truth: no unplanned row stands.
     dock = _open_dock(page, novel_id, "Ankunft")
-    expect(dock.get_by_test_id("drill-in-unplanned")).to_have_count(0)
+    expect(_unplanned_scenes(dock)).to_have_count(0)
     expect(dock.get_by_test_id("drill-in-scene")).to_contain_text("Ankunft im Schnee")
 
 
