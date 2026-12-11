@@ -17,9 +17,10 @@ vi.mock("@shell/lib/api/client", () => ({
   client: { GET: vi.fn(), POST: vi.fn(), PATCH: vi.fn(), PUT: vi.fn(), DELETE: vi.fn() },
 }));
 
-import { client, type Entity, type Relation } from "@shell/lib/api/client";
+import { type Entity, type Relation } from "@shell/lib/api/client";
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
+import { apiMock, reply } from "@shell/lib/test/api";
 import { de, merged } from "@shell/lib/test/catalogs";
 
 import { EntityDossier } from "./EntityDossier";
@@ -49,15 +50,11 @@ describe("the bookmark and export notes speak to the reader", () => {
     }
   });
 });
-const api = client as unknown as Record<"POST" | "PATCH" | "DELETE", ReturnType<typeof vi.fn>>;
+const api = apiMock();
 
 configure({ asyncUtilTimeout: 5000 });
 
 const NOVEL_ID = "11111111-1111-1111-1111-111111111111";
-
-function ok(status = 200): Response {
-  return new Response(null, { status });
-}
 
 function entityRow(overrides: Partial<Entity> & { id: string; name: string }): Entity {
   return {
@@ -131,7 +128,7 @@ afterEach(() => {
 
 describe("the footer's edit and delete doors are live", () => {
   it("edit opens the prefilled edit dialog and save fires the real PATCH", async () => {
-    api.PATCH.mockResolvedValue({ data: MAYA, response: ok() });
+    api.PATCH.mockResolvedValue(reply.patch("/api/knowledge/entities/{entity_id}", 200, MAYA));
     mountDossier();
     const edit = screen.getByRole("button", { name: de["knowledge.dossier.edit"] });
     expect((edit as HTMLButtonElement).disabled).toBe(false);
@@ -148,7 +145,7 @@ describe("the footer's edit and delete doors are live", () => {
   });
 
   it("delete opens the confirm with the real relation count and folds the dossier on success", async () => {
-    api.DELETE.mockResolvedValue({ data: undefined, response: ok(204) });
+    api.DELETE.mockResolvedValue(reply.delete("/api/knowledge/entities/{entity_id}", 204, undefined));
     const { onClose } = mountDossier();
     fireEvent.click(document.getElementById("dossier-delete") as HTMLElement);
     const confirm = await screen.findByRole("alertdialog");
@@ -168,7 +165,7 @@ describe("the footer's edit and delete doors are live", () => {
   });
 
   it("an entity delete lands focus on the dossier container, not the body (review fix)", async () => {
-    api.DELETE.mockResolvedValue({ data: undefined, response: ok(204) });
+    api.DELETE.mockResolvedValue(reply.delete("/api/knowledge/entities/{entity_id}", 204, undefined));
     // onClose is a spy here, so the dossier survives the fold — its container
     // is the focus survivor (the graph passes its own page when it folds).
     mountDossier();
@@ -184,7 +181,7 @@ describe("the footer's edit and delete doors are live", () => {
 
 describe("the quick-add relation door is live", () => {
   it("opens the create dialog with the entity as the fixed from", async () => {
-    api.POST.mockResolvedValue({ data: R1, response: ok(201) });
+    api.POST.mockResolvedValue(reply.post("/api/knowledge/entities/{entity_id}/relations", 201, R1));
     mountDossier();
     fireEvent.click(document.getElementById("dossier-add-relation") as HTMLElement);
     const dialog = await screen.findByRole("dialog");
@@ -207,7 +204,7 @@ describe("each relation card carries edit and delete beside the select door", ()
   });
 
   it("edit opens the relation edit dialog prefilled; save fires the real PATCH", async () => {
-    api.PATCH.mockResolvedValue({ data: R1, response: ok() });
+    api.PATCH.mockResolvedValue(reply.patch("/api/knowledge/relations/{relation_id}", 200, R1));
     mountDossier();
     fireEvent.click(document.getElementById("dossier-relation-edit-r1") as HTMLElement);
     const dialog = await screen.findByRole("dialog");
@@ -222,7 +219,7 @@ describe("each relation card carries edit and delete beside the select door", ()
   });
 
   it("delete opens the relation confirm and fires the real DELETE on the edge", async () => {
-    api.DELETE.mockResolvedValue({ data: undefined, response: ok(204) });
+    api.DELETE.mockResolvedValue(reply.delete("/api/knowledge/relations/{relation_id}", 204, undefined));
     mountDossier();
     fireEvent.click(document.getElementById("dossier-relation-delete-r2") as HTMLElement);
     const confirm = await screen.findByRole("alertdialog");
@@ -253,7 +250,7 @@ describe("each relation card carries edit and delete beside the select door", ()
   });
 
   it("a relation delete lands focus on the relations list, not the body (review fix)", async () => {
-    api.DELETE.mockResolvedValue({ data: undefined, response: ok(204) });
+    api.DELETE.mockResolvedValue(reply.delete("/api/knowledge/relations/{relation_id}", 204, undefined));
     mountDossier();
     fireEvent.click(document.getElementById("dossier-relation-delete-r2") as HTMLElement);
     const confirm = await screen.findByRole("alertdialog");
@@ -265,7 +262,7 @@ describe("each relation card carries edit and delete beside the select door", ()
   });
 
   it("deleting the LAST relation keeps focus off the body — the dossier aside survives the emptied list (#910)", async () => {
-    api.DELETE.mockResolvedValue({ data: undefined, response: ok(204) });
+    api.DELETE.mockResolvedValue(reply.delete("/api/knowledge/relations/{relation_id}", 204, undefined));
     // One edge: deleting it empties the list, whose unmount would otherwise
     // drop activeElement to the body once the invalidation settles.
     const view = render(dossierUi([R1]));

@@ -28,6 +28,7 @@ from app.capabilities.knowledge.e2e.helpers import (
 )
 from app.kernel.testing.a11y import assert_accessible
 from app.kernel.testing.stack import WEB_URL
+from app.kernel.testing.texts import t
 
 if TYPE_CHECKING:
     from app.kernel.testing.stack import Stack
@@ -64,7 +65,7 @@ def test_the_dossiers_browse_the_real_cast(page: Page, installed: Stack) -> None
 
     cards = page.get_by_test_id("dossier-card")
     expect(cards).to_have_count(3)
-    expect(cards.filter(has_text="Kavic")).to_contain_text("Ort")
+    expect(cards.filter(has_text="Kavic")).to_contain_text(t("knowledge.type.location"))
     expect(cards.filter(has_text="Kavic")).to_contain_text("Kavic appears in the chapter.")
     expect(cards.filter(has_text="Kavic")).to_contain_text("2 verknüpfte Relationen")
     expect(cards.filter(has_text="Mira")).to_contain_text("1 verknüpfte Relation")
@@ -100,7 +101,7 @@ def test_the_dossiers_browse_the_real_cast(page: Page, installed: Stack) -> None
     expect(tabs.filter(has_text="Objekt")).to_contain_text("0")
 
     # The create door: live since W9 — it opens the hand-made create.
-    create = page.get_by_role("button", name="Neues Dossier")
+    create = page.get_by_role("button", name=t("knowledge.dossiers.newDossier"))
     expect(create).to_be_enabled()
     expect(page.get_by_test_id("dossiers-no-selection")).to_be_visible()
     assert_accessible(page)
@@ -133,7 +134,7 @@ def test_the_tabs_and_search_filter_the_cast(page: Page, installed: Stack) -> No
     page.get_by_test_id("dossier-type-tab").filter(has_text="Fraktion").click()
     page.get_by_test_id("dossier-search").fill("mira")
     expect(page.get_by_test_id("dossiers-no-results")).to_be_visible()
-    page.get_by_role("button", name="Filter zurücksetzen").click()
+    page.get_by_role("button", name=t("knowledge.graph.clearFilters")).click()
     expect(cards).to_have_count(3)
     expect(page.get_by_test_id("dossier-search")).to_have_value("")
 
@@ -154,35 +155,35 @@ def test_a_card_opens_the_shared_dossier(page: Page, installed: Stack) -> None:
     expect(dossier).to_contain_text("Kavic appears in the chapter.")
     expect(dossier).to_contain_text("Verknüpfte Relationen (2)")
     # The shared component's own honesty: the status gap row, the excerpts.
-    expect(dossier.get_by_text("Manuskript-Fundstellen").locator("..")).to_contain_text(
-        "Noch nicht verfügbar."
+    expect(dossier.get_by_text(t("knowledge.dossier.excerpts")).locator("..")).to_contain_text(
+        t("knowledge.dossier.excerptsGap")
     )
 
     # The page's profile areas — honest disabled, never fake content.
     for testid in ("dossier-psych-gap", "dossier-linguistic-gap"):
         gap = page.get_by_test_id(testid)
         expect(gap).to_have_attribute("aria-disabled", "true")
-        expect(gap).to_contain_text("Noch nicht verfügbar.")
+        expect(gap).to_contain_text(t("knowledge.dossiers.laterWaveNote"))
         expect(gap.get_by_role("button")).to_have_count(0)
     expect(page.get_by_test_id("dossier-psych-gap")).to_contain_text(
-        "Psychologisches Profil & Motivation"
+        t("knowledge.dossiers.psychProfile")
     )
     expect(page.get_by_test_id("dossier-linguistic-gap")).to_contain_text(
-        "Linguistisches Profil & Dialog-Muster"
+        t("knowledge.dossiers.linguisticProfile")
     )
 
     # The overview rail: the selection's REAL model fields.
     overview = page.get_by_test_id("dossier-overview")
     expect(overview).to_contain_text("Kavic")
-    expect(overview).to_contain_text("Ort")
+    expect(overview).to_contain_text(t("knowledge.type.location"))
     expect(overview).to_contain_text("2 verknüpft")
     expect(page.get_by_test_id("dossier-open-graph")).to_be_enabled()
     ai_gap = page.get_by_test_id("dossier-ai-gap")
     expect(ai_gap).to_have_attribute("aria-disabled", "true")
-    expect(ai_gap).to_contain_text("KI-Sparring & Dialog-Simulation")
+    expect(ai_gap).to_contain_text(t("knowledge.dossiers.aiSparring"))
 
     # The close returns the honest prompt face.
-    page.get_by_role("button", name="Dossier schließen").click()
+    page.get_by_role("button", name=t("knowledge.dossier.close")).click()
     expect(page.get_by_test_id("dossiers-no-selection")).to_be_visible()
 
 

@@ -46,7 +46,6 @@ vi.mock("@shell/lib/api/client", () => ({
 }));
 
 import {
-  client,
   type Accept,
   type Chapter,
   type Entity,
@@ -56,11 +55,12 @@ import {
 } from "@shell/lib/api/client";
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
+import { apiMock, reply } from "@shell/lib/test/api";
 import { de, en, fr, merged } from "@shell/lib/test/catalogs";
 
 import { KnowledgeDock } from "./KnowledgeDock";
 
-const api = client as unknown as Record<"GET" | "POST", ReturnType<typeof vi.fn>>;
+const api = apiMock();
 
 // The full-suite run spawns one worker per file on a four-core box; the
 // job poll's one-second beat needs a budget that survives the load (the
@@ -69,9 +69,6 @@ configure({ asyncUtilTimeout: 5000 });
 
 const NOVEL_ID = "11111111-1111-1111-1111-111111111111";
 
-function ok(): Response {
-  return new Response(null, { status: 200 });
-}
 
 /** The job ids the dock asked through `GET /api/jobs/{job_id}` — the
  *  poll's own record, so a test can pin which job an alert watches. */
@@ -235,21 +232,21 @@ let jobError: string | null;
 /** The base GET answer: every read the face makes, from the mutable
  *  state. A test driving one query by hand wraps this — the other faces
  *  keep their quiet answers, so one outage names itself alone. */
-function baseGet(path: string): Promise<{ data: unknown; response: Response }> {
+function baseGet(path: string) {
   if (path === "/api/knowledge/novels/{novel_id}/findings") {
-    return Promise.resolve({ data: queue, response: ok() });
+    return Promise.resolve(reply.get("/api/knowledge/novels/{novel_id}/findings", 200, queue));
   }
   if (path === "/api/knowledge/novels/{novel_id}/entities") {
-    return Promise.resolve({ data: entities, response: ok() });
+    return Promise.resolve(reply.get("/api/knowledge/novels/{novel_id}/entities", 200, entities));
   }
   if (path === "/api/knowledge/novels/{novel_id}/suggestions") {
-    return Promise.resolve({ data: suggestions, response: ok() });
+    return Promise.resolve(reply.get("/api/knowledge/novels/{novel_id}/suggestions", 200, suggestions));
   }
   if (path === "/api/writing/novels/{novel_id}/chapters") {
-    return Promise.resolve({ data: chapters, response: ok() });
+    return Promise.resolve(reply.get("/api/writing/novels/{novel_id}/chapters", 200, chapters));
   }
   if (path === "/api/jobs/{job_id}") {
-    return Promise.resolve({ data: jobRow(jobStatus, jobKind, jobError), response: ok() });
+    return Promise.resolve(reply.get("/api/jobs/{job_id}", 200, jobRow(jobStatus, jobKind, jobError)));
   }
   throw new Error(`unexpected GET: ${path}`);
 }
@@ -260,33 +257,27 @@ function baseGet(path: string): Promise<{ data: unknown; response: Response }> {
  *  ask). */
 let jobSeq = 0;
 
-function basePost(path: string): Promise<{ data: unknown; response: Response }> {
+function basePost(path: string) {
   if (path === "/api/knowledge/consistency/{novel_id}") {
     jobSeq += 1;
-    return Promise.resolve({
-      data: { job_id: `j${jobSeq}` },
-      response: new Response(null, { status: 202 }),
-    });
+    return Promise.resolve(reply.post("/api/knowledge/consistency/{novel_id}", 202, { job_id: `j${jobSeq}` }));
   }
   if (path === "/api/knowledge/extraction/{novel_id}") {
     jobSeq += 1;
-    return Promise.resolve({
-      data: { job_id: `j${jobSeq}` },
-      response: new Response(null, { status: 202 }),
-    });
+    return Promise.resolve(reply.post("/api/knowledge/extraction/{novel_id}", 202, { job_id: `j${jobSeq}` }));
   }
   if (path === "/api/knowledge/findings/{finding_id}/acknowledge") {
-    return Promise.resolve({ data: findingRow({ status: "acknowledged" }), response: ok() });
+    return Promise.resolve(reply.post("/api/knowledge/findings/{finding_id}/acknowledge", 200, findingRow({ status: "acknowledged" })));
   }
   if (path === "/api/knowledge/findings/{finding_id}/dismiss") {
-    return Promise.resolve({ data: findingRow({ status: "dismissed" }), response: ok() });
+    return Promise.resolve(reply.post("/api/knowledge/findings/{finding_id}/dismiss", 200, findingRow({ status: "dismissed" })));
   }
   if (path === "/api/knowledge/suggestions/{suggestion_id}/accept") {
     const accepted: Accept = { entity: entityRow({ id: "e-new" }), skipped_relations: [] };
-    return Promise.resolve({ data: accepted, response: ok() });
+    return Promise.resolve(reply.post("/api/knowledge/suggestions/{suggestion_id}/accept", 200, accepted));
   }
   if (path === "/api/knowledge/suggestions/{suggestion_id}/discard") {
-    return Promise.resolve({ data: suggestionRow({ status: "discarded" }), response: ok() });
+    return Promise.resolve(reply.post("/api/knowledge/suggestions/{suggestion_id}/discard", 200, suggestionRow({ status: "discarded" })));
   }
   throw new Error(`unexpected POST: ${path}`);
 }
@@ -356,7 +347,7 @@ describe("the findings face reads the real queue", () => {
   });
 
   it("a pending ask shows the loading face, never an invented list", async () => {
-    let resolveFindings: (value: { data: Finding[]; response: Response }) => void = () => {};
+    let resolveFindings: (value: ReturnType<typeof reply.get<"/api/knowledge/novels/{novel_id}/findings", 200>>) => void = () => {};
     api.GET.mockImplementation((path: string) => {
       if (path === "/api/knowledge/novels/{novel_id}/findings") {
         return new Promise((resolve) => {
@@ -368,14 +359,14 @@ describe("the findings face reads the real queue", () => {
     await renderDock();
     expect(await screen.findByText(de["knowledge.dock.loading"])).toBeTruthy();
     expect(screen.queryByTestId("knowledge-finding")).toBeNull();
-    resolveFindings({ data: [findingRow()], response: ok() });
+    resolveFindings(reply.get("/api/knowledge/novels/{novel_id}/findings", 200, [findingRow()]));
     expect(await screen.findByTestId("knowledge-finding")).toBeTruthy();
   });
 
   it("an unavailable queue names itself and offers the retry", async () => {
     api.GET.mockImplementation((path: string) => {
       if (path === "/api/knowledge/novels/{novel_id}/findings") {
-        return Promise.resolve({ data: undefined, response: new Response(null, { status: 500 }) });
+        return Promise.resolve(reply.get("/api/knowledge/novels/{novel_id}/findings", 500, undefined));
       }
       return baseGet(path);
     });
@@ -427,7 +418,7 @@ describe("the two review decisions are real mutations", () => {
   });
 
   it("a pending decision wears the busy face — its own card alone", async () => {
-    let resolveAck: (value: { data: Finding; response: Response }) => void = () => {};
+    let resolveAck: (value: ReturnType<typeof reply.post<"/api/knowledge/findings/{finding_id}/acknowledge", 200>>) => void = () => {};
     api.POST.mockImplementation(
       (path: string) =>
         new Promise((resolve) => {
@@ -451,12 +442,12 @@ describe("the two review decisions are real mutations", () => {
     const siblingDismiss = within(cards[1]).getByRole("button", { name: de["knowledge.dock.dismiss"] });
     expect((siblingDismiss as HTMLButtonElement).disabled).toBe(false);
     queue = [F2];
-    resolveAck({ data: findingRow({ status: "acknowledged" }), response: ok() });
+    resolveAck(reply.post("/api/knowledge/findings/{finding_id}/acknowledge", 200, findingRow({ status: "acknowledged" })));
     await waitFor(() => expect(screen.getAllByTestId("knowledge-finding")).toHaveLength(1));
   });
 
   it("a pending dismiss locks its card's acknowledge too — the guard is symmetric", async () => {
-    let resolveDismiss: (value: { data: Finding; response: Response }) => void = () => {};
+    let resolveDismiss: (value: ReturnType<typeof reply.post<"/api/knowledge/findings/{finding_id}/dismiss", 200>>) => void = () => {};
     api.POST.mockImplementation(
       (path: string) =>
         new Promise((resolve) => {
@@ -477,14 +468,14 @@ describe("the two review decisions are real mutations", () => {
     const otherAck = within(cards[0]).getByRole("button", { name: de["knowledge.dock.acknowledge"] });
     expect((otherAck as HTMLButtonElement).disabled).toBe(false);
     queue = [findingRow()];
-    resolveDismiss({ data: findingRow({ id: "f2", status: "dismissed" }), response: ok() });
+    resolveDismiss(reply.post("/api/knowledge/findings/{finding_id}/dismiss", 200, findingRow({ id: "f2", status: "dismissed" })));
     await waitFor(() => expect(screen.getAllByTestId("knowledge-finding")).toHaveLength(1));
   });
 
   it("a refused decision names itself on its card and unlocks it again", async () => {
     api.POST.mockImplementation(async (path: string) => {
       if (path === "/api/knowledge/findings/{finding_id}/acknowledge") {
-        return { data: undefined, response: new Response(null, { status: 409 }) };
+        return reply.post("/api/knowledge/findings/{finding_id}/acknowledge", 409, { detail: "finding already reviewed" });
       }
       throw new Error(`unexpected POST: ${path}`);
     });
@@ -504,7 +495,7 @@ describe("the two review decisions are real mutations", () => {
     // holds only the LAST call's variables, so the second click is the
     // trap — the first card must stay busy on the dock's own per-row
     // truth, never on the observer's single slot.
-    const answers = new Map<string, (value: { data: Finding | undefined; response: Response }) => void>();
+    const answers = new Map<string, (value: ReturnType<typeof reply.post<"/api/knowledge/findings/{finding_id}/acknowledge", 200>> | ReturnType<typeof reply.post<"/api/knowledge/findings/{finding_id}/acknowledge", 409>>) => void>();
     api.POST.mockImplementation((path: string, init: { params: { path: { finding_id: string } } }) =>
       new Promise((resolve) => {
         if (path === "/api/knowledge/findings/{finding_id}/acknowledge") {
@@ -528,7 +519,7 @@ describe("the two review decisions are real mutations", () => {
     expect(second.getAttribute("aria-busy")).toBe("true");
     // The first card's refusal names its own card alone: the sibling
     // keeps its busy face and wears no alert it did not earn.
-    answers.get("f1")?.({ data: undefined, response: new Response(null, { status: 409 }) });
+    answers.get("f1")?.(reply.post("/api/knowledge/findings/{finding_id}/acknowledge", 409, { detail: "finding already reviewed" }));
     const refusal = await within(cards[0]).findByRole("alert");
     expect(within(refusal).getByText(de["knowledge.dock.actionFailed"])).toBeTruthy();
     expect(within(cards[1]).queryByRole("alert")).toBeNull();
@@ -536,7 +527,7 @@ describe("the two review decisions are real mutations", () => {
     expect(second.getAttribute("aria-busy")).toBe("true");
     // The sibling's answer settles its own card; the queue refetches.
     queue = [findingRow()];
-    answers.get("f2")?.({ data: findingRow({ id: "f2", status: "acknowledged" }), response: ok() });
+    answers.get("f2")?.(reply.post("/api/knowledge/findings/{finding_id}/acknowledge", 200, findingRow({ id: "f2", status: "acknowledged" })));
     await waitFor(() => expect(screen.getAllByTestId("knowledge-finding")).toHaveLength(1));
     expect(screen.getByText("Stationsbezeichnung uneinheitlich")).toBeTruthy();
   });
@@ -547,7 +538,7 @@ describe("the consistency trigger rides the job lane honestly", () => {
     queue = [];
     // The job's answer is the test's to give: the busy face stands while
     // the poll is outstanding, and settles exactly when the lane answers.
-    let resolveJob: (value: { data: Job; response: Response }) => void = () => {};
+    let resolveJob: (value: ReturnType<typeof reply.get<"/api/jobs/{job_id}", 200>>) => void = () => {};
     api.GET.mockImplementation((path: string) => {
       if (path === "/api/jobs/{job_id}") {
         return new Promise((resolve) => {
@@ -574,7 +565,7 @@ describe("the consistency trigger rides the job lane honestly", () => {
     expect((trigger as HTMLButtonElement).disabled).toBe(true);
     expect(screen.queryByTestId("knowledge-finding")).toBeNull();
     // The settled job refetches the queue; the count reads the result.
-    resolveJob({ data: jobRow("done"), response: ok() });
+    resolveJob(reply.get("/api/jobs/{job_id}", 200, jobRow("done")));
     await waitFor(() => expect(screen.queryByText(de["knowledge.dock.checkBusy"])).toBeNull());
     expect(await screen.findByTestId("knowledge-finding")).toBeTruthy();
     expect(screen.getByText("1 offener Befund")).toBeTruthy();
@@ -604,7 +595,7 @@ describe("the consistency trigger rides the job lane honestly", () => {
   it("a refused enqueue names itself and keeps the trigger live", async () => {
     api.POST.mockImplementation(async (path: string) => {
       if (path === "/api/knowledge/consistency/{novel_id}") {
-        return { data: undefined, response: new Response(null, { status: 409 }) };
+        return reply.post("/api/knowledge/consistency/{novel_id}", 409, { detail: "setup required" });
       }
       throw new Error(`unexpected POST: ${path}`);
     });
@@ -620,11 +611,7 @@ describe("the consistency trigger rides the job lane honestly", () => {
   it("a refused enqueue for a missing model shows the notice and the way to the AI rules", async () => {
     api.POST.mockImplementation(async (path: string) => {
       if (path === "/api/knowledge/consistency/{novel_id}") {
-        return {
-          data: undefined,
-          error: { detail: { code: "llm-not-configured" } },
-          response: new Response(null, { status: 409 }),
-        };
+        return reply.post("/api/knowledge/consistency/{novel_id}", 409, { detail: { code: "llm-not-configured" } });
       }
       throw new Error(`unexpected POST: ${path}`);
     });
@@ -642,11 +629,7 @@ describe("the consistency trigger rides the job lane honestly", () => {
   it("a refused enqueue for the switched-off AI shows its own notice and the same way", async () => {
     api.POST.mockImplementation(async (path: string) => {
       if (path === "/api/knowledge/consistency/{novel_id}") {
-        return {
-          data: undefined,
-          error: { detail: { code: "ai-disabled" } },
-          response: new Response(null, { status: 409 }),
-        };
+        return reply.post("/api/knowledge/consistency/{novel_id}", 409, { detail: { code: "ai-disabled" } });
       }
       throw new Error(`unexpected POST: ${path}`);
     });
@@ -661,17 +644,17 @@ describe("the consistency trigger rides the job lane honestly", () => {
     expect((trigger as HTMLButtonElement).disabled).toBe(false);
   });
 
-  it("a refused enqueue for a missing embedding model wears its own notice on the lane too", async () => {
-    // `setupCodeOf` reads aiSetupPath's whole family, so the embedding code
-    // rides the same mapped notice beside the AI rules door — pinned here
-    // because no earlier case covered it on the check lane.
+  it("a refused enqueue for a lost key names the generic failure on the lane", async () => {
+    // The consistency lane's own lost-key shape: the serving profile's key
+    // cannot be produced (503 key-unavailable). No setup code rides it, so
+    // the lane names its generic failure — the embedding-not-configured
+    // code this lane never sends (an llm lane) was the drift corrected
+    // here: `require_provider` answers llm-not-configured or ai-disabled.
     api.POST.mockImplementation(async (path: string) => {
       if (path === "/api/knowledge/consistency/{novel_id}") {
-        return {
-          data: undefined,
-          error: { detail: { code: "embedding-not-configured" } },
-          response: new Response(null, { status: 409 }),
-        };
+        return reply.post("/api/knowledge/consistency/{novel_id}", 503, {
+          detail: { code: "key-unavailable", detail: "profile key unavailable" },
+        });
       }
       throw new Error(`unexpected POST: ${path}`);
     });
@@ -679,10 +662,7 @@ describe("the consistency trigger rides the job lane honestly", () => {
     const trigger = await screen.findByRole("button", { name: de["knowledge.dock.check"] });
     fireEvent.click(trigger);
     const alert = await screen.findByRole("alert");
-    expect(within(alert).getByText(de["errors.embeddingNotConfigured"])).toBeTruthy();
-    expect(within(alert).queryByText(de["knowledge.dock.checkFailed"])).toBeNull();
-    const link = within(alert).getByRole("link", { name: de["errors.aiSetup"] });
-    expect(link.getAttribute("href")).toBe("/settings/ai-regeln");
+    expect(within(alert).getByText(de["knowledge.dock.checkFailed"])).toBeTruthy();
     expect((trigger as HTMLButtonElement).disabled).toBe(false);
   });
 
@@ -690,11 +670,7 @@ describe("the consistency trigger rides the job lane honestly", () => {
     jobStatus = "running";
     api.POST.mockImplementation(async (path: string) => {
       if (path === "/api/knowledge/consistency/{novel_id}") {
-        return {
-          data: undefined,
-          error: { detail: { code: "job-lane-busy", job_id: "j9" } },
-          response: new Response(null, { status: 409 }),
-        };
+        return reply.post("/api/knowledge/consistency/{novel_id}", 409, { detail: { code: "job-lane-busy", job_id: "j9" } });
       }
       throw new Error(`unexpected POST: ${path}`);
     });
@@ -710,11 +686,7 @@ describe("the consistency trigger rides the job lane honestly", () => {
     jobStatus = "running";
     api.POST.mockImplementation(async (path: string) => {
       if (path === "/api/knowledge/consistency/{novel_id}") {
-        return {
-          data: undefined,
-          error: { detail: { code: "job-lane-busy", job_id: "j9" } },
-          response: new Response(null, { status: 409 }),
-        };
+        return reply.post("/api/knowledge/consistency/{novel_id}", 409, { detail: { code: "job-lane-busy", job_id: "j9" } });
       }
       throw new Error(`unexpected POST: ${path}`);
     });
@@ -757,11 +729,7 @@ describe("the consistency trigger rides the job lane honestly", () => {
     jobStatus = "running";
     api.POST.mockImplementation(async (path: string) => {
       if (path === "/api/knowledge/consistency/{novel_id}") {
-        return {
-          data: undefined,
-          error: { detail: { code: "job-lane-busy", job_id: "j9" } },
-          response: new Response(null, { status: 409 }),
-        };
+        return reply.post("/api/knowledge/consistency/{novel_id}", 409, { detail: { code: "job-lane-busy", job_id: "j9" } });
       }
       throw new Error(`unexpected POST: ${path}`);
     });
@@ -769,7 +737,7 @@ describe("the consistency trigger rides the job lane honestly", () => {
       const jobId = (init as { params?: { path?: { job_id?: string } } } | undefined)?.params?.path
         ?.job_id;
       if (path === "/api/jobs/{job_id}" && jobId === "j9") {
-        return { data: undefined, response: new Response(null, { status: 404 }) };
+        return reply.get("/api/jobs/{job_id}", 404, { detail: "job not found" });
       }
       return baseGet(path);
     });
@@ -819,7 +787,7 @@ describe("the consistency trigger rides the job lane honestly", () => {
   it("a dead poll's click resumes the lane — never a second enqueue over work that may still run", async () => {
     api.GET.mockImplementation((path: string) => {
       if (path === "/api/jobs/{job_id}") {
-        return Promise.resolve({ data: undefined, response: new Response(null, { status: 500 }) });
+        return Promise.resolve(reply.get("/api/jobs/{job_id}", 500, undefined));
       }
       return baseGet(path);
     });
@@ -853,7 +821,7 @@ describe("the consistency trigger rides the job lane honestly", () => {
   it("a poll that answers 404 clears the lane — the click enqueues fresh, never resumes a dead row", async () => {
     api.GET.mockImplementation((path: string) => {
       if (path === "/api/jobs/{job_id}") {
-        return Promise.resolve({ data: undefined, response: new Response(null, { status: 404 }) });
+        return Promise.resolve(reply.get("/api/jobs/{job_id}", 404, { detail: "job not found" }));
       }
       return baseGet(path);
     });
@@ -996,7 +964,7 @@ describe("the entity chips read the novel's real rows", () => {
   });
 
   it("a pending ask shows the loading face, never an invented chip", async () => {
-    let resolveEntities: (value: { data: Entity[]; response: Response }) => void = () => {};
+    let resolveEntities: (value: ReturnType<typeof reply.get<"/api/knowledge/novels/{novel_id}/entities", 200>>) => void = () => {};
     api.GET.mockImplementation((path: string) => {
       if (path === "/api/knowledge/novels/{novel_id}/entities") {
         return new Promise((resolve) => {
@@ -1008,14 +976,14 @@ describe("the entity chips read the novel's real rows", () => {
     await renderDock();
     expect(await screen.findByText(de["knowledge.dock.entitiesLoading"])).toBeTruthy();
     expect(screen.queryByTestId("knowledge-entity-chip")).toBeNull();
-    resolveEntities({ data: [entityRow()], response: ok() });
+    resolveEntities(reply.get("/api/knowledge/novels/{novel_id}/entities", 200, [entityRow()]));
     expect(await screen.findByTestId("knowledge-entity-chip")).toBeTruthy();
   });
 
   it("an unavailable list names itself and offers the retry", async () => {
     api.GET.mockImplementation((path: string) => {
       if (path === "/api/knowledge/novels/{novel_id}/entities") {
-        return Promise.resolve({ data: undefined, response: new Response(null, { status: 500 }) });
+        return Promise.resolve(reply.get("/api/knowledge/novels/{novel_id}/entities", 500, undefined));
       }
       return baseGet(path);
     });
@@ -1033,7 +1001,7 @@ describe("the extraction trigger rides the job lane honestly", () => {
   it("posts the last-written chapter, stands busy until the suggestions refetch", async () => {
     jobKind = "extraction";
     suggestions = [];
-    let resolveJob: (value: { data: Job; response: Response }) => void = () => {};
+    let resolveJob: (value: ReturnType<typeof reply.get<"/api/jobs/{job_id}", 200>>) => void = () => {};
     api.GET.mockImplementation((path: string) => {
       if (path === "/api/jobs/{job_id}") {
         return new Promise((resolve) => {
@@ -1063,7 +1031,7 @@ describe("the extraction trigger rides the job lane honestly", () => {
     expect(trigger.getAttribute("aria-busy")).toBe("true");
     expect(screen.queryByTestId("knowledge-suggestion")).toBeNull();
     // The settled job refetches the queue; the proposal stands for review.
-    resolveJob({ data: jobRow("done", "extraction"), response: ok() });
+    resolveJob(reply.get("/api/jobs/{job_id}", 200, jobRow("done", "extraction")));
     await waitFor(() => expect(screen.queryByText(de["knowledge.dock.extractBusy"])).toBeNull());
     expect(await screen.findByTestId("knowledge-suggestion")).toBeTruthy();
     expect(
@@ -1092,7 +1060,7 @@ describe("the extraction trigger rides the job lane honestly", () => {
   it("a refused enqueue names itself and keeps the trigger live", async () => {
     api.POST.mockImplementation(async (path: string) => {
       if (path === "/api/knowledge/extraction/{novel_id}") {
-        return { data: undefined, response: new Response(null, { status: 409 }) };
+        return reply.post("/api/knowledge/extraction/{novel_id}", 409, { detail: "setup required" });
       }
       throw new Error(`unexpected POST: ${path}`);
     });
@@ -1109,11 +1077,7 @@ describe("the extraction trigger rides the job lane honestly", () => {
     jobStatus = "running";
     api.POST.mockImplementation(async (path: string) => {
       if (path === "/api/knowledge/extraction/{novel_id}") {
-        return {
-          data: undefined,
-          error: { detail: { code: "job-lane-busy", job_id: "j9" } },
-          response: new Response(null, { status: 409 }),
-        };
+        return reply.post("/api/knowledge/extraction/{novel_id}", 409, { detail: { code: "job-lane-busy", job_id: "j9" } });
       }
       throw new Error(`unexpected POST: ${path}`);
     });
@@ -1130,11 +1094,7 @@ describe("the extraction trigger rides the job lane honestly", () => {
     jobStatus = "running";
     api.POST.mockImplementation(async (path: string) => {
       if (path === "/api/knowledge/extraction/{novel_id}") {
-        return {
-          data: undefined,
-          error: { detail: { code: "job-lane-busy", job_id: "j9" } },
-          response: new Response(null, { status: 409 }),
-        };
+        return reply.post("/api/knowledge/extraction/{novel_id}", 409, { detail: { code: "job-lane-busy", job_id: "j9" } });
       }
       throw new Error(`unexpected POST: ${path}`);
     });
@@ -1176,11 +1136,7 @@ describe("the extraction trigger rides the job lane honestly", () => {
     jobStatus = "running";
     api.POST.mockImplementation(async (path: string) => {
       if (path === "/api/knowledge/extraction/{novel_id}") {
-        return {
-          data: undefined,
-          error: { detail: { code: "job-lane-busy", job_id: "j9" } },
-          response: new Response(null, { status: 409 }),
-        };
+        return reply.post("/api/knowledge/extraction/{novel_id}", 409, { detail: { code: "job-lane-busy", job_id: "j9" } });
       }
       throw new Error(`unexpected POST: ${path}`);
     });
@@ -1188,7 +1144,7 @@ describe("the extraction trigger rides the job lane honestly", () => {
       const jobId = (init as { params?: { path?: { job_id?: string } } } | undefined)?.params?.path
         ?.job_id;
       if (path === "/api/jobs/{job_id}" && jobId === "j9") {
-        return { data: undefined, response: new Response(null, { status: 404 }) };
+        return reply.get("/api/jobs/{job_id}", 404, { detail: "job not found" });
       }
       return baseGet(path);
     });
@@ -1271,7 +1227,7 @@ describe("the extraction trigger rides the job lane honestly", () => {
     jobKind = "extraction";
     api.GET.mockImplementation((path: string) => {
       if (path === "/api/jobs/{job_id}") {
-        return Promise.resolve({ data: undefined, response: new Response(null, { status: 500 }) });
+        return Promise.resolve(reply.get("/api/jobs/{job_id}", 500, undefined));
       }
       return baseGet(path);
     });
@@ -1304,7 +1260,7 @@ describe("the extraction trigger rides the job lane honestly", () => {
     jobKind = "extraction";
     api.GET.mockImplementation((path: string) => {
       if (path === "/api/jobs/{job_id}") {
-        return Promise.resolve({ data: undefined, response: new Response(null, { status: 404 }) });
+        return Promise.resolve(reply.get("/api/jobs/{job_id}", 404, { detail: "job not found" }));
       }
       return baseGet(path);
     });
@@ -1369,7 +1325,7 @@ describe("the extraction trigger rides the job lane honestly", () => {
   it("an unavailable chapter list names itself and offers the retry", async () => {
     api.GET.mockImplementation((path: string) => {
       if (path === "/api/writing/novels/{novel_id}/chapters") {
-        return Promise.resolve({ data: undefined, response: new Response(null, { status: 500 }) });
+        return Promise.resolve(reply.get("/api/writing/novels/{novel_id}/chapters", 500, undefined));
       }
       return baseGet(path);
     });
@@ -1459,7 +1415,7 @@ describe("the suggestion review is real mutations", () => {
 
   it("a pending decision wears the busy face — its own card alone", async () => {
     suggestions = [suggestionRow(), S2];
-    let resolveAccept: (value: { data: Accept; response: Response }) => void = () => {};
+    let resolveAccept: (value: ReturnType<typeof reply.post<"/api/knowledge/suggestions/{suggestion_id}/accept", 200>>) => void = () => {};
     api.POST.mockImplementation(
       (path: string) =>
         new Promise((resolve) => {
@@ -1484,13 +1440,13 @@ describe("the suggestion review is real mutations", () => {
     const siblingDiscard = within(cards[1]).getByRole("button", { name: de["knowledge.dock.discard"] });
     expect((siblingDiscard as HTMLButtonElement).disabled).toBe(false);
     suggestions = [S2];
-    resolveAccept({ data: { entity: entityRow({ id: "e-new" }), skipped_relations: [] }, response: ok() });
+    resolveAccept(reply.post("/api/knowledge/suggestions/{suggestion_id}/accept", 200, { entity: entityRow({ id: "e-new" }), skipped_relations: [] }));
     await waitFor(() => expect(screen.getAllByTestId("knowledge-suggestion")).toHaveLength(1));
   });
 
   it("a pending discard locks its card's accept too — the guard is symmetric", async () => {
     suggestions = [suggestionRow(), S2];
-    let resolveDiscard: (value: { data: Suggestion; response: Response }) => void = () => {};
+    let resolveDiscard: (value: ReturnType<typeof reply.post<"/api/knowledge/suggestions/{suggestion_id}/discard", 200>>) => void = () => {};
     api.POST.mockImplementation(
       (path: string) =>
         new Promise((resolve) => {
@@ -1509,7 +1465,7 @@ describe("the suggestion review is real mutations", () => {
     const otherAccept = within(cards[0]).getByRole("button", { name: de["knowledge.dock.accept"] });
     expect((otherAccept as HTMLButtonElement).disabled).toBe(false);
     suggestions = [suggestionRow()];
-    resolveDiscard({ data: suggestionRow({ id: "s2", status: "discarded" }), response: ok() });
+    resolveDiscard(reply.post("/api/knowledge/suggestions/{suggestion_id}/discard", 200, suggestionRow({ id: "s2", status: "discarded" })));
     await waitFor(() => expect(screen.getAllByTestId("knowledge-suggestion")).toHaveLength(1));
   });
 
@@ -1517,7 +1473,7 @@ describe("the suggestion review is real mutations", () => {
     suggestions = [suggestionRow()];
     api.POST.mockImplementation(async (path: string) => {
       if (path === "/api/knowledge/suggestions/{suggestion_id}/accept") {
-        return { data: undefined, response: new Response(null, { status: 409 }) };
+        return reply.post("/api/knowledge/suggestions/{suggestion_id}/accept", 409, { detail: "suggestion already reviewed" });
       }
       throw new Error(`unexpected POST: ${path}`);
     });
@@ -1537,7 +1493,7 @@ describe("the suggestion review is real mutations", () => {
     // two accepts in flight must keep BOTH cards' faces honest, and the
     // refusal of one must never paint the other.
     suggestions = [suggestionRow(), S2];
-    const answers = new Map<string, (value: { data: Accept | undefined; response: Response }) => void>();
+    const answers = new Map<string, (value: ReturnType<typeof reply.post<"/api/knowledge/suggestions/{suggestion_id}/accept", 200>> | ReturnType<typeof reply.post<"/api/knowledge/suggestions/{suggestion_id}/accept", 409>>) => void>();
     api.POST.mockImplementation((path: string, init: { params: { path: { suggestion_id: string } } }) =>
       new Promise((resolve) => {
         if (path === "/api/knowledge/suggestions/{suggestion_id}/accept") {
@@ -1559,17 +1515,14 @@ describe("the suggestion review is real mutations", () => {
     expect(first.getAttribute("aria-busy")).toBe("true");
     expect(second.getAttribute("aria-busy")).toBe("true");
     // The second card's refusal names its own card alone.
-    answers.get("s2")?.({ data: undefined, response: new Response(null, { status: 409 }) });
+    answers.get("s2")?.(reply.post("/api/knowledge/suggestions/{suggestion_id}/accept", 409, { detail: "suggestion already reviewed" }));
     const refusal = await within(cards[1]).findByRole("alert");
     expect(within(refusal).getByText(de["knowledge.dock.actionFailed"])).toBeTruthy();
     expect(within(cards[0]).queryByRole("alert")).toBeNull();
     expect((first as HTMLButtonElement).disabled).toBe(true);
     // The first card's answer settles its own card; the queue refetches.
     suggestions = [S2];
-    answers.get("s1")?.({
-      data: { entity: entityRow({ id: "e-new", name: "Dr. Maya Chen" }), skipped_relations: [] },
-      response: ok(),
-    });
+    answers.get("s1")?.(reply.post("/api/knowledge/suggestions/{suggestion_id}/accept", 200, { entity: entityRow({ id: "e-new", name: "Dr. Maya Chen" }), skipped_relations: [] }));
     await waitFor(() => expect(screen.getAllByTestId("knowledge-suggestion")).toHaveLength(1));
     expect(screen.getByText("Resonanz-Transmitter")).toBeTruthy();
   });
@@ -1582,7 +1535,7 @@ describe("the suggestion review is real mutations", () => {
           entity: entityRow({ id: "e-new", name: "Dr. Maya Chen" }),
           skipped_relations: [{ target_name: "Horizon Station", relation_type: "located_in" }],
         };
-        return { data: accepted, response: ok() };
+        return reply.post("/api/knowledge/suggestions/{suggestion_id}/accept", 200, accepted);
       }
       return basePost(path);
     });
@@ -1610,7 +1563,7 @@ describe("the suggestion review is real mutations", () => {
   });
 
   it("a pending ask shows the loading face, never an invented card", async () => {
-    let resolveSuggestions: (value: { data: Suggestion[]; response: Response }) => void = () => {};
+    let resolveSuggestions: (value: ReturnType<typeof reply.get<"/api/knowledge/novels/{novel_id}/suggestions", 200>>) => void = () => {};
     api.GET.mockImplementation((path: string) => {
       if (path === "/api/knowledge/novels/{novel_id}/suggestions") {
         return new Promise((resolve) => {
@@ -1622,14 +1575,14 @@ describe("the suggestion review is real mutations", () => {
     await renderDock();
     expect(await screen.findByText(de["knowledge.dock.suggestionsLoading"])).toBeTruthy();
     expect(screen.queryByTestId("knowledge-suggestion")).toBeNull();
-    resolveSuggestions({ data: [suggestionRow()], response: ok() });
+    resolveSuggestions(reply.get("/api/knowledge/novels/{novel_id}/suggestions", 200, [suggestionRow()]));
     expect(await screen.findByTestId("knowledge-suggestion")).toBeTruthy();
   });
 
   it("an unavailable queue names itself and offers the retry", async () => {
     api.GET.mockImplementation((path: string) => {
       if (path === "/api/knowledge/novels/{novel_id}/suggestions") {
-        return Promise.resolve({ data: undefined, response: new Response(null, { status: 500 }) });
+        return Promise.resolve(reply.get("/api/knowledge/novels/{novel_id}/suggestions", 500, undefined));
       }
       return baseGet(path);
     });
