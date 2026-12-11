@@ -914,7 +914,7 @@ describe("the scene drill-in", () => {
     expect(screen.getByText(de["planning.storyboard.drillInNone"])).toBeTruthy();
   });
 
-  it("edits ride the aggregate PUT — fields, beats, status, order", async () => {
+  it("edits ride the aggregate PUT — fields, beats and status", async () => {
     await renderStoryboard();
     const cards = await screen.findAllByTestId("storyboard-card");
     fireEvent.click(within(cards[1]).getByText("Das Signal im Permafrost"));
@@ -933,11 +933,19 @@ describe("the scene drill-in", () => {
     fireEvent.keyDown(beatsInput, { key: "Enter" });
     fireEvent.click(within(dialog).getByRole("button", { name: de["planning.crud.saveChanges"] }));
 
-    // Move the second scene up — the draft reorders without a write.
-    fireEvent.click(within(scenes[1]).getByRole("button", { name: de["planning.storyboard.moveUp"] }));
+    // A written scene's order is the manuscript's: no reorder doors stand,
+    // and nothing was written before the explicit save.
+    for (const scene of scenes) {
+      expect(
+        within(scene).queryByRole("button", { name: de["planning.storyboard.moveUp"] }),
+      ).toBeNull();
+      expect(
+        within(scene).queryByRole("button", { name: de["planning.storyboard.moveDown"] }),
+      ).toBeNull();
+    }
     expect(api.PUT).not.toHaveBeenCalled();
 
-    // The save commits the whole aggregate in its new order.
+    // The save commits the whole aggregate; the manuscript's order holds.
     fireEvent.click(await within(dock).findByRole("button", { name: de["planning.storyboard.saveAggregate"] }));
     await waitFor(() =>
       expect(api.PUT).toHaveBeenCalledWith(
@@ -949,9 +957,9 @@ describe("the scene drill-in", () => {
     );
     const call = api.PUT.mock.calls.find(([, init]) => (init as { params?: { path?: { chapter_id?: string } } })?.params?.path?.chapter_id === "c2");
     const body = (call?.[1] as { body: { scenes: { id: string; purpose: string; beats: string[] }[] } }).body;
-    expect(body.scenes.map((scene) => scene.id)).toEqual(["s-2-2", "s-2-1"]);
-    expect(body.scenes[1].purpose).toBe("Die Isolation des Außenpostens zeigen.");
-    expect(body.scenes[1].beats).toContain("Dritter Beat");
+    expect(body.scenes.map((scene) => scene.id)).toEqual(["s-2-1", "s-2-2"]);
+    expect(body.scenes[0].purpose).toBe("Die Isolation des Außenpostens zeigen.");
+    expect(body.scenes[0].beats).toContain("Dritter Beat");
   });
 
   it("an added scene rides the PUT with a minted id; a removed one is absent", async () => {
@@ -1454,8 +1462,14 @@ describe("the review fixes, second round", () => {
     await waitFor(() => {
       for (const scene of within(dock).getAllByTestId("drill-in-scene")) {
         expect((within(scene).getByRole("button", { name: de["planning.storyboard.editScene"] }) as HTMLButtonElement).disabled).toBe(true);
-        expect((within(scene).getByRole("button", { name: de["planning.storyboard.moveUp"] }) as HTMLButtonElement).disabled).toBe(true);
-        expect((within(scene).getByRole("button", { name: de["planning.storyboard.moveDown"] }) as HTMLButtonElement).disabled).toBe(true);
+        // Linked rows carry no reorder doors at all: the written order is
+        // the manuscript's.
+        expect(
+          within(scene).queryByRole("button", { name: de["planning.storyboard.moveUp"] }),
+        ).toBeNull();
+        expect(
+          within(scene).queryByRole("button", { name: de["planning.storyboard.moveDown"] }),
+        ).toBeNull();
         expect((within(scene).getByRole("button", { name: de["planning.storyboard.removeScene"] }) as HTMLButtonElement).disabled).toBe(true);
       }
       expect(
@@ -1731,7 +1745,7 @@ describe("the manuscript scenes in the storyboard and the drill-in", () => {
     const plannedOnly = (await within(dock).findAllByTestId("drill-in-scene"))[0];
     expect(within(plannedOnly).getByText(de["planning.storyboard.plannedOnly"])).toBeTruthy();
 
-    fireEvent.click(within(plannedOnly).getByTestId("link-scene"));
+    fireEvent.click(within(plannedOnly).getByTestId("link-scene-s-2-1"));
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByText(de["planning.storyboard.linkSceneTitle"])).toBeTruthy();
     fireEvent.click(within(dialog).getByRole("button", { name: "Der Ausfall" }));
@@ -1799,7 +1813,7 @@ describe("the manuscript scenes in the storyboard and the drill-in", () => {
     expect(within(row).getByText(de["planning.storyboard.autoLinked"])).toBeTruthy();
     expect(within(row).getByText(de["planning.storyboard.autoLinkedNote"])).toBeTruthy();
 
-    fireEvent.click(within(row).getByTestId("confirm-link"));
+    fireEvent.click(within(row).getByTestId("confirm-link-s-2-1"));
     fireEvent.click(within(dock).getByRole("button", { name: de["planning.storyboard.saveAggregate"] }));
     await waitFor(() => expect(api.PUT).toHaveBeenCalled());
     expect(savedScenes()[0].scene_id).toBe("m-2-1");
@@ -1826,13 +1840,13 @@ describe("the manuscript scenes in the storyboard and the drill-in", () => {
     const dock = await openSignalDock();
     const row = (await within(dock).findAllByTestId("drill-in-scene"))[0];
     expect(within(row).getByText(de["planning.storyboard.autoLinked"])).toBeTruthy();
-    expect(within(row).getByTestId("confirm-link")).toBeTruthy();
+    expect(within(row).getByTestId("confirm-link-s-2-1")).toBeTruthy();
 
-    fireEvent.click(within(row).getByTestId("unlink-scene"));
+    fireEvent.click(within(row).getByTestId("unlink-scene-s-2-1"));
     // The migration's pairing is gone from the working copy at once: the
     // badge and its confirm door fold with the unsaved unlink.
     expect(within(dock).queryByText(de["planning.storyboard.autoLinked"])).toBeNull();
-    expect(within(dock).queryByTestId("confirm-link")).toBeNull();
+    expect(within(dock).queryByTestId("confirm-link-s-2-1")).toBeNull();
     // The released scene stands unplanned again, before any write.
     const unplanned = await within(dock).findByTestId("drill-in-unplanned-m-2-1");
     expect(within(unplanned).getByText("Der Ausfall")).toBeTruthy();
@@ -1928,6 +1942,55 @@ describe("the manuscript scenes in the storyboard and the drill-in", () => {
     expect(entries[0].getAttribute("data-testid")).toBe("drill-in-unplanned-m-2-1");
     expect(entries[1].textContent).toContain("Danach geschrieben");
     expect(entries[2].textContent).toContain("Frueher Plan");
+  });
+
+  it("keeps the reorder doors on planned-only rows only, moving that subset", async () => {
+    setSignalAggregate(
+      [manuscriptRow("m-2-1", 1, "Die geschriebene Szene")],
+      [
+        planRow("c2", { id: "s-earlier", position: 1, title: "Frueher Plan" }),
+        planRow("c2", { id: "s-later", position: 2, title: "Spaeter Plan" }),
+      ],
+    );
+    const dock = await openSignalDock();
+    const written = await within(dock).findByTestId("drill-in-unplanned-m-2-1");
+    expect(
+      within(written).queryByRole("button", { name: de["planning.storyboard.moveUp"] }),
+    ).toBeNull();
+    expect(
+      within(written).queryByRole("button", { name: de["planning.storyboard.moveDown"] }),
+    ).toBeNull();
+
+    const entries = () =>
+      Array.from(
+        dock.querySelectorAll(
+          '[data-testid="drill-in-scene"], [data-testid^="drill-in-unplanned-"]',
+        ),
+      );
+    expect(entries()).toHaveLength(3);
+    expect(entries()[1].textContent).toContain("Frueher Plan");
+    expect(entries()[2].textContent).toContain("Spaeter Plan");
+
+    const plans = await within(dock).findAllByTestId("drill-in-scene");
+    // The subset's ends are held; its middle moves.
+    expect(
+      (within(plans[0]).getByRole("button", { name: de["planning.storyboard.moveUp"] }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(true);
+    expect(
+      (within(plans[1]).getByRole("button", { name: de["planning.storyboard.moveDown"] }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(true);
+
+    fireEvent.click(within(plans[0]).getByRole("button", { name: de["planning.storyboard.moveDown"] }));
+    // The planned-only append order visibly moved before any write.
+    expect(entries()[1].textContent).toContain("Spaeter Plan");
+    expect(entries()[2].textContent).toContain("Frueher Plan");
+    expect(api.PUT).not.toHaveBeenCalled();
+
+    fireEvent.click(within(dock).getByRole("button", { name: de["planning.storyboard.saveAggregate"] }));
+    await waitFor(() => expect(api.PUT).toHaveBeenCalled());
+    expect(savedScenes().map((scene) => scene.id)).toEqual(["s-later", "s-earlier"]);
   });
 
   it("names a chapter with neither written scenes nor plans", async () => {

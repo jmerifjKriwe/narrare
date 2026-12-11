@@ -233,6 +233,13 @@ export function SceneDrillIn({
         .filter(({ scene }) => scene.scene_id === null),
     [rows],
   );
+  // The planned-only subset's working-copy indexes, in order — the reorder
+  // doors move a plan among these only; a written scene's order is the
+  // manuscript's.
+  const plannedOnlyIndexes = useMemo(
+    () => plannedOnlyRows.map(({ index }) => index),
+    [plannedOnlyRows],
+  );
   // The display order (design Decision #4): the manuscript leads in its own
   // order — each written scene with its linked plan, or as an unplanned row
   // — and the planned-only plans close the list in plan order. The working
@@ -342,6 +349,11 @@ export function SceneDrillIn({
    *  — the reorder doors and the edit/remove dialogs read it; `position` is
    *  what the writer sees. */
   function planCard(scene: SceneDraft, planIndex: number, position: number) {
+    const plannedOnly = scene.scene_id === null;
+    const plannedAt = plannedOnlyIndexes.indexOf(planIndex);
+    const canMoveUp = plannedOnly && plannedAt > 0;
+    const canMoveDown =
+      plannedOnly && plannedAt >= 0 && plannedAt < plannedOnlyIndexes.length - 1;
     return (
   <article
     key={scene.id}
@@ -413,7 +425,7 @@ export function SceneDrillIn({
         <button
           type="button"
           id={`drill-link-scene-${scene.id}`}
-          data-testid="link-scene"
+          data-testid={`link-scene-${scene.id}`}
           disabled={busy}
           onClick={() => setLinkSceneRowId(scene.id)}
           className={`inline-flex items-center gap-1 rounded-[var(--radius-control)] border border-rule px-2 py-0.5 text-meta font-medium text-primary transition-colors hover:bg-surface-container ${FOCUS} ${busy ? "cursor-not-allowed opacity-60" : ""}`}
@@ -424,7 +436,7 @@ export function SceneDrillIn({
       {(scene.scene_id !== null && backfillLinks.get(scene.id) === scene.scene_id) && (
         <button
           type="button"
-          data-testid="confirm-link"
+          data-testid={`confirm-link-${scene.id}`}
           disabled={busy}
           onClick={() => {
             const standing = beginDraft();
@@ -442,7 +454,7 @@ export function SceneDrillIn({
       {scene.scene_id !== null && (
         <button
           type="button"
-          data-testid="unlink-scene"
+          data-testid={`unlink-scene-${scene.id}`}
           disabled={busy}
           onClick={() => setRowSceneId(scene.id, null)}
           className={`inline-flex items-center gap-1 rounded-[var(--radius-control)] border border-rule px-2 py-0.5 text-meta text-muted transition-colors hover:bg-surface-container ${FOCUS} ${busy ? "cursor-not-allowed opacity-60" : ""}`}
@@ -451,41 +463,48 @@ export function SceneDrillIn({
         </button>
       )}
     </div>
-    {/* The row's controls: order, edit, remove — all held while
-        the save is in flight, so no edit can slip into a copy
-        the PUT's success would fold away. */}
+    {/* The row's controls: order (planned-only rows only — a written
+        scene's order is the manuscript's), edit and remove, all held
+        while the save is in flight so no edit can slip into a copy the
+        PUT's success would fold away. */}
     <div className="flex items-center justify-between gap-1 border-t border-rule/60 pt-1.5">
       <div className="flex items-center gap-0.5">
-        <button
-          type="button"
-          disabled={planIndex === 0 || busy}
-          aria-label={t("planning.storyboard.moveUp")}
-          onClick={() => {
-            const standing = beginDraft();
-            if (planIndex <= 0) return;
-            const moved = [...standing];
-            [moved[planIndex - 1], moved[planIndex]] = [moved[planIndex], moved[planIndex - 1]];
-            setDraft(moved);
-          }}
-          className={`rounded p-1 text-muted transition-colors hover:text-foreground ${FOCUS} ${planIndex === 0 || busy ? "cursor-not-allowed opacity-40" : ""}`}
-        >
-          <Icon name="expandLess" size={14} />
-        </button>
-        <button
-          type="button"
-          disabled={planIndex === rows.length - 1 || busy}
-          aria-label={t("planning.storyboard.moveDown")}
-          onClick={() => {
-            const standing = beginDraft();
-            if (planIndex >= standing.length - 1) return;
-            const moved = [...standing];
-            [moved[planIndex], moved[planIndex + 1]] = [moved[planIndex + 1], moved[planIndex]];
-            setDraft(moved);
-          }}
-          className={`rounded p-1 text-muted transition-colors hover:text-foreground ${FOCUS} ${planIndex === rows.length - 1 || busy ? "cursor-not-allowed opacity-40" : ""}`}
-        >
-          <Icon name="chevronDown" size={14} />
-        </button>
+        {plannedOnly && (
+          <>
+            <button
+              type="button"
+              disabled={!canMoveUp || busy}
+              aria-label={t("planning.storyboard.moveUp")}
+              onClick={() => {
+                if (!canMoveUp) return;
+                const standing = beginDraft();
+                const neighbor = plannedOnlyIndexes[plannedAt - 1];
+                const moved = [...standing];
+                [moved[neighbor], moved[planIndex]] = [moved[planIndex], moved[neighbor]];
+                setDraft(moved);
+              }}
+              className={`rounded p-1 text-muted transition-colors hover:text-foreground ${FOCUS} ${!canMoveUp || busy ? "cursor-not-allowed opacity-40" : ""}`}
+            >
+              <Icon name="expandLess" size={14} />
+            </button>
+            <button
+              type="button"
+              disabled={!canMoveDown || busy}
+              aria-label={t("planning.storyboard.moveDown")}
+              onClick={() => {
+                if (!canMoveDown) return;
+                const standing = beginDraft();
+                const neighbor = plannedOnlyIndexes[plannedAt + 1];
+                const moved = [...standing];
+                [moved[planIndex], moved[neighbor]] = [moved[neighbor], moved[planIndex]];
+                setDraft(moved);
+              }}
+              className={`rounded p-1 text-muted transition-colors hover:text-foreground ${FOCUS} ${!canMoveDown || busy ? "cursor-not-allowed opacity-40" : ""}`}
+            >
+              <Icon name="chevronDown" size={14} />
+            </button>
+          </>
+        )}
       </div>
       <div className="flex items-center gap-1">
         <button

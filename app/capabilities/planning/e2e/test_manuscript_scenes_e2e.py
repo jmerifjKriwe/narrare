@@ -122,7 +122,7 @@ def test_the_drill_in_links_a_plan_to_a_written_scene(page: Page, installed: Sta
     dock = _open_dock(page, novel_id, "Ankunft")
     planned_only = dock.get_by_test_id("drill-in-scene")
     expect(planned_only).to_contain_text(t("planning.storyboard.plannedOnly"))
-    planned_only.get_by_test_id("link-scene").click()
+    planned_only.get_by_role("button", name=t("planning.storyboard.linkScene")).click()
     dialog = page.get_by_role("dialog")
     expect(dialog).to_contain_text(t("planning.storyboard.linkSceneTitle"))
     dialog.get_by_role("button", name="Der Ausfall").click()
