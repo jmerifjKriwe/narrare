@@ -352,6 +352,23 @@ describe("the topbar — save, search, language", () => {
     expect(search.textContent).not.toContain("⌘");
   });
 
+  it("the help chip opens the help centre dialog, and closing returns focus to the chip", async () => {
+    renderTopBar("/");
+    const chip = await screen.findByRole("button", { name: de["shell.help.button"] });
+    expect(chip.getAttribute("aria-haspopup")).toBe("dialog");
+    expect(chip.getAttribute("aria-expanded")).toBe("false");
+
+    fireEvent.click(chip);
+
+    const dialog = await screen.findByRole("dialog", { name: de["shell.help.title"] });
+    expect(chip.getAttribute("aria-expanded")).toBe("true");
+    fireEvent.click(within(dialog).getByRole("button", { name: de["shell.help.close"] }));
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(document.activeElement).toBe(chip);
+    expect(chip.getAttribute("aria-expanded")).toBe("false");
+  });
+
   it("the language chip is the real switcher — a choice PATCHes the row and speaks it", async () => {
     renderTopBar("/");
     const chip = await screen.findByRole("button", { name: /Sprache/ });

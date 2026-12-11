@@ -1,8 +1,9 @@
 """The resolver's contract: one answer per set of changed paths, and every
 fallback says why. Mapping tests pin the path tables against a fixed
-capability set; one test guards the real checkout's seven-suite discovery.
-The git-backed tests and every CLI mode run against a miniature repository
-built in tmp_path, so the fixture, not Narrare, is what changes.
+capability set; one test guards the real checkout's suite discovery (the
+seven capability suites plus the shell suite). The git-backed tests and
+every CLI mode run against a miniature repository built in tmp_path, so the
+fixture, not Narrare, is what changes.
 """
 
 import json
@@ -322,7 +323,93 @@ def test_a_known_capability_without_an_e2e_suite_is_not_expanded_by_all():
     assert "notes" not in suite_capabilities()
 
 
-def test_the_real_checkout_discovers_all_seven_suites(
+def _make_shell_suite(tmp_path: Path) -> None:
+    """The shell-level suite's directory in the fixture tree — the autouse
+    fixture builds capability suites only, so a shell pin creates its own."""
+    (tmp_path / "e2e" / "shell").mkdir(parents=True)
+
+
+def test_help_content_owes_its_capability_and_the_shell_suite(tmp_path: Path) -> None:
+    _make_shell_suite(tmp_path)
+    assert resolve(["app/capabilities/writing/web/help/en/workspace.md"]).capabilities == [
+        "shell",
+        "writing",
+    ]
+
+
+def test_the_bare_help_directory_owes_its_capability_and_the_shell_suite(tmp_path: Path) -> None:
+    """The bare ``.../web/help`` directory — no trailing segment — still owes
+    the shell suite beside its capability, like a topic file under it."""
+    _make_shell_suite(tmp_path)
+    assert resolve(["app/capabilities/writing/web/help"]).capabilities == [
+        "shell",
+        "writing",
+    ]
+    assert resolve(["app/capabilities/notes/web/help"]).capabilities == [
+        "settings",
+        "shell",
+    ]
+
+
+def test_the_help_dialog_owes_every_suite(tmp_path: Path) -> None:
+    """The dialog component is a shared web surface: it still owes every
+    suite (the shell trigger is an addition beside SHARED, never instead)."""
+    _make_shell_suite(tmp_path)
+    assert resolve(["web/components/HelpCentreDialog.tsx"]).capabilities is None
+
+
+def test_the_shell_legs_own_files_owe_the_shell_suite(tmp_path: Path) -> None:
+    """The leg's own tree — its files, its package marker, and the bare
+    directory a direct caller may pass — owes the shell suite."""
+    _make_shell_suite(tmp_path)
+    for path in (
+        "e2e/shell/test_help_centre_e2e.py",
+        "e2e/shell/conftest.py",
+        "e2e/__init__.py",
+        "e2e/shell",
+    ):
+        assert resolve([path]).capabilities == ["shell"], path
+
+
+def test_the_shell_legs_own_files_owe_everything_without_a_shell_suite() -> None:
+    """No ``e2e/shell/`` directory in this checkout (the fixture builds none
+    here): the leg's own path is unrecognized, so it owes every suite —
+    the honest fallback, never a silent skip."""
+    result = resolve(["e2e/shell/test_help_centre_e2e.py"])
+    assert result.capabilities is None
+    assert "e2e/shell/test_help_centre_e2e.py is not recognized" in result.reason
+
+
+def test_suite_dirs_name_the_shell_leg(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """The shell suite's directory is the leg's own tree, not a capability
+    path — the ``--paths shell`` answer, in-process."""
+    _make_shell_suite(tmp_path)
+    assert affected.main(["--paths", "shell"]) == 0
+    captured = capsys.readouterr()
+    assert captured.out.split() == ["e2e/shell/"]
+    assert "scope shell: e2e/shell/" in captured.err
+    assert affected.main(["--paths", "writing"]) == 0
+    captured = capsys.readouterr()
+    assert captured.out.split() == ["app/capabilities/writing/e2e/"]
+
+
+def test_suite_less_help_content_owes_the_smoke_and_the_shell(tmp_path: Path) -> None:
+    """`notes` has no suite of its own: its help content still owes the
+    smoke (shared startup) beside the shell suite the dialog renders it in."""
+    _make_shell_suite(tmp_path)
+    assert resolve(["app/capabilities/notes/web/help/en/x.md"]).capabilities == [
+        "settings",
+        "shell",
+    ]
+
+
+def test_paths_shell_prints_the_shell_suite_dir(tmp_path: Path) -> None:
+    _make_shell_suite(tmp_path)
+    assert run(["--paths", "shell"]).split() == ["e2e/shell/"]
+    assert "scope shell: e2e/shell/" in run(["--paths", "shell"], stderr=True)
+
+
+def test_the_real_checkout_discovers_all_eight_suites(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.chdir(REPO_ROOT)
@@ -333,11 +420,13 @@ def test_the_real_checkout_discovers_all_seven_suites(
         "prompts",
         "settings",
         "setup",
+        "shell",
         "writing",
     }
     # More suite-less capabilities may legitimately exist; only the suite set
     # is exact. The synthetic notes test pins the known-without-suite branch.
-    assert expected <= known_capabilities()
+    # `shell` is no capability — it has no capability.yaml to be known by.
+    assert expected - {"shell"} <= known_capabilities()
     assert suite_capabilities() == expected
 
 
