@@ -4,15 +4,19 @@ Real Postgres, no mocks. The name is formed, the databases are created,
 marked and swept, and the ``pg_database`` truth — including the owner marker —
 is queried on the server the suites run against — #611's whole substance is
 two pytest runs touching one database, so the proof has to be a live server,
-not a stub. The tests are sync: the helpers own their own loop and a test
-simply drives them.
+not a stub. Most tests are sync — the helpers own their own loop and a test
+simply drives them — except the loop-safety cases (#1294), which run async
+on pytest-asyncio's session loop precisely because that loop is what
+teardown collides with.
 """
 
+import asyncio
 import re
 import socket
 import subprocess
 import sys
 from asyncio import run
+from contextlib import suppress
 from hashlib import blake2s
 from importlib import reload
 from os import environ, getpid
@@ -267,6 +271,85 @@ def test_the_sweep_leaves_the_legacy_name_and_an_unshaped_probe_alone() -> None:
         assert run(_exists(probe)) is True
     finally:
         testsupport.drop_database(probe)
+
+
+async def test_the_sync_helpers_run_inside_a_running_loop() -> None:
+    """The sync database helpers work from code an event loop already drives.
+
+    Session teardown is the case that matters (#1294): pytest-asyncio's
+    session loop can still be running when the sync session fixtures drop
+    the run's databases, and ``asyncio.run`` refuses a second loop in the
+    same thread. This test calls the helpers synchronously — never via a
+    thread of its own — so reverting them to a plain ``asyncio.run``
+    fails here with that ``RuntimeError``. The first ``test_database``
+    call for the prefix also drives ``sweep`` from inside the loop.
+    """
+    name: str | None = None
+    try:
+        name = testsupport.test_database("narrare_v2_loopcheck")
+        testsupport.ensure_database(name)
+        assert await _exists(name) is True
+
+        testsupport.sweep("narrare_v2_loopcheck")
+
+        assert await _exists(name) is True
+
+        testsupport.drop_database(name)
+        assert await _exists(name) is False
+    finally:
+        if name is not None:
+            with suppress(Exception):
+                await asyncio.to_thread(testsupport.drop_database, name)
+
+
+async def test_drop_run_databases_inside_a_running_loop_drops_without_raising() -> None:
+    """Teardown's own shape (#1294): drop the recorded names under a live loop.
+
+    The recorded list is narrowed to this test's name and restored after:
+    dropping every name the process recorded mid-suite would take the
+    suite's own database with it.
+    """
+    name = testsupport.test_database("narrare_v2_loopdrop")
+    testsupport.ensure_database(name)
+    recorded = list(testsupport._RUN_DATABASES)  # pyright: ignore[reportPrivateUsage]
+    try:
+        assert await _exists(name) is True
+        testsupport._RUN_DATABASES[:] = [name]  # pyright: ignore[reportPrivateUsage]
+        testsupport.drop_run_databases()
+        assert await _exists(name) is False
+    finally:
+        testsupport._RUN_DATABASES[:] = recorded  # pyright: ignore[reportPrivateUsage]
+        with suppress(Exception):
+            await asyncio.to_thread(testsupport.drop_database, name)
+
+
+def test_drop_run_databases_reports_a_loop_error_to_stderr_and_continues(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A drop failing with the event-loop error is reported, never raised (#1294).
+
+    ``drop_run_databases`` exists so a teardown failure cannot bury the
+    suite's real result; the loop error is exactly the failure it must
+    survive, and the remaining names must still be attempted.
+    """
+    attempted: list[str] = []
+
+    def fail(name: str) -> None:
+        attempted.append(name)
+        raise RuntimeError("asyncio.run() cannot be called from a running event loop")
+
+    monkeypatch.setattr(testsupport, "drop_database", fail)
+    recorded = list(testsupport._RUN_DATABASES)  # pyright: ignore[reportPrivateUsage]
+    testsupport._RUN_DATABASES[:] = ["narrare_first", "narrare_second"]  # pyright: ignore[reportPrivateUsage]
+    try:
+        testsupport.drop_run_databases()
+    finally:
+        testsupport._RUN_DATABASES[:] = recorded  # pyright: ignore[reportPrivateUsage]
+
+    assert attempted == ["narrare_first", "narrare_second"]
+    err = capsys.readouterr().err
+    assert "narrare_first" in err
+    assert "narrare_second" in err
 
 
 # The server's address is the environment's choice (this worktree's own
