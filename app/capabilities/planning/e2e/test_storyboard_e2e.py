@@ -37,11 +37,11 @@ if TYPE_CHECKING:
 pytestmark = [pytest.mark.e2e, pytest.mark.timeout(240)]
 
 STRUCTURES = {
-    "Drei-Akt (Standard)": "three-act",
-    "Heldenreise (12 Stufen)": "heros-journey",
-    "Save the Cat (15 Beats)": "save-the-cat",
-    "Fünf-Akt (Klassisch / Freytag)": "five-act",
-    "Seven Point (7 Punkte)": "seven-point",
+    t("storyboard.structure.three-act"): "three-act",
+    t("storyboard.structure.heros-journey"): "heros-journey",
+    t("storyboard.structure.save-the-cat"): "save-the-cat",
+    t("storyboard.structure.five-act"): "five-act",
+    t("storyboard.structure.seven-point"): "seven-point",
 }
 
 
@@ -95,7 +95,7 @@ def test_the_board_reads_the_three_act_default(page: Page, installed: Stack) -> 
     expect(ankunft).to_contain_text("1 Szene")
     expect(ankunft).to_contain_text("Geplant · Vorschlag")
     nebel = page.get_by_test_id("storyboard-card").filter(has_text="Der Nebel")
-    expect(nebel).to_contain_text("Ohne Szenen")
+    expect(nebel).to_contain_text(t("planning.sync.empty"))
     expect(
         _stage(page, "Auflösung").get_by_test_id("storyboard-card").filter(has_text="Der Nebel")
     ).to_be_visible()
@@ -114,9 +114,7 @@ def test_the_board_reads_the_three_act_default(page: Page, installed: Stack) -> 
     expect(progress).to_contain_text("2 Szenen gesamt")
 
     # The dock waits honestly beside the board — no chapter stands selected.
-    expect(page.get_by_test_id("drill-in")).to_contain_text(
-        "Wähle ein Kapitel, um seine Szenen zu bearbeiten."
-    )
+    expect(page.get_by_test_id("drill-in")).to_contain_text(t("planning.storyboard.drillInNone"))
     # The sibling doors stand on the populated face.
     expect(page.get_by_test_id("storyboard-timeline-door")).to_be_visible()
     expect(page.get_by_test_id("storyboard-causality-door")).to_be_visible()
@@ -138,7 +136,7 @@ def test_the_stage_put_moves_the_card_by_hand(page: Page, installed: Stack) -> N
     resolution = _stage(page, "Auflösung")
     moved = resolution.get_by_test_id("storyboard-card").filter(has_text="Ankunft")
     expect(moved).to_be_visible()
-    expect(moved).to_contain_text("Von Hand")
+    expect(moved).to_contain_text(t("planning.storyboard.assigned"))
 
     storyboard = get_storyboard(novel_id)
     row = storyboard["stages"][2]["chapters"][0]
@@ -167,7 +165,7 @@ def test_the_remap_walks_preview_then_confirm(page: Page, installed: Stack) -> N
 
     notice.get_by_role("button", name=t("planning.storyboard.remapApply")).click()
     dialog = page.get_by_role("dialog")
-    expect(dialog.get_by_text("Struktur wechseln")).to_be_visible()
+    expect(dialog.get_by_text(t("planning.storyboard.remapDialogTitle"))).to_be_visible()
     expect(
         dialog.get_by_role("listitem").filter(has_text="Kapitel 1: Exposition → Gewohnte Welt")
     ).to_be_visible()
@@ -191,7 +189,7 @@ def test_the_remap_walks_preview_then_confirm(page: Page, installed: Stack) -> N
     expect(_stage(page, "Gewohnte Welt")).to_be_visible()
     expect(
         _stage(page, "Gewohnte Welt").get_by_test_id("storyboard-card").filter(has_text="Ankunft")
-    ).to_contain_text("Von Hand")
+    ).to_contain_text(t("planning.storyboard.assigned"))
 
     storyboard = get_storyboard(novel_id)
     assert storyboard["structure_id"] == "heros-journey"
@@ -202,7 +200,7 @@ def test_the_remap_walks_preview_then_confirm(page: Page, installed: Stack) -> N
     notice = page.get_by_test_id("storyboard-remap-notice")
     notice.get_by_role("button", name=t("planning.storyboard.remapApply")).click()
     dialog = page.get_by_role("dialog")
-    expect(dialog.get_by_text("Struktur wechseln")).to_be_visible()
+    expect(dialog.get_by_text(t("planning.storyboard.remapDialogTitle"))).to_be_visible()
     dialog.get_by_role("button", name=t("planning.crud.cancel")).click()
     expect(page.get_by_role("dialog")).to_have_count(0)
     expect(
@@ -241,7 +239,7 @@ def test_the_empty_storyboard_keeps_the_switcher(page: Page, installed: Stack) -
     novel_id = str(novel["id"])
     _open(page, novel_id)
 
-    expect(page.get_by_test_id("storyboard-empty")).to_contain_text("Noch keine Kapitel")
+    expect(page.get_by_test_id("storyboard-empty")).to_contain_text(t("planning.storyboard.empty"))
     door = page.get_by_role("link", name=t("planning.storyboard.emptyDoor"))
     expect(door).to_have_attribute("href", f"/novels/{novel_id}")
     switcher = page.get_by_test_id("storyboard-structure-switcher")

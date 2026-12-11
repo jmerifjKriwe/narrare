@@ -54,7 +54,7 @@ def _edit_scene(page: Page, dock: Locator, scene_title: str, purpose: str) -> No
     row.get_by_role("button", name=t("planning.storyboard.editScene")).click()
     dialog = page.get_by_role("dialog")
     expect(dialog).to_be_visible()
-    dialog.get_by_label("Zweck").fill(purpose)
+    dialog.get_by_label(t("planning.storyboard.purpose")).fill(purpose)
     dialog.get_by_role("button", name=t("planning.crud.saveChanges")).click()
     expect(page.get_by_role("dialog")).to_have_count(0)
 
@@ -73,7 +73,7 @@ def test_the_dock_saves_the_whole_list(page: Page, installed: Stack) -> None:
     dock = _open_with_dock(page, novel_id, "Notfall-Code")
     expect(dock).to_contain_text("KAPITEL 1 · 2 SZENEN")
     expect(dock).to_contain_text("Szene 1.1: Kalibrierung der Messsonde")
-    expect(dock).to_contain_text("In Arbeit")
+    expect(dock).to_contain_text(t("planning.sceneStatus.in_progress"))
 
     _edit_scene(page, dock, "Kalibrierung der Messsonde", "Die Isolation des Außenpostens zeigen.")
 
@@ -206,7 +206,7 @@ def test_the_stale_version_refuses_as_the_conflict_face(page: Page, installed: S
     # The refusal face stands, and the server keeps the divergent rows:
     # the stale snapshot never reached the wire.
     conflict = page.get_by_test_id("drill-in-conflict")
-    expect(conflict).to_contain_text("Die Szenen haben sich geändert")
+    expect(conflict).to_contain_text(t("planning.storyboard.conflictTitle"))
     stale = read_scenes(novel_id, chapter_id)
     assert stale["scenes"][0]["title"] == "Vom anderen Fenster geschrieben"
     assert stale["scenes"][0]["purpose"] == ""
