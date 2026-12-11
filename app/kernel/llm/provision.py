@@ -84,6 +84,39 @@ def _cleartext_message(kind: str, *, has_key: bool) -> str:
     )
 
 
+def endpoint_url_problem(
+    url: str, *, kind: str, field: str, has_key: bool
+) -> tuple[str, bool] | None:
+    """The URL-shape refusal for one endpoint field, or ``None`` when it passes.
+
+    The rules :func:`gate_endpoint` applies to ``base_url``, written once so
+    ``models_url`` answers to the same ones: a field with no usable authority
+    and a scheme the fetch could never speak are missing or unusable, and
+    plain ``http`` to a public target is the cleartext refusal. The tuple is
+    ``(message, is_cleartext)`` — the flag is what separates the scheme rule
+    (its own detail type, the ``cleartext_fields`` mark) from the shape rule.
+
+    The cleartext rule spares a private target *and* an endpoint on this
+    machine — the sentence itself promises both, and :func:`needs_api_key`
+    is the kernel's own "on this machine" definition (``localhost`` and
+    friends, which the name-suffix rule does not know). For ``base_url``
+    the two predicates never disagree: the caller runs this helper only
+    when ``needs_api_key(base_url)`` holds, so the host there is never a
+    local one — the second exemption exists for a ``models_url`` asked on
+    this machine beside a remote endpoint.
+    """
+    parsed = httpx.URL(url)
+    if not parsed.host:
+        return _missing_field(kind, field), False
+    if parsed.scheme == "http":
+        if not is_private_endpoint(parsed.host) and needs_api_key(url):
+            return _cleartext_message(kind, has_key=has_key), True
+        return None
+    if parsed.scheme != "https":
+        return _missing_field(kind, field), False
+    return None
+
+
 class ProviderProvisionRefusedError(ValueError):
     """The gate refuses this configuration; ``fields`` names the columns.
 
@@ -116,7 +149,13 @@ class ProviderProvisionRefusedError(ValueError):
         return CLEARTEXT_REFUSAL_TYPE if field in self.cleartext_fields else "value_error"
 
 
-def gate_endpoint(*, kind: str, base_url: str | None, has_key: bool) -> None:
+def gate_endpoint(
+    *,
+    kind: str,
+    base_url: str | None,
+    has_key: bool,
+    models_url: str | None = None,
+) -> None:
     """Refuse a configuration that could never answer, naming the fields.
 
     A remote-kind provider (:data:`REMOTE_KINDS`) needs a ``base_url`` —
@@ -127,6 +166,11 @@ def gate_endpoint(*, kind: str, base_url: str | None, has_key: bool) -> None:
     exception: a model server on the LAN speaks plain http as the normal
     layout, so cleartext is allowed there even with a key. A fake has no
     endpoint and needs nothing. Broken config never reaches a model call.
+
+    A ``models_url`` — the list URL discovery asks — vets under the same
+    endpoint rules whenever one is set (:func:`endpoint_url_problem`): the
+    stored key would ride the discovery request to that URL too, so a
+    public cleartext list address is refused on its own field.
 
     The scheme refusal carries its own sentence: the URL is present and
     well-formed, so the shared "missing or unusable" wording would name
@@ -143,15 +187,17 @@ def gate_endpoint(*, kind: str, base_url: str | None, has_key: bool) -> None:
     elif needs_api_key(base_url):
         if not has_key:
             messages["api_key"] = _missing_field(kind, "api_key")
-        url = httpx.URL(base_url)
-        if not url.host:
-            messages["base_url"] = _missing_field(kind, "base_url")
-        elif url.scheme == "http":
-            if not is_private_endpoint(url.host):
-                messages["base_url"] = _cleartext_message(kind, has_key=has_key)
+        problem = endpoint_url_problem(base_url, kind=kind, field="base_url", has_key=has_key)
+        if problem is not None:
+            messages["base_url"], cleartext = problem
+            if cleartext:
                 cleartext_fields.append("base_url")
-        elif url.scheme != "https":
-            messages["base_url"] = _missing_field(kind, "base_url")
+    if models_url:
+        problem = endpoint_url_problem(models_url, kind=kind, field="models_url", has_key=has_key)
+        if problem is not None:
+            messages["models_url"], cleartext = problem
+            if cleartext:
+                cleartext_fields.append("models_url")
     if messages:
         raise ProviderProvisionRefusedError(
             tuple(messages),
@@ -270,7 +316,7 @@ async def create_provider(
     refusal, never a traceback.
     """
     base_url = base_url.rstrip("/") if base_url else None
-    gate_endpoint(kind=kind, base_url=base_url, has_key=bool(api_key))
+    gate_endpoint(kind=kind, base_url=base_url, has_key=bool(api_key), models_url=models_url)
     providers = ProviderRepository(session, user_id)
     provider = await providers.create(
         name=name,
