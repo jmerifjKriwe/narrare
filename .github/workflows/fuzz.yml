@@ -21,11 +21,14 @@ on:
   workflow_dispatch:
     # Manual dispatch never skips: whoever ran it asked for the run.
 
-# One run at a time: a dispatch queues behind the weekly run instead of
-# cancelling it, because the crash reproducer is the only result a red run has.
+# One run at a time: a dispatch waits behind the weekly run instead of
+# cancelling it, and `queue: max` keeps up to 100 pending runs in FIFO order —
+# without it a second pending dispatch would replace the first. The crash
+# reproducer is the only result a red run has.
 concurrency:
   group: fuzz
   cancel-in-progress: false
+  queue: max
 
 permissions: {}
 
