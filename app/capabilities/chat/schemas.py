@@ -134,6 +134,21 @@ class InterviewValidationBody(BaseModel):
     detail: list[InterviewValidationItem]
 
 
+class InterviewOpenRefusalDetail(BaseModel):
+    """The open-session refusal's facts: the code naming the refused
+    mode or entity type, and its sentence."""
+
+    code: Literal["mode-unknown", "entity-type-required", "entity-type-unknown"]
+    detail: str
+
+
+class InterviewOpenRefusalBody(BaseModel):
+    """The open-session refusal's wire body: the facts nested under
+    ``detail``, as every ``HTTPException`` body is."""
+
+    detail: InterviewOpenRefusalDetail
+
+
 class SessionCreate(BaseModel):
     """The door's request: one novel, one mode, and the type the panel fixed."""
 

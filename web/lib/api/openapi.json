@@ -1432,6 +1432,48 @@
         "title": "EmbeddingMismatchRead",
         "type": "object"
       },
+      "EmbeddingNotConfiguredBody": {
+        "description": "The re-embed lane's missing-model wire body: the facts nested under\n``detail``, as every ``HTTPException`` body is.",
+        "properties": {
+          "detail": {
+            "$ref": "#/components/schemas/EmbeddingNotConfiguredDetail"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "EmbeddingNotConfiguredBody",
+        "type": "object"
+      },
+      "EmbeddingNotConfiguredDetail": {
+        "description": "The re-embed lane's missing-model facts: the code and, when the\nrefusal carries one, its sentence — the not-configured payload and\nthe user's own AI switch.",
+        "properties": {
+          "code": {
+            "enum": [
+              "embedding-not-configured",
+              "ai-disabled"
+            ],
+            "title": "Code",
+            "type": "string"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "title": "EmbeddingNotConfiguredDetail",
+        "type": "object"
+      },
       "EmbeddingNotReadyBody": {
         "description": "The activation refusal's wire body: the facts nested under\n``detail``, as every ``HTTPException`` body is.",
         "properties": {
@@ -2618,6 +2660,43 @@
         "title": "InterviewNotConfiguredDetail",
         "type": "object"
       },
+      "InterviewOpenRefusalBody": {
+        "description": "The open-session refusal's wire body: the facts nested under\n``detail``, as every ``HTTPException`` body is.",
+        "properties": {
+          "detail": {
+            "$ref": "#/components/schemas/InterviewOpenRefusalDetail"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "InterviewOpenRefusalBody",
+        "type": "object"
+      },
+      "InterviewOpenRefusalDetail": {
+        "description": "The open-session refusal's facts: the code naming the refused\nmode or entity type, and its sentence.",
+        "properties": {
+          "code": {
+            "enum": [
+              "mode-unknown",
+              "entity-type-required",
+              "entity-type-unknown"
+            ],
+            "title": "Code",
+            "type": "string"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "detail"
+        ],
+        "title": "InterviewOpenRefusalDetail",
+        "type": "object"
+      },
       "InterviewValidationBody": {
         "description": "The framework's own 422 body, mirrored for the union beside the\nsuggestion refusal — FastAPI builds its schema from a dict, so\nnothing imports.",
         "properties": {
@@ -3320,6 +3399,39 @@
           "title"
         ],
         "title": "NovelCreate",
+        "type": "object"
+      },
+      "NovelNotFoundBody": {
+        "description": "The absent-novel wire body: the facts nested under ``detail``,\nas every ``HTTPException`` body is.",
+        "properties": {
+          "detail": {
+            "$ref": "#/components/schemas/NovelNotFoundDetail"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "NovelNotFoundBody",
+        "type": "object"
+      },
+      "NovelNotFoundDetail": {
+        "description": "The absent-novel refusal's facts on entity create: the code and its\nsentence.",
+        "properties": {
+          "code": {
+            "const": "not-found",
+            "title": "Code",
+            "type": "string"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "detail"
+        ],
+        "title": "NovelNotFoundDetail",
         "type": "object"
       },
       "NovelRead": {
@@ -8085,6 +8197,16 @@
             },
             "description": "Successful Response"
           },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionNotFoundBody"
+                }
+              }
+            },
+            "description": "Novel not found"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -8139,11 +8261,19 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InterviewOpenRefusalBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InterviewValidationBody"
+                    }
+                  ],
+                  "title": "Response 422 Open Session Api Chat Sessions Post"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "A framework field list, or a coded mode/type refusal"
           }
         },
         "summary": "Open Session",
@@ -8447,6 +8577,16 @@
             },
             "description": "Successful Response"
           },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeErrorRead"
+                }
+              }
+            },
+            "description": "Novel not found"
+          },
           "409": {
             "content": {
               "application/json": {
@@ -8625,6 +8765,16 @@
           "204": {
             "description": "Successful Response"
           },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeErrorRead"
+                }
+              }
+            },
+            "description": "Document not found"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -8695,6 +8845,16 @@
             },
             "description": "Successful Response"
           },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NovelNotFoundBody"
+                }
+              }
+            },
+            "description": "Novel not found"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -8745,6 +8905,16 @@
         "responses": {
           "204": {
             "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeErrorRead"
+                }
+              }
+            },
+            "description": "Entity not found"
           },
           "422": {
             "content": {
@@ -8801,15 +8971,33 @@
             },
             "description": "Successful Response"
           },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeErrorRead"
+                }
+              }
+            },
+            "description": "Entity not found"
+          },
           "422": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/KnowledgeValidationBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/KnowledgeErrorRead"
+                    }
+                  ],
+                  "title": "Response 422 Update Entity Api Knowledge Entities  Entity Id  Patch"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "A framework field list or a refusal sentence"
           },
           "500": {
             "description": "A server fault answers 500, with no body the client reads"
@@ -8858,15 +9046,33 @@
             },
             "description": "Successful Response"
           },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeErrorRead"
+                }
+              }
+            },
+            "description": "Entity not found"
+          },
           "422": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/KnowledgeValidationBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/KnowledgeErrorRead"
+                    }
+                  ],
+                  "title": "Response 422 Merge Entity Api Knowledge Entities  Entity Id  Merge Post"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "A framework field list or a merge refusal sentence"
           },
           "500": {
             "description": "A server fault answers 500, with no body the client reads"
@@ -8908,6 +9114,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeErrorRead"
+                }
+              }
+            },
+            "description": "Entity not found"
           },
           "422": {
             "content": {
@@ -8961,6 +9177,16 @@
             },
             "description": "Successful Response"
           },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeErrorRead"
+                }
+              }
+            },
+            "description": "Entity not found"
+          },
           "409": {
             "content": {
               "application/json": {
@@ -8975,11 +9201,19 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/KnowledgeValidationBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/EntityInvalidRefusalBody"
+                    }
+                  ],
+                  "title": "Response 422 Add Relation Api Knowledge Entities  Entity Id  Relations Post"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "A framework field list or a coded relation-type refusal"
           }
         },
         "summary": "Add Relation",
@@ -9025,6 +9259,16 @@
             },
             "description": "Successful Response"
           },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeErrorRead"
+                }
+              }
+            },
+            "description": "Novel or chapter not found"
+          },
           "409": {
             "content": {
               "application/json": {
@@ -9055,6 +9299,16 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KeyUnavailableBody"
+                }
+              }
+            },
+            "description": "The serving profile's key cannot be produced"
           }
         },
         "summary": "Start Extraction",
@@ -9089,6 +9343,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeErrorRead"
+                }
+              }
+            },
+            "description": "Finding not found"
           },
           "409": {
             "content": {
@@ -9143,6 +9407,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeErrorRead"
+                }
+              }
+            },
+            "description": "Finding not found"
           },
           "409": {
             "content": {
@@ -9250,6 +9524,16 @@
             },
             "description": "Successful Response"
           },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeErrorRead"
+                }
+              }
+            },
+            "description": "Novel not found"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -9316,6 +9600,16 @@
             },
             "description": "Successful Response"
           },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeErrorRead"
+                }
+              }
+            },
+            "description": "Novel not found"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -9366,6 +9660,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeErrorRead"
+                }
+              }
+            },
+            "description": "Novel not found"
           },
           "422": {
             "content": {
@@ -9433,6 +9737,16 @@
             },
             "description": "Successful Response"
           },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeErrorRead"
+                }
+              }
+            },
+            "description": "Novel not found"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -9472,11 +9786,32 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/app__capabilities__knowledge__schemas__JobLaneBusyBody"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/app__capabilities__knowledge__schemas__JobLaneBusyBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/EmbeddingNotConfiguredBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/KnowledgeErrorRead"
+                    }
+                  ],
+                  "title": "Response 409 Reembed Api Knowledge Reembed Post"
                 }
               }
             },
-            "description": "A re-embed already holds the lane, naming its job"
+            "description": "No embedding model serves, setup required, nothing is stale, or the lane is busy"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KeyUnavailableBody"
+                }
+              }
+            },
+            "description": "The active profile's key cannot be produced"
           }
         },
         "summary": "Reembed",
@@ -9504,6 +9839,16 @@
         "responses": {
           "204": {
             "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeErrorRead"
+                }
+              }
+            },
+            "description": "Relation not found"
           },
           "422": {
             "content": {
@@ -9557,6 +9902,16 @@
             },
             "description": "Successful Response"
           },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeErrorRead"
+                }
+              }
+            },
+            "description": "Relation not found"
+          },
           "409": {
             "content": {
               "application/json": {
@@ -9571,11 +9926,19 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/KnowledgeValidationBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/EntityInvalidRefusalBody"
+                    }
+                  ],
+                  "title": "Response 422 Update Relation Api Knowledge Relations  Relation Id  Patch"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "A framework field list or a coded relation-type refusal"
           }
         },
         "summary": "Update Relation",
@@ -9679,6 +10042,16 @@
             },
             "description": "Successful Response"
           },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeErrorRead"
+                }
+              }
+            },
+            "description": "Suggestion not found"
+          },
           "409": {
             "content": {
               "application/json": {
@@ -9732,6 +10105,26 @@
               }
             },
             "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeErrorRead"
+                }
+              }
+            },
+            "description": "Suggestion not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeErrorRead"
+                }
+              }
+            },
+            "description": "Suggestion already reviewed"
           },
           "422": {
             "content": {
