@@ -865,10 +865,15 @@ async def create_embedding_profile(
     "/embedding-profiles/probe",
     response_model=EmbeddingTestResult,
     responses={
+        404: {"model": SettingsErrorRead, "description": "The catalog carries no such entry"},
+        409: {
+            "model": EmbeddingNotReadyBody,
+            "description": "The entry is not ready — its state and missing files",
+        },
         422: {
             "model": SettingsValidationBody | EmbeddingProbeRefusalBody | EmbeddingProbeLicenseBody,
             "description": "Refused by name — field list, catalogue sentence, or licence facts.",
-        }
+        },
     },
 )
 async def probe_embedding_endpoint(
@@ -1021,6 +1026,10 @@ async def test_embedding_profile(
         409: {
             "model": EmbeddingNotReadyBody,
             "description": "The entry is not ready — its state and missing files",
+        },
+        422: {
+            "model": SettingsValidationBody | EmbeddingProbeRefusalBody | EmbeddingProbeLicenseBody,
+            "description": "Refused by name — field list, catalogue sentence, or licence facts.",
         },
     },
 )

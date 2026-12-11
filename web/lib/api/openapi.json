@@ -6376,8 +6376,23 @@
         "type": "object"
       },
       "SettingsValidationItem": {
-        "description": "One of the framework's request-validation failures, mirrored so the\nembedding probe's documented 422 union covers both bodies the route\nanswers with (the prompts capability's ``ValidationItem`` pattern).",
+        "description": "One of the framework's request-validation failures, mirrored so the\nembedding probe's documented 422 union covers both bodies the route\nanswers with (the prompts capability's ``ValidationItem`` pattern). The\nframework adds ``input`` (and ``ctx`` for value errors) to its items.",
         "properties": {
+          "ctx": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ctx"
+          },
+          "input": {
+            "title": "Input"
+          },
           "loc": {
             "items": {
               "anyOf": [
@@ -11266,11 +11281,22 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/SettingsValidationBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/EmbeddingProbeRefusalBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/EmbeddingProbeLicenseBody"
+                    }
+                  ],
+                  "title": "Response 422 Activate Embedding Entry Api Settings Embedding Catalog  Entry Id  Activate Post"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "Refused by name — field list, catalogue sentence, or licence facts."
           }
         },
         "summary": "Activate Embedding Entry",
@@ -11441,6 +11467,26 @@
               }
             },
             "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsErrorRead"
+                }
+              }
+            },
+            "description": "The catalog carries no such entry"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmbeddingNotReadyBody"
+                }
+              }
+            },
+            "description": "The entry is not ready — its state and missing files"
           },
           "422": {
             "content": {
