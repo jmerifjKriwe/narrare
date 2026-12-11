@@ -653,7 +653,7 @@ jobs:
       # remembered. The digest still answers "can this image silently change
       # under this workflow?" with no.
       - name: actionlint
-        run: docker run --rm -v "$PWD:/repo:ro" -w /repo rhysd/actionlint@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 -color # rhysd/actionlint:1.7.12
+        run: docker run --rm -v "$PWD:/repo:ro" -w /repo ghcr.io/kjanat/actionlint@sha256:c0a63b3e5c974c2466ead39404b70e448176beaff8c5ec7af0b2e96191aea661 -color # kjanat/actionlint:1.17.1
       - name: zizmor
         uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
         with:
