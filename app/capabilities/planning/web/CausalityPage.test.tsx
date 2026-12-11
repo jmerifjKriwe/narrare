@@ -101,6 +101,8 @@ function sceneRow(chapterId: string, overrides: { id: string; position: number }
 }>) {
   return {
     chapter_id: chapterId,
+    scene_id: null,
+    link_source: "user",
     title: "",
     purpose: "",
     conflict: "",
@@ -110,6 +112,24 @@ function sceneRow(chapterId: string, overrides: { id: string; position: number }
     created_at: "2026-11-18T10:00:00Z",
     updated_at: "2026-11-18T10:00:00Z",
     ...overrides,
+  };
+}
+
+/** The aggregate around a chapter's plan rows: this fixture's chapters have
+ *  no written scenes, so each plan stands planned-only. */
+function aggregateAround(chapterId: string, scenes: ReturnType<typeof sceneRow>[]) {
+  return {
+    chapter_id: chapterId,
+    manuscript_scenes: [],
+    scenes,
+    counts: {
+      written: 0,
+      planned: 0,
+      unplanned: 0,
+      planned_only: scenes.length,
+      backfill: 0,
+    },
+    version_updated_at: "2026-11-18T10:00:00Z",
   };
 }
 
@@ -140,8 +160,8 @@ const S21 = sceneRow("c2", {
 });
 
 const AGGREGATES = new Map([
-  ["c1", { chapter_id: "c1", version_updated_at: "2026-11-18T10:00:00Z", scenes: [S11, S12] }],
-  ["c2", { chapter_id: "c2", version_updated_at: "2026-11-18T10:00:00Z", scenes: [S21] }],
+  ["c1", aggregateAround("c1", [S11, S12])],
+  ["c2", aggregateAround("c2", [S21])],
 ]);
 
 let chapters: Chapter[];
@@ -308,11 +328,11 @@ describe("the chain renders the novel's real scenes", () => {
     api.GET.mockImplementation((path: string, init?: { params?: { path?: { chapter_id?: string } } }) => {
       if (path === "/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes") {
         return Promise.resolve(
-          reply.get("/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes", 200, {
-            chapter_id: "c3",
-            version_updated_at: "2026-11-18T10:00:00Z",
-            scenes: [sceneRow("c3", { id: "s31", position: 1, status: "planned" })],
-          }),
+          reply.get(
+            "/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes",
+            200,
+            aggregateAround("c3", [sceneRow("c3", { id: "s31", position: 1, status: "planned" })]),
+          ),
         );
       }
       return baseGet(path, init);
@@ -341,10 +361,11 @@ describe("the chain renders the novel's real scenes", () => {
       if (path === "/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes") {
         const id = init?.params?.path?.chapter_id ?? "";
         return Promise.resolve(
-          reply.get("/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes", 200, {
-            chapter_id: id,
-            version_updated_at: "2026-11-18T10:00:00Z",
-            scenes:
+          reply.get(
+            "/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes",
+            200,
+            aggregateAround(
+              id,
               id === "c2"
                 ? []
                 : [
@@ -356,7 +377,8 @@ describe("the chain renders the novel's real scenes", () => {
                       status: "complete",
                     }),
                   ],
-          }),
+            ),
+          ),
         );
       }
       return baseGet(path, init);
@@ -387,10 +409,11 @@ describe("the chain renders the novel's real scenes", () => {
       if (path === "/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes") {
         const id = init?.params?.path?.chapter_id ?? "";
         return Promise.resolve(
-          reply.get("/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes", 200, {
-            chapter_id: id,
-            version_updated_at: "2026-11-18T10:00:00Z",
-            scenes:
+          reply.get(
+            "/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes",
+            200,
+            aggregateAround(
+              id,
               id === "c1"
                 ? []
                 : [
@@ -402,7 +425,8 @@ describe("the chain renders the novel's real scenes", () => {
                       status: "complete",
                     }),
                   ],
-          }),
+            ),
+          ),
         );
       }
       return baseGet(path, init);
@@ -425,10 +449,11 @@ describe("the chain renders the novel's real scenes", () => {
       if (path === "/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes") {
         const id = init?.params?.path?.chapter_id ?? "";
         return Promise.resolve(
-          reply.get("/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes", 200, {
-            chapter_id: id,
-            version_updated_at: "2026-11-18T10:00:00Z",
-            scenes:
+          reply.get(
+            "/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes",
+            200,
+            aggregateAround(
+              id,
               id === "c2"
                 ? []
                 : [
@@ -440,7 +465,8 @@ describe("the chain renders the novel's real scenes", () => {
                       status: "complete",
                     }),
                   ],
-          }),
+            ),
+          ),
         );
       }
       return baseGet(path, init);
@@ -508,11 +534,11 @@ describe("the chain renders the novel's real scenes", () => {
       }
       if (path === "/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes") {
         return Promise.resolve(
-          reply.get("/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes", 200, {
-            chapter_id: "c9",
-            version_updated_at: "2026-11-18T10:00:00Z",
-            scenes: [sceneRow("c9", { id: "s91", position: 1, conflict: "A", resolution: "B", status: "complete" })],
-          }),
+          reply.get(
+            "/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes",
+            200,
+            aggregateAround("c9", [sceneRow("c9", { id: "s91", position: 1, conflict: "A", resolution: "B", status: "complete" })]),
+          ),
         );
       }
       throw new Error(`unexpected GET: ${path}`);
@@ -565,11 +591,11 @@ describe("the empty novel doors to the storyboard", () => {
     api.GET.mockImplementation((path: string, init?: { params?: { path?: { chapter_id?: string } } }) => {
       if (path === "/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes") {
         return Promise.resolve(
-          reply.get("/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes", 200, {
-            chapter_id: init?.params?.path?.chapter_id ?? "",
-            version_updated_at: "2026-11-18T10:00:00Z",
-            scenes: [],
-          }),
+          reply.get(
+            "/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes",
+            200,
+            aggregateAround(init?.params?.path?.chapter_id ?? "", []),
+          ),
         );
       }
       return baseGet(path, init);

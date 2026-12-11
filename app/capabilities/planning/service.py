@@ -1,6 +1,7 @@
 """The storyboard: structure-aware chapter grouping with sync, plus the
 scene-plan and timeline-event aggregates behind it."""
 
+from collections.abc import Sequence  # noqa: TC003
 from datetime import UTC, datetime
 from uuid import UUID  # noqa: TC003
 
@@ -19,10 +20,12 @@ from app.capabilities.planning.repository import (
     TimelineEventRepository,
 )
 from app.capabilities.planning.schemas import (
+    ManuscriptSceneRead,
     RemapEntry,
     RemapRead,
     SceneAggregateRead,
     SceneAggregateUpdate,
+    SceneCountsRead,
     SceneRead,
     SceneUpsert,
     StoryboardChapterRead,
@@ -40,7 +43,7 @@ from app.capabilities.planning.structures import (
     suggest_stage,
 )
 from app.kernel.auth import SetupRequiredError
-from app.kernel.contracts.models import Chapter, Novel, User
+from app.kernel.contracts.models import Chapter, Novel, Scene, User
 
 
 class NotFoundError(Exception):
@@ -101,12 +104,41 @@ class PlanningService:
             raise NotFoundError
         return chapter
 
-    def _read(self, chapter: Chapter, scenes: list[ScenePlan]) -> SceneAggregateRead:
-        """The aggregate shape: the chapter's scenes in position order, with
-        the chapter's own stamp as the version the dock compares against."""
+    def _read(
+        self, chapter: Chapter, scenes: list[ScenePlan], written: Sequence[tuple[Scene, int]]
+    ) -> SceneAggregateRead:
+        """The aggregate shape: the written scenes in manuscript order, the
+        plans beside them, the counts that name both, and the chapter's own
+        stamp as the version the dock compares against.
+
+        The two sources stay separate — a plan links a written scene by id,
+        and an unlinked plan is planned-only; the view appends it after the
+        manuscript.
+        """
+        linked = {scene.scene_id for scene in scenes if scene.scene_id is not None}
         return SceneAggregateRead(
             chapter_id=chapter.id,
+            manuscript_scenes=[
+                ManuscriptSceneRead(
+                    id=scene.id,
+                    title=scene.title,
+                    position=scene.position,
+                    word_count=words,
+                )
+                for scene, words in written
+            ],
             scenes=[SceneRead.model_validate(scene) for scene in scenes],
+            counts=SceneCountsRead(
+                written=len(written),
+                planned=len(linked),
+                unplanned=sum(1 for scene, _ in written if scene.id not in linked),
+                planned_only=sum(1 for scene in scenes if scene.scene_id is None),
+                backfill=sum(
+                    1
+                    for scene in scenes
+                    if scene.scene_id is not None and scene.link_source == "backfill"
+                ),
+            ),
             version_updated_at=chapter.updated_at,
         )
 
@@ -115,7 +147,11 @@ class PlanningService:
         chapter without plans answers with an empty list. Raise NotFoundError
         for an absent or unowned chapter."""
         chapter = await self._require_chapter(novel_id, chapter_id)
-        return self._read(chapter, list(await self.scenes.list_for_chapter(chapter.id)))
+        return self._read(
+            chapter,
+            list(await self.scenes.list_for_chapter(chapter.id)),
+            list(await self.scenes.list_written_scenes(chapter.id)),
+        )
 
     async def save_aggregate(
         self, novel_id: UUID, chapter_id: UUID, payload: SceneAggregateUpdate
@@ -142,17 +178,30 @@ class PlanningService:
         chapter = await self._require_chapter(novel_id, chapter_id, for_update=True)
         if conditional and payload.expected_version != chapter.updated_at:
             raise SceneConflictError(
-                self._read(chapter, list(await self.scenes.list_for_chapter(chapter.id)))
+                self._read(
+                    chapter,
+                    list(await self.scenes.list_for_chapter(chapter.id)),
+                    list(await self.scenes.list_written_scenes(chapter.id)),
+                )
             )
         current = {scene.id: scene for scene in await self.scenes.list_for_chapter(chapter.id)}
-        held = await self._refuse_before_write(payload.scenes, set(current))
+        held = await self._refuse_before_write(payload.scenes, set(current), chapter.id)
         created = [upsert.id for upsert in payload.scenes if upsert.id not in current]
         try:
             for position, upsert in enumerate(payload.scenes, start=1):
+                changes = self._changes(upsert, position)
                 if upsert.id in current:
-                    await self.scenes.save(current[upsert.id], self._changes(upsert, position))
+                    existing = current[upsert.id]
+                    # A changed link is the writer's own choice; an unchanged
+                    # backfill link becomes theirs only on an explicit confirm.
+                    claims = existing.scene_id != upsert.scene_id or (
+                        upsert.confirm_link and existing.link_source == "backfill"
+                    )
+                    if claims:
+                        changes["link_source"] = "user"
+                    await self.scenes.save(existing, changes)
                 else:
-                    await self.scenes.create(chapter.id, self._changes(upsert, position))
+                    await self.scenes.create(chapter.id, changes)
             for stale_id in set(current) - held:
                 await self.scenes.delete(current[stale_id])
             # The chapter carries the version: an aggregate write counts as
@@ -174,9 +223,15 @@ class PlanningService:
                 )
             )
             raise SceneRefusedError(detail) from None
-        return self._read(chapter, list(await self.scenes.list_for_chapter(chapter.id)))
+        return self._read(
+            chapter,
+            list(await self.scenes.list_for_chapter(chapter.id)),
+            list(await self.scenes.list_written_scenes(chapter.id)),
+        )
 
-    async def _refuse_before_write(self, upserts: list[SceneUpsert], known: set[UUID]) -> set[UUID]:
+    async def _refuse_before_write(
+        self, upserts: list[SceneUpsert], known: set[UUID], chapter_id: UUID
+    ) -> set[UUID]:
         """The diff-sync law's refusals, all before any write.
 
         A doubled id, a status outside the lifecycle, or an id the user owns
@@ -184,15 +239,27 @@ class PlanningService:
         nothing at all. Returns the payload's ids for the delete pass.
         """
         seen: set[UUID] = set()
+        linked: set[UUID] = set()
         for upsert in upserts:
             if upsert.id in seen:
                 raise SceneRefusedError(f"duplicate scene id: {upsert.id}")
             seen.add(upsert.id)
             if upsert.status not in SCENE_STATUSES:
                 raise SceneRefusedError(f"unknown status: {upsert.status}")
+            if upsert.scene_id is not None:
+                if upsert.scene_id in linked:
+                    raise SceneRefusedError(f"duplicate scene link: {upsert.scene_id}")
+                linked.add(upsert.scene_id)
         owned_elsewhere = await self.scenes.existing_ids(seen - known)
         for scene_id in sorted(seen & owned_elsewhere, key=str):
             raise SceneRefusedError(f"unknown scene id: {scene_id}")
+        if linked:
+            owned_scenes = await self.scenes.owned_written_scenes(chapter_id, linked)
+            for scene_id in sorted(linked - set(owned_scenes), key=str):
+                raise SceneRefusedError(f"unknown written scene id: {scene_id}")
+            elsewhere = await self.scenes.linked_elsewhere(linked, seen, chapter_id)
+            for scene_id in sorted(elsewhere, key=str):
+                raise SceneRefusedError(f"scene already planned: {scene_id}")
         return seen
 
     @staticmethod
@@ -208,6 +275,7 @@ class PlanningService:
             "resolution": upsert.resolution,
             "beats": list(upsert.beats),
             "status": upsert.status,
+            "scene_id": upsert.scene_id,
             "position": position,
         }
 
@@ -362,16 +430,29 @@ class PlanningService:
 
     @staticmethod
     def _sync_status(
-        scenes: list[ScenePlan], words: int, assigned: str | None, suggested: str
+        scenes: list[ScenePlan],
+        words: int,
+        assigned: str | None,
+        suggested: str,
+        *,
+        written: int,
+        linked: int,
     ) -> str:
-        """The chapter's sync, first match wins: no scenes and no words is
-        empty; scenes without words are planned; a hand-set stage off the
+        """The chapter's sync, first match wins: no written scenes and no
+        plans is empty; plans without any written scene are planned; written
+        scenes with no linked plan are unplanned; a hand-set stage off the
         suggestion is deviated; complete scenes plus words are completed;
-        everything aligned but in progress is on track."""
-        if not scenes and words == 0:
+        everything aligned but in progress is on track.
+
+        Emptiness is the written scenes, not the words (a written scene
+        exists even with an empty body); a plan only claims a written scene
+        when it links one."""
+        if not scenes and written == 0:
             return "empty"
-        if scenes and words == 0:
+        if scenes and written == 0:
             return "planned"
+        if written > 0 and linked == 0:
+            return "unplanned"
         if assigned is not None and assigned != suggested:
             return "deviated"
         if scenes and all(scene.status == "complete" for scene in scenes) and words > 0:
@@ -387,6 +468,9 @@ class PlanningService:
         scenes: list[ScenePlan],
         suggested: str,
         assigned: str | None,
+        *,
+        written: int,
+        linked: int,
     ) -> StoryboardChapterRead:
         """One chapter's storyboard row: the effective stage, where the stage
         came from, and the sync the rule above computes."""
@@ -395,7 +479,9 @@ class PlanningService:
             title=chapter.title,
             position=chapter.position,
             word_count=words,
-            sync_status=self._sync_status(scenes, words, assigned, suggested),
+            sync_status=self._sync_status(
+                scenes, words, assigned, suggested, written=written, linked=linked
+            ),
             assignment_source=source,
             stage_key=stage_key,
         )
@@ -407,6 +493,7 @@ class PlanningService:
         assignments: dict[UUID, ChapterStage],
         words: dict[UUID, int],
         scenes: dict[UUID, list[ScenePlan]],
+        written: dict[UUID, int],
     ) -> list[StoryboardChapterRead]:
         """Every chapter's row under one structure: assigned stages win, the
         suggestion fills the rest — including a stored assignment naming a
@@ -418,6 +505,8 @@ class PlanningService:
             suggested = self._suggested_key(stages, chapter.position, denominator)
             assigned = assignments.get(chapter.id)
             effective = self._effective_stage_key(stages, assigned, suggested)
+            chapter_scenes = scenes.get(chapter.id, [])
+            linked = sum(1 for scene in chapter_scenes if scene.scene_id is not None)
             if assigned is not None and effective == assigned.stage_key:
                 entries.append(
                     self._chapter_entry(
@@ -425,9 +514,11 @@ class PlanningService:
                         assigned.stage_key,
                         "assigned",
                         words.get(chapter.id, 0),
-                        scenes.get(chapter.id, []),
+                        chapter_scenes,
                         suggested,
                         assigned.stage_key,
+                        written=written.get(chapter.id, 0),
+                        linked=linked,
                     )
                 )
             else:
@@ -437,9 +528,11 @@ class PlanningService:
                         suggested,
                         "suggested",
                         words.get(chapter.id, 0),
-                        scenes.get(chapter.id, []),
+                        chapter_scenes,
                         suggested,
                         None,
+                        written=written.get(chapter.id, 0),
+                        linked=linked,
                     )
                 )
         return entries
@@ -458,11 +551,14 @@ class PlanningService:
             [chapter.id for chapter in chapters]
         )
         words = await self.storyboard.word_counts(novel_id)
+        written = await self.storyboard.written_counts([chapter.id for chapter in chapters])
         plans = await self.scenes.list_for_chapters([chapter.id for chapter in chapters])
         by_chapter: dict[UUID, list[ScenePlan]] = {}
         for plan in plans:
             by_chapter.setdefault(plan.chapter_id, []).append(plan)
-        entries = await self._chapter_entries(chapters, stages, assignments, words, by_chapter)
+        entries = await self._chapter_entries(
+            chapters, stages, assignments, words, by_chapter, written
+        )
         by_stage: dict[str, list[StoryboardChapterRead]] = {stage.key: [] for stage in stages}
         for entry in entries:
             by_stage[entry.stage_key].append(entry)
@@ -504,6 +600,7 @@ class PlanningService:
         denominator = max(1, len(chapters) - 1)
         suggested = self._suggested_key(stages, chapter.position, denominator)
         words = await self.storyboard.word_counts(novel_id)
+        written = await self.storyboard.written_counts([chapter.id])
         plans = list(await self.scenes.list_for_chapter(chapter.id))
         return self._chapter_entry(
             chapter,
@@ -513,6 +610,8 @@ class PlanningService:
             plans,
             suggested,
             stage_key,
+            written=written.get(chapter.id, 0),
+            linked=sum(1 for plan in plans if plan.scene_id is not None),
         )
 
     async def remap_storyboard(self, novel_id: UUID, structure_id: str, confirm: bool) -> RemapRead:

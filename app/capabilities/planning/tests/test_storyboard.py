@@ -49,7 +49,13 @@ async def _chapter(client: AsyncClient, novel_id: str, title: str, body: str = "
     return chapter_id
 
 
-async def _scenes(client: AsyncClient, novel_id: str, chapter_id: str, *statuses: str) -> None:
+async def _scenes(
+    client: AsyncClient,
+    novel_id: str,
+    chapter_id: str,
+    *statuses: str,
+    scene_ids: tuple[str | None, ...] = (),
+) -> None:
     scenes: list[dict[str, object]] = [
         {
             "id": str(uuid4()),
@@ -59,6 +65,7 @@ async def _scenes(client: AsyncClient, novel_id: str, chapter_id: str, *statuses
             "resolution": "",
             "beats": [],
             "status": status,
+            "scene_id": scene_ids[index] if index < len(scene_ids) else None,
         }
         for index, status in enumerate(statuses)
     ]
@@ -146,21 +153,35 @@ async def test_sync_statuses_follow_the_rule_priority() -> None:
         planned = await _chapter(client, novel_id, "Geplant")
         finished = await _chapter(client, novel_id, "Fertig")
         drifting = await _chapter(client, novel_id, "Abgewichen")
-        await _chapter(client, novel_id, "Im Fluss", body="eins zwei drei")
+        in_flow = await _chapter(client, novel_id, "Im Fluss", body="eins zwei drei")
 
         await _scenes(client, novel_id, planned, "planned")
-        await _scenes(client, novel_id, finished, "complete", "complete")
         await _chapter(client, novel_id, "x")  # placeholder to shift positions
         # Prose rides a scene now (W4 §5): the chapter shell carries no body.
+        # A plan claims the written scene only through its link; the finished
+        # chapter links one of its two complete plans, the other stays
+        # planned-only.
         finished_body = await client.post(
             f"/api/writing/chapters/{finished}/scenes", json={"body": "Wort für Wort"}
         )
         assert finished_body.status_code == 201
-        await _scenes(client, novel_id, drifting, "complete")
+        await _scenes(
+            client,
+            novel_id,
+            finished,
+            "complete",
+            "complete",
+            scene_ids=(finished_body.json()["id"], None),
+        )
         drifted_body = await client.post(
             f"/api/writing/chapters/{drifting}/scenes", json={"body": "noch mehr Worte hier"}
         )
         assert drifted_body.status_code == 201
+        await _scenes(
+            client, novel_id, drifting, "complete", scene_ids=(drifted_body.json()["id"],)
+        )
+        flow_scene = (await client.get(f"/api/writing/chapters/{in_flow}/scenes")).json()[0]
+        await _scenes(client, novel_id, in_flow, "in_progress", scene_ids=(flow_scene["id"],))
         moved = await client.put(_stage(novel_id, drifting), json={"stage_key": "resolution"})
         assert moved.status_code == 200
         assert moved.json()["assignment_source"] == "assigned"
@@ -481,3 +502,64 @@ async def test_the_storyboard_counts_the_scene_projection() -> None:
         chapters = _chapters_by_title(body)
         assert chapters["Prosa"]["word_count"] == 3
         assert chapters["Liste"]["word_count"] == 3
+
+
+async def test_storyboard_reports_unplanned_for_written_scenes_without_plans() -> None:
+    """A written scene with no plan is unplanned — the manuscript exists,
+    the plan does not."""
+    async with _client() as client:
+        novel_id = await _novel(client)
+        await _chapter(client, novel_id, "Frisch", body="zwei Wörter")
+
+        body = (await client.get(_storyboard(novel_id))).json()
+
+        chapter = _chapters_by_title(body)["Frisch"]
+        assert chapter["sync_status"] == "unplanned"
+        assert chapter["word_count"] == 2
+
+
+async def test_storyboard_does_not_read_empty_for_a_written_scene_with_an_empty_body() -> None:
+    """A written scene exists even with no words: the chapter is unplanned,
+    never empty. _chapter(body="") writes no scene, so the scene is written
+    directly."""
+    async with _client() as client:
+        novel_id = await _novel(client)
+        chapter_id = await _chapter(client, novel_id, "Ohne Worte")
+        written = await client.post(f"/api/writing/chapters/{chapter_id}/scenes", json={"body": ""})
+        assert written.status_code == 201
+
+        body = (await client.get(_storyboard(novel_id))).json()
+
+        chapter = _chapters_by_title(body)["Ohne Worte"]
+        assert chapter["sync_status"] == "unplanned"
+        assert chapter["word_count"] == 0
+
+
+async def test_storyboard_reports_on_track_for_a_linked_plan() -> None:
+    """A written scene whose plan is linked and in progress is on track —
+    the words are there and the plan is attached."""
+    async with _client() as client:
+        novel_id = await _novel(client)
+        chapter_id = await _chapter(client, novel_id, "Verlinkt", body="zwei Wörter")
+        written: dict[str, str] = (
+            await client.get(f"/api/writing/chapters/{chapter_id}/scenes")
+        ).json()[0]
+        plan: dict[str, object] = {
+            "id": str(uuid4()),
+            "title": "Verlinkt",
+            "purpose": "",
+            "conflict": "",
+            "resolution": "",
+            "beats": [],
+            "status": "planned",
+            "scene_id": written["id"],
+        }
+        linked = await client.put(
+            f"/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes",
+            json={"scenes": [plan]},
+        )
+        assert linked.status_code == 200
+
+        body = (await client.get(_storyboard(novel_id))).json()
+
+        assert _chapters_by_title(body)["Verlinkt"]["sync_status"] == "on_track"

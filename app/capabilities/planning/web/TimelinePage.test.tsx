@@ -129,22 +129,33 @@ const SEKTOR = eventRow({
 });
 
 function sceneAggregate(chapterId: string, statuses: string[]) {
+  const scenes = statuses.map((status, at) => ({
+    id: `s-${chapterId}-${at}`,
+    chapter_id: chapterId,
+    scene_id: null,
+    link_source: "user",
+    position: at + 1,
+    title: `Szene ${at + 1}`,
+    purpose: "",
+    conflict: "",
+    resolution: "",
+    beats: [],
+    status,
+    created_at: "2026-11-18T10:00:00Z",
+    updated_at: "2026-11-18T10:00:00Z",
+  }));
   return {
     chapter_id: chapterId,
+    manuscript_scenes: [],
+    scenes,
+    counts: {
+      written: 0,
+      planned: 0,
+      unplanned: 0,
+      planned_only: scenes.length,
+      backfill: 0,
+    },
     version_updated_at: "2026-11-18T10:00:00Z",
-    scenes: statuses.map((status, at) => ({
-      id: `s-${chapterId}-${at}`,
-      chapter_id: chapterId,
-      position: at + 1,
-      title: `Szene ${at + 1}`,
-      purpose: "",
-      conflict: "",
-      resolution: "",
-      beats: [],
-      status,
-      created_at: "2026-11-18T10:00:00Z",
-      updated_at: "2026-11-18T10:00:00Z",
-    })),
   };
 }
 

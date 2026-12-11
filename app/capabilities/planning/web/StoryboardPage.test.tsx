@@ -191,15 +191,14 @@ function storyboardRow(structureId: StructureId, overrides: Partial<Storyboard> 
 }
 
 function sceneAggregate(chapterId: string, version = "2026-11-19T10:00:00Z") {
-  return {
-    chapter_id: chapterId,
-    version_updated_at: version,
-    scenes:
-      chapterId === "c2"
+  const scenes =
+    chapterId === "c2"
         ? [
             {
               id: "s-2-1",
               chapter_id: chapterId,
+              scene_id: null,
+              link_source: "user",
               position: 1,
               title: "Kalibrierung der Messsonde",
               purpose: "Mayas Arbeitsroutine etablieren.",
@@ -213,6 +212,8 @@ function sceneAggregate(chapterId: string, version = "2026-11-19T10:00:00Z") {
             {
               id: "s-2-2",
               chapter_id: chapterId,
+              scene_id: null,
+              link_source: "user",
               position: 2,
               title: "ARIA meldet Modulation",
               purpose: "Das Signal als Botschaft offenbaren.",
@@ -228,6 +229,8 @@ function sceneAggregate(chapterId: string, version = "2026-11-19T10:00:00Z") {
             {
               id: `s-${chapterId}-1`,
               chapter_id: chapterId,
+              scene_id: null,
+              link_source: "user",
               position: 1,
               title: "Erste Szene",
               purpose: "",
@@ -238,7 +241,19 @@ function sceneAggregate(chapterId: string, version = "2026-11-19T10:00:00Z") {
               created_at: "2026-11-19T10:00:00Z",
               updated_at: "2026-11-19T10:00:00Z",
             },
-          ],
+          ];
+  return {
+    chapter_id: chapterId,
+    manuscript_scenes: [],
+    scenes,
+    counts: {
+      written: 0,
+      planned: 0,
+      unplanned: 0,
+      planned_only: scenes.length,
+      backfill: 0,
+    },
+    version_updated_at: version,
   };
 }
 
@@ -446,18 +461,47 @@ beforeEach(() => {
       }
       sceneVersion = "2026-11-19T11:00:00Z";
       const chapterId = init?.params?.path?.chapter_id ?? "";
-      const body = init?.body as { scenes: { id: string; title: string; purpose: string; conflict: string; resolution: string; beats: string[]; status: string }[] };
+      const body = init?.body as {
+        scenes: {
+          id: string;
+          title: string;
+          purpose: string;
+          conflict: string;
+          resolution: string;
+          beats: string[];
+          status: string;
+          scene_id?: string | null;
+          confirm_link?: boolean;
+        }[];
+      };
+      const saved = body.scenes.map((scene, at) => ({
+        id: scene.id,
+        chapter_id: chapterId,
+        scene_id: scene.scene_id ?? null,
+        link_source: "user",
+        position: at + 1,
+        title: scene.title,
+        purpose: scene.purpose,
+        conflict: scene.conflict,
+        resolution: scene.resolution,
+        beats: scene.beats,
+        status: scene.status,
+        created_at: "2026-11-19T10:00:00Z",
+        updated_at: sceneVersion,
+      }));
       return Promise.resolve(
         reply.put("/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes", 200, {
           chapter_id: chapterId,
+          manuscript_scenes: [],
+          scenes: saved,
+          counts: {
+            written: 0,
+            planned: saved.filter((scene) => scene.scene_id !== null).length,
+            unplanned: 0,
+            planned_only: saved.filter((scene) => scene.scene_id === null).length,
+            backfill: 0,
+          },
           version_updated_at: sceneVersion,
-          scenes: body.scenes.map((scene, at) => ({
-            ...scene,
-            chapter_id: chapterId,
-            position: at + 1,
-            created_at: "2026-11-19T10:00:00Z",
-            updated_at: sceneVersion,
-          })),
         }),
       );
     }
@@ -1217,6 +1261,8 @@ describe("the review fixes, second round", () => {
     moved.scenes.push({
       id: "s-2-3",
       chapter_id: "c2",
+      scene_id: null,
+      link_source: "user",
       position: 3,
       title: "Dritte Szene",
       purpose: "",
@@ -1666,8 +1712,10 @@ describe("the scene save's 409 guard", () => {
       api.GET.mockResolvedValueOnce(
         reply.get("/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes", 200, {
           chapter_id: "c2",
-          version_updated_at: "2026-11-19T10:00:00Z",
+          manuscript_scenes: [],
           scenes: [],
+          counts: { written: 0, planned: 0, unplanned: 0, planned_only: 0, backfill: 0 },
+          version_updated_at: "2026-11-19T10:00:00Z",
         }),
       );
       // The malformed body is the subject: reply builds the typed 409

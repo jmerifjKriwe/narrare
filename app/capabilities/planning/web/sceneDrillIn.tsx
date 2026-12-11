@@ -73,7 +73,7 @@ function mintSceneId(): string {
 function serialize(scenes: readonly SceneDraft[]): string {
   return scenes
     .map((scene) =>
-      [scene.id, scene.title, scene.purpose, scene.conflict, scene.resolution, scene.beats.join("\u0001"), scene.status].join("\u0002"),
+      [scene.id, scene.scene_id ?? "", scene.confirm_link ? "1" : "0", scene.title, scene.purpose, scene.conflict, scene.resolution, scene.beats.join("\u0001"), scene.status].join("\u0002"),
     )
     .join("\u0003");
 }
@@ -83,6 +83,8 @@ function serialize(scenes: readonly SceneDraft[]): string {
 function draftFrom(aggregate: SceneAggregate): SceneDraft[] {
   return aggregate.scenes.map((scene) => ({
     id: scene.id,
+    scene_id: scene.scene_id,
+    confirm_link: false,
     title: scene.title,
     purpose: scene.purpose,
     conflict: scene.conflict,
@@ -373,7 +375,7 @@ export function SceneDrillIn({
               const standing = beginDraft();
               setDraft([
                 ...standing,
-                { id: mintSceneId(), title: "", purpose: "", conflict: "", resolution: "", beats: [], status: "planned" },
+                { id: mintSceneId(), scene_id: null, confirm_link: false, title: "", purpose: "", conflict: "", resolution: "", beats: [], status: "planned" },
               ]);
             }}
             className={`flex w-full items-center justify-center gap-1.5 rounded-[var(--radius-control)] border border-rule bg-card py-2 text-label text-primary shadow-sm transition-colors hover:bg-surface-container ${FOCUS} ${busy ? "cursor-not-allowed opacity-60" : ""}`}

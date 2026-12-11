@@ -30,6 +30,13 @@ class SceneUpsert(BaseModel):
     resolution: str = ""
     beats: list[str] = Field(default_factory=list[str])
     status: str = "planned"
+    # The written scene this plan describes, when the writer linked one. The
+    # link is the id, never the title: a rename or reorder keeps it.
+    scene_id: UUID | None = None
+    # An untouched automatic (backfill) link stays as the backfill left it;
+    # carrying this claim is the writer reviewing it, and only a backfill
+    # link changes source — a link the writer already owns is theirs.
+    confirm_link: bool = False
 
 
 class SceneAggregateUpdate(BaseModel):
@@ -56,11 +63,39 @@ class SceneAggregateUpdate(BaseModel):
         return value
 
 
+class ManuscriptSceneRead(BaseModel):
+    """One written scene of the chapter, as the planning views list it: the
+    manuscript's own order and title, with its derived word count. Planning
+    reads this row; it never writes it."""
+
+    id: UUID
+    title: str
+    position: int
+    word_count: int
+
+
+class SceneCountsRead(BaseModel):
+    """The aggregate's counts, so the views never derive them.
+
+    ``written`` is the manuscript's scenes; ``planned`` the plans that link
+    one; ``unplanned`` the written scenes no plan links; ``planned_only``
+    the plans without a link; ``backfill`` the links the one-time migration
+    paired and the writer has not confirmed."""
+
+    written: int
+    planned: int
+    unplanned: int
+    planned_only: int
+    backfill: int
+
+
 class SceneRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: UUID
     chapter_id: UUID
+    scene_id: UUID | None
+    link_source: str
     position: int
     title: str
     purpose: str
@@ -75,10 +110,17 @@ class SceneRead(BaseModel):
 class SceneAggregateRead(BaseModel):
     """The chapter's scenes in position order, with the version the dock
     compares its snapshot against: the chapter's own stamp, touched by
-    every aggregate write."""
+    every aggregate write.
+
+    Two sources, one shape: ``manuscript_scenes`` lists the written scenes
+    in manuscript order and ``scenes`` the plans (a linked one carries its
+    ``scene_id``; an unlinked one is planned-only). ``counts`` names both
+    sources so the views never derive them."""
 
     chapter_id: UUID
+    manuscript_scenes: list[ManuscriptSceneRead]
     scenes: list[SceneRead]
+    counts: SceneCountsRead
     version_updated_at: datetime
 
 
@@ -148,7 +190,7 @@ class StoryboardChapterRead(BaseModel):
     ``assignment_source`` is ``assigned`` when the writer set the stage by
     hand, ``suggested`` when the column is the position-ratio suggestion —
     a suggestion is computed, never persisted. ``sync_status`` is one of
-    ``empty | planned | deviated | completed | on_track``.
+    ``empty | planned | unplanned | deviated | completed | on_track``.
     """
 
     chapter_id: UUID
