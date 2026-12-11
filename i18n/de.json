@@ -135,6 +135,7 @@
   "shell.topbar.search": "Suchen",
   "shell.topbar.search.note": "Befehlspalette kommt später",
   "shell.topbar.shelf": "Das Bücherregal",
+  "shell.topbar.statistics": "Statistiken",
   "shell.topbar.volume": "Band {volume}",
   "shell.topbar.words": "{count, number} Wörter",
   "shell.topbar.wordsTotal": "{count, number} W. Gesamt",
