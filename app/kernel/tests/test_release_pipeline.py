@@ -31,6 +31,7 @@ CI = WORKFLOWS / "ci.yml"
 RELEASE_GATES = WORKFLOWS / "release-gates.yml"
 RELEASE_PR_ACTION = ROOT / ".github" / "actions" / "release-pr" / "action.yml"
 CONTAINER_SMOKE = ROOT / ".github" / "actions" / "container-smoke" / "action.yml"
+CONTAINER_UPGRADE = ROOT / ".github" / "actions" / "container-upgrade" / "action.yml"
 CONFIG = ROOT / "release-please-config.json"
 
 GATE_JOBS = ("container", "container-e2e", "container-upgrade", "container-external")
@@ -441,8 +442,8 @@ def _detached_app_runs(path: Path) -> list[tuple[str, str]]:
 
 @pytest.mark.parametrize(
     "workflow",
-    [PUBLISH, RELEASE_GATES, CONTAINER_SMOKE],
-    ids=["publish", "release-gates", "container-smoke"],
+    [PUBLISH, RELEASE_GATES, CONTAINER_SMOKE, CONTAINER_UPGRADE],
+    ids=["publish", "release-gates", "container-smoke", "container-upgrade"],
 )
 def test_every_fake_app_container_carries_the_development_switch(workflow: Path) -> None:
     app_runs = _detached_app_runs(workflow)
@@ -452,10 +453,11 @@ def test_every_fake_app_container_carries_the_development_switch(workflow: Path)
         command.split("--name ", 1)[1].split()[0] for _, command in app_runs if "--name " in command
     }
     expected = {
-        PUBLISH.name: {"e2e-app", "upgrade-app", "ext-app", "ext-user", "ext-incomplete"},
-        RELEASE_GATES.name: {"e2e-app", "upgrade-app", "ext-app", "ext-user", "ext-incomplete"},
-        CONTAINER_SMOKE.name: {"smoke-app", BARE_RUN},
-    }[workflow.name]
+        PUBLISH: {"e2e-app", "ext-app", "ext-user", "ext-incomplete"},
+        RELEASE_GATES: {"e2e-app", "ext-app", "ext-user", "ext-incomplete"},
+        CONTAINER_SMOKE: {"smoke-app", BARE_RUN},
+        CONTAINER_UPGRADE: {"upgrade-app"},
+    }[workflow]
     assert expected <= names, (
         f"{workflow.name}: detached app containers changed; "
         f"update the guard if intentional: {names}"
@@ -1702,6 +1704,13 @@ def main(arguments):
         # `start()`'s health probe: any 2xx means the app is up.
         return 0
     if method == "POST" and url.endswith("/api/setup"):
+        if new_api:
+            # Since v0.8.0, SetupRequest admits exactly one way forward: a
+            # connection or ai_disabled. The bare novel_title is a 422 there.
+            payload = json.loads(data) if data else {}
+            has_connection = payload.get("connection") is not None
+            if (payload.get("ai_disabled") is True) == has_connection:
+                return answer(422, {"detail": "exactly one of connection or ai_disabled"}, output)
         return answer(201, {"novel_id": NOVEL, "novel_title": "Upgrade"}, output)
     if method == "POST" and url.endswith(NOVEL_CHAPTERS):
         return answer(
@@ -1759,7 +1768,8 @@ def _run_upgrade_seed(
     prose_lost: bool = False,
 ) -> subprocess.CompletedProcess[str]:
     """Run the upgrade step against fakes for the previous and candidate images."""
-    step = _step(_load_yaml(PUBLISH)["jobs"]["container-upgrade"], UPGRADE_SEED_STEP)
+    action = _load_yaml(CONTAINER_UPGRADE)
+    step = _step({"steps": action["runs"]["steps"]}, UPGRADE_SEED_STEP)
     run = step.get("run")
     assert isinstance(run, str), "the upgrade step has no shell script"
 
@@ -1823,9 +1833,25 @@ def test_the_upgrade_fails_when_no_scene_carries_the_prose(tmp_path: Path) -> No
     assert "no scene carries" in completed.stdout + completed.stderr, _upgrade_failure(completed)
 
 
-def test_both_upgrade_step_copies_are_identical() -> None:
-    publish = _step(_load_yaml(PUBLISH)["jobs"]["container-upgrade"], UPGRADE_SEED_STEP)
-    release = _step(_load_yaml(RELEASE_GATES)["jobs"]["container-upgrade"], UPGRADE_SEED_STEP)
+def test_both_upgrade_jobs_use_the_shared_upgrade_action() -> None:
+    # One definition: neither workflow carries its own seed script anymore,
+    # so the two gates cannot drift apart again.
+    for path in (PUBLISH, RELEASE_GATES):
+        job = _load_yaml(path)["jobs"]["container-upgrade"]
+        calls = [
+            step
+            for step in _steps(job)
+            if str(step.get("uses", "")).startswith("./.github/actions/container-upgrade")
+        ]
+        assert len(calls) == 1, path.name
+        expected_previous = "${{ steps.previous.outputs.image }}"
+        assert calls[0]["with"]["previous-image"] == expected_previous, path.name
+        assert "upgrade-setup.json" not in path.read_text(encoding="utf-8"), path.name
 
-    for field in ("name", "env", "if", "run"):
-        assert publish[field] == release[field], f"the upgrade steps' {field!r} drifted"
+    action = _load_yaml(CONTAINER_UPGRADE)
+    steps = action["runs"]["steps"]
+    seed = _step({"steps": steps}, UPGRADE_SEED_STEP)
+    assert seed["env"]["PREVIOUS"] == "${{ inputs.previous-image }}"
+    assert "inputs.previous-image" in str(seed["if"])
+    cleanup = _step({"steps": steps}, "Clean up")
+    assert cleanup["if"] == "always()"

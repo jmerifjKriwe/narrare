@@ -110,11 +110,13 @@ PINS: tuple[Pin, ...] = (
             (".github/workflows/mutation.yml", 2),
             (".github/workflows/_e2e.yml", 1),
             (".github/workflows/screenshots.yml", 1),
-            # Two of three refs in each: the third carries the `# pg18`
-            # marker and belongs to the pin below.
-            (".github/workflows/publish.yml", 2),
-            (".github/workflows/release-gates.yml", 2),
+            # One ref in each workflow: the other carries the `# pg18`
+            # marker and belongs to the pin below. The upgrade gate's
+            # ref moved into the shared container-upgrade action.
+            (".github/workflows/publish.yml", 1),
+            (".github/workflows/release-gates.yml", 1),
             (".github/actions/container-smoke/action.yml", 1),
+            (".github/actions/container-upgrade/action.yml", 1),
             ("docker-compose.dev.yml", 2),
             ("docker-compose.release.yml", 1),
         ),
