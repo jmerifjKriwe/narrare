@@ -42,9 +42,9 @@ const GRAPH_PATH = "/novels/$novelId/knowledge/graph";
  *  clear of every edge in both faces). */
 const CENTRE = { x: 130, y: 88 } as const;
 const NEIGHBOUR_SLOTS = [
-  { x: 74, y: 34, labelY: 18, maxLabelWidth: 108, shrinkFromLength: 16 },
-  { x: 186, y: 34, labelY: 18, maxLabelWidth: 108, shrinkFromLength: 16 },
-  { x: 216, y: 88, labelY: 64, maxLabelWidth: 86, shrinkFromLength: 13 },
+  { x: 74, y: 34, labelY: 18, maxLabelWidth: 108 },
+  { x: 186, y: 34, labelY: 18, maxLabelWidth: 108 },
+  { x: 216, y: 88, labelY: 64, maxLabelWidth: 86 },
 ] as const;
 
 /** Per-seat label budgets, derived from the seat geometry in the 260-wide
@@ -54,21 +54,41 @@ const NEIGHBOUR_SLOTS = [
  * sit above their edges' ends (y=34). The east label's band (y≈54–66)
  * crosses the NE edge, which reaches x≈165 there; an 86-wide label
  * centred at 216 spans 173–259 — clear of that edge and inside the box.
- * At 10.5px a realistic name runs ≈6–7 units per character (the graph
- * page budgets 6.2): the top seats squeeze from 16 characters (where the
- * natural label can first exceed 108) and the east seat from 13. Below
- * those thresholds names stand natural, byte-identical. A squeezed label
- * keeps its full string; the chip below carries every name regardless. */
+ * Whether a label squeezes is decided by its estimated rendered width,
+ * not its character count: at the neighbours' 10.5px a wide glyph (W, M,
+ * @, %, …) prices at 10 units, a space at 3.5 and any other glyph at 6.5
+ * (the graph page budgets 6.2 for an average glyph; wide glyphs run
+ * near or above 10, so twelve W's price past every neighbour budget).
+ * A label whose estimate fits its seat stands natural, byte-identical;
+ * past the budget it squeezes to the seat width, string intact. */
 function glanceLabel(name: string): string {
   return name.length <= 18 ? name : `${name.slice(0, 17)}…`;
 }
 
-/** The centre label's clamp: the plate is 140 wide (x 60–200). Names to
- *  19 characters stand natural — the draft's own centre name is 19 — from
- *  20 they squeeze to 132 (inside the plate with margin), and past 22 the
- *  glance truncates (the svg's aria-label carries the full name). */
+const WIDE_GLYPHS = new Set(["W", "M", "@", "%", "…"]);
+
+/** A label's estimated rendered width under per-glyph factors (wide /
+ *  other / space), at the seat's font size. */
+function estimatedWidth(
+  label: string,
+  wideGlyph: number,
+  otherGlyph: number,
+  space: number,
+): number {
+  let width = 0;
+  for (const glyph of label) {
+    width += glyph === " " ? space : WIDE_GLYPHS.has(glyph) ? wideGlyph : otherGlyph;
+  }
+  return width;
+}
+
+/** The centre label's clamp: the plate is 140 wide (x 60–200). A label
+ *  whose estimated width fits 132 stands natural — the draft's own centre
+ *  name ("Forschungsstation 7", estimated ≈119 at 11px semibold factors:
+ *  wide 10.5, other 6.8, space 3.5) — past the budget it squeezes to 132
+ *  (inside the plate with margin), and past 22 characters the glance
+ *  truncates (the svg's aria-label carries the full name). */
 const CENTRE_LABEL_MAX_LENGTH = 22;
-const CENTRE_LABEL_SHRINK_FROM_LENGTH = 20;
 const CENTRE_LABEL_MAX_WIDTH = 132;
 
 function centreGlanceLabel(name: string): string {
@@ -223,7 +243,8 @@ export function LoreGraphDock() {
                 />
                 {drawn.map((neighbour, index) => {
                   const slot = NEIGHBOUR_SLOTS[index];
-                  const shrink = neighbour.name.length >= slot.shrinkFromLength;
+                  const label = glanceLabel(neighbour.name);
+                  const shrink = estimatedWidth(label, 10, 6.5, 3.5) > slot.maxLabelWidth;
                   return (
                     <text
                       key={neighbour.id}
@@ -237,7 +258,7 @@ export function LoreGraphDock() {
                         ? { textLength: slot.maxLabelWidth, lengthAdjust: "spacingAndGlyphs" as const }
                         : {})}
                     >
-                      {glanceLabel(neighbour.name)}
+                      {label}
                     </text>
                   );
                 })}
@@ -251,7 +272,8 @@ export function LoreGraphDock() {
                   fontWeight={600}
                   textAnchor="middle"
                   className="fill-primary"
-                  {...(centre.name.length >= CENTRE_LABEL_SHRINK_FROM_LENGTH
+                  {...(estimatedWidth(centreGlanceLabel(centre.name), 10.5, 6.8, 3.5) >
+                  CENTRE_LABEL_MAX_WIDTH
                     ? { textLength: CENTRE_LABEL_MAX_WIDTH, lengthAdjust: "spacingAndGlyphs" as const }
                     : {})}
                 >
@@ -262,10 +284,12 @@ export function LoreGraphDock() {
             {neighbours.length > 0 ? (
               <ul aria-label={t("writing.loreDock.neighbours")} className="flex flex-wrap gap-1.5">
                 {neighbours.map((neighbour) => (
-                  <li key={neighbour.id}>
+                  <li key={neighbour.id} className="min-w-0 max-w-full">
                     <button
                       type="button"
                       data-testid="lore-neighbour-chip"
+                      aria-label={neighbour.name}
+                      title={neighbour.name}
                       onClick={() =>
                         void navigate({
                           to: LORE_PATH,
@@ -273,9 +297,11 @@ export function LoreGraphDock() {
                           search: { entity: neighbour.id },
                         })
                       }
-                      className={`inline-flex items-center rounded-full bg-surface-container-high px-2 py-0.5 text-[11px] transition-colors hover:bg-surface-container-highest ${FOCUS}`}
+                      className={`flex min-w-0 max-w-full items-center rounded-full bg-surface-container-high px-2 py-0.5 text-[11px] transition-colors hover:bg-surface-container-highest ${FOCUS}`}
                     >
-                      <span className="font-medium text-foreground">{neighbour.name}</span>
+                      <span className="min-w-0 truncate font-medium text-foreground">
+                        {neighbour.name}
+                      </span>
                     </button>
                   </li>
                 ))}

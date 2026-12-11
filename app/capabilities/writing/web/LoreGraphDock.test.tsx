@@ -328,6 +328,84 @@ describe("glance label containment — long names stay inside their seats", () =
   });
 });
 
+describe("neighbour chips stay inside the inspector width", () => {
+  it("a 100-character unbroken neighbour name is constrained, fully named, and still navigates", async () => {
+    const longName = "X".repeat(100);
+    const long = entityRow({ id: "e-long", name: longName, type: "character" });
+    entityQueue = [STATION, long];
+    relationQueue = [relationRow({ id: "r-long", from_entity_id: long.id, to_entity_id: STATION.id })];
+    const router = await renderFace(`/novels/${NOVEL_ID}/lore?entity=${STATION.id}`);
+    const card = await screen.findByTestId("lore-graph");
+    // The accessible name is the full entity name, whatever the glance shows.
+    const chip = await within(card).findByRole("button", { name: longName });
+    expect(chip.getAttribute("aria-label")).toBe(longName);
+    // The chip and its name span are constrained to the container width:
+    // a whole-chip move between flex rows never breaks an unbroken name.
+    expect(chip.className).toContain("max-w-full");
+    const span = chip.querySelector("span");
+    expect(span?.className).toContain("min-w-0");
+    expect(span?.className).toContain("truncate");
+    expect(chip.parentElement?.className).toContain("min-w-0");
+    fireEvent.click(chip);
+    await waitFor(() => expect(router.state.location.search).toEqual({ entity: long.id }));
+  });
+});
+
+describe("wide-glyph labels engage the width clamp below the old character thresholds", () => {
+  function glanceTexts(card: HTMLElement): SVGTextElement[] {
+    return [...card.querySelectorAll<SVGTextElement>("svg text")];
+  }
+
+  it("WWWWWWWWWWWW at the east seat (12 chars) engages the 86 clamp", async () => {
+    const east = entityRow({ id: "e-w12", name: "WWWWWWWWWWWW", type: "location" });
+    entityQueue = [STATION, MAYA, ARIA, east];
+    relationQueue = [
+      relationRow({ id: "r1", from_entity_id: MAYA.id, to_entity_id: STATION.id }),
+      relationRow({ id: "r2", from_entity_id: STATION.id, to_entity_id: ARIA.id }),
+      relationRow({ id: "r3", from_entity_id: STATION.id, to_entity_id: east.id }),
+    ];
+    await renderFace(`/novels/${NOVEL_ID}/lore?entity=${STATION.id}`);
+    const card = await screen.findByTestId("lore-graph");
+    await waitFor(() =>
+      expect(glanceTexts(card).some((t) => t.getAttribute("x") === "216")).toBe(true),
+    );
+    const eastLabel = glanceTexts(card).find((t) => t.getAttribute("x") === "216");
+    expect(eastLabel?.textContent).toBe("WWWWWWWWWWWW");
+    expect(eastLabel?.getAttribute("textLength")).toBe("86");
+  });
+
+  it("WWWWWWWWWWWW at a top seat (12 chars) engages the 108 clamp", async () => {
+    const northWest = entityRow({ id: "e-wnw", name: "WWWWWWWWWWWW", type: "location" });
+    entityQueue = [STATION, northWest, MAYA];
+    relationQueue = [
+      relationRow({ id: "r1", from_entity_id: northWest.id, to_entity_id: STATION.id }),
+      relationRow({ id: "r2", from_entity_id: STATION.id, to_entity_id: MAYA.id }),
+    ];
+    await renderFace(`/novels/${NOVEL_ID}/lore?entity=${STATION.id}`);
+    const card = await screen.findByTestId("lore-graph");
+    await waitFor(() =>
+      expect(glanceTexts(card).some((t) => t.getAttribute("x") === "74")).toBe(true),
+    );
+    const nwLabel = glanceTexts(card).find((t) => t.getAttribute("x") === "74");
+    expect(nwLabel?.textContent).toBe("WWWWWWWWWWWW");
+    expect(nwLabel?.getAttribute("textLength")).toBe("108");
+  });
+
+  it("a wide-glyph centre name below 20 chars engages the 132 plate clamp", async () => {
+    const centre = entityRow({ id: "e-wcentre", name: "WWWWWWWWWWWWWW", type: "location" });
+    entityQueue = [centre];
+    relationQueue = [];
+    await renderFace(`/novels/${NOVEL_ID}/lore?entity=${centre.id}`);
+    const card = await screen.findByTestId("lore-graph");
+    await waitFor(() =>
+      expect(glanceTexts(card).some((t) => t.getAttribute("y") === "118")).toBe(true),
+    );
+    const centreLabel = glanceTexts(card).find((t) => t.getAttribute("y") === "118");
+    expect(centreLabel?.textContent).toBe("WWWWWWWWWWWWWW");
+    expect(centreLabel?.getAttribute("textLength")).toBe("132");
+  });
+});
+
 describe("the honest empties", () => {
   it("a relationless centre stands alone — named, chipped with nobody", async () => {
     entityQueue = [entityRow({ id: "e-solo", name: "Signalfrequenz", type: "object" })];
