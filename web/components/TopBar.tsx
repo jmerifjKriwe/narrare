@@ -22,7 +22,9 @@
  * platform's own shortcut (#1023 — ⌘K on Apple platforms, Ctrl+K
  * elsewhere), the real word
  * chip (the rows' own Σ, the family's dash on a failure, never an invented
- * zero), the language chip as the REAL switcher (D17 — the shared
+ * zero), the help entry opening the Help Centre dialog over the generated
+ * help registry (`help-centre` — every topic, grouped by capability), the
+ * language chip as the REAL switcher (D17 — the shared
  * contract's fifth face, `@shell/lib/language`), and the user block (W7
  * Task 3) — the settings-allgemein draft's wired tile: initials, the
  * author_name → email fallback name, and the menu whose rows door into the
@@ -52,6 +54,7 @@ import { SAVE_FACES, SAVE_TONE_CLASS, useSaveStatus } from "../lib/saveStatus";
 import { useShellOverlay } from "../lib/shellOverlays";
 import { Icon } from "../ui/icons";
 import { initialsFrom, useChromeNovels } from "./chrome";
+import { HelpCentreDialog } from "./HelpCentreDialog";
 
 /** The brand serif, the BookCover pattern: one stack, read from the token.
  *  Book titles wear it — the typographic discipline reserves it for them. */
@@ -335,6 +338,11 @@ export function TopBar({
     : `${t("shell.topbar.search")} ${searchShortcut}`;
   const saveTone = SAVE_TONE_CLASS[saveFace.tone];
   const searchNoteId = useId();
+  // The help entry: the Help Centre dialog over the generated registry,
+  // mounted only while it stands (the release-notes discipline) — focus
+  // returns to this chip when it closes.
+  const [helpOpen, setHelpOpen] = useState(false);
+  const helpButtonRef = useRef<HTMLButtonElement | null>(null);
 
   const bookFace = bookId !== null;
   // The settings face (W7 Task 3): the draft's „Atelier › Einstellungen"
@@ -508,6 +516,23 @@ export function TopBar({
           <span className="tabular-nums">{wordsValue}</span>
         </div>
 
+        {/* The help entry: the handbook chip beside the language switcher.
+            It opens the Help Centre dialog on the shared `help-centre`
+            surface — every registered topic, grouped by capability. */}
+        <button
+          type="button"
+          ref={helpButtonRef}
+          aria-haspopup="dialog"
+          aria-expanded={helpOpen}
+          onClick={() => setHelpOpen(true)}
+          className={`flex shrink-0 items-center gap-1.5 rounded border border-border bg-surface-container-low px-2.5 py-1 text-meta font-medium text-foreground transition-colors hover:border-outline-variant ${FOCUS}`}
+        >
+          <span className="text-primary">
+            <Icon name="menuBook" size={16} />
+          </span>
+          {t("shell.help.button")}
+        </button>
+
         {/* The language chip: the real switcher (D17), the shared
             contract's chrome face — not the pre-checkpoint passive DE. */}
         <LanguageChip />
@@ -516,6 +541,15 @@ export function TopBar({
             the menu that doors into the settings surface. */}
         <UserBlock />
       </div>
+
+      {helpOpen && (
+        <HelpCentreDialog
+          surface="help-centre"
+          open={helpOpen}
+          onClose={() => setHelpOpen(false)}
+          returnFocusTo={helpButtonRef}
+        />
+      )}
     </header>
   );
 }

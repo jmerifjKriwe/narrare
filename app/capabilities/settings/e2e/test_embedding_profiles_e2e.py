@@ -31,6 +31,7 @@ from playwright.sync_api import expect
 
 from app.capabilities.settings.e2e.helpers import api_client, goto_ai_rules
 from app.kernel.testing.a11y import assert_accessible
+from app.kernel.testing.texts import t
 from app.kernel.testing.vendor import embeddings_vendor
 from app.kernel.testing.viewport import assert_page_fits
 
@@ -59,8 +60,8 @@ VERIFIED = re.compile(r"Verifiziert · [\d.]+ [BM]B")
 GEPRUEFT_VOR = re.compile(r"geprüft vor .+")
 COUNT_REFUSAL = "1 eingebettetes Dokument"
 ACTIVE_REFUSAL = "das Profil ist aktiv"
-PAGE_SAVE = "Änderungen speichern"
-PAGE_DISCARD = "Verwerfen"
+PAGE_SAVE = t("settings.save")
+PAGE_DISCARD = t("settings.discard")
 
 SECTION = "embedding-section"
 
@@ -146,7 +147,7 @@ def test_the_licence_gate_holds_and_a_downloaded_model_activates(page: Page) -> 
     # and the environment row wears its „Nicht in Benutzung".
     expect(section.get_by_test_id("embedding-stale")).to_have_count(0)
     expect(section.get_by_test_id("embedding-environment-row")).to_contain_text(
-        "Nicht in Benutzung"
+        t("settings.ai.embedding.profiles.environmentUnused")
     )
 
     # Decision 4: no Verwerfen, no Änderungen speichern — every ask lands
@@ -168,15 +169,15 @@ def test_an_endpoint_profile_is_created_probed_and_deleted(page: Page) -> None:
         # The form: a real local endpoint, no key, no dimensions — the gate
         # passes a private http target without a key.
         form = section.get_by_test_id("embedding-endpoint-form")
-        form.get_by_label("Name").fill("Test-Endpunkt")
-        form.get_by_label("Basis-Endpunkt-URL").fill(f"{vendor.base_url}/v1")
-        form.get_by_label("Modell-ID").fill("nomic-embed-text")
+        form.get_by_label(t("settings.ai.embedding.endpoint.name")).fill("Test-Endpunkt")
+        form.get_by_label(t("settings.ai.embedding.endpoint.baseUrl")).fill(f"{vendor.base_url}/v1")
+        form.get_by_label(t("settings.ai.embedding.endpoint.model")).fill("nomic-embed-text")
 
         # The probe tests by value: the stand-in sees the request, the face
         # says reached — and no row exists yet.
         form.get_by_test_id("endpoint-probe").click()
         expect(section.get_by_test_id("endpoint-probe-result")).to_contain_text(
-            "Erreicht", timeout=15_000
+            t("settings.ai.embedding.profiles.reached"), timeout=15_000
         )
         assert len(vendor.received_texts()) >= 1
         assert client_list_profiles() == []
@@ -188,14 +189,14 @@ def test_an_endpoint_profile_is_created_probed_and_deleted(page: Page) -> None:
         form.get_by_test_id("endpoint-submit").click()
         expect(rows).to_have_count(1, timeout=15_000)
         first = rows.filter(has_text="Test-Endpunkt")
-        expect(first).to_contain_text("Noch nicht geprüft")
+        expect(first).to_contain_text(t("settings.ai.embedding.profiles.neverChecked"))
 
         # Activate the row; the active card appears, the environment row
         # turns „Nicht in Benutzung".
-        first.get_by_role("button", name="Aktivieren").click()
+        first.get_by_role("button", name=t("settings.ai.embedding.profiles.activate")).click()
         expect(section.get_by_test_id("embedding-active-card")).to_be_visible(timeout=15_000)
         expect(section.get_by_test_id("embedding-environment-row")).to_contain_text(
-            "Nicht in Benutzung"
+            t("settings.ai.embedding.profiles.environmentUnused")
         )
 
         # The row's test stamps the check: the stand-in sees it, the stamp
@@ -217,14 +218,16 @@ def test_an_endpoint_profile_is_created_probed_and_deleted(page: Page) -> None:
         # refusals need): the first row keeps the document, the second one
         # takes the active flip. The form's own create invalidates the read,
         # so the rows answer the rows that stand.
-        form.get_by_label("Name").fill("Zweiter Endpunkt")
-        form.get_by_label("Basis-Endpunkt-URL").fill(f"{vendor.base_url}/v1")
-        form.get_by_label("Modell-ID").fill("nomic-embed-text")
+        form.get_by_label(t("settings.ai.embedding.endpoint.name")).fill("Zweiter Endpunkt")
+        form.get_by_label(t("settings.ai.embedding.endpoint.baseUrl")).fill(f"{vendor.base_url}/v1")
+        form.get_by_label(t("settings.ai.embedding.endpoint.model")).fill("nomic-embed-text")
         form.get_by_test_id("endpoint-submit").click()
         expect(rows).to_have_count(2, timeout=15_000)
         second_row = rows.filter(has_text="Zweiter Endpunkt")
-        second_row.get_by_role("button", name="Aktivieren").click()
-        expect(second_row).to_contain_text("Aktiv", timeout=15_000)
+        second_row.get_by_role("button", name=t("settings.ai.embedding.profiles.activate")).click()
+        expect(second_row).to_contain_text(
+            t("settings.ai.embedding.profiles.active"), timeout=15_000
+        )
 
         # The deletes and the activation ask no endpoint: the stand-in's
         # request count is frozen from here.
@@ -234,9 +237,9 @@ def test_an_endpoint_profile_is_created_probed_and_deleted(page: Page) -> None:
         # and the count guard refuses — the notice form on the row itself.
         first.get_by_test_id(re.compile(r"embedding-profile-delete-")).click()
         dialog = page.get_by_role("alertdialog")
-        expect(dialog).to_contain_text("Profil löschen?")
+        expect(dialog).to_contain_text(t("settings.ai.embedding.profiles.deleteTitle"))
         expect(dialog).to_contain_text("„Test-Endpunkt“ wird gelöscht.")
-        dialog.get_by_role("button", name="Löschen").click()
+        dialog.get_by_role("button", name=t("settings.ai.deleteConfirm")).click()
         expect(first).to_contain_text(COUNT_REFUSAL, timeout=15_000)
         expect(rows).to_have_count(2)
 
@@ -245,7 +248,7 @@ def test_an_endpoint_profile_is_created_probed_and_deleted(page: Page) -> None:
         second_row.get_by_test_id(re.compile(r"embedding-profile-delete-")).click()
         dialog = page.get_by_role("alertdialog")
         expect(dialog).to_contain_text("„Zweiter Endpunkt“ wird gelöscht.")
-        dialog.get_by_role("button", name="Löschen").click()
+        dialog.get_by_role("button", name=t("settings.ai.deleteConfirm")).click()
         expect(second_row).to_contain_text(ACTIVE_REFUSAL, timeout=15_000)
         assert client_list_profiles() != []
 
@@ -264,7 +267,7 @@ def test_the_phone_face_fits(page: Page) -> None:
     section = _section(page)
     expect(section).to_be_visible(timeout=BOOT_TIMEOUT)
 
-    heading = section.get_by_role("heading", name="3. Einbettung")
+    heading = section.get_by_role("heading", name=t("settings.ai.section.embedding"))
     heading.scroll_into_view_if_needed()
     expect(heading).to_be_in_viewport()
 
@@ -273,7 +276,7 @@ def test_the_phone_face_fits(page: Page) -> None:
     licensed = section.get_by_test_id(f"embedding-catalog-{LICENSED_ID}")
     licensed.scroll_into_view_if_needed()
     expect(licensed).to_be_in_viewport()
-    form_label = section.get_by_text("Basis-Endpunkt-URL")
+    form_label = section.get_by_text(t("settings.ai.embedding.endpoint.baseUrl"))
     form_label.scroll_into_view_if_needed()
     expect(form_label).to_be_in_viewport()
 

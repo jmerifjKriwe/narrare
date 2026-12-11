@@ -82,7 +82,7 @@ reportUnknownLambdaType = false
 reportUnknownParameterType = false
 reportMissingParameterType = false
 
-include = ["app", "scripts"]
+include = ["app", "scripts", "e2e"]
 
 exclude = [
   "**/.*",
@@ -207,6 +207,7 @@ also_copy = [
   "ROADMAP.md",                  # test_feature_inventory: the phase contracts read the roadmap
   ".env.example",                # test_unraid_template: the shipped artifacts must not set a switch documented there
   "docs/",                       # test_feature_inventory, test_ci_contracts, test_unraid_template; docs/demos/*.json for the demo-video tests
+  "i18n/",                       # test_texts: the shared catalog app.kernel.testing.texts reads
   "assets/",                     # test_screenshot_assets, test_screenshot_manifest, test_onnx_embeddings, the demo-video tests
   "video/public/fonts/",         # the demo-video tests; video/ itself stays out (node_modules)
   "web/components/",             # test_screenshot_assets: the captured-UI scan

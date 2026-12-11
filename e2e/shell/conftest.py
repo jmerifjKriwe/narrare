@@ -1,0 +1,86 @@
+"""Full stack for the shell E2E: its own database, installed through the API.
+
+The shell-level suite (the help centre's TopBar door lives in the shell, not
+in any capability) follows the capability suites' pattern: the kernel's
+testing stack is the shared harness; this conftest only names the shell's
+own database and installs a fresh instance per test (``installed`` empties
+the database — pytest-randomly shuffles, and no test may inherit another's
+rows — and completes setup through the real API, the blank path with known
+answers, then retires the setup's own novel).
+
+The non-fixture helpers and ``DATABASE`` live in ``helpers.py``; fixtures here
+import them from there.
+"""
+
+from collections.abc import Iterator  # noqa: TC003
+
+import pytest
+
+from app.kernel.db.testsupport import drop_run_databases
+from app.kernel.testing.db_rows import reset
+from app.kernel.testing.stack import Stack, acquire_stack, stop_capability_stacks, stop_shared_web
+from e2e.shell.helpers import DATABASE, complete_setup, delete_novel
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _stop_the_shared_web() -> Iterator[None]:
+    """End this process's stacks once, at session teardown.
+
+    ``app/conftest.py`` carries this fixture for the capability trees; this
+    tree sits outside ``app/`` and that conftest never loads here, so without
+    its own copy a shell-only run orphans its API and Vite on their ports and
+    the next run cannot bind them. Both stops are idempotent, so a mixed run
+    (capability suites beside this one, where ``app/conftest.py`` also
+    loads) ends everything exactly once. The run's recorded databases drop
+    here too, after the stacks stop: ``app/conftest.py``'s
+    ``pytest_sessionfinish`` does the same for its trees, and it never loads
+    for this one — without it a standalone shell run leaves its test
+    database behind. ``drop_run_databases`` drops only the names
+    ``test_database`` recorded this run, so an attached instance's database
+    (never recorded) is untouched.
+    """
+    yield
+    stop_capability_stacks()
+    stop_shared_web()
+    drop_run_databases()
+
+
+@pytest.fixture(scope="session")
+def browser_context_args(browser_context_args: dict[str, object]) -> dict[str, object]:
+    """The browser's own language is fixed, so the machine's is not part of the result.
+
+    The capability suites pin this in ``app/capabilities/conftest.py``; that
+    conftest does not cover this tree, so the pin is repeated here — a test
+    outside ``app/`` gets no other pin, and every leg here asserts catalog
+    text literally.
+    """
+    return {**browser_context_args, "locale": "de-DE"}
+
+
+@pytest.fixture(scope="module")
+def stack() -> Iterator[Stack]:
+    """The shell stack. The two fakes are named explicitly: ``app/conftest.py``
+    sets them in the pytest process's environment for the capability trees,
+    but this tree sits outside ``app/`` and that conftest never loads here —
+    the stack's own environment is the deterministic place."""
+    running = acquire_stack(
+        "shell",
+        database=DATABASE,
+        seed_user=False,
+        env={"NARRE_ALLOW_FAKE": "1", "NARRE_EMBEDDING_PROVIDER": "fake"},
+    )
+    yield running
+
+
+@pytest.fixture
+def installed(stack: Stack) -> Stack:
+    """Every shell test starts on a freshly installed instance.
+
+    One reset, one setup POST, one delete of the setup's own novel: the
+    instance is installed (the user row exists) and the shelf is empty — the
+    TopBar stands either way, which is all the help centre's door needs.
+    """
+    reset(DATABASE)
+    result = complete_setup()
+    delete_novel(str(result["novel_id"]))
+    return stack

@@ -93,8 +93,8 @@ verify scope="affected":
 
 # Ruff and Biome: check only.
 lint:
-    uv run ruff check app scripts
-    uv run ruff format --check app scripts
+    uv run ruff check app scripts e2e
+    uv run ruff format --check app scripts e2e
     pnpm exec biome lint --error-on-warnings
 
 # Pyright for the backend, tsc for the web app.
@@ -109,8 +109,8 @@ embed-eval *args:
 
 # Apply formatting and the import fixes ruff can make.
 format:
-    uv run ruff check --fix app scripts
-    uv run ruff format app scripts
+    uv run ruff check --fix app scripts e2e
+    uv run ruff format app scripts e2e
 
 # Every integration test, including the script tests under scripts/tests.
 test:
@@ -225,6 +225,15 @@ video-check:
     pnpm --dir video exec biome lint --config-path=biome.video.json --error-on-warnings
     pnpm --dir video typecheck
     pnpm --dir video test
+
+# Video unit tests with V8 coverage (LCOV in video/coverage). Used for SonarCloud.
+# The V8 reporter writes SF paths relative to video/ (vitest's root), while
+# SonarCloud's scanner resolves LCOV paths against the repo root — the
+# normalization rewrites every SF to video/<path>, the same form
+# `test-frontend-cov` produces for web/.
+test-video-cov:
+    pnpm --dir video test:coverage
+    python3 scripts/sonar_lcov.py video/coverage/lcov.info video
 
 # Create or upgrade the development database to the migration history's head.
 db-init:

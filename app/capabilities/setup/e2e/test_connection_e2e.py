@@ -38,6 +38,7 @@ from app.kernel.testing.a11y import assert_accessible
 from app.kernel.testing.db_rows import reset
 from app.kernel.testing.db_rows import rows as _shared_rows
 from app.kernel.testing.stack import API_URL, WEB_URL
+from app.kernel.testing.texts import t
 from app.kernel.testing.viewport import assert_page_fits
 
 if TYPE_CHECKING:
@@ -48,17 +49,17 @@ pytestmark = [pytest.mark.e2e, pytest.mark.timeout(240)]
 
 BASE = WEB_URL
 
-BASIS_HERO = "Wie möchtest du dein literarisches Werk beginnen?"
-CONNECTION_HERO = "Sprachmodell und Einbettung verbinden"
-CONTINUE_TO_STRUCTURE = "Weiter zu Schritt 2 — Dramaturgie & Struktur"
-CONTINUE_TO_AI_RULES = "Weiter zu Schritt 3 — KI-Partner & Kausalitätsregeln"
-CONTINUE_TO_CONNECTION = "Weiter zu Schritt 4 — Verbindung & Modelle"
-CONTINUE_TO_PROVISIONING = "Weiter zu Schritt 5 — Bereitstellung & Start"
-GATE_HINT = "Freischaltet sich, wenn beide Prüfungen grün sind."
-SHELF_TITLE = "Das Bücherregal"
-LORE_CTA = "Zuerst den Entitäten- & Lore-Graphen erkunden"
-WORKSPACE_CTA = "Direkt in den Schreib-Workspace eintreten"
-BACK_TO_SHELF = "Zurück zur Bibliotheksübersicht"
+BASIS_HERO = t("setup.basis.heroTitle")
+CONNECTION_HERO = t("setup.connection.heroTitle")
+CONTINUE_TO_STRUCTURE = t("setup.basis.continue")
+CONTINUE_TO_AI_RULES = t("setup.structure.continue")
+CONTINUE_TO_CONNECTION = t("setup.aiRules.continue")
+CONTINUE_TO_PROVISIONING = t("setup.connection.continue")
+GATE_HINT = t("setup.connection.gateHint")
+SHELF_TITLE = t("writing.shelf.title")
+LORE_CTA = t("setup.provisioning.cta.lore")
+WORKSPACE_CTA = t("setup.provisioning.cta.workspace")
+BACK_TO_SHELF = t("setup.provisioning.cta.back")
 
 # The test catalog's ids (app/kernel/testing/assets/test-catalog.json): the
 # first entry is the face's preselected card, the licensed one is the
@@ -97,14 +98,14 @@ def _walk_to_connection(page: Page, title: str) -> None:
     """Basis → structure → ai-rules → connection, the wizard's own doors."""
     page.goto(BASE + "/setup/basis")
     expect(page.get_by_role("heading", name=BASIS_HERO)).to_be_visible()
-    page.get_by_label("Arbeitstitel des Manuskripts").fill(title)
+    page.get_by_label(t("setup.basis.titleLabel")).fill(title)
     page.get_by_role("button", name=CONTINUE_TO_STRUCTURE, exact=True).click()
     expect(page).to_have_url(re.compile(r"/setup/structure"))
-    page.get_by_role("radio", name="Der Hybrid (Plantser)").check()
-    page.get_by_role("radio", name="Die Heldenreise").check()
+    page.get_by_role("radio", name=t("setup.structure.typology.plantser.label")).check()
+    page.get_by_role("radio", name=t("setup.structure.form.herosJourney.label")).check()
     page.get_by_role("button", name=CONTINUE_TO_AI_RULES, exact=True).click()
     expect(page).to_have_url(re.compile(r"/setup/ai-rules"))
-    page.get_by_role("radio", name="Sokratischer Lektor").check()
+    page.get_by_role("radio", name=t("setup.aiRules.role.lektor.label")).check()
     page.get_by_role("button", name=CONTINUE_TO_CONNECTION, exact=True).click()
     expect(page).to_have_url(re.compile(r"/setup/connection"))
     expect(page.get_by_role("heading", name=CONNECTION_HERO)).to_be_visible()
@@ -129,16 +130,18 @@ def _connect_llm(page: Page, chat_vendor: ChatVendor, *, key: str | None) -> Non
     the by-value probe answers green.
     """
     llm = _llm_section(page)
-    provider = page.get_by_label("Anbieter")
-    expect(llm.get_by_label("Basis-URL")).to_have_value("https://api.openai.com/v1")
+    provider = page.get_by_label(t("setup.connection.llm.provider"))
+    expect(llm.get_by_label(t("setup.connection.llm.baseUrl"))).to_have_value(
+        "https://api.openai.com/v1"
+    )
     expect(provider).to_have_value("openai")
     assert provider.locator("option").count() == len(PRESETS) + 1
     provider.select_option("custom")
-    llm.get_by_label("Basis-URL").fill(chat_vendor.base_url)
-    llm.get_by_label("Modell").fill("vendor-max")
+    llm.get_by_label(t("setup.connection.llm.baseUrl")).fill(chat_vendor.base_url)
+    llm.get_by_label(t("setup.connection.llm.model")).fill("vendor-max")
     if key is not None:
-        llm.get_by_label("API-Schlüssel").fill(key)
-    probe = llm.get_by_role("button", name="Verbindung prüfen")
+        llm.get_by_label(t("setup.connection.llm.apiKey")).fill(key)
+    probe = llm.get_by_role("button", name=t("setup.connection.llm.probe"))
     expect(probe).to_be_enabled()
     probe.click()
     # de-DE groups the milliseconds ("1.234 ms"), so the number part stays
@@ -149,9 +152,9 @@ def _connect_llm(page: Page, chat_vendor: ChatVendor, *, key: str | None) -> Non
 def _connect_embed_endpoint(page: Page, embed_vendor: EmbeddingsVendor) -> None:
     """The embedding half's endpoint branch, green against the stand-in."""
     embed = _embed_section(page)
-    embed.get_by_role("button", name="Benutzerdefiniert").click()
-    embed.get_by_label("Basis-URL").fill(embed_vendor.base_url)
-    embed.get_by_label("Modell").fill("vendor-embed")
+    embed.get_by_role("button", name=t("setup.connection.embed.mode.endpoint")).click()
+    embed.get_by_label(t("setup.connection.embed.endpoint.baseUrl")).fill(embed_vendor.base_url)
+    embed.get_by_label(t("setup.connection.embed.endpoint.model")).fill("vendor-embed")
     probe = embed.get_by_test_id("embed-endpoint-probe")
     expect(probe).to_be_enabled()
     probe.click()
@@ -183,7 +186,7 @@ def _download_the_licensed_entry(page: Page, files_vendor: FilesVendor) -> None:
     licence = page.get_by_test_id(f"embed-licence-{LICENSED_ID}")
     expect(licence).to_be_visible()
     expect(download).to_be_disabled()
-    expect(page.get_by_text("Der Download freischaltet sich mit der Zustimmung.")).to_be_visible()
+    expect(page.get_by_text(t("setup.connection.embed.licenceHint"))).to_be_visible()
     licence.check()
     expect(download).to_be_enabled()
 
@@ -231,20 +234,20 @@ def test_the_wizard_connects_a_provider_and_a_downloaded_model_end_to_end(
     restarted API process whose environment still names no provider."""
     page.goto(BASE + "/")
     expect(page).to_have_url(BASE + "/setup")
-    page.get_by_role("link", name="Atelier einrichten").click()
+    page.get_by_role("link", name=t("setup.welcome.card1.cta")).click()
     expect(page).to_have_url(re.compile(r"/setup/basis$"))
     expect(page.get_by_role("heading", name=BASIS_HERO)).to_be_visible()
 
     title = "Die Kartographin"
-    page.get_by_label("Arbeitstitel des Manuskripts").fill(title)
-    page.get_by_role("button", name="Mystery & Noir", exact=True).click()
+    page.get_by_label(t("setup.basis.titleLabel")).fill(title)
+    page.get_by_role("button", name=t("setup.basis.genre.mystery"), exact=True).click()
     page.get_by_role("button", name=CONTINUE_TO_STRUCTURE, exact=True).click()
     expect(page).to_have_url(re.compile(r"/setup/structure"))
-    page.get_by_role("radio", name="Der Hybrid (Plantser)").check()
-    page.get_by_role("radio", name="Die Heldenreise").check()
+    page.get_by_role("radio", name=t("setup.structure.typology.plantser.label")).check()
+    page.get_by_role("radio", name=t("setup.structure.form.herosJourney.label")).check()
     page.get_by_role("button", name=CONTINUE_TO_AI_RULES, exact=True).click()
     expect(page).to_have_url(re.compile(r"/setup/ai-rules"))
-    page.get_by_role("radio", name="Sokratischer Lektor").check()
+    page.get_by_role("radio", name=t("setup.aiRules.role.lektor.label")).check()
     page.get_by_role("button", name=CONTINUE_TO_CONNECTION, exact=True).click()
     expect(page).to_have_url(re.compile(r"/setup/connection"))
     expect(page.get_by_role("heading", name=CONNECTION_HERO)).to_be_visible()
@@ -277,15 +280,15 @@ def test_the_wizard_connects_a_provider_and_a_downloaded_model_end_to_end(
     expect(
         page.get_by_role("heading", name=f"Dein Atelier für „{title}“ wird gebunden.")
     ).to_be_visible()
-    expect(page.get_by_text("Bereit zur Manuskript-Initialisierung")).to_be_visible()
-    expect(page.get_by_text("Roman-Basis & Metadaten geladen")).to_be_visible()
+    expect(page.get_by_text(t("setup.provisioning.readyStatus"))).to_be_visible()
+    expect(page.get_by_text(t("setup.provisioning.bound.item1"))).to_be_visible()
     expect(page.get_by_text("Mystery & Noir • Die Heldenreise")).to_be_visible()
-    expect(page.get_by_text("Kapitelstruktur angelegt")).to_be_visible()
+    expect(page.get_by_text(t("setup.provisioning.bound.item2Blank"))).to_be_visible()
     expect(page.get_by_text("0 Kapitel bereit")).to_be_visible()
-    expect(page.get_by_text("Tonalitäts-Matrix & Kausalitätswächter aktiv")).to_be_visible()
-    expect(page.get_by_text("Sokratischer Lektor", exact=True)).to_be_visible()
-    expect(page.get_by_text("Satzspiegel & Typografie kalibriert")).to_be_visible()
-    expect(page.get_by_text("Bereit (100 %)")).to_be_visible()
+    expect(page.get_by_text(t("setup.provisioning.bound.item3"))).to_be_visible()
+    expect(page.get_by_text(t("setup.aiRules.role.lektor.label"), exact=True)).to_be_visible()
+    expect(page.get_by_text(t("setup.provisioning.bound.item4"))).to_be_visible()
+    expect(page.get_by_text(t("setup.provisioning.bound.ready"))).to_be_visible()
     assert_accessible(page)
 
     # The bound face's doors scope to the book this POST created, and the
@@ -406,10 +409,10 @@ def test_a_reload_asks_for_the_key_again(
     assert LLM_KEY not in page.url
     expect(page.get_by_role("heading", name=CONNECTION_HERO)).to_be_visible()
     llm = _llm_section(page)
-    expect(llm.get_by_label("API-Schlüssel")).to_have_value("")
-    expect(llm.get_by_label("Basis-URL")).to_have_value(chat_vendor.base_url)
-    expect(llm.get_by_label("Modell")).to_have_value("vendor-max")
-    expect(llm.get_by_role("button", name="Verbindung prüfen")).to_be_visible()
+    expect(llm.get_by_label(t("setup.connection.llm.apiKey"))).to_have_value("")
+    expect(llm.get_by_label(t("setup.connection.llm.baseUrl"))).to_have_value(chat_vendor.base_url)
+    expect(llm.get_by_label(t("setup.connection.llm.model"))).to_have_value("vendor-max")
+    expect(llm.get_by_role("button", name=t("setup.connection.llm.probe"))).to_be_visible()
     expect(llm.get_by_text(re.compile(r"Verbindung steht"))).to_have_count(0)
     assert _rows("SELECT id FROM users") == []
     assert _rows("SELECT id FROM novels") == []

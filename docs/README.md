@@ -64,7 +64,7 @@ packages — read one only when a comment points at it. Its
 [follow-ups page](superpowers/follow-ups.md) indexes the open bugs, enhancements and epics.
 
 [`design/stitch/`](design/stitch/README.md) holds the exported Stitch design
-drafts of the shell — 78 screens by area, the design system behind them, and
+drafts of the shell — screens by area, the design system behind them, and
 the project documents Stitch produced.
 
 [`archive/`](archive/README.md) holds what a live document replaced: the v1

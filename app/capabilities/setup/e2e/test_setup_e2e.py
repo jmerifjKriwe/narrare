@@ -27,6 +27,7 @@ from app.capabilities.setup.e2e.helpers import DATABASE
 from app.kernel.testing.a11y import assert_accessible
 from app.kernel.testing.db_rows import rows as _shared_rows
 from app.kernel.testing.stack import WEB_URL
+from app.kernel.testing.texts import t
 
 if TYPE_CHECKING:
     from app.kernel.testing.stack import Stack
@@ -37,22 +38,22 @@ pytestmark = [pytest.mark.e2e, pytest.mark.timeout(240)]
 BASE = WEB_URL
 
 # The wizard's German face (de-DE context, pinned in app/capabilities/conftest.py).
-BASIS_HERO = "Wie möchtest du dein literarisches Werk beginnen?"
-CONNECTION_HERO = "Sprachmodell und Einbettung verbinden"
-CONTINUE_TO_STRUCTURE = "Weiter zu Schritt 2 — Dramaturgie & Struktur"
-CONTINUE_TO_AI_RULES = "Weiter zu Schritt 3 — KI-Partner & Kausalitätsregeln"
-CONTINUE_TO_CONNECTION = "Weiter zu Schritt 4 — Verbindung & Modelle"
-CONTINUE_TO_PROVISIONING = "Weiter zu Schritt 5 — Bereitstellung & Start"
-TITLE_MISSING = "Ein Arbeitstitel fehlt noch — er trägt dein Werk bis zur ersten Seite."
-BACK_TO_SHELF = "Zurück zur Bibliotheksübersicht"
-LORE_CTA = "Zuerst den Entitäten- & Lore-Graphen erkunden"
-WORKSPACE_CTA = "Direkt in den Schreib-Workspace eintreten"
+BASIS_HERO = t("setup.basis.heroTitle")
+CONNECTION_HERO = t("setup.connection.heroTitle")
+CONTINUE_TO_STRUCTURE = t("setup.basis.continue")
+CONTINUE_TO_AI_RULES = t("setup.structure.continue")
+CONTINUE_TO_CONNECTION = t("setup.aiRules.continue")
+CONTINUE_TO_PROVISIONING = t("setup.connection.continue")
+TITLE_MISSING = t("setup.basis.titleError")
+BACK_TO_SHELF = t("setup.provisioning.cta.back")
+LORE_CTA = t("setup.provisioning.cta.lore")
+WORKSPACE_CTA = t("setup.provisioning.cta.workspace")
 
 # The real shelf the writing capability shows at `/` once the instance is
 # set up (Task 6's port of the shelf draft family). The welcome moved to
 # `/setup` with the W3 handover; the shelf's own contract lives in
 # ShelfPage.test and the writing E2E suite.
-SHELF_TITLE = "Das Bücherregal"
+SHELF_TITLE = t("writing.shelf.title")
 
 # The bundled archive's own facts (app/kernel/interchange/demos/im-stillen-wald):
 # the demo path must land exactly these, never the typed ones.
@@ -86,11 +87,13 @@ def _connect_the_stand_ins(
 
     # The presets read answers and the first entry is materialized into the
     # form: URL and suggested model ride with it.
-    expect(llm.get_by_label("Basis-URL")).to_have_value("https://api.openai.com/v1")
-    page.get_by_label("Anbieter").select_option("custom")
-    llm.get_by_label("Basis-URL").fill(chat_vendor.base_url)
-    llm.get_by_label("Modell").fill("vendor-max")
-    llm_probe = llm.get_by_role("button", name="Verbindung prüfen")
+    expect(llm.get_by_label(t("setup.connection.llm.baseUrl"))).to_have_value(
+        "https://api.openai.com/v1"
+    )
+    page.get_by_label(t("setup.connection.llm.provider")).select_option("custom")
+    llm.get_by_label(t("setup.connection.llm.baseUrl")).fill(chat_vendor.base_url)
+    llm.get_by_label(t("setup.connection.llm.model")).fill("vendor-max")
+    llm_probe = llm.get_by_role("button", name=t("setup.connection.llm.probe"))
     expect(llm_probe).to_be_enabled()
     llm_probe.click()
     # de-DE groups the milliseconds ("1.234 ms"), so the number part stays
@@ -98,9 +101,9 @@ def _connect_the_stand_ins(
     expect(llm.get_by_text(re.compile(r"Verbindung steht · [\d.,]+ ms"))).to_be_visible()
 
     # The embedding half: the own endpoint, probed by value.
-    embed.get_by_role("button", name="Benutzerdefiniert").click()
-    embed.get_by_label("Basis-URL").fill(embed_vendor.base_url)
-    embed.get_by_label("Modell").fill("vendor-embed")
+    embed.get_by_role("button", name=t("setup.connection.embed.mode.endpoint")).click()
+    embed.get_by_label(t("setup.connection.embed.endpoint.baseUrl")).fill(embed_vendor.base_url)
+    embed.get_by_label(t("setup.connection.embed.endpoint.model")).fill("vendor-embed")
     embed_probe = embed.get_by_test_id("embed-endpoint-probe")
     expect(embed_probe).to_be_enabled()
     embed_probe.click()
@@ -133,9 +136,7 @@ def test_welcome_offers_the_three_real_demos_and_an_honest_import(page: Page, st
 
     # The unconfigured `/` hands off to setup's door; the welcome renders there.
     expect(page).to_have_url(BASE + "/setup")
-    expect(
-        page.get_by_role("heading", name="Tritt ein. Dein ungeschriebenes Werk wartet.")
-    ).to_be_visible()
+    expect(page.get_by_role("heading", name=t("setup.welcome.heroTitle"))).to_be_visible()
     expect(page).to_have_title("Willkommen im Atelier — Narrare")
 
     # Each demo is the archive's own title and facts, and a door into the
@@ -151,13 +152,11 @@ def test_welcome_offers_the_three_real_demos_and_an_honest_import(page: Page, st
         expect(entry).to_have_attribute("href", f"/setup/basis?demo={slug}")
 
     # The wizard's own door, and the import that does not exist yet.
-    expect(page.get_by_role("link", name="Atelier einrichten")).to_have_attribute(
+    expect(page.get_by_role("link", name=t("setup.welcome.card1.cta"))).to_have_attribute(
         "href", "/setup/basis"
     )
-    expect(
-        page.get_by_role("button", name="Manuskript importieren (.docx, .scriv)")
-    ).to_be_disabled()
-    expect(page.get_by_text("Noch nicht verfügbar.")).to_be_visible()
+    expect(page.get_by_role("button", name=t("setup.welcome.card3.cta"))).to_be_disabled()
+    expect(page.get_by_text(t("setup.welcome.comingSoon"))).to_be_visible()
 
     assert_accessible(page)
 
@@ -172,31 +171,31 @@ def test_the_blank_path_binds_every_answer_into_the_novel_row(
     answer."""
     page.goto(BASE + "/")
     expect(page).to_have_url(BASE + "/setup")
-    page.get_by_role("link", name="Atelier einrichten").click()
+    page.get_by_role("link", name=t("setup.welcome.card1.cta")).click()
     expect(page).to_have_url(re.compile(r"/setup/basis$"))
     expect(page.get_by_role("heading", name=BASIS_HERO)).to_be_visible()
 
     # Step 1 — the blank canvas: a title, two genres, a word target.
-    page.get_by_label("Arbeitstitel des Manuskripts").fill("Der Klang des Eises")
-    page.get_by_role("button", name="Mystery & Noir", exact=True).click()
-    page.get_by_role("button", name="Literarische Belletristik", exact=True).click()
-    expect(page.get_by_role("button", name="Mystery & Noir", exact=True)).to_have_attribute(
-        "aria-pressed", "true"
-    )
-    page.get_by_label("Ziel-Umfang des Manuskripts").fill("80000")
+    page.get_by_label(t("setup.basis.titleLabel")).fill("Der Klang des Eises")
+    page.get_by_role("button", name=t("setup.basis.genre.mystery"), exact=True).click()
+    page.get_by_role("button", name=t("setup.basis.genre.literary"), exact=True).click()
+    expect(
+        page.get_by_role("button", name=t("setup.basis.genre.mystery"), exact=True)
+    ).to_have_attribute("aria-pressed", "true")
+    page.get_by_label(t("setup.basis.wordsLabel")).fill("80000")
     page.get_by_role("button", name=CONTINUE_TO_STRUCTURE, exact=True).click()
 
     # Step 2 — the mental model and the paradigm.
     expect(page).to_have_url(re.compile(r"/setup/structure"))
-    page.get_by_role("radio", name="Der Hybrid (Plantser)").check()
-    page.get_by_role("radio", name="Die Heldenreise").check()
+    page.get_by_role("radio", name=t("setup.structure.typology.plantser.label")).check()
+    page.get_by_role("radio", name=t("setup.structure.form.herosJourney.label")).check()
     assert_accessible(page)
     page.get_by_role("button", name=CONTINUE_TO_AI_RULES, exact=True).click()
 
     # Step 3 — the partner's role and the canon's strictness (3 → 4).
     expect(page).to_have_url(re.compile(r"/setup/ai-rules"))
-    page.get_by_role("radio", name="Sokratischer Lektor").check()
-    canon = page.get_by_role("slider", name="Kanon-Strenge")
+    page.get_by_role("radio", name=t("setup.aiRules.role.lektor.label")).check()
+    canon = page.get_by_role("slider", name=t("setup.aiRules.canon.label"))
     expect(canon).to_have_value("3")
     canon.press("ArrowRight")
     expect(canon).to_have_value("4")
@@ -213,17 +212,17 @@ def test_the_blank_path_binds_every_answer_into_the_novel_row(
     expect(
         page.get_by_role("heading", name="Dein Atelier für „Der Klang des Eises“ wird gebunden.")
     ).to_be_visible()
-    expect(page.get_by_text("Bereit zur Manuskript-Initialisierung")).to_be_visible()
-    expect(page.get_by_text("Roman-Basis & Metadaten geladen")).to_be_visible()
+    expect(page.get_by_text(t("setup.provisioning.readyStatus"))).to_be_visible()
+    expect(page.get_by_text(t("setup.provisioning.bound.item1"))).to_be_visible()
     expect(
         page.get_by_text("Mystery & Noir, Literarische Belletristik • Die Heldenreise")
     ).to_be_visible()
-    expect(page.get_by_text("Kapitelstruktur angelegt")).to_be_visible()
+    expect(page.get_by_text(t("setup.provisioning.bound.item2Blank"))).to_be_visible()
     expect(page.get_by_text("0 Kapitel bereit")).to_be_visible()
-    expect(page.get_by_text("Tonalitäts-Matrix & Kausalitätswächter aktiv")).to_be_visible()
-    expect(page.get_by_text("Sokratischer Lektor", exact=True)).to_be_visible()
-    expect(page.get_by_text("Satzspiegel & Typografie kalibriert")).to_be_visible()
-    expect(page.get_by_text("Bereit (100 %)")).to_be_visible()
+    expect(page.get_by_text(t("setup.provisioning.bound.item3"))).to_be_visible()
+    expect(page.get_by_text(t("setup.aiRules.role.lektor.label"), exact=True)).to_be_visible()
+    expect(page.get_by_text(t("setup.provisioning.bound.item4"))).to_be_visible()
+    expect(page.get_by_text(t("setup.provisioning.bound.ready"))).to_be_visible()
     assert_accessible(page)
 
     # The bound face's entry doors are the routes their labels name, scoped to
@@ -236,7 +235,7 @@ def test_the_blank_path_binds_every_answer_into_the_novel_row(
     expect(page.get_by_role("link", name=LORE_CTA)).to_have_attribute(
         "href", f"/novels/{novel_id}/knowledge/graph"
     )
-    expect(page.get_by_text("Noch nicht verfügbar.")).to_have_count(0)
+    expect(page.get_by_text(t("setup.welcome.comingSoon"))).to_have_count(0)
 
     # The shelf takes the root: the way home leads to the real shelf, and
     # its hero speaks the bound novel's own title and target — the row's
@@ -289,30 +288,25 @@ def test_the_demo_path_keeps_the_archives_identity_and_binds_the_settings(
     expect(page).to_have_url(re.compile(r"/setup/basis\?demo=im-stillen-wald"))
 
     # Panel 2: the archive's identity, visibly locked — never silently dropped.
-    bound_title = page.get_by_label("Arbeitstitel (gebunden)")
+    bound_title = page.get_by_label(t("setup.basis.boundTitle"))
     expect(bound_title).to_be_disabled()
     expect(bound_title).to_have_value(DEMO_TITLE)
-    bound_genre = page.get_by_label("Genre (gebunden)")
+    bound_genre = page.get_by_label(t("setup.basis.boundGenre"))
     expect(bound_genre).to_be_disabled()
     expect(bound_genre).to_have_value(DEMO_GENRE)
-    expect(
-        page.get_by_text(
-            "Titel und Genre stammen aus der Vorlage — deine Einstellungen aus "
-            "Schritt 2 und 3 gelten zusätzlich."
-        )
-    ).to_be_visible()
+    expect(page.get_by_text(t("setup.basis.lockNote"))).to_be_visible()
     assert_accessible(page)
     page.get_by_role("button", name=CONTINUE_TO_STRUCTURE, exact=True).click()
 
     # The settings are the user's own, on the demo path too.
     expect(page).to_have_url(re.compile(r"/setup/structure"))
-    page.get_by_role("radio", name="Der Architekt (Plotter)").check()
-    page.get_by_role("radio", name="Klassischer 3-Akt-Bogen").check()
+    page.get_by_role("radio", name=t("setup.structure.typology.plotter.label")).check()
+    page.get_by_role("radio", name=t("setup.structure.form.threeAct.label")).check()
     assert_accessible(page)
     page.get_by_role("button", name=CONTINUE_TO_AI_RULES, exact=True).click()
     expect(page).to_have_url(re.compile(r"/setup/ai-rules"))
-    page.get_by_role("radio", name="Stiller Archivar & Faktenchecker").check()
-    canon = page.get_by_role("slider", name="Kanon-Strenge")
+    page.get_by_role("radio", name=t("setup.aiRules.role.archivar.label")).check()
+    canon = page.get_by_role("slider", name=t("setup.aiRules.canon.label"))
     canon.press("End")
     expect(canon).to_have_value("5")
     assert_accessible(page)
@@ -326,9 +320,9 @@ def test_the_demo_path_keeps_the_archives_identity_and_binds_the_settings(
         page.get_by_role("heading", name=f"Dein Atelier für „{DEMO_TITLE}“ wird gebunden.")
     ).to_be_visible()
     expect(page.get_by_text(f"{DEMO_GENRE} • Klassischer 3-Akt-Bogen")).to_be_visible()
-    expect(page.get_by_text("Kapitelstruktur der Vorlage übernommen")).to_be_visible()
+    expect(page.get_by_text(t("setup.provisioning.bound.item2"))).to_be_visible()
     expect(page.get_by_text("2 Kapitel bereit")).to_be_visible()
-    expect(page.get_by_text("Stiller Archivar & Faktenchecker", exact=True)).to_be_visible()
+    expect(page.get_by_text(t("setup.aiRules.role.archivar.label"), exact=True)).to_be_visible()
     assert_accessible(page)
 
     # The shelf takes the root: the way home leads to the real shelf, and
@@ -367,7 +361,7 @@ def test_a_missing_title_blocks_continue_with_the_drafted_message(page: Page, st
     page.goto(BASE + "/setup/basis")
     expect(page).to_have_url(re.compile(r"/setup/basis$"))
 
-    title = page.get_by_label("Arbeitstitel des Manuskripts")
+    title = page.get_by_label(t("setup.basis.titleLabel"))
     expect(title).to_have_attribute("aria-invalid", "true")
     expect(page.get_by_text(TITLE_MISSING)).to_be_visible()
     continue_button = page.get_by_role("button", name=CONTINUE_TO_STRUCTURE, exact=True)
@@ -423,16 +417,20 @@ def test_the_wizard_state_survives_deep_links_and_a_returning_visit_shows_the_sh
     deep link redirect back to the shelf (an installed instance has no
     wizard)."""
     page.goto(BASE + "/setup/basis")
-    page.get_by_label("Arbeitstitel des Manuskripts").fill("Die Rückkehrerin")
+    page.get_by_label(t("setup.basis.titleLabel")).fill("Die Rückkehrerin")
     page.get_by_role("button", name=CONTINUE_TO_STRUCTURE, exact=True).click()
     expect(page).to_have_url(re.compile(r"/setup/structure"))
-    page.get_by_role("radio", name="Der Entdecker (Pantser)").check()
-    page.get_by_role("radio", name="Save the Cat Beat-Sheet").check()
+    page.get_by_role("radio", name=t("setup.structure.typology.pantser.label")).check()
+    page.get_by_role("radio", name=t("setup.structure.form.saveTheCat.label")).check()
 
     # A refresh mid-wizard lands on the same step with the same answers.
     page.reload()
-    expect(page.get_by_role("radio", name="Der Entdecker (Pantser)")).to_be_checked()
-    expect(page.get_by_role("radio", name="Save the Cat Beat-Sheet")).to_be_checked()
+    expect(
+        page.get_by_role("radio", name=t("setup.structure.typology.pantser.label"))
+    ).to_be_checked()
+    expect(
+        page.get_by_role("radio", name=t("setup.structure.form.saveTheCat.label"))
+    ).to_be_checked()
     # Nothing has been posted: the state lives in the address alone.
     assert _rows("SELECT id FROM users") == []
     assert _rows("SELECT id FROM novels") == []
@@ -441,11 +439,15 @@ def test_the_wizard_state_survives_deep_links_and_a_returning_visit_shows_the_sh
     # two still finds them — and the role joined them on the way.
     search = page.url.split("?", 1)[1]
     page.goto(f"{BASE}/setup/ai-rules?{search}")
-    page.get_by_role("radio", name="Atmosphärischer Co-Autor").check()
+    page.get_by_role("radio", name=t("setup.aiRules.role.coautor.label")).check()
     search = page.url.split("?", 1)[1]
     page.goto(f"{BASE}/setup/structure?{search}")
-    expect(page.get_by_role("radio", name="Der Entdecker (Pantser)")).to_be_checked()
-    expect(page.get_by_role("radio", name="Save the Cat Beat-Sheet")).to_be_checked()
+    expect(
+        page.get_by_role("radio", name=t("setup.structure.typology.pantser.label"))
+    ).to_be_checked()
+    expect(
+        page.get_by_role("radio", name=t("setup.structure.form.saveTheCat.label"))
+    ).to_be_checked()
     assert _rows("SELECT id FROM novels") == []
 
     # A bare deep link to step five no longer binds: without the store's ready
@@ -462,7 +464,7 @@ def test_the_wizard_state_survives_deep_links_and_a_returning_visit_shows_the_sh
     # question, the acknowledged checkbox, and „Weiter" with the flag.
     page.get_by_test_id("without-ai").click()
     dialog = page.get_by_role("dialog")
-    expect(dialog.get_by_text("Ohne KI fortfahren?")).to_be_visible()
+    expect(dialog.get_by_text(t("app.aiOff.title"))).to_be_visible()
     expect(dialog.get_by_test_id("ai-off-continue")).to_be_disabled()
     dialog.get_by_test_id("ai-off-acknowledge").check()
     expect(dialog.get_by_test_id("ai-off-continue")).to_be_enabled()
@@ -523,8 +525,8 @@ def test_the_language_contract_rides_one_home_and_the_chrome_frames_only_the_she
     expect(page).to_have_url(BASE + "/setup")
 
     # The welcome stands alone: no rail nav, no topbar search chip.
-    expect(page.get_by_role("navigation", name="Navigation")).to_have_count(0)
-    expect(page.get_by_role("button", name="Suchen")).to_have_count(0)
+    expect(page.get_by_role("navigation", name=t("shell.nav.label"))).to_have_count(0)
+    expect(page.get_by_role("button", name=t("shell.topbar.search"))).to_have_count(0)
 
     # The pre-setup switcher: English applies at once; the row cannot hold
     # it yet (409), the mirror keeps it across a refresh — nothing installed.
@@ -543,14 +545,14 @@ def test_the_language_contract_rides_one_home_and_the_chrome_frames_only_the_she
     page.get_by_role("link", name="Set up the atelier").click()
     expect(page).to_have_url(re.compile(r"/setup/basis$"))
     expect(page.get_by_role("radio", name="English")).to_have_attribute("aria-checked", "true")
-    expect(page.get_by_role("navigation", name="Navigation")).to_have_count(0)
+    expect(page.get_by_role("navigation", name=t("shell.nav.label"))).to_have_count(0)
     expect(
         page.get_by_role("heading", name="How would you like to begin your literary work?")
     ).to_be_visible()
 
     # The wizard's switcher is the same contract: back to German, the step
     # speaks it at once, the mirror holds — still no row.
-    page.get_by_role("radio", name="Deutsch").click()
+    page.get_by_role("radio", name=t("locale.name")).click()
     expect(page.get_by_role("heading", name=BASIS_HERO)).to_be_visible()
     assert _rows("SELECT id FROM users") == []
 
@@ -559,23 +561,25 @@ def test_the_language_contract_rides_one_home_and_the_chrome_frames_only_the_she
     page.goto(BASE + "/setup/basis?demo=im-stillen-wald")
     page.get_by_role("button", name=CONTINUE_TO_STRUCTURE, exact=True).click()
     expect(page).to_have_url(re.compile(r"/setup/structure"))
-    page.get_by_role("radio", name="Der Architekt (Plotter)").check()
-    page.get_by_role("radio", name="Klassischer 3-Akt-Bogen").check()
+    page.get_by_role("radio", name=t("setup.structure.typology.plotter.label")).check()
+    page.get_by_role("radio", name=t("setup.structure.form.threeAct.label")).check()
     page.get_by_role("button", name=CONTINUE_TO_AI_RULES, exact=True).click()
     expect(page).to_have_url(re.compile(r"/setup/ai-rules"))
-    page.get_by_role("radio", name="Stiller Archivar & Faktenchecker").check()
+    page.get_by_role("radio", name=t("setup.aiRules.role.archivar.label")).check()
     _continue_into_connection(page)
     _connect_the_stand_ins(page, chat_vendor, embed_vendor)
     page.get_by_role("button", name=CONTINUE_TO_PROVISIONING, exact=True).click()
     expect(page).to_have_url(re.compile(r"/setup/provisioning"))
-    expect(page.get_by_text("Bereit (100 %)")).to_be_visible()
+    expect(page.get_by_text(t("setup.provisioning.bound.ready"))).to_be_visible()
 
     # The bound shelf wears the chrome; the row holds the mirrored language.
     page.get_by_role("link", name=BACK_TO_SHELF).click()
     expect(page).to_have_url(BASE + "/")
     expect(page.get_by_role("heading", name=SHELF_TITLE)).to_be_visible()
-    expect(page.get_by_role("navigation", name="Navigation")).to_be_visible()
-    expect(page.locator("header").get_by_role("button", name="Suchen")).to_be_disabled()
+    expect(page.get_by_role("navigation", name=t("shell.nav.label"))).to_be_visible()
+    expect(
+        page.locator("header").get_by_role("button", name=t("shell.topbar.search"))
+    ).to_be_disabled()
     assert _rows("SELECT locale FROM users") == [("de",)]
     assert_accessible(page)
 

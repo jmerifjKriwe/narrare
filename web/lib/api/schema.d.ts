@@ -2481,6 +2481,42 @@ export interface components {
             /** Detail */
             detail: string;
         };
+        /**
+         * DocumentEmptyBody
+         * @description The empty upload's wire body: the facts nested under ``detail``,
+         *     as every ``HTTPException`` body is.
+         */
+        DocumentEmptyBody: {
+            detail: components["schemas"]["DocumentEmptyDetail"];
+        };
+        /**
+         * DocumentEmptyDetail
+         * @description The empty upload's facts: the code and its sentence.
+         */
+        DocumentEmptyDetail: {
+            /**
+             * Code
+             * @constant
+             */
+            code: "document-empty";
+            /** Detail */
+            detail: string;
+        };
+        /**
+         * DocumentNotConfiguredDetail
+         * @description The upload door's missing-model facts: the code and, when the
+         *     refusal carries one, its sentence — the not-configured payload and
+         *     the user's own AI switch, never the mismatch widths.
+         */
+        DocumentNotConfiguredDetail: {
+            /**
+             * Code
+             * @enum {string}
+             */
+            code: "embedding-not-configured" | "ai-disabled";
+            /** Detail */
+            detail?: string | null;
+        };
         /** DocumentRead */
         DocumentRead: {
             /** Byte Size */
@@ -2501,6 +2537,16 @@ export interface components {
             stale: boolean;
             /** Title */
             title: string;
+        };
+        /**
+         * DocumentRefusalBody
+         * @description The upload door's coded refusal wire body: the mismatch facts or
+         *     the missing-model facts nested under ``detail``, as every
+         *     ``HTTPException`` body is.
+         */
+        DocumentRefusalBody: {
+            /** Detail */
+            detail: components["schemas"]["SearchMismatchDetail"] | components["schemas"]["DocumentNotConfiguredDetail"];
         };
         /**
          * DownloadAsk
@@ -2983,6 +3029,30 @@ export interface components {
             type: string;
         };
         /**
+         * EntityInvalidRefusalBody
+         * @description The field refusal's wire body: the facts nested under ``detail``,
+         *     as every ``HTTPException`` body is.
+         */
+        EntityInvalidRefusalBody: {
+            detail: components["schemas"]["EntityInvalidRefusalDetail"];
+        };
+        /**
+         * EntityInvalidRefusalDetail
+         * @description The field refusal's facts: the code, its sentence and the field
+         *     it names.
+         */
+        EntityInvalidRefusalDetail: {
+            /**
+             * Code
+             * @constant
+             */
+            code: "entity-invalid";
+            /** Detail */
+            detail: string;
+            /** Field */
+            field: string;
+        };
+        /**
          * EntityMerge
          * @description The merge's whole ask: which row survives.
          */
@@ -3234,6 +3304,62 @@ export interface components {
             relations_created: number;
         };
         /**
+         * InterviewNotConfiguredBody
+         * @description The turn lane's missing-model wire body: the facts nested under
+         *     ``detail``, as every ``HTTPException`` body is.
+         */
+        InterviewNotConfiguredBody: {
+            detail: components["schemas"]["InterviewNotConfiguredDetail"];
+        };
+        /**
+         * InterviewNotConfiguredDetail
+         * @description The turn lane's missing-model facts: the code and, when the
+         *     refusal carries one, its sentence — the not-configured payload and
+         *     the user's own AI switch.
+         */
+        InterviewNotConfiguredDetail: {
+            /**
+             * Code
+             * @enum {string}
+             */
+            code: "llm-not-configured" | "ai-disabled";
+            /** Detail */
+            detail?: string | null;
+        };
+        /**
+         * InterviewValidationBody
+         * @description The framework's own 422 body, mirrored for the union beside the
+         *     suggestion refusal — FastAPI builds its schema from a dict, so
+         *     nothing imports.
+         */
+        InterviewValidationBody: {
+            /** Detail */
+            detail: components["schemas"]["InterviewValidationItem"][];
+        };
+        /**
+         * InterviewValidationItem
+         * @description One of the framework's request-validation failures, mirrored so
+         *     the documented 422 union covers both bodies the turn can answer
+         *     with.
+         */
+        InterviewValidationItem: {
+            /** Loc */
+            loc: (string | number)[];
+            /** Msg */
+            msg: string;
+            /** Type */
+            type: string;
+        };
+        /**
+         * JobErrorRead
+         * @description The job read's refusal body: ``HTTPException`` nests its sentence
+         *     under ``detail`` — an absent or unowned job is this shape.
+         */
+        JobErrorRead: {
+            /** Detail */
+            detail: string;
+        };
+        /**
          * JobRead
          * @description What a UI polls: the row's state, not its payload.
          */
@@ -3255,6 +3381,85 @@ export interface components {
             } | null;
             /** Status */
             status: string;
+        };
+        /**
+         * KeyUnavailableBody
+         * @description The lost-key wire body: the facts nested under ``detail``, as
+         *     every ``HTTPException`` body is.
+         */
+        KeyUnavailableBody: {
+            detail: components["schemas"]["KeyUnavailableDetail"];
+        };
+        /**
+         * KeyUnavailableDetail
+         * @description The lost-key facts: the code and the sentence naming the row
+         *     whose key its tier cannot produce.
+         */
+        KeyUnavailableDetail: {
+            /**
+             * Code
+             * @constant
+             */
+            code: "key-unavailable";
+            /** Detail */
+            detail: string;
+        };
+        /**
+         * KnowledgeErrorRead
+         * @description The knowledge refusals' wire body: ``HTTPException`` nests its
+         *     sentence under ``detail`` — the relation-exists 409s are this shape,
+         *     never a bare string.
+         */
+        KnowledgeErrorRead: {
+            /** Detail */
+            detail: string;
+        };
+        /**
+         * KnowledgeValidationBody
+         * @description The framework's own 422 body, mirrored for the unions beside the
+         *     coded refusals — FastAPI builds its schema from a dict, so nothing
+         *     imports.
+         */
+        KnowledgeValidationBody: {
+            /** Detail */
+            detail: components["schemas"]["KnowledgeValidationItem"][];
+        };
+        /**
+         * KnowledgeValidationItem
+         * @description One of the framework's request-validation failures, mirrored so the
+         *     documented 422 union covers both bodies a route can answer with.
+         */
+        KnowledgeValidationItem: {
+            /** Loc */
+            loc: (string | number)[];
+            /** Msg */
+            msg: string;
+            /** Type */
+            type: string;
+        };
+        /**
+         * LlmNotConfiguredBody
+         * @description The job lanes' missing-model wire body: the facts nested under
+         *     ``detail``, as every ``HTTPException`` body is.
+         */
+        LlmNotConfiguredBody: {
+            detail: components["schemas"]["LlmNotConfiguredDetail"];
+        };
+        /**
+         * LlmNotConfiguredDetail
+         * @description The job lanes' missing-model facts: the code and, when the
+         *     refusal carries one, its sentence — the not-configured payload and
+         *     the user's own AI switch, beside the lane-busy code the same 409
+         *     answers with.
+         */
+        LlmNotConfiguredDetail: {
+            /**
+             * Code
+             * @enum {string}
+             */
+            code: "llm-not-configured" | "ai-disabled";
+            /** Detail */
+            detail?: string | null;
         };
         /**
          * ModelCreate
@@ -4011,6 +4216,28 @@ export interface components {
             vendor: string | null;
         };
         /**
+         * ProviderRefusalBody
+         * @description The provider refusal's wire body: the facts nested under
+         *     ``detail``, as every ``HTTPException`` body is.
+         */
+        ProviderRefusalBody: {
+            detail: components["schemas"]["ProviderRefusalDetail"];
+        };
+        /**
+         * ProviderRefusalDetail
+         * @description A provider-side turn refusal's facts: one of the four codes the
+         *     turn lane answers 502 with, and its sentence.
+         */
+        ProviderRefusalDetail: {
+            /**
+             * Code
+             * @enum {string}
+             */
+            code: "extraction-failed" | "provider-unavailable" | "provider-error" | "prompt-refused";
+            /** Detail */
+            detail: string;
+        };
+        /**
          * ProviderUpdate
          * @description What a patch may change. The kind is what the provider is: not editable.
          *
@@ -4123,6 +4350,30 @@ export interface components {
              * Format: uuid
              */
             to_entity_id: string;
+        };
+        /**
+         * RelationRowRefusalBody
+         * @description The row refusal's wire body: the facts nested under ``detail``,
+         *     as every ``HTTPException`` body is.
+         */
+        RelationRowRefusalBody: {
+            detail: components["schemas"]["RelationRowRefusalDetail"];
+        };
+        /**
+         * RelationRowRefusalDetail
+         * @description A relation-line refusal's facts: the code, its sentence and the
+         *     sent row it names — the create-by-hand door's row refusals.
+         */
+        RelationRowRefusalDetail: {
+            /**
+             * Code
+             * @enum {string}
+             */
+            code: "relation-limit" | "relation-target-invalid" | "relation-duplicate";
+            /** Detail */
+            detail: string;
+            /** Row */
+            row: number;
         };
         /**
          * RemapEntry
@@ -4506,6 +4757,27 @@ export interface components {
             title: string;
         };
         /**
+         * SessionClosedBody
+         * @description The ended-interview wire body: the facts nested under ``detail``,
+         *     as every ``HTTPException`` body is.
+         */
+        SessionClosedBody: {
+            detail: components["schemas"]["SessionClosedDetail"];
+        };
+        /**
+         * SessionClosedDetail
+         * @description The ended-interview refusal's facts: the code and its sentence.
+         */
+        SessionClosedDetail: {
+            /**
+             * Code
+             * @constant
+             */
+            code: "session-closed";
+            /** Detail */
+            detail: string;
+        };
+        /**
          * SessionCreate
          * @description The door's request: one novel, one mode, and the type the panel fixed.
          */
@@ -4568,6 +4840,27 @@ export interface components {
         SessionList: {
             /** Items */
             items: components["schemas"]["SessionSummary"][];
+        };
+        /**
+         * SessionNotFoundBody
+         * @description The absent-session wire body: the facts nested under ``detail``,
+         *     as every ``HTTPException`` body is.
+         */
+        SessionNotFoundBody: {
+            detail: components["schemas"]["SessionNotFoundDetail"];
+        };
+        /**
+         * SessionNotFoundDetail
+         * @description The absent-session refusal's facts: the code and its sentence.
+         */
+        SessionNotFoundDetail: {
+            /**
+             * Code
+             * @constant
+             */
+            code: "not-found";
+            /** Detail */
+            detail: string;
         };
         /**
          * SessionRead
@@ -4742,6 +5035,51 @@ export interface components {
             detail: string;
         };
         /**
+         * SetupJobLaneBusyBody
+         * @description The busy-lane refusal's wire body: the facts nested under ``detail``,
+         *     as every ``HTTPException`` body is.
+         */
+        SetupJobLaneBusyBody: {
+            detail: components["schemas"]["SetupJobLaneBusyDetail"];
+        };
+        /**
+         * SetupJobLaneBusyDetail
+         * @description The installation lane's refusal facts: the code and the running job —
+         *     the coded detail the wizard localizes (the settings and knowledge
+         *     capabilities' own copies declare the same shape).
+         */
+        SetupJobLaneBusyDetail: {
+            /**
+             * Code
+             * @constant
+             */
+            code: "job-lane-busy";
+            /**
+             * Job Id
+             * Format: uuid
+             */
+            job_id: string;
+        };
+        /**
+         * SetupLicenseBody
+         * @description The licence refusal's wire body: the facts nested under ``detail``, as
+         *     every ``HTTPException`` body is.
+         */
+        SetupLicenseBody: {
+            detail: components["schemas"]["SetupLicenseRefusal"];
+        };
+        /**
+         * SetupLicenseRefusal
+         * @description The licence refusal's facts: the sentence and the gated entry's licence
+         *     id — the id names the acceptance the wizard's catalogue card must carry.
+         */
+        SetupLicenseRefusal: {
+            /** Detail */
+            detail: string;
+            /** License Id */
+            license_id: string;
+        };
+        /**
          * SetupNotReadyDetail
          * @description The not-ready entry's facts: the sentence, the install state and one
          *     problem per missing file — the 409 names every gap, never a bare word.
@@ -4824,6 +5162,36 @@ export interface components {
         SetupStatus: {
             /** Complete */
             complete: boolean;
+        };
+        /**
+         * SetupValidationBody
+         * @description The field-list refusal's wire body: the gate's per-field refusals and
+         *     the framework's own validation failures share this one shape.
+         */
+        SetupValidationBody: {
+            /** Detail */
+            detail: components["schemas"]["SetupValidationItem"][];
+        };
+        /**
+         * SetupValidationItem
+         * @description One of the framework's request-validation failures, mirrored so the
+         *     setup call's documented 422 union covers the field list its gate refusals
+         *     answer with (the settings capability's validation-item pattern). The
+         *     framework adds ``input`` (and ``ctx`` for value errors) to its items.
+         */
+        SetupValidationItem: {
+            /** Ctx */
+            ctx?: {
+                [key: string]: unknown;
+            } | null;
+            /** Input */
+            input?: unknown;
+            /** Loc */
+            loc: (string | number)[];
+            /** Msg */
+            msg: string;
+            /** Type */
+            type: string;
         };
         /**
          * SkippedRelationRead
@@ -4922,6 +5290,27 @@ export interface components {
             content: boolean;
             /** Tags */
             tags?: string[];
+        };
+        /**
+         * SuggestionMismatchBody
+         * @description The stale-suggestion wire body: the facts nested under ``detail``,
+         *     as every ``HTTPException`` body is.
+         */
+        SuggestionMismatchBody: {
+            detail: components["schemas"]["SuggestionMismatchDetail"];
+        };
+        /**
+         * SuggestionMismatchDetail
+         * @description The stale-suggestion refusal's facts: the code and its sentence.
+         */
+        SuggestionMismatchDetail: {
+            /**
+             * Code
+             * @constant
+             */
+            code: "suggestion-mismatch";
+            /** Detail */
+            detail: string;
         };
         /** SuggestionRead */
         SuggestionRead: {
@@ -5473,6 +5862,15 @@ export interface operations {
                     "application/json": components["schemas"]["SessionRead"];
                 };
             };
+            /** @description Novel not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionNotFoundBody"];
+                };
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -5502,6 +5900,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SessionDetail"];
+                };
+            };
+            /** @description Session not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionNotFoundBody"];
                 };
             };
             /** @description Validation Error */
@@ -5535,6 +5942,15 @@ export interface operations {
                     "application/json": components["schemas"]["SessionRead"];
                 };
             };
+            /** @description Session not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionNotFoundBody"];
+                };
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -5543,6 +5959,13 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+            /** @description A server fault answers 500, with no body the client reads */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -5570,13 +5993,40 @@ export interface operations {
                     "application/json": components["schemas"]["TurnReadback"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Session not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionNotFoundBody"];
+                };
+            };
+            /** @description The interview ended, or no model serves the turn */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionClosedBody"] | components["schemas"]["InterviewNotConfiguredBody"];
+                };
+            };
+            /** @description A framework field list, or a stale suggestion */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["InterviewValidationBody"] | components["schemas"]["SuggestionMismatchBody"];
+                };
+            };
+            /** @description The provider could not answer the turn */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProviderRefusalBody"];
                 };
             };
         };
@@ -5601,6 +6051,15 @@ export interface operations {
                     "application/json": components["schemas"]["JobRead"];
                 };
             };
+            /** @description Job not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobErrorRead"];
+                };
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -5609,6 +6068,13 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+            /** @description A server fault answers 500, with no body the client reads */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -5632,6 +6098,15 @@ export interface operations {
                     "application/json": components["schemas"]["ConsistencyAccepted"];
                 };
             };
+            /** @description Setup required, no model serves, or the lane already holds a job */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnowledgeErrorRead"] | components["schemas"]["LlmNotConfiguredBody"] | components["schemas"]["app__capabilities__knowledge__schemas__JobLaneBusyBody"];
+                };
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -5639,6 +6114,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description The serving profile's key cannot be produced */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KeyUnavailableBody"];
                 };
             };
         };
@@ -5660,6 +6144,13 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["DocumentRead"][];
                 };
+            };
+            /** @description A server fault answers 500, with no body the client reads */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -5685,14 +6176,39 @@ export interface operations {
                     "application/json": components["schemas"]["DocumentRead"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Setup required, a generation mismatch, or no embedding model serves */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnowledgeErrorRead"] | components["schemas"]["DocumentRefusalBody"];
+                };
+            };
+            /** @description Document too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnowledgeErrorRead"];
+                };
+            };
+            /** @description A framework field list, a sentence, or the empty-document refusal */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["KnowledgeValidationBody"] | components["schemas"]["KnowledgeErrorRead"] | components["schemas"]["DocumentEmptyBody"];
                 };
+            };
+            /** @description A server fault answers 500, with no body the client reads */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -5723,6 +6239,13 @@ export interface operations {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
+            /** @description A server fault answers 500, with no body the client reads */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     embedding_state_api_knowledge_embedding_get: {
@@ -5742,6 +6265,13 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["EmbeddingStateRead"];
                 };
+            };
+            /** @description A server fault answers 500, with no body the client reads */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -5767,14 +6297,21 @@ export interface operations {
                     "application/json": components["schemas"]["EntityRead"];
                 };
             };
-            /** @description Validation Error */
+            /** @description A framework field list, or a coded refusal naming its row or field */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["KnowledgeValidationBody"] | components["schemas"]["RelationRowRefusalBody"] | components["schemas"]["EntityInvalidRefusalBody"];
                 };
+            };
+            /** @description A server fault answers 500, with no body the client reads */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -5804,6 +6341,13 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+            /** @description A server fault answers 500, with no body the client reads */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -5840,6 +6384,13 @@ export interface operations {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
+            /** @description A server fault answers 500, with no body the client reads */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     merge_entity_api_knowledge_entities__entity_id__merge_post: {
@@ -5874,6 +6425,13 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+            /** @description A server fault answers 500, with no body the client reads */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -5932,6 +6490,15 @@ export interface operations {
                     "application/json": components["schemas"]["RelationRead"];
                 };
             };
+            /** @description This relation exists already */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnowledgeErrorRead"];
+                };
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -5967,6 +6534,15 @@ export interface operations {
                     "application/json": components["schemas"]["ExtractionAccepted"];
                 };
             };
+            /** @description Setup required, no model serves, or the lane already holds a job */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnowledgeErrorRead"] | components["schemas"]["LlmNotConfiguredBody"] | components["schemas"]["app__capabilities__knowledge__schemas__JobLaneBusyBody"];
+                };
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -5998,6 +6574,15 @@ export interface operations {
                     "application/json": components["schemas"]["FindingRead"];
                 };
             };
+            /** @description Finding already reviewed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnowledgeErrorRead"];
+                };
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -6027,6 +6612,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["FindingRead"];
+                };
+            };
+            /** @description Finding already reviewed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnowledgeErrorRead"];
                 };
             };
             /** @description Validation Error */
@@ -6073,6 +6667,13 @@ export interface operations {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
+            /** @description A server fault answers 500, with no body the client reads */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     list_findings_api_knowledge_novels__novel_id__findings_get: {
@@ -6106,6 +6707,13 @@ export interface operations {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
+            /** @description A server fault answers 500, with no body the client reads */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     list_novel_relations_api_knowledge_novels__novel_id__relations_get: {
@@ -6136,6 +6744,13 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+            /** @description A server fault answers 500, with no body the client reads */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -6169,6 +6784,13 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+            /** @description A server fault answers 500, with no body the client reads */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -6254,6 +6876,15 @@ export interface operations {
                     "application/json": components["schemas"]["RelationRead"];
                 };
             };
+            /** @description This relation exists already */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnowledgeErrorRead"];
+                };
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -6305,6 +6936,13 @@ export interface operations {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
+            /** @description A server fault answers 500, with no body the client reads */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description The active profile's key cannot be produced */
             503: {
                 headers: {
@@ -6334,6 +6972,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AcceptRead"];
+                };
+            };
+            /** @description Suggestion already reviewed, or a relation that exists already */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnowledgeErrorRead"];
                 };
             };
             /** @description Validation Error */
@@ -8191,6 +8838,15 @@ export interface operations {
                     "application/json": components["schemas"]["SetupResult"];
                 };
             };
+            /** @description The connection's catalogue entry is unknown */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SetupErrorRead"];
+                };
+            };
             /** @description Setup already complete — or the connection's entry is not ready. */
             409: {
                 headers: {
@@ -8200,13 +8856,13 @@ export interface operations {
                     "application/json": components["schemas"]["SetupErrorRead"] | components["schemas"]["SetupNotReadyRead"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Refused by name — field list, refusal sentence, or licence facts. */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["SetupValidationBody"] | components["schemas"]["SetupErrorRead"] | components["schemas"]["SetupLicenseBody"];
                 };
             };
             /** @description The key store cannot take a key */
@@ -8238,6 +8894,24 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DownloadJobRead"];
+                };
+            };
+            /** @description Job not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SetupErrorRead"];
+                };
+            };
+            /** @description Setup already complete */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SetupErrorRead"];
                 };
             };
             /** @description Validation Error */
@@ -8275,13 +8949,31 @@ export interface operations {
                     "application/json": components["schemas"]["app__capabilities__setup__schemas__DownloadAccepted"];
                 };
             };
-            /** @description Validation Error */
+            /** @description The catalogue carries no such entry */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SetupErrorRead"];
+                };
+            };
+            /** @description Setup already complete — or a download already holds the lane */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SetupErrorRead"] | components["schemas"]["SetupJobLaneBusyBody"];
+                };
+            };
+            /** @description Refused by name — field list, or the refusal's sentence. */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["SetupValidationBody"] | components["schemas"]["SetupErrorRead"];
                 };
             };
         };
@@ -9043,6 +9735,13 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+            /** @description A server fault answers 500, with no body the client reads */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

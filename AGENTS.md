@@ -144,20 +144,7 @@ Lane A's E2E leg exists to catch, because it cannot add reachability, and a test
 change adds none either. Neither lane trades the E2E proof, the independent reviewer
 or a gate.
 
-**Lane B's review loop** (2026-11-28, owner decision). The implementer runs the
-full `just verify` for the change's affected scope once, before the first review,
-and records the exact command and its output. One independent reviewer then reads
-the whole diff against `main` at tree hash A: there is no per-task review and no
-second final review. One consolidated fix round answers every `Important` and
-`Nit` finding from that review; nothing is deferred, because the change's scope
-is the whole diff. The fix round produces tree hash B. The scoped re-review reads
-only the diff A→B plus the findings that round answered — one re-review, at most.
-After the fixes, run only the gate that covers what a fix touched: `just check`
-for code, the capability's E2E file or test file for a UI or logic path, the
-static checks for prose alone. A Lane B change commits only after the review is
-green. Evidence is temporary and stays out of the commit:
-`.superpowers/sdd/lane-b-<slug>/` holds tree hashes A and B, the diff A→B, the
-exact commands and output, the review, the fix round and the re-review.
+**Lane B's review loop** — Owner: [REVIEW.md#lane-b](REVIEW.md#lane-b).
 
 **A task is a seam, not a file.** The surface, the code it retires and the E2E leg
 that proves it are one task and one commit: the leg lands with the surface, never

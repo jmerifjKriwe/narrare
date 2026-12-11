@@ -8,6 +8,9 @@ diff.
 
 ## What failure looks like here
 
+Each failure below applies the standing rules — Owner:
+[docs/_shared/CONSTRAINTS.md#the-nine-rules](docs/_shared/CONSTRAINTS.md#the-nine-rules).
+
 - `app/capabilities/<name>/` — a capability imports another capability; a
   user-owned row lacks `user_id` or is read outside the scoped repository; a side
   effect leaves the request's own transaction; user-visible text is not in a
@@ -34,22 +37,16 @@ diff.
   finding, not a style question.
 - A new route, API endpoint, schema change or user-visible surface without its
   E2E leg — the leg lands with the surface, never as a cleanup task at the end.
-- A change that crosses a Lane B limit — more than one capability folder (a pure
-  test-only change across several folders excepted), more than 15 hand-edited files
-  or 400 changed lines, a new route/endpoint/schema/surface — while presenting itself
+- A change that crosses a Lane B limit — Owner:
+  [AGENTS.md#frontend--ui](AGENTS.md#frontend--ui) — while presenting itself
   as Lane B.
-- An E2E suite demanded for, or added to, a maintainer- or developer-only tool
-  (a demo, generator, screenshot/showcase tool, or CI hook). Such a tool has no
-  user-reachable path and owes unit or integration tests. A CI-harness change
-  owes the smoke suite `settings`, not every suite.
+- An E2E suite demanded for, or added to, a maintainer- or developer-only tool —
+  Owner: [docs/_shared/CONSTRAINTS.md#the-nine-rules](docs/_shared/CONSTRAINTS.md#the-nine-rules)
+  (rule 2).
 - A schema change whose model and revision are not in one commit, or whose commit
   does not state why the schema changed.
-- A task that closes with unfinished work from its own scope. Work needed for the
-  agreed behavior, correctness, tests or gates belongs in that change. What remains
-  is filed as `bug` + `severity:` (a defect in shipped behavior) or `enhancement`
-  (a deliberately later improvement with a trigger in its body) before merge;
-  `area:` is mandatory, `kind:` optional, and there is no `follow-up` label. A pure
-  NIT with no effect on behavior, quality or gates is discarded, not filed.
+- A task that closes with unfinished work from its own scope, not filed before
+  merge as `bug` or `enhancement` — Owner: [AGENTS.md#issues](AGENTS.md#issues).
 - A commit of a release-note type (`feat`, `fix`, `perf`, `docs`) without an honest
   `User-visible:` line, or observable work hidden under a hidden type.
 - `--no-verify`, a force push, or an agent commit without the
@@ -68,8 +65,9 @@ diff.
   `uv.lock`, `package-lock.json`.
 - Snapshots, unless the change is about the snapshot.
 - The PR title: it is deliberately not conventional. Do not flag it.
-- A missing E2E for a maintainer- or developer-only tool. It is covered at its
-  own layer; the smoke suite is owed only when the CI harness itself changes.
+- A missing E2E for a maintainer- or developer-only tool — Owner:
+  [docs/_shared/CONSTRAINTS.md#the-nine-rules](docs/_shared/CONSTRAINTS.md#the-nine-rules)
+  (rule 2); it is covered at its own layer.
 
 ## Evidence
 
@@ -103,7 +101,9 @@ diff.
   already posted.
 - The change commits only after this review is green. The implementer ran
   `just verify` once before the first review; after fixes, only the gate covering
-  each fixed path is owed, not a second full `just verify`.
+  each fixed path is owed (`just check` for code, the capability's E2E file or
+  test file for a UI or logic path, the static checks for prose alone), not a
+  second full `just verify`.
 - Evidence lives in `.superpowers/sdd/lane-b-<slug>/` — tree hashes A and B, the
   diff A→B, exact commands and output, review, fix round, re-review — and is not
   committed.

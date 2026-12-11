@@ -12,10 +12,13 @@ from app.capabilities.setup.schemas import (
     DownloadAsk,
     DownloadJobRead,
     SetupErrorRead,
+    SetupJobLaneBusyBody,
+    SetupLicenseBody,
     SetupNotReadyRead,
     SetupRequest,
     SetupResult,
     SetupStatus,
+    SetupValidationBody,
 )
 from app.capabilities.setup.service import AlreadySetUpError, ConnectionRefusedError, SetupService
 from app.kernel.db.session import get_session
@@ -65,9 +68,17 @@ async def status(service: ServiceDep) -> SetupStatus:
     response_model=SetupResult,
     status_code=201,
     responses={
+        404: {
+            "model": SetupErrorRead,
+            "description": "The connection's catalogue entry is unknown",
+        },
         409: {
             "model": SetupErrorRead | SetupNotReadyRead,
             "description": "Setup already complete — or the connection's entry is not ready.",
+        },
+        422: {
+            "model": SetupValidationBody | SetupErrorRead | SetupLicenseBody,
+            "description": "Refused by name — field list, refusal sentence, or licence facts.",
         },
         503: {"model": SetupErrorRead, "description": "The key store cannot take a key"},
     },
@@ -133,6 +144,17 @@ async def complete(payload: SetupRequest, service: ServiceDep) -> SetupResult:
     "/embeddings/{entry_id}/download",
     response_model=DownloadAccepted,
     status_code=202,
+    responses={
+        404: {"model": SetupErrorRead, "description": "The catalogue carries no such entry"},
+        409: {
+            "model": SetupErrorRead | SetupJobLaneBusyBody,
+            "description": "Setup already complete — or a download already holds the lane",
+        },
+        422: {
+            "model": SetupValidationBody | SetupErrorRead,
+            "description": "Refused by name — field list, or the refusal's sentence.",
+        },
+    },
 )
 async def download_embedding_model(
     entry_id: Annotated[str, Path(min_length=1)],
@@ -168,6 +190,10 @@ async def download_embedding_model(
 @router.get(
     "/embeddings/downloads/{job_id}",
     response_model=DownloadJobRead,
+    responses={
+        404: {"model": SetupErrorRead, "description": "Job not found"},
+        409: {"model": SetupErrorRead, "description": "Setup already complete"},
+    },
 )
 async def read_installation_download(job_id: UUID, download: DownloadDep) -> DownloadJobRead:
     """The installation job's state, for the wizard's progress poll.

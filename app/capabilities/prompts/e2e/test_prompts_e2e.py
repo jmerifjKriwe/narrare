@@ -1,5 +1,5 @@
-# The German face's own quotes and dashes are the catalog text these tests
-# assert literally — intentional characters, not confusable typos.
+# The German face's own quotes and dashes in the literals that stay are
+# intentional characters, not confusable typos.
 """The Prompts surface on the real stack (W8 Task 12): the settings area's
 third page, proven over browser, API and Postgres.
 
@@ -39,6 +39,7 @@ from app.capabilities.prompts.e2e.helpers import (
 )
 from app.kernel.testing.a11y import assert_accessible
 from app.kernel.testing.stack import WEB_URL
+from app.kernel.testing.texts import t
 
 if TYPE_CHECKING:
     from app.kernel.testing.stack import Stack
@@ -47,34 +48,34 @@ pytestmark = [pytest.mark.e2e, pytest.mark.timeout(240)]
 
 BASE = WEB_URL
 
-# The catalog's own words, pinned where a leg leans on them (de-DE context).
-HUB_LABEL = "Einstellungen Navigation"
-GLOBAL_STANDARD = "Global: Standard"
-GLOBAL_OVERRIDE = "Global: Eigener Override aktiv"
-ONLY_GLOBAL = "Nur Global gültig (kein Roman-Scope)"
+# Catalog texts by key; parameterized compositions and regexes stay literal (de-DE).
+HUB_LABEL = t("shell.hub.label")
+GLOBAL_STANDARD = t("prompts.catalog.globalStandard")
+GLOBAL_OVERRIDE = t("prompts.catalog.globalOverride")
+ONLY_GLOBAL = t("prompts.catalog.globalOnly")
 INHERITS = "Dead Signal: erbt Global"
 NOVEL_OVERRIDE = "Dead Signal: Eigener Override aktiv"
 BADGE_ONE = "1 roman-spezifischer Override aktiv"
-SCOPE_GLOBAL = "Global (Atelier-Standard)"
+SCOPE_GLOBAL = t("prompts.scope.global")
 THIS_NOVEL = "Dieser Roman: Dead Signal"
 NOVEL_STATE = re.compile(r"Aktuell ist für Dead Signal ein spezifischer Roman-Override angelegt")
-INHERIT_STATE = "Keine lokale Abweichung für diesen Roman definiert."
-DIFF_NONE = "Kein Override gespeichert — in diesem Geltungsbereich trägt der Standard unverändert."
+INHERIT_STATE = t("prompts.editor.inherit.body")
+DIFF_NONE = t("prompts.editor.diff.none")
 REFUSED_SYNTAX = "Speichern abgelehnt: Syntax"
 REFUSED_SYNTAX_LINE = "Die Vorlage bricht bei Zeile 3 ab."
-SAVED = "Gespeichert."
-RESET_QUESTION = "Wirklich zurücksetzen?"
-DIAGNOSTICS = "Diagnostik: Providerfrei gerendert. Kein API-Aufruf, keine Datenübertragung."
-CONTRACT_NONE = "Dieser Schlüssel trägt keinen Kontrakt."
+SAVED = t("prompts.saved")
+RESET_QUESTION = t("prompts.editor.resetConfirm")
+DIAGNOSTICS = t("prompts.preview.diagnostics")
+CONTRACT_NONE = t("prompts.preview.contractNone")
 CONTRACT_FAIL = re.compile(r"Kontrakt verletzt")
 LIVE_WARNING = re.compile(
     r"Vor erstem Lauf: Testdaten werden an deinen konfigurierten Provider übermittelt"
 )
-LIVE_TEST = "Prompt testen"
-LIVE_DONE = "Antwort erhalten"
-FAKE_MARK = "Fake-Treiber"
-FAKE_NOTE = "Der lokale Fake-Treiber antwortet. Kennzeichnung: Fake."
-RATE_LIMITED = "Zu viele Testläufe in kurzer Folge. Bitte kurz warten."
+LIVE_TEST = t("prompts.live.test")
+LIVE_DONE = t("prompts.live.done")
+FAKE_MARK = t("prompts.live.provider.fake")
+FAKE_NOTE = t("prompts.live.provider.fakeNote")
+RATE_LIMITED = t("prompts.live.error.rateLimited")
 COOLDOWN = re.compile(r"Cooldown: \d+ Sekunden")
 NO_CONTEXT = "Keine realen Daten für diesen Test"
 PASSAGES_ZERO = "Passagen: 0"
@@ -181,7 +182,9 @@ def test_the_catalog_marks_the_states_and_the_novel_filter_composes(
     # walks back to the siblings.
     nav = page.get_by_role("navigation", name=HUB_LABEL)
     expect(nav.get_by_role("link")).to_have_count(3)
-    expect(nav.get_by_role("link", name="Prompts")).to_have_attribute("aria-current", "page")
+    expect(nav.get_by_role("link", name=t("shell.hub.prompts"))).to_have_attribute(
+        "aria-current", "page"
+    )
     assert_accessible(page)
 
 
@@ -217,7 +220,7 @@ def test_the_editor_wears_the_scope_chips_the_diff_and_the_legend(
     editor.get_by_test_id("diff-button").click()
     panel = page.get_by_test_id("diff-panel")
     expect(panel.get_by_test_id("diff-override")).to_contain_text("# Umgestimmt")
-    expect(panel.get_by_text("Standard-Vorlage (Global)").first).to_be_visible()
+    expect(panel.get_by_text(t("prompts.editor.diff.bundled")).first).to_be_visible()
     editor.get_by_test_id("diff-close").click()
     expect(page.get_by_test_id("diff-panel")).to_have_count(0)
 

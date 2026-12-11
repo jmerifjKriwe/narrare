@@ -8,7 +8,7 @@
 
 **Tech Stack:** Python 3.14, pytest, pytest-asyncio, pytest-playwright, pytest-xdist, httpx, Playwright, FastAPI, SQLAlchemy async, PostgreSQL + pgvector, Alembic, just, GitHub Actions, Docker.
 
-**Spec:** [docs/superpowers/specs/2026-11-28-capability-aware-gates-design.md](docs/superpowers/specs/2026-11-28-capability-aware-gates-design.md) — Change 2, dependent on Change 1's app-versus-tooling definition.
+**Spec:** [docs/superpowers/specs/2026-11-28-capability-aware-gates-design.md](../specs/2026-11-28-capability-aware-gates-design.md) — Change 2, dependent on Change 1's app-versus-tooling definition.
 
 ## Spec (approved design inline)
 

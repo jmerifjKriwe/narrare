@@ -88,9 +88,13 @@ def interview_copy(locale: str) -> dict[str, tuple[str, str]]:
                 "Eine neue Entität anlegen",
                 "Neue Entität, Typ Objekt: Der Assistent führt weiter.",
             ),
-            "answers": (
-                "Drei Fragen beantworten",
-                "Name, Beschreibung, Beziehung — in eigenen Worten.",
+            "name": (
+                "Das Objekt benennen",
+                "Name eintippen; der Assistent fragt nach seiner Funktion.",
+            ),
+            "complete": (
+                "Vorschlag vervollständigen",
+                "Zweck und Besitzer folgen; der Vorschlag füllt sich.",
             ),
             "review": (
                 "Ein Vorschlag, kein Kanon",
@@ -110,9 +114,13 @@ def interview_copy(locale: str) -> dict[str, tuple[str, str]]:
                 "Start a new entity",
                 "New entity, type Object: the assistant takes it from there.",
             ),
-            "answers": (
-                "Answer three questions",
-                "Name, description, relation, in your own words.",
+            "name": (
+                "Name the object",
+                "Type its name; the assistant asks its purpose.",
+            ),
+            "complete": (
+                "Complete the proposal",
+                "Purpose and owner follow; the proposal fills in.",
             ),
             "review": (
                 "A proposal, not canon yet",
@@ -132,9 +140,13 @@ def interview_copy(locale: str) -> dict[str, tuple[str, str]]:
                 "Créer une nouvelle entité",
                 "Nouvelle entité, type Objet : l'assistant prend le relais.",
             ),
-            "answers": (
-                "Répondre à trois questions",
-                "Nom, description, relation — avec vos propres mots.",
+            "name": (
+                "Nommer l'objet",
+                "Tapez son nom ; l'assistant demande à quoi il sert.",
+            ),
+            "complete": (
+                "Compléter la proposition",
+                "Destination et propriétaire suivent ; la proposition se remplit.",
             ),
             "review": (
                 "Une proposition, pas le canon",
@@ -150,8 +162,13 @@ def interview_copy(locale: str) -> dict[str, tuple[str, str]]:
 
 
 def _node(page: Page, name: str) -> Locator:
-    """One lore-graph node card, addressed by the entity name it shows."""
-    return page.get_by_test_id("graph-node").filter(has_text=name)
+    """One lore-graph node card, addressed by the entity name it shows.
+
+    The card also shows a content snippet, and other entities' snippets name
+    this one in prose — a substring filter matches those cards too. The exact
+    name span inside the card is the one address only the named card carries.
+    """
+    return page.get_by_test_id("graph-node").filter(has=page.get_by_text(name, exact=True))
 
 
 def _union_focus(locators: Sequence[Locator], *, subject: str = "lore-graph node") -> Focus:
@@ -220,17 +237,30 @@ def capture(page: Page, api: httpx.Client, novel_id: str, locale: str) -> Clip:
     composer = page.get_by_test_id("entity-interview-composer").locator("textarea")
     send = page.get_by_test_id("entity-interview-send")
     transcript = page.get_by_test_id("entity-interview-transcript")
-    with recorder.chapter("answers", panel, ready=proposal) as handle:
-        for answer, expected, reply in ANSWERS:
-            handle.type_text(composer, answer)
-            expect(composer).to_have_value(answer)
-            handle.click(send)
-            expect(transcript).to_contain_text(THINKING_BY_LOCALE[locale])
-            expect(transcript).to_contain_text(reply)
-            expect(proposal).to_contain_text(expected)
-            # Keep the newest exchange in the transcript's viewport: the panel is
-            # short and the log scrolls, or the reply below the composer is unseen.
-            transcript.evaluate("element => { element.scrollTop = element.scrollHeight; }")
+
+    def answer_beat(
+        identifier: str, answers: Sequence[tuple[str, str, str]], rest_seconds: float
+    ) -> None:
+        """Type and send one beat's answers; the proposal build stays in frame."""
+        with recorder.chapter(identifier, panel, ready=proposal) as handle:
+            for answer, expected, reply in answers:
+                handle.type_text(composer, answer)
+                expect(composer).to_have_value(answer)
+                handle.click(send)
+                expect(transcript).to_contain_text(THINKING_BY_LOCALE[locale])
+                expect(transcript).to_contain_text(reply)
+                expect(proposal).to_contain_text(expected)
+                # Keep the newest exchange in the transcript's viewport: the panel is
+                # short and the log scrolls, or the reply below the composer is unseen.
+                transcript.evaluate("element => { element.scrollTop = element.scrollHeight; }")
+            # Rest on the reply the beat ends on, so its proposal state is the
+            # chapter's last live frame rather than the thinking latency before it.
+            handle.hold(rest_seconds)
+
+    # The first answer names the entity and draws the assistant's next question;
+    # the remaining answers complete the proposal. Both beats frame the panel.
+    answer_beat("name", ANSWERS[:1], 0.8)
+    answer_beat("complete", ANSWERS[1:], 0.5)
 
     save = page.get_by_test_id("entity-interview-save")
     dialog = page.get_by_test_id("entity-create-dialog")
