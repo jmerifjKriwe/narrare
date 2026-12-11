@@ -238,7 +238,7 @@
   "settings.ai.task.switchHeld": "The model choice is held, not saved yet — complete the output target or it will disappear on reload.",
   "settings.ai.tasks.sub": "Here you delegate the atelier's four core tasks to specific models. Without an assignment a task follows the cascade; with no model configured it reports itself as not configured. The output profile sets the length target of the inference.",
   "settings.appearance.heading": "Language & appearance",
-  "settings.appearance.sub": "Options that take effect at once, for typography and surface.",
+  "settings.appearance.sub": "Options that take effect at once, for language and colour.",
   "settings.atelier.canon.badge": "Level {n} of 5",
   "settings.atelier.canon.badgeNamed": "Level {n} of 5 · {name}",
   "settings.atelier.canon.balanced": "Balanced",

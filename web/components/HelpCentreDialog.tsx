@@ -51,10 +51,22 @@ type BodyState = Readonly<
   | { key: string; error: true }
 >;
 
-/** The group heading for a capability id from the registry: the id's own
- *  word, capitalised — a data label like the topic titles, not shell copy. */
-function groupLabel(capability: string): string {
-  return capability.charAt(0).toUpperCase() + capability.slice(1);
+/** The group-heading keys for the registry's capabilities: dialog chrome,
+ *  so the headings speak the interface language like the rest of the dialog
+ *  (not the English identifiers the registry carries). A capability with no
+ *  key yet falls back to its id until its heading joins the catalogs. */
+const GROUP_LABEL_KEYS = {
+  knowledge: "shell.help.group.knowledge",
+  planning: "shell.help.group.planning",
+  prompts: "shell.help.group.prompts",
+  settings: "shell.help.group.settings",
+  setup: "shell.help.group.setup",
+  writing: "shell.help.group.writing",
+} as const;
+
+function groupLabel(capability: string, t: ReturnType<typeof useTranslation>): string {
+  const key = GROUP_LABEL_KEYS[capability as keyof typeof GROUP_LABEL_KEYS];
+  return key !== undefined ? t(key) : capability;
 }
 
 export function HelpCentreDialog({
@@ -235,7 +247,7 @@ export function HelpCentreDialog({
               {groups.map(([capability, groupTopics]) => (
                 <div key={capability} className="mb-4 last:mb-0">
                   <h3 className="mb-1.5 px-2.5 text-meta font-semibold uppercase tracking-wider text-muted">
-                    {groupLabel(capability)}
+                    {groupLabel(capability, t)}
                   </h3>
                   <ul className="space-y-0.5">
                     {groupTopics.map((topic) => {

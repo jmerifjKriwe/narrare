@@ -263,6 +263,17 @@ describe("HelpCentreDialog — the topic list", () => {
     expect(hint.closest("[lang]")).toBe(document.documentElement);
   });
 
+  it("under de the capability group headings are German catalog words, not English identifiers", async () => {
+    applyLocale("de");
+    renderDialog("help-centre");
+
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByRole("heading", { name: "Wissen" })).toBeTruthy();
+    expect(within(dialog).getByRole("heading", { name: "Schreiben" })).toBeTruthy();
+    expect(within(dialog).queryByText("Knowledge")).toBeNull();
+    expect(within(dialog).queryByText("Writing")).toBeNull();
+  });
+
   it("a surface without topics says so instead of showing an empty list", async () => {
     renderDialog("no-such-surface");
 

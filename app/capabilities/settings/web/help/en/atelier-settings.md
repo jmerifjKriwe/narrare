@@ -11,7 +11,7 @@ order: 10
 
 ### Language & appearance
 
-**Interface language** takes effect at once ("The change applies at once"), or follows the browser ("Follow the browser (language detection at start)"); the active language is badged **Active**. Under **Colour & contrast** you choose **Light (parchment)**, **Dark (ink)** or the **System default**, and typography options take effect immediately as well.
+**Interface language** takes effect at once ("The change applies at once"), or follows the browser ("Follow the browser (language detection at start)"); the active language is badged **Active**. Under **Colour & contrast** you choose **Light (parchment)**, **Dark (ink)** or the **System default**.
 
 ### Author profile
 
