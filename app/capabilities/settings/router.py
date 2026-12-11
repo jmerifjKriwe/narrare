@@ -84,6 +84,7 @@ from app.capabilities.settings.schemas import (
     EmbeddingProbeRequest,
     EmbeddingProfileCreate,
     EmbeddingProfileRead,
+    EmbeddingProfileSnapshotBody,
     EmbeddingProfileUpdate,
     EmbeddingTestResult,
     JobLaneBusyBody,
@@ -456,7 +457,14 @@ async def list_models(service: ModelServiceDep) -> list[ModelRead]:
     return [_masked(profile, provider.name, states[profile.id]) for profile, provider in pairs]
 
 
-@router.post("/models", response_model=ModelRead, status_code=201)
+@router.post(
+    "/models",
+    response_model=ModelRead,
+    status_code=201,
+    responses={
+        409: {"model": DefaultProfileBody, "description": "The default create lost its race"}
+    },
+)
 async def create_model(payload: ModelCreate, service: ModelServiceDep) -> ModelRead:
     """Store one model under one of the user's providers; the first is the default."""
     try:
@@ -470,7 +478,8 @@ async def create_model(payload: ModelCreate, service: ModelServiceDep) -> ModelR
     "/models/{model_id}",
     response_model=ModelRead,
     responses={
-        409: {"model": DefaultProfileBody, "description": "The default handover lost its race"}
+        404: {"model": SettingsErrorRead, "description": "Profile not found"},
+        409: {"model": DefaultProfileBody, "description": "The default handover lost its race"},
     },
 )
 async def update_model(model_id: UUID, payload: ModelUpdate, service: ModelServiceDep) -> ModelRead:
@@ -485,7 +494,11 @@ async def update_model(model_id: UUID, payload: ModelUpdate, service: ModelServi
 @router.delete(
     "/models/{model_id}",
     status_code=204,
-    responses={500: {"description": "A server fault answers 500, with no body the client reads"}},
+    responses={
+        404: {"model": SettingsErrorRead, "description": "Profile not found"},
+        409: {"model": DefaultProfileBody, "description": "The default model cannot be deleted"},
+        500: {"description": "A server fault answers 500, with no body the client reads"},
+    },
 )
 async def delete_model(model_id: UUID, service: ModelServiceDep) -> None:
     """Delete a non-default model; its assignments cascade with it."""
@@ -495,7 +508,11 @@ async def delete_model(model_id: UUID, service: ModelServiceDep) -> None:
         raise _profile_errors(error) from None
 
 
-@router.post("/models/{model_id}/test", response_model=ModelTestResult)
+@router.post(
+    "/models/{model_id}/test",
+    response_model=ModelTestResult,
+    responses={404: {"model": SettingsErrorRead, "description": "Profile not found"}},
+)
 async def test_model(model_id: UUID, service: ModelServiceDep) -> ModelTestResult:
     """One cheap completion through the model's provider, audited as settings.test."""
     try:
@@ -528,7 +545,17 @@ async def list_presets(service: ProviderServiceDep) -> list[PresetRead]:
     return service.presets()
 
 
-@router.post("/providers", response_model=ProviderCreated, status_code=201)
+@router.post(
+    "/providers",
+    response_model=ProviderCreated,
+    status_code=201,
+    responses={
+        503: {
+            "model": SettingsErrorRead,
+            "description": "The key store cannot take or produce a key",
+        }
+    },
+)
 async def create_provider(payload: ProviderCreate, service: ProviderServiceDep) -> ProviderCreated:
     """Store one provider endpoint; the full key returns once."""
     try:
@@ -571,7 +598,17 @@ async def probe_provider_endpoint(
     return ProviderProbeResult(ok=outcome.ok, latency_ms=outcome.latency_ms, error=outcome.error)
 
 
-@router.patch("/providers/{provider_id}", response_model=ProviderRead)
+@router.patch(
+    "/providers/{provider_id}",
+    response_model=ProviderRead,
+    responses={
+        404: {"model": SettingsErrorRead, "description": "Provider not found"},
+        503: {
+            "model": SettingsErrorRead,
+            "description": "The key store cannot take or produce a key",
+        },
+    },
+)
 async def update_provider(
     provider_id: UUID, payload: ProviderUpdate, service: ProviderServiceDep
 ) -> ProviderRead:
@@ -701,7 +738,16 @@ async def put_assignment(
     )
 
 
-@router.get("/tasks", response_model=list[TaskEffectiveRead])
+@router.get(
+    "/tasks",
+    response_model=list[TaskEffectiveRead],
+    responses={
+        502: {
+            "model": SettingsErrorRead,
+            "description": "A provider key its tier cannot produce fails the read by name",
+        }
+    },
+)
 async def list_tasks(service: ModelServiceDep) -> list[TaskEffectiveRead]:
     """The effective provider per known task key, for the page's task list.
 
@@ -847,7 +893,17 @@ async def list_embedding_profiles(service: EmbeddingServiceDep) -> list[Embeddin
     return [_embedding_masked(profile, count) for profile, count in await service.list()]
 
 
-@router.post("/embedding-profiles", response_model=EmbeddingProfileRead, status_code=201)
+@router.post(
+    "/embedding-profiles",
+    response_model=EmbeddingProfileRead,
+    status_code=201,
+    responses={
+        503: {
+            "model": SettingsErrorRead,
+            "description": "The key store cannot take or produce a key",
+        }
+    },
+)
 async def create_embedding_profile(
     payload: EmbeddingProfileCreate, service: EmbeddingServiceDep
 ) -> EmbeddingProfileRead:
@@ -924,7 +980,25 @@ async def probe_embedding_endpoint(
     )
 
 
-@router.patch("/embedding-profiles/{profile_id}", response_model=EmbeddingProfileRead)
+@router.patch(
+    "/embedding-profiles/{profile_id}",
+    response_model=EmbeddingProfileRead,
+    responses={
+        404: {"model": SettingsErrorRead, "description": "Profile not found"},
+        409: {
+            "model": EmbeddingDeleteGuardBody,
+            "description": "Documents still embed with this profile",
+        },
+        422: {
+            "model": SettingsValidationBody | EmbeddingProfileSnapshotBody,
+            "description": "A framework field list or a refused snapshot column",
+        },
+        503: {
+            "model": SettingsErrorRead,
+            "description": "The key store cannot take or produce a key",
+        },
+    },
+)
 async def update_embedding_profile(
     profile_id: UUID, payload: EmbeddingProfileUpdate, service: EmbeddingServiceDep
 ) -> EmbeddingProfileRead:
