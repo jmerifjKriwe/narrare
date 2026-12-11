@@ -1,4 +1,4 @@
-import { createRoute, redirect } from "@tanstack/react-router";
+import { createRoute, redirect, type AnyRoute } from "@tanstack/react-router";
 import { lazy } from "react";
 
 import { queryClient } from "@shell/lib/query";
@@ -14,6 +14,10 @@ const ShelfPage = lazy(async () => {
 const WorkspacePage = lazy(async () => {
   const page = await import("./WorkspacePage");
   return { default: page.WorkspacePage };
+});
+const ChatDock = lazy(async () => {
+  const face = await import("./chat/ChatDock");
+  return { default: face.ChatDock };
 });
 
 /**
@@ -71,6 +75,19 @@ const novelRoute = createRoute({
 // (a `Route[]` annotation or satisfies) degrades createRoute's inference to
 // `any` paths, and with it the router's checked `to=` props.
 export const routes = [homeRoute, novelRoute] as const;
+
+// The dock convention (mirror knowledge's export): the generated dock
+// registry reads exactly one path literal from this export and parents
+// the factory at the workspace route. Path "narratrix" under
+// /novels/$novelId mounts the free chat in the workspace's dock column.
+export const dockRoutes = [
+  <Parent extends AnyRoute>(parent: Parent) =>
+    createRoute({
+      getParentRoute: () => parent,
+      path: "narratrix",
+      component: ChatDock,
+    }),
+] as const;
 
 // The workspace convention (scripts/generate_capabilities.py): the shell's
 // chrome reads the route id from the generated leaf (web/lib/generated/

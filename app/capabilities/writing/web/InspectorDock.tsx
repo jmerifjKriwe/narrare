@@ -19,9 +19,8 @@
  * - Cover miniature: the ONE real card — the cover system's miniature,
  *   the book's own target_words, word_count and the derived progress
  *   (the shelf's floored-percent rule, never the draft's 4 %).
- * - Foot: the assistant chip (⌘J / Ctrl+J, #1023) disabled with the
- *   canonical status note
- *   (INTERIM #869 — the chat wave owns the composer) and the
+ * - Foot: the assistant chip (⌘J / Ctrl+J, #1023) is the real door to
+ *   the writing dock row (the chat wave, #869) and the
  *   Workspace-Layout tune disabled with the same note in its parenthetical
  *   (INTERIM #881 — light wins over the dark's enabled button).
  *
@@ -238,13 +237,18 @@ export function InspectorDock({ novel }: { novel: Novel }) {
         </div>
       </div>
 
-      {/* The dock foot — INTERIM #869 (⌘J, the chat wave) and #881 (the
-          layout tune). The chips keep their geometry and their marks. */}
+      {/* The dock foot — the ⌘J door (#869, the chat wave) and the layout
+          tune (INTERIM #881). The chips keep their geometry and marks. */}
       <div data-testid="dock-foot" className="shrink-0 space-y-2 border-t border-border bg-panel/70 p-3">
         <div className="flex items-center justify-between gap-1.5">
-          <div
-            aria-disabled="true"
-            className="flex flex-1 cursor-not-allowed select-none items-center justify-between rounded border border-border/70 bg-surface-container-low/50 px-2.5 py-1.5 text-muted opacity-60"
+          <button
+            type="button"
+            aria-keyshortcuts={mac ? "Meta+J" : "Control+J"}
+            onClick={() => {
+              const writingDock = docks.find((dock) => dock.id === "writing");
+              if (writingDock) void navigate({ to: writingDock.path, params: { novelId: novel.id } });
+            }}
+            className={"flex flex-1 items-center justify-between rounded border border-border bg-surface-container-low px-2.5 py-1.5 text-muted transition-colors hover:text-foreground " + FOCUS}
           >
             <div className="flex items-center gap-1.5">
               {/* The keycap carries the shortcut as its accessible name —
@@ -263,10 +267,7 @@ export function InspectorDock({ novel }: { novel: Novel }) {
               </kbd>
               <span className="text-meta">{t("writing.workspace.dock.assistant")}</span>
             </div>
-            <span data-testid="dock-soon-badge" className="rounded bg-surface-container-low px-1 py-0.5 font-mono text-[9px] uppercase tracking-wider text-muted">
-              {t("writing.workspace.dock.soon")}
-            </span>
-          </div>
+          </button>
           <button
             type="button"
             disabled

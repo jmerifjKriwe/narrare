@@ -71,10 +71,7 @@ const FUTURE_PROMISE =
 describe("the dock status notes speak to the reader", () => {
   it("are status-only in every catalog, never a future promise", () => {
     for (const locale of ["en", "de", "fr"] as const) {
-      for (const key of [
-        "writing.workspace.dock.soon",
-        "writing.workspace.dock.layoutNote",
-      ] as const) {
+      for (const key of ["writing.workspace.dock.layoutNote"] as const) {
         const note = merged[locale][key];
         expect(note).toBe(STATUS_NOTE[locale]);
         expect(note).not.toMatch(FUTURE_PROMISE);
@@ -210,12 +207,23 @@ describe("the dock's geometry after the knowledge retirement", () => {
     expect(screen.queryByText("Permafrost Station 7")).toBeNull();
   });
 
-  it("the foot's assistant chip and layout tune stay disabled with their marks (#869, #881)", async () => {
-    await renderDock();
+  it("the foot's assistant chip is the real door; the layout tune stays disabled (#869, #881)", async () => {
+    const router = await renderDock();
     const foot = screen.getByTestId("dock-foot");
-    const assistant = within(foot).getByText(de["writing.workspace.dock.assistant"]);
-    expect(assistant.closest("[aria-disabled='true']")).not.toBeNull();
-    expect(within(foot).getByText(de["writing.workspace.dock.soon"])).toBeTruthy();
+    const chip = within(foot).getByRole("button", { name: /KI-Assistent/ });
+    expect(chip.hasAttribute("aria-disabled")).toBe(false);
+    expect(chip.hasAttribute("disabled")).toBe(false);
+    expect(screen.queryByTestId("dock-soon-badge")).toBeNull();
+    expect(chip.getAttribute("aria-keyshortcuts")).toBe("Control+J");
+    // The door navigates through the registry's writing row — never a literal.
+    const writingDock = docks.find((dock) => dock.id === "writing");
+    expect(writingDock).toBeTruthy();
+    fireEvent.click(chip);
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe(
+        `/novels/${novelRow().id}/${writingDock?.path.split("/").pop() as string}`,
+      ),
+    );
     const layout = within(foot).getByRole("button", { name: de["writing.workspace.dock.layout"] });
     expect(layout.hasAttribute("disabled")).toBe(true);
     expect(layout.getAttribute("title")).toContain(de["writing.workspace.dock.layoutNote"]);
@@ -302,11 +310,12 @@ describe("the remaining interims speak their child issue's own language", () => 
     expect(layout.getAttribute("title")).toBe("Workspace-Layout (Noch nicht verfügbar.)");
   });
 
-  it("the assistant chip carries the status mark and the platform's real shortcut (#869, #1023)", async () => {
+  it("the assistant chip is the door and carries the platform's real shortcut (#869, #1023)", async () => {
     await renderDock();
     const foot = screen.getByTestId("dock-foot");
-    expect(within(foot).getByText("Noch nicht verfügbar.")).toBeTruthy();
+    expect(screen.queryByTestId("dock-soon-badge")).toBeNull();
     expect(within(foot).getByText("KI-Assistent")).toBeTruthy();
+    expect(within(foot).getByRole("button", { name: /KI-Assistent/ }).getAttribute("aria-keyshortcuts")).toBe("Control+J");
     // Off Apple platforms the cap names the Ctrl key it means — the visible
     // ink and the accessible name agree, and no U+2318 is rendered.
     const keycap = within(foot).getByRole("img", { name: "Ctrl+J" });
@@ -327,6 +336,7 @@ describe("the remaining interims speak their child issue's own language", () => 
     // The keycap's accessible name keeps the command modifier; the visible
     // ink is the app's SVG plus the bundled mono J, and no U+2318 text.
     const keycap = within(foot).getByRole("img", { name: "⌘J" });
+    expect(within(foot).getByRole("button", { name: /KI-Assistent/ }).getAttribute("aria-keyshortcuts")).toBe("Meta+J");
     expect(keycap.tagName).toBe("KBD");
     const command = keycap.querySelector("svg");
     expect(command).toBeTruthy();
@@ -446,7 +456,8 @@ describe("the dock speaks du-tone in every catalog — no German fallback", () =
     const badge = await screen.findByTestId("dock-findings-badge");
     await waitFor(() => expect(badge.getAttribute("aria-label")).toBe("1 open finding"));
     const foot = screen.getByTestId("dock-foot");
-    expect(within(foot).getByText(en["writing.workspace.dock.soon"])).toBeTruthy();
+    expect(screen.queryByTestId("dock-soon-badge")).toBeNull();
+    expect(within(foot).getByRole("button", { name: /AI Assistant/ })).toBeTruthy();
     expect(within(foot).getByRole("button", { name: "Workspace layout" }).getAttribute("title")).toBe(
       "Workspace layout (Not available yet.)",
     );
@@ -468,7 +479,8 @@ describe("the dock speaks du-tone in every catalog — no German fallback", () =
     const badge = await screen.findByTestId("dock-findings-badge");
     await waitFor(() => expect(badge.getAttribute("aria-label")).toBe("1 constat ouvert"));
     const foot = screen.getByTestId("dock-foot");
-    expect(within(foot).getByText("Pas encore disponible.")).toBeTruthy();
+    expect(screen.queryByTestId("dock-soon-badge")).toBeNull();
+    expect(within(foot).getByRole("button", { name: /Assistant IA/ })).toBeTruthy();
     expect(
       within(foot).getByRole("button", { name: "Disposition de l'espace" }).getAttribute("title"),
     ).toBe("Disposition de l'espace (Pas encore disponible.)");

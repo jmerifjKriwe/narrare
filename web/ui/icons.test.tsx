@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
  * The icon set's contract, pinned as records rather than single samples:
- * `icons` carries exactly the seventy names (the wave's whole vocabulary
+ * `icons` carries exactly the seventy-one names (the wave's whole vocabulary
  * — a name that drifts in or out breaks a P9 consumer), and every one of
  * them renders through `Icon` as the same hidden 16×16 svg — stroked in
  * the ink around it, filled with nothing, sized by `size` alone. The
@@ -14,7 +14,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { Icon, icons, type IconName } from "./icons";
 
 /**
- * The seventy names, verbatim: the set is exactly this and no more.
+ * The seventy-one names, verbatim: the set is exactly this and no more.
  *
  * The first twenty are the app's own vocabulary (the library, the
  * editor, the knowledge base, the chat, the settings, the shell's
@@ -44,6 +44,7 @@ const THE_SET = [
   "write",
   "knowledge",
   "chat",
+  "writing",
   "settings",
   "focus",
   "railHide",
@@ -322,7 +323,7 @@ function geometryValues(svg: SVGSVGElement): number[] {
 afterEach(cleanup);
 
 describe("icons", () => {
-  it("carries exactly the seventy names of the set, verbatim", () => {
+  it("carries exactly the seventy-one names of the set, verbatim", () => {
     expect(Object.keys(icons).sort()).toEqual([...THE_SET].sort());
   });
 
@@ -357,10 +358,10 @@ describe("icons", () => {
     ).toEqual([]);
   });
 
-  it("keeps all seventy drawings distinct — cross dismisses, close folds a panel", () => {
+  it("keeps all seventy-one drawings distinct — cross dismisses, close folds a panel", () => {
     // cross and close must never converge on the same ✕: a dismissal drops
     // content, a close folds a panel away — and no two names may share a drawing.
-    expect(new Set(THE_SET.map((name) => JSON.stringify(icons[name]))).size).toBe(70);
+    expect(new Set(THE_SET.map((name) => JSON.stringify(icons[name]))).size).toBe(71);
     expect(icons.close).not.toEqual(icons.cross);
   });
 

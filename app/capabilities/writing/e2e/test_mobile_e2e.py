@@ -44,7 +44,7 @@ BASE = WEB_URL
 PROSE = t("writing.workspace.editor.proseLabel")
 
 EXPLORER = 'aside[aria-label="Manuskript-Explorer"]'
-DOCK = 'aside[aria-label="Inspektor"]'
+DOCK = f'aside[aria-label="{t("writing.workspace.dock.label")}"]'
 
 
 def _seed() -> str:

@@ -85,12 +85,14 @@
  * the states sheet's skeleton, error in its honest retry card (#887's
  * fictional offline claim never ships).
  */
-import { getRouteApi, useBlocker, useNavigate } from "@tanstack/react-router";
+import { getRouteApi, useBlocker, useChildMatches, useNavigate } from "@tanstack/react-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { Chapter, Scene } from "@shell/lib/api/client";
 import { type MessageKey, useTranslation } from "@shell/lib/i18n";
+import { docks } from "@shell/lib/generated/docks";
 import { usePageTitle } from "@shell/lib/pageTitle";
+import { isMac } from "@shell/lib/platform";
 import { useShellOverlaysOpen } from "@shell/lib/shellOverlays";
 import { Icon } from "@shell/ui/icons";
 import { useModalKeys } from "@shell/ui/modalKeys";
@@ -108,6 +110,7 @@ import { BookSettings } from "./BookSettings";
 import { EditorColumn } from "./EditorColumn";
 import { ExplorerColumn } from "./ExplorerColumn";
 import { GoalSetterDialog } from "./GoalSetter";
+import { ChatHost } from "./chat/ChatDock";
 import { InspectorDock } from "./InspectorDock";
 import { DeleteTreeDialog, TreeEditDialog } from "./TreeDialogs";
 import type { SceneSplitRequest } from "./SceneSplit";
@@ -539,6 +542,41 @@ export function WorkspacePage() {
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [requestZenEntry, requestZenExit]);
+
+  // The chat door's keybinding (⌘J / Ctrl+J, #869): toggles to/from the
+  // writing dock row, looked up in the registry — never a literal path.
+  // It stands down while a dialog, guard or shell overlay owns the
+  // foreground (the same overlayRef the zen keys read) and while the
+  // writer types in a field; hiding only unmounts the face, never the
+  // host's stream above the route.
+  const childMatches = useChildMatches();
+  const chatActiveRef = useRef(false);
+  chatActiveRef.current = childMatches.some(
+    (match) => match.routeId === docks.find((dock) => dock.id === "writing")?.path,
+  );
+  useEffect(() => {
+    function onChatKey(event: KeyboardEvent) {
+      if (event.repeat || zenTransitionRef.current || zenRef.current) return;
+      if (overlayRef.current) return;
+      const target = event.target;
+      if (target instanceof HTMLElement && (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName))) return;
+      const mac = isMac();
+      const chord = mac
+        ? event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey
+        : event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey;
+      if (!chord || event.key.toLowerCase() !== "j") return;
+      const writingDock = docks.find((dock) => dock.id === "writing");
+      if (!writingDock) return;
+      event.preventDefault();
+      void navigate(
+        chatActiveRef.current
+          ? { to: "/novels/$novelId", params: { novelId } }
+          : { to: writingDock.path, params: { novelId } },
+      );
+    }
+    document.addEventListener("keydown", onChatKey);
+    return () => document.removeEventListener("keydown", onChatKey);
+  }, [navigate, novelId]);
 
   // The one guard, two triggers: a blocked route leave or a failed switch.
   // „Bleiben" resets the leave; „Verwerfen und verlassen" drops the draft
@@ -1176,7 +1214,9 @@ export function WorkspacePage() {
                 </button>
               </div>
               <div className="flex min-h-0 flex-1 lg:h-full">
-                <InspectorDock novel={novel.data} />
+                <ChatHost key={novelId} novelId={novelId}>
+                  <InspectorDock novel={novel.data} />
+                </ChatHost>
               </div>
             </div>
           </div>

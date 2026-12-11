@@ -1,0 +1,484 @@
+"""The free chat in the workspace dock on the real stack (stage 1, spec §8.12).
+
+The browser drives the real dock: the ⌘J door, a sourced answer streaming
+sources-above then landing sources-below, stop with its restored question,
+background running across tab switches and hides, one question with two
+answers under regenerate, the conversations list with lazy rows and an
+ended read-only face, the ai-disabled failure face and its retry, mode
+isolation on the chat side, and the long answer scrolling under a pinned
+composer. The fake providers are the one permitted boundary fake; every
+face clears the axe WCAG A/AA floor, light and dark.
+"""
+
+import re
+from typing import TYPE_CHECKING
+from uuid import uuid4
+
+import httpx
+import pytest
+from playwright.sync_api import Locator, Page, expect
+
+from app.capabilities.writing.e2e.helpers import (
+    DATABASE,
+    create_chapter,
+    create_novel,
+    set_ai_disabled,
+    set_theme,
+    upload_passage,
+    workspace_url,
+    write_scene,
+)
+from app.kernel.testing.a11y import assert_accessible
+from app.kernel.testing.db_rows import rows
+from app.kernel.testing.stack import API_URL
+from app.kernel.testing.texts import t
+
+if TYPE_CHECKING:
+    from app.kernel.testing.stack import Stack
+
+pytestmark = [pytest.mark.e2e, pytest.mark.timeout(180)]
+
+PROSE = t("writing.workspace.editor.proseLabel")
+PLACEHOLDER = t("writing.chat.placeholder")
+LOG = "chat-transcript"
+
+
+def _seed() -> str:
+    """One book with one scene; return the novel id."""
+    novel = create_novel("Das Dock-Buch")
+    chapter = create_chapter(str(novel["id"]), "Ankunft")
+    write_scene(str(chapter["id"]), "Der Nebel kam von See.", title="Die Szene")
+    return str(novel["id"])
+
+
+def _passage(token: str, words: int = 16) -> str:
+    """One corpus passage of at least ``words`` words, single-line, carrying
+    the token the question shares with it (the fake answers the first
+    source line, in four-word pieces)."""
+    base = (
+        "Der Leuchtturmwaerter zaehlte " + token + " Boote im Hafen und notierte "
+        "jede Ankunft sorgfaeltig im Logbuch der Station"
+    )
+    text = base
+    filler = " und pruefte die Liste gegen das Schichtbuch"
+    while len(text.split()) < words:
+        text += filler
+    return text + "."
+
+
+def _question(token: str) -> str:
+    return f"Wo zaehlte der Leuchtturmwaerter die {token} Boote?"
+
+
+def _open_workspace(page: Page, novel_id: str) -> None:
+    page.goto(workspace_url(novel_id))
+    expect(page.get_by_role("textbox", name=PROSE)).to_be_visible()
+
+
+def _open_chat(page: Page) -> Locator:
+    chip = page.get_by_role("button", name=re.compile(t("writing.workspace.dock.assistant")))
+    expect(chip).to_be_visible()
+    chip.click()
+    log = page.get_by_test_id(LOG)
+    expect(log).to_be_visible()
+    return log
+
+
+def _send(page: Page, question: str) -> Locator:
+    composer = page.get_by_label(PLACEHOLDER, exact=True)
+    composer.fill(question)
+    page.get_by_role("button", name=t("writing.chat.send")).click()
+    return composer
+
+
+def _first_words(text: str) -> str:
+    return " ".join(text.split()[:3])
+
+
+def _bubble(page: Page, text: str) -> Locator:
+    return page.get_by_test_id(LOG).locator("[role='status']", has_text=text).last
+
+
+def _above(upper: Locator, lower: Locator) -> None:
+    upper_box = upper.bounding_box()
+    lower_box = lower.bounding_box()
+    assert upper_box is not None and lower_box is not None
+    assert upper_box["y"] < lower_box["y"]
+
+
+def _below(upper: Locator, lower: Locator) -> None:
+    upper_box = upper.bounding_box()
+    lower_box = lower.bounding_box()
+    assert upper_box is not None and lower_box is not None
+    assert upper_box["y"] > lower_box["y"]
+
+
+def _question_count(page: Page, question: str) -> int:
+    return page.get_by_test_id(LOG).inner_text().count(question)
+
+
+def test_the_door_streams_sources_above_then_lands_them_below(page: Page, installed: Stack) -> None:
+    """Items 1, 2, 6, 9 (+ dark): tabs and the real door, sources above the
+    streaming answer and below the finished one, the conversation
+    surviving a reload, and the audit row committed before done."""
+    novel_id = _seed()
+    token = uuid4().hex[:8]
+    passage = _passage(token)
+    upload_passage(f"Quelle-{token}.md", passage)
+    question = _question(token)
+
+    _open_workspace(page, novel_id)
+    expect(page.get_by_role("button", name=t("knowledge.dockTitle"))).to_be_visible()
+    expect(page.get_by_role("button", name=t("writing.dockTitle"))).to_be_visible()
+    expect(page.get_by_test_id("dock-soon-badge")).to_have_count(0)
+
+    log = _open_chat(page)
+    expect(log).to_contain_text(t("writing.chat.empty"))
+    assert_accessible(page)
+
+    # The keybinding hides and reopens the same face.
+    page.keyboard.press("Control+j")
+    expect(page.get_by_test_id(LOG)).to_have_count(0)
+    page.keyboard.press("Control+j")
+    expect(page.get_by_test_id(LOG)).to_be_visible()
+
+    _send(page, question)
+    sources = page.get_by_test_id("chat-sources")
+    expect(sources).to_be_visible(timeout=15_000)
+    # Item 2's pre-delta moment: the sources block stands while the answer
+    # is still thinking — no status bubble carries answer text yet.
+    expect(page.get_by_text(t("writing.chat.thinking"))).to_be_visible()
+    expect(
+        page.get_by_test_id(LOG).locator("[role='status']", has_text=_first_words(passage))
+    ).to_have_count(0)
+    expect(page.get_by_role("button", name=re.compile(t("writing.chat.stop")))).to_be_visible()
+    expect(log).to_contain_text(_first_words(passage), timeout=15_000)
+    _above(sources, _bubble(page, _first_words(passage)))
+    assert_accessible(page)
+
+    expect(page.get_by_test_id("chat-regenerate")).to_be_visible(timeout=30_000)
+    _below(sources, _bubble(page, passage))
+    assert_accessible(page)
+
+    audit = rows(
+        DATABASE,
+        "SELECT status, task_key, prompt_key FROM llm_calls WHERE prompt_key = 'chat.free-chat'",
+    )
+    assert audit == [("ok", "chat.ask", "chat.free-chat")]
+
+    page.reload()
+    expect(page.get_by_test_id(LOG)).to_contain_text(passage, timeout=15_000)
+    assert _question_count(page, question) == 1
+    assert_accessible(page)
+
+    # The dark faces ride the same contract.
+    set_theme("dark")
+    page.reload()
+    expect(page.locator("html")).to_have_attribute("data-theme", "dark", timeout=15_000)
+    expect(page.get_by_test_id("chat-regenerate")).to_be_visible()
+    assert_accessible(page)
+    _send(page, f"Und wo notierte er die {token} Boote laut Logbuch?")
+    expect(page.get_by_test_id("chat-sources")).to_be_visible(timeout=15_000)
+    assert_accessible(page)
+    expect(page.get_by_test_id("chat-regenerate")).to_be_visible(timeout=60_000)
+    assert_accessible(page)
+
+
+def test_stop_keeps_the_partial_and_the_reload_restores_only_the_question(
+    page: Page, installed: Stack
+) -> None:
+    """Item 3 (+ the reload half of 4): stop leaves the marked partial and
+    the question; after a reload the partial is gone, the question stands
+    in the composer, and nothing was stored. A reload mid-stream behaves
+    the same."""
+    novel_id = _seed()
+    token = uuid4().hex[:8]
+    passage = _passage(token)
+    upload_passage(f"Quelle-{token}.md", passage)
+    question = _question(token)
+
+    _open_workspace(page, novel_id)
+    log = _open_chat(page)
+    composer = _send(page, question)
+    expect(page.get_by_test_id("chat-sources")).to_be_visible(timeout=15_000)
+    expect(log).to_contain_text(_first_words(passage), timeout=15_000)
+
+    page.get_by_role("button", name=re.compile(t("writing.chat.stop"))).click()
+    expect(page.get_by_test_id("chat-stopped-mark")).to_contain_text(t("writing.chat.stoppedMark"))
+    expect(composer).to_have_value(question)
+    assert_accessible(page)
+    assert rows(DATABASE, "SELECT count(*) FROM assistant_turns") == [(0,)]
+
+    page.reload()
+    expect(page.get_by_test_id("chat-stopped-mark")).to_have_count(0)
+    expect(page.get_by_label(PLACEHOLDER, exact=True)).to_have_value(question, timeout=15_000)
+    assert _first_words(passage) not in page.get_by_test_id(LOG).inner_text()
+    assert rows(DATABASE, "SELECT count(*) FROM assistant_turns") == [(0,)]
+
+    # Reload mid-stream: the unfinished answer vanishes from the transcript;
+    # the question waits in the composer.
+    page.get_by_role("button", name=t("writing.chat.send")).click()
+    expect(page.get_by_test_id(LOG)).to_contain_text(_first_words(passage), timeout=15_000)
+    page.reload()
+    assert _first_words(passage) not in page.get_by_test_id(LOG).inner_text()
+    expect(page.get_by_label(PLACEHOLDER, exact=True)).to_have_value(question, timeout=15_000)
+    assert rows(DATABASE, "SELECT count(*) FROM assistant_turns") == [(0,)]
+
+    # The stopped face under the dark theme (porting note 12): same flow.
+    set_theme("dark")
+    page.reload()
+    expect(page.locator("html")).to_have_attribute("data-theme", "dark", timeout=15_000)
+    expect(page.get_by_label(PLACEHOLDER, exact=True)).to_have_value(question, timeout=15_000)
+    page.get_by_role("button", name=t("writing.chat.send")).click()
+    expect(page.get_by_test_id(LOG)).to_contain_text(_first_words(passage), timeout=15_000)
+    page.get_by_role("button", name=re.compile(t("writing.chat.stop"))).click()
+    expect(page.get_by_test_id("chat-stopped-mark")).to_contain_text(t("writing.chat.stoppedMark"))
+    assert_accessible(page)
+
+
+def test_background_tab_switch_and_hide_keep_the_stream_running(
+    page: Page, installed: Stack
+) -> None:
+    """Item 4: switching dock tabs or hiding with the keybinding mid-stream
+    never unmounts the reader; returning shows it running, then landed."""
+    novel_id = _seed()
+    token = uuid4().hex[:8]
+    passage = _passage(token, 24)
+    upload_passage(f"Quelle-{token}.md", passage)
+    question = _question(token)
+
+    _open_workspace(page, novel_id)
+    log = _open_chat(page)
+    _send(page, question)
+    expect(log).to_contain_text(_first_words(passage), timeout=15_000)
+
+    page.get_by_role("button", name=t("knowledge.dockTitle")).click()
+    expect(page.get_by_test_id(LOG)).to_have_count(0)
+    page.get_by_role("button", name=t("writing.dockTitle")).click()
+    expect(page.get_by_test_id(LOG)).to_be_visible()
+    expect(page.get_by_role("button", name=re.compile(t("writing.chat.stop")))).to_be_visible(
+        timeout=15_000
+    )
+    expect(page.get_by_test_id("chat-regenerate")).to_be_visible(timeout=30_000)
+
+    # Hiding with the keybinding likewise.
+    _send(page, f"Welche Boote zaehlte er noch, ausser Antwort {token}?")
+    expect(page.get_by_test_id(LOG)).to_contain_text(_first_words(passage), timeout=15_000)
+    page.keyboard.press("Control+j")
+    expect(page.get_by_test_id(LOG)).to_have_count(0)
+    page.keyboard.press("Control+j")
+    expect(page.get_by_test_id("chat-regenerate")).to_be_visible(timeout=30_000)
+    assert_accessible(page)
+
+
+def test_regenerate_appends_a_second_answer_under_one_question(
+    page: Page, installed: Stack
+) -> None:
+    """Item 5 (+ audit): the question occurs exactly once during the second
+    stream and after a reload; two answers stand, the old untouched; the
+    new answer carries its sources above, then below."""
+    novel_id = _seed()
+    token = uuid4().hex[:8]
+    passage = _passage(token, 24)
+    upload_passage(f"Quelle-{token}.md", passage)
+    question = _question(token)
+
+    _open_workspace(page, novel_id)
+    _open_chat(page)
+    _send(page, question)
+    expect(page.get_by_test_id("chat-regenerate")).to_be_visible(timeout=30_000)
+
+    page.get_by_test_id("chat-regenerate").click()
+    expect(page.get_by_role("button", name=re.compile(t("writing.chat.stop")))).to_be_visible(
+        timeout=15_000
+    )
+    # During the second stream the one question bubble stands once, and the
+    # new answer streams below the old one under its own sources block.
+    # Native locator waits only: polling inner_text through a stream aborts
+    # the fetch on this stack (net::ERR_ABORTED + document reload, observed
+    # while diagnosing this leg) — locator waits ride the injected driver.
+    expect(page.get_by_test_id("chat-user-bubble")).to_have_count(1)
+    streaming = page.get_by_test_id(LOG).locator("[role='status']", has_text=_first_words(passage))
+    expect(streaming).to_have_count(2, timeout=15_000)
+    expect(page.get_by_test_id("chat-sources").last).to_be_visible()
+    _above(page.get_by_test_id("chat-sources").last, streaming.last)
+    assert_accessible(page)
+
+    finished = page.get_by_test_id(LOG).locator("[role='status']", has_text=passage)
+    expect(finished).to_have_count(2, timeout=30_000)
+    # Item 5's finished placement: the new answer's block stands below it.
+    new_sources = page.get_by_test_id("chat-sources").last
+    expect(new_sources).to_be_visible()
+    _below(new_sources, finished.last)
+
+    page.reload()
+    expect(page.get_by_test_id("chat-user-bubble")).to_have_count(1, timeout=15_000)
+    expect(page.get_by_test_id(LOG).locator("[role='status']", has_text=passage)).to_have_count(
+        2, timeout=15_000
+    )
+
+    audit = rows(
+        DATABASE,
+        "SELECT status, task_key, prompt_key FROM llm_calls "
+        "WHERE prompt_key = 'chat.free-chat' ORDER BY created_at DESC LIMIT 2",
+    )
+    assert len(audit) == 2
+    assert all(row == ("ok", "chat.ask", "chat.free-chat") for row in audit)
+
+
+def test_the_list_is_lazy_labelled_and_ends_mid_stream(page: Page, installed: Stack) -> None:
+    """Items 7 and the chat side of 10: no row before the first send, the
+    first-question label after it, ending mid-stream aborts first, and the
+    ended conversation reads read-only. An entity interview never appears."""
+    novel_id = _seed()
+    token = uuid4().hex[:8]
+    passage = _passage(token)
+    upload_passage(f"Quelle-{token}.md", passage)
+    question = _question(token)
+
+    with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+        interview = client.post(
+            "/api/chat/sessions",
+            json={"mode": "knowledge.entity", "novel_id": novel_id, "entity_type": "character"},
+        )
+        assert interview.status_code == 201, interview.text
+        interview_id = str(interview.json()["id"])
+        # A real user turn through the interview lane (the knowledge leg's
+        # pattern): the interview is then listable in its own mode, so its
+        # absence from the chat list below cannot pass vacuously.
+        turn = client.post(
+            f"/api/chat/sessions/{interview_id}/turns",
+            json={"text": "Name: Mira Solberg ist Leuchtturmwaerterin."},
+        )
+        assert turn.status_code == 200, turn.text
+        control = client.get(
+            "/api/chat/sessions", params={"novel_id": novel_id, "mode": "knowledge.entity"}
+        )
+        assert control.status_code == 200, control.text
+        assert interview_id in {row["id"] for row in control.json()["items"]}
+
+    _open_workspace(page, novel_id)
+    _open_chat(page)
+    page.get_by_test_id("chat-history").click()
+    expect(page.get_by_test_id("chat-new-conversation")).to_be_visible()
+    expect(page.locator("[data-testid^='chat-row-']")).to_have_count(0)
+    assert_accessible(page)
+    page.get_by_role("button", name=t("writing.chat.backToChat")).click()
+
+    _send(page, question)
+    expect(page.get_by_test_id("chat-regenerate")).to_be_visible(timeout=30_000)
+
+    page.get_by_test_id("chat-history").click()
+    rows_locator = page.locator("[data-testid^='chat-row-']")
+    expect(rows_locator).to_have_count(1)
+    row = rows_locator.first
+    expect(row).to_contain_text(question)
+    expect(row).to_contain_text(t("writing.chat.openState"))
+    expect(row.get_by_role("button", name=t("writing.chat.resume"))).to_be_visible()
+    expect(row.get_by_role("button", name=t("writing.chat.endConversation"))).to_be_visible()
+    assert_accessible(page)
+
+    page.get_by_test_id("chat-new-conversation").click()
+    expect(page.get_by_test_id(LOG)).to_contain_text(t("writing.chat.empty"))
+
+    page.get_by_test_id("chat-history").click()
+    page.locator("[data-testid^='chat-row-']").first.get_by_role(
+        "button", name=t("writing.chat.resume")
+    ).click()
+    expect(page.get_by_test_id(LOG)).to_contain_text(passage)
+
+    # End mid-stream: abort first, then the row stands ended, no error face.
+    follow_up = f"Und die zweite Ankunft im Logbuch {token}?"
+    _send(page, follow_up)
+    expect(page.get_by_test_id(LOG)).to_contain_text(_first_words(passage), timeout=15_000)
+    page.get_by_test_id("chat-history").click()
+    page.locator("[data-testid^='chat-row-']").first.get_by_role(
+        "button", name=t("writing.chat.endConversation")
+    ).click()
+    row = page.locator("[data-testid^='chat-row-']").first
+    expect(row).to_contain_text(t("writing.chat.closedState"), timeout=15_000)
+    expect(page.get_by_test_id("chat-failure")).to_have_count(0)
+
+    row.get_by_role("button", name=t("writing.chat.view")).click()
+    expect(page.get_by_test_id("chat-composer")).to_contain_text(t("writing.chat.ended"))
+    expect(page.get_by_label(PLACEHOLDER, exact=True)).to_be_disabled()
+    assert follow_up not in page.get_by_test_id(LOG).inner_text()
+    assert rows(
+        DATABASE,
+        "SELECT count(*) FROM assistant_turns WHERE session_id IN "
+        "(SELECT id FROM assistant_sessions WHERE mode = 'chat.free')",
+    ) == [(2,)]
+    assert_accessible(page)
+
+
+def test_the_ai_disabled_face_and_the_restored_question_lands_the_answer(
+    page: Page, installed: Stack
+) -> None:
+    """Item 8: AI off names the ai-disabled face (tile 7c: door only, no
+    retry drawn); the question stands in the composer; switching back on
+    and re-sending it lands the answer."""
+    novel_id = _seed()
+    token = uuid4().hex[:8]
+    passage = _passage(token)
+    upload_passage(f"Quelle-{token}.md", passage)
+    question = _question(token)
+
+    set_ai_disabled(True)
+    _open_workspace(page, novel_id)
+    log = _open_chat(page)
+    composer = _send(page, question)
+
+    alert = page.get_by_role("alert")
+    expect(alert).to_contain_text(t("writing.chat.failedAiDisabled"), timeout=15_000)
+    door = alert.get_by_role("link", name=t("writing.chat.settingsDoor"))
+    expect(door).to_have_attribute("href", "/settings/ai-regeln")
+    # Tile 7c is door-only: no retry button stands on this face.
+    expect(alert.get_by_role("button", name=t("writing.chat.retry"))).to_have_count(0)
+    expect(composer).to_have_value(question)
+    assert_accessible(page)
+
+    # The same face under the dark theme (fresh send; draft restored).
+    set_theme("dark")
+    page.reload()
+    expect(page.locator("html")).to_have_attribute("data-theme", "dark", timeout=15_000)
+    expect(page.get_by_label(PLACEHOLDER, exact=True)).to_have_value(question, timeout=15_000)
+    page.get_by_role("button", name=t("writing.chat.send")).click()
+    dark_alert = page.get_by_role("alert")
+    expect(dark_alert).to_contain_text(t("writing.chat.failedAiDisabled"), timeout=15_000)
+    expect(dark_alert.get_by_role("button", name=t("writing.chat.retry"))).to_have_count(0)
+    assert_accessible(page)
+
+    # Switching back on and re-sending the restored question lands it.
+    set_ai_disabled(False)
+    page.get_by_role("button", name=t("writing.chat.send")).click()
+    expect(page.get_by_test_id("chat-regenerate")).to_be_visible(timeout=30_000)
+    expect(log).to_contain_text(passage)
+    assert_accessible(page)
+
+
+def test_the_long_answer_scrolls_under_a_pinned_composer(page: Page, installed: Stack) -> None:
+    """Tile 10: a long answer (regenerated, so two stand) scrolls inside the
+    log while the composer stays pinned and visible at the foot."""
+    novel_id = _seed()
+    token = uuid4().hex[:8]
+    passage = _passage(token, 64)
+    upload_passage(f"Quelle-{token}.md", passage)
+    question = _question(token)
+
+    _open_workspace(page, novel_id)
+    _open_chat(page)
+    _send(page, question)
+    expect(page.get_by_test_id("chat-regenerate")).to_be_visible(timeout=60_000)
+    page.get_by_test_id("chat-regenerate").click()
+    expect(page.get_by_test_id("chat-regenerate")).to_be_visible(timeout=60_000)
+
+    composer_box = page.get_by_test_id("chat-composer").bounding_box()
+    assert composer_box is not None
+    viewport = page.evaluate("() => ({ h: window.innerHeight })")
+    assert composer_box["y"] + composer_box["height"] <= viewport["h"] + 1
+    scrolled = page.evaluate(
+        "() => { const el = document.querySelector('[data-testid=\"chat-transcript\"]');"
+        " return el !== null && el.scrollHeight > el.clientHeight; }"
+    )
+    assert scrolled
+    assert_accessible(page)
