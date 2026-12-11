@@ -64,6 +64,10 @@ class StubProvider:
         yield Delta(self.answers.pop(0))
         yield Usage(input_tokens=1, output_tokens=1)
 
+    async def list_models(self) -> list[str]:
+        """No test exercises discovery through a double."""
+        return []
+
 
 def _audit_into(calls: list[AuditedCall]):
     async def audit(call: AuditedCall) -> None:

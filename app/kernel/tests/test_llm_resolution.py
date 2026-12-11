@@ -1033,6 +1033,10 @@ class _ScriptedProvider:
         for event in self.events:
             yield event
 
+    async def list_models(self) -> list[str]:
+        """No test exercises discovery through a double."""
+        return []
+
 
 @pytest.mark.usefixtures("two_users")
 async def test_audited_stream_records_the_resolved_facts_and_the_computed_cost(
