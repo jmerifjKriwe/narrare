@@ -1,0 +1,146 @@
+# The German face's own quotes and dashes are the catalog text these tests
+# assert literally — intentional characters, not confusable typos.
+"""The manuscript scenes on the storyboard and in its drill-in (issue #1017):
+the two sources — written prose scenes and scene plans — proven over browser,
+API and Postgres.
+
+A scene written through the writing API is a storyboard fact even without a
+plan: the card counts it, the drill-in lists it as unplanned, and the dock
+turns it into a plan or hands it to a planned-only plan. Every write is asked
+back through the API after the browser's save, so the test proves the server's
+rows, never the surface's optimism.
+"""
+
+from typing import TYPE_CHECKING
+
+import pytest
+from playwright.sync_api import Page, expect
+
+from app.capabilities.planning.e2e.helpers import (
+    create_chapter,
+    create_novel,
+    goto_storyboard,
+    read_scenes,
+    save_scenes,
+    scene,
+    write_scene,
+)
+from app.kernel.testing.a11y import assert_accessible
+from app.kernel.testing.texts import t
+
+if TYPE_CHECKING:
+    from app.kernel.testing.stack import Stack
+
+pytestmark = [pytest.mark.e2e, pytest.mark.timeout(240)]
+
+
+def _open_dock(page: Page, novel_id: str, chapter_title: str):
+    """The storyboard with one chapter's drill-in standing — the preamble the
+    manuscript-scene legs share."""
+    goto_storyboard(page, novel_id)
+    card = page.get_by_test_id("storyboard-card").filter(has_text=chapter_title)
+    card.get_by_text(chapter_title).click()
+    dock = page.get_by_test_id("drill-in")
+    expect(dock).to_be_visible()
+    return dock
+
+
+def test_the_storyboard_counts_a_written_scene_without_a_plan(page: Page, installed: Stack) -> None:
+    """A written scene without a plan is a card fact: one written scene, no
+    plan behind it, and the chapter reads "unplanned"."""
+    novel = create_novel("Das Signal")
+    novel_id = str(novel["id"])
+    chapter = create_chapter(novel_id, "Ankunft")
+    write_scene(str(chapter["id"]), "Der Schnee fiel seit Tagen.", title="Ankunft im Schnee")
+    goto_storyboard(page, novel_id)
+
+    card = page.get_by_test_id("storyboard-card").filter(has_text="Ankunft")
+    expect(card).to_contain_text("1 Szene")
+    expect(card).to_contain_text("0 von 1 geplant")
+    expect(card).to_contain_text(t("planning.sync.unplanned"))
+    expect(page.get_by_test_id("storyboard-progress")).to_contain_text("1 Szene gesamt")
+
+
+def test_the_drill_in_creates_a_plan_from_a_written_scene(page: Page, installed: Stack) -> None:
+    """The unplanned row's "Plan anlegen" mints a plan carrying the scene's
+    id and manuscript title; after one save and a reload the scene is a plan
+    and no unplanned row remains."""
+    novel = create_novel("Das Signal")
+    novel_id = str(novel["id"])
+    chapter = create_chapter(novel_id, "Ankunft")
+    chapter_id = str(chapter["id"])
+    written = write_scene(chapter_id, "Der Schnee fiel seit Tagen.", title="Ankunft im Schnee")
+
+    dock = _open_dock(page, novel_id, "Ankunft")
+    unplanned = dock.get_by_test_id("drill-in-unplanned")
+    expect(unplanned).to_contain_text("Ankunft im Schnee")
+    expect(unplanned).to_contain_text(t("planning.storyboard.unplannedScene"))
+    unplanned.get_by_test_id("plan-from-scene").click()
+    expect(dock.get_by_test_id("drill-in-unplanned")).to_have_count(0)
+
+    row = dock.get_by_test_id("drill-in-scene")
+    expect(row).to_contain_text("Ankunft im Schnee")
+    row.get_by_role("button", name=t("planning.storyboard.editScene")).click()
+    dialog = page.get_by_role("dialog")
+    dialog.get_by_label(t("planning.storyboard.conflict")).fill("Die Station verliert den Kontakt.")
+    dialog.get_by_label(t("planning.storyboard.resolutionField")).fill("Mira findet den Fehler.")
+    dialog.get_by_role("button", name=t("planning.crud.saveChanges")).click()
+    dock.get_by_role("button", name=t("planning.storyboard.saveAggregate")).click()
+    expect(dock.get_by_role("button", name=t("planning.storyboard.saveAggregate"))).to_have_count(0)
+
+    aggregate = read_scenes(novel_id, chapter_id)
+    assert len(aggregate["scenes"]) == 1
+    assert aggregate["scenes"][0]["scene_id"] == str(written["id"])
+    assert aggregate["scenes"][0]["conflict"] == "Die Station verliert den Kontakt."
+    assert aggregate["scenes"][0]["resolution"] == "Mira findet den Fehler."
+    assert aggregate["counts"]["planned"] == 1
+    assert aggregate["counts"]["unplanned"] == 0
+
+    # The reload reads the same truth: no unplanned row stands.
+    dock = _open_dock(page, novel_id, "Ankunft")
+    expect(dock.get_by_test_id("drill-in-unplanned")).to_have_count(0)
+    expect(dock.get_by_test_id("drill-in-scene")).to_contain_text("Ankunft im Schnee")
+
+
+def test_the_drill_in_links_a_plan_to_a_written_scene(page: Page, installed: Stack) -> None:
+    """A planned-only plan links to the written scene through the dock's
+    picker: the save writes the scene id, and the row reads the manuscript's
+    title — the plan's own title gives way to it."""
+    novel = create_novel("Das Signal")
+    novel_id = str(novel["id"])
+    chapter = create_chapter(novel_id, "Ankunft")
+    chapter_id = str(chapter["id"])
+    save_scenes(novel_id, chapter_id, [scene("Plan ohne Szene")])
+    written = write_scene(chapter_id, "Der Ausfall.", title="Der Ausfall")
+
+    dock = _open_dock(page, novel_id, "Ankunft")
+    planned_only = dock.get_by_test_id("drill-in-scene")
+    expect(planned_only).to_contain_text(t("planning.storyboard.plannedOnly"))
+    planned_only.get_by_test_id("link-scene").click()
+    dialog = page.get_by_role("dialog")
+    expect(dialog).to_contain_text(t("planning.storyboard.linkSceneTitle"))
+    dialog.get_by_role("button", name="Der Ausfall").click()
+    dock.get_by_role("button", name=t("planning.storyboard.saveAggregate")).click()
+    expect(dock.get_by_role("button", name=t("planning.storyboard.saveAggregate"))).to_have_count(0)
+
+    aggregate = read_scenes(novel_id, chapter_id)
+    assert aggregate["scenes"][0]["scene_id"] == str(written["id"])
+    assert aggregate["counts"]["planned"] == 1
+    assert aggregate["counts"]["planned_only"] == 0
+
+    # The reload shows the manuscript's title, not the plan's.
+    dock = _open_dock(page, novel_id, "Ankunft")
+    expect(dock.get_by_test_id("drill-in-scene")).to_contain_text("Der Ausfall")
+    expect(dock.get_by_test_id("drill-in-scene")).not_to_contain_text("Plan ohne Szene")
+
+
+def test_the_storyboard_clears_the_axe_floor(page: Page, installed: Stack) -> None:
+    """The two-source board with a written scene and its drill-in open — the
+    same WCAG A/AA floor the plan-only board clears."""
+    novel = create_novel("Das Signal")
+    novel_id = str(novel["id"])
+    chapter = create_chapter(novel_id, "Ankunft")
+    write_scene(str(chapter["id"]), "Der Schnee fiel seit Tagen.", title="Ankunft im Schnee")
+
+    _open_dock(page, novel_id, "Ankunft")
+    assert_accessible(page)

@@ -49,9 +49,10 @@ import {
 import { FOCUS } from "@shell/ui/card";
 import { Icon } from "@shell/ui/icons";
 
-import type { StoryboardChapter, StoryboardStage } from "@shell/lib/api/client";
+import type { SceneAggregate, StoryboardChapter, StoryboardStage } from "@shell/lib/api/client";
 import { structures } from "@shell/lib/generated/structures";
 
+import { BackfillNotice } from "./backfillNotice";
 import { SceneDrillIn } from "./sceneDrillIn";
 import { DiscardDraftDialog, RemapDialog, stageLabel } from "./storyboardDialogs";
 
@@ -184,18 +185,32 @@ export function StoryboardPage() {
         ? t("planning.crud.untitledChapter")
         : selectedChapter.title;
 
-  // The fan's per-chapter scene counts — only a complete, error-free fan
-  // may count (the timeline counters' own rule).
+  // The fan's per-chapter counts — only a complete, error-free fan may
+  // count (the timeline counters' own rule). The server names both sources
+  // (`written` the manuscript's scenes, `planned` the plans that link one),
+  // so the card never derives a number the aggregate did not answer.
   const sceneCounts = useMemo(() => {
     if (!scenes.isSuccess || scenes.data === undefined) return null;
-    const counts = new Map<string, number>();
+    const counts = new Map<string, SceneAggregate["counts"]>();
     for (const aggregate of scenes.data) {
-      counts.set(aggregate.chapter_id, aggregate.scenes.length);
+      counts.set(aggregate.chapter_id, aggregate.counts);
     }
     return counts;
   }, [scenes.isSuccess, scenes.data]);
   const scenesTotal = useMemo(
-    () => (sceneCounts !== null ? [...sceneCounts.values()].reduce((sum, count) => sum + count, 0) : null),
+    () =>
+      sceneCounts !== null
+        ? [...sceneCounts.values()].reduce((sum, counts) => sum + counts.written, 0)
+        : null,
+    [sceneCounts],
+  );
+  // The one-time backfill's live links, summed over the whole novel — the
+  // notice above the board names how many the writer still has to confirm.
+  const backfillTotal = useMemo(
+    () =>
+      sceneCounts !== null
+        ? [...sceneCounts.values()].reduce((sum, counts) => sum + counts.backfill, 0)
+        : 0,
     [sceneCounts],
   );
 
@@ -211,7 +226,7 @@ export function StoryboardPage() {
    *  and the stage select. The card's body is the drill-in affordance. */
   function card(chapter: StoryboardChapter) {
     const selected = chapter.chapter_id === selectedId;
-    const count = sceneCounts?.get(chapter.chapter_id);
+    const counts = sceneCounts?.get(chapter.chapter_id);
     return (
       <article
         key={chapter.chapter_id}
@@ -253,8 +268,23 @@ export function StoryboardPage() {
             <span aria-hidden="true" className="text-muted">
               <Icon name="viewList" size={13} />
             </span>
-            {count !== undefined ? (
-              t("planning.storyboard.scenesCount", { count })
+            {counts !== undefined ? (
+              <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                <span>{t("planning.storyboard.scenesCount", { count: counts.written })}</span>
+                {counts.written > 0 && (
+                  <span className="text-muted">
+                    {t("planning.storyboard.planProgress", {
+                      planned: counts.planned,
+                      written: counts.written,
+                    })}
+                  </span>
+                )}
+                {counts.planned_only > 0 && (
+                  <span className="text-muted">
+                    {t("planning.storyboard.plannedOnlyCount", { count: counts.planned_only })}
+                  </span>
+                )}
+              </span>
             ) : (
               <span className="text-muted">{t("planning.storyboard.scenesUnavailable")}</span>
             )}
@@ -501,6 +531,7 @@ export function StoryboardPage() {
               guidance card. */}
           <div className="min-h-0 flex-1 overflow-y-auto bg-surface-container-low/30 p-4">
             <div className="mx-auto flex max-w-6xl flex-col gap-4">
+              <BackfillNotice count={backfillTotal} />
               <div className="grid grid-cols-[repeat(auto-fill,minmax(15rem,1fr))] items-start gap-3">
                 {stageList.map(column)}
               </div>
