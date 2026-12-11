@@ -20,6 +20,44 @@ Commits follow [Conventional Commits](https://www.conventionalcommits.org/).
 
 ---
 
+## [0.9.0](https://github.com/jmerifjKriwe/narrare/compare/v0.8.0...v0.9.0) (2026-12-11)
+
+
+### ✨ Features
+
+* **embeddings:** restore Qwen3-Embedding-0.6B to the catalog ([3742460](https://github.com/jmerifjKriwe/narrare/commit/3742460cc4dbe187bdfb40791885250906c65c7e))
+* **help:** capability without en help topics fails generation ([d1fb487](https://github.com/jmerifjKriwe/narrare/commit/d1fb487b92bc7e38ad84360fc4f27cb95096a925))
+* **help:** en topics for all six UI capabilities ([38f56f4](https://github.com/jmerifjKriwe/narrare/commit/38f56f42ab9299a8962f36abb5a1ebe0ec3fe9ac))
+* **help:** help centre dialog over the generated registry ([785938c](https://github.com/jmerifjKriwe/narrare/commit/785938c7d6fd7f49c9f4274065ae88859f3acca2))
+
+
+### 🐛 Bug Fixes
+
+* **embeddings:** pin the smaller accepted Qwen3 fp16 file under O4 ([b977e14](https://github.com/jmerifjKriwe/narrare/commit/b977e14a5fb3b2633d08ee0597f43d9b210e4887))
+* **help:** correct topic prose, share markdown rendering, classify shell E2E tests ([f540d2c](https://github.com/jmerifjKriwe/narrare/commit/f540d2c6108db8a934f31980403e6657a4dd9364))
+* **help:** enforce topic heading titles and polish dialog states ([5eeb2fe](https://github.com/jmerifjKriwe/narrare/commit/5eeb2fe942f57be08579b62d2b80a7f37eba8cec))
+* **knowledge:** declare the refusal bodies as sent ([f4a1985](https://github.com/jmerifjKriwe/narrare/commit/f4a1985e480d79057802193a81a72df045f03535))
+* **knowledge:** the dock's badge chips clear the AA contrast floor ([29231c6](https://github.com/jmerifjKriwe/narrare/commit/29231c6e3a3efbc3b5eda3928e98eaf761936b74)), closes [#1192](https://github.com/jmerifjKriwe/narrare/issues/1192)
+* **prompts:** declare the refusal body as sent ([ee08214](https://github.com/jmerifjKriwe/narrare/commit/ee082144ba4f726a8ab934ac97b3afac92c669a0))
+* **settings:** declare the error responses the settings embedding endpoints already send ([a896160](https://github.com/jmerifjKriwe/narrare/commit/a8961603207bfd1d9885453049144f581186e742))
+* **settings:** declare the refusal bodies as sent ([ecbfb91](https://github.com/jmerifjKriwe/narrare/commit/ecbfb916aea1b4352af18a762628cd3421b44e6c))
+* **settings:** patch the AI flag without carrying the locale ([b05dcfc](https://github.com/jmerifjKriwe/narrare/commit/b05dcfcd4657c8c96631a5a0de57329edec861f6)), closes [#1221](https://github.com/jmerifjKriwe/narrare/issues/1221)
+* **setup:** declare the error responses the setup endpoints already send ([74681dc](https://github.com/jmerifjKriwe/narrare/commit/74681dc40ed1539813a56bb217ca02f98444db60))
+* **setup:** declare the refusal bodies as sent ([31f69a7](https://github.com/jmerifjKriwe/narrare/commit/31f69a76f30c8fe5d58152f3ae95594f2ea352c7))
+* **shell:** declare the shell refusal bodies as sent ([3aa8926](https://github.com/jmerifjKriwe/narrare/commit/3aa8926ca149d48b7aad5e8ffb9e8999633af0ac))
+* **shell:** narrow the search refusal's sentence branch to its own codes ([cf86e54](https://github.com/jmerifjKriwe/narrare/commit/cf86e54284949c96ccdc210b64df4e5f033fa507))
+* **writing:** declare the export ZIP body and server faults as sent ([94f18aa](https://github.com/jmerifjKriwe/narrare/commit/94f18aade3f1dca018d5a20aede3f57b4fe553fc))
+* **writing:** declare the scene PUT server fault as sent ([c9a4f45](https://github.com/jmerifjKriwe/narrare/commit/c9a4f45e1c7a69e993ac6b47c83e7154c72b7a65))
+
+
+### 📚 Documentation
+
+* state the Qwen3 fp16 catalog stand in the README and specs ([51ac715](https://github.com/jmerifjKriwe/narrare/commit/51ac7159795440db001dd9a142c6ba238d9e3feb))
+* **user:** correct export details and list import/export in README ([ed439dc](https://github.com/jmerifjKriwe/narrare/commit/ed439dc58bda21091486f9c3e0ea95165956ddb3))
+* **user:** import and export page matching the reachable surface ([5c34252](https://github.com/jmerifjKriwe/narrare/commit/5c342520be914587336892e15eebdf6184f48eca))
+* **user:** require backend restriction behind a proxy ([cec8edd](https://github.com/jmerifjKriwe/narrare/commit/cec8edde34c0390a93ee4233abfdcc2154b8e0e0))
+* **user:** reverse-proxy and TLS operations page ([2ec5ba9](https://github.com/jmerifjKriwe/narrare/commit/2ec5ba99db769cc5f987b8cbd4bb535da744c3e3))
+
 ## [0.8.0](https://github.com/jmerifjKriwe/narrare/compare/v0.7.1...v0.8.0) (2026-12-09)
 
 
