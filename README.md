@@ -145,63 +145,23 @@ Narrare runs as a container image next to a PostgreSQL with pgvector.
 restore. The [user guide](docs/user/guide.md) walks through first-run setup and
 the writing surfaces; the [glossary](docs/user/glossary.md) and
 [troubleshooting](docs/user/troubleshooting.md) pages explain its vocabulary and
-its failure messages. What follows is the developer setup, for working on the
-code itself.
+its failure messages.
 
-A first run needs the toolchain below and two commands.
-
-### Requirements
-
-You need [Python 3.14+](https://www.python.org/downloads/) with
-[uv](https://docs.astral.sh/uv/), [Node.js](https://nodejs.org/) (the major
-[`.nvmrc`](.nvmrc) names) with [pnpm](https://pnpm.io/),
-[Docker](https://docs.docker.com/get-docker/) with Compose,
-[just](https://just.systems/), and the PostgreSQL client tools
-(`postgresql-client` 17, matching the Compose Postgres; the container image
-ships 18 for backups). They are needed before the first upgrade of a populated
-database: its pre-upgrade copy is `pg_dump`'s to take and `pg_restore`'s to
-bring back.
-
-The embedding models are not part of that toolchain. They are set up in the app,
-under **Settings → AI rules → Einbettung**, and downloaded into the model
-directory — in a dev checkout `~/.cache/narrare/models` (`NARRE_MODEL_DIR`
-moves it), in the shipped image the `models` volume. Each catalogue entry
-carries its own measured minimum, and the download refuses a disk that cannot
-hold it: EmbeddingGemma 300M int8 wants 2.4 GB of RAM and 599 MB of disk,
-Granite Embedding 278M wants 2.7 GB and 1.4 GB, Qwen3 Embedding 0.6B wants
-3.2 GB and 1.5 GB. The derivation is recorded with
-the [embedding bench](docs/superpowers/reports/embedding-eval/minimums.md).
-
-### Quick start
-
-```bash
-cp .env.example .env   # the example configures no AI; AI is optional
-just dev-setup         # python env, web deps, git hooks, Postgres, schema
-just dev               # API on :8000, web on :3100
-```
-
-Open <http://localhost:3100>. A fresh database lands on the five-step setup
-wizard, where a demo novel is one click away and a blank one is a title field.
-Its fourth step, the connection step („Verbindung"), asks for the language model
-that writes with you — a preset or your own endpoint entry — and the embedding
-model that powers source search: a catalogue download that unlocks behind the
-Gemma licence checkbox, or your own endpoint. Both connections are tested
-before the wizard continues.
-The explicit way past is „Ohne KI fortfahren": after a confirmation it sets up
-the instance without AI, and every AI action stays switched off until you turn
-AI back on under **Settings → AI rules**.
-
-To write with a real model later, open **Settings → AI rules**, add an
-OpenAI-compatible endpoint as a provider profile, and point each task at the
-profile it should use. A local endpoint needs no key. Environment variables stay
-optional.
+For working on the code itself — requirements, setup commands and daily
+gates — Owner:
+[docs/dev/QUICKSTART.md#requirements](docs/dev/QUICKSTART.md#requirements) and
+[docs/dev/QUICKSTART.md#run-it](docs/dev/QUICKSTART.md#run-it) and
+[docs/dev/QUICKSTART.md#daily-gates](docs/dev/QUICKSTART.md#daily-gates). AI is
+optional: the setup wizard can continue without it, and a model is added
+later under **Settings → AI rules** (see the user guide and installing page above).
 
 ## Status
 
 Pre-1.0 and moving. The writing workspace, the knowledge base, the planning surfaces,
-settings and prompts, and the entity interview are live. Import and export exist in the
-API but have no page yet. The only packaged form is the container image — no installer,
-no desktop app.
+settings and prompts, and the entity interview are live. Exporting a book lives on the
+bookshelf; importing an archive between instances is an operator operation over the API —
+see [Import and export](docs/user/import-export.md). The only packaged form is the
+container image — no installer, no desktop app.
 
 Every live capability carries an end-to-end test that drives a real browser against the
 real API and a real Postgres; the model is the only external service the tests
@@ -219,6 +179,10 @@ What is missing, in which order: [ROADMAP.md](ROADMAP.md).
   — the authority for structure and boundaries
 - [User guide](docs/user/guide.md) — first-run setup, writing, continuation, Zen, and providers
 - [Installing Narrare](docs/user/install.md) — container, database, upgrade, and restore
+- [Reverse proxy and TLS](docs/user/reverse-proxy.md) — putting a TLS-terminating,
+  authenticating reverse proxy in front of Narrare, and the origin it needs
+- [Import and export](docs/user/import-export.md) — exporting a book from the
+  shelf, and moving a project archive between instances over the API.
 - [Glossary](docs/user/glossary.md) — the vocabulary the interface and the guide use
 - [Troubleshooting](docs/user/troubleshooting.md) — startup, origins, keys, and provider errors
 - [docs/user/INDEX.md](docs/user/INDEX.md) — the app's surfaces, generated from the

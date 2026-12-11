@@ -1,21 +1,12 @@
 # Follow-ups
 
-Implementations leave no debts, so there is no `follow-up` label. Work that remains
-is a `bug` (a defect in shipped behavior) or an `enhancement` (a deliberately later
-improvement with a trigger). The open lists are:
+Filing, taxonomy and closing rules — Owner:
+[AGENTS.md#issues](../../AGENTS.md#issues). The open lists are:
 
     gh issue list --label bug --state open --limit 300
     gh issue list --label enhancement --state open --limit 300
 
-Each issue carries exactly one `area:` label (writing, knowledge, planning, chat,
-settings, prompts, setup, brand, kernel, web, tooling, ci, docs — where it lives) and,
-where its nature is one, a `kind:` label (test-gap, docs-drift, flake, a11y, i18n,
-race, security).
-Only bugs carry `severity:`. `AGENTS.md` states the rule. Epics carry neither.
-
-Each wave's issues sit under an epic that lists them by shared trigger or wave,
-never by `area:` — that is a label. The epic carries `epic`, and it closes with its
-last child. Every open issue's body names the id it carried on this page ("Formerly
+Every open issue's body names the id it carried on this page ("Formerly
 `F-46`"), so the plans and commit messages that cite an open id still resolve; a
 closed id is in the table the Archive section points to.
 
@@ -48,9 +39,8 @@ closed id is in the table the Archive section points to.
 | Formatting wave (2026-12-03) — italic and bold in scene text: the scene text format (`em`/`strong` markers) and the formatting control (spec: `docs/superpowers/specs/2026-11-30-formatting-wave-design.md`; ledger: `docs/design/stitch/gaps/2026-12-03-formatting-wave.md`, 11 rows; two PRs per §14: #1203 the Stitch round's archive, #1206 the port (in 0.8.0)). The checkpoint decisions D1–D6 and Q1/Q3/Q4 are settled in the spec | #1194 closed 2026-12-09; #1201 is a standalone `enhancement` issue; #1195–#1200 and #1202 closed with the port |
 | Connection setup PR 3 Stitch round (2026-12-07) — the wizard's fifth step, `/setup/connection` (plan: `docs/superpowers/plans/2026-12-07-real-ai-without-fakes-pr3-plan.md`; ledger: `docs/design/stitch/gaps/2026-12-07-connection-setup.md`; round complete and decided 2026-12-07: 4 feature gaps F1–F4 and 5 draft gaps D1–D5) | PR 3a #1217 and PR 3b #1218 built F1–F3; status update 2026-12-10: F4's 360 px proof merged with PR 3d #1220 (2026-12-09); no epic number is recorded yet |
 
-A new wave opens its epic and adds a row here. A fix closes its issue from the
-commit that lands it: `Closes #<n>`. A pure NIT with no effect on behavior, quality
-or gates is discarded without an issue or further triage.
+A new wave opens its epic and adds a row here. Closing and filing rules — Owner:
+[AGENTS.md#issues](../../AGENTS.md#issues).
 
 ## Decided not to act
 
