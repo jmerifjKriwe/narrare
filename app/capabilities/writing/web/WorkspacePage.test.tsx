@@ -1477,7 +1477,7 @@ describe("the continuation wiring (Task 16) — the page's own doors", () => {
     const router = await renderWorkspace();
     await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
     fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.promptBar.continue"] }));
-    // The streaming face stands — the ARIA chip over the growing preview,
+    // The streaming face stands — the Narratrix chip over the growing preview,
     // not the pending pill (the wire never reaches done).
     expect(await screen.findByTestId("ghost-preview")).toBeTruthy();
     // The visible chip speaks the writing voice; the hidden live region
