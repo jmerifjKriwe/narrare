@@ -59,9 +59,18 @@ côté des lignes `backups` et `models` existantes :
       - /srv/narrare/archives:/archives
 ```
 
-Pour le conteneur unique, passe à la place
-`-v /srv/narrare/archives:/archives`. Les chemins de conteneur utilisés
-ci-dessous — `/archives/exports/…` et `/archives/imports/…` — sont alors les
+Modifier le fichier Compose seul ne monte rien dans le conteneur en cours
+d’exécution. Applique le changement — par exemple avec
+`docker compose -f docker-compose.release.yml up -d`, comme dans les
+instructions d’installation — pour que le conteneur du service `app` soit
+recréé avec le volume supplémentaire, avant d’utiliser les exemples
+d’archives ci-dessous.
+
+Pour le conteneur unique, recrée-le en passant à la place
+`-v /srv/narrare/archives:/archives` ; un conteneur en cours d’exécution
+ne peut pas recevoir de montage supplémentaire. Les chemins de
+conteneur utilisés ci-dessous — `/archives/exports/…` et
+`/archives/imports/…` — sont alors les
 mêmes répertoires sur l’hôte sous `/srv/narrare/archives/…` : récupère-y un
 export par chemin et place-y un répertoire d’import, lisible par UID 99.
 Hors conteneur, utilise à la place du `/archives` monté n’importe quel

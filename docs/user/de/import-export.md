@@ -10,9 +10,8 @@ Verzeichnis zu exportieren sind unten beschriebene Betreiber-Aktionen.
 ## Ein Manuskript exportieren
 
 Öffne das Schnell-Menü eines Buches im Bücherregal — aus dem Regal-Helden
-oder einer Buch-Karte — und wähle **Export** (**Export** auf Deutsch,
-**Exportieren** oder **Exporter**, je nach Oberflächensprache). Das Buch lädt
-als ZIP-Datei namens `<title-slug>.zip` herunter (der Slug seines Titels),
+oder einer Buch-Karte — und wähle **Exportieren**. Das Buch lädt als
+ZIP-Datei namens `<title-slug>.zip` herunter (der Slug seines Titels),
 und die Letzter-Export-Zeile des Menüs zeigt das Export-Datum.
 
 Das Archiv hält das ganze Buch im Austausch-Format von Narrare: einen
@@ -59,8 +58,16 @@ neben die bestehenden `backups`- und `models`-Zeilen:
       - /srv/narrare/archives:/archives
 ```
 
-Für den Einzelcontainer übergib stattdessen
-`-v /srv/narrare/archives:/archives`. Die unten verwendeten Container-Pfade
+Das Bearbeiten der Compose-Datei allein mountet nichts im laufenden
+Container. Wende die Änderung an — zum Beispiel mit
+`docker compose -f docker-compose.release.yml up -d`, wie in der
+Installationsanleitung — sodass der Container des `app`-Services mit dem
+zusätzlichen Volume neu erstellt wird, bevor du die Archiv-Beispiele
+unten nutzt.
+
+Für den Einzelcontainer erstelle ihn neu und übergib stattdessen
+`-v /srv/narrare/archives:/archives`; ein laufender Container kann keinen
+zusätzlichen Mount erhalten. Die unten verwendeten Container-Pfade
 — `/archives/exports/…` und `/archives/imports/…` — sind dann dieselben
 Verzeichnisse auf dem Host unter `/srv/narrare/archives/…`: Hole einen
 Pfad-Export dort ab und lege ein Import-Verzeichnis dort ab, lesbar für
