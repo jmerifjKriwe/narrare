@@ -31,6 +31,13 @@ on:
         type: string
         required: false
 
+# One slice at a time: a dispatch queues behind the monthly run instead of
+# cancelling it, because a cancelled slice leaves no report and the rotation
+# has still used its turn.
+concurrency:
+  group: mutation
+  cancel-in-progress: false
+
 # Deny by default: the jobs below grant the one scope they use.
 permissions: {}
 

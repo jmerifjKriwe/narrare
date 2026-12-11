@@ -173,7 +173,7 @@ jobs:
           echo "$TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
           docker pull "$image"
           docker tag "$image" narrare:candidate
-      - run: uv run playwright install --with-deps chromium
+      - run: uv run playwright install chromium
       - name: Start the image and its database
         run: |
           set -euo pipefail

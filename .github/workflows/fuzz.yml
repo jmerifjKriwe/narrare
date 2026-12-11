@@ -21,6 +21,12 @@ on:
   workflow_dispatch:
     # Manual dispatch never skips: whoever ran it asked for the run.
 
+# One run at a time: a dispatch queues behind the weekly run instead of
+# cancelling it, because the crash reproducer is the only result a red run has.
+concurrency:
+  group: fuzz
+  cancel-in-progress: false
+
 permissions: {}
 
 # Actions are pinned by commit SHA and name their release in a trailing
