@@ -85,6 +85,13 @@ def test_the_newer_release_is_announced_read_and_dismissed(
         expect(dialog.get_by_role("heading", name=NOTES_HEADING)).to_be_visible()
         expect(dialog.get_by_role("link", name=OPEN_RELEASE)).to_have_attribute("href", RELEASE_URL)
 
+        # The scroll region is keyboard-reachable even when the notes hold no links:
+        # focus starts on the close button and Tab lands directly on the scroll body.
+        scroll_region = dialog.get_by_test_id("release-notes-body")
+        expect(scroll_region).to_have_attribute("tabindex", "0")
+        page.keyboard.press("Tab")
+        expect(scroll_region).to_be_focused()
+
         # Ignore this version: the dialog closes, the strip goes at once, and
         # the write lands on the user row.
         dialog.get_by_role("button", name=IGNORE).click()
