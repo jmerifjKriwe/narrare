@@ -35,6 +35,7 @@ from app.capabilities.writing.e2e.helpers import (
 )
 from app.kernel.testing.a11y import assert_accessible
 from app.kernel.testing.stack import API_URL, WEB_URL
+from app.kernel.testing.texts import t
 
 if TYPE_CHECKING:
     from app.kernel.testing.stack import Stack
@@ -42,9 +43,9 @@ if TYPE_CHECKING:
 pytestmark = [pytest.mark.e2e, pytest.mark.timeout(240)]
 
 BASE = WEB_URL
-PROSE = "Szenenprosa"  # the editor textbox's accessible name
+PROSE = t("writing.workspace.editor.proseLabel")  # the editor textbox's accessible name
 PILL = re.compile("Vorschlag übernehmen")
-CONFLICT_NOTE = "In einem anderen Tab geändert — deine Fassung steht noch hier."
+CONFLICT_NOTE = t("writing.workspace.foot.conflict")
 
 # The dim is the draft's own geometry (zen-focus-2.html:234 — the prose flow's
 # `opacity-30 … hover:opacity-50`, „Gedimmte frühere Absätze"), below the AA
@@ -133,14 +134,14 @@ def test_f9_enters_zen_and_the_prose_stands_centered(page: Page, installed: Stac
     # The counters: today the aggregate's net (the seeded words), session zero.
     expect(room.get_by_text(f"Heute: +{TODAY_WORDS} W · Sitzung: 0 W")).to_be_visible()
     # The pomodoro runs from 25:00 on entry (session-only).
-    timer = room.get_by_role("group", name="Pomodoro-Timer")
+    timer = room.get_by_role("group", name=t("writing.workspace.zen.timer.label"))
     expect(timer.get_by_text(re.compile(r"^2[45]:[0-5]\d$"))).to_be_visible()
 
     # The exit chip carries the Esc keycap; the soundscape is disabled with the
     # drafted note; NO sepia control anywhere (D18).
-    expect(room.get_by_role("button", name="Zurück zum Workspace")).to_be_visible()
+    expect(room.get_by_role("button", name=t("writing.workspace.zen.exit"))).to_be_visible()
     expect(room.get_by_text("Esc", exact=True)).to_be_visible()
-    soundscape = room.get_by_role("button", name="Klanglandschaften deaktiviert")
+    soundscape = room.get_by_role("button", name=t("writing.workspace.zen.soundscape"))
     expect(soundscape).to_be_disabled()
     expect(soundscape).to_have_attribute("title", "Noch nicht verfügbar.")
     expect(room.get_by_role("button", name=re.compile("Sepia"))).to_have_count(0)
@@ -157,12 +158,12 @@ def test_the_dimming_cycles_the_three_presets(page: Page, installed: Stack) -> N
     aria-pressed follows, and each face clears its honest axe floor."""
     novel_id = _seed_zen_book()
     _enter_zen(page, novel_id)
-    presets = page.get_by_role("group", name="Fokus-Modus")
+    presets = page.get_by_role("group", name=t("writing.workspace.zen.focus.label"))
 
     # Absatz-Fokus (entry): one focal card, the other blocks dimmed.
-    expect(presets.get_by_role("button", name="Absatz-Fokus", exact=True)).to_have_attribute(
-        "aria-pressed", "true"
-    )
+    expect(
+        presets.get_by_role("button", name=t("writing.workspace.zen.focus.paragraph"), exact=True)
+    ).to_have_attribute("aria-pressed", "true")
     expect(page.locator(".zen-active-block")).to_have_count(1)
     expect(page.locator(".zen-dim-block")).to_have_count(2)
     expect(page.locator(".zen-dim-inline")).to_have_count(0)
@@ -170,20 +171,22 @@ def test_the_dimming_cycles_the_three_presets(page: Page, installed: Stack) -> N
 
     # Satz-Fokus: inline spans dim the sentences outside the caret's own; the
     # block classes retire.
-    presets.get_by_role("button", name="Satz-Fokus", exact=True).click()
-    expect(presets.get_by_role("button", name="Satz-Fokus", exact=True)).to_have_attribute(
-        "aria-pressed", "true"
-    )
+    presets.get_by_role(
+        "button", name=t("writing.workspace.zen.focus.sentence"), exact=True
+    ).click()
+    expect(
+        presets.get_by_role("button", name=t("writing.workspace.zen.focus.sentence"), exact=True)
+    ).to_have_attribute("aria-pressed", "true")
     expect(page.locator(".zen-dim-inline").first).to_be_visible()
     expect(page.locator(".zen-dim-block")).to_have_count(0)
     assert_accessible(page, contrast_exempt_selector=DIM_EXEMPT)
 
     # Normal: nothing dimmed — the whole floor, no exemption (the chrome must
     # clear AA unaided, and the exemption would be stale here).
-    presets.get_by_role("button", name="Normal", exact=True).click()
-    expect(presets.get_by_role("button", name="Normal", exact=True)).to_have_attribute(
-        "aria-pressed", "true"
-    )
+    presets.get_by_role("button", name=t("writing.workspace.zen.focus.normal"), exact=True).click()
+    expect(
+        presets.get_by_role("button", name=t("writing.workspace.zen.focus.normal"), exact=True)
+    ).to_have_attribute("aria-pressed", "true")
     expect(page.locator(".zen-dim-block")).to_have_count(0)
     expect(page.locator(".zen-dim-inline")).to_have_count(0)
     expect(page.locator(".zen-active-block")).to_have_count(0)
@@ -198,7 +201,7 @@ def test_esc_and_f9_exit_zen_and_return_the_desk_focus(page: Page, installed: St
     expect(page.get_by_test_id("explorer-tree")).to_be_visible()
 
     # The ribbon door opens the room (its interim ended in Task 18).
-    door = page.get_by_role("button", name="Fokus (F9)", exact=True)
+    door = page.get_by_role("button", name=t("writing.workspace.ribbon.focus"), exact=True)
     door.click()
     expect(page.get_by_test_id("zen-mode")).to_be_visible()
 
@@ -226,7 +229,7 @@ def test_the_ghost_owns_esc_before_the_room(page: Page, installed: Stack) -> Non
     _enter_zen(page, novel_id)
 
     # The bar floats in the room; the bare ask streams the ghost at the tail.
-    page.get_by_role("button", name="Weiterschreiben").click()
+    page.get_by_role("button", name=t("writing.workspace.promptBar.continue")).click()
     expect(page.get_by_role("button", name=PILL)).to_be_visible(timeout=10_000)
     expect(page.get_by_test_id("zen-mode")).to_be_visible()
 
@@ -249,15 +252,15 @@ def test_the_timer_and_session_counter_are_session_only(page: Page, installed: S
     novel_id = _seed_zen_book()
     _enter_zen(page, novel_id)
     room = page.get_by_test_id("zen-mode")
-    timer = room.get_by_role("group", name="Pomodoro-Timer")
+    timer = room.get_by_role("group", name=t("writing.workspace.zen.timer.label"))
     clock = timer.get_by_text(re.compile(r"^\d{2}:\d{2}$"))
 
     # Pause holds the clock; reset returns it to the full 25:00.
-    timer.get_by_role("button", name="Timer pausieren").click()
+    timer.get_by_role("button", name=t("writing.workspace.zen.timer.pause")).click()
     paused = clock.inner_text()
     page.wait_for_timeout(1200)
     assert clock.inner_text() == paused, "the paused pomodoro kept ticking"
-    timer.get_by_role("button", name="Timer zurücksetzen").click()
+    timer.get_by_role("button", name=t("writing.workspace.zen.timer.reset")).click()
     expect(clock).to_have_text("25:00")
 
     # The session counter tracks the writer's own net delta since entry.
@@ -329,7 +332,7 @@ def test_a_conflict_in_zen_is_named_and_the_overwrite_lands_in_place(
     assert_accessible(page)
 
     # The room's own door: the named overwrite lands without leaving zen.
-    conflict.get_by_role("button", name="Trotzdem speichern").click()
+    conflict.get_by_role("button", name=t("writing.workspace.foot.overwrite")).click()
     expect(page.get_by_test_id("zen-conflict")).to_have_count(0, timeout=10_000)
     await_stored_body(str(scene["id"]), "Aus diesem Tab.")
 
@@ -351,7 +354,7 @@ def test_the_dark_zen_face_clears_the_axe_floor(page: Page, installed: Stack) ->
     expect(page.locator(".zen-dim-block")).to_have_count(2)
     assert_accessible(page, contrast_exempt_selector=DIM_EXEMPT)
 
-    presets = page.get_by_role("group", name="Fokus-Modus")
-    presets.get_by_role("button", name="Normal", exact=True).click()
+    presets = page.get_by_role("group", name=t("writing.workspace.zen.focus.label"))
+    presets.get_by_role("button", name=t("writing.workspace.zen.focus.normal"), exact=True).click()
     expect(page.locator(".zen-dim-block")).to_have_count(0)
     assert_accessible(page)
