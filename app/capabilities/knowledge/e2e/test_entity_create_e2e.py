@@ -28,6 +28,7 @@ from app.capabilities.knowledge.e2e.helpers import (
 )
 from app.kernel.testing.a11y import assert_accessible
 from app.kernel.testing.stack import API_URL, WEB_URL
+from app.kernel.testing.texts import t
 
 if TYPE_CHECKING:
     from app.kernel.testing.stack import Stack
@@ -126,7 +127,7 @@ def test_create_by_hand_from_the_graph(page: Page, installed: Stack) -> None:
     expect(dossier).to_be_visible()
     expect(dossier).to_contain_text("Nevada-Trümmerfeld")
     expect(dossier).to_contain_text(STATION_NAME)
-    expect(dossier).to_contain_text("Liegt in")
+    expect(dossier).to_contain_text(t("knowledge.relation.located_in"))
     assert_accessible(page)
 
 
@@ -165,7 +166,7 @@ def test_duplicate_name_is_a_notice_not_a_refusal(page: Page, installed: Stack) 
     dialog.get_by_test_id("entity-create-type").select_option("character")
 
     expect(dialog.get_by_test_id("entity-create-duplicate-note")).to_contain_text(
-        "Eine Entität mit diesem Namen gibt es schon. Speichern ist trotzdem möglich."
+        t("knowledge.create.duplicateNote")
     )
     # The notice is a state of its own and must clear the same floor.
     assert_accessible(page)
@@ -246,9 +247,7 @@ def test_escape_on_a_dirty_create_names_why_it_holds(page: Page, installed: Stac
     expect(hold).to_have_text("")
     page.keyboard.press("Escape")
     expect(dialog).to_be_visible()
-    expect(hold).to_have_text(
-        "Escape schließt nicht: Es gibt ungespeicherte Änderungen. Speichern oder abbrechen."
-    )
+    expect(hold).to_have_text(t("shell.modal.dirtyHold"))
     # The spoken hold is itself an accessible face.
     assert_accessible(page)
 
