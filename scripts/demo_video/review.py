@@ -14,6 +14,8 @@ import shutil
 import subprocess
 from typing import TYPE_CHECKING
 
+from scripts.demo_video_manifest import reading_frames
+
 if TYPE_CHECKING:
     from pathlib import Path
 
@@ -66,7 +68,9 @@ def overview_frames(props: VideoProps) -> list[tuple[str, int]]:
 
 
 def timing_table(props: VideoProps) -> str:
-    """Print one row per chapter: live, held, raw gap, output, characters, output pace, camera."""
+    """Print one row per chapter: live, held, raw gap, output, reading need,
+    live over need, characters, output pace, camera.
+    """
     rows = [
         (
             "chapter",
@@ -74,6 +78,8 @@ def timing_table(props: VideoProps) -> str:
             "held_s",
             "gap_s",
             "output_s",
+            "need_s",
+            "live_over_need",
             "characters",
             "characters_per_s",
             "camera",
@@ -84,6 +90,8 @@ def timing_table(props: VideoProps) -> str:
         held = chapter.hold_frames / props.fps
         gap = chapter.gap_frames / props.fps
         output = chapter.duration_frames / props.fps
+        need = reading_frames(chapter.title, chapter.caption, props.fps) / props.fps
+        live_over_need = live / need
         characters = len(chapter.title) + len(chapter.caption)
         pace = characters / output if output > 0 else 0.0
         rows.append(
@@ -93,6 +101,8 @@ def timing_table(props: VideoProps) -> str:
                 f"{held:.1f}",
                 f"{gap:.1f}",
                 f"{output:.1f}",
+                f"{need:.1f}",
+                f"{live_over_need:.1f}",
                 str(characters),
                 f"{pace:.1f}",
                 chapter.camera,

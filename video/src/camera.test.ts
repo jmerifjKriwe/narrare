@@ -1,8 +1,15 @@
 import {describe, expect, it} from "vitest";
 
-import {chapterCamera, cameraForFrame, EDGE_SNAP_FRACTION, snapToPageEdges} from "./camera";
+import {
+  chapterCamera,
+  cameraForFrame,
+  EDGE_SNAP_FRACTION,
+  FOCUS_EDGE_PADDING_PX,
+  snapToPageEdges,
+  type Camera,
+} from "./camera";
 import {captionOpacity} from "./caption";
-import type {DemoChapter} from "./types";
+import type {DemoChapter, DemoFocus} from "./types";
 
 const graph: DemoChapter = {
   id: "graph",
@@ -70,6 +77,10 @@ describe("cameraForFrame", () => {
     });
   });
 
+  // Padding exception: at scale 1.75 this block fits by size, but its right
+  // edge is 19.2 page px from the page edge, so within page-cover its right
+  // margin is 33.6 on-screen px at best — 48px is unreachable at any scale
+  // ≤ 1.75 (lowering only shrinks the gap). Kept unchanged per that ruling.
   it("pans vertically toward a deliberate dossier relation sub-region", () => {
     const relations: DemoChapter = {
       ...interview,
@@ -121,6 +132,7 @@ describe("cameraForFrame", () => {
 });
 
 describe("chapterCamera cut", () => {
+  // Same unreachable-padding case as the relations test above (33.6px < 48px).
   const relations: DemoChapter = {
     ...interview,
     localStartFrame: 0,
@@ -205,5 +217,84 @@ describe("a package-local zoom", () => {
     };
 
     expect(chapterCamera(tight, null, 18, 1920, 1080).scale).toBe(1.75);
+  });
+});
+
+describe("focus edge padding, reachable within page-cover", () => {
+  it("uses the design's 48px padding", () => {
+    expect(FOCUS_EDGE_PADDING_PX).toBe(48);
+  });
+
+  function onScreenMargins(focus: DemoFocus, camera: Camera, width: number, height: number) {
+    const halfX = (width * (camera.scale - 1)) / 2;
+    const halfY = (height * (camera.scale - 1)) / 2;
+    const left = focus.x * width * camera.scale + camera.x - halfX;
+    const top = focus.y * height * camera.scale + camera.y - halfY;
+    const right = width - ((focus.x + focus.width) * width * camera.scale + camera.x - halfX);
+    const bottom =
+      height - ((focus.y + focus.height) * height * camera.scale + camera.y - halfY);
+    return {left, top, right, bottom};
+  }
+
+  it("keeps a fitting block reachable within page-cover at least 48px from every edge after snap", () => {
+    const block: DemoChapter = {
+      ...interview,
+      localStartFrame: 0,
+      focus: {x: 0.05, y: 0.05, width: 0.2, height: 0.5},
+    };
+
+    // Production composition (DemoVideo ChapterScene): snap after chapterCamera.
+    // The raw settled value itself must be a snap fixed point, so that snap
+    // cannot undo the padding.
+    const raw = chapterCamera(block, null, 18, 1920, 1080);
+    const settled = snapToPageEdges(raw, 1920, 1080);
+    const margins = onScreenMargins(block.focus!, settled, 1920, 1080);
+
+    expect(snapToPageEdges(raw, 1920, 1080)).toEqual(raw);
+    expect(margins.left).toBeGreaterThanOrEqual(FOCUS_EDGE_PADDING_PX);
+    expect(margins.top).toBeGreaterThanOrEqual(FOCUS_EDGE_PADDING_PX);
+    expect(margins.right).toBeGreaterThanOrEqual(FOCUS_EDGE_PADDING_PX);
+    expect(margins.bottom).toBeGreaterThanOrEqual(FOCUS_EDGE_PADDING_PX);
+    // No snap-fixed padded pan exists at the chosen 1.75, so lowering happened.
+    expect(raw.scale).toBeLessThan(1.75);
+  });
+
+  it("rejects flush pans that snap flips at overlapping-snap-zone scales", () => {
+    // Chosen scale 1.055: the snap zones overlap (scale ≤ 1/(1-0.06)), so
+    // neither flush pan is a snap fixed point — snap flips +half to -half.
+    // The padding search must therefore keep lowering until it stops at the
+    // first scale whose candidate pan is a snap fixed point under the real snap.
+    const block: DemoChapter = {
+      ...interview,
+      localStartFrame: 0,
+      focus: {x: 0.05, y: 0.05, width: 0.55, height: 0.05},
+    };
+
+    const raw = chapterCamera(block, null, 18, 1920, 1080);
+    const settled = snapToPageEdges(raw, 1920, 1080);
+    const margins = onScreenMargins(block.focus!, settled, 1920, 1080);
+
+    expect(snapToPageEdges(raw, 1920, 1080)).toEqual(raw);
+    expect(margins.left).toBeGreaterThanOrEqual(FOCUS_EDGE_PADDING_PX);
+    expect(margins.top).toBeGreaterThanOrEqual(FOCUS_EDGE_PADDING_PX);
+    expect(margins.right).toBeGreaterThanOrEqual(FOCUS_EDGE_PADDING_PX);
+    expect(margins.bottom).toBeGreaterThanOrEqual(FOCUS_EDGE_PADDING_PX);
+    expect(raw.scale).toBeLessThan(1.055);
+  });
+
+  it("returns equal targets for repeated calls and keeps different focuses apart", () => {
+    const block: DemoChapter = {
+      ...interview,
+      localStartFrame: 0,
+      focus: {x: 0.05, y: 0.05, width: 0.2, height: 0.5},
+    };
+    const other: DemoChapter = {
+      ...block,
+      focus: {x: 0.4, y: 0.3, width: 0.2, height: 0.2},
+    };
+
+    const first = chapterCamera(block, null, 18, 1920, 1080);
+    expect(chapterCamera(block, null, 18, 1920, 1080)).toEqual(first);
+    expect(chapterCamera(other, null, 18, 1920, 1080)).not.toEqual(first);
   });
 });

@@ -503,7 +503,7 @@ jobs:
           path: web/coverage/lcov.info
           retention-days: 1
 
-  # SonarCloud analysis: single scan combining backend + frontend coverage.
+  # SonarCloud analysis: single scan combining backend, frontend and video coverage.
   # Runs on pull requests, pushes and manual dispatches — never on the
   # release PR, on a pull request authored by Dependabot, or on a pull
   # request whose head is a fork: GitHub withholds repository Actions secrets
@@ -519,12 +519,12 @@ jobs:
   # touched file from a new one: a shallow checkout has no base to compare
   # against, so every old issue in that file counts as new code and can fail
   # the gate (PR #1099: two old `python:S8786` findings blocked a one-line
-  # change). The downloads are unconditional: `tests` and `frontend`
-  # instrument on the same events too, so the artifacts are always here when
-  # this job runs — a PR scan without them has no new_coverage, reads 0.0, and
-  # fails the quality gate on every PR.
+  # change). The downloads are unconditional: `tests`, `frontend` and
+  # `video-check` instrument on the same events too, so the artifacts are
+  # always here when this job runs — a PR scan without them has no
+  # new_coverage, reads 0.0, and fails the quality gate on every PR.
   sonar:
-    needs: [changes, tests, frontend]
+    needs: [changes, tests, frontend, video-check]
     if: >-
       needs.changes.outputs.release_pr != 'true'
       && github.event.pull_request.user.login != 'dependabot[bot]'
@@ -547,6 +547,10 @@ jobs:
         with:
           name: frontend-coverage
           path: web/coverage
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: video-coverage
+          path: video/coverage
       - uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16 # v8.5.1
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
@@ -573,7 +577,8 @@ jobs:
   # The Remotion renderer is a standalone workspace, so the composite setup's
   # frozen install covers the root lock only: this job installs
   # `video/pnpm-lock.yaml` itself, then lints, typechecks and unit-tests the
-  # renderer. No path filter: `ci-required` treats a skipped required job as a
+  # renderer and uploads its coverage report for the `sonar` job. No path
+  # filter: `ci-required` treats a skipped required job as a
   # broken graph, and a path-filtered required check is the pending-check trap
   # documented on `workflow-lint`.
   video-check:
@@ -604,6 +609,21 @@ jobs:
       - name: Install the renderer's dependencies (lockfile is the contract)
         run: pnpm --dir video install --frozen-lockfile
       - run: just video-check
+      # One instrumented run on every event, like the frontend job's: the
+      # lcov report is what the `sonar` job's scan reads — a PR without it
+      # has no new_coverage for the renderer and fails the quality gate.
+      # The artifact upload keeps `!cancelled()` for the same reason the
+      # backend and frontend ones do: a report that stays away is worse
+      # than a red one.
+      - name: Tests with coverage
+        run: just test-video-cov
+      - name: Upload lcov.info artifact
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: video-coverage
+          path: video/coverage/lcov.info
+          retention-days: 1
 
   # Static checks for the workflow surface itself: structure (actionlint)
   # and GitHub Actions supply chain (zizmor). It runs on every event with
