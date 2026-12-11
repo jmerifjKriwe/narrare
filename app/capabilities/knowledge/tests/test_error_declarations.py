@@ -26,6 +26,9 @@ from app.kernel.contracts.models import (
     Novel,
 )
 from app.kernel.db.session import Session
+from app.kernel.embeddings.models import EmbeddingProfile
+from app.kernel.embeddings.provision import activate as activate_generation
+from app.kernel.embeddings.provision import create_profile
 from app.kernel.llm.repositories import (
     AssignmentRepository,
     ProfileRepository,
@@ -446,3 +449,32 @@ async def test_extraction_404_and_503_are_the_declared_shapes(
     assert lost.status_code == 503, lost.text
     assert lost.json()["detail"]["code"] == "key-unavailable"
     _assert_declared(path, "post", 503, lost.json(), KeyUnavailableBody)
+
+
+async def test_reembed_lost_key_503_is_the_declared_shape() -> None:
+    """POST /api/knowledge/reembed dependency 503 (lost key) matches KeyUnavailableBody."""
+    async with Session() as session:
+        profile = await create_profile(
+            session,
+            LOCAL_USER_ID,
+            {
+                "name": "Wolke",
+                "kind": "openai-compatible",
+                "model": "test-model",
+                "base_url": "https://remote.example/v1",
+                "api_key": "not-a-fernet-token",
+            },
+        )
+        await session.commit()
+    async with Session() as session:
+        row = await session.get(EmbeddingProfile, profile.id)
+        assert row is not None
+        await activate_generation(session, LOCAL_USER_ID, row)
+        await session.commit()
+
+    async with _client() as client:
+        response = await client.post("/api/knowledge/reembed")
+
+    assert response.status_code == 503, response.text
+    assert response.json()["detail"]["code"] == "key-unavailable"
+    _assert_declared("/api/knowledge/reembed", "post", 503, response.json(), KeyUnavailableBody)

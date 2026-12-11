@@ -7067,6 +7067,15 @@ export interface operations {
                     "application/json": components["schemas"]["app__capabilities__knowledge__schemas__JobLaneBusyBody"] | components["schemas"]["EmbeddingNotConfiguredBody"] | components["schemas"]["KnowledgeErrorRead"];
                 };
             };
+            /** @description The active profile's key cannot be produced */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KeyUnavailableBody"];
+                };
+            };
         };
     };
     delete_relation_api_knowledge_relations__relation_id__delete: {

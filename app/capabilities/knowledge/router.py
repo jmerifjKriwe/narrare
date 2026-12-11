@@ -207,7 +207,11 @@ async def delete_document(document_id: UUID, service: ServiceDep) -> None:
             "description": (
                 "No embedding model serves, setup required, nothing is stale, or the lane is busy"
             ),
-        }
+        },
+        503: {
+            "model": KeyUnavailableBody,
+            "description": "The active profile's key cannot be produced",
+        },
     },
 )
 async def reembed(service: EmbeddingServiceDep) -> ReembedAccepted:

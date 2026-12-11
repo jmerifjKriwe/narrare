@@ -9802,6 +9802,16 @@
               }
             },
             "description": "No embedding model serves, setup required, nothing is stale, or the lane is busy"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KeyUnavailableBody"
+                }
+              }
+            },
+            "description": "The active profile's key cannot be produced"
           }
         },
         "summary": "Reembed",
