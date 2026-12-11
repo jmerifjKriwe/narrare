@@ -33,12 +33,12 @@ export function StatisticsBooks({
   const rows = bookRows(novels, atelierTotal);
   return (
     <section className="space-y-3">
-      <label className="inline-flex items-center gap-2 text-label text-foreground">
+      <label className="inline-flex max-w-full items-center gap-2 text-label text-foreground">
         {t("writing.statistics.books.pick")}
         <select
           value={novelId ?? ""}
           onChange={(event) => onSelect(event.target.value === "" ? null : event.target.value)}
-          className={`rounded-lg border border-border bg-surface-container-lowest px-3 py-2 text-label ${FOCUS}`}
+          className={`min-w-0 max-w-full flex-1 rounded-lg border border-border bg-surface-container-lowest px-3 py-2 text-label sm:flex-none ${FOCUS}`}
         >
           <option value="">{t("writing.statistics.books.all")}</option>
           {novels.map((novel) => (

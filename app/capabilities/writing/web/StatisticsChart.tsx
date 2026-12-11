@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import type { ActivityPoint } from "@shell/lib/api/client";
 import { formatDay } from "@shell/lib/format";
@@ -29,6 +29,7 @@ export function StatisticsChart({
   const t = useTranslation();
   const [focused, setFocused] = useState(series.length - 1);
   const [hovered, setHovered] = useState<number | null>(null);
+  const scrollerRef = useRef<HTMLDivElement>(null);
   const active = Math.min(hovered ?? focused, Math.max(0, series.length - 1));
 
   const width = Math.max(730, series.length * 5);
@@ -37,7 +38,23 @@ export function StatisticsChart({
   const s = scale(series, BOX_HEIGHT, goal);
   const activeColumn = cols[active];
 
+  // Keep the keyboard-selected day inside the visible region: when the
+  // chart scrolls horizontally, scrolling follows the focus.
+  useEffect(() => {
+    const scroller = scrollerRef.current;
+    const column = cols[focused];
+    if (scroller === null || column === undefined) return;
+    const target = column.x + column.width / 2 - scroller.clientWidth / 2;
+    scroller.scrollLeft = Math.min(
+      Math.max(0, target),
+      Math.max(0, scroller.scrollWidth - scroller.clientWidth),
+    );
+  }, [focused, cols]);
+
   const onKeyDown = (event: React.KeyboardEvent) => {
+    // A key press is the reader's latest word: a stationary hover must
+    // not keep the readout on its day while the keys move the focus.
+    setHovered(null);
     if (event.key === "ArrowLeft") {
       event.preventDefault();
       setFocused((index) => Math.max(0, index - 1));
@@ -58,7 +75,7 @@ export function StatisticsChart({
       <h2 className="text-emph text-foreground">
         {t("writing.statistics.chart.title", { days })}
       </h2>
-      <div className="mt-4 overflow-x-auto">
+      <div ref={scrollerRef} className="mt-4 overflow-x-auto">
         <div className="relative w-full" style={{ minWidth: width }}>
           {activeColumn !== undefined && (
             <p

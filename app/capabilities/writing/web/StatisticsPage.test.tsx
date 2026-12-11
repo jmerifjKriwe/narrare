@@ -332,6 +332,31 @@ describe("the statistics page", () => {
     expect(column("2026-12-30").getAttribute("data-words")).toBe("40");
     expect(document.querySelectorAll("[data-goal-line]")).toHaveLength(1);
   });
+  it("keyboard navigation takes precedence over a stationary hover", async () => {
+    answers = { 7: row(WEEK, [], 200) };
+    renderPage();
+    await pick(7);
+    await waitFor(() => expect(dayColumns()).toHaveLength(7));
+    fireEvent.mouseOver(column("2026-12-03"));
+    expect(readout().textContent).toContain(formatDay("2026-12-03", { day: "numeric", month: "long" }));
+    fireEvent.keyDown(chart(), { key: "ArrowLeft" });
+    expect(readout().textContent).toContain(formatDay("2026-12-06", { day: "numeric", month: "long" }));
+  });
+
+  it("keyboard navigation scrolls the focused day into view", async () => {
+    answers = { 7: row(WEEK, [], 200) };
+    renderPage();
+    await pick(7);
+    await waitFor(() => expect(dayColumns()).toHaveLength(7));
+    const scroller = chart().parentElement?.parentElement as HTMLElement;
+    Object.defineProperties(scroller, {
+      clientWidth: { value: 300, configurable: true },
+      scrollWidth: { value: 730, configurable: true },
+    });
+    fireEvent.keyDown(chart(), { key: "ArrowLeft" });
+    expect(scroller.scrollLeft).toBeGreaterThan(0);
+  });
+
   it("the strip links to the settings where the goal is set", async () => {
     answers = { 30: row(points(zeros(30)), [], 200) };
     renderPage();

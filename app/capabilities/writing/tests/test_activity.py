@@ -26,6 +26,7 @@ from uuid import UUID
 
 import pytest
 from httpx import ASGITransport, AsyncClient
+from sqlalchemy import delete as sql_delete
 from sqlalchemy import func, select, update
 
 from app.api.main import app
@@ -42,7 +43,7 @@ from app.capabilities.writing.service import (
     WritingService,
 )
 from app.kernel.auth import LOCAL_USER_ID
-from app.kernel.contracts.models import User
+from app.kernel.contracts.models import Novel, User
 from app.kernel.db.session import Session
 from app.kernel.db.testsupport import seed_user
 
@@ -814,3 +815,25 @@ async def test_the_breakdown_covers_the_requested_window(days: int) -> None:
         body = await _activity(client, days=days)
     assert _point_dates(body["novels"][0]) == _point_dates(body)
     assert sum(point["words"] for point in body["novels"][0]["points"]) == 5
+
+
+async def test_the_breakdown_survives_a_book_deleted_mid_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A book deleted between the breakdown read and the title read must not
+    fail the reading: the titles come from the same snapshot as the rows."""
+
+    async def gone(self: NovelRepository, *, include_archived: bool = False) -> list[Novel]:
+        async with Session() as session:
+            await session.execute(sql_delete(Novel).where(Novel.id == UUID(novel_id)))
+            await session.commit()
+        return []
+
+    async with _client() as client:
+        novel_id = await _create_novel(client, "Fluechtiger Band")
+        await _seed_words(novel_id, _today(), 250)
+        monkeypatch.setattr(NovelRepository, "list", gone)
+        body = await _activity(client, days=7)
+    assert [(entry["novel_id"], entry["points"][-1]["words"]) for entry in body["novels"]] == [
+        (novel_id, 250)
+    ]

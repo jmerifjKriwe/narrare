@@ -472,6 +472,7 @@ def test_the_statistics_page_fits_a_phone(page: Page, installed: Stack, width: i
     """The statistics page at phone width: the page fits, axe is clean, and
     the 365-day window switches in — the chart scrolls inside its own
     region, the page itself never overflows (#1037, D3-A)."""
+    create_novel("Ein sehr langer Buchtitel, der auf einem schmalen Handy nicht überlaufen darf")
     page.set_viewport_size({"width": width, "height": 844})
     page.goto(f"{BASE}/statistics")
     expect(page.get_by_role("heading", name=t("writing.statistics.title"))).to_be_visible()

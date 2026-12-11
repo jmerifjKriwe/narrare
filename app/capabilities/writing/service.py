@@ -3,7 +3,7 @@
 import contextlib
 import zlib
 from collections.abc import Sequence  # noqa: TC003
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Literal
 from uuid import UUID  # noqa: TC003
@@ -419,7 +419,8 @@ class WritingService:
         The progress is derived here the way the streak and the average
         are: met when today's net reaches the goal, remaining what the
         day still owes (a negative day owes the removal too).
-        ``novels`` breaks the window down per book from the same rows.
+        ``novels`` breaks the window down per book from the same single
+        read the totals derive from, titles joined in that read.
         """
         if not MIN_ACTIVITY_DAYS <= days <= MAX_ACTIVITY_DAYS:
             raise FieldRefusedError(
@@ -427,24 +428,25 @@ class WritingService:
                 f"days must be between {MIN_ACTIVITY_DAYS} and {MAX_ACTIVITY_DAYS}",
             )
         today = datetime.now(UTC).date()
-        totals = await self.daily_words.daily_totals(today)
+        by_novel = await self.daily_words.daily_by_novel(today)
+        totals: dict[date, int] = {}
+        for _title, day_words in by_novel.values():
+            for day, words in day_words.items():
+                totals[day] = totals.get(day, 0) + words
         start = today - timedelta(days=days - 1)
-        points = [
-            ActivityPoint(date=day, words=totals.get(day, 0))
-            for day in (start + timedelta(days=offset) for offset in range(days))
-        ]
-        per_novel = await self.daily_words.daily_totals_by_novel(start, today)
-        titles = {novel.id: novel.title for novel in await self.novels.list(include_archived=True)}
         window = [start + timedelta(days=offset) for offset in range(days)]
+        points = [ActivityPoint(date=day, words=totals.get(day, 0)) for day in window]
         novels = [
             ActivityNovel(
                 novel_id=novel_id,
-                title=titles[novel_id],
+                title=by_novel[novel_id][0],
                 points=[
-                    ActivityPoint(date=day, words=per_novel[novel_id].get(day, 0)) for day in window
+                    ActivityPoint(date=day, words=by_novel[novel_id][1].get(day, 0))
+                    for day in window
                 ],
             )
-            for novel_id in sorted(per_novel)
+            for novel_id in sorted(by_novel)
+            if any(day in by_novel[novel_id][1] for day in window)
         ]
         # The streak anchors on today when today has a nonzero net, else on
         # yesterday — a streak survives until the day after tomorrow without
