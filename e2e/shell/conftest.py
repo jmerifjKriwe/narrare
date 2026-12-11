@@ -16,6 +16,7 @@ from collections.abc import Iterator  # noqa: TC003
 
 import pytest
 
+from app.kernel.db.testsupport import drop_run_databases
 from app.kernel.testing.db_rows import reset
 from app.kernel.testing.stack import Stack, acquire_stack, stop_capability_stacks, stop_shared_web
 from e2e.shell.helpers import DATABASE, complete_setup, delete_novel
@@ -30,11 +31,18 @@ def _stop_the_shared_web() -> Iterator[None]:
     its own copy a shell-only run orphans its API and Vite on their ports and
     the next run cannot bind them. Both stops are idempotent, so a mixed run
     (capability suites beside this one, where ``app/conftest.py`` also
-    loads) ends everything exactly once.
+    loads) ends everything exactly once. The run's recorded databases drop
+    here too, after the stacks stop: ``app/conftest.py``'s
+    ``pytest_sessionfinish`` does the same for its trees, and it never loads
+    for this one — without it a standalone shell run leaves its test
+    database behind. ``drop_run_databases`` drops only the names
+    ``test_database`` recorded this run, so an attached instance's database
+    (never recorded) is untouched.
     """
     yield
     stop_capability_stacks()
     stop_shared_web()
+    drop_run_databases()
 
 
 @pytest.fixture(scope="session")

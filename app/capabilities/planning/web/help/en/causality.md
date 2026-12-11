@@ -12,8 +12,8 @@ The causality strip (`/novels/$novelId/planning/causality`, **Causality strip**)
 ### Reading the chain
 
 - Scenes run left to right (**Horizontal progression (cause → effect)**, "Scrolls horizontally"). Between chapters the strip marks a **Chapter transition**.
-- **Forces** names what drives a scene. **Chain a scene** links a scene into the chain from the strip itself.
-- The status line counts the damage: **Causal thread: closed without gaps**, or **Causal thread: {n} open gaps** / **Status: {n} open gaps**. A gap is a scene nobody's resolution forced into being — the "and then this happened" the page warns against ("No scene may open with “and then this happened”").
+- **Forces** names what drives a scene. **Chain a scene** takes you to the storyboard, where scenes are planned; the strip itself only mirrors the result.
+- The status line counts the damage: **Causal thread: closed without gaps**, or **Causal thread: {n} open gaps** / **Status: {n} open gaps**. A gap here is simply a scene whose conflict or resolution is still empty — the counter counts those two fields, nothing more semantic.
 
 ### What it is for
 

@@ -17,7 +17,7 @@ The sources archive (`/novels/$novelId/knowledge/sources`, **Sources & Research*
 ### Semantic search
 
 - The search box runs a **Local vector search (pgvector)** over the chunks: "Enter a search term or a question about the content…" **Search** returns **Search results by relevance**, each hit ranked (**Rank {rank}**, **{n} hits found**) with a path back to the passage. **Show in the original document** is marked "Not available yet".
-- Your documents are split into chunks and embedded locally; the privacy note on the page says so.
+- Your documents are split into chunks here, and the resulting vectors are stored and searched locally in pgvector. How a chunk becomes a vector depends on the configured embedding profile: a downloaded catalog model computes it on this machine, while a remote (`openai-compatible`) profile sends the chunk text — at ingest and re-embed — and your search text — at search — to the configured endpoint. With a remote profile, only the vector storage is local.
 - **Automated fact-check & causality comparison** and **Automatic footnote & citation linking** are marked "Not available yet".
 
 ### When the embedding model changes

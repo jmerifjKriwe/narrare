@@ -371,6 +371,28 @@ def test_the_shell_legs_own_files_owe_the_shell_suite(tmp_path: Path) -> None:
         assert resolve([path]).capabilities == ["shell"], path
 
 
+def test_the_shell_legs_own_files_owe_everything_without_a_shell_suite() -> None:
+    """No ``e2e/shell/`` directory in this checkout (the fixture builds none
+    here): the leg's own path is unrecognized, so it owes every suite —
+    the honest fallback, never a silent skip."""
+    result = resolve(["e2e/shell/test_help_centre_e2e.py"])
+    assert result.capabilities is None
+    assert "e2e/shell/test_help_centre_e2e.py is not recognized" in result.reason
+
+
+def test_suite_dirs_name_the_shell_leg(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """The shell suite's directory is the leg's own tree, not a capability
+    path — the ``--paths shell`` answer, in-process."""
+    _make_shell_suite(tmp_path)
+    assert affected.main(["--paths", "shell"]) == 0
+    captured = capsys.readouterr()
+    assert captured.out.split() == ["e2e/shell/"]
+    assert "scope shell: e2e/shell/" in captured.err
+    assert affected.main(["--paths", "writing"]) == 0
+    captured = capsys.readouterr()
+    assert captured.out.split() == ["app/capabilities/writing/e2e/"]
+
+
 def test_suite_less_help_content_owes_the_smoke_and_the_shell(tmp_path: Path) -> None:
     """`notes` has no suite of its own: its help content still owes the
     smoke (shared startup) beside the shell suite the dialog renders it in."""

@@ -19,8 +19,8 @@
  * the source in a new tab. Focus lands on the close button and returns to the
  * opener on unmount.
  */
-import { createContext, useContext, useEffect, useId, useRef, type RefObject } from "react";
-import ReactMarkdown, { type Components } from "react-markdown";
+import { useEffect, useId, useRef, type RefObject } from "react";
+import ReactMarkdown from "react-markdown";
 
 import { useTranslation } from "../lib/i18n";
 import { useShellOverlay } from "../lib/shellOverlays";
@@ -28,94 +28,12 @@ import type { UpdateRead } from "../lib/updates";
 import { FOCUS } from "../ui/card";
 import { Icon } from "../ui/icons";
 import { useModalKeys } from "../ui/modalKeys";
+import { markdownComponents } from "./markdownComponents";
 
-/** Whether a markdown node is rendered inside a link. An image in a release
- *  body usually sits inside one already (a badge line), and a second anchor
- *  there would nest `<a>` elements. */
-const INSIDE_LINK = createContext(false);
-
-/** A release body's image, never fetched on open.
- *
- *  React-markdown gives this component the image's own props; the enclosing
- *  link, when there is one, is the context. Inside a link the image is the
- *  link's text — no second anchor. Outside a link it is a link of its own,
- *  unless the source sanitized to empty: `href=""` points at the current page,
- *  so that image is text too.
- */
-function ReleaseImage({ alt, src }: { alt?: string; src?: string }) {
-  const insideLink = useContext(INSIDE_LINK);
-  const label = alt !== undefined && alt.trim() !== "" ? alt : (src ?? "");
-  if (insideLink || src === undefined || src === "") {
-    return <span>{label}</span>;
-  }
-  return (
-    <a
-      href={src}
-      target="_blank"
-      rel="noreferrer"
-      className={`text-primary underline underline-offset-2 hover:text-foreground ${FOCUS}`}
-    >
-      {label}
-    </a>
-  );
-}
-
-/** The release body's components: the project's type scale on the shell's
- *  tokens, no typography plugin. A raw `<h1>` in a release body becomes the
- *  panel's second level — the dialog title is the only h1-role heading. */
-const MARKDOWN: Components = {
-  h1: ({ children }) => (
-    <h2 className="mb-3 mt-5 text-title font-semibold text-foreground first:mt-0">{children}</h2>
-  ),
-  h2: ({ children }) => (
-    <h3 className="mb-2 mt-5 text-emph font-semibold text-foreground first:mt-0">{children}</h3>
-  ),
-  h3: ({ children }) => (
-    <h4 className="mb-2 mt-4 text-label font-semibold text-foreground first:mt-0">{children}</h4>
-  ),
-  p: ({ children }) => (
-    <p className="mb-3 text-body leading-relaxed text-foreground last:mb-0">{children}</p>
-  ),
-  ul: ({ children }) => (
-    <ul className="mb-3 list-disc space-y-1 pl-5 text-body text-foreground">{children}</ul>
-  ),
-  ol: ({ children }) => (
-    <ol className="mb-3 list-decimal space-y-1 pl-5 text-body text-foreground">{children}</ol>
-  ),
-  li: ({ children }) => <li className="leading-relaxed">{children}</li>,
-  a: ({ href, children }) =>
-    href === undefined || href === "" ? (
-      // A link whose target sanitized to empty has nowhere to go; `href=""`
-      // would point at this page. Its children stand without an anchor, and
-      // without the inside-link context: an image there keeps its own link.
-      <>{children}</>
-    ) : (
-      <INSIDE_LINK.Provider value={true}>
-        <a
-          href={href}
-          target="_blank"
-          rel="noreferrer"
-          className={`text-primary underline underline-offset-2 hover:text-foreground ${FOCUS}`}
-        >
-          {children}
-        </a>
-      </INSIDE_LINK.Provider>
-    ),
-  code: ({ children }) => (
-    <code className="rounded bg-surface-container-low px-1 py-0.5 font-mono text-meta text-foreground">
-      {children}
-    </code>
-  ),
-  // A release body's image is remote: an <img> would fetch it as the modal
-  // opens, an outbound request the update check alone is allowed to make. The
-  // alt text links out instead, and the reader's click is the request.
-  img: ReleaseImage,
-  pre: ({ children }) => (
-    <pre className="mb-3 overflow-x-auto rounded bg-surface-container-low p-3 font-mono text-meta text-foreground">
-      {children}
-    </pre>
-  ),
-};
+/* The release body's components, from the shared factory at heading
+ * offset 1: a raw `<h1>` becomes the panel's second level — the dialog
+ * title is the only h1-role heading. */
+const MARKDOWN = markdownComponents(1);
 
 export function ReleaseNotesDialog({
   update,

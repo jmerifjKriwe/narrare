@@ -18,24 +18,18 @@
  *
  * A topic with no translation in the active language arrives flagged
  * `fallback` (the registry answers the source language) and says so above
- * its body, instead of passing English off as the reader's language.
+ * its body, instead of passing English off as the reader's language. Its
+ * title and prose carry the resolved topic locale as `lang`, so a screen
+ * reader pronounces the fallback in its own language; the dialog chrome
+ * (close, loading, error, the fallback hint) keeps the interface language.
  *
  * Focus lands on the close button and returns to the opener on close or
  * unmount. The dialog is mounted only while it stands (the release-notes
  * discipline); `open` also stands it down when a caller keeps it mounted
  * and toggles visibility instead.
  */
-import {
-  createContext,
-  useContext,
-  useEffect,
-  useId,
-  useMemo,
-  useRef,
-  useState,
-  type RefObject,
-} from "react";
-import ReactMarkdown, { type Components } from "react-markdown";
+import { useEffect, useId, useMemo, useRef, useState, type RefObject } from "react";
+import ReactMarkdown from "react-markdown";
 
 import { helpFor, type HelpTopic } from "../lib/generated/help";
 import { useTranslation } from "../lib/i18n";
@@ -44,93 +38,13 @@ import { useShellOverlay } from "../lib/shellOverlays";
 import { FOCUS } from "../ui/card";
 import { Icon } from "../ui/icons";
 import { useModalKeys } from "../ui/modalKeys";
+import { markdownComponents } from "./markdownComponents";
 
-/** Whether a markdown node is rendered inside a link (the release-notes
- *  rule): an image inside a link there is that link's text, never a second,
- *  nested anchor. */
-const INSIDE_LINK = createContext(false);
-
-/** A body image, never fetched on open: inside a link it is the link's
- *  text; outside one it is a link of its own, unless its source sanitized
- *  to empty — `href=""` would point at this page, so that image is text. */
-function HelpImage({ alt, src }: { alt?: string; src?: string }) {
-  const insideLink = useContext(INSIDE_LINK);
-  const label = alt !== undefined && alt.trim() !== "" ? alt : (src ?? "");
-  if (insideLink || src === undefined || src === "") {
-    return <span>{label}</span>;
-  }
-  return (
-    <a
-      href={src}
-      target="_blank"
-      rel="noreferrer"
-      className={`text-primary underline underline-offset-2 hover:text-foreground ${FOCUS}`}
-    >
-      {label}
-    </a>
-  );
-}
-
-/** The body's components: the project's type scale on the shell's tokens,
- *  no typography plugin. The topic title is the body's first heading, so a
- *  raw `<h1>` in a topic becomes the panel's third level; deeper headings
- *  keep shifting one level per step and clamp at `<h6>`. */
-const MARKDOWN: Components = {
-  h1: ({ children }) => (
-    <h3 className="mb-3 mt-5 text-title font-semibold text-foreground first:mt-0">{children}</h3>
-  ),
-  h2: ({ children }) => (
-    <h4 className="mb-2 mt-5 text-emph font-semibold text-foreground first:mt-0">{children}</h4>
-  ),
-  h3: ({ children }) => (
-    <h5 className="mb-2 mt-4 text-meta font-semibold text-foreground first:mt-0">{children}</h5>
-  ),
-  h4: ({ children }) => (
-    <h6 className="mb-2 mt-3 text-meta font-semibold text-foreground first:mt-0">{children}</h6>
-  ),
-  h5: ({ children }) => (
-    <h6 className="mb-2 mt-3 text-eyebrow font-semibold text-foreground first:mt-0">{children}</h6>
-  ),
-  h6: ({ children }) => (
-    <h6 className="mb-2 mt-3 text-eyebrow font-semibold text-foreground first:mt-0">{children}</h6>
-  ),
-  p: ({ children }) => (
-    <p className="mb-3 text-body leading-relaxed text-foreground last:mb-0">{children}</p>
-  ),
-  ul: ({ children }) => (
-    <ul className="mb-3 list-disc space-y-1 pl-5 text-body text-foreground">{children}</ul>
-  ),
-  ol: ({ children }) => (
-    <ol className="mb-3 list-decimal space-y-1 pl-5 text-body text-foreground">{children}</ol>
-  ),
-  li: ({ children }) => <li className="leading-relaxed">{children}</li>,
-  a: ({ href, children }) =>
-    href === undefined || href === "" ? (
-      <>{children}</>
-    ) : (
-      <INSIDE_LINK.Provider value={true}>
-        <a
-          href={href}
-          target="_blank"
-          rel="noreferrer"
-          className={`text-primary underline underline-offset-2 hover:text-foreground ${FOCUS}`}
-        >
-          {children}
-        </a>
-      </INSIDE_LINK.Provider>
-    ),
-  code: ({ children }) => (
-    <code className="rounded bg-surface-container-low px-1 py-0.5 font-mono text-meta text-foreground">
-      {children}
-    </code>
-  ),
-  img: HelpImage,
-  pre: ({ children }) => (
-    <pre className="mb-3 overflow-x-auto rounded bg-surface-container-low p-3 font-mono text-meta text-foreground">
-      {children}
-    </pre>
-  ),
-};
+/* The help body's components, from the shared factory at heading
+ * offset 2: the topic title stands between the dialog title and the
+ * body's own headings, so a raw `<h1>` becomes the panel's third level
+ * and deeper headings clamp at `<h6>`. */
+const MARKDOWN = markdownComponents(2);
 
 type BodyState = Readonly<
   | { key: string; body: string }
@@ -323,6 +237,7 @@ export function HelpCentreDialog({
                         <li key={topic.id}>
                           <button
                             type="button"
+                            lang={topic.locale}
                             aria-current={active ? "true" : undefined}
                             onClick={() => {
                               if (topic.id === selectedId && body !== null && "error" in body) {
@@ -352,7 +267,9 @@ export function HelpCentreDialog({
               className={`min-h-0 flex-1 overflow-y-auto px-6 py-4 ${FOCUS}`}
             >
               {selected !== null && !opensWithTitle && (
-                <h3 className="mb-3 text-emph font-semibold text-foreground">{selected.title}</h3>
+                <h3 lang={selected.locale} className="mb-3 text-emph font-semibold text-foreground">
+                  {selected.title}
+                </h3>
               )}
               {selected?.fallback === true && (
                 <p className="mb-3 rounded border border-rule bg-panel px-2.5 py-1.5 text-meta text-muted">
@@ -368,7 +285,9 @@ export function HelpCentreDialog({
                   {t("shell.help.error")}
                 </p>
               ) : (
-                <ReactMarkdown components={MARKDOWN}>{bodyText}</ReactMarkdown>
+                <div lang={selected?.locale}>
+                  <ReactMarkdown components={MARKDOWN}>{bodyText}</ReactMarkdown>
+                </div>
               )}
             </div>
           </div>

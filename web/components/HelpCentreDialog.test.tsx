@@ -217,6 +217,37 @@ describe("HelpCentreDialog — the topic list", () => {
     ).toBeTruthy();
   });
 
+  it("in the de fallback case the topic title, heading and prose carry lang=en while the chrome keeps the interface language", async () => {
+    applyLocale("de");
+    renderDialog("help-centre");
+
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "The Writing Workspace" }));
+
+    expect(await within(dialog).findByText("Workspace body text.")).toBeTruthy();
+
+    // The mock registry answers English topics under de: the resolved
+    // topic locale is en, so the topic button, the pane heading and the
+    // markdown container announce English to a screen reader even though
+    // documentElement.lang is the active catalog (de).
+    expect(within(dialog).getByRole("button", { name: "The Writing Workspace" }).getAttribute("lang")).toBe("en");
+    const heading = within(dialog).getByRole("heading", { name: "The Writing Workspace" });
+    expect(heading.getAttribute("lang")).toBe("en");
+    const prose = within(dialog).getByText("Workspace body text.").closest("[lang]");
+    expect(prose?.getAttribute("lang")).toBe("en");
+
+    // The chrome stays in the interface language: no lang override on the
+    // dialog title, the close button or the fallback hint.
+    expect(within(dialog).getByRole("heading", { name: "Hilfe-Zentrum" }).getAttribute("lang")).toBeNull();
+    expect(within(dialog).getByRole("button", { name: "Schließen" }).getAttribute("lang")).toBeNull();
+    const hint = within(dialog).getByText(
+      "Wird auf Englisch gezeigt — für dieses Thema gibt es noch keine Übersetzung in deiner Sprache.",
+    );
+    expect(hint.getAttribute("lang")).toBeNull();
+    // The nearest lang ancestor is the document's own interface language.
+    expect(hint.closest("[lang]")).toBe(document.documentElement);
+  });
+
   it("a surface without topics says so instead of showing an empty list", async () => {
     renderDialog("no-such-surface");
 
