@@ -225,6 +225,7 @@ describe("useActivityQuery — the atelier's aggregate, the banner's read", () =
     daily_goal_words: 750,
     goal_met: false,
     goal_remaining: 338,
+    novels: [],
   };
 
   it("the default ask keeps its bare shape and caches under the days key", async () => {
@@ -278,6 +279,7 @@ describe("the shelf's invalidation family — the list and the aggregate move to
           daily_goal_words: null,
           goal_met: false,
           goal_remaining: 0,
+          novels: [],
         });
       }
       return reply.get("/api/writing/novels", 200, []);
@@ -764,6 +766,7 @@ describe("useUpdateSettings — the preference write, the novel-update rule", ()
           daily_goal_words: null,
           goal_met: false,
           goal_remaining: 0,
+          novels: [],
         });
       }
       throw new Error(`unexpected request: ${path}`);

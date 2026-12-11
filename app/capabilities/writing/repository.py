@@ -641,3 +641,27 @@ class DailyWordsRepository(ScopedRepository[DailyWords]):
             .group_by(DailyWords.date)
         )
         return {day: int(words) for day, words in rows}
+
+    async def daily_totals_by_novel(
+        self, since: date, through: date
+    ) -> dict[UUID, dict[date, int]]:
+        """Net words per day per book, inside ``[since, through]``.
+
+        The per-book half of ``daily_totals`` over the same scoped rows:
+        the user predicate rides the activity row itself, no join through
+        the novel. A book without a row inside the bounds is absent;
+        archived books are present, as they are in the atelier totals.
+        """
+        rows = await self.session.execute(
+            select(DailyWords.novel_id, DailyWords.date, func.sum(DailyWords.words))
+            .where(
+                self.owned(),
+                DailyWords.date >= since,
+                DailyWords.date <= through,
+            )
+            .group_by(DailyWords.novel_id, DailyWords.date)
+        )
+        by_novel: dict[UUID, dict[date, int]] = {}
+        for novel_id, day, words in rows:
+            by_novel.setdefault(novel_id, {})[day] = int(words)
+        return by_novel

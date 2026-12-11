@@ -177,6 +177,7 @@ function activityRow(overrides: Partial<{ points: { date: string; words: number 
     daily_goal_words: null,
     goal_met: false,
     goal_remaining: 0,
+    novels: [],
     ...overrides,
   };
 }

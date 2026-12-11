@@ -28,6 +28,7 @@ from app.capabilities.writing.repository import (
     SeriesRepository,
 )
 from app.capabilities.writing.schemas import (
+    ActivityNovel,
     ActivityPoint,
     ActivityRead,
     ChapterRead,
@@ -418,6 +419,7 @@ class WritingService:
         The progress is derived here the way the streak and the average
         are: met when today's net reaches the goal, remaining what the
         day still owes (a negative day owes the removal too).
+        ``novels`` breaks the window down per book from the same rows.
         """
         if not MIN_ACTIVITY_DAYS <= days <= MAX_ACTIVITY_DAYS:
             raise FieldRefusedError(
@@ -430,6 +432,19 @@ class WritingService:
         points = [
             ActivityPoint(date=day, words=totals.get(day, 0))
             for day in (start + timedelta(days=offset) for offset in range(days))
+        ]
+        per_novel = await self.daily_words.daily_totals_by_novel(start, today)
+        titles = {novel.id: novel.title for novel in await self.novels.list(include_archived=True)}
+        window = [start + timedelta(days=offset) for offset in range(days)]
+        novels = [
+            ActivityNovel(
+                novel_id=novel_id,
+                title=titles[novel_id],
+                points=[
+                    ActivityPoint(date=day, words=per_novel[novel_id].get(day, 0)) for day in window
+                ],
+            )
+            for novel_id in sorted(per_novel)
         ]
         # The streak anchors on today when today has a nonzero net, else on
         # yesterday — a streak survives until the day after tomorrow without
@@ -457,6 +472,7 @@ class WritingService:
             daily_goal_words=goal,
             goal_met=goal is not None and today_words >= goal,
             goal_remaining=max(0, goal - today_words) if goal is not None else 0,
+            novels=novels,
         )
 
     async def create_chapter(self, novel_id: UUID, title: str) -> Chapter:
