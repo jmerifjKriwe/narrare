@@ -12,7 +12,7 @@ Two doors lead to the same AI partner: the **Writing prompt** bar under the edit
 ### Asking for a continuation
 
 - Type an instruction into the prompt bar ("Instruction or continue the scene …") or pick a pill: **Deepen the dialogue**, **Build a tension peak**, **Flesh out the details**. **Continue writing** sends it; **Stop** cancels a running generation.
-- While the model answers, the editor shows "ARIA is writing …". When the suggestion is ready, the prompt bar says **Suggestion ready — Tab accepts**: press Tab to take the text into your scene, or **Discard** to leave your text untouched.
+- While the model answers, the editor shows "Narratrix is writing …". When the suggestion is ready, the prompt bar says **Suggestion ready — Tab accepts**: press Tab to take the text into your scene, or **Discard** to leave your text untouched.
 - The **Style:** control is marked "Not available yet"; the continuation follows your prompt instead.
 
 ### When the assistant cannot continue

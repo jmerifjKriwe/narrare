@@ -38,7 +38,7 @@
  * The ghost layer (W4 Task 16, design G4): the continuation's proposal
  * stands at the scene tail, NEVER inside the document — the textbox holds
  * the scene's own words until Tab accepts. Three faces: KACHEL 7's
- * streaming chrome (the pulsing „ARIA schreibt …" chip, the block cursor),
+ * streaming chrome (the pulsing „Narratrix schreibt …" chip, the block cursor),
  * the light draft's pending preview (italic, the writing area's ink, the
  * [Tab] keycap pill at the seat, [Mod+Enter] when the caret is in a list) and
  * KACHEL 8's corrected error face (the Grund chip, the calm title, the
@@ -389,7 +389,7 @@ const PROSE_EXTENSIONS = [
   zenFocusExtension,
 ];
 
-/** KACHEL 7 — the streaming face: the pulsing ARIA chip over the growing
+/** KACHEL 7 — the streaming face: the pulsing Narratrix chip over the growing
  *  preview, the block cursor at the wire's edge. The chip is visual chrome,
  *  not a live region: it mounts populated, and a live region speaks changes
  *  only, so a mounted role="status" would stay silent (#900). The editor's

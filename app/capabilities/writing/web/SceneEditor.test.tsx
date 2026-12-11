@@ -1002,7 +1002,7 @@ describe("the floating formatting control — the drafting round's port", () => 
 });
 
 describe("the ghost's streaming face — KACHEL 7", () => {
-  it("the ARIA chip pulses over the accumulating preview, outside the document", async () => {
+  it("the Narratrix chip pulses over the accumulating preview, outside the document", async () => {
     render(<GhostHarness initialPhase="streaming" text="Der Nebel hob sich " />);
     await screen.findByRole("textbox");
     const ghost = screen.getByTestId("ghost-preview");
