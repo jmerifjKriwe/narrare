@@ -5,7 +5,8 @@ migration runs this statement once: a plan links to a scene only when both
 share the user, chapter and position, their trimmed titles are equal and not
 blank, and the pairing is one-to-one on both sides. A duplicate, a partial
 match or a blank title stays unlinked — the writer resolves it, the backfill
-never guesses. The constant is frozen with revision ``9f2c7a1b4e60``.
+never guesses. It is frozen with revision ``9f2c7a1b4e60`` and must be treated
+as immutable after shipping: the migration imports it.
 """
 
 from sqlalchemy import TextClause, text

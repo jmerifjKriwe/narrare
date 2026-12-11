@@ -45,7 +45,9 @@ def upgrade() -> None:
         ondelete="SET NULL",
     )
     op.execute(BACKFILL_SCENE_LINKS)
-    # The default was the backfill's own; later writes state the source.
+    # The temporary 'user' default only let the NOT NULL column be added to
+    # existing rows; the backfill sets 'backfill' explicitly via its UPDATE,
+    # and later writes state the source themselves.
     op.alter_column("scene_plans", "link_source", server_default=None)
     # One live plan per scene, while any number of plans stay unlinked.
     op.create_index(
@@ -58,7 +60,11 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    """Downgrade is not a script: the pre-migration dump is the way back.
+
+    Design D6 / ADR-103 — the history never runs destructive DDL downward;
+    restore the dump ``prepare_database`` took before the upgrade instead.
+    """
     raise RuntimeError(
-        "downgrade is not supported; restore the pre-migration dump "
-        "(ADR-103:197-199; CONTRIBUTING.md:162-163)"
+        "downgrade is not supported; restore the pre-migration dump (design D6, ADR-103)"
     )

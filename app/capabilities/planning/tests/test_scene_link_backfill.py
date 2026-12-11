@@ -92,6 +92,7 @@ async def test_a_blank_title_never_links() -> None:
         plans, _ = await _backfilled(chapter_id, plan_titles=("",), scene_title="")
 
         assert plans[0].scene_id is None
+        assert plans[0].link_source == "user"
 
 
 async def test_a_duplicate_plan_title_at_the_same_position_links_neither() -> None:
@@ -103,6 +104,7 @@ async def test_a_duplicate_plan_title_at_the_same_position_links_neither() -> No
         )
 
         assert [plan.scene_id for plan in plans] == [None, None]
+        assert [plan.link_source for plan in plans] == ["user", "user"]
 
 
 async def test_a_position_mismatch_never_links() -> None:
