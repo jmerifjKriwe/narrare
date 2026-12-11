@@ -25,6 +25,7 @@ from app.capabilities.writing.e2e.helpers import (
 )
 from app.kernel.testing.db_rows import reset
 from app.kernel.testing.stack import WEB_URL
+from app.kernel.testing.texts import t
 
 if TYPE_CHECKING:
     from app.kernel.testing.stack import Stack
@@ -32,16 +33,13 @@ if TYPE_CHECKING:
 pytestmark = [pytest.mark.e2e, pytest.mark.timeout(120)]
 
 BASE = WEB_URL
-PROSE = "Szenenprosa"
-CONTINUE_LABEL = "Weiterschreiben"
+PROSE = t("writing.workspace.editor.proseLabel")
+CONTINUE_LABEL = t("writing.workspace.promptBar.continue")
 SEED_BODY = "Der Nebel kam von See."
 
 # The shared catalogs' de-DE text (i18n/de.json).
-LLM_NOT_CONFIGURED = (
-    "Für diese Aufgabe ist noch kein Textmodell eingerichtet. "
-    "Der Weg führt über Einstellungen → KI-Regeln."
-)
-AI_SETUP = "KI-Regeln öffnen"
+LLM_NOT_CONFIGURED = t("errors.llmNotConfigured")
+AI_SETUP = t("errors.aiSetup")
 
 
 def test_a_continuation_on_a_bare_instance_shows_the_notice(bare_stack: Stack, page: Page) -> None:
