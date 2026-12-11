@@ -1,591 +1,494 @@
 <!DOCTYPE html>
-<html lang="de" class="h-full">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Schreib-Workspace — szenenzentriert — Narrare</title>
-  <script src="https://cdn.tailwindcss.com"></script>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=EB+Garamond:ital,wght@0,400..800;1,400..800&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@300;400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" />
 
-  <script>
+<html class="light" lang="de"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Narrare — Dead Signal · Schreibwerkstatt</title>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=EB+Garamond:ital,wght@0,400;0,500;0,600;0,700;1,400&amp;family=Plus+Jakarta+Sans:wght@400;500;600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
     tailwind.config = {
-      darkMode: 'class',
+      darkMode: "class",
       theme: {
         extend: {
-          colors: {
-            pergament: '#fcfaf6',
-            'pergament-card': '#fffefb',
-            'pergament-tint': '#f6f1e8',
-            'pergament-border': '#e7dfd2',
-            'pergament-border-light': '#eee7dc',
-            terracotta: '#743b1f',
-            'terracotta-hover': '#5e2e17',
-            'terracotta-soft': '#f6ece5',
-            'terracotta-tint': '#fdf6f2',
-            ink: '#1f1b18',
-            'ink-muted': '#5c544d',
-            'ink-faint': '#8f857b',
-            'ink-line': '#dfd7ca',
-            kausal: '#2e6930',
+          "colors": {
+            "on-background": "#1e1b16",
+            "on-secondary-fixed-variant": "#5a4137",
+            "bg-card-light": "#FFFFFF",
+            "cover-pale": "#EEEBE5",
+            "on-primary-fixed-variant": "#6f371c",
+            "area-planning": "#834D7E",
+            "area-knowledge": "#606127",
+            "primary-fixed": "#ffdbcc",
+            "outline-variant": "#d8c2b9",
+            "inverse-primary": "#ffb695",
+            "secondary": "#74584e",
+            "surface-container": "#f4ede4",
+            "amber-focus": "#8F4622",
+            "primary": "#58250b",
+            "amber-focus-dark": "#F2AD73",
+            "surface": "#fff8f2",
+            "area-settings": "#5A5549",
+            "bg-soft-light": "#EFEBE2",
+            "on-secondary-fixed": "#2a170f",
+            "on-primary": "#ffffff",
+            "on-tertiary-fixed": "#2f1500",
+            "on-tertiary": "#ffffff",
+            "tertiary-container": "#6e3f14",
+            "tertiary": "#522900",
+            "surface-variant": "#e9e1d9",
+            "bg-canvas-dark": "#16140F",
+            "on-primary-container": "#f8a884",
+            "state-warning": "#9A6100",
+            "primary-fixed-dim": "#ffb695",
+            "tertiary-fixed": "#ffdcc3",
+            "on-error-container": "#93000a",
+            "surface-bright": "#fff8f2",
+            "cover-sepia": "#743B1F",
+            "bg-soft-dark": "#2C2922",
+            "border-dark": "#35332D",
+            "surface-container-highest": "#e9e1d9",
+            "on-primary-fixed": "#351000",
+            "bg-panel-dark": "#1C1914",
+            "background": "#fff8f2",
+            "error": "#ba1a1a",
+            "border-light": "#E0DEDA",
+            "inverse-surface": "#33302b",
+            "error-container": "#ffdad6",
+            "on-secondary": "#ffffff",
+            "surface-container-low": "#faf2ea",
+            "state-danger": "#AC3031",
+            "text-foreground-dark": "#DFDEDA",
+            "secondary-fixed": "#ffdbce",
+            "inverse-on-surface": "#f7f0e7",
+            "state-success": "#21763C",
+            "text-muted-dark": "#89867F",
+            "rule-light": "#EEEBE5",
+            "outline": "#86736c",
+            "on-surface-variant": "#53433d",
+            "bg-panel-light": "#FDFCF9",
+            "tertiary-fixed-dim": "#fcb882",
+            "primary-container": "#743b1f",
+            "secondary-fixed-dim": "#e3bfb2",
+            "on-tertiary-container": "#eead78",
+            "secondary-container": "#fed8ca",
+            "surface-container-high": "#eee7df",
+            "rule-dark": "#302D28",
+            "surface-tint": "#8c4e30",
+            "cover-ink": "#24211C",
+            "area-writing": "#914F2F",
+            "bg-card-dark": "#211F1A",
+            "on-tertiary-fixed-variant": "#693c10",
+            "on-secondary-container": "#795c52",
+            "on-error": "#ffffff",
+            "area-chat": "#3A637B",
+            "bg-canvas-light": "#F6F3ED",
+            "surface-container-lowest": "#ffffff",
+            "surface-dim": "#e0d9d1",
+            "on-surface": "#1e1b16",
+            "text-muted-light": "#6E6B65"
           },
-          fontFamily: {
-            serif: ['"EB Garamond"', 'serif'],
-            sans: ['"Plus Jakarta Sans"', 'sans-serif'],
-            mono: ['"JetBrains Mono"', 'monospace'],
+          "borderRadius": {
+            "DEFAULT": "0.125rem",
+            "lg": "0.25rem",
+            "xl": "0.5rem",
+            "full": "0.75rem"
+          },
+          "spacing": {
+            "rail-collapsed": "3rem",
+            "container-max": "75rem",
+            "margin": "1.5rem",
+            "prose-max-width": "34rem",
+            "space-md": "1rem",
+            "rail-expanded": "10.5rem",
+            "dock-width": "21rem",
+            "space-lg": "1.5rem",
+            "space-xs": "0.25rem",
+            "space-sm": "0.5rem",
+            "gutter": "1rem",
+            "space-xl": "2rem"
+          },
+          "fontFamily": {
+            "body-default": ["Plus Jakarta Sans"],
+            "prose-heading-1": ["EB Garamond"],
+            "headline-emph": ["Plus Jakarta Sans"],
+            "headline-hero": ["Plus Jakarta Sans"],
+            "prose-heading-2": ["EB Garamond"],
+            "label-default": ["Plus Jakarta Sans"],
+            "headline-title": ["Plus Jakarta Sans"],
+            "meta-default": ["Plus Jakarta Sans"],
+            "prose-editorial": ["EB Garamond"],
+            "eyebrow-tracked": ["Plus Jakarta Sans"]
+          },
+          "fontSize": {
+            "body-default": ["14px", { "lineHeight": "22px", "fontWeight": "400" }],
+            "prose-heading-1": ["26px", { "lineHeight": "34px", "letterSpacing": "-0.01em", "fontWeight": "600" }],
+            "headline-emph": ["15px", { "lineHeight": "22px", "fontWeight": "600" }],
+            "headline-hero": ["28px", { "lineHeight": "32px", "letterSpacing": "-0.02em", "fontWeight": "700" }],
+            "prose-heading-2": ["21px", { "lineHeight": "28px", "fontWeight": "600" }],
+            "label-default": ["13px", { "lineHeight": "18px", "fontWeight": "500" }],
+            "headline-title": ["20px", { "lineHeight": "26px", "letterSpacing": "-0.015em", "fontWeight": "600" }],
+            "meta-default": ["12px", { "lineHeight": "17px", "fontWeight": "400" }],
+            "prose-editorial": ["18px", { "lineHeight": "31.5px", "letterSpacing": "0.01em", "fontWeight": "400" }],
+            "eyebrow-tracked": ["11px", { "lineHeight": "16px", "letterSpacing": "0.08em", "fontWeight": "600" }]
           }
         }
       }
     }
   </script>
-  <style>
-    .custom-scrollbar::-webkit-scrollbar {
-      width: 4px;
-      height: 4px;
+<style>
+    .material-symbols-outlined {
+      font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 20;
+      vertical-align: middle;
     }
-    .custom-scrollbar::-webkit-scrollbar-track {
-      background: transparent;
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
     }
-    .custom-scrollbar::-webkit-scrollbar-thumb {
-      background: #dfd7ca;
-      border-radius: 9999px;
-    }
-    .drop-cap::first-letter {
-      float: left;
-      font-size: 4.25rem;
-      line-height: 0.82;
-      padding-top: 0.12rem;
-      padding-right: 0.75rem;
-      padding-bottom: 0.15rem;
-      color: #743b1f;
-      font-family: "EB Garamond", serif;
-      font-weight: 500;
+    .manuscript-shadow {
+      box-shadow: 0 1px 3px 0 rgba(44, 24, 16, 0.05), 0 1px 2px -1px rgba(44, 24, 16, 0.03);
     }
   </style>
 </head>
-<body class="h-full bg-pergament text-ink font-sans antialiased overflow-hidden select-none">
-  <!-- 1440px desktop frame container without global rail / topbar as requested -->
-  <div class="h-screen w-screen flex flex-row overflow-hidden bg-pergament">
-
-    <!-- ========================================================================= -->
-    <!-- LINKE SPALTE (280px, „Explorer")                                         -->
-    <!-- ========================================================================= -->
-    <aside class="w-[280px] min-w-[280px] max-w-[280px] h-full flex flex-col border-r border-pergament-border bg-pergament-tint/60 text-ink text-xs">
-      
-      <!-- Scrollable Explorer Body -->
-      <div class="flex-1 overflow-y-auto custom-scrollbar p-3 space-y-3">
-        
-        <!-- (1) Projekt-Karte -->
-        <div class="bg-pergament-card border border-pergament-border rounded-lg p-2.5 shadow-sm flex items-center gap-2.5">
-          <!-- Cover-Chip -->
-          <div class="w-9 h-12 bg-[#5c2d18] border border-[#442010] rounded flex flex-col justify-between p-1 shadow-sm flex-shrink-0 relative overflow-hidden">
-            <div class="w-full flex justify-between items-center">
-              <span class="text-[5px] text-amber-200/80 font-mono tracking-tight">SCI-FI</span>
-              <span class="w-1 h-1 rounded-full bg-amber-400/90"></span>
-            </div>
-            <div class="my-auto text-center">
-              <div class="w-3.5 h-3.5 border border-amber-300/40 rounded-full mx-auto flex items-center justify-center">
-                <div class="w-1 h-1 bg-amber-200 rounded-full"></div>
-              </div>
-            </div>
-            <span class="text-[5.5px] text-white/90 font-serif leading-none truncate font-medium">DS</span>
-          </div>
-
-          <!-- Metadata -->
-          <div class="flex-1 min-w-0">
-            <div class="flex items-center justify-between">
-              <h2 class="text-sm font-serif font-bold text-ink truncate tracking-tight">Dead Signal</h2>
-              <span class="text-[10px] text-ink-faint">H. Calder</span>
-            </div>
-            <p class="text-[11px] text-ink-muted truncate mt-0.5">Hard Sci-Fi / Mystery</p>
-          </div>
-        </div>
-
-        <!-- (2) Tagesziel-Karte -->
-        <div class="bg-pergament-card border border-pergament-border rounded-lg p-3 shadow-sm">
-          <div class="flex items-center justify-between mb-2">
-            <span class="text-[10px] uppercase font-semibold tracking-wider text-ink-faint">Tagesziel</span>
-            <button title="Tagesziel anpassen" class="text-ink-faint hover:text-terracotta transition-colors p-0.5 rounded">
-              <span class="material-symbols-outlined text-sm leading-none">edit</span>
-            </button>
-          </div>
-          <div class="flex items-center gap-3">
-            <!-- Progress Ring 82% -->
-            <div class="relative w-11 h-11 flex-shrink-0 flex items-center justify-center">
-              <svg class="w-11 h-11 transform -rotate-90" viewBox="0 0 36 36">
-                <path class="text-pergament-border" stroke-width="3.5" stroke="currentColor" fill="none"
-                      d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" />
-                <path class="text-terracotta" stroke-dasharray="82, 100" stroke-width="3.5" stroke-linecap="round" stroke="currentColor" fill="none"
-                      d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" />
-              </svg>
-              <span class="absolute text-[11px] font-mono font-semibold text-terracotta">82%</span>
-            </div>
-            <!-- Numbers -->
-            <div>
-              <div class="flex items-baseline gap-1">
-                <span class="font-mono text-base font-bold text-ink">412</span>
-                <span class="text-ink-faint text-xs font-mono">/ 500 W.</span>
-              </div>
-              <p class="text-[10px] text-ink-muted mt-0.5">Noch 88 Wörter bis zum Etappenziel</p>
-            </div>
-          </div>
-        </div>
-
-        <!-- (3) Spannungsbogen-Karte -->
-        <div class="bg-pergament-card border border-pergament-border rounded-lg p-3 shadow-sm">
-          <div class="flex items-center justify-between mb-1.5">
-            <span class="text-[10px] uppercase font-semibold tracking-wider text-ink-faint">Dramaturgie</span>
-            <span class="text-[11px] font-medium text-terracotta font-serif">Akt I · Höhepunkt</span>
-          </div>
-          <!-- Sparkline Arc Curve -->
-          <div class="relative h-9 w-full flex items-center">
-            <svg class="w-full h-8 overflow-visible" viewBox="0 0 240 32" fill="none">
-              <!-- Grid line -->
-              <line x1="0" y1="28" x2="240" y2="28" stroke="#e7dfd2" stroke-width="1" stroke-dasharray="3 3"/>
-              <!-- Curve -->
-              <path d="M 0 26 Q 40 24 80 18 T 150 7 T 200 14 T 240 22" stroke="#d5c4b1" stroke-width="1.75" stroke-linecap="round"/>
-              <path d="M 0 26 Q 40 24 80 18 T 142 8" stroke="#743b1f" stroke-width="2" stroke-linecap="round"/>
-              <!-- Active Pulse Dot on active scene -->
-              <circle cx="142" cy="8" r="3.5" fill="#743b1f" class="animate-pulse" />
-              <circle cx="142" cy="8" r="7" stroke="#743b1f" stroke-width="1" stroke-opacity="0.35" class="animate-ping" />
-            </svg>
-          </div>
-          <div class="flex justify-between text-[9.5px] text-ink-faint font-mono mt-1">
-            <span>K1·S1</span>
-            <span class="text-terracotta font-semibold">K1·S2 (Aktiv)</span>
-            <span>K2·S2</span>
-          </div>
-        </div>
-
-        <!-- (4) Szenen-Baum -->
-        <div class="space-y-2 pt-1">
-          <div class="flex items-center justify-between px-1">
-            <span class="text-[10px] uppercase font-bold tracking-wider text-ink-faint">Manuskript-Struktur</span>
-            <span class="text-[10px] text-ink-faint font-mono">Gesamt: 1.855 W.</span>
-          </div>
-
-          <!-- Kapitel 1 Gruppe -->
-          <div class="bg-pergament-card border border-pergament-border rounded-lg overflow-hidden">
-            <!-- Kapitel Header -->
-            <div class="px-2.5 py-2 bg-pergament-tint/50 border-b border-pergament-border flex items-center justify-between cursor-pointer group">
-              <div class="flex items-center gap-1.5 min-w-0">
-                <span class="material-symbols-outlined text-sm text-ink-faint group-hover:text-ink">expand_more</span>
-                <span class="font-serif font-semibold text-xs text-ink truncate">Kapitel 1 — Ghost in the Machine</span>
-              </div>
-              <span class="text-[10px] font-mono text-ink-faint flex-shrink-0">765 W.</span>
-            </div>
-
-            <!-- Szenen Liste -->
-            <div class="p-1 space-y-0.5">
-              <!-- Szene 1 -->
-              <div class="flex items-center justify-between px-2 py-1.5 rounded hover:bg-pergament-tint/60 text-ink-muted cursor-pointer transition-colors group">
-                <div class="flex items-center gap-2 min-w-0">
-                  <span class="material-symbols-outlined text-[13px] text-ink-faint/60 opacity-0 group-hover:opacity-100 cursor-grab">drag_indicator</span>
-                  <span class="w-1.5 h-1.5 rounded-full bg-ink-faint/60 flex-shrink-0"></span>
-                  <span class="truncate font-sans text-xs">Szene 1 · An Bord der Vanguard</span>
-                </div>
-                <span class="font-mono text-[10px] text-ink-faint flex-shrink-0 pl-1">342 W.</span>
-              </div>
-
-              <!-- Szene 2 (AKTIV) -->
-              <div class="flex items-center justify-between px-2 py-1.5 rounded bg-terracotta-soft/80 border border-terracotta/30 text-terracotta cursor-pointer font-medium shadow-2xs">
-                <div class="flex items-center gap-2 min-w-0">
-                  <span class="material-symbols-outlined text-[13px] text-terracotta/70 cursor-grab">drag_indicator</span>
-                  <span class="w-1.5 h-1.5 rounded-full bg-terracotta flex-shrink-0"></span>
-                  <span class="truncate font-sans text-xs font-semibold text-terracotta">Szene 2 · Das Signal im Permafrost</span>
-                </div>
-                <span class="font-mono text-[10px] text-terracotta font-semibold flex-shrink-0 pl-1">423 W.</span>
-              </div>
-            </div>
-          </div>
-
-          <!-- Kapitel 2 Gruppe -->
-          <div class="bg-pergament-card border border-pergament-border rounded-lg overflow-hidden">
-            <!-- Kapitel Header -->
-            <div class="px-2.5 py-2 bg-pergament-tint/50 border-b border-pergament-border flex items-center justify-between cursor-pointer group">
-              <div class="flex items-center gap-1.5 min-w-0">
-                <span class="material-symbols-outlined text-sm text-ink-faint group-hover:text-ink">expand_more</span>
-                <span class="font-serif font-semibold text-xs text-ink truncate">Kapitel 2 — Nevada Echoes</span>
-              </div>
-              <span class="text-[10px] font-mono text-ink-faint flex-shrink-0">1.054 W.</span>
-            </div>
-
-            <!-- Szenen Liste -->
-            <div class="p-1 space-y-0.5">
-              <!-- Szene 1 -->
-              <div class="flex items-center justify-between px-2 py-1.5 rounded hover:bg-pergament-tint/60 text-ink-muted cursor-pointer transition-colors group">
-                <div class="flex items-center gap-2 min-w-0">
-                  <span class="material-symbols-outlined text-[13px] text-ink-faint/60 opacity-0 group-hover:opacity-100 cursor-grab">drag_indicator</span>
-                  <span class="w-1.5 h-1.5 rounded-full bg-ink-faint/60 flex-shrink-0"></span>
-                  <span class="truncate font-sans text-xs">Szene 1 · Sub-Basement</span>
-                </div>
-                <span class="font-mono text-[10px] text-ink-faint flex-shrink-0 pl-1">512 W.</span>
-              </div>
-
-              <!-- Szene 2 -->
-              <div class="flex items-center justify-between px-2 py-1.5 rounded hover:bg-pergament-tint/60 text-ink-muted cursor-pointer transition-colors group">
-                <div class="flex items-center gap-2 min-w-0">
-                  <span class="material-symbols-outlined text-[13px] text-ink-faint/60 opacity-0 group-hover:opacity-100 cursor-grab">drag_indicator</span>
-                  <span class="w-1.5 h-1.5 rounded-full bg-ink-faint/60 flex-shrink-0"></span>
-                  <span class="truncate font-sans text-xs">Szene 2 · Nevada Echoes</span>
-                </div>
-                <span class="font-mono text-[10px] text-ink-faint flex-shrink-0 pl-1">289 W.</span>
-              </div>
-            </div>
-          </div>
-
-          <!-- Buttons für neue Elemente -->
-          <div class="grid grid-cols-2 gap-2 pt-1">
-            <button class="flex items-center justify-center gap-1 py-1.5 px-2 bg-pergament-card hover:bg-pergament border border-pergament-border rounded text-[11px] text-ink-muted hover:text-ink transition-colors">
-              <span class="material-symbols-outlined text-xs">add</span>
-              <span>Neues Kapitel</span>
-            </button>
-            <button class="flex items-center justify-center gap-1 py-1.5 px-2 bg-pergament-card hover:bg-pergament border border-pergament-border rounded text-[11px] text-ink-muted hover:text-ink transition-colors">
-              <span class="material-symbols-outlined text-xs">add</span>
-              <span>Neue Szene</span>
-            </button>
-          </div>
-        </div>
-
+<body class="bg-bg-canvas-light text-on-background font-body-default text-body-default antialiased selection:bg-primary-fixed selection:text-on-primary-fixed overflow-hidden h-screen flex flex-col">
+<!-- TOP BAR -->
+<header class="h-12 shrink-0 bg-surface-container-low border-b border-outline-variant flex items-center justify-between px-margin z-20">
+<!-- Left: Avatar + Book Identity -->
+<div class="flex items-center gap-3">
+<div class="w-7 h-7 rounded bg-primary-container text-on-primary flex items-center justify-center font-label-default text-meta-default font-semibold tracking-tight shrink-0">
+        DS
       </div>
-
-      <!-- (5) Unten: Mini-Regal-Karte -->
-      <div class="p-3 border-t border-pergament-border bg-pergament-card/70 flex-shrink-0">
-        <a href="#" class="flex items-center gap-2.5 p-2 rounded-md hover:bg-pergament-tint transition-colors group">
-          <div class="w-6 h-8 bg-[#4a2414] border border-[#381a0d] rounded-xs flex items-center justify-center shadow-xs flex-shrink-0">
-            <span class="material-symbols-outlined text-amber-200/90 text-xs">auto_stories</span>
+<div class="flex items-center gap-2.5">
+<span class="font-headline-emph text-headline-emph text-primary tracking-tight">Dead Signal</span>
+<span class="text-outline-variant">·</span>
+<span class="font-label-default text-label-default text-on-surface-variant">H. Calder</span>
+<span class="px-2 py-0.5 rounded bg-bg-soft-light border border-border-light font-meta-default text-meta-default text-text-muted-light">
+          Hard Sci-Fi / Mystery
+        </span>
+</div>
+</div>
+<!-- Right: Daily Goal -->
+<div class="flex items-center gap-4">
+<div class="flex items-center gap-2.5">
+<span class="font-label-default text-label-default text-on-surface-variant">Tagesziel</span>
+<span class="font-label-default text-label-default text-primary-container font-semibold tabular-nums">82%</span>
+<div class="w-24 h-1.5 rounded-full bg-surface-container-high overflow-hidden">
+<div class="h-full bg-primary-container rounded-full" style="width: 82%;"></div>
+</div>
+<span class="font-meta-default text-meta-default text-on-surface tabular-nums font-medium">412 / 500 W.</span>
+<button class="p-1 rounded text-text-muted-light hover:text-on-surface hover:bg-surface-container transition-colors duration-150" title="Tagesziel bearbeiten" type="button">
+<span class="material-symbols-outlined text-[16px]">edit</span>
+</button>
+</div>
+<span class="h-4 w-px bg-border-light"></span>
+<span class="font-meta-default text-meta-default text-text-muted-light">
+        Noch 88 Wörter bis zum Etappenziel
+      </span>
+</div>
+</header>
+<!-- THREE-COLUMN WORKSPACE -->
+<div class="flex-1 flex min-h-0 overflow-hidden">
+<!-- LEFT COLUMN: MANUSCRIPT STRUCTURE -->
+<aside class="w-72 shrink-0 bg-bg-panel-light border-r border-outline-variant flex flex-col justify-between h-full select-none">
+<div class="flex-1 overflow-y-auto p-space-md space-y-5">
+<!-- Dramaturgie Section -->
+<div>
+<div class="flex items-center justify-between mb-2">
+<h2 class="font-eyebrow-tracked text-eyebrow-tracked uppercase text-text-muted-light">
+              Dramaturgie — Akt I · Höhepunkt
+            </h2>
+</div>
+<div class="flex flex-wrap gap-1.5">
+<button class="px-2 py-1 rounded bg-surface-container text-on-surface-variant border border-border-light font-meta-default text-meta-default hover:bg-bg-soft-light transition-colors duration-150" type="button">
+              K1·S1
+            </button>
+<button class="px-2 py-1 rounded bg-primary-container text-on-primary font-meta-default text-meta-default font-medium" type="button">
+              K1·S2 (Aktiv)
+            </button>
+<button class="px-2 py-1 rounded bg-surface-container text-on-surface-variant border border-border-light font-meta-default text-meta-default hover:bg-bg-soft-light transition-colors duration-150" type="button">
+              K2·S2
+            </button>
+</div>
+</div>
+<div class="h-px bg-rule-light"></div>
+<!-- Manuskript-Struktur Tree -->
+<div>
+<div class="flex items-center justify-between mb-2.5">
+<h2 class="font-eyebrow-tracked text-eyebrow-tracked uppercase text-text-muted-light">
+              Manuskript-Struktur
+            </h2>
+<span class="font-meta-default text-meta-default text-text-muted-light tabular-nums">
+              Gesamt: 1.855 W.
+            </span>
+</div>
+<div class="space-y-3">
+<!-- Kapitel 1 -->
+<div>
+<div class="flex items-center justify-between px-2 py-1.5 rounded bg-surface-container-low text-on-surface">
+<div class="flex items-center gap-1.5 min-w-0">
+<span class="material-symbols-outlined text-[16px] text-text-muted-light shrink-0">expand_more</span>
+<span class="font-label-default text-label-default font-semibold truncate">Kapitel 1 — Ghost in the Machine</span>
+</div>
+<span class="font-meta-default text-meta-default text-text-muted-light tabular-nums shrink-0 ml-2">765 W.</span>
+</div>
+<div class="mt-1 ml-3 pl-2.5 border-l border-border-light space-y-1">
+<!-- Szene 1 -->
+<button class="w-full flex items-center justify-between px-2 py-1.5 rounded text-left text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors duration-150" type="button">
+<span class="font-meta-default text-meta-default truncate">Szene 1 · An Bord der Vanguard</span>
+<span class="font-meta-default text-meta-default text-text-muted-light tabular-nums shrink-0 ml-2">342 W.</span>
+</button>
+<!-- Szene 2 (Aktiv) -->
+<button class="w-full flex items-center justify-between px-2 py-1.5 rounded text-left bg-secondary-container/60 text-primary border-l-2 border-primary-container font-medium" type="button">
+<span class="font-meta-default text-meta-default truncate">Szene 2 · Das Signal im Permafrost</span>
+<span class="font-meta-default text-meta-default text-primary-container tabular-nums shrink-0 ml-2">423 W.</span>
+</button>
+</div>
+</div>
+<!-- Kapitel 2 -->
+<div>
+<div class="flex items-center justify-between px-2 py-1.5 rounded text-on-surface hover:bg-surface-container-low transition-colors duration-150">
+<div class="flex items-center gap-1.5 min-w-0">
+<span class="material-symbols-outlined text-[16px] text-text-muted-light shrink-0">expand_more</span>
+<span class="font-label-default text-label-default font-semibold truncate">Kapitel 2 — Nevada Echoes</span>
+</div>
+<span class="font-meta-default text-meta-default text-text-muted-light tabular-nums shrink-0 ml-2">1.054 W.</span>
+</div>
+<div class="mt-1 ml-3 pl-2.5 border-l border-border-light space-y-1">
+<button class="w-full flex items-center justify-between px-2 py-1.5 rounded text-left text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors duration-150" type="button">
+<span class="font-meta-default text-meta-default truncate">Szene 1 · Die Übertragung</span>
+<span class="font-meta-default text-meta-default text-text-muted-light tabular-nums shrink-0 ml-2">512 W.</span>
+</button>
+<button class="w-full flex items-center justify-between px-2 py-1.5 rounded text-left text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors duration-150" type="button">
+<span class="font-meta-default text-meta-default truncate">Szene 2 · Verlassene Gänge</span>
+<span class="font-meta-default text-meta-default text-text-muted-light tabular-nums shrink-0 ml-2">542 W.</span>
+</button>
+</div>
+</div>
+</div>
+<!-- Action Buttons -->
+<div class="mt-4 grid grid-cols-2 gap-2">
+<button class="h-7 px-2.5 rounded bg-bg-card-light border border-border-light text-on-surface font-meta-default text-meta-default font-medium flex items-center justify-center gap-1 hover:bg-bg-soft-light transition-colors duration-150" type="button">
+<span class="material-symbols-outlined text-[15px]">add</span>
+<span>Neues Kapitel</span>
+</button>
+<button class="h-7 px-2.5 rounded bg-bg-card-light border border-border-light text-on-surface font-meta-default text-meta-default font-medium flex items-center justify-center gap-1 hover:bg-bg-soft-light transition-colors duration-150" type="button">
+<span class="material-symbols-outlined text-[15px]">add</span>
+<span>Neue Szene</span>
+</button>
+</div>
+</div>
+</div>
+<!-- Left Footer -->
+<div class="p-space-md border-t border-rule-light bg-surface-container-low">
+<a class="flex items-center gap-2 px-2 py-1.5 rounded text-on-surface-variant hover:text-on-surface hover:bg-surface-container font-label-default text-label-default transition-colors duration-150" href="#">
+<span class="material-symbols-outlined text-[18px]">auto_stories</span>
+<span>Zurück zum Bücherregal</span>
+</a>
+</div>
+</aside>
+<!-- CENTRE COLUMN: MANUSCRIPT CANVAS -->
+<main class="flex-1 flex flex-col min-w-0 bg-bg-canvas-light overflow-hidden">
+<!-- Centre Header -->
+<div class="shrink-0 px-8 pt-4 pb-3 border-b border-border-light bg-bg-panel-light flex items-start justify-between gap-4">
+<div class="space-y-1 min-w-0">
+<!-- Breadcrumb -->
+<div class="font-meta-default text-meta-default text-text-muted-light truncate">
+            Atelier-Übersicht &amp; Manuskripte / Dead Signal / Kapitel 1 / Szene 2
           </div>
-          <div class="min-w-0 flex-1">
-            <div class="flex items-center gap-1 text-ink group-hover:text-terracotta transition-colors">
-              <span class="material-symbols-outlined text-xs">arrow_back</span>
-              <span class="font-medium text-xs truncate">Zurück zum Bücherregal</span>
-            </div>
-            <span class="text-[10px] text-ink-faint block truncate">Atelier-Übersicht & Manuskripte</span>
+<!-- Clean Chapter Goal Row (NO K1·S2 chip, NO overlap) -->
+<div class="font-label-default text-label-default text-on-surface-variant tabular-nums">
+            Kapitel-Ziel: 765 / 1.000 Wörter
           </div>
-        </a>
-      </div>
-
-    </aside>
-
-
-    <!-- ========================================================================= -->
-    <!-- MITTLERE SPALTE (Editor & Papier-Bühne)                                   -->
-    <!-- ========================================================================= -->
-    <main class="flex-1 h-full flex flex-col min-w-0 relative overflow-hidden bg-[#faf7f2]">
-      
-      <!-- Oben: Ribbon (Höhe 44px) -->
-      <header class="h-11 min-h-[44px] max-h-[44px] px-5 border-b border-pergament-border bg-pergament-card flex items-center justify-between z-20 flex-shrink-0">
-        <!-- Links: Breadcrumbs & Mono-Badge -->
-        <div class="flex items-center gap-2 text-xs">
-          <span class="font-serif text-ink-muted">Dead Signal</span>
-          <span class="text-ink-faint">/</span>
-          <span class="text-ink-muted">Kapitel 1</span>
-          <span class="text-ink-faint">/</span>
-          <span class="font-medium text-ink">Szene 2</span>
-          <span class="ml-1 px-1.5 py-0.5 rounded bg-pergament-tint border border-pergament-border font-mono text-[10px] text-ink-muted">K1-S2</span>
-        </div>
-
-        <!-- Mittig: Kapitel-Ziel-Pill -->
-        <div class="flex items-center gap-2 px-3 py-1 rounded-full bg-pergament border border-pergament-border text-xs text-ink-muted shadow-2xs">
-          <span>Kapitel-Ziel: <strong class="font-mono text-ink">765</strong> / 1.000 Wörter</span>
-          <div class="w-16 h-1.5 bg-pergament-border rounded-full overflow-hidden">
-            <div class="bg-terracotta h-full rounded-full" style="width: 76.5%"></div>
-          </div>
-          <button title="Kapitelziel anpassen" class="text-ink-faint hover:text-terracotta transition-colors ml-0.5">
-            <span class="material-symbols-outlined text-xs leading-none">edit</span>
+</div>
+<!-- Right Header Actions -->
+<div class="flex items-center gap-2 shrink-0 pt-0.5">
+<button class="h-7 px-2.5 rounded bg-bg-card-light border border-border-light text-on-surface font-meta-default text-meta-default font-medium hover:bg-bg-soft-light transition-colors duration-150" type="button">
+            Fokus (F9)
           </button>
-        </div>
-
-        <!-- Rechts: Werkzeuge (Fokus, Verlauf [deaktiviert], Export [deaktiviert]) -->
-        <div class="flex items-center gap-1.5">
-          <button class="flex items-center gap-1 px-2.5 py-1 rounded bg-pergament hover:bg-pergament-tint border border-pergament-border text-xs text-ink transition-colors shadow-2xs">
-            <span class="material-symbols-outlined text-xs text-terracotta">fullscreen</span>
-            <span>Fokus (F9)</span>
+<button class="h-7 px-2.5 rounded bg-surface-container-low border border-border-light text-text-muted-light font-meta-default text-meta-default cursor-not-allowed" disabled="" type="button">
+            Verlauf — kommt später
           </button>
-
-          <!-- Deaktivierter Button: Verlauf mit Tooltip -->
-          <div class="relative group">
-            <button disabled class="flex items-center gap-1 px-2.5 py-1 rounded bg-pergament/40 border border-pergament-border/70 text-xs text-ink-faint/60 cursor-not-allowed">
-              <span class="material-symbols-outlined text-xs">history</span>
-              <span>Verlauf</span>
-            </button>
-            <div class="absolute right-0 top-full mt-1.5 hidden group-hover:block z-30 px-2 py-1 rounded bg-ink text-pergament text-[10px] whitespace-nowrap shadow-md pointer-events-none">
-              Versionsverlauf kommt später
-            </div>
-          </div>
-
-          <!-- Deaktivierter Button: Export mit Tooltip -->
-          <div class="relative group">
-            <button disabled class="flex items-center gap-1 px-2.5 py-1 rounded bg-pergament/40 border border-pergament-border/70 text-xs text-ink-faint/60 cursor-not-allowed">
-              <span class="material-symbols-outlined text-xs">ios_share</span>
-              <span>Export</span>
-            </button>
-            <div class="absolute right-0 top-full mt-1.5 hidden group-hover:block z-30 px-2 py-1 rounded bg-ink text-pergament text-[10px] whitespace-nowrap shadow-md pointer-events-none">
-              Export-Studio kommt später
-            </div>
-          </div>
-        </div>
-      </header>
-
-      <!-- Scrollable Manuscript Stage -->
-      <div class="flex-1 overflow-y-auto custom-scrollbar px-6 pt-7 pb-28 flex justify-center">
-        
-        <!-- Papier-Karte (max-w 48rem, helles Papier, weicher Schatten) -->
-        <article class="w-full max-w-[48rem] bg-pergament-card border border-pergament-border rounded-xl shadow-[0_4px_24px_rgba(31,27,24,0.05)] p-12 md:p-16 relative flex flex-col justify-between min-h-[780px]">
-          
-          <div>
-            <!-- Running Head: Dead Signal — H. Calder (kursiv, dezent, KEIN Folio, KEINE Seitenzahl) -->
-            <div class="text-center font-serif italic text-xs tracking-wide text-ink-faint border-b border-pergament-border-light pb-4 mb-10 select-none">
-              Dead Signal — H. Calder
-            </div>
-
-            <!-- Kapitel-Eyebrow & Szenen-Titel -->
-            <header class="text-center space-y-2 mb-8">
-              <div class="font-sans text-[11px] font-bold tracking-[0.22em] uppercase text-terracotta">
-                Kapitel Eins
-              </div>
-              <h1 class="font-serif text-3xl md:text-4xl text-ink font-normal tracking-tight">
-                Das Signal im Permafrost
-              </h1>
-              <div class="font-sans text-xs text-ink-faint tracking-normal">
-                Forschungsstation 7 · 27. Oktober 2094, 03:14 UTC
-              </div>
-              <div class="flex items-center justify-center pt-2">
-                <span class="w-12 h-px bg-terracotta/40"></span>
-              </div>
-            </header>
-
-            <!-- Fließtext / Prosa (EB Garamond, 1.85 Zeilenhöhe) -->
-            <div class="font-serif text-[1.18rem] md:text-[1.22rem] leading-[1.85] text-ink/95 space-y-6">
-              
-              <!-- Absatz 1 mit Drop Cap -->
-              <p class="drop-cap text-justify">
-                Ich war gerade dabei, die Quantensensoren neu zu kalibrieren – schon wieder –, als ARIAs Stimme durch das tiefe, metallische Brummen des Maschinendecks schnitt. Irgendwo hinter der verkleideten Konsole klickte ein Schutzrelais, einmal, trocken und endgültig, und das Dröhnen der Kühlmittelleitungen verebbte zu einem lautlosen Zittern. Es war dieses ganz spezifische Geräusch eines Systems, das nicht rechnete, sondern zögerte.
-              </p>
-
-              <!-- Absatz 2 -->
-              <p class="text-justify">
-                »Quelle triangulieren«, befahl ich leise und wischte mir den schmierigen Rückstand von Graphitstaub an der Hosennaht ab. Die Spektrogramme auf dem Hauptschirm flackerten nicht; sie zitterten synchron im Takt einer Dämpfungswelle, die nach allen physikalischen Gesetzen unseres Sektors gar nicht existieren durfte. Keine Trägerwelle der Flotte, keine Reflexion der Ringe. Ein kalter, modulierter Impuls.
-              </p>
-
-              <!-- Absatz 3 & GHOST-TEXT -->
-              <p class="text-justify relative">
-                Ich beugte mich näher über die phosphorgrüne Matrix, während das Eis an der äußeren Panzerung unter der thermischen Last knarrte. »ARIA? Liegt der Ursprung jenseits des Trümmerfelds?«
-                
-                <!-- Ghost-Text Vorschlag in kursiv terracotta -->
-                <span class="italic text-terracotta/90 bg-terracotta-soft/40 px-1 py-0.5 rounded transition-all">
-                  »Das Signal befindet sich nicht im freien Raum, Calder. Es kommt aus dem Inneren unserer Hülle. Sektion D-4.«
-                </span>
-
-                <!-- Keycap-Pill zum Übernehmen -->
-                <span class="inline-flex items-center gap-1.5 ml-2 align-middle px-2 py-0.5 rounded-full bg-terracotta text-pergament font-sans text-[11px] font-medium shadow-xs">
-                  <kbd class="font-mono bg-terracotta-hover px-1 rounded text-[10px]">Tab</kbd>
-                  <span>Vorschlag übernehmen</span>
-                </span>
-              </p>
-
-            </div>
-          </div>
-
-          <!-- Kartenfuß -->
-          <footer class="mt-14 pt-4 border-t border-pergament-border-light flex items-center justify-between text-xs text-ink-faint select-none">
-            <div class="flex items-center gap-2">
-              <span class="w-2 h-2 rounded-full bg-kausal animate-pulse"></span>
-              <span class="font-sans">1.256 Wörter im Gesamtabschnitt</span>
-            </div>
-            <div class="font-sans text-[11px]">
-              Automatisch gesichert vor 1 Min.
-            </div>
-          </footer>
-
-        </article>
-
-      </div>
-
-      <!-- Unten: Schwebende Prompt-Leiste (Pill, Backdrop-Blur) -->
-      <div class="absolute bottom-5 inset-x-0 flex flex-col items-center pointer-events-none z-30 px-4">
-        
-        <div class="w-full max-w-[42rem] bg-pergament-card/95 backdrop-blur-md border border-pergament-border rounded-2xl shadow-[0_8px_30px_rgba(31,27,24,0.12)] p-2.5 pointer-events-auto space-y-2">
-          
-          <!-- Haupt-Eingabezeile -->
-          <div class="flex items-center gap-2">
-            <!-- Kontext-Trigger -->
-            <button class="px-2.5 py-1.5 rounded-lg bg-pergament hover:bg-pergament-tint border border-pergament-border text-xs text-ink-muted flex items-center gap-1 transition-colors flex-shrink-0">
-              <span class="text-ink-faint">Stil:</span>
-              <span class="font-mono text-ink">—</span>
-              <span class="material-symbols-outlined text-xs text-ink-faint">unfold_more</span>
-            </button>
-
-            <!-- Eingabefeld -->
-            <input type="text" 
-                   placeholder="Anweisung oder Szene fortsetzen …" 
-                   class="flex-1 bg-transparent px-2 text-sm text-ink placeholder:text-ink-faint focus:outline-none font-sans" />
-
-            <!-- Terracotta Button Weiterschreiben -->
-            <button class="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-terracotta hover:bg-terracotta-hover text-pergament text-xs font-medium transition-colors shadow-sm flex-shrink-0">
-              <span class="material-symbols-outlined text-sm">spark</span>
-              <span>Weiterschreiben</span>
-            </button>
-          </div>
-
-          <!-- Quick-Pills -->
-          <div class="flex items-center gap-1.5 pt-0.5 overflow-x-auto custom-scrollbar text-[11px]">
-            <button class="flex items-center gap-1 px-2.5 py-1 rounded-full bg-pergament hover:bg-pergament-tint border border-pergament-border text-ink-muted hover:text-ink transition-colors whitespace-nowrap">
-              <span>⚡</span>
-              <span>Spannungsspitze einbauen</span>
-            </button>
-            <button class="flex items-center gap-1 px-2.5 py-1 rounded-full bg-pergament hover:bg-pergament-tint border border-pergament-border text-ink-muted hover:text-ink transition-colors whitespace-nowrap">
-              <span>💬</span>
-              <span>Dialog mit ARIA vertiefen</span>
-            </button>
-            <button class="flex items-center gap-1 px-2.5 py-1 rounded-full bg-pergament hover:bg-pergament-tint border border-pergament-border text-ink-muted hover:text-ink transition-colors whitespace-nowrap">
-              <span>🔍</span>
-              <span>Sensor-Details ausschmücken</span>
-            </button>
-          </div>
-
-        </div>
-
-      </div>
-
-    </main>
-
-
-    <!-- ========================================================================= -->
-    <!-- RECHTE SPALTE (320px, „Inspektor")                                       -->
-    <!-- ========================================================================= -->
-    <aside class="w-[320px] min-w-[320px] max-w-[320px] h-full flex flex-col border-l border-pergament-border bg-pergament-tint/60 text-ink text-xs">
-      
-      <!-- Inspektor Header -->
-      <div class="h-11 min-h-[44px] max-h-[44px] px-3.5 border-b border-pergament-border bg-pergament-card flex items-center justify-between flex-shrink-0">
-        <div class="flex items-center gap-2">
-          <span class="material-symbols-outlined text-sm text-terracotta">fact_check</span>
-          <h3 class="font-serif font-bold text-ink text-sm">Konsistenz-Prüfer</h3>
-        </div>
-        <!-- Neutrales Badge „—" -->
-        <span class="px-2 py-0.5 rounded-full bg-pergament border border-pergament-border text-[11px] font-mono text-ink-faint">—</span>
-      </div>
-
-      <!-- Inspektor Body -->
-      <div class="flex-1 overflow-y-auto custom-scrollbar p-3 space-y-3">
-        
-        <!-- Fund-Karte im PLATZHALTER-Zustand -->
-        <div class="bg-pergament-card border border-dashed border-pergament-border rounded-lg p-3">
-          <div class="flex items-center justify-between mb-1.5">
-            <span class="text-[10px] uppercase font-bold tracking-wider text-ink-faint">Aktueller Kausalitäts-Fund</span>
-            <span class="font-mono text-ink-faint text-xs">—</span>
-          </div>
-          <div class="py-3 text-center space-y-1">
-            <span class="material-symbols-outlined text-ink-faint/60 text-xl">hourglass_empty</span>
-            <p class="text-xs text-ink-muted font-medium">Keine offenen Brüche</p>
-            <p class="text-[10px] text-ink-faint">Wird mit der Wissens-Welle aktiv</p>
-          </div>
-        </div>
-
-        <!-- Karte: Aktive Entität -->
-        <div class="bg-pergament-card border border-pergament-border rounded-lg p-3 shadow-sm space-y-2.5">
-          <div class="flex items-center justify-between">
-            <span class="text-[10px] uppercase font-bold tracking-wider text-ink-faint">Fokussierte Entität</span>
-            <span class="font-mono text-xs text-ink-faint">—</span>
-          </div>
-
-          <div class="space-y-1.5 py-1">
-            <div class="flex justify-between items-center text-xs">
-              <span class="text-ink-muted">Name & Typ:</span>
-              <span class="font-mono text-ink-faint">—</span>
-            </div>
-            <div class="flex justify-between items-center text-xs">
-              <span class="text-ink-muted">Erstes Vorkommen:</span>
-              <span class="font-mono text-ink-faint">—</span>
-            </div>
-            <div class="flex justify-between items-center text-xs">
-              <span class="text-ink-muted">Kanonische Bindung:</span>
-              <span class="font-mono text-ink-faint">—</span>
-            </div>
-          </div>
-
-          <button disabled class="w-full py-1.5 px-2 rounded bg-pergament/60 border border-pergament-border/70 text-ink-faint text-[11px] font-medium flex items-center justify-center gap-1 cursor-not-allowed">
-            <span class="material-symbols-outlined text-xs">menu_book</span>
-            <span>Wiki öffnen</span>
+<button class="h-7 px-2.5 rounded bg-surface-container-low border border-border-light text-text-muted-light font-meta-default text-meta-default cursor-not-allowed" disabled="" type="button">
+            Export — kommt später
           </button>
-        </div>
-
-        <!-- Karte: Szenen-Atmosphäre (2er-Raster) -->
-        <div class="bg-pergament-card border border-pergament-border rounded-lg p-3 shadow-sm space-y-2">
-          <div class="flex items-center justify-between">
-            <span class="text-[10px] uppercase font-bold tracking-wider text-ink-faint">Szenen-Atmosphäre</span>
-            <span class="text-[10px] font-mono text-ink-faint">Permafrost Station 7</span>
+</div>
+</div>
+<!-- Scrollable Manuscript Sheet -->
+<div class="flex-1 overflow-y-auto px-8 py-8 flex justify-center">
+<article class="w-full max-w-[44rem] bg-bg-card-light border border-border-light rounded-lg manuscript-shadow px-14 py-12 h-fit">
+<!-- Document Title -->
+<div class="font-meta-default text-meta-default text-text-muted-light uppercase tracking-widest mb-6">
+            Dead Signal — H. Calder
           </div>
-
-          <div class="grid grid-cols-2 gap-2">
-            <!-- Licht & Raum -->
-            <div class="p-2 rounded bg-pergament border border-pergament-border space-y-1">
-              <span class="text-[9.5px] uppercase font-semibold text-ink-faint block">Licht & Raum</span>
-              <span class="font-mono text-xs text-ink-faint font-medium">—</span>
-            </div>
-            <!-- Akustik -->
-            <div class="p-2 rounded bg-pergament border border-pergament-border space-y-1">
-              <span class="text-[9.5px] uppercase font-semibold text-ink-faint block">Akustik</span>
-              <span class="font-mono text-xs text-ink-faint font-medium">—</span>
-            </div>
+<!-- Chapter & Scene Headings -->
+<h1 class="font-prose-heading-1 text-prose-heading-1 text-on-background mb-1">
+            Kapitel Eins
+          </h1>
+<h2 class="font-prose-heading-2 text-prose-heading-2 text-on-surface-variant mb-3">
+            Das Signal im Permafrost
+          </h2>
+<!-- Scene Meta -->
+<div class="font-meta-default text-meta-default text-text-muted-light pb-6 mb-7 border-b border-rule-light">
+            Forschungsstation 7 · 27. Oktober 2094, 03:14 UTC
           </div>
-        </div>
-
-        <!-- Karte: Cover-Miniatur MIT echten Werten -->
-        <div class="bg-pergament-card border border-pergament-border rounded-lg p-3 shadow-sm space-y-2.5">
-          <div class="flex items-center justify-between">
-            <span class="text-[10px] uppercase font-bold tracking-wider text-ink-faint">Roman-Metadaten</span>
-            <span class="font-mono text-[10px] text-terracotta font-semibold">4% Gesamt</span>
-          </div>
-
-          <div class="flex gap-3 items-center">
-            <!-- Cover Dead Signal -->
-            <div class="w-12 h-16 bg-[#5c2d18] border border-[#442010] rounded p-1 flex flex-col justify-between shadow flex-shrink-0">
-              <span class="text-[6px] text-amber-200/90 font-mono">OPUS IV</span>
-              <div class="w-4 h-4 border border-amber-300/40 rounded-full mx-auto flex items-center justify-center">
-                <div class="w-1.5 h-1.5 bg-amber-300/80 rounded-full"></div>
-              </div>
-              <span class="text-[6px] text-white font-serif font-bold text-center truncate">Dead Signal</span>
-            </div>
-
-            <!-- Echte Werte -->
-            <div class="space-y-1 min-w-0 flex-1">
-              <p class="font-serif font-semibold text-ink text-sm truncate">Dead Signal</p>
-              <p class="text-[11px] text-ink-muted">Geplante Länge: <strong class="font-mono text-ink">85.000</strong> W.</p>
-              <div class="w-full bg-pergament-border rounded-full h-1.5 overflow-hidden">
-                <div class="bg-terracotta h-full rounded-full" style="width: 4%"></div>
-              </div>
-              <p class="text-[10px] text-ink-faint font-mono">Erfasst: 3.384 Wörter</p>
-            </div>
-          </div>
-        </div>
-
-      </div>
-
-      <!-- Dock-Fuß: Deaktivierte Chips -->
-      <div class="p-3 border-t border-pergament-border bg-pergament-card/70 flex-shrink-0 space-y-2">
-        <div class="flex items-center justify-between gap-1.5">
-          <!-- Chip ⌘J KI-Assistent DEAKTIVIERT mit Zusatz „bald" -->
-          <div class="flex-1 flex items-center justify-between px-2.5 py-1.5 rounded bg-pergament/50 border border-pergament-border/70 text-ink-faint/60 cursor-not-allowed select-none">
-            <div class="flex items-center gap-1.5">
-              <kbd class="font-mono text-[10px] bg-pergament-tint px-1 rounded border border-pergament-border">⌘J</kbd>
-              <span class="text-xs">KI-Assistent</span>
-            </div>
-            <span class="text-[9px] uppercase font-mono tracking-wider px-1 py-0.2 bg-pergament-tint rounded text-ink-faint">bald</span>
-          </div>
-
-          <!-- Chip Workspace-Layout DEAKTIVIERT -->
-          <button disabled class="p-1.5 rounded bg-pergament/50 border border-pergament-border/70 text-ink-faint/60 cursor-not-allowed" title="Workspace-Layout (später verfügbar)">
-            <span class="material-symbols-outlined text-sm leading-none">view_column</span>
+<!-- Prose Content -->
+<div class="font-prose-editorial text-prose-editorial text-on-background space-y-5">
+<p>
+              Ich war gerade dabei, die Quantensensoren neu zu kalibrieren – schon wieder –, als ARIAs Stimme durch das tiefe, metallische Brummen des Maschinendecks schnitt.
+            </p>
+<p>
+              „Dr. Chen, ich registriere eine kohärente Modulation auf Band vier“, sagte sie. Ihre Projektion flackerte kurz über dem Hauptterminal, ein blasses, bernsteinfarbenes Gitternetz vor der beschlagenen Panzerglasscheibe. Draußen peitschte der arktische Wind gefrorenen Staub gegen die Außenhülle von Forschungsstation 7.
+            </p>
+<p>
+              Ich hielt den Drehmomentschlüssel inne und wischte mir den Kondensfilm von der Stirn. „Solarsturm-Interferenz, ARIA. Wir haben das seit Dienstag.“
+            </p>
+<p>
+              „Negativ“, erwiderte die KI ohne Verzögerung. „Die Phasenverschiebung folgt keinem natürlichen Spektrum. Soll ich die Quelle triangulieren?“
+            </p>
+<p>
+              Ich trat an die Konsole und warf einen Blick auf die Rohdaten. Dreiundzwanzig Kilometer unter dem Eispanzer, genau entlang der alten Verwerfungslinie, pulsierte etwas in einem exakten Sieben-Sekunden-Intervall. Kein geologisches Echo. Kein vergessener Transponder aus den Bohrkampagnen der Dreißiger.
+            </p>
+<p>
+              „Quelle triangulieren“, sagte ich leise. „Und öffne mir die historischen Baupläne für Sektion D-4.“
+            </p>
+<p class="text-on-surface-variant/60">
+              „Verstanden. Die Tiefenbohrung von Sektion D-4 wurde vor zwölf Jahren versiegelt, Maya. Die damaligen Protokolle sind teilweise geschwärzt.“
+              <span class="inline-block ml-1.5 px-1.5 py-0.5 rounded bg-surface-container border border-border-light font-meta-default text-[11px] text-text-muted-light align-middle">Tab</span>
+</p>
+</div>
+</article>
+</div>
+<!-- Bottom AI Suggestion & Status Bar -->
+<div class="shrink-0 bg-bg-panel-light border-t border-border-light px-8 py-3 space-y-2.5">
+<!-- Top Row: Status & Actions -->
+<div class="flex items-center justify-between gap-4">
+<div class="flex items-center gap-3">
+<button class="h-7 px-3 rounded bg-primary-container text-on-primary font-meta-default text-meta-default font-medium flex items-center gap-1.5 hover:bg-primary transition-colors duration-150" type="button">
+<span class="px-1 py-0.2 rounded bg-on-primary/20 text-[10px] font-semibold">Tab</span>
+<span>Vorschlag übernehmen</span>
+</button>
+<span class="font-meta-default text-meta-default text-text-muted-light tabular-nums">
+              1.256 Wörter im Gesamtabschnitt
+            </span>
+</div>
+<div class="flex items-center gap-4 font-meta-default text-meta-default text-text-muted-light">
+<span>Automatisch gesichert vor 1 Min.</span>
+<span class="h-3 w-px bg-border-light"></span>
+<span>Stil: —</span>
+</div>
+</div>
+<!-- Bottom Row: Prompt Pills -->
+<div class="flex items-center gap-2 flex-wrap">
+<button class="px-2.5 py-1 rounded-full bg-surface-container border border-border-light font-meta-default text-meta-default text-on-surface-variant hover:bg-bg-soft-light hover:text-on-surface transition-colors duration-150" type="button">
+            Weiterschreiben
           </button>
-        </div>
-      </div>
-
-    </aside>
-
-  </div>
-</body>
-</html>
-
+<button class="px-2.5 py-1 rounded-full bg-surface-container border border-border-light font-meta-default text-meta-default text-on-surface-variant hover:bg-bg-soft-light hover:text-on-surface transition-colors duration-150" type="button">
+            Spannungsspitze einbauen
+          </button>
+<button class="px-2.5 py-1 rounded-full bg-surface-container border border-border-light font-meta-default text-meta-default text-on-surface-variant hover:bg-bg-soft-light hover:text-on-surface transition-colors duration-150" type="button">
+            Dialog mit ARIA vertiefen
+          </button>
+<button class="px-2.5 py-1 rounded-full bg-surface-container border border-border-light font-meta-default text-meta-default text-on-surface-variant hover:bg-bg-soft-light hover:text-on-surface transition-colors duration-150" type="button">
+            Sensor-Details ausschmücken
+          </button>
+</div>
+</div>
+</main>
+<!-- RIGHT INSPECTOR COLUMN (320px) -->
+<aside class="w-[320px] shrink-0 bg-bg-panel-light border-l border-outline-variant flex flex-col justify-between h-full">
+<!-- Top Context & Tabs -->
+<div class="shrink-0">
+<!-- Shared Scene-Context Line -->
+<div class="px-4 pt-3 pb-1.5">
+<div class="font-meta-default text-meta-default text-text-muted-light">
+            K1·S2 · Kapitel 1, Szene 2
+          </div>
+</div>
+<!-- Two-Tab Bar -->
+<div class="px-4 border-b border-border-light flex items-center gap-6">
+<button class="py-2.5 font-label-default text-label-default text-text-muted-light hover:text-on-surface border-b-2 border-transparent transition-colors duration-150" type="button">
+            Wissen
+          </button>
+<button class="py-2.5 font-label-default text-label-default text-primary-container font-semibold border-b-2 border-primary-container" type="button">
+            Lore &amp; Graph
+          </button>
+</div>
+</div>
+<!-- Lore & Graph Tab Content -->
+<div class="flex-1 overflow-y-auto p-4 space-y-4">
+<!-- 1) Mini-Graph Card: "Lore-Graph" -->
+<section class="bg-bg-card-light border border-border-light rounded-lg p-3.5 space-y-3">
+<div class="flex items-center justify-between">
+<h3 class="font-eyebrow-tracked text-eyebrow-tracked uppercase text-text-muted-light">
+              Lore-Graph
+            </h3>
+</div>
+<!-- Compact Node-Graph Drawing (SVG) -->
+<div class="w-full bg-surface-container-low border border-rule-light rounded p-2">
+<svg aria-label="Lore-Graph für Forschungsstation 7" class="w-full h-auto block" role="img" viewbox="0 0 260 168">
+<!-- Thin Edges connecting centre (130, 86) to 3 neighbours -->
+<line stroke="#d8c2b9" stroke-width="1.25" x1="130" x2="62" y1="86" y2="38"></line>
+<line stroke="#d8c2b9" stroke-width="1.25" x1="130" x2="198" y1="86" y2="38"></line>
+<line stroke="#d8c2b9" stroke-width="1.25" x1="130" x2="212" y1="86" y2="124"></line>
+<!-- Neighbour 1: Maya Chen (top-left, label ABOVE node) -->
+<circle cx="62" cy="38" fill="#FFFFFF" r="6" stroke="#86736c" stroke-width="1.5"></circle>
+<text fill="#53433d" font-family="Plus Jakarta Sans, sans-serif" font-size="11" font-weight="500" text-anchor="middle" x="62" y="24">
+                Maya Chen
+              </text>
+<!-- Neighbour 2: ARIA (top-right, label ABOVE node) -->
+<circle cx="198" cy="38" fill="#FFFFFF" r="6" stroke="#86736c" stroke-width="1.5"></circle>
+<text fill="#53433d" font-family="Plus Jakarta Sans, sans-serif" font-size="11" font-weight="500" text-anchor="middle" x="198" y="24">
+                ARIA
+              </text>
+<!-- Neighbour 3: Horizon Station (bottom-right, label BELOW node) -->
+<circle cx="212" cy="124" fill="#FFFFFF" r="6" stroke="#86736c" stroke-width="1.5"></circle>
+<text fill="#53433d" font-family="Plus Jakarta Sans, sans-serif" font-size="11" font-weight="500" text-anchor="middle" x="212" y="144">
+                Horizon Station
+              </text>
+<!-- Centre Node: Forschungsstation 7 (highlighted, label BELOW node) -->
+<circle cx="130" cy="86" fill="#ffdbcc" r="12" stroke="#743b1f" stroke-width="2"></circle>
+<circle cx="130" cy="86" fill="#743b1f" r="5"></circle>
+<text fill="#1e1b16" font-family="Plus Jakarta Sans, sans-serif" font-size="11.5" font-weight="600" text-anchor="middle" x="130" y="114">
+                Forschungsstation 7
+              </text>
+</svg>
+</div>
+<!-- Full-width subtle button -->
+<button class="w-full h-7 px-3 rounded bg-surface-container-low border border-border-light text-on-surface font-meta-default text-meta-default font-medium flex items-center justify-center gap-1.5 hover:bg-bg-soft-light transition-colors duration-150" type="button">
+<span>Graph öffnen</span>
+<span class="material-symbols-outlined text-[15px]">open_in_new</span>
+</button>
+</section>
+<!-- 2) Context-Sources Card: "Kontextquellen" -->
+<section class="bg-bg-card-light border border-border-light rounded-lg p-3.5 space-y-3">
+<div class="flex items-center justify-between">
+<h3 class="font-eyebrow-tracked text-eyebrow-tracked uppercase text-text-muted-light">
+              Kontextquellen
+            </h3>
+</div>
+<!-- Disabled Button -->
+<button class="w-full h-7 px-3 rounded bg-surface-container-low border border-border-light text-text-muted-light opacity-60 font-meta-default text-meta-default font-medium cursor-not-allowed flex items-center justify-center" disabled="" type="button">
+            + Quelle anhängen
+          </button>
+<!-- Empty Neutral Placeholder Area -->
+<div class="h-20 rounded border border-dashed border-border-light bg-surface-container-low/50 flex items-center justify-center">
+<span class="font-meta-default text-meta-default text-text-muted-light">—</span>
+</div>
+</section>
+</div>
+<!-- Fixed Dock Foot -->
+<div class="shrink-0 p-3 border-t border-border-light bg-surface-container-low flex items-center justify-between gap-2">
+<div class="flex items-center gap-2 px-2.5 py-1.5 rounded bg-bg-card-light border border-border-light">
+<span class="font-meta-default text-meta-default text-on-surface font-medium">⌘J KI-Assistent</span>
+<span class="px-1.5 py-0.5 rounded bg-surface-container text-[10px] font-medium text-text-muted-light">bald</span>
+</div>
+<button class="w-8 h-8 rounded bg-bg-card-light border border-border-light text-on-surface-variant hover:bg-bg-soft-light flex items-center justify-center transition-colors duration-150" title="Spaltenansicht" type="button">
+<span class="material-symbols-outlined text-[18px]">view_column</span>
+</button>
+</div>
+</aside>
+</div>
+</body></html>
