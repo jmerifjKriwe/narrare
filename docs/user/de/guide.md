@@ -6,7 +6,7 @@ PostgreSQL und braucht kein Konto. Das Modell ist für einen ersten Blick
 optional und einstellbar, wenn du echten Prosatext willst.
 
 Dieses Handbuch beschreibt die Anwendung, wie sie heute existiert: den
-Ersteinrichtungs-Assistenten, das Bücherregal, den Schreib-Arbeitsbereich,
+Ersteinrichtungs-Assistenten, das Bücherregal, den Schreib-Workspace,
 die Fortsetzung, den Zen-Modus, Provider und die übrigen Oberflächen. Es ist
 nicht das generierte Verzeichnis der Bildschirme; das ist
 [der Fähigkeits-Index](../INDEX.md). Installation, Aktualisierung und
@@ -105,10 +105,10 @@ Die Schritte des Assistenten:
    Weg ohne KI, mit der Antwort, dass die Instanz ohne KI weiterläuft.
    Wird das Schreiben abgelehnt, bleiben die Antworten stehen und
    **Erneut versuchen** wiederholt es. Gelingt es, bietet die Seite den
-   Schreib-Arbeitsbereich oder den Lore-Graph an.
+   Schreib-Workspace oder den Lore-Graph an.
 
 Ein leeres Manuskript beginnt ohne Kapitel; lege das erste Kapitel im
-Arbeitsbereich an. Eine Vorlage beginnt mit ihrer Kapitelstruktur und
+Schreib-Workspace an. Eine Vorlage beginnt mit ihrer Kapitelstruktur und
 Besetzung. Die Einrichtung läuft einmal pro Instanz: Eine bereits
 eingerichtete Instanz geht direkt ins Bücherregal.
 
@@ -143,12 +143,12 @@ gemeldet, und ein Tag, der mehr Wörter entfernt als hinzugefügt hat, wird
 ehrlich gemeldet. Das Tagesziel selbst stellst du in **Einstellungen** ein,
 nicht im Regal.
 
-## Der Schreib-Arbeitsbereich
+## Der Schreib-Workspace
 
-![Der szenenzentrierte Arbeitsbereich mit Explorer, Editor und Docks zusammen](../../../assets/screenshots/20-workspace-rebuilt.png)
+![Der szenenzentrierte Schreib-Workspace mit Explorer, Editor und Docks zusammen](../../../assets/screenshots/20-workspace-rebuilt.png)
 
 Narrare behandelt einen Roman als Kapitel und Szenen, nicht als eine lange
-Datei. Der Arbeitsbereich hat drei Spalten:
+Datei. Der Schreib-Workspace hat drei Spalten:
 
 - den **Manuskript-Explorer** links: die Identität des Buches, das
   Tagesziel, den Szenenbaum und eine kleine Regal-Karte;
@@ -157,7 +157,7 @@ Datei. Der Arbeitsbereich hat drei Spalten:
   Metadaten des Buches.
 
 Eine Szene im Baum auszuwählen öffnet sie. Bei der Ankunft wählt der
-Arbeitsbereich die zuletzt bearbeitete Szene. **Neues Kapitel** legt ein
+Schreib-Workspace die zuletzt bearbeitete Szene. **Neues Kapitel** legt ein
 leeres Kapitel an; **Neue Szene** fügt eine Szene unter dem aktiven Kapitel
 hinzu. Kapitel- und Szenen-Menüs benennen um, bearbeiten oder löschen;
 ein Kapitel zu löschen löscht nach einer benannten Bestätigung auch seine
@@ -235,7 +235,7 @@ Der Zen-Modus räumt den Schreibtisch frei. Er zeigt die Prosa, den
 Manuskript-Kopf, die Zähler des Tages und der Sitzung, einen
 25-Minuten-Pomodoro, die Fokus-Voreinstellungen und einen
 Vollbild-Schalter. Die Prompt-Leiste bleibt erreichbar, sodass die
-Fortsetzung im Zen funktioniert wie im Arbeitsbereich.
+Fortsetzung im Zen funktioniert wie im Schreib-Workspace.
 
 Betritt den Zen mit **F9** oder der Tür **Fokus (F9)** im Editor-Band.
 Verlasse ihn mit **Esc** oder dem Austritts-Chip. Beide Richtungen sichern
@@ -250,7 +250,7 @@ wird nicht gespeichert und überlebt das Verlassen des Raums nicht.
 
 | Kürzel | Wo es funktioniert |
 | --- | --- |
-| `F9` | Zen-Modus im Arbeitsbereich umschalten |
+| `F9` | Zen-Modus im Schreib-Workspace umschalten |
 | `Esc` | Eine anstehende Fortsetzung verwerfen, einen Dialog oder ein Menü schließen oder den Zen verlassen |
 | `Tab` | Eine bereite Fortsetzung übernehmen |
 | `Enter` | Eine Anweisung in der Prompt-Leiste senden oder eine Antwort im Entität-Interview |
@@ -335,7 +335,7 @@ und verlinkt zum Provider-Abschnitt.
 
 Die vier übrigen Bereiche sind schmaler als die Schreib-Oberfläche, aber
 jeder ist live. Wissen und Planung lesen dieselben Bücher, Kapitel und
-Szenen wie der Arbeitsbereich, sodass eine Änderung an einer Stelle an der
+Szenen wie der Schreib-Workspace, sodass eine Änderung an einer Stelle an der
 anderen sichtbar ist. Einstellungen und Prompts richten die Anwendung um
 das Manuskript herum ein: Einstellungen hält die atelierweiten Vorlieben,
 und Prompts bearbeitet die Anweisungen, die die Modell-Aufgaben erhalten.
@@ -361,7 +361,7 @@ zwischen drei Oberflächen:
   `pgvector`; die Ergebnisse sind gerankte Passagen mit ihrem Dokument und
   Rang.
 
-Das **Wissens-Dock** im Arbeitsbereich führt zwei modellgestützte Jobs aus.
+Das **Wissens-Dock** im Schreib-Workspace führt zwei modellgestützte Jobs aus.
 **Kapitel extrahieren** liest das aktive Kapitel und schlägt Entitäten und
 Beziehungen zur Prüfung vor; jeder Vorschlag wird angenommen oder
 verworfen, und nichts gelangt in den Kanon, bis es angenommen ist.

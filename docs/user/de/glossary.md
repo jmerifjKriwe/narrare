@@ -10,7 +10,7 @@ die für jedes Buch gelten, im Gegensatz zu den eigenen Einstellungen eines
 Buches.
 
 **Automatische Sicherung** — das automatische Speichern der aktiven Szene im
-Arbeitsbereich. Sie läuft nach einer kurzen Tipp-Pause (800 ms), meldet
+Schreib-Workspace. Sie läuft nach einer kurzen Tipp-Pause (800 ms), meldet
 **Sicherung läuft**, **Automatisch gesichert** oder **Automatische Sicherung
 fehlgeschlagen** und hält einen ungesicherten Entwurf im Editor, wenn ein
 Schreiben fehlschlägt. Sie ist keine Revisions-Historie.
@@ -97,11 +97,11 @@ globalen Standard, bis er einen eigenen hat.
 
 **Prompt** — die Anweisung, die eine Modell-Aufgabe erhält. In
 **Einstellungen → Prompts** ist er eine bearbeitbare Vorlage mit Variablen,
-einer Vorschau und einer Speicher-Prüfung. Im Arbeitsbereich ist die
+einer Vorschau und einer Speicher-Prüfung. Im Schreib-Workspace ist die
 Anweisung der Prompt-Leiste die kurze optionale Steuerung für die nächste
 Fortsetzung.
 
-**Prompt-Leiste** — die schwebende Leiste im Arbeitsbereich und im
+**Prompt-Leiste** — die schwebende Leiste im Schreib-Workspace und im
 Zen-Modus, die eine Fortsetzung startet, eine optionale Anweisung trägt und
 die drei Schnell-Pills anbietet (mehr Spannung, tieferer Dialog, mehr
 Detail).
@@ -153,10 +153,10 @@ Modell- oder Einbettungs-Provider. Sie startet und die Nicht-KI-Oberflächen
 funktionieren; jede KI-Aktion sagt, dass kein Modell eingerichtet ist, und
 verlinkt zu **Einstellungen → KI-Regeln**.
 
-**Arbeitsbereich** — die dreispaltige Schreib-Oberfläche: Manuskript-Explorer,
+**Schreib-Workspace** — die dreispaltige Schreib-Oberfläche: Manuskript-Explorer,
 Editor und Inspektor. Dort werden Szenen geschrieben und dort leben
 Fortsetzung und Zen-Modus.
 
-**Zen** — der Fokus-Raum, der den Rahmen des Arbeitsbereichs ausblendet und
+**Zen** — der Fokus-Raum, der den Rahmen des Schreib-Workspace ausblendet und
 die Prosa, die Zähler, den Pomodoro, die Fokus-Voreinstellungen und die
 Prompt-Leiste zeigt.
