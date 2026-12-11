@@ -18,6 +18,7 @@ the API process they start; this is only the pytest process's own connection.
 """
 
 import os
+from concurrent.futures import ThreadPoolExecutor
 from typing import TYPE_CHECKING
 
 import pytest
@@ -25,7 +26,8 @@ import pytest
 from app.kernel.db.testsupport import drop_run_databases, ensure_database, test_database, url_for
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator, Iterator
+    from asyncio import Runner
+    from collections.abc import Iterator
 
 DATABASE = test_database()
 ensure_database(DATABASE)
@@ -57,7 +59,7 @@ os.environ["NARRE_ALLOW_FAKE"] = "1"
 
 
 @pytest.fixture(scope="session", autouse=True)
-async def _dispose_shared_engine() -> AsyncIterator[None]:
+def _dispose_shared_engine(_session_scoped_runner: Runner) -> Iterator[None]:
     """Dispose the shared engine once the process is done with it.
 
     Kernel and capability tests talk through ``app.kernel.db.session``'s
@@ -70,11 +72,25 @@ async def _dispose_shared_engine() -> AsyncIterator[None]:
     It disposes on the session loop, so every pooled connection must belong to
     that loop; the API suite keeps portal-loop connections from leaking into
     the shared pool (``app/api/conftest.py``).
+
+    Sync, deliberately (#1296): an async fixture's setup goes through
+    ``Runner.run`` in this thread, which refuses while any loop is marked
+    running here — and Playwright's sync dispatcher loop stays marked
+    running in the main thread for the whole session once a shell test has
+    started it, so the first app test after a shell test could never set
+    this fixture up. Setup needs no loop; teardown still drives the
+    dispose coroutine on the session loop, just from a worker thread
+    that carries no such mark. The runner is pytest-asyncio's own
+    session-scoped runner fixture, named as it registers itself —
+    private API with no public equivalent in 1.5; a rename fails
+    fixture setup loudly, which is the acceptable failure.
     """
     yield
     from app.kernel.db.session import engine
 
-    await engine.dispose()
+    loop = _session_scoped_runner.get_loop()
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        pool.submit(loop.run_until_complete, engine.dispose()).result()
 
 
 @pytest.fixture(scope="session", autouse=True)
