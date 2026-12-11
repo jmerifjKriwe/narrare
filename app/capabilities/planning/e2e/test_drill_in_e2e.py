@@ -28,6 +28,7 @@ from app.capabilities.planning.e2e.helpers import (
     scene,
 )
 from app.kernel.testing.a11y import assert_accessible
+from app.kernel.testing.texts import t
 
 if TYPE_CHECKING:
     from app.kernel.testing.stack import Stack
@@ -50,11 +51,11 @@ def _edit_scene(page: Page, dock: Locator, scene_title: str, purpose: str) -> No
     """One scene's purpose through the edit dialog — applied into the copy,
     nothing written until the dock's save."""
     row = dock.get_by_test_id("drill-in-scene").filter(has_text=scene_title)
-    row.get_by_role("button", name="Szene bearbeiten").click()
+    row.get_by_role("button", name=t("planning.storyboard.editScene")).click()
     dialog = page.get_by_role("dialog")
     expect(dialog).to_be_visible()
     dialog.get_by_label("Zweck").fill(purpose)
-    dialog.get_by_role("button", name="Änderungen speichern").click()
+    dialog.get_by_role("button", name=t("planning.crud.saveChanges")).click()
     expect(page.get_by_role("dialog")).to_have_count(0)
 
 
@@ -78,9 +79,11 @@ def test_the_dock_saves_the_whole_list(page: Page, installed: Stack) -> None:
 
     # The move reorders the copy without a write; the save commits both.
     rows = dock.get_by_test_id("drill-in-scene")
-    rows.filter(has_text="Der Ausfall").get_by_role("button", name="Nach oben").click()
-    dock.get_by_role("button", name="Szenen speichern").click()
-    expect(dock.get_by_role("button", name="Szenen speichern")).to_have_count(0)
+    rows.filter(has_text="Der Ausfall").get_by_role(
+        "button", name=t("planning.storyboard.moveUp")
+    ).click()
+    dock.get_by_role("button", name=t("planning.storyboard.saveAggregate")).click()
+    expect(dock.get_by_role("button", name=t("planning.storyboard.saveAggregate"))).to_have_count(0)
     expect(dock).to_contain_text("Szene 1.1: Der Ausfall")
 
     aggregate = read_scenes(novel_id, chapter_id)
@@ -110,15 +113,15 @@ def test_add_and_remove_ride_the_same_put(page: Page, installed: Stack) -> None:
     expect(rows.filter(has_text="Ohne Titel")).to_be_visible()
 
     rows.filter(has_text="Kalibrierung der Messsonde").get_by_role(
-        "button", name="Szene aus dem Kapitel entfernen"
+        "button", name=t("planning.storyboard.removeScene")
     ).click()
     confirm = page.get_by_role("alertdialog")
     expect(confirm).to_contain_text("„Kalibrierung der Messsonde“ verschwindet aus dem Kapitel.")
-    confirm.get_by_role("button", name="Entfernen").click()
+    confirm.get_by_role("button", name=t("planning.storyboard.deleteSceneConfirm")).click()
     expect(rows).to_have_count(1)
 
-    dock.get_by_role("button", name="Szenen speichern").click()
-    expect(dock.get_by_role("button", name="Szenen speichern")).to_have_count(0)
+    dock.get_by_role("button", name=t("planning.storyboard.saveAggregate")).click()
+    expect(dock.get_by_role("button", name=t("planning.storyboard.saveAggregate"))).to_have_count(0)
     aggregate = read_scenes(novel_id, chapter_id)
     assert len(aggregate["scenes"]) == 1
     added = aggregate["scenes"][0]
@@ -158,7 +161,7 @@ def test_a_stale_put_meets_the_server_compare(page: Page, installed: Stack) -> N
 
     page.route(pattern, diverge_after_the_pre_read)
     try:
-        dock.get_by_role("button", name="Szenen speichern").click()
+        dock.get_by_role("button", name=t("planning.storyboard.saveAggregate")).click()
 
         conflict = page.get_by_test_id("drill-in-conflict")
         expect(conflict).to_be_visible()
@@ -168,7 +171,7 @@ def test_a_stale_put_meets_the_server_compare(page: Page, installed: Stack) -> N
         assert stale["scenes"][0]["purpose"] == ""
 
         # The 409's own copy is the fresh load.
-        conflict.get_by_role("button", name="Frisch laden").click()
+        conflict.get_by_role("button", name=t("planning.storyboard.conflictReload")).click()
         expect(page.get_by_test_id("drill-in-conflict")).to_have_count(0)
         expect(dock).to_contain_text("Vom Server im Fenster geschrieben")
         expect(dock).not_to_contain_text("Lokale Antwort, die der Server nie sah.")
@@ -198,7 +201,7 @@ def test_the_stale_version_refuses_as_the_conflict_face(page: Page, installed: S
 
     # The local copy dirties on an answer the server never saw.
     _edit_scene(page, dock, "Kalibrierung der Messsonde", "Lokale Antwort, die der Server nie sah.")
-    dock.get_by_role("button", name="Szenen speichern").click()
+    dock.get_by_role("button", name=t("planning.storyboard.saveAggregate")).click()
 
     # The refusal face stands, and the server keeps the divergent rows:
     # the stale snapshot never reached the wire.
@@ -210,9 +213,9 @@ def test_the_stale_version_refuses_as_the_conflict_face(page: Page, installed: S
 
     # „Frisch laden" folds the copy onto the server's rows — the draft's
     # answer is gone, the divergent title stands in the dock.
-    conflict.get_by_role("button", name="Frisch laden").click()
+    conflict.get_by_role("button", name=t("planning.storyboard.conflictReload")).click()
     expect(page.get_by_test_id("drill-in-conflict")).to_have_count(0)
-    expect(dock.get_by_role("button", name="Szenen speichern")).to_have_count(0)
+    expect(dock.get_by_role("button", name=t("planning.storyboard.saveAggregate"))).to_have_count(0)
     expect(dock).to_contain_text("Vom anderen Fenster geschrieben")
     expect(dock).not_to_contain_text("Lokale Antwort, die der Server nie sah.")
 
@@ -222,12 +225,12 @@ def test_the_stale_version_refuses_as_the_conflict_face(page: Page, installed: S
     divergent["scenes"][0]["title"] = "Zweitens geändert"
     save_scenes(novel_id, chapter_id, divergent["scenes"])
     _edit_scene(page, dock, "Vom anderen Fenster geschrieben", "Die lokale Antwort gewinnt.")
-    dock.get_by_role("button", name="Szenen speichern").click()
+    dock.get_by_role("button", name=t("planning.storyboard.saveAggregate")).click()
     conflict = page.get_by_test_id("drill-in-conflict")
     expect(conflict).to_be_visible()
-    conflict.get_by_role("button", name="Trotzdem speichern").click()
+    conflict.get_by_role("button", name=t("planning.storyboard.conflictOverwrite")).click()
     expect(page.get_by_test_id("drill-in-conflict")).to_have_count(0)
-    expect(dock.get_by_role("button", name="Szenen speichern")).to_have_count(0)
+    expect(dock.get_by_role("button", name=t("planning.storyboard.saveAggregate"))).to_have_count(0)
 
     overwritten = read_scenes(novel_id, chapter_id)
     assert len(overwritten["scenes"]) == 1

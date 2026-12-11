@@ -39,6 +39,7 @@ from app.capabilities.knowledge.e2e.helpers import (
 from app.kernel.testing.a11y import assert_accessible
 from app.kernel.testing.db_rows import rows
 from app.kernel.testing.stack import WEB_URL
+from app.kernel.testing.texts import t
 
 if TYPE_CHECKING:
     from app.kernel.testing.stack import Stack
@@ -94,7 +95,9 @@ def _seed_marked_novel() -> tuple[str, str]:
 def _open_dock(page: Page, novel_id: str) -> None:
     """The workspace's Wissen tab — the dock registry's own door."""
     page.goto(f"{BASE}/novels/{novel_id}")
-    page.get_by_role("group", name="Dock-Ansichten").get_by_role("button", name="Wissen").click()
+    page.get_by_role("group", name=t("writing.workspace.dock.tabs")).get_by_role(
+        "button", name=t("knowledge.dockTitle")
+    ).click()
     expect(page.get_by_test_id("knowledge-dock")).to_be_visible()
 
 
@@ -127,14 +130,14 @@ def test_the_knowledge_flow_runs_end_to_end(page: Page, installed: Stack) -> Non
     expect(page.get_by_text("Durchsucht: Ankunft")).to_be_visible()
 
     # --- Extraction: the fake's proposals arrive for review -----------------
-    page.get_by_role("button", name="Kapitel extrahieren").click()
+    page.get_by_role("button", name=t("knowledge.dock.extract")).click()
     cards = page.get_by_test_id("knowledge-suggestion")
     expect(cards).to_have_count(2, timeout=SETTLE_TIMEOUT)
     # The card's anchor is its h3 — a proposal's relation lines name the
     # OTHER entity, so a text filter alone matches both cards.
     mira_card = cards.filter(has=page.get_by_role("heading", name="Mira", exact=True, level=3))
-    expect(mira_card).to_contain_text("Vorschlag")
-    expect(mira_card).to_contain_text("Figur")
+    expect(mira_card).to_contain_text(t("knowledge.dock.suggestion"))
+    expect(mira_card).to_contain_text(t("knowledge.type.character"))
     expect(mira_card).to_contain_text("Mira appears in the chapter.")
     expect(mira_card).to_contain_text("→ Kavic · Verbunden mit")
     # The card's type badge is measured while the card stands; the pass at
@@ -142,7 +145,7 @@ def test_the_knowledge_flow_runs_end_to_end(page: Page, installed: Stack) -> Non
     assert_accessible(page)
 
     # --- Accept: the entity is born, the skipped relation announced once ----
-    mira_card.get_by_role("button", name="Übernehmen").click()
+    mira_card.get_by_role("button", name=t("knowledge.dock.accept")).click()
     chips = page.get_by_test_id("knowledge-entity-chip")
     expect(chips.filter(has_text="Mira")).to_be_visible(timeout=SETTLE_TIMEOUT)
     expect(page.get_by_text("Eine Beziehung konnte nicht gesetzt werden: Kavic")).to_be_visible()
@@ -151,7 +154,7 @@ def test_the_knowledge_flow_runs_end_to_end(page: Page, installed: Stack) -> Non
     expect(cards.get_by_role("heading", name="Kavic", level=3)).to_be_visible()
 
     kavic_card = cards.filter(has=page.get_by_role("heading", name="Kavic", exact=True, level=3))
-    kavic_card.get_by_role("button", name="Übernehmen").click()
+    kavic_card.get_by_role("button", name=t("knowledge.dock.accept")).click()
     expect(chips.filter(has_text="Kavic")).to_be_visible(timeout=SETTLE_TIMEOUT)
     # The clean accept clears the standing note — it belonged to the one
     # decision that earned it (D8: announced once, persisted nowhere).
@@ -178,12 +181,12 @@ def test_the_knowledge_flow_runs_end_to_end(page: Page, installed: Stack) -> Non
 
     # --- The check: a finding reads the manuscript's truth ------------------
     _open_dock(page, novel_id)
-    page.get_by_role("button", name="Konsistenz prüfen").click()
+    page.get_by_role("button", name=t("knowledge.dock.check")).click()
     finding = page.get_by_test_id("knowledge-finding")
     expect(finding).to_have_count(1, timeout=SETTLE_TIMEOUT)
     expect(finding).to_contain_text(FINDING_SUMMARY)
     expect(finding).to_contain_text(FINDING_DETAIL)
-    expect(finding).to_contain_text("Konflikt")
+    expect(finding).to_contain_text(t("knowledge.dock.conflict"))
     expect(page.get_by_text("1 offener Befund")).to_be_visible()
     # The workspace header's badge reads the same queue (the #866 family).
     expect(page.get_by_test_id("dock-findings-badge")).to_have_attribute(
@@ -194,7 +197,7 @@ def test_the_knowledge_flow_runs_end_to_end(page: Page, installed: Stack) -> Non
     assert_accessible(page)
 
     # --- Acknowledge: consumed, the text stays as it is ---------------------
-    finding.get_by_role("button", name="Zur Kenntnis nehmen").click()
+    finding.get_by_role("button", name=t("knowledge.dock.acknowledge")).click()
     expect(page.get_by_test_id("knowledge-empty")).to_be_visible(timeout=SETTLE_TIMEOUT)
     expect(page.get_by_text("0 offene Befunde")).to_be_visible()
     expect(page.get_by_test_id("dock-findings-badge")).to_have_attribute(
@@ -240,13 +243,13 @@ def test_an_extraction_survives_a_marked_scene(page: Page, installed: Stack) -> 
     # seeded; the type badge chip is measured in the flow leg while the
     # suggestion card stands, and on the dark tokens in the dark dock leg.
     assert_accessible(page)
-    page.get_by_role("button", name="Kapitel extrahieren").click()
+    page.get_by_role("button", name=t("knowledge.dock.extract")).click()
     cards = page.get_by_test_id("knowledge-suggestion")
     expect(cards).to_have_count(2, timeout=SETTLE_TIMEOUT)
     mira = cards.filter(has=page.get_by_role("heading", name="Mira", exact=True, level=3))
     kavic = cards.filter(has=page.get_by_role("heading", name="Kavic", exact=True, level=3))
-    expect(mira).to_contain_text("Vorschlag")
-    expect(kavic).to_contain_text("Vorschlag")
+    expect(mira).to_contain_text(t("knowledge.dock.suggestion"))
+    expect(kavic).to_contain_text(t("knowledge.dock.suggestion"))
     # The job's reading never touched the stored bytes: both pairs stay.
     assert rows(DATABASE, "SELECT body FROM scenes") == [(MARKED_PROSE,)]
 
@@ -257,14 +260,14 @@ def test_a_discarded_suggestion_creates_nothing(page: Page, installed: Stack) ->
     novel_id, _chapter_id = _seed_flow_novel()
     page.goto(f"{BASE}/novels/{novel_id}/knowledge")
     expect(page.get_by_test_id("knowledge-dock")).to_be_visible()
-    page.get_by_role("button", name="Kapitel extrahieren").click()
+    page.get_by_role("button", name=t("knowledge.dock.extract")).click()
     cards = page.get_by_test_id("knowledge-suggestion")
     expect(cards).to_have_count(2, timeout=SETTLE_TIMEOUT)
 
     # The card's anchor is its h3 — a proposal's relation lines name the
     # other entity, so a text filter alone matches both cards.
     mira = cards.filter(has=page.get_by_role("heading", name="Mira", exact=True, level=3))
-    mira.get_by_role("button", name="Verwerfen").click()
+    mira.get_by_role("button", name=t("knowledge.dock.discard")).click()
     expect(cards).to_have_count(1, timeout=SETTLE_TIMEOUT)
     expect(page.get_by_test_id("knowledge-entities-empty")).to_be_visible()
     assert rows(DATABASE, "SELECT count(*) FROM entities") == [(0,)]
@@ -280,8 +283,8 @@ def test_a_book_without_chapters_offers_no_extraction(page: Page, installed: Sta
     novel = create_novel("Ein unbeschriebenes Werk")
     page.goto(f"{BASE}/novels/{novel['id']}/knowledge")
     expect(page.get_by_test_id("knowledge-dock")).to_be_visible()
-    expect(page.get_by_text("Noch keine Kapitel, die extrahiert werden könnten.")).to_be_visible()
-    expect(page.get_by_role("button", name="Kapitel extrahieren")).to_have_count(0)
+    expect(page.get_by_text(t("knowledge.dock.noChapters"))).to_be_visible()
+    expect(page.get_by_role("button", name=t("knowledge.dock.extract"))).to_have_count(0)
 
 
 def test_the_dark_dock_face_clears_the_axe_floor(page: Page, installed: Stack) -> None:
@@ -301,10 +304,10 @@ def test_the_dark_dock_face_clears_the_axe_floor(page: Page, installed: Stack) -
     # The type badge's pair fails in both themes (#1192): file the proposals
     # again and measure them while the cards stand. The accept consumed the
     # seeded queue, so this run files fresh rows.
-    page.get_by_role("button", name="Kapitel extrahieren").click()
+    page.get_by_role("button", name=t("knowledge.dock.extract")).click()
     cards = page.get_by_test_id("knowledge-suggestion")
     expect(cards).to_have_count(2, timeout=SETTLE_TIMEOUT)
     expect(
         cards.filter(has=page.get_by_role("heading", name="Mira", exact=True, level=3))
-    ).to_contain_text("Figur")
+    ).to_contain_text(t("knowledge.type.character"))
     assert_accessible(page)
