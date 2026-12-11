@@ -19,7 +19,7 @@ from scripts.demo_video.recorder import Recorder
 from scripts.demo_video_manifest import CaptureError, Focus, Recipe, build_video_props
 
 if TYPE_CHECKING:
-    from playwright.sync_api import Page
+    from playwright.sync_api import Locator, Page
 
 
 @pytest.fixture(autouse=True)
@@ -218,6 +218,111 @@ def test_a_normal_click_measures_its_rectangles_at_the_close() -> None:
     chapter = recorder.clip("demo").chapters[0]
     assert chapter.focus is None  # the screen the chapter named has left by the close
     assert chapter.keep_clear == Focus(0.25, 0.25, 0.5, 0.5)
+
+
+def test_a_chapter_with_two_keep_clear_locators_records_their_union() -> None:
+    clock, page = fake_page()
+    page.boxes["caption-a"] = {"x": 320.0, "y": 180.0, "width": 320.0, "height": 180.0}
+    page.boxes["caption-b"] = {"x": 640.0, "y": 360.0, "width": 320.0, "height": 180.0}
+    recorder = Recorder(cast("Page", page), {"a": ("T", "C")}, clock=clock.monotonic)
+    recorder.start()
+    with recorder.chapter(
+        "a",
+        None,
+        keep_clear=[page.get_by_test_id("caption-a"), page.get_by_test_id("caption-b")],
+    ) as handle:
+        handle.hold(0.5)
+    chapter = recorder.clip("demo").chapters[0]
+    assert chapter.keep_clear == Focus(0.25, 0.25, 0.5, 0.5)
+
+
+def test_a_leaving_click_snapshots_the_union_of_two_keep_clear_locators() -> None:
+    clock, page = fake_page()
+    page.boxes["caption-a"] = {"x": 320.0, "y": 180.0, "width": 320.0, "height": 180.0}
+    page.boxes["caption-b"] = {"x": 640.0, "y": 360.0, "width": 320.0, "height": 180.0}
+
+    def leave(key: str) -> None:
+        if key == "next":
+            # The navigation detaches one of the two blocks and moves the other.
+            page.boxes["caption-a"] = None
+            page.boxes["caption-b"] = {"x": 0.0, "y": 0.0, "width": 128.0, "height": 72.0}
+
+    page.on_click = leave
+    recorder = Recorder(cast("Page", page), {"a": ("T", "C")}, clock=clock.monotonic)
+    recorder.start()
+    with recorder.chapter(
+        "a",
+        None,
+        keep_clear=(page.get_by_test_id("caption-a"), page.get_by_test_id("caption-b")),
+    ) as handle:
+        handle.click(page.get_by_test_id("next"), leaves=True)
+    chapter = recorder.clip("demo").chapters[0]
+    # Both pre-click areas, even though one detached and the other moved after it.
+    assert chapter.keep_clear == Focus(0.25, 0.25, 0.5, 0.5)
+
+
+def test_a_zero_area_keep_clear_sibling_does_not_expand_the_union() -> None:
+    clock, page = fake_page()
+    page.boxes["caption-a"] = {"x": 320.0, "y": 180.0, "width": 320.0, "height": 180.0}
+    # A zero-width block in the far corner: its point must not stretch the union.
+    page.boxes["caption-b"] = {"x": 1152.0, "y": 648.0, "width": 0.0, "height": 72.0}
+    recorder = Recorder(cast("Page", page), {"a": ("T", "C")}, clock=clock.monotonic)
+    recorder.start()
+    with recorder.chapter(
+        "a",
+        None,
+        keep_clear=[page.get_by_test_id("caption-a"), page.get_by_test_id("caption-b")],
+    ) as handle:
+        handle.hold(0.5)
+    chapter = recorder.clip("demo").chapters[0]
+    assert chapter.keep_clear == Focus(0.25, 0.25, 0.25, 0.25)
+
+
+def test_a_keep_clear_block_without_a_box_at_the_close_is_dropped_from_the_union() -> None:
+    clock, page = fake_page()
+    page.boxes["caption-a"] = None
+    page.boxes["caption-b"] = {"x": 640.0, "y": 360.0, "width": 320.0, "height": 180.0}
+    recorder = Recorder(cast("Page", page), {"a": ("T", "C")}, clock=clock.monotonic)
+    recorder.start()
+    with recorder.chapter(
+        "a",
+        None,
+        keep_clear=[page.get_by_test_id("caption-a"), page.get_by_test_id("caption-b")],
+    ) as handle:
+        handle.hold(0.5)
+    chapter = recorder.clip("demo").chapters[0]
+    # The lenient single-locator semantics, pinned for several: no box, no share.
+    assert chapter.keep_clear == Focus(0.5, 0.5, 0.25, 0.25)
+
+
+def test_keep_clear_with_a_none_entry_fails_before_the_chapter_body_runs() -> None:
+    clock, page = fake_page()
+    recorder = Recorder(cast("Page", page), {"a": ("T", "C")}, clock=clock.monotonic)
+    recorder.start()
+    with (
+        pytest.raises(CaptureError, match="every keep_clear entry must be a locator"),
+        recorder.chapter(
+            "a",
+            None,
+            keep_clear=[page.get_by_test_id("box"), cast("Locator", None)],
+        ),
+    ):
+        pytest.fail("the chapter body must not run")
+
+
+def test_an_empty_keep_clear_list_records_the_same_as_none() -> None:
+    clock, page = fake_page()
+    recorder = Recorder(
+        cast("Page", page), {"a": ("T", "C"), "b": ("T", "C")}, clock=clock.monotonic
+    )
+    recorder.start()
+    with recorder.chapter("a", None, keep_clear=[]) as handle:
+        handle.hold(0.5)
+    with recorder.chapter("b", None, keep_clear=None) as handle:
+        handle.hold(0.5)
+    empty, none = recorder.clip("demo").chapters
+    assert empty.keep_clear is None
+    assert empty.keep_clear == none.keep_clear
 
 
 def test_a_ready_screen_that_takes_time_after_a_close_cuts_the_camera() -> None:

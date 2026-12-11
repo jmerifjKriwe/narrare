@@ -226,6 +226,15 @@ video-check:
     pnpm --dir video typecheck
     pnpm --dir video test
 
+# Video unit tests with V8 coverage (LCOV in video/coverage). Used for SonarCloud.
+# The V8 reporter writes SF paths relative to video/ (vitest's root), while
+# SonarCloud's scanner resolves LCOV paths against the repo root — the
+# normalization rewrites every SF to video/<path>, the same form
+# `test-frontend-cov` produces for web/.
+test-video-cov:
+    pnpm --dir video test:coverage
+    python3 scripts/sonar_lcov.py video/coverage/lcov.info video
+
 # Create or upgrade the development database to the migration history's head.
 db-init:
     uv run python -m app.kernel.db.init

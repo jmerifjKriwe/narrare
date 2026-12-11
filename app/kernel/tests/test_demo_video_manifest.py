@@ -1,5 +1,6 @@
 """Contracts for reusable demo-video recipes and their rendered timelines."""
 
+import itertools
 import json
 from pathlib import Path
 from typing import cast
@@ -341,6 +342,44 @@ def test_clip_length_is_the_sum_of_output_lengths() -> None:
     assert [chapter.duration_frames for chapter in props.clips[0].chapters] == [134, 110]
     assert props.clips[0].duration_frames == 244
     assert props.total_frames == 60 + 244 + 90
+
+
+def test_placed_chapters_never_overlap_in_source_time() -> None:
+    # The renderer's source mapping (trim + localStart + offset) is only sound
+    # while every chapter's live span ends before the next chapter's source
+    # start — invoked by the first-start form chapter, whose live span ends
+    # well inside the following chapter's gap.
+    clip = _clip(
+        Chapter(
+            "a",
+            "You decide",
+            "Tab accepts the ghost: now it is a manuscript",
+            0.0,
+            7.5,
+            None,
+            freeze_from=80 / 30,
+        ),
+        Chapter(
+            "b", "Saved", "Your accepted scene is saved in canon.", 7.5, 10.4, None, freeze_from=9.9
+        ),
+        Chapter(
+            "c",
+            "Done",
+            "The scene waits in your chapter, saved.",
+            10.4,
+            13.0,
+            None,
+            freeze_from=12.6,
+        ),
+    )
+
+    props = build_video_props(_recipe(), (clip,), fps=30)
+
+    placed = props.clips[0].chapters
+    for chapter, following in itertools.pairwise(placed):
+        assert chapter.local_start_frame + chapter.live_frames <= following.local_start_frame
+    last = placed[-1]
+    assert last.local_start_frame + last.live_frames <= round(clip.duration * 30)
 
 
 def test_gap_frames_are_the_raw_tail_after_the_close(tmp_path: Path) -> None:

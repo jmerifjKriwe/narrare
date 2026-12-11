@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import math
 import time
+from collections.abc import Sequence
 from contextlib import contextmanager
 from dataclasses import replace
 from typing import TYPE_CHECKING
@@ -24,7 +25,7 @@ from typing import TYPE_CHECKING
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 from playwright.sync_api import expect
 
-from scripts.demo_video.focus import focus_for_locator
+from scripts.demo_video.focus import focus_for_locator, union_focus
 from scripts.demo_video_manifest import CaptureError, Chapter, Clip, EntitySuggestion, Focus
 
 if TYPE_CHECKING:
@@ -47,6 +48,21 @@ TYPE_DELAY_MS = 45
 # A millisecond of guard on a wait to a deadline: float accumulation must never wake an
 # action a hair before its pre-roll or close.
 _WAIT_EPSILON = 1e-6
+
+
+def _keep_clear_locators(
+    keep_clear: Locator | Sequence[Locator] | None,
+) -> tuple[Locator, ...]:
+    """One keep-clear block or several, as the tuple the chapter's close measures."""
+    if keep_clear is None:
+        return ()
+    locators = tuple(keep_clear) if isinstance(keep_clear, Sequence) else (keep_clear,)
+    for locator in locators:
+        if not callable(getattr(locator, "scroll_into_view_if_needed", None)) or not callable(
+            getattr(locator, "bounding_box", None)
+        ):
+            raise CaptureError("every keep_clear entry must be a locator")
+    return locators
 
 
 class ChapterHandle:
@@ -116,7 +132,7 @@ class Recorder:
         self._last_hold: float | None = None
         self._chapter_open = False
         self._chapter_focus: Locator | None = None
-        self._chapter_keep_clear: Locator | None = None
+        self._chapter_keep_clear: tuple[Locator, ...] = ()
         self._chapter_scroll = True
         self._focus_snapshot: tuple[Focus | None, Focus | None] | None = None
 
@@ -140,10 +156,16 @@ class Recorder:
         focus: Locator | None = None,
         *,
         ready: Locator | None = None,
-        keep_clear: Locator | None = None,
+        keep_clear: Locator | Sequence[Locator] | None = None,
         scroll: bool = True,
     ) -> Generator[ChapterHandle]:
-        """Record one chapter from its ready screen to 0.15 s past its last action."""
+        """Record one chapter from its ready screen to 0.15 s past its last action.
+
+        ``keep_clear`` may name one block or several; the chapter keeps the union of
+        every block it names clear of its caption. Several blocks must be co-visible
+        in one scroll position: the recorder does not union boxes measured across
+        different scroll positions.
+        """
         if identifier not in self._copy:
             raise CaptureError(f"chapter {identifier!r} has no copy in this clip")
         origin = self._chapter_origin
@@ -152,6 +174,9 @@ class Recorder:
                 f"chapter {identifier!r} started before the recorder did; "
                 "call start() once the first screen is ready"
             )
+        # Normalized (and validated) before any chapter state is set, so a block
+        # that is not a locator fails here instead of at the snapshot or the close.
+        keep_clear_locators = _keep_clear_locators(keep_clear)
 
         target = ready if ready is not None else focus
         if target is not None:
@@ -177,7 +202,7 @@ class Recorder:
         self._last_hold = None
         self._chapter_open = True
         self._chapter_focus = focus
-        self._chapter_keep_clear = keep_clear
+        self._chapter_keep_clear = keep_clear_locators
         self._chapter_scroll = scroll
         self._focus_snapshot = None
         try:
@@ -189,7 +214,7 @@ class Recorder:
             self._preroll_end = None
             self._chapter_open = False
             self._chapter_focus = None
-            self._chapter_keep_clear = None
+            self._chapter_keep_clear = ()
             self._focus_snapshot = None
 
     def click(self, locator: Locator, *, leaves: bool = False) -> None:
@@ -313,12 +338,21 @@ class Recorder:
         self._last_close = close
 
     def _measure_focus(self) -> tuple[Focus | None, Focus | None]:
-        """The chapter's focus and keep-clear rectangles as the page shows them now."""
+        """The chapter's focus and keep-clear rectangles as the page shows them now.
+
+        The keep-clear rectangle is the union of every block the chapter named;
+        each block is scrolled into view and measured as the single block was.
+        """
         focus = self._chapter_focus
-        keep_clear = self._chapter_keep_clear
+        keep_clear_boxes: list[FloatRect] = []
+        for locator in self._chapter_keep_clear:
+            locator.scroll_into_view_if_needed()
+            box = locator.bounding_box()
+            if box is not None and box["width"] > 0 and box["height"] > 0:
+                keep_clear_boxes.append(box)
         return (
             focus_for_locator(focus, scroll=self._chapter_scroll) if focus is not None else None,
-            focus_for_locator(keep_clear) if keep_clear is not None else None,
+            union_focus(keep_clear_boxes),
         )
 
     def _snapshot_focus(self) -> None:
