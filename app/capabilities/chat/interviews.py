@@ -70,6 +70,9 @@ MODE_KNOWLEDGE_ENTITY: Final = "knowledge.entity"
 MODE_FREE_CHAT: Final = "chat.free"
 """The free conversation's mode: a novel-scoped chat with no entity or target."""
 
+SESSION_MODES: Final = frozenset({MODE_KNOWLEDGE_ENTITY, MODE_FREE_CHAT})
+"""Every mode the session list can be narrowed to; anything else is mode-unknown."""
+
 MODEL_ACTS: Final[frozenset[str | None]] = frozenset(
     {None, "accept-suggestion", "no-idea", "fill-all"}
 )
@@ -799,11 +802,22 @@ class InterviewService:
         await self.session.commit()
         return session
 
-    async def list_sessions(self, novel_id: UUID) -> list[SessionListRow]:
-        """The user's interviews in the novel: open first, then closed, newest first."""
+    async def list_sessions(self, novel_id: UUID, mode: str | None = None) -> list[SessionListRow]:
+        """The user's sessions in the novel: open first, then closed, newest first.
+
+        ``mode`` narrows the list to one mode's rows; an unknown mode is the
+        coded 422, refused before the novel is looked up — the vocabulary
+        check needs no ownership fact. No mode lists every mode's rows, as
+        before.
+        """
+        if mode is not None and mode not in SESSION_MODES:
+            raise InterviewValidationError(
+                ErrorCode.MODE_UNKNOWN,
+                f"mode {mode!r} is not {MODE_KNOWLEDGE_ENTITY!r} or {MODE_FREE_CHAT!r}",
+            )
         if not await self.novels.exists(novel_id):
             raise InterviewNotFoundError(f"novel {novel_id} is absent or not yours")
-        return await self.sessions.list_for_novel(novel_id)
+        return await self.sessions.list_for_novel(novel_id, mode)
 
     async def read_session(self, session_id: UUID) -> AssistantSession:
         """The session with the transcript, up to ``TRANSCRIPT_READ_LIMIT`` turns, as ``turns``."""

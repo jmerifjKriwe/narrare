@@ -886,3 +886,157 @@ async def test_an_empty_corpus_streams_with_empty_sources_and_stores() -> None:
         (1, "user", QUESTION),
         (2, "assistant", answer),
     ]
+
+
+# --- Step 2: the mode filter and the first-question label -------------------
+
+ENTITY_NAME = "Mira Chen"
+
+
+async def _open_entity(client: AsyncClient, novel_id: UUID) -> UUID:
+    """Open one entity interview through the API and require the 201."""
+    response = await client.post(
+        "/api/chat/sessions",
+        json={
+            "mode": "knowledge.entity",
+            "novel_id": str(novel_id),
+            "entity_type": "character",
+        },
+    )
+    assert response.status_code == 201, response.text
+    return UUID(response.json()["id"])
+
+
+async def _give_proposal_name(session_id: UUID, name: str) -> None:
+    """Store a proposal carrying only this name — the list's label source."""
+    async with Session() as session:
+        repo = AssistantSessionRepository(session, LOCAL_USER_ID)
+        row = await repo.get(session_id)
+        assert row is not None
+        await repo.set_proposal(
+            row,
+            {
+                "name": name,
+                "name_suggested": False,
+                "aliases": [],
+                "tags": [],
+                "content": "",
+                "suggested": {"aliases": [], "tags": [], "content": False},
+                "relations": [],
+            },
+        )
+        await session.commit()
+
+
+async def _listed(client: AsyncClient, novel_id: UUID, mode: str | None = None) -> Any:
+    """The session list for one novel, narrowed by mode when the test names one."""
+    params: dict[str, str] = {"novel_id": str(novel_id)}
+    if mode is not None:
+        params["mode"] = mode
+    return await client.get("/api/chat/sessions", params=params)
+
+
+async def test_the_mode_filter_labels_a_free_chat_by_its_first_question() -> None:
+    """chat.free lists the answered conversation by its first question — a
+    regenerate adds no user turn and never changes the label; the turn-less
+    free session (created, first send refused) never lists under the filter.
+    knowledge.entity lists the interview by its proposal name, and no mode
+    lists all three, the turn-less row nameless."""
+    await _seed_passage()
+    novel = await _seed_novel()
+    async with _client() as client:
+        free_id = await _open_free(client, novel.id)
+        sent = await client.post(
+            f"/api/chat/sessions/{free_id}/turns/stream", json={"text": QUESTION}
+        )
+        assert sent.status_code == 200, sent.text
+        turnless_id = await _open_free(client, novel.id)
+        entity_id = await _open_entity(client, novel.id)
+    await _give_proposal_name(entity_id, ENTITY_NAME)
+
+    async with _client() as client:
+        free_listed = await _listed(client, novel.id, "chat.free")
+        regenerated = await client.post(
+            f"/api/chat/sessions/{free_id}/turns/stream", json={"regenerate": True}
+        )
+        assert regenerated.status_code == 200, regenerated.text
+        free_after_regenerate = await _listed(client, novel.id, "chat.free")
+        entity_listed = await _listed(client, novel.id, "knowledge.entity")
+        unfiltered = await _listed(client, novel.id)
+
+    assert free_listed.status_code == 200, free_listed.text
+    [free_row] = free_listed.json()["items"]
+    assert free_row["id"] == str(free_id)
+    assert free_row["mode"] == "chat.free"
+    assert free_row["name"] == QUESTION
+
+    [free_row_after] = free_after_regenerate.json()["items"]
+    assert free_row_after["id"] == str(free_id)
+    assert free_row_after["name"] == QUESTION
+
+    [entity_row] = entity_listed.json()["items"]
+    assert entity_row["id"] == str(entity_id)
+    assert entity_row["mode"] == "knowledge.entity"
+    assert entity_row["name"] == ENTITY_NAME
+
+    by_id = {item["id"]: item for item in unfiltered.json()["items"]}
+    assert set(by_id) == {str(free_id), str(turnless_id), str(entity_id)}
+    assert by_id[str(free_id)]["name"] == QUESTION
+    assert by_id[str(entity_id)]["name"] == ENTITY_NAME
+    assert by_id[str(turnless_id)]["name"] is None
+
+
+async def test_an_unknown_list_mode_is_422_and_a_foreign_novel_stays_404() -> None:
+    """A bogus mode answers the coded 422; a foreign or absent novel answers
+    the same 404 with and without a mode — the filter never widens ownership."""
+    await seed_user(OTHER_USER)
+    novel = await _seed_novel()
+    foreign = await _seed_novel(user_id=OTHER_USER)
+    async with _client() as client:
+        bogus = await _listed(client, novel.id, "bogus")
+        foreign_free = await _listed(client, foreign.id, "chat.free")
+        foreign_plain = await _listed(client, foreign.id)
+        absent = await _listed(client, uuid4(), "knowledge.entity")
+
+    assert bogus.status_code == 422, bogus.text
+    assert bogus.json()["detail"]["code"] == "mode-unknown"
+    for response in (foreign_free, foreign_plain, absent):
+        assert response.status_code == 404, response.text
+        assert response.json()["detail"]["code"] == "not-found"
+
+
+async def test_a_nameless_entity_interview_with_a_user_turn_keeps_a_null_name() -> None:
+    """The first-question fallback is the free mode's alone: an interview with
+    no proposal name but a user turn still lists nameless — under its own mode
+    and unfiltered — while the answered free conversation keeps its
+    first-question label either way and the turn-less free row stays null
+    unfiltered and absent under chat.free."""
+    novel = await _seed_novel()
+    async with _client() as client:
+        entity_id = await _open_entity(client, novel.id)
+        free_id = await _open_free(client, novel.id)
+        turnless_id = await _open_free(client, novel.id)
+    async with Session() as session:
+        repo = AssistantSessionRepository(session, LOCAL_USER_ID)
+        await repo.append_turn(entity_id, 1, "user", "Wie heisst die Station?")
+        await repo.append_turn(free_id, 1, "user", QUESTION)
+        await repo.append_turn(free_id, 2, "assistant", PASSAGE)
+        await session.commit()
+    async with _client() as client:
+        entity_listed = await _listed(client, novel.id, "knowledge.entity")
+        free_listed = await _listed(client, novel.id, "chat.free")
+        unfiltered = await _listed(client, novel.id)
+
+    [entity_row] = entity_listed.json()["items"]
+    assert entity_row["id"] == str(entity_id)
+    assert entity_row["name"] is None
+
+    [free_row] = free_listed.json()["items"]
+    assert free_row["id"] == str(free_id)
+    assert free_row["name"] == QUESTION
+
+    by_id = {item["id"]: item for item in unfiltered.json()["items"]}
+    assert set(by_id) == {str(entity_id), str(free_id), str(turnless_id)}
+    assert by_id[str(entity_id)]["name"] is None
+    assert by_id[str(free_id)]["name"] == QUESTION
+    assert by_id[str(turnless_id)]["name"] is None

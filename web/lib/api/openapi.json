@@ -8078,7 +8078,7 @@
     },
     "/api/chat/sessions": {
       "get": {
-        "description": "The novel's interviews for this user, open first then closed, newest first per state.\n\nUp to ``SESSION_LIST_LIMIT`` per state.",
+        "description": "The novel's sessions for this user, open first then closed, newest first per state.\n\nUp to ``SESSION_LIST_LIMIT`` per state. ``mode`` narrows the list to one\nmode's rows (``knowledge.entity`` for the interview, ``chat.free`` for the\nconversations); no mode lists every mode's rows, and an unknown mode\nanswers the coded 422.",
         "operationId": "list_sessions_api_chat_sessions_get",
         "parameters": [
           {
@@ -8089,6 +8089,22 @@
               "format": "uuid",
               "title": "Novel Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "mode",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mode"
             }
           }
         ],

@@ -133,7 +133,7 @@ export function LoreGraphPage() {
 
   // The door's count and the panel's list read the same cached rows; the
   // panel opens on the newest open session, or on the type chooser.
-  const interviewSessions = useAssistantSessionsQuery(novelId);
+  const interviewSessions = useAssistantSessionsQuery(novelId, "knowledge.entity");
   const openInterviewCount = (interviewSessions.data ?? []).filter(
     (session) => session.closed_at === null,
   ).length;

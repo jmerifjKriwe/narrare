@@ -33,9 +33,12 @@ export interface paths {
         };
         /**
          * List Sessions
-         * @description The novel's interviews for this user, open first then closed, newest first per state.
+         * @description The novel's sessions for this user, open first then closed, newest first per state.
          *
-         *     Up to ``SESSION_LIST_LIMIT`` per state.
+         *     Up to ``SESSION_LIST_LIMIT`` per state. ``mode`` narrows the list to one
+         *     mode's rows (``knowledge.entity`` for the interview, ``chat.free`` for the
+         *     conversations); no mode lists every mode's rows, and an unknown mode
+         *     answers the coded 422.
          */
         get: operations["list_sessions_api_chat_sessions_get"];
         put?: never;
@@ -5878,6 +5881,7 @@ export interface operations {
         parameters: {
             query: {
                 novel_id: string;
+                mode?: string | null;
             };
             header?: never;
             path?: never;

@@ -228,13 +228,18 @@ async def open_session(payload: SessionCreate, service: InterviewServiceDep) -> 
 
 
 @router.get("/sessions", response_model=SessionList)
-async def list_sessions(novel_id: UUID, service: InterviewServiceDep) -> SessionList:
-    """The novel's interviews for this user, open first then closed, newest first per state.
+async def list_sessions(
+    novel_id: UUID, service: InterviewServiceDep, mode: str | None = None
+) -> SessionList:
+    """The novel's sessions for this user, open first then closed, newest first per state.
 
-    Up to ``SESSION_LIST_LIMIT`` per state.
+    Up to ``SESSION_LIST_LIMIT`` per state. ``mode`` narrows the list to one
+    mode's rows (``knowledge.entity`` for the interview, ``chat.free`` for the
+    conversations); no mode lists every mode's rows, and an unknown mode
+    answers the coded 422.
     """
     try:
-        sessions = await service.list_sessions(novel_id)
+        sessions = await service.list_sessions(novel_id, mode)
     except InterviewRefusalError as error:
         raise _refusal(error) from None
     return SessionList(items=[SessionSummary.model_validate(session) for session in sessions])
