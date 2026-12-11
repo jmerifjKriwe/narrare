@@ -468,8 +468,8 @@ describe("the /statistics gate", () => {
 | `writing.statistics.strip.label`, `.total`, `.meanPerDay`, `.bestDay`, `.activeDays`, `.goalMetDays`, `.streak` | the atelier strip |
 | `writing.statistics.chart.label` (with `{days}`; names the window, the net and the UTC day boundary, as `writing.shelf.banner.sparkline` does), `.goalLine`, `.readout` | the chart |
 | `writing.statistics.books.label`, `.title`, `.total`, `.share`, `.activeDays`, `.bestDay`, `.all`, `.empty`, `.shareUnavailable` | the table |
-| `writing.statistics.books.pick` | the book choice's name, **⟐ checkpoint D1-A** |
-| `writing.statistics.back` | the way back, **⟐ checkpoint D5** |
+| `writing.statistics.books.pick` | the choice's name (D1-A) |
+| `writing.statistics.strip.adjustGoal` | the goal link's label (D6) |
 
   The error face and today's goal block reuse the banner's keys: `writing.shelf.banner.error.title`, `.body`, `writing.shelf.error.retry`, `.retrying`, `writing.shelf.banner.dailyGoal`, `.dailyMet`, `.dailyRemaining`, `.noGoal`.
 
@@ -566,8 +566,7 @@ it("selecting a book narrows the chart and not the strip", async () => {
   renderPage();
   pick(7);
   await shows(de["writing.statistics.strip.total"], "900");
-  // ⟐ checkpoint D1-A: fireEvent.change(screen.getByRole("combobox", { name: de["writing.statistics.books.pick"] }), { target: { value: DEAD.novel_id } });
-  // ⟐ checkpoint D1-B: fireEvent.click(table().getByRole("button", { name: "Dead Signal" }));
+  fireEvent.change(screen.getByRole("combobox", { name: de["writing.statistics.books.pick"] }), { target: { value: DEAD.novel_id } });
   await waitFor(() => expect(column("2026-12-07").getAttribute("data-words")).toBe("0"));
   expect(document.querySelectorAll("[data-goal-line]")).toHaveLength(0);
   expect(table().textContent).toContain("600");
@@ -600,6 +599,13 @@ it("the readout names the focused and the hovered day", async () => {
   expect(readout().textContent).toContain(formatNumber(-100));
 });
 
+it("the strip links to the settings where the goal is set", async () => {
+  answers = { 30: row(points(zeros(30)), [], 200) };
+  renderPage();
+  await shows(de["writing.statistics.strip.total"], "0");
+  expect(screen.getByRole("link", { name: de["writing.statistics.strip.adjustGoal"] }).getAttribute("href")).toBe("/settings");
+});
+
 it("the loading face shows no figure", async () => {
   held = { 30: new Promise(() => {}) };
   renderPage();
@@ -623,9 +629,9 @@ it("a fresh atelier shows an honest zero window", async () => {
 
 - [ ] **Step 12: Build the page from the eight screens.** `StatisticsPage` is the route component: `useActivityQuery(days)`; the state `days: WindowDays` (30) and `novelId: string | null` (null); a window change sets `days` and `novelId` to null together; `usePageTitle(t("writing.statistics.title"))`; the three faces after `ShelfBanner.tsx` (`Bone` while loading, the error face with retry, the page). The sections:
   - `StatisticsWindowSwitch({ days, onPick })`: four buttons with `aria-pressed`, in a group named `window.label`.
-  - `StatisticsStrip({ points, activity })`: the `dl`; then today's goal block in the banner's copy, through `goalState` and `todayState` from `./activity`.
-  - `StatisticsChart({ series, goal, days })`: `columns`, `scale` and `goalY` on the draft's box; `goal` is null unless a goal is set and all books are shown; one tab stop; ArrowLeft and ArrowRight move the focused day, Home and End jump; the readout starts on today; a zero day gets the draft's visible tick; the marks wear **⟐ checkpoint D8**'s token. **⟐ checkpoint D2** for where the readout stands.
-  - `StatisticsBooks({ novels, atelierTotal, novelId, onSelect })`: the choice and the table. **⟐ checkpoint D1** for the choice's form. **⟐ checkpoint D3** for the narrow form: (A) the chart scrolls inside its own container; (B) `bucket(points, size): ActivityPoint[]` aggregates before `columns`, with its own test in `statistics.test.ts`. **⟐ checkpoint D5** for a way back. **⟐ checkpoint D6** for „Ziel anpassen“.
+  - `StatisticsStrip({ points, activity })`: the `dl`; then today's goal block in the banner's copy, through `goalState` and `todayState` from `./activity`, a link labelled `strip.adjustGoal` to `/settings` beside it (D6), and the streak figure labelled independent of the window (D4).
+  - `StatisticsChart({ series, goal, days })`: `columns`, `scale` and `goalY` on the draft's box; `goal` is null unless a goal is set and all books are shown; one tab stop; ArrowLeft and ArrowRight move the focused day, Home and End jump; the readout starts on today; a zero day gets the draft's visible tick; the marks wear `area-writing` (D8); the card is clamped inside the chart on a narrow viewport. The readout is a card at the focused or hovered column (D2-A).
+  - `StatisticsBooks({ novels, atelierTotal, novelId, onSelect })`: the choice and the table. The choice is a select above the chart (D1-A), labelled `books.pick`, with `books.all` as its first option. The narrow form is an inner scroll container (D3-A): the columns keep the draft's box inside a horizontally scrolling chart region, and the page itself never overflows. No way back of its own (D5). The strip carries „Ziel anpassen“ as a link to `/settings` (D6).
 
 - [ ] **Step 13: Run to verify they pass.** Run: `pnpm --dir web exec vitest run StatisticsPage.test`. Expected: PASS.
 
@@ -723,8 +729,7 @@ def test_the_window_switch_shows_the_window_it_names(page: Page, installed: Stac
 ```python
 def test_choosing_a_book_narrows_the_chart_and_not_the_strip(page: Page, installed: Stack) -> None:
     # Two books as above. The strip's inner_text() is read before the choice.
-    # ⟐ checkpoint D1-A: page.get_by_role("combobox", name=t("writing.statistics.books.pick")).select_option(label=FIRST)
-    # ⟐ checkpoint D1-B: page.get_by_role("table", name=t("writing.statistics.books.label")).get_by_role("button", name=FIRST).click()
+    page.get_by_role("combobox", name=t("writing.statistics.books.pick")).select_option(label=FIRST)
     # then: today's column carries the book's last point from the reading; [data-goal-line] count 0; the strip's text is unchanged.
 
 def test_the_goal_line_follows_the_ateliers_goal(page: Page, installed: Stack) -> None:
@@ -765,7 +770,7 @@ def test_the_statistics_page_fits_a_phone(page: Page, installed: Stack, width: i
 
 - [ ] **Step 25: Set the inventory row.** `docs/features/INDEX.md:195` becomes `| Writing activity (STATS-001) | Words per day and per book, streaks, against the goal — the statistics page | `live` | `1` |`.
 
-- [ ] **Step 26: Close gap row 6.** In `docs/design/stitch/gaps/2026-11-15-shelf.md`, rewrite row 6 (`:72`) as resolved, in the form row 4 (`:70`) uses for #919: the door is a link to `/statistics`, #1037, the note is gone. At `:98-105`, row 6 leaves the feature gaps. Under "What is not a placeholder" (`:162-170`), add the statistics door as a link to `/statistics` (#1037). **⟐ checkpoint D7** decides whether the empty-shelf sentence changes.
+- [ ] **Step 26: Close gap row 6.** In `docs/design/stitch/gaps/2026-11-15-shelf.md`, rewrite row 6 (`:72`) as resolved, in the form row 4 (`:70`) uses for #919: the door is a link to `/statistics`, #1037, the note is gone. At `:98-105`, row 6 leaves the feature gaps. Under "What is not a placeholder" (`:162-170`), add the statistics door as a link to `/statistics` (#1037). D7 keeps the door on the empty shelf, so the empty face's sentence stands.
 
 - [ ] **Step 27: Regenerate and gate.** Run: `just generate`, `just check`, `just check-generated`, `pnpm --dir web exec vitest run statistics.test StatisticsPage.test routes.test ShelfBanner.test ShelfPage.test`. Expected: all exit 0.
 

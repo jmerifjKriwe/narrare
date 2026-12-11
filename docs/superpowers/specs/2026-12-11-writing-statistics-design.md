@@ -257,3 +257,16 @@ Planning the port found four things this document had not settled. They are call
 2. **The crumb would have named the shelf.** The top bar falls back to „Atelier / Bücherregal“ on any page that is neither a book nor settings (`web/components/TopBar.tsx:347-353`, `:422-431`). The page gets its own face, „Atelier / Statistiken“, with the shell key `shell.topbar.statistics`, whose value is the page title the draft names.
 3. **The shell is its own seam.** The formatter, the rail and the crumb are one task, Task 3, separate from the surface, which is now Task 4.
 4. **Two smaller decisions.** The user guide gains a section for the page. A window change returns to all books, so that a selection never outlives its window.
+
+## 16. Owner decisions at the checkpoint (2026-12-11)
+
+Decided on the harmonized drafts (`writing-statistics`, `-empty`, `-book`, `-phone`, each light and dark):
+
+- **D1 — the book choice is a select above the chart** (draft form A). The select's clipped rendering in the main screenshot is a draft defect; the port keeps the control inside its box.
+- **D2 — the readout is a card at the column**, on hover and on keyboard focus (draft form A). On a phone it is clamped inside the chart, which settles gap row 13's overflow.
+- **D3 — the narrow form scrolls inside the chart's own container** (form A). The page itself never scrolls sideways.
+- **D4 — the draft's labels verbatim:** page title „Statistiken“; the window buttons „7 Tage“, „30 Tage“, „90 Tage“, „365 Tage“; the strip's „Gesamt im Zeitraum“, „Durchschnitt pro Tag“, „Bester Tag“, „Aktive Tage“, „Ziel erreicht an Tagen“, „Heute“, „Aktuelle Serie“ with „unabhängig vom Zeitraum“; the chart's „Tagesverlauf“ with the window's day count, the legend „Tagesziel“ with the goal's word count, and the readout's date and figure; the books' figures as drawn; the empty note „Noch keine Schreibaktivität — der erste Schreibtag beginnt mit dem ersten Kapitel.“
+- **D5 — no way back of its own.** The rail and the crumb lead back, as drafted.
+- **D6 — „Ziel anpassen“ stands on the page** as a link to `/settings`, where the daily goal is set.
+- **D7 — the door also stands on the empty shelf.** The banner keeps it in every state.
+- **D8 — `area-writing` confirmed.** `docs/design/system/DESIGN.md:185` gains the data-mark exception; the phone draft's off-token peach columns are unified on it in the port.

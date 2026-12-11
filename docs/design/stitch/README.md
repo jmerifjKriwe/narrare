@@ -129,6 +129,14 @@ Documents from the same project are under [`documents/`](documents/):
 |  | [`faces-dark`](screens/writing/faces-dark.webp) | Kursiv und Fett — die Text-Gesichter (Midnight Ink) — Narrare, maßgeblich Formatierungswelle | 2508 px |
 |  | [`ghost-light`](screens/writing/ghost-light.webp) | Vorschau mit Betonung — Narrare, maßgeblich Formatierungswelle | 2048 px |
 |  | [`ghost-dark`](screens/writing/ghost-dark.webp) | Vorschau mit Betonung (Midnight Ink) — Narrare, maßgeblich Formatierungswelle | 2048 px |
+|  | [`writing-statistics`](screens/writing/writing-statistics.webp) | Schreibstatistik — Datenansicht (30 Tage, Ziellinie, Buchtabelle), maßgeblich Statistikwelle | 2048 px |
+|  | [`writing-statistics-empty`](screens/writing/writing-statistics-empty.webp) | Schreibstatistik — Leerzustand | 2048 px |
+|  | [`writing-statistics-book`](screens/writing/writing-statistics-book.webp) | Schreibstatistik — ein Buch gewählt | 2048 px |
+|  | [`writing-statistics-phone`](screens/writing/writing-statistics-phone.webp) | Schreibstatistik — Handybreite 390 px, 365 Tage | 2272 px |
+|  | [`writing-statistics-dark`](screens/writing/writing-statistics-dark.webp) | Schreibstatistik — Datenansicht (Midnight Ink) | 2048 px |
+|  | [`writing-statistics-empty-dark`](screens/writing/writing-statistics-empty-dark.webp) | Schreibstatistik — Leerzustand (Midnight Ink) | 2048 px |
+|  | [`writing-statistics-book-dark`](screens/writing/writing-statistics-book-dark.webp) | Schreibstatistik — ein Buch gewählt (Midnight Ink) | 2048 px |
+|  | [`writing-statistics-phone-dark`](screens/writing/writing-statistics-phone-dark.webp) | Schreibstatistik — Handybreite 390 px, 365 Tage (Midnight Ink) | 2272 px |
 | Editing and revision | [`editorial-comments`](screens/editing/editorial-comments.webp) | Lektorats- & Kommentar-Workspace | 3878 px |
 |  | [`revision-history`](screens/editing/revision-history.webp) | Revisions- & Diff-Historie (Time-Machine) | 4038 px |
 | Knowledge and lore | [`knowledge-ai-dock`](screens/knowledge/knowledge-ai-dock.webp) | Knowledge- & KI-Dock | 3172 px |
