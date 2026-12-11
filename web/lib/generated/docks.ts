@@ -11,6 +11,7 @@ import { catalogs } from "./catalogs";
 
 export const docks = [
   { id: "knowledge", path: "/novels/$novelId/knowledge", titleKey: "knowledge.dockTitle" },
+  { id: "writing", path: "/novels/$novelId/lore", titleKey: "writing.dockTitle" },
 ] as const satisfies ReadonlyArray<{
   id: string;
   path: string;
