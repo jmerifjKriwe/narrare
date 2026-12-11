@@ -32,12 +32,49 @@ seine Wissens-Einträge, außerhalb von Narrare als schlichte Dateien lesbar.
 Ein Projekt zu verschieben bedeutet, es auf der Quell-Instanz zu exportieren
 und das Archiv auf der Ziel-Instanz zu importieren. Die Export-Hälfte ist
 der Regal-Download oben; auf einem Server, den du kontrollierst, kannst du
-auch direkt in ein Verzeichnis exportieren:
+auch direkt in ein Verzeichnis exportieren.
+
+### Server-Pfade in der paketierten Installation
+
+Ein Server-Pfad ist ein Pfad, wie er im Container von Narrare gesehen wird,
+kein Pfad auf dem Host. Das paketierte Image läuft als UID 99 (GID 100), und
+die Release-Compose-Datei mountet nur das Volume `backups` unter `/backups`
+und das Volume `models` unter `/var/lib/narrare/models`: Es gibt kein
+allgemeines Datenverzeichnis für Archive, und ein Verzeichnis, das nur auf
+dem Host existiert, ist für die API unsichtbar. Ein Pfad-Export in einen
+nicht gemounteten, nicht beschreibbaren Ort wird als nicht beschreibbar
+abgelehnt, und ein Pfad-Import von dort wird als nicht lesbares Verzeichnis
+abgelehnt. Mounte ein eigenes Archiv-Verzeichnis, bevor du den Pfad-Modus
+nutzt:
+
+Lege das Verzeichnis auf dem Host mit UID 99 (GID 100) des Containers als
+Eigentümer an, sodass Narrare Exporte hineinschreiben und Importe daraus
+lesen kann — zum Beispiel mit
+`install -d -o 99 -g 100 /srv/narrare/archives`, ausgeführt von einem
+Benutzer, der diese Eigentümerschaft übertragen darf — und füge dann diese Zeile
+zur `volumes`-Liste des `app`-Service in `docker-compose.release.yml` hinzu,
+neben die bestehenden `backups`- und `models`-Zeilen:
+
+```yaml
+      - /srv/narrare/archives:/archives
+```
+
+Für den Einzelcontainer übergib stattdessen
+`-v /srv/narrare/archives:/archives`. Die unten verwendeten Container-Pfade
+— `/archives/exports/…` und `/archives/imports/…` — sind dann dieselben
+Verzeichnisse auf dem Host unter `/srv/narrare/archives/…`: Hole einen
+Pfad-Export dort ab und lege ein Import-Verzeichnis dort ab, lesbar für
+UID 99. Außerhalb eines Containers nutze anstelle des gemounteten
+`/archives` jedes beliebige Verzeichnis, in das der Narrare-Prozess
+schreiben (Export) oder aus dem er lesen (Import) kann.
+
+Auf einem Server mit diesem Mount kannst du direkt in ein Verzeichnis
+exportieren:
 
 ```bash
 curl -X POST http://localhost:8000/api/writing/novels/<novel_id>/export \
   -H 'Content-Type: application/json' \
-  -d '{"mode": "path", "path": "/data/exports/my-book"}'
+  -d '{"mode": "path", "path": "/archives/exports/my-book"}'
 ```
 
 Der Pfad-Modus antwortet mit einer JSON-Quittung, die das geschriebene
@@ -54,11 +91,14 @@ curl -X POST http://localhost:8000/api/writing/novels/import \
   -F archive=@my-book.zip
 ```
 
-Stattdessen aus einem serverseitigen Verzeichnis mit demselben Layout:
+Stattdessen aus einem serverseitigen Verzeichnis mit demselben Layout —
+lege das exportierte Verzeichnis auf dem Host unter
+`/srv/narrare/archives/imports/my-book` ab, lesbar für UID 99, und benenne
+seinen Container-Pfad:
 
 ```bash
 curl -X POST http://localhost:8000/api/writing/novels/import \
-  -F path=/data/imports/my-book
+  -F path=/archives/imports/my-book
 ```
 
 Ein vorhandenes Buch zu benennen führt das Archiv in es zusammen, statt ein
@@ -93,9 +133,13 @@ Die Ablehnungen, denen ein Betreiber beim Import begegnet:
 - `413` — das hochgeladene Archiv ist größer als 20.000.000 Bytes; das Limit
   gilt für die Archiv-Datei selbst, und dasselbe Buch erneut zu exportieren
   gibt dasselbe Archiv, es bleibt also über dem Limit. Lege das exportierte
-  Verzeichnis auf dem Ziel-Server ab und importiere es stattdessen per
-  Server-Pfad: Die 20-MB-Prüfung gilt nur für Uploads, während die Deckelung
-  von 100.000.000 Bytes für Expandiertes weiterhin gilt.
+  Verzeichnis in das gemountete Archiv-Verzeichnis der Ziel-Instanz — auf
+  dem Host unter `/srv/narrare/archives/imports/…`, im Container benannt als
+  `/archives/imports/…`, wie in dem oben stehenden Abschnitt
+  [Server-Pfade in der paketierten Installation](#server-pfade-in-der-paketierten-installation)
+  — und importiere es stattdessen über jenen Server-Pfad: Die 20-MB-Prüfung
+  gilt nur für Uploads, während die Deckelung von 100.000.000 Bytes für
+  Expandiertes weiterhin gilt.
 - `422` — die Anfrage oder das Archiv ist schuld, und der Body sagt, welches:
   ein benanntes Feld, wenn von `archive`/`path` beide oder keines gegeben
   waren oder der Server-Pfad kein lesbares Verzeichnis ist, oder die

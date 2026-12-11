@@ -32,12 +32,49 @@ fichiers ordinaires.
 Déplacer un projet signifie l’exporter sur l’instance source et importer
 l’archive sur l’instance cible. La moitié export est le téléchargement depuis
 la bibliothèque ci-dessus ; sur un serveur que tu contrôles, tu peux aussi
-exporter directement dans un répertoire :
+exporter directement dans un répertoire.
+
+### Chemins serveur dans l’installation packagée
+
+Un chemin serveur est un chemin vu depuis l’intérieur du conteneur de
+Narrare, pas un chemin sur l’hôte. L’image packagée tourne sous UID 99
+(GID 100), et le `docker-compose.release.yml` monte seulement le volume
+`backups` sur `/backups` et le volume `models` sur `/var/lib/narrare/models` :
+il n’y a pas de répertoire de données général pour les archives, et un
+répertoire qui n’existe que sur l’hôte est invisible pour l’API. Un export
+par chemin vers un emplacement non monté et non inscriptible est refusé
+comme non inscriptible, et un import par chemin depuis un tel emplacement
+est refusé comme n’étant pas un répertoire lisible. Monte ton propre
+répertoire d’archives avant d’utiliser le mode par chemin :
+
+Crée le répertoire sur l’hôte avec UID 99 (GID 100) du conteneur comme
+propriétaire, pour que Narrare puisse y écrire les exports et en lire les
+imports — par exemple avec
+`install -d -o 99 -g 100 /srv/narrare/archives`, exécuté par un utilisateur
+autorisé à changer le propriétaire du répertoire — puis ajoute cette ligne
+à la liste `volumes` du service `app` dans `docker-compose.release.yml`, à
+côté des lignes `backups` et `models` existantes :
+
+```yaml
+      - /srv/narrare/archives:/archives
+```
+
+Pour le conteneur unique, passe à la place
+`-v /srv/narrare/archives:/archives`. Les chemins de conteneur utilisés
+ci-dessous — `/archives/exports/…` et `/archives/imports/…` — sont alors les
+mêmes répertoires sur l’hôte sous `/srv/narrare/archives/…` : récupère-y un
+export par chemin et place-y un répertoire d’import, lisible par UID 99.
+Hors conteneur, utilise à la place du `/archives` monté n’importe quel
+répertoire dans lequel le processus Narrare peut écrire (export) ou
+qu’il peut lire (import).
+
+Sur un serveur avec ce montage, tu peux aussi exporter directement dans un
+répertoire :
 
 ```bash
 curl -X POST http://localhost:8000/api/writing/novels/<novel_id>/export \
   -H 'Content-Type: application/json' \
-  -d '{"mode": "path", "path": "/data/exports/my-book"}'
+  -d '{"mode": "path", "path": "/archives/exports/my-book"}'
 ```
 
 Le mode par chemin répond avec un reçu JSON nommant le répertoire écrit et le
@@ -53,11 +90,14 @@ curl -X POST http://localhost:8000/api/writing/novels/import \
   -F archive=@my-book.zip
 ```
 
-Depuis un répertoire côté serveur portant la même disposition à la place :
+Depuis un répertoire côté serveur portant la même disposition à la place —
+place le répertoire exporté sur l’hôte à
+`/srv/narrare/archives/imports/my-book`, lisible par UID 99, et nomme son
+chemin de conteneur :
 
 ```bash
 curl -X POST http://localhost:8000/api/writing/novels/import \
-  -F path=/data/imports/my-book
+  -F path=/archives/imports/my-book
 ```
 
 Nommer un livre existant fusionne l’archive dedans au lieu d’en créer un
@@ -91,9 +131,13 @@ Les refus qu’un opérateur rencontre, à l’import :
 - `413` — l’archive téléversée fait plus de 20 000 000 d’octets ; la limite
   vise le fichier d’archive lui-même, et réexporter le même livre donne la
   même archive, donc elle reste au-dessus de la limite. Mets le répertoire
-  exporté sur le serveur cible et importe-le par chemin serveur à la place :
-  le contrôle de 20 Mo ne vise que les téléversements, tandis que le plafond
-  étendu de 100 000 000 d’octets s’applique toujours.
+  exporté dans le répertoire d’archives monté de l’instance cible — à
+  `/srv/narrare/archives/imports/…` sur l’hôte, nommé dans le conteneur
+  `/archives/imports/…`, comme dans la
+  [section Chemins serveur](#chemins-serveur-dans-linstallation-packagée)
+  ci-dessus — et importe-le par ce chemin serveur à la place : le contrôle
+  de 20 Mo ne vise que les téléversements, tandis que le plafond étendu de
+  100 000 000 d’octets s’applique toujours.
 - `422` — la requête ou l’archive est en faute, et le corps dit laquelle : un
   champ nommé lorsque `archive`/`path` ont été donnés tous les deux ou aucun,
   ou que le chemin serveur n’est pas un répertoire lisible, ou le fichier

@@ -30,12 +30,44 @@ readable outside Narrare as plain files.
 
 Moving a project means exporting it on the source instance and importing the
 archive on the target instance. The export half is the shelf download above;
-on a server you control you can also export straight into a directory:
+on a server you control you can also export straight into a directory.
+
+### Server paths in the packaged installation
+
+A server path is a path as seen inside Narrare's container, not a path on
+the host. The packaged image runs as UID 99 (GID 100), and the release
+compose file mounts only the `backups` volume at `/backups` and the `models`
+volume at `/var/lib/narrare/models`: there is no general data directory for
+archives, and a directory that exists only on the host is invisible to the
+API. A path export into an unmounted, unwritable location is refused as
+unwritable, and a path import from one is refused as not a readable
+directory. Mount an archives directory of your own before using path mode:
+
+Create the directory on the host, owned by the container's UID 99 and
+GID 100 so Narrare can write exports into it and read imports from it —
+for example with `install -d -o 99 -g 100 /srv/narrare/archives`, run by a
+user allowed to set that ownership — then add this line to the `volumes`
+list of the `app` service in `docker-compose.release.yml`, beside the
+existing `backups` and `models` lines:
+
+```yaml
+      - /srv/narrare/archives:/archives
+```
+
+For the single container, pass `-v /srv/narrare/archives:/archives`
+instead. The container paths used below — `/archives/exports/…` and
+`/archives/imports/…` — are then the same directories on the host under
+`/srv/narrare/archives/…`: retrieve a path export there, and place an
+import directory there, readable by UID 99. Outside a container, use any
+directory the Narrare process can write to (export) or read (import) in
+place of the mounted `/archives`.
+
+On a server with that mount you can export straight into a directory:
 
 ```bash
 curl -X POST http://localhost:8000/api/writing/novels/<novel_id>/export \
   -H 'Content-Type: application/json' \
-  -d '{"mode": "path", "path": "/data/exports/my-book"}'
+  -d '{"mode": "path", "path": "/archives/exports/my-book"}'
 ```
 
 Path mode answers with a JSON receipt naming the directory written and how
@@ -51,11 +83,13 @@ curl -X POST http://localhost:8000/api/writing/novels/import \
   -F archive=@my-book.zip
 ```
 
-From a server-side directory holding the same layout instead:
+From a server-side directory holding the same layout instead — place the
+exported directory on the host at `/srv/narrare/archives/imports/my-book`,
+readable by UID 99, and name its container path:
 
 ```bash
 curl -X POST http://localhost:8000/api/writing/novels/import \
-  -F path=/data/imports/my-book
+  -F path=/archives/imports/my-book
 ```
 
 Naming an existing book merges the archive into it instead of creating a
@@ -86,8 +120,12 @@ The refusals an operator meets, on import:
   setup created the user its rows belong to. Finish setup, then retry.
 - `413` — the uploaded archive is larger than 20,000,000 bytes; the limit is
   on the archive file itself, and re-exporting the same book gives the same
-  archive, so it stays over the limit. Put the exported directory on the
-  target server and import it by server path instead: the 20 MB check
+  archive, so it stays over the limit. Put the exported directory into the
+  target instance's mounted archives directory — on the host under
+  `/srv/narrare/archives/imports/…`, named in the container as
+  `/archives/imports/…`, as in the
+  [Server paths](#server-paths-in-the-packaged-installation) section above
+  — and import it by that server path instead: the 20 MB check
   applies to uploads only, while the 100,000,000-byte expanded cap still
   applies.
 - `422` — the request or the archive is at fault, and the body says which:
