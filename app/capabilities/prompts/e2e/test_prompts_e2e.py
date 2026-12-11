@@ -220,7 +220,7 @@ def test_the_editor_wears_the_scope_chips_the_diff_and_the_legend(
     editor.get_by_test_id("diff-button").click()
     panel = page.get_by_test_id("diff-panel")
     expect(panel.get_by_test_id("diff-override")).to_contain_text("# Umgestimmt")
-    expect(panel.get_by_text("Standard-Vorlage (Global)").first).to_be_visible()
+    expect(panel.get_by_text(t("prompts.editor.diff.bundled")).first).to_be_visible()
     editor.get_by_test_id("diff-close").click()
     expect(page.get_by_test_id("diff-panel")).to_have_count(0)
 
