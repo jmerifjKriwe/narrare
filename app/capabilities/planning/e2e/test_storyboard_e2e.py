@@ -29,6 +29,7 @@ from app.capabilities.planning.e2e.helpers import (
     set_theme,
 )
 from app.kernel.testing.a11y import assert_accessible
+from app.kernel.testing.texts import t
 
 if TYPE_CHECKING:
     from app.kernel.testing.stack import Stack
@@ -78,9 +79,9 @@ def test_the_board_reads_the_three_act_default(page: Page, installed: Stack) -> 
     switcher = page.get_by_test_id("storyboard-structure-switcher")
     for label in STRUCTURES:
         expect(switcher.get_by_role("button", name=label)).to_be_visible()
-    expect(switcher.get_by_role("button", name="Drei-Akt (Standard)")).to_have_attribute(
-        "aria-pressed", "true"
-    )
+    expect(
+        switcher.get_by_role("button", name=t("storyboard.structure.three-act"))
+    ).to_have_attribute("aria-pressed", "true")
 
     # The three-act columns stand under their registry titles.
     for stage in ("Exposition", "Konfrontation", "Auflösung"):
@@ -157,14 +158,14 @@ def test_the_remap_walks_preview_then_confirm(page: Page, installed: Stack) -> N
     _open(page, novel_id)
 
     page.get_by_test_id("storyboard-structure-switcher").get_by_role(
-        "button", name="Heldenreise (12 Stufen)"
+        "button", name=t("storyboard.structure.heros-journey")
     ).click()
     notice = page.get_by_test_id("storyboard-remap-notice")
     expect(notice).to_be_visible()
     # The preview is a read: the stored structure is still the default.
     assert get_storyboard(novel_id)["structure_id"] == "three-act"
 
-    notice.get_by_role("button", name="Remap anwenden").click()
+    notice.get_by_role("button", name=t("planning.storyboard.remapApply")).click()
     dialog = page.get_by_role("dialog")
     expect(dialog.get_by_text("Struktur wechseln")).to_be_visible()
     expect(
@@ -181,12 +182,12 @@ def test_the_remap_walks_preview_then_confirm(page: Page, installed: Stack) -> N
         )
     ).to_be_visible()
 
-    dialog.get_by_role("button", name="Anwenden", exact=True).click()
+    dialog.get_by_role("button", name=t("planning.storyboard.remapConfirm"), exact=True).click()
     expect(page.get_by_role("dialog")).to_have_count(0)
     switcher = page.get_by_test_id("storyboard-structure-switcher")
-    expect(switcher.get_by_role("button", name="Heldenreise (12 Stufen)")).to_have_attribute(
-        "aria-pressed", "true"
-    )
+    expect(
+        switcher.get_by_role("button", name=t("storyboard.structure.heros-journey"))
+    ).to_have_attribute("aria-pressed", "true")
     expect(_stage(page, "Gewohnte Welt")).to_be_visible()
     expect(
         _stage(page, "Gewohnte Welt").get_by_test_id("storyboard-card").filter(has_text="Ankunft")
@@ -197,16 +198,16 @@ def test_the_remap_walks_preview_then_confirm(page: Page, installed: Stack) -> N
     assert len(storyboard["stages"]) == 12
 
     # The cancelled change: the notice stands down, nothing is written.
-    switcher.get_by_role("button", name="Seven Point (7 Punkte)").click()
+    switcher.get_by_role("button", name=t("storyboard.structure.seven-point")).click()
     notice = page.get_by_test_id("storyboard-remap-notice")
-    notice.get_by_role("button", name="Remap anwenden").click()
+    notice.get_by_role("button", name=t("planning.storyboard.remapApply")).click()
     dialog = page.get_by_role("dialog")
     expect(dialog.get_by_text("Struktur wechseln")).to_be_visible()
-    dialog.get_by_role("button", name="Abbrechen").click()
+    dialog.get_by_role("button", name=t("planning.crud.cancel")).click()
     expect(page.get_by_role("dialog")).to_have_count(0)
-    expect(switcher.get_by_role("button", name="Heldenreise (12 Stufen)")).to_have_attribute(
-        "aria-pressed", "true"
-    )
+    expect(
+        switcher.get_by_role("button", name=t("storyboard.structure.heros-journey"))
+    ).to_have_attribute("aria-pressed", "true")
     assert get_storyboard(novel_id)["structure_id"] == "heros-journey"
 
 
@@ -241,7 +242,7 @@ def test_the_empty_storyboard_keeps_the_switcher(page: Page, installed: Stack) -
     _open(page, novel_id)
 
     expect(page.get_by_test_id("storyboard-empty")).to_contain_text("Noch keine Kapitel")
-    door = page.get_by_role("link", name="Im Schreib-Workspace weitermachen")
+    door = page.get_by_role("link", name=t("planning.storyboard.emptyDoor"))
     expect(door).to_have_attribute("href", f"/novels/{novel_id}")
     switcher = page.get_by_test_id("storyboard-structure-switcher")
     for label in STRUCTURES:
