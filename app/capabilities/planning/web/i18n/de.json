@@ -69,7 +69,7 @@
   "planning.storyboard.assigned": "Von Hand",
   "planning.storyboard.autoLinked": "Automatisch zugeordnet",
   "planning.storyboard.autoLinkedNote": "Nach Kapitel, Position und Titel eindeutig zugeordnet.",
-  "planning.storyboard.backfillNotice": "{count, plural, one {# Plan wurde automatisch einer Szene zugeordnet.} other {# Pläne wurden automatisch Szenen zugeordnet.}}",
+  "planning.storyboard.backfillNotice": "{count, plural, one {# Plan wurde automatisch einer Szene zugeordnet — eindeutig nach Kapitel, Position und Titel.} other {# Pläne wurden automatisch Szenen zugeordnet — eindeutig nach Kapitel, Position und Titel.}}",
   "planning.storyboard.beats": "Beats",
   "planning.storyboard.beatsHint": "Ein Beat pro Eintrag — Enter oder Komma übernimmt ihn.",
   "planning.storyboard.chapterCard": "Kapitel {position}",

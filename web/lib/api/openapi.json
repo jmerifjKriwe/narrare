@@ -10256,7 +10256,7 @@
     },
     "/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes": {
       "get": {
-        "description": "Read the chapter's scenes in position order, with the version stamp.\n\nNo auto-create: a chapter without plans answers with an empty list.\nRaise HTTP 404 for an absent or unowned chapter — a foreign novel reads\nas missing, never as an oracle.",
+        "description": "Read the chapter's scenes in position order, with the version stamp.\n\nNo auto-create: a chapter without plans still lists its written scenes\nin `manuscript_scenes`, with an empty `scenes` list. Raise HTTP 404 for\nan absent or unowned chapter — a foreign novel reads as missing, never\nas an oracle.",
         "operationId": "read_scenes_api_planning_novels__novel_id__chapters__chapter_id__scenes_get",
         "parameters": [
           {

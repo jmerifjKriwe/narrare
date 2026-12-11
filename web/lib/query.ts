@@ -1700,8 +1700,9 @@ export type SceneDraft = Omit<SceneUpsert, "beats"> & { beats: string[] };
  * plan's named seam), the board (the sync statuses derive from the scenes)
  * and the chapters list (the save advances the chapter's stamp, and the
  * workspace's last-edited rule reads it). A refusal carries status and
- * detail — a 422 names the doubled id, the id owned elsewhere or the
- * status outside the lifecycle.
+ * detail — a 422 names the doubled id, the doubled scene link, the id owned
+ * elsewhere, the unknown written scene id, the scene already planned in
+ * another chapter, or the status outside the lifecycle.
  */
 export function useSaveChapterScenes(
   novelId: string,

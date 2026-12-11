@@ -54,9 +54,10 @@ ServiceDep = Annotated[PlanningService, Depends(_service)]
 async def read_scenes(novel_id: UUID, chapter_id: UUID, service: ServiceDep) -> SceneAggregateRead:
     """Read the chapter's scenes in position order, with the version stamp.
 
-    No auto-create: a chapter without plans answers with an empty list.
-    Raise HTTP 404 for an absent or unowned chapter — a foreign novel reads
-    as missing, never as an oracle.
+    No auto-create: a chapter without plans still lists its written scenes
+    in `manuscript_scenes`, with an empty `scenes` list. Raise HTTP 404 for
+    an absent or unowned chapter — a foreign novel reads as missing, never
+    as an oracle.
     """
     try:
         return await service.get_aggregate(novel_id, chapter_id)

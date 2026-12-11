@@ -122,18 +122,20 @@ class ScenePlanRepository(ScopedRepository[ScenePlan]):
     async def linked_elsewhere(
         self, scene_ids: set[UUID], plan_ids: set[UUID], chapter_id: UUID
     ) -> set[UUID]:
-        """The payload's scenes a plan outside it already links.
+        """The payload's scenes one of this user's other plans already links.
 
         The partial unique index spans chapters, so a scene planned in
         another chapter is a refusal; a plan of this chapter that is absent
-        from the payload is deleted by the save, so it does not count. It
-        spans users too: the index is global on `scene_id`, so a plan any
-        user already links still occupies the scene.
+        from the payload is deleted by the save, so it does not count. Read
+        user-scoped like every planning query: another user's plan is not
+        ours to see, and its occupancy is left to the one-plan-per-scene
+        index, whose conflict the save maps to the same refusal.
         """
         if not scene_ids:
             return set()
         result = await self.session.scalars(
             select(ScenePlan.scene_id).where(
+                self.owned(),
                 ScenePlan.scene_id.in_(scene_ids),
                 ScenePlan.id.not_in(plan_ids),
                 ScenePlan.chapter_id != chapter_id,

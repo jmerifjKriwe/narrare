@@ -649,9 +649,10 @@ export interface paths {
          * Read Scenes
          * @description Read the chapter's scenes in position order, with the version stamp.
          *
-         *     No auto-create: a chapter without plans answers with an empty list.
-         *     Raise HTTP 404 for an absent or unowned chapter — a foreign novel reads
-         *     as missing, never as an oracle.
+         *     No auto-create: a chapter without plans still lists its written scenes
+         *     in `manuscript_scenes`, with an empty `scenes` list. Raise HTTP 404 for
+         *     an absent or unowned chapter — a foreign novel reads as missing, never
+         *     as an oracle.
          */
         get: operations["read_scenes_api_planning_novels__novel_id__chapters__chapter_id__scenes_get"];
         /**

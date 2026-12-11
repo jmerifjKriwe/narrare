@@ -1691,7 +1691,7 @@ describe("the manuscript scenes in the storyboard and the drill-in", () => {
     expect(within(card).queryByText(/Plan ohne Szene/)).toBeNull();
   });
 
-  it("the backfill notice names the summed count", async () => {
+  it("the backfill notice names the summed count and the reason", async () => {
     const first = sceneAggregate("c1");
     first.scenes[0] = { ...first.scenes[0], link_source: "backfill" };
     first.counts = countsOf(first.manuscript_scenes, first.scenes);
@@ -1702,7 +1702,9 @@ describe("the manuscript scenes in the storyboard and the drill-in", () => {
     AGGREGATES.set("c3", third);
     await renderStoryboard();
     const notice = await screen.findByTestId("backfill-notice");
-    expect(notice.textContent).toBe("2 Pläne wurden automatisch Szenen zugeordnet.");
+    expect(notice.textContent).toBe(
+      "2 Pläne wurden automatisch Szenen zugeordnet — eindeutig nach Kapitel, Position und Titel.",
+    );
   });
 
   it("the drill-in lists a written scene without a plan", async () => {

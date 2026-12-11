@@ -28,8 +28,10 @@ contradictions with established facts should be treated.
 **Causality** — the cause-and-effect relation between scenes: one scene's
 conflict and resolution force the next, rather than a sequence of "and then"
 events. Canon strictness states how contradictions with established facts are
-treated; the planning causality strip shows each scene's chain, names open gaps,
-and mirrors the real scene entries rather than a separate plan.
+treated; the planning causality strip lists the written scenes in manuscript
+order and joins each to its plan's conflict and resolution. A written scene
+without a plan stays visible as unplanned with no causality finding, and plans
+without a written scene follow marked as not yet written.
 
 **Chapter** — a container for scenes, with a title, a position in the novel and
 an optional word target. A chapter may be empty.

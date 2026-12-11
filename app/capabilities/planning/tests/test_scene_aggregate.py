@@ -976,3 +976,39 @@ async def test_a_link_that_slipped_past_the_pre_check_names_the_index(
         assert refused.status_code == 422
         assert "scene already planned" in refused.json()["detail"]
         assert (await client.get(_path(novel_id, chapter_id))).json() == before
+
+
+async def test_put_refuses_a_scene_linked_by_another_users_plan() -> None:
+    """The elsewhere read is user-scoped: another user's plan is not ours to
+    see, so the pre-check passes and the partial unique index refuses the
+    link. The save maps that database refusal to the same 422 the typed
+    pre-check answers with, and the aggregate stays exactly as it stood."""
+    await seed_user(OTHER_USER)
+    async with _client() as client:
+        novel_id, chapter_id = await _novel_and_chapter(client)
+        written = await _write_scene(client, chapter_id, title="Ankunft im Nebel")
+        other_chapter = (
+            await client.post(f"/api/writing/novels/{novel_id}/chapters", json={"title": "Abreise"})
+        ).json()["id"]
+        async with Session() as session:
+            session.add(
+                ScenePlan(
+                    user_id=OTHER_USER,
+                    chapter_id=UUID(other_chapter),
+                    position=1,
+                    title="Fremder Plan",
+                    scene_id=UUID(written["id"]),
+                    link_source="user",
+                )
+            )
+            await session.commit()
+        before = (await client.get(_path(novel_id, chapter_id))).json()
+
+        refused = await client.put(
+            _path(novel_id, chapter_id),
+            json={"scenes": [_linked(uuid4(), "Kollision", written["id"])]},
+        )
+
+        assert refused.status_code == 422
+        assert "scene already planned" in refused.json()["detail"]
+        assert (await client.get(_path(novel_id, chapter_id))).json() == before

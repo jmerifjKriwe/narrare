@@ -69,7 +69,7 @@
   "planning.storyboard.assigned": "By hand",
   "planning.storyboard.autoLinked": "Linked automatically",
   "planning.storyboard.autoLinkedNote": "Linked unambiguously by chapter, position and title.",
-  "planning.storyboard.backfillNotice": "{count, plural, one {# plan was linked to a scene automatically.} other {# plans were linked to scenes automatically.}}",
+  "planning.storyboard.backfillNotice": "{count, plural, one {# plan was linked to a scene automatically, unambiguously by chapter, position and title.} other {# plans were linked to scenes automatically, unambiguously by chapter, position and title.}}",
   "planning.storyboard.beats": "Beats",
   "planning.storyboard.beatsHint": "One beat per entry — Enter or a comma commits it.",
   "planning.storyboard.chapterCard": "Chapter {position}",

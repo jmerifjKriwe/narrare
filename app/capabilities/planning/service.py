@@ -164,8 +164,9 @@ class PlanningService:
 
     async def get_aggregate(self, novel_id: UUID, chapter_id: UUID) -> SceneAggregateRead:
         """Read the chapter's scenes in position order. No auto-create: a
-        chapter without plans answers with an empty list. Raise NotFoundError
-        for an absent or unowned chapter."""
+        chapter without plans still lists its written scenes in
+        `manuscript_scenes`, with an empty `scenes` list. Raise
+        NotFoundError for an absent or unowned chapter."""
         chapter = await self._require_chapter(novel_id, chapter_id)
         return self._read(
             chapter,
@@ -180,10 +181,12 @@ class PlanningService:
 
         A known id updates; an id no row owns is an addition — the client
         mints the UUID and the PUT inserts it, with no claim step first. An
-        id one of the user's other chapters owns is a 422, and a doubled id
-        in one payload is a 422 before any write, so a refused PUT leaves
-        the aggregate exactly as the refetch found it. An absent id deletes,
-        and positions renumber 1..N by payload order. The PUT
+        id one of the user's other chapters owns is a 422; a doubled id, a
+        doubled scene link in one payload, an unknown written scene id, or a
+        scene another chapter already plans is a 422 as well, and the
+        duplicate-id and duplicate-link refusals come before any write, so a
+        refused PUT leaves the aggregate exactly as the refetch found it.
+        An absent id deletes, and positions renumber 1..N by payload order. The PUT
         replaces the chapter's whole scene list. The save is a set diff, not a
         script: links the payload drops or moves away are settled before the
         additions, so a link handed from one plan to another lands the same

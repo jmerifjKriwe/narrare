@@ -69,7 +69,7 @@
   "planning.storyboard.assigned": "À la main",
   "planning.storyboard.autoLinked": "Associée automatiquement",
   "planning.storyboard.autoLinkedNote": "Associée sans ambiguïté par chapitre, position et titre.",
-  "planning.storyboard.backfillNotice": "{count, plural, one {# plan a été associé automatiquement à une scène.} other {# plans ont été associés automatiquement à des scènes.}}",
+  "planning.storyboard.backfillNotice": "{count, plural, one {# plan a été associé automatiquement à une scène, sans ambiguïté par chapitre, position et titre.} other {# plans ont été associés automatiquement à des scènes, sans ambiguïté par chapitre, position et titre.}}",
   "planning.storyboard.beats": "Beats",
   "planning.storyboard.beatsHint": "Un beat par entrée — Entrée ou virgule l'ajoute.",
   "planning.storyboard.chapterCard": "Chapitre {position}",

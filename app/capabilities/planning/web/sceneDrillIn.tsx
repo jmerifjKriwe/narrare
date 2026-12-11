@@ -643,9 +643,6 @@ export function SceneDrillIn({
         <div className="flex flex-col gap-2.5">
 
 
-          {/* The written scenes no plan links — the manuscript's own rows,
-              marked unplanned, with the two ways back into a plan: create
-              one from the scene, or hand it an existing planned-only row. */}
           {/* The entries — written scenes in manuscript order, then the
               planned-only plans. */}
           {displayEntries.map((entry) =>
