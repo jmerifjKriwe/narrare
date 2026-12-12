@@ -80,7 +80,7 @@ node.
 provider's model id. One model is the atelier default; tasks may point at their
 own.
 
-**Narratrix** — the writing assistant's own name: the persona behind the entity interview on the lore graph and the editor's continuation ghost. A proper noun, identical in every language; never translated, never given an article.
+**Narratrix** — the writing assistant's own name: the persona behind the entity interview on the lore graph and the editor's continuation ghost. A proper noun, identical in every language; never translated, never given an article. In the writing workspace's dock, Narratrix also holds a free conversation: it answers from the novel's sources, shows them while the answer streams in, and a stopped answer is not saved.
 
 **Output profile** — the token budget assigned to a task's answers: Quick,
 Balanced, Long texts, Comprehensive, or a custom whole number. The effective

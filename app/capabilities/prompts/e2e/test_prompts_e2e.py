@@ -163,7 +163,7 @@ def test_the_catalog_marks_the_states_and_the_novel_filter_composes(
     novel_override = save_override("writing.continuation", HONEST_DRAFT, novel_id=global_id)
     assert novel_override.status_code == 200, novel_override.text
     page.reload()
-    expect(page.get_by_test_id("prompt-card")).to_have_count(5)
+    expect(page.get_by_test_id("prompt-card")).to_have_count(6)
     _select_novel(page, global_id)
     expect(page.get_by_test_id("override-badge")).to_have_text(
         re.compile("1 roman-spezifischer Override aktiv")

@@ -183,7 +183,7 @@ def test_the_workspace_reads_the_seeded_book(page: Page, installed: Stack) -> No
 
     # Every unbuilt door stays disabled with its note — the ribbon's
     # history/export (#875/#876) and the layout tune (#881); the ⌘J chip
-    # carries its status mark (#869). The wiki door retired with #867
+    # is the live door to the chat dock (#869, no soon badge). The wiki door retired with #867
     # (W5 Task 2 — the dossier is the entity's expanded view, Tasks 3/5).
     # The CRUD doors are LIVE (Task 13) — the create suite drives them;
     # Fokus is LIVE (Task 18) — the zen suite drives it.
@@ -199,7 +199,10 @@ def test_the_workspace_reads_the_seeded_book(page: Page, installed: Stack) -> No
         t("writing.workspace.ribbon.focus"),
     ):
         expect(page.get_by_role("button", name=name, exact=True)).to_be_enabled()
-    expect(page.get_by_text(t("writing.workspace.dock.soon"))).to_be_visible()
+    expect(page.get_by_test_id("dock-soon-badge")).to_have_count(0)
+    expect(
+        page.get_by_role("button", name=re.compile(t("writing.workspace.dock.assistant")))
+    ).to_be_enabled()
 
     # Selecting another scene moves the editor and the marker — read-only
     # navigation, no write.
@@ -261,7 +264,7 @@ def test_the_lore_graph_tab_centres_the_entity_and_opens_the_graph(
     expect(context_line).to_contain_text("Kapitel 1, Szene 2")
 
     group = page.get_by_role("group", name=t("writing.workspace.dock.tabs"))
-    lore_tab = group.get_by_role("button", name=t("writing.dockTitle"))
+    lore_tab = group.get_by_role("button", name=t("writing.loreDockTitle"))
     expect(lore_tab).to_be_visible()
     expect(lore_tab).to_have_attribute("aria-pressed", "false")
     lore_tab.click()

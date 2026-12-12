@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 
 /**
- * The icon set: seventy-one line glyphs on one 16×16 grid, drawn for the
+ * The icon set: seventy-two line glyphs on one 16×16 grid, drawn for the
  * stroke they run on — `currentColor` at 1.5, round caps and joins, no
  * fills — so a glyph wears the ink of whatever it sits beside and carries
  * no color of its own. The whole presentation contract lives on the
@@ -15,7 +15,7 @@ import type { ReactNode } from "react";
  */
 
 /**
- * The seventy-one drawings. Each stays inside the 2.35–13.65 envelope —
+ * The seventy-two drawings. Each stays inside the 2.35–13.65 envelope —
  * knowledge's stack sets both extremes; on the x axis the ink never leaves
  * 2.5–13.5 — so the 1.5 stroke, reaching half its width past the ink, never
  * clips the viewBox. Each is a single-stroke metaphor: detail that
@@ -38,6 +38,14 @@ export const icons = {
   /** Chat: a speech bubble with its tail. */
   chat: (
     <path d="M2.5 4A1.5 1.5 0 0 1 4 2.5H12A1.5 1.5 0 0 1 13.5 4V9A1.5 1.5 0 0 1 12 10.5H8L4.5 13.5V10.5H4A1.5 1.5 0 0 1 2.5 9Z" />
+  ),
+  /** Writing's narratrix dock tab: the speech bubble with the spark inside
+   *  — the Narratrix conversation (the registry id names the glyph). */
+  "writing.narratrix": (
+    <>
+      <path d="M2.5 4A1.5 1.5 0 0 1 4 2.5H12A1.5 1.5 0 0 1 13.5 4V9A1.5 1.5 0 0 1 12 10.5H8L4.5 13.5V10.5H4A1.5 1.5 0 0 1 2.5 9Z" />
+      <path d="M8 4.6L8.6 6.2L10.2 6.8L8.6 7.4L8 9L7.4 7.4L5.8 6.8L7.4 6.2Z" />
+    </>
   ),
   /** Settings: a cog — the gear it replaces, ring and teeth. */
   settings: (
@@ -93,11 +101,11 @@ export const icons = {
    *  new dock needs its glyph here (the tab's `Icon name={dock.id}`). */
   planning: <path d="M6 3.5V12.5M6 5.5H12.5M6 8H12.5M6 10.5H10" />,
 
-  /** The writing desk's pen nib: the diamond point, its slit and breather
-   *  hole. The workspace's dock tabs name the registry's ids, so the host
-   *  capability's own second dock (#870) needs its glyph here beside
-   *  planning's — the tab's `Icon name={dock.id}`. */
-  writing: (
+  /** The writing desk's lore dock tab: the pen nib — the diamond point,
+   *  its slit and breather hole. The workspace's dock tabs name the
+   *  registry's ids, so the host capability's own lore dock (#870) needs
+   *  its glyph here beside planning's — the tab's `Icon name={dock.id}`. */
+  "writing.lore": (
     <>
       <path d="M8 2.6L12 6.8L8 13.4L4 6.8Z" />
       <path d="M8 6.8V13.4" />

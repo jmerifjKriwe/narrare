@@ -64,7 +64,7 @@ export function useInterview({
   onOpened: (id: string) => void;
   onNotFound: () => void;
 }) {
-  const sessions = useAssistantSessionsQuery(novelId);
+  const sessions = useAssistantSessionsQuery(novelId, "knowledge.entity");
   const session = useAssistantSessionQuery(sessionId);
   const open = useOpenAssistantSession();
   const turn = useAssistantTurn();

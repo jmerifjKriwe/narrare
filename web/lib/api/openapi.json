@@ -2533,6 +2533,24 @@
         "title": "FindingRead",
         "type": "object"
       },
+      "FreeTurnCreate": {
+        "description": "One free-chat turn: what the writer sent, or a regenerate of the last answer.\n\n``text`` may be empty only when ``regenerate`` asks for a second answer to\nthe stored question; the two shapes never mix.",
+        "properties": {
+          "regenerate": {
+            "default": false,
+            "title": "Regenerate",
+            "type": "boolean"
+          },
+          "text": {
+            "default": "",
+            "maxLength": 4000,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "title": "FreeTurnCreate",
+        "type": "object"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -8208,7 +8226,7 @@
     },
     "/api/chat/sessions": {
       "get": {
-        "description": "The novel's interviews for this user, open first then closed, newest first per state.\n\nUp to ``SESSION_LIST_LIMIT`` per state.",
+        "description": "The novel's sessions for this user, open first then closed, newest first per state.\n\nUp to ``SESSION_LIST_LIMIT`` per state. ``mode`` narrows the list to one\nmode's rows (``knowledge.entity`` for the interview, ``chat.free`` for the\nconversations); no mode lists every mode's rows, and an unknown mode\nanswers the coded 422.",
         "operationId": "list_sessions_api_chat_sessions_get",
         "parameters": [
           {
@@ -8219,6 +8237,22 @@
               "format": "uuid",
               "title": "Novel Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "mode",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mode"
             }
           }
         ],
@@ -8247,11 +8281,19 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InterviewOpenRefusalBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InterviewValidationBody"
+                    }
+                  ],
+                  "title": "Response 422 List Sessions Api Chat Sessions Get"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "A framework field list, or a coded mode refusal"
           }
         },
         "summary": "List Sessions",
@@ -8524,6 +8566,89 @@
           }
         },
         "summary": "Take Turn",
+        "tags": [
+          "chat"
+        ]
+      }
+    },
+    "/api/chat/sessions/{session_id}/turns/stream": {
+      "post": {
+        "description": "Stream one free-chat turn; the refusals before the stream opens stay JSON.",
+        "operationId": "stream_free_turn_api_chat_sessions__session_id__turns_stream_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Session Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FreeTurnCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "description": "Server-sent events: the sources prelude, the answer deltas, then one terminal event: done or error.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionNotFoundBody"
+                }
+              }
+            },
+            "description": "Session not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/EmbeddingMismatchRead"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SessionClosedBody"
+                    }
+                  ],
+                  "title": "Response 409 Stream Free Turn Api Chat Sessions  Session Id  Turns Stream Post"
+                }
+              }
+            },
+            "description": "Incompatible source embeddings, or the session ended"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InterviewValidationBody"
+                }
+              }
+            },
+            "description": "A framework field list, or a coded mode/context refusal"
+          }
+        },
+        "summary": "Stream Free Turn",
         "tags": [
           "chat"
         ]

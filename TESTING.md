@@ -107,7 +107,9 @@ runs every suite, covering direct pushes too, when `main` moved.
 **Suite discovery.** All seven capability suites are back: `chat`, `knowledge`,
 `planning`, `prompts`, `settings`, `setup` and `writing`. Chat's suite is not a
 chat screen; it proves the built shell, API, database, retrieval and SSE
-contract. The shell suite `shell` joins this set when its `e2e/shell/`
+contract. The writing suite carries the chat dock UI leg
+(`app/capabilities/writing/e2e/test_chat_dock_e2e.py`). The shell suite
+`shell` joins this set when its `e2e/shell/`
 directory exists — `scripts/affected.py` discovers it the same way a
 capability's `e2e/` directory is discovered. The zero-suite interim answer
 remains only for a checkout that holds no capability E2E suite at all. The
