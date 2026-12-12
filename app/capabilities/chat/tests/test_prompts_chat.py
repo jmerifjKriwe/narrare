@@ -425,3 +425,63 @@ async def test_the_free_live_test_embeds_the_sample_question_as_a_query(
     assert recording_embeddings.roles == ["query"]
     assert assembled.prompt.startswith("PURPOSE: free-chat")
     assert assembled.facts == {"question": QUESTION, "passages": "0", "turns": "2"}
+
+
+async def test_the_free_live_test_at_a_novel_scope_rides_that_novels_heading(
+    recording_embeddings: RecordingEmbeddings,
+) -> None:
+    """The free live assembly at a novel scope replaces the sample heading
+    with that novel own -- genre when it has one, no genre clause when it
+    does not -- while the sample question still drives retrieval."""
+    from uuid import UUID
+
+    from app.capabilities.chat.prompts import FREE_CHAT_KEY
+    from app.kernel.contracts.models import Novel
+
+    resolved = ResolvedProvider(
+        provider=FakeProvider(),
+        profile_id=None,
+        kind="fake",
+        model="fake",
+        context_window=None,
+        max_output_tokens=None,
+        temperature=None,
+        request_timeout=None,
+        base_url=None,
+        api_key=None,
+    )
+
+    async def assemble_at(novel_id: UUID) -> str:
+        async with Session() as session:
+            context = LiveTestContext(
+                session=session,
+                user_id=LOCAL_USER_ID,
+                novel_id=novel_id,
+                source=None,
+                resolved=resolved,
+                embeddings=recording_embeddings,
+            )
+            assemble = get_registry().spec(FREE_CHAT_KEY).assemble
+            assert assemble is not None
+            assembled = await assemble(context)
+        assert assembled.facts == {"question": QUESTION, "passages": "0", "turns": "2"}
+        return assembled.prompt
+
+    async with Session() as session:
+        with_genre = Novel(user_id=LOCAL_USER_ID, title="Sea of Glass", genre="Adventure")
+        without_genre = Novel(user_id=LOCAL_USER_ID, title="Second Title", genre=None)
+        session.add_all([with_genre, without_genre])
+        await session.commit()
+        with_id, without_id = with_genre.id, without_genre.id
+
+    prompt = await assemble_at(with_id)
+    assert 'about the novel "Sea of Glass" in the genre Adventure.' in prompt
+    assert '"The Fog"' not in prompt
+
+    prompt = await assemble_at(without_id)
+    assert 'about the novel "Second Title".' in prompt
+    assert "in the genre" not in prompt
+
+    # An absent novel keeps the sample heading rather than inventing one.
+    prompt = await assemble_at(uuid4())
+    assert 'about the novel "The Fog" in the genre Mystery.' in prompt

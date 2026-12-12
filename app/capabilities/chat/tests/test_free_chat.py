@@ -1040,3 +1040,90 @@ async def test_a_nameless_entity_interview_with_a_user_turn_keeps_a_null_name() 
     assert by_id[str(entity_id)]["name"] is None
     assert by_id[str(free_id)]["name"] == QUESTION
     assert by_id[str(turnless_id)]["name"] is None
+
+
+def test_provider_error_rewrites_only_unknown_and_passes_other_frames_through() -> None:
+    """The lane own code: unknown becomes provider-error with every carried
+    fact intact; a named code, a non-object payload and a frame without a
+    data line all pass through byte for byte."""
+    unknown = (
+        "event: error\ndata: "
+        + json.dumps({"code": "unknown", "detail": "the provider died", "model": "m1"})
+        + "\n\n"
+    )
+    rewritten = freechat._provider_error(unknown)  # pyright: ignore[reportPrivateUsage]
+    payload = json.loads(rewritten.splitlines()[1][6:])
+    assert payload == {"code": "provider-error", "detail": "the provider died", "model": "m1"}
+    assert rewritten.startswith("event: error\n")
+
+    known = 'event: error\ndata: {"code": "prompt-refused", "detail": "no"}\n\n'
+    assert freechat._provider_error(known) == known  # pyright: ignore[reportPrivateUsage]
+
+    non_dict = 'event: error\ndata: ["nope"]\n\n'
+    assert freechat._provider_error(non_dict) == non_dict  # pyright: ignore[reportPrivateUsage]
+
+    no_data = "event: error\n\n"
+    assert freechat._provider_error(no_data) == no_data  # pyright: ignore[reportPrivateUsage]
+
+
+async def test_the_write_lane_passes_malformed_frames_through_and_stores_only_deltas(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Malformed, non-object and non-data frames ride through untouched and
+    contribute nothing; only string deltas accumulate, and the store runs
+    before the done frame is yielded. An error frame never writes."""
+    stored: list[tuple[freechat._TurnRead, str]] = []  # pyright: ignore[reportPrivateUsage]
+    service = FreeChatService.__new__(FreeChatService)
+
+    async def fake_store(state: freechat._TurnRead, answer: str) -> None:  # pyright: ignore[reportPrivateUsage]
+        stored.append((state, answer))
+
+    monkeypatch.setattr(service, "_store_answer", fake_store)
+    state = freechat._TurnRead(  # pyright: ignore[reportPrivateUsage]
+        session_id=uuid4(),
+        novel_id=uuid4(),
+        question=QUESTION,
+        regenerate=False,
+        transcript="",
+        novel_title="The Fog",
+        novel_genre="Mystery",
+    )
+    frames_in = [
+        'data: {"sources": []}\n\n',
+        "data: not-json\n\n",
+        "data: [1, 2]\n\n",
+        ": keep-alive\n\n",
+        'data: {"delta": "Hallo "}\n\n',
+        'data: {"delta": 42}\n\n',
+        'data: {"delta": "Welt"}\n\n',
+        DONE_FRAME,
+    ]
+
+    async def events() -> AsyncGenerator[str]:
+        for frame in frames_in:
+            yield frame
+
+    out: list[str] = []
+    async for frame in service._with_write(events(), state=state):  # pyright: ignore[reportPrivateUsage]
+        if frame == DONE_FRAME:
+            # A reader holding done holds a stored answer already.
+            assert stored == [(state, "Hallo Welt")]
+        out.append(frame)
+    assert out == frames_in
+    assert stored == [(state, "Hallo Welt")]
+
+    error_frames = [
+        'data: {"delta": "x"}\n\n',
+        'event: error\ndata: {"code": "unknown", "detail": "died"}\n\n',
+    ]
+
+    async def error_events() -> AsyncGenerator[str]:
+        for frame in error_frames:
+            yield frame
+
+    error_out = [frame async for frame in service._with_write(error_events(), state=state)]  # pyright: ignore[reportPrivateUsage]
+    assert error_out == [
+        error_frames[0],
+        'event: error\ndata: {"code": "provider-error", "detail": "died"}\n\n',
+    ]
+    assert stored == [(state, "Hallo Welt")]

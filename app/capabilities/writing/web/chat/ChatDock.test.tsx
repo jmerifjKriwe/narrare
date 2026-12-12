@@ -4,15 +4,34 @@
  * honesty pin (Review Focus 4): an empty sources frame renders «Quellen (0)»
  * with no excerpt rows invented.
  */
-import { cleanup, configure, render, screen, within } from "@testing-library/react";
+import { createMemoryHistory, createRootRoute, createRoute, createRouter, RouterProvider } from "@tanstack/react-router";
+import { cleanup, configure, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 
 // Full-suite load: see WorkspacePage.test.tsx.
 configure({ asyncUtilTimeout: 5000 });
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { applyLocale } from "@shell/lib/locale";
+import type { AssistantSessionSummary } from "@shell/lib/api/client";
 
-import { ChatDockView } from "./ChatDock";
+// The host's query seam (useFreeChat): an empty, answered list. The dock
+// face tests below drive ChatDockView through a hand-built controller;
+// only the ChatHost/ChatDock route test at the end rides this mock.
+vi.mock("@shell/lib/query", () => ({
+  queryClient: { invalidateQueries: vi.fn() },
+  useAssistantSessionsQuery: () => ({
+    data: [],
+    isSuccess: true,
+    isPending: false,
+    isError: false,
+    refetch: vi.fn(),
+  }),
+  useAssistantSessionQuery: () => ({ data: undefined, isPending: false, isError: false, refetch: vi.fn() }),
+  useOpenAssistantSession: () => ({ mutateAsync: vi.fn().mockResolvedValue({ id: "created-1" }) }),
+  useCloseAssistantSession: () => ({ mutateAsync: vi.fn().mockResolvedValue({}) }),
+}));
+
+import { ChatDock, ChatDockView, ChatHost } from "./ChatDock";
 import type { ChatController } from "./chatState";
 
 function turn(overrides: Record<string, unknown> = {}) {
@@ -25,6 +44,21 @@ function turn(overrides: Record<string, unknown> = {}) {
     suggestion: null,
     suggestion_state: null,
     created_at: "2026-12-11T10:00:00Z",
+    ...overrides,
+  };
+}
+
+function sessionRow(overrides: Partial<AssistantSessionSummary> = {}): AssistantSessionSummary {
+  return {
+    id: "s-open",
+    name: "Erste Frage",
+    closed_at: null,
+    created_at: "2026-12-11T10:00:00Z",
+    updated_at: "2026-12-11T10:00:00Z",
+    entity_type: null,
+    mode: "chat.free",
+    novel_id: "n1",
+    target_id: null,
     ...overrides,
   };
 }
@@ -212,5 +246,289 @@ describe("the transcript and composer roles (spec §8.10)", () => {
     const log = screen.getByRole("log", { name: "Gesprächsverlauf" });
     expect(within(log).getByText("Abgebrochen · nicht gespeichert")).toBeTruthy();
     expect(within(log).getByText("Teilantwort")).toBeTruthy();
+  });
+});
+
+describe("the stored transcript", () => {
+  const storedPair = [
+    turn({ seq: 1, role: "user", text: "Frage?" }),
+    turn({ seq: 2, role: "assistant", text: "Gespeicherte Antwort" }),
+  ];
+
+  it("the finished answer's sources stand below it — and only for its own text", () => {
+    const c = controller({
+      turns: storedPair,
+      finishedAnswer: {
+        text: "Gespeicherte Antwort",
+        sources: [{ chunk_id: "c1", document_title: "Notizen", text: "Beleg eins" }],
+      },
+    });
+    render(<ChatDockView controller={c} onHide={() => {}} />);
+    const answer = screen.getByText("Gespeicherte Antwort");
+    const sources = screen.getByTestId("chat-sources");
+    // Placement, not just presence: the sources follow the finished answer.
+    expect(answer.compareDocumentPosition(sources) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(sources).getByText("Beleg eins")).toBeTruthy();
+    // The last assistant speaks with its regenerate door.
+    fireEvent.click(screen.getByTestId("chat-regenerate"));
+    expect(c.regenerate).toHaveBeenCalledTimes(1);
+  });
+
+  it("a finished answer whose text is not stored shows no sources below the stored turn", () => {
+    render(
+      <ChatDockView
+        controller={controller({
+          turns: storedPair,
+          finishedAnswer: {
+            text: "Ein anderer, noch nicht gespeicherter Text",
+            sources: [{ chunk_id: "c1", document_title: "Notizen", text: "Beleg" }],
+          },
+        })}
+        onHide={() => {}}
+      />,
+    );
+    expect(screen.getByText("Gespeicherte Antwort")).toBeTruthy();
+    expect(screen.queryByTestId("chat-sources")).toBeNull();
+  });
+
+  it("an undated stored turn renders without a time instead of crashing the face", () => {
+    const { container } = render(
+      <ChatDockView
+        controller={controller({ turns: [turn({ seq: 1, role: "user", text: "Frage?", created_at: "kein-datum" })] })}
+        onHide={() => {}}
+      />,
+    );
+    expect(screen.getByText("Frage?")).toBeTruthy();
+    const stamp = Array.from(container.querySelectorAll("span")).find((el) => el.textContent?.trim() === "·");
+    expect(stamp?.textContent?.trim()).toBe("·");
+  });
+});
+
+describe("the ended conversation (read-only)", () => {
+  it("stands behind its ended sentence: composer and send disabled, no regenerate", () => {
+    render(
+      <ChatDockView
+        controller={controller({
+          ended: true,
+          composer: "Entwurf",
+          turns: [
+            turn({ seq: 1, role: "user", text: "Frage?" }),
+            turn({ seq: 2, role: "assistant", text: "Gespeicherte Antwort" }),
+          ],
+        })}
+        onHide={() => {}}
+      />,
+    );
+    expect(screen.getByText("Dieses Gespräch ist beendet.")).toBeTruthy();
+    expect(screen.getByLabelText("Frag, diskutier, teste …")).toHaveProperty("disabled", true);
+    expect(screen.getByTestId("chat-send")).toHaveProperty("disabled", true);
+    expect(screen.queryByTestId("chat-regenerate")).toBeNull();
+  });
+});
+
+describe("failure faces per code", () => {
+  const cases = [
+    {
+      code: "ai-disabled",
+      message: "Der KI-Assistent ist derzeit ausgeschaltet.",
+      doorHref: "/settings/ai-regeln",
+      doorLabel: "Einstellungen öffnen",
+      retry: false,
+    },
+    {
+      code: "prompt-refused",
+      message: "Diese Aufgabe wurde vom System-Prompt oder den Sicherheitsregeln abgelehnt.",
+      doorHref: "/settings/prompts",
+      doorLabel: "Prompts öffnen",
+      retry: true,
+    },
+    {
+      code: "provider-unavailable",
+      message: "Der Anbieter ist gerade nicht erreichbar. Prüfe deine Verbindung oder versuche es gleich noch einmal.",
+      doorHref: "/settings/ai-regeln",
+      doorLabel: "KI-Regeln öffnen",
+      retry: true,
+    },
+  ];
+  for (const face of cases) {
+    it(`${face.code} draws its door ${face.doorHref} ${face.retry ? "and its retry" : "without a retry"}`, () => {
+      const c = controller({
+        failure: { sessionId: "s1", code: face.code, question: "Frage?", regenerate: false },
+        composer: "Frage?",
+      });
+      render(<ChatDockView controller={c} onHide={() => {}} />);
+      const alert = screen.getByRole("alert");
+      expect(alert.textContent).toContain(face.message);
+      const door = screen.getByTestId("chat-failure-door");
+      expect(door.getAttribute("href")).toBe(face.doorHref);
+      expect(door.textContent).toBe(face.doorLabel);
+      if (face.retry) {
+        fireEvent.click(screen.getByTestId("chat-retry"));
+        expect(c.retry).toHaveBeenCalledTimes(1);
+      } else {
+        expect(screen.queryByTestId("chat-retry")).toBeNull();
+      }
+    });
+  }
+});
+
+describe("the composer", () => {
+  it("typing reaches the controller; Enter sends, Shift+Enter and repeat do not", () => {
+    const c = controller({ composer: "Entwurf" });
+    render(<ChatDockView controller={c} onHide={() => {}} />);
+    const field = screen.getByLabelText("Frag, diskutier, teste …");
+    fireEvent.change(field, { target: { value: "Neu getippt" } });
+    expect(c.setComposer).toHaveBeenCalledWith("Neu getippt");
+    fireEvent.keyDown(field, { key: "Enter" });
+    expect(c.send).toHaveBeenCalledTimes(1);
+    fireEvent.keyDown(field, { key: "Enter", shiftKey: true });
+    fireEvent.keyDown(field, { key: "Enter", repeat: true });
+    expect(c.send).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByTestId("chat-send"));
+    expect(c.send).toHaveBeenCalledTimes(2);
+  });
+
+  it("an empty composer sends neither by Enter nor by button", () => {
+    const c = controller({ composer: "" });
+    render(<ChatDockView controller={c} onHide={() => {}} />);
+    const field = screen.getByLabelText("Frag, diskutier, teste …");
+    fireEvent.keyDown(field, { key: "Enter" });
+    expect(c.send).not.toHaveBeenCalled();
+    expect(screen.getByTestId("chat-send")).toHaveProperty("disabled", true);
+  });
+
+  it("the stop button reaches the controller while streaming", () => {
+    const c = controller({
+      stream: { sessionId: "s1", phase: "streaming", sources: null, text: "Teil", question: "Frage?", regenerate: false },
+    });
+    render(<ChatDockView controller={c} onHide={() => {}} />);
+    fireEvent.click(screen.getByTestId("chat-stop"));
+    expect(c.stop).toHaveBeenCalledTimes(1);
+  });
+
+  it("while streaming, the order stands: question, sources, then the answer text", () => {
+    render(
+      <ChatDockView
+        controller={controller({
+          stream: { sessionId: "s1", phase: "streaming", sources: [{ chunk_id: "c1", document_title: "Notizen", text: "Beleg" }], text: "Laufende Antwort", question: "Frage?", regenerate: false },
+        })}
+        onHide={() => {}}
+      />,
+    );
+    const question = screen.getByText("Frage?");
+    const sources = screen.getByTestId("chat-sources");
+    const answer = screen.getByText("Laufende Antwort");
+    expect(question.compareDocumentPosition(sources) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(sources.compareDocumentPosition(answer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+});
+
+describe("header and list view", () => {
+  it("the history button toggles the list and says so pressed; hide reaches onHide", () => {
+    const onHide = vi.fn();
+    const c = controller();
+    const { rerender } = render(<ChatDockView controller={c} onHide={onHide} />);
+    const history = screen.getByTestId("chat-history");
+    expect(history.getAttribute("aria-pressed")).toBe("false");
+    fireEvent.click(history);
+    expect(c.showList).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByTestId("chat-hide"));
+    expect(onHide).toHaveBeenCalledTimes(1);
+
+    const listController = controller({ view: "list" });
+    rerender(<ChatDockView controller={listController} onHide={onHide} />);
+    const listHistory = screen.getByTestId("chat-history");
+    expect(listHistory.getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByTestId("chat-list")).toBeTruthy();
+    fireEvent.click(listHistory);
+    expect(listController.showChat).toHaveBeenCalledTimes(1);
+  });
+
+  it("the loading line stands while the list is in flight", () => {
+    const c = controller({ view: "list", sessionsPending: true });
+    render(<ChatDockView controller={c} onHide={() => {}} />);
+    expect(screen.getByTestId("chat-list-loading").textContent).toContain("Gespräche werden geladen …");
+    fireEvent.click(screen.getByTestId("chat-new-conversation"));
+    expect(c.newConversation).toHaveBeenCalledTimes(1);
+  });
+
+  it("a failed list stands behind its retry", () => {
+    const c = controller({ view: "list", sessionsFailed: true });
+    render(<ChatDockView controller={c} onHide={() => {}} />);
+    const failed = screen.getByTestId("chat-list-failed");
+    expect(within(failed).getByText("Die Gespräche konnten nicht geladen werden.")).toBeTruthy();
+    fireEvent.click(within(failed).getByRole("button", { name: "Erneut versuchen" }));
+    expect(c.retrySessions).toHaveBeenCalledTimes(1);
+  });
+
+  it("open rows resume and end; ended rows only view", () => {
+    const c = controller({
+      view: "list",
+      sessions: [
+        sessionRow({ id: "s-open", name: "Offene Frage" }),
+        sessionRow({ id: "s-done", name: "Alte Frage", closed_at: "2026-12-11T11:00:00Z" }),
+      ],
+    });
+    render(<ChatDockView controller={c} onHide={() => {}} />);
+    const openRow = screen.getByTestId("chat-row-s-open");
+    expect(within(openRow).getByText("Offene Frage")).toBeTruthy();
+    expect(within(openRow).getByText("offen")).toBeTruthy();
+    fireEvent.click(within(openRow).getByTestId("chat-session-open"));
+    expect(c.openConversation).toHaveBeenCalledWith("s-open");
+    fireEvent.click(within(openRow).getByTestId("chat-session-end"));
+    expect(c.endConversation).toHaveBeenCalledWith("s-open");
+    expect(within(openRow).getByRole("button", { name: "Fortsetzen" })).toBeTruthy();
+    expect(within(openRow).getByRole("button", { name: "Beenden" })).toBeTruthy();
+
+    const doneRow = screen.getByTestId("chat-row-s-done");
+    expect(within(doneRow).getByText("beendet")).toBeTruthy();
+    expect(within(doneRow).getByRole("button", { name: "Ansehen" })).toBeTruthy();
+    expect(within(doneRow).queryByTestId("chat-session-end")).toBeNull();
+    fireEvent.click(within(doneRow).getByTestId("chat-session-open"));
+    expect(c.openConversation).toHaveBeenCalledWith("s-done");
+  });
+
+  it("the list's back door returns to the chat face", () => {
+    const c = controller({ view: "list" });
+    render(<ChatDockView controller={c} onHide={() => {}} />);
+    fireEvent.click(screen.getByRole("button", { name: "Zum Gespräch" }));
+    expect(c.showChat).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("chat-new-conversation").textContent).toContain("Neues Gespräch");
+  });
+});
+
+describe("the host and the dock route", () => {
+  it("renders outside its ChatHost with its honest error", () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(() => render(<ChatDock />)).toThrow("ChatDock renders outside its ChatHost");
+    error.mockRestore();
+  });
+
+  it("the host feeds the dock face, and hide navigates back to the workspace base", async () => {
+    const root = createRootRoute();
+    const hostRoute = createRoute({
+      getParentRoute: () => root,
+      path: "/",
+      component: () => (
+        <ChatHost novelId="n1">
+          <ChatDock />
+        </ChatHost>
+      ),
+    });
+    const workspaceRoute = createRoute({
+      getParentRoute: () => root,
+      path: "/novels/$novelId",
+      component: () => <p>workspace base</p>,
+    });
+    const router = createRouter({
+      routeTree: root.addChildren([hostRoute, workspaceRoute]),
+      history: createMemoryHistory({ initialEntries: ["/"] }),
+    });
+    render(<RouterProvider router={router} />);
+    expect(await screen.findByTestId("chat-dock")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Narratrix" })).toBeTruthy();
+    fireEvent.click(screen.getByTestId("chat-hide"));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/novels/n1"));
+    expect(await screen.findByText("workspace base")).toBeTruthy();
   });
 });
