@@ -53,8 +53,9 @@ displacement can never move a shared tag backward. A failure before the final
 step leaves the Release a draft. Within `publish.yml`, no release image is built
 before the tag or a second time after it. The approval-triggered
 `release-gates.yml` candidate remains a separate pre-merge gate and is not the
-image this workflow promotes. SBOM and build-provenance attestation are named
-in the workflow's own header as still missing, not silently absent. The final
+image this workflow promotes. The promoted digest carries a keyless cosign
+signature, a Syft SBOM attestation and a build-provenance attestation, all
+pushed to the registry beside it. The final
 job runs in the `release` environment; that environment currently has no
 protection rules, so publication is automatic once every gate succeeds — the
 human gate is the release-PR approval and the tag push, not a reviewer here.

@@ -938,9 +938,56 @@ def test_publish_keeps_the_release_security_envelope() -> None:
     assert workflow["concurrency"]["cancel-in-progress"] == "false"
     assert publish["environment"] == "release"
     assert publish["permissions"]["id-token"] == "write"
-    assert "attestations" not in publish["permissions"], (
-        "publish grants attestations: write without an attestation step"
+    # Deliberate since the SBOM/provenance attestation landed: the grant is
+    # pinned to this job, whose attestation steps the test below names.
+    assert publish["permissions"]["attestations"] == "write"
+
+
+def test_publish_attests_the_promoted_digest() -> None:
+    publish = _load_yaml(PUBLISH)["jobs"]["publish"]
+    steps = _steps(publish)
+    names = [str(step.get("name", "")) for step in steps]
+
+    sign = _step(publish, "Sign the promoted image (keyless, Sigstore)")
+    assert sign.get("id") == "sign"
+    assert 'echo "digest=$digest" >> "$GITHUB_OUTPUT"' in str(sign.get("run", ""))
+
+    syft = _step(publish, "Generate the SBOM for the promoted digest (Syft)")
+    assert str(syft.get("uses", "")).startswith("anchore/sbom-action@")
+    syft_pinned = str(syft["uses"]).split("@", 1)[1]
+    assert re.fullmatch(r"[0-9a-f]{40}", syft_pinned), "syft action is not SHA-pinned"
+    syft_with = syft["with"]
+    assert syft_with["image"] == (
+        "${{ needs.resolve.outputs.image }}@${{ steps.sign.outputs.digest }}"
     )
+    assert str(syft_with["syft-version"]).startswith("v"), "Syft must be version-pinned"
+    assert syft_with["upload-artifact"] == "false"
+    assert syft_with["upload-release-assets"] == "false"
+    assert syft_with["output-file"] == "sbom.spdx.json"
+
+    for name, prefix in (
+        ("Attest the SBOM for the promoted digest", "actions/attest@"),
+        ("Attest the build provenance of the promoted digest", "actions/attest-build-provenance@"),
+    ):
+        step = _step(publish, name)
+        assert str(step.get("uses", "")).startswith(prefix), name
+        pinned = str(step["uses"]).split("@", 1)[1]
+        assert re.fullmatch(r"[0-9a-f]{40}", pinned), f"{name}: action is not SHA-pinned"
+        assert step["with"]["subject-name"] == "${{ needs.resolve.outputs.image }}"
+        assert step["with"]["subject-digest"] == "${{ steps.sign.outputs.digest }}"
+        assert step["with"]["push-to-registry"] == "true"
+
+    sbom_attest = _step(publish, "Attest the SBOM for the promoted digest")
+    assert sbom_attest["with"]["sbom-path"] == "sbom.spdx.json"
+
+    order = [
+        names.index("Sign the promoted image (keyless, Sigstore)"),
+        names.index("Generate the SBOM for the promoted digest (Syft)"),
+        names.index("Attest the SBOM for the promoted digest"),
+        names.index("Attest the build provenance of the promoted digest"),
+        names.index("Remove stale workflow blocks from the draft notes"),
+    ]
+    assert order == sorted(order), "attestations must sit between signing and the notes"
 
 
 def test_a_successful_retry_drops_stale_workflow_blocks_first() -> None:
