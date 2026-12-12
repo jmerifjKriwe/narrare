@@ -1,4 +1,4 @@
-import createClient from "openapi-fetch";
+import createClient from "openapi-typesafe-fetch";
 
 import type { components, paths } from "./schema";
 
