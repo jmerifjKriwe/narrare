@@ -18,7 +18,13 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy import text
 
 from app.api.main import app
-from app.capabilities.prompts.service import SUMMARY_MARKER_PREFIXES, PromptService
+from app.capabilities.prompts.service import (
+    SUMMARY_MARKER_PREFIXES,
+    LiveTestRateLimitedError,
+    PromptNotFoundError,
+    PromptRefusedError,
+    PromptService,
+)
 from app.kernel.auth import LOCAL_USER_ID
 from app.kernel.contracts.models import Novel
 from app.kernel.db.session import Session
@@ -64,6 +70,14 @@ async def _rows() -> list[tuple[str, UUID | None, str]]:
 
 
 # --- the happy paths -------------------------------------------------------
+
+
+def test_the_refusal_classes_keep_their_stdlib_superclasses() -> None:
+    """Cooperative inheritance (Spec §3.6): the migrated refusals stay
+    catchable as the stdlib errors they were before the migration."""
+    assert isinstance(PromptRefusedError("contract", "refused"), ValueError)
+    assert isinstance(LiveTestRateLimitedError(5), RuntimeError)
+    assert isinstance(PromptNotFoundError("unknown prompt key: 'x'"), LookupError)
 
 
 async def test_a_valid_override_saves_and_shows_in_the_detail() -> None:

@@ -828,7 +828,12 @@ async def test_no_manuscript_context_is_a_named_409() -> None:
     async with _client() as client:
         response = await client.post(f"/api/prompts/{CONTINUATION}/live-test")
         assert response.status_code == 409, response.text
-        assert response.json() == {"detail": {"code": "no-context"}}
+        assert response.json() == {
+            "detail": {
+                "code": "no-context",
+                "detail": "no scene to continue yet — write a scene first",
+            }
+        }
         assert await _audit_rows() == []
 
         # The refused call consumed no rate-limit window either.

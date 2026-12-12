@@ -86,7 +86,7 @@ _LIVE_TEST_LAST: dict[UUID, float] = {}
 """The ledger of claims: each user's monotonic time of their last live test."""
 
 
-class LiveTestRateLimitedError(CodedError):
+class LiveTestRateLimitedError(CodedError, RuntimeError):
     """The user's last live test is still inside the window.
 
     ``retry_after`` carries the remaining seconds, whole — the Retry-After
@@ -113,7 +113,7 @@ class PromptNotFoundError(DomainError, LookupError):
     status = 404
 
 
-class PromptRefusedError(DomainError):
+class PromptRefusedError(DomainError, ValueError):
     """The save-time gate refuses; ``reason`` names which refusal, the message says more.
 
     ``reason`` is one of :data:`REFUSAL_REASONS` or the render's own

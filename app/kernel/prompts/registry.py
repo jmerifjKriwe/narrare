@@ -31,7 +31,7 @@ from uuid import UUID  # noqa: TC003  the dataclass fields evaluate
 from sqlalchemy.ext.asyncio import AsyncSession  # noqa: TC002  the context's field evaluates
 
 from app.kernel.embeddings.contract import EmbeddingProvider  # noqa: TC001  the context's field
-from app.kernel.errors import CodedError, ErrorCode, coded
+from app.kernel.errors import CodedError, ErrorCode, coded, coded_detail
 from app.kernel.llm.resolution import AiDisabled, ResolvedProvider  # noqa: TC001  the context's field
 
 REASONS: tuple[str, ...] = (
@@ -65,6 +65,9 @@ class LiveContextMissingError(CodedError, RuntimeError):
     code = ErrorCode.NO_CONTEXT
 
     def payload(self) -> dict[str, object]:
+        detail = str(self)
+        if detail:
+            return coded_detail(self.code, detail)
         return coded(self.code)
 
 
