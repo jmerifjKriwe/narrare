@@ -72,7 +72,7 @@ Pure rendering and wiring do not require unit tests.
 - `just check` — lint and types (ruff, Biome, pyright, tsc).
 - `just check-generated` — regenerates the capability views, the OpenAPI document,
   the typed client and the docs index; fails if the committed files change (CI
-  only: `pnpm dlx` needs the network).
+  only: the full generation run is not sub-second).
 - `just test` — backend integration suite, including the script tests under
   `scripts/tests/`. It runs on xdist workers by default — four at 4 GB or
   more available, two at 2 GB or more, else one, capped at the core count;

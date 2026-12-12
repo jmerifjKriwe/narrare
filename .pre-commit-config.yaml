@@ -46,9 +46,8 @@ repos:
       # reaches. The full web suite runs in CI's `frontend` job (required via
       # `ci-required`); it no longer runs on push locally. A missed
       # generated-input change is caught in CI by `just check-generated`; the
-      # hook stays out of it because
-      # `pnpm dlx` needs the network and the run is not sub-second (issue
-      # #622).
+      # hook stays out of it because the full generation run is not
+      # sub-second (issue #622).
       - id: web
         name: Web typecheck and tests (changed)
         entry: bash -c 'pnpm --dir web typecheck && pnpm --dir web exec vitest run --changed HEAD'
