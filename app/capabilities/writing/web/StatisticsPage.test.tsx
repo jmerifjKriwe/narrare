@@ -211,6 +211,32 @@ describe("the statistics page", () => {
     expect(document.querySelectorAll("[data-goal-line]")).toHaveLength(1);
   });
 
+  it("the chart is a slider whose value follows focus, keys and hover", async () => {
+    answers = { 7: row(WEEK, [], 200) };
+    renderPage();
+    await pick(7);
+    await waitFor(() => expect(dayColumns()).toHaveLength(7));
+    expect(chart().getAttribute("role")).toBe("slider");
+    expect(chart().getAttribute("aria-valuemin")).toBe("0");
+    expect(chart().getAttribute("aria-valuemax")).toBe("6");
+    expect(chart().getAttribute("aria-valuenow")).toBe("6");
+    expect(chart().getAttribute("aria-valuetext")).toBe(readout().textContent);
+    expect(readout().textContent).toContain(formatDay("2026-12-07", { day: "numeric", month: "long" }));
+    fireEvent.keyDown(chart(), { key: "ArrowLeft" });
+    expect(chart().getAttribute("aria-valuenow")).toBe("5");
+    expect(chart().getAttribute("aria-valuetext")).toBe(readout().textContent);
+    fireEvent.keyDown(chart(), { key: "ArrowUp" });
+    expect(chart().getAttribute("aria-valuenow")).toBe("6");
+    fireEvent.keyDown(chart(), { key: "ArrowUp" });
+    expect(chart().getAttribute("aria-valuenow")).toBe("6");
+    fireEvent.keyDown(chart(), { key: "ArrowDown" });
+    expect(chart().getAttribute("aria-valuenow")).toBe("5");
+    fireEvent.mouseOver(column("2026-12-03"));
+    expect(chart().getAttribute("aria-valuenow")).toBe("2");
+    expect(chart().getAttribute("aria-valuetext")).toBe(readout().textContent);
+    expect(readout().textContent).toContain(formatDay("2026-12-03", { day: "numeric", month: "long" }));
+  });
+
   it("without a goal the goal figures are absent, not zero", async () => {
     answers = { 7: row(WEEK, [], null) };
     renderPage();
@@ -305,7 +331,8 @@ describe("the statistics page", () => {
       formatDay("2026-12-06", { day: "numeric", month: "long" }),
     );
     expect(readout().textContent).toContain("50");
-    expect(readout().getAttribute("aria-live")).toBe("polite");
+    // The slider announces its own value changes; a live region would speak twice.
+    expect(readout().getAttribute("aria-live")).toBeNull();
     expect(chart().contains(readout())).toBe(false);
     fireEvent.mouseOver(column("2026-12-03"));
     expect(readout().textContent).toContain(
