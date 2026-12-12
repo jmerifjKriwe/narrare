@@ -1,0 +1,460 @@
+"""Scene passages: library passages attached to a scene, in attach order.
+
+The link is writing-owned: attach validates the scene and the chunk both
+belong to the user, a duplicate answers the named 409, and the list carries
+the budget verdict (``included``) computed by the one packing helper the
+continuation will use. Lifecycle: a scene delete cascades the links, a
+split keeps them on the pre-split scene only, a novel duplicate copies
+them onto the copied scenes, a document delete cascades through its
+chunks, and a novel import starts with none — chunk ids belong to the
+caller's library, not to the interchange format.
+"""
+
+from typing import Any
+from uuid import UUID, uuid4
+
+import pytest
+from httpx import ASGITransport, AsyncClient
+from sqlalchemy import select, text
+
+from app.api.main import app
+from app.capabilities.knowledge.service import KnowledgeService
+from app.kernel.auth import LOCAL_USER_ID
+from app.kernel.contracts.models import Chunk
+from app.kernel.db.session import Session
+from app.kernel.db.testsupport import seed_user
+from app.kernel.embeddings import FakeEmbeddingProvider
+from app.kernel.interchange import ArchiveTree
+from app.kernel.interchange.engine import export_novel, import_archive
+
+pytestmark = pytest.mark.timeout(60)
+
+OTHER_USER = UUID("00000000-0000-0000-0000-000000000002")
+
+
+def _client() -> AsyncClient:
+    return AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
+
+
+async def _create_novel(client: AsyncClient, title: str = "Der Nebel") -> str:
+    response = await client.post("/api/writing/novels", json={"title": title})
+    assert response.status_code == 201
+    return response.json()["id"]
+
+
+async def _create_chapter(client: AsyncClient, novel_id: str, title: str = "Ankunft") -> str:
+    created = await client.post(f"/api/writing/novels/{novel_id}/chapters", json={"title": title})
+    assert created.status_code == 201
+    return created.json()["id"]
+
+
+async def _create_scene(client: AsyncClient, chapter_id: str, **fields: object) -> dict[str, Any]:
+    created = await client.post(f"/api/writing/chapters/{chapter_id}/scenes", json=fields)
+    assert created.status_code == 201
+    return created.json()
+
+
+async def _scene(client: AsyncClient) -> dict[str, Any]:
+    """One novel, chapter and scene through the API; the scene read back."""
+    chapter_id = await _create_chapter(client, await _create_novel(client))
+    return await _create_scene(client, chapter_id, title="Szene", body="Prosa.")
+
+
+async def _ingest(
+    text: str, title: str = "Notizen", user_id: UUID = LOCAL_USER_ID
+) -> tuple[UUID, list[UUID]]:
+    """Ingest through the knowledge service; (document id, chunk ids in order)."""
+    async with Session() as session:
+        document = await KnowledgeService(session, user_id, FakeEmbeddingProvider()).ingest(
+            title, text
+        )
+        chunks = await session.scalars(
+            select(Chunk.id).where(Chunk.document_id == document.id).order_by(Chunk.position)
+        )
+        return document.id, list(chunks.all())
+
+
+def _two_chunks(first: str, second: str) -> str:
+    """Two paragraphs long enough to stay separate chunks: the chunker
+    groups paragraphs up to roughly 800 characters together, so short
+    paragraphs would land in one chunk."""
+    return first + " " + "Wort " * 90 + "\n\n" + second + " " + "Wort " * 90
+
+
+async def _attach(client: AsyncClient, scene_id: str, chunk_id: UUID) -> Any:
+    return await client.post(
+        f"/api/writing/scenes/{scene_id}/passages", json={"chunk_id": str(chunk_id)}
+    )
+
+
+async def _list(client: AsyncClient, scene_id: str) -> Any:
+    return await client.get(f"/api/writing/scenes/{scene_id}/passages")
+
+
+async def _passages(client: AsyncClient, scene_id: str) -> list[dict[str, Any]]:
+    listed = await _list(client, scene_id)
+    assert listed.status_code == 200
+    return listed.json()
+
+
+async def _seed_foreign_scene() -> UUID:
+    """A scene another user owns, hanging off a foreign chapter."""
+    await seed_user(OTHER_USER)
+    novel_id, chapter_id, scene_id = uuid4(), uuid4(), uuid4()
+    async with Session() as session:
+        await session.execute(
+            text(
+                "INSERT INTO novels (id, user_id, title, created_at, updated_at) "
+                "VALUES (:id, :user_id, :title, now(), now())"
+            ),
+            {"id": novel_id, "user_id": OTHER_USER, "title": "Fremd"},
+        )
+        await session.execute(
+            text(
+                "INSERT INTO chapters "
+                "(id, user_id, novel_id, title, position, created_at, updated_at) "
+                "VALUES (:id, :user_id, :novel_id, :title, 0, now(), now())"
+            ),
+            {"id": chapter_id, "user_id": OTHER_USER, "novel_id": novel_id, "title": "Fremd"},
+        )
+        await session.execute(
+            text(
+                "INSERT INTO scenes "
+                "(id, user_id, chapter_id, position, title, body, created_at, updated_at) "
+                "VALUES (:id, :user_id, :chapter_id, 1, '', '', now(), now())"
+            ),
+            {"id": scene_id, "user_id": OTHER_USER, "chapter_id": chapter_id},
+        )
+        await session.commit()
+    return scene_id
+
+
+# --- attach, list, budget verdict ------------------------------------------
+
+
+async def test_attach_returns_the_passage_with_its_document_title() -> None:
+    text = _two_chunks("Leuchtturm am Horizont.", "Zweiter Absatz.")
+    _, chunk_ids = await _ingest(text, "Recherche")
+    assert len(chunk_ids) == 2
+    async with _client() as client:
+        scene = await _scene(client)
+        attached = await _attach(client, scene["id"], chunk_ids[0])
+
+    assert attached.status_code == 201
+    body = attached.json()
+    assert body["id"]
+    assert body["scene_id"] == scene["id"]
+    assert body["chunk_id"] == str(chunk_ids[0])
+    assert body["document_title"] == "Recherche"
+    assert body["document_id"]
+    assert body["text"] == text.split("\n\n")[0].strip()
+    assert body["chunk_position"] == 0
+    assert body["position"] == 0
+    assert body["included"] is True
+
+
+async def test_list_returns_attach_order_not_chunk_order() -> None:
+    _, chunk_ids = await _ingest(_two_chunks("Erster Absatz.", "Zweiter Absatz."), "Recherche")
+    assert len(chunk_ids) == 2
+    async with _client() as client:
+        scene = await _scene(client)
+        first = await _attach(client, scene["id"], chunk_ids[1])
+        second = await _attach(client, scene["id"], chunk_ids[0])
+        assert first.status_code == 201
+        assert second.status_code == 201
+        rows = await _passages(client, scene["id"])
+
+    assert [row["chunk_id"] for row in rows] == [str(chunk_ids[1]), str(chunk_ids[0])]
+    assert [row["position"] for row in rows] == [0, 1]
+    assert [row["chunk_position"] for row in rows] == [1, 0]
+    assert [row["included"] for row in rows] == [True, True]
+
+
+async def test_the_same_chunk_may_attach_to_many_scenes() -> None:
+    _, chunk_ids = await _ingest("Leuchtturm am Horizont.", "Recherche")
+    async with _client() as client:
+        chapter_id = await _create_chapter(client, await _create_novel(client))
+        first = await _create_scene(client, chapter_id, title="Eins")
+        second = await _create_scene(client, chapter_id, title="Zwei")
+        assert (await _attach(client, first["id"], chunk_ids[0])).status_code == 201
+        assert (await _attach(client, second["id"], chunk_ids[0])).status_code == 201
+        assert len(await _passages(client, first["id"])) == 1
+        assert len(await _passages(client, second["id"])) == 1
+
+
+async def test_a_second_attach_of_the_same_chunk_is_the_named_409() -> None:
+    _, chunk_ids = await _ingest("Leuchtturm am Horizont.", "Recherche")
+    async with _client() as client:
+        scene = await _scene(client)
+        assert (await _attach(client, scene["id"], chunk_ids[0])).status_code == 201
+        duplicate = await _attach(client, scene["id"], chunk_ids[0])
+
+    assert duplicate.status_code == 409
+    assert duplicate.json() == {"detail": "this passage is already attached to this scene"}
+
+
+async def test_passages_beyond_the_budget_are_attached_but_not_included() -> None:
+    # Two whole paragraphs => two chunks; together they pass the fixed
+    # ceiling, so the second stays attached as overflow (included=false).
+    _, chunk_ids = await _ingest("a" * 2000 + "\n\n" + "b" * 1000, "Lang")
+    assert len(chunk_ids) == 2
+    async with _client() as client:
+        scene = await _scene(client)
+        assert (await _attach(client, scene["id"], chunk_ids[0])).status_code == 201
+        second = await _attach(client, scene["id"], chunk_ids[1])
+        rows = await _passages(client, scene["id"])
+
+    assert second.status_code == 201
+    assert second.json()["included"] is False
+    assert [row["included"] for row in rows] == [True, False]
+
+
+async def test_a_first_passage_larger_than_the_budget_is_not_included() -> None:
+    _, chunk_ids = await _ingest("x" * 3000, "Riesig")
+    async with _client() as client:
+        scene = await _scene(client)
+        attached = await _attach(client, scene["id"], chunk_ids[0])
+
+    assert attached.status_code == 201
+    assert attached.json()["included"] is False
+
+
+def test_the_packing_helper_packs_a_whole_prefix_only() -> None:
+    from app.capabilities.writing.passages import (
+        PASSAGES_HEADING,
+        PASSAGES_INTRO,
+        included_prefix,
+        passage_block,
+    )
+
+    assert included_prefix([]) == 0
+    assert passage_block([]) == ""
+    texts = ["a" * 2000, "b" * 1000]
+    assert included_prefix(texts) == 1
+    block = passage_block(texts)
+    assert block.startswith(PASSAGES_HEADING + "\n\n" + PASSAGES_INTRO + "\n\n")
+    assert "a" * 2000 in block
+    assert "bbb" not in block
+    assert included_prefix(["x" * 3000]) == 0
+    assert passage_block(["x" * 3000]) == ""
+
+
+# --- ownership refusals -----------------------------------------------------
+
+
+async def test_attach_answers_scene_not_found_for_a_foreign_scene() -> None:
+    _, chunk_ids = await _ingest("Leuchtturm am Horizont.", "Recherche")
+    foreign_scene = await _seed_foreign_scene()
+    async with _client() as client:
+        refused = await _attach(client, str(foreign_scene), chunk_ids[0])
+        unknown = await _attach(client, str(uuid4()), chunk_ids[0])
+
+    assert refused.status_code == 404
+    assert refused.json() == {"detail": "scene not found"}
+    assert unknown.status_code == 404
+    assert unknown.json() == {"detail": "scene not found"}
+
+
+async def test_attach_answers_passage_not_found_for_a_foreign_chunk() -> None:
+    await seed_user(OTHER_USER)
+    _, foreign_chunks = await _ingest("Geheimer Absatz.", "Fremd", user_id=OTHER_USER)
+    async with _client() as client:
+        scene = await _scene(client)
+        refused = await _attach(client, scene["id"], foreign_chunks[0])
+        unknown = await _attach(client, scene["id"], uuid4())
+        rows = await _passages(client, scene["id"])
+
+    assert refused.status_code == 404
+    assert refused.json() == {"detail": "passage not found"}
+    assert unknown.status_code == 404
+    assert unknown.json() == {"detail": "passage not found"}
+    assert rows == []
+
+
+async def test_list_answers_scene_not_found_for_a_foreign_scene() -> None:
+    foreign_scene = await _seed_foreign_scene()
+    async with _client() as client:
+        refused = await _list(client, str(foreign_scene))
+
+    assert refused.status_code == 404
+    assert refused.json() == {"detail": "scene not found"}
+
+
+async def test_detach_answers_passage_not_found_outside_its_scene() -> None:
+    _, chunk_ids = await _ingest("Leuchtturm am Horizont.\n\nZweiter Absatz.", "Recherche")
+    async with _client() as client:
+        chapter_id = await _create_chapter(client, await _create_novel(client))
+        first = await _create_scene(client, chapter_id, title="Eins")
+        second = await _create_scene(client, chapter_id, title="Zwei")
+        attached = await _attach(client, first["id"], chunk_ids[0])
+        assert attached.status_code == 201
+        # The link lives on the first scene; detaching it from the second
+        # answers the scoped absence, and an unknown id answers the same.
+        wrong_scene = await client.delete(
+            f"/api/writing/scenes/{second['id']}/passages/{attached.json()['id']}"
+        )
+        unknown = await client.delete(f"/api/writing/scenes/{first['id']}/passages/{uuid4()}")
+
+    assert wrong_scene.status_code == 404
+    assert wrong_scene.json() == {"detail": "passage not found"}
+    assert unknown.status_code == 404
+    assert unknown.json() == {"detail": "passage not found"}
+
+
+async def test_detach_answers_scene_not_found_for_a_foreign_scene() -> None:
+    foreign_scene = await _seed_foreign_scene()
+    async with _client() as client:
+        refused = await client.delete(f"/api/writing/scenes/{foreign_scene}/passages/{uuid4()}")
+
+    assert refused.status_code == 404
+    assert refused.json() == {"detail": "scene not found"}
+
+
+# --- detach -----------------------------------------------------------------
+
+
+async def test_detach_removes_exactly_the_one_link() -> None:
+    _, chunk_ids = await _ingest(_two_chunks("Erster Absatz.", "Zweiter Absatz."), "Recherche")
+    assert len(chunk_ids) == 2
+    async with _client() as client:
+        scene = await _scene(client)
+        first = (await _attach(client, scene["id"], chunk_ids[0])).json()
+        second = (await _attach(client, scene["id"], chunk_ids[1])).json()
+
+        detached = await client.delete(f"/api/writing/scenes/{scene['id']}/passages/{first['id']}")
+        rows = await _passages(client, scene["id"])
+
+    assert detached.status_code == 204
+    assert detached.content == b""
+    assert [row["id"] for row in rows] == [second["id"]]
+
+
+async def test_detach_leaves_an_empty_list_when_the_last_link_goes() -> None:
+    _, chunk_ids = await _ingest("Leuchtturm am Horizont.", "Recherche")
+    async with _client() as client:
+        scene = await _scene(client)
+        attached = (await _attach(client, scene["id"], chunk_ids[0])).json()
+        detached = await client.delete(
+            f"/api/writing/scenes/{scene['id']}/passages/{attached['id']}"
+        )
+        rows = await _passages(client, scene["id"])
+
+    assert detached.status_code == 204
+    assert rows == []
+
+
+# --- lifecycle: document, scene, split -------------------------------------
+
+
+async def test_deleting_the_document_empties_the_scene_list() -> None:
+    document_id, chunk_ids = await _ingest("Leuchtturm am Horizont.", "Recherche")
+    async with _client() as client:
+        scene = await _scene(client)
+        assert (await _attach(client, scene["id"], chunk_ids[0])).status_code == 201
+
+    async with Session() as session:
+        await KnowledgeService(session, LOCAL_USER_ID, FakeEmbeddingProvider()).delete_document(
+            document_id
+        )
+
+    async with _client() as client:
+        rows = await _passages(client, scene["id"])
+    assert rows == []
+
+
+async def test_deleting_the_scene_deletes_its_links() -> None:
+    _, chunk_ids = await _ingest("Leuchtturm am Horizont.", "Recherche")
+    async with _client() as client:
+        scene = await _scene(client)
+        assert (await _attach(client, scene["id"], chunk_ids[0])).status_code == 201
+        deleted = await client.delete(f"/api/writing/scenes/{scene['id']}")
+
+    assert deleted.status_code == 204
+    async with Session() as session:
+        links = await session.scalar(text("SELECT count(*) FROM scene_passages"))
+    assert links == 0
+
+
+async def test_a_split_keeps_passages_on_the_original_scene_only() -> None:
+    _, chunk_ids = await _ingest("Leuchtturm am Horizont.", "Recherche")
+    async with _client() as client:
+        chapter_id = await _create_chapter(client, await _create_novel(client))
+        scene = await _create_scene(
+            client, chapter_id, title="Szene", body="Erste Hälfte.\n\nZweite Hälfte."
+        )
+        assert (await _attach(client, scene["id"], chunk_ids[0])).status_code == 201
+        split = await client.post(
+            f"/api/writing/scenes/{scene['id']}/split",
+            json={"title": "Neu", "before": "Erste Hälfte.", "after": "Zweite Hälfte."},
+        )
+        assert split.status_code == 201
+        created = split.json()["created"]
+        original_rows = await _passages(client, scene["id"])
+        created_rows = await _passages(client, created["id"])
+
+    assert [row["chunk_id"] for row in original_rows] == [str(chunk_ids[0])]
+    assert created_rows == []
+
+
+# --- lifecycle: duplicate and import ---------------------------------------
+
+
+async def test_duplicate_novel_copies_the_links_with_chunk_and_position() -> None:
+    _, chunk_ids = await _ingest(_two_chunks("Erster Absatz.", "Zweiter Absatz."), "Recherche")
+    assert len(chunk_ids) == 2
+    async with _client() as client:
+        novel_id = await _create_novel(client)
+        chapter_id = await _create_chapter(client, novel_id)
+        scene = await _create_scene(client, chapter_id, title="Szene", body="Prosa.")
+        # Attach out of chunk order, so the copied order proves position rides.
+        assert (await _attach(client, scene["id"], chunk_ids[1])).status_code == 201
+        assert (await _attach(client, scene["id"], chunk_ids[0])).status_code == 201
+        original_rows = await _passages(client, scene["id"])
+
+        duplicated = await client.post(f"/api/writing/novels/{novel_id}/duplicate")
+        assert duplicated.status_code == 201
+        copied_chapters = (
+            await client.get(f"/api/writing/novels/{duplicated.json()['id']}/chapters")
+        ).json()
+        assert len(copied_chapters) == 1
+        copied_scenes = (
+            await client.get(f"/api/writing/chapters/{copied_chapters[0]['id']}/scenes")
+        ).json()
+        assert len(copied_scenes) == 1
+        copied_rows = await _passages(client, copied_scenes[0]["id"])
+
+    assert [row["chunk_id"] for row in copied_rows] == [row["chunk_id"] for row in original_rows]
+    assert [row["position"] for row in copied_rows] == [row["position"] for row in original_rows]
+    assert [row["document_title"] for row in copied_rows] == ["Recherche", "Recherche"]
+    assert {row["id"] for row in copied_rows}.isdisjoint({row["id"] for row in original_rows})
+    assert copied_rows[0]["scene_id"] == copied_scenes[0]["id"]
+
+
+async def test_import_of_an_exported_novel_starts_with_no_passages() -> None:
+    _, chunk_ids = await _ingest("Leuchtturm am Horizont.", "Recherche")
+    async with _client() as client:
+        novel_id = await _create_novel(client)
+        chapter_id = await _create_chapter(client, novel_id)
+        scene = await _create_scene(client, chapter_id, title="Szene", body="Prosa.")
+        assert (await _attach(client, scene["id"], chunk_ids[0])).status_code == 201
+
+    # The interchange round trip the engine tests use: export the novel,
+    # import it as a new one. The engine never writes the link table, so
+    # the imported scene's list is the honest empty.
+    async with Session() as session:
+        _slug, files = await export_novel(session, LOCAL_USER_ID, UUID(novel_id))
+    async with Session() as session:
+        report = await import_archive(session, LOCAL_USER_ID, ArchiveTree(files), None)
+
+    async with _client() as client:
+        # The original keeps its passage: the export left it untouched.
+        assert len(await _passages(client, scene["id"])) == 1
+        imported_chapters = (
+            await client.get(f"/api/writing/novels/{report.novel_id}/chapters")
+        ).json()
+        assert len(imported_chapters) == 1
+        imported_scenes = (
+            await client.get(f"/api/writing/chapters/{imported_chapters[0]['id']}/scenes")
+        ).json()
+        assert len(imported_scenes) == 1
+        assert await _passages(client, imported_scenes[0]["id"]) == []

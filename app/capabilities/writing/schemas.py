@@ -335,6 +335,29 @@ class SceneRead(BaseModel):
     body_version: str = ""
 
 
+class ScenePassageCreate(BaseModel):
+    """The attach body: the library passage to link to the scene."""
+
+    chunk_id: UUID
+
+
+class ScenePassageRead(BaseModel):
+    """One attached passage as the dock lists it: the link, the chunk's
+    text and place in its document, the document's title, and the budget
+    verdict — ``included`` is the packing helper's say-so over the scene's
+    ordered texts, the same verdict the continuation packs by."""
+
+    id: UUID
+    scene_id: UUID
+    chunk_id: UUID
+    document_id: UUID
+    document_title: str
+    text: str
+    chunk_position: int
+    position: int
+    included: bool
+
+
 class SceneConflictDetail(BaseModel):
     code: ErrorCode = ErrorCode.SCENE_CONFLICT
     scene: SceneRead

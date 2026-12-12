@@ -18,12 +18,14 @@ from app.capabilities.writing.metadata import (
     duplicated_title,
     normalized_novel_updates,
 )
+from app.capabilities.writing.passages import included_prefix
 from app.capabilities.writing.prompts import PredecessorScene, render_continuation, scaffold_length
 from app.capabilities.writing.repository import (
     ChapterRepository,
     DailyWordsRepository,
     EntityRepository,
     NovelRepository,
+    ScenePassageRepository,
     SceneRepository,
     SeriesRepository,
 )
@@ -36,6 +38,7 @@ from app.capabilities.writing.schemas import (
     NovelRead,
     NovelUpdate,
     SceneCreate,
+    ScenePassageRead,
     SceneRead,
     SceneSplitCreate,
     SceneSplitUndo,
@@ -71,6 +74,17 @@ from app.kernel.interchange import engine as interchange_engine
 
 class NotFoundError(Exception):
     """The row does not exist or belongs to another user; the two are one answer."""
+
+
+class PassageNotFoundError(NotFoundError):
+    """The chunk (on attach) or the link (on detach) does not exist, belongs
+    to another user, or — on detach — to another scene: the scoped absence
+    the router answers as ``passage not found``, distinct from the scene's
+    own ``scene not found``."""
+
+
+class PassageAlreadyAttachedError(Exception):
+    """This chunk is already attached to this scene — the named 409."""
 
 
 class TargetNotEmptyError(Exception):
@@ -166,6 +180,7 @@ class WritingService:
         self.entities = EntityRepository(session, user_id)
         self.series = SeriesRepository(session, user_id)
         self.daily_words = DailyWordsRepository(session, user_id)
+        self.passages = ScenePassageRepository(session, user_id)
 
     async def _require_user(self) -> User:
         """Writes belong to a user that setup created; without one there is
@@ -373,7 +388,9 @@ class WritingService:
         the series), no archive stamp (the copy is on the shelf) and no
         export trace (it has never been exported). The chapters ride with
         titles and positions as read, and each chapter's scenes with their
-        prose, overline and in-story label; the new novel has no other
+        prose, overline and in-story label; each scene's attached passages
+        (the same chunks at the same attach positions) re-link onto the
+        copied scenes; the new novel has no other
         writers yet, so the positions need no allocator's lock. Novel,
         chapters and scenes commit together or not at all.
 
@@ -393,6 +410,19 @@ class WritingService:
         for original, copied in zip(chapters, copied_chapters, strict=True):
             scenes = await self.scenes.list_for_chapter(original.id)
             await self.scenes.copy_into(copied.id, scenes)
+            # The scene passages ride the copy too: the same chunks at the
+            # same attach positions, re-linked onto the copied scenes.
+            # ``copy_into`` returns None, so the copied scenes are re-read
+            # by chapter and matched to their originals by position —
+            # unique per chapter, so the mapping is exact.
+            copied_by_position = {
+                scene.position: scene.id for scene in await self.scenes.list_for_chapter(copied.id)
+            }
+            for scene in scenes:
+                for link in await self.passages.list_for_scene(scene.id):
+                    await self.passages.create(
+                        copied_by_position[scene.position], link.chunk_id, position=link.position
+                    )
         await self.session.commit()
         titles = await self.novels.series_titles([copy])
         return self._with_counts(
@@ -1116,6 +1146,81 @@ class WritingService:
         await self.scenes.touch_novel(novel_id)
         if removed_words:
             await self.daily_words.add_words(novel_id, datetime.now(UTC).date(), -removed_words)
+        await self.session.commit()
+
+    # --- Scene passages: library passages attached to a scene ------------
+
+    async def attach_scene_passage(self, scene_id: UUID, chunk_id: UUID) -> ScenePassageRead:
+        """Link one owned library passage to one owned scene; commit once.
+
+        The scene is proved first (404 ``scene not found``), then the
+        chunk (404 ``passage not found``) — a foreign chunk and an unknown
+        one are the same scoped absence. A chunk already on the scene is
+        refused as the named duplicate (409 at the router); the table's
+        unique key is the backstop for a race past the check, answered
+        with the same refusal. The new link takes the next attach
+        position (``max + 1``, 0 on an empty scene). Return the attached
+        passage as the list reads it, budget verdict included.
+        """
+        await self.get_scene(scene_id)
+        if await self.passages.owned_chunk(chunk_id) is None:
+            raise PassageNotFoundError
+        if await self.passages.find(scene_id, chunk_id) is not None:
+            raise PassageAlreadyAttachedError
+        try:
+            passage = await self.passages.create(
+                scene_id, chunk_id, await self.passages.next_position(scene_id)
+            )
+        except IntegrityError as error:
+            # The failed flush aborts the transaction; roll back first and
+            # leave the session usable. Only the unique violation is the
+            # duplicate verdict — anything else surfaces as itself.
+            await self.session.rollback()
+            if getattr(error.orig, "sqlstate", None) != UNIQUE_VIOLATION:
+                raise
+            raise PassageAlreadyAttachedError from None
+        await self.session.commit()
+        for row in await self.list_scene_passages(scene_id):
+            if row.id == passage.id:
+                return row
+        raise AssertionError("the attached passage must read back from the list")
+
+    async def list_scene_passages(self, scene_id: UUID) -> list[ScenePassageRead]:
+        """One owned scene's attached passages, in attach order, each
+        carrying the budget verdict over the scene's ordered texts.
+        Raise NotFoundError for an absent or unowned scene."""
+        await self.get_scene(scene_id)
+        rows = await self.passages.for_scene(scene_id)
+        included = included_prefix([chunk.text for _, chunk, _ in rows])
+        return [
+            ScenePassageRead(
+                id=link.id,
+                scene_id=link.scene_id,
+                chunk_id=chunk.id,
+                document_id=document.id,
+                document_title=document.title,
+                text=chunk.text,
+                chunk_position=chunk.position,
+                position=link.position,
+                included=index < included,
+            )
+            for index, (link, chunk, document) in enumerate(rows)
+        ]
+
+    async def detach_scene_passage(self, scene_id: UUID, passage_id: UUID) -> None:
+        """Remove exactly the one link; commit once.
+
+        The scene is proved first (404 ``scene not found``); a link that
+        is absent, foreign, or belongs to another scene answers 404
+        ``passage not found``. The passage itself stays in the library —
+        only the link goes. Raise NotFoundError for an absent or unowned
+        scene.
+        """
+        await self.get_scene(scene_id)
+        passage = await self.passages.get(scene_id, passage_id)
+        if passage is None:
+            raise PassageNotFoundError
+        await self.passages.delete(passage)
         await self.session.commit()
 
     async def reorder_scenes(self, chapter_id: UUID, ids: Sequence[UUID]) -> None:
