@@ -207,7 +207,8 @@ def test_a_non_domain_error_propagates_as_a_500() -> None:
 #
 # Rule, stated narrowly: a violation is an ExceptHandler in a scanned
 # router whose caught type names a DomainError/CodedError descendant
-# (resolved statically, see _domain_error_names) and whose handler subtree
+# (resolved statically, see _domain_error_names, plus any per-file import
+# alias of a domain name) and whose handler subtree
 # constructs HTTPException (by imported name, alias, or attribute).
 # Direct guards outside any except block (upload size, blank title,
 # job-not-found) and the Spec 5.6 local catches -- SSE/streaming handlers
@@ -274,6 +275,16 @@ def _http_exception_names(tree: ast.Module) -> set[str]:
     return names
 
 
+def _domain_alias_names(tree: ast.Module, domain_names: set[str]) -> set[str]:
+    names: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom):
+            for alias in node.names:
+                if alias.asname is not None and alias.name in domain_names:
+                    names.add(alias.asname)
+    return names
+
+
 def _is_http_exception_call(node: ast.Call, names: set[str]) -> bool:
     if isinstance(node.func, ast.Name):
         return node.func.id in names
@@ -284,11 +295,12 @@ def _translation_violations(
     tree: ast.Module, domain_names: set[str], *, source: str = "<router>"
 ) -> list[str]:
     http_names = _http_exception_names(tree)
+    effective_domain = domain_names | _domain_alias_names(tree, domain_names)
     violations: list[str] = []
     for node in ast.walk(tree):
         if not isinstance(node, ast.ExceptHandler) or node.type is None:
             continue
-        caught = _base_names(node.type) & domain_names
+        caught = _base_names(node.type) & effective_domain
         if not caught:
             continue
         for sub in ast.walk(node):
@@ -340,6 +352,19 @@ def test_the_gate_flags_a_synthetic_domain_translation() -> None:
         )
     )
     assert _translation_violations(translated, domain_names)
+
+    aliased = ast.parse(
+        "\n".join(
+            [
+                "from app.capabilities.knowledge.service import NotFoundError as MissingEntity",
+                "try:",
+                "    raise MissingEntity('missing')",
+                "except MissingEntity:",
+                "    raise HTTPException(status_code=404, detail='missing')",
+            ]
+        )
+    )
+    assert _translation_violations(aliased, domain_names)
 
     streamed = ast.parse(
         "\n".join(
