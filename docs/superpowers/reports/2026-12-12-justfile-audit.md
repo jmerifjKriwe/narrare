@@ -225,13 +225,16 @@ Verdicts use the closed enum (`keep`, `fix`, `merge`, `delete`,
 `privatise`, `extract-script`, `document-only`). Finding IDs are assigned in order of first appearance scanning
 the table top to bottom (setup/dev, gates, tests, E2E/fuzz, DB,
 generate/misc; justfile order within each group) and are defined
-after the reference counts. A row lists every finding that touches
-it; the verdict names the primary action. In particular a
-document-only finding cited on a row whose verdict is stronger
-(`privatise`, `merge`, `extract-script`, `fix`) means the doc
-defect is real but rides along with the primary fix; the five rows
-whose only defect is the doc comment carry verdict
-`document-only`. `keep` rows carry no finding.
+after the reference counts. A row lists the section-2 findings that
+touch it; later-section findings are cross-referenced where they
+bear on the verdict. The verdict names the primary action. In
+particular a document-only finding cited on a row whose verdict is
+stronger (`privatise`, `merge`, `extract-script`, `fix`) means the
+doc defect is real but rides along with the primary fix; the four
+rows whose only defect is the doc comment carry verdict
+`document-only` (`fuzz` is the exception: it also carries F-05).
+`keep` rows carry no section-2 finding; section-4 portability cross-references are marked
+where they apply (e.g. `test` → F-17).
 
 Public-count effect of this section's verdicts, for Task 7's
 arithmetic: `privatise` hides 5 recipes, `delete` removes 4, `merge`
@@ -246,7 +249,7 @@ quo are per-row below.
 
 - (b) Composition style. No recipe uses recipe dependencies: every
   header in `justfile` ends at the colon with no dependency list and
-  no `&&` anywhere. Composition is body `just …` calls (check,
+  no && dependency syntax anywhere. Composition is body `just …` calls (check,
   verify, dev, dev-setup, db-reset, check-generated). Where
   conversion to dependencies is behaviour-preserving it is the
   body-call finding below; where body calls are load-bearing (parallel backgrounding in `dev`,
@@ -552,8 +555,8 @@ tooling (`--summary`/`--list` consumers, completion, any future
 grouping), failure attribution names the inner recipe rather than
 the parent's leg list, and a parent `--dry-run` prints composition
 lines (`just lint`, …) rather than the expanded leg commands in
-one place (Task 1 section 1 dry-ran only leaf recipes `lint` and
-`typecheck`). Conversion to dependency syntax (`check: lint
+one place (Task 1 section 1 dry-ran only leaf recipes `lint`,
+`typecheck` and `test-file`). Conversion to dependency syntax (`check: lint
 typecheck check-brand check-design-tokens`, …, and
 `check-generated: generate` with the comparison staying in the
 body) preserves sequential order and failure abort while restoring
@@ -683,10 +686,11 @@ section 1's inventory and probes (live `just check` and `just test-docs`,
 both exit 0) and section 2's verdicts for the gate recipes (`check` fix,
 `verify` fix, `lint`/`typecheck`/`video-check` keep,
 `check-brand`/`check-design-tokens` privatise, `check-generated` fix,
-`test-docs` document-only). Every file cited below (`justfile`,
+`test-docs` document-only). Files cited below include `justfile`,
 `AGENTS.md`, `TESTING.md`, `.github/workflows/_lint.yml`, `_test.yml`,
-`_e2e.yml`, `ci.yml`, `release-gates.yml`, `.pre-commit-config.yaml`, the
-v2 architecture spec) is byte-identical between the audited commit named
+`_e2e.yml`, `ci.yml`, `nightly.yml`, `release-gates.yml`, `pyproject.toml`,
+`docs/demos/README.md`, `.pre-commit-config.yaml` and the v2 architecture
+spec; each is byte-identical between the audited commit named
 in the report header (`02f125276`) and this task's BASE
 (`125064e025933eebcaf77e36dc883373c1bd7988`): `git diff 02f125276 HEAD`
 over those paths is empty, so every `file:line` below is evidence at
@@ -717,7 +721,7 @@ and the leg bodies, `TESTING.md:72-105`, the workflow lines cited, and
 | `just verify` | `:28-29` named ("the suites the change touches") | `justfile:87-92`: `check`, `test`, `test-frontend`, `build`, `test-e2e {{scope}}` (default `affected`) | `:95-97` lists the same legs and states the `check-generated` omission | Never runs `just verify` (grep zero hits in `.github/workflows/`); equivalent split across jobs: lint-types `ci.yml:52`, tests `ci.yml:210` (coverage variant, `_test.yml:91`), frontend `ci.yml:497` (coverage variant), build `ci.yml:575`, E2E matrix `ci.yml:244` via `_e2e.yml:126` | None (`:91-94`: full suites moved to CI) | Conforming composition (section 2: `fix`, F-04/F-05). Omissions judged in their own rows: `check-generated` deliberate-and-documented, `test-docs` deliberate-but-undocumented (F-13), `video-check` deliberate-and-documented |
 | `just verify all` | `:29` named ("everything") | Same body `justfile:87-92`; `all` forwards only to `test-e2e` at `:92`, resolved at `:176` | `:84` (`all`, or a capability name, for more) via the `test-e2e` bullet | No direct invocation. Closest analogue is the nightly: all capabilities `_e2e.yml` matrix at `nightly.yml:229` (gate `--all` resolution, `nightly.yml:211-213`). PR CI never runs `all` (`ci.yml:238` capabilities non-empty affected set) | None | Conforming. Differs from `verify` only in E2E breadth, as a user expects; locally serial scopes, in CI one parallel runner per capability |
 | `just test-file` | `:28` named (inner loop) | `justfile:146-147`: leaf `pytest {{file}} -v` | No bullet (grep zero hits in `TESTING.md`) | None by name (grep zero hits); CI runs whole suites instead (`_test.yml:88,91`) | None | Conforming named local inner-loop gate. Section 2 quoting defect F-05 stands (`justfile:147`). TESTING.md silence noted; no new finding — `AGENTS.md:28` and `justfile:145-147` agree on the entry point |
-| `just test-e2e-file` | `:28-29` named (one browser test) | `justfile:198-207`: `[positional-arguments]`, `exec pytest "$@" -m e2e` | `:90-92` accurate, including the unquoted-join caveat for `-k` selections | None by name (grep zero hits); CI runs per-capability `test-e2e` (`_e2e.yml:126`) | None | Conforming named local inner-loop gate; TESTING caveat matches the body and section 2 F-05/F-08 |
+| `just test-e2e-file` | `:28-29` named (one browser test) | `justfile:198-207`: `[positional-arguments]`, `exec pytest "$@" -m e2e` | `:90-92` stale: uses [positional-arguments]/"$@", so the unquoted-join caveat is false (justfile:198-207) | None by name (grep zero hits); CI runs per-capability `test-e2e` (`_e2e.yml:126`) | None | Conforming named local inner-loop gate; TESTING caveat is stale against the body (section 2 F-03/F-08): F-12 |
 | Capability E2E leg (`just test-e2e <capability>`) | `:29` "the capability's E2E"; `:122,139` existing leg must run green (Lane B) | `justfile:167-191`: resolver `scripts.affected --paths "{{scope}}"` at `:176`, then pytest `-m e2e` | `:84-89`, suite discovery `:107-115` | `_e2e.yml:126` `just test-e2e "$CAPABILITY" 2`; PR matrix `ci.yml:233-248`, nightly matrix `nightly.yml:222-233`; attached container leg `release-gates.yml:210-214` | None | Conforming — strongest equivalence row: the same recipe local, in PR CI, nightly and the release container gate |
 | `just test-docs` | — not named (`:28-32`) | `justfile:157-158`: leaf, three files under `--noconftest`; comment `:154-156` calls them "Documentation gates" | No bullet (grep zero hits) | `_lint.yml:91` on the docs-only path only (`:89-91`); on code PRs the same files are collected by the coverage suite (`_test.yml:91`; roots `justfile:143`, `pyproject.toml:148`) | None | Deliberate-but-undocumented omission from `verify`: F-13. The three files already run inside `verify`'s `test` leg, so the omission avoids duplication rather than dropping coverage — but no gate surface states that |
 | `just check-generated` | — not named (`:28-32`) | `justfile:300-311`: shebang, `just generate` (`:303`) then git compare; comment `:297-299` CI on every PR and nightly | `:73-75` CI-only (`pnpm dlx` needs network); `:95-97` `verify` "deliberately omits" it | `_lint.yml:93` every run; `release-gates.yml:86` in the version-bump job (`:71-73`) | Deliberately avoided, `:48-51` (`pnpm dlx` needs network, not sub-second, issue #622) | Deliberate-and-documented omission from `check`/`verify`. A locally green `verify` can coexist with stale generated files until CI — the documented trade-off. No finding |
@@ -842,7 +846,11 @@ judged here individually, plus TESTING.md's description of `check`.
   the token leg is checked by `just check`. The same staleness appears
   at `TESTING.md:101` ("CI runs `just check` …"), corrected in the
   matrix notes above: CI replicates the legs, runs coverage variants of
-  the suites on PRs, and redefines the gate on docs-only PRs.
+  the suites on PRs, and redefines the gate on docs-only PRs. The same
+  finding also covers `TESTING.md:90-92`: its claim that just joins
+  `test-e2e-file` arguments unquoted, so a `-k` selection must be a single
+  word, is false against `[positional-arguments]`/`"$@"` at
+  justfile:198,207 (see F-12 below).
 
 ### Spec conformance: the 24-recipe budget
 
@@ -903,7 +911,7 @@ and `:610-612` points the reader to §2 as the deviation record.
 Arithmetic: 38 live is 14 over the
 24 target and 11 over the recorded deviation of 27. Section 2's
 privatise/delete/merge verdicts reach 28 public recipes — still above
-27 — so even the already-agreed reductions do not close this gap
+27 — so even section 2's proposed reductions do not close this gap
 (section 2, public-count paragraph). That is F-15: budget exceeded
 without a recorded deviation.
 
@@ -945,8 +953,8 @@ sub-second, issue #622); the full `test`/`test-frontend` suites are
 deliberately not run at push (`:91-94`: moved to CI, "Local push keeps
 typecheck + lock only", header `:8`); and no hook duplicates the Biome,
 `check-brand` or `check-design-tokens` legs of `lint`/`check` — those
-remain reachable only via `just check` locally and the `_lint.yml`
-replication (F-11) in CI. The ruff/pyright hooks duplicate two of
+remain reachable via `just check` locally and the `_lint.yml`
+replication (F-11) in CI; no pre-commit hook reaches them. The ruff/pyright hooks duplicate two of
 `lint`'s three lines and one of `typecheck`'s two; the duplication is
 partial by design (staged scope), which is precisely why the web hook's
 verbatim command copy (F-14) is the exception worth recording: it
@@ -975,7 +983,8 @@ sacrifices. Section 1's Biome warnings in the local `lint` leg
 (`biome.json:2` schema 2.6.6 vs CLI 2.6.8; `schema.d.ts` diagnostic)
 are the same leg's current local evidence and were not re-run here.
 
-**F-12 — TESTING.md misdescribes `just check` and CI's use of it.**
+**F-12 — TESTING.md misdescribes `just check`, CI's use of it and the
+`test-e2e-file` `-k` caveat.**
 `TESTING.md:72` defines `check` as "lint and types (ruff, Biome,
 pyright, tsc)", omitting the `check-brand` and `check-design-tokens`
 legs the justfile composes (`justfile:65-70`; `AGENTS.md:167-168`
@@ -984,9 +993,14 @@ claims "CI runs `just check`, `just check-generated`, `just test` and
 `just test-frontend` on every PR" — CI runs no `just check` at all
 (F-11), runs the coverage variants on PRs (`_test.yml:91` with
 `ci.yml:214`; `ci.yml:497`), and skips the suite jobs on docs-only PRs
-(`ci.yml:207-209`). A reader trusting TESTING.md would both under-run
-`check` locally (two legs unaccounted) and misjudge what a green PR
-proves.
+(`ci.yml:207-209`). `TESTING.md:90-92` likewise claims just joins
+`test-e2e-file` arguments unquoted so a `-k` selection must be a single
+word; the recipe declares `[positional-arguments]` (justfile:198) and
+runs `exec uv run pytest "$@" …` (justfile:207), so each argument
+arrives as a separate argv entry and the caveat is false. A reader
+trusting TESTING.md would both under-run `check` locally (two legs
+unaccounted), misjudge what a green PR proves, and wrongly restrict
+`test-e2e-file -k` selections to a single word.
 
 **F-13 — `test-docs` omission from `verify` is deliberate but
 undocumented.** Judged deliberate: the recipe's three files
@@ -1029,11 +1043,11 @@ added more") and delegates the count to `just --list` (`:610-612`,
 v2 is 27 (`:96,104-106`): §2's 95 recipes (`:59`, repeated `:30`) is the
 2026-10-21 pre-rewrite measured baseline (§2, `:44-49`), not a v2
 deviation, and the `38` grep's `:52` hit is a 1,389-line count, not a
-recipe count. A full-text search finds no deviation covering 38 (see
+recipe count. The two greps above find no deviation covering 38 (see
 the search result above).
 Conformance verdict: budget exceeded without recorded deviation — 14
-over target, 11 over the recorded cap. Section 2's agreed
-privatise/delete/merge reductions reach 28, still above 27, so closing
+over target, 11 over the recorded cap. Section 2's proposed reductions
+(privatise/delete/merge) reach 28, still above 27, so closing
 this finding needs either further count reduction or a recorded
 deviation past 27; Task 7 owns the arithmetic and the choice.
 
@@ -1416,7 +1430,7 @@ recipe race on read-modify-write of the same lcov file. The
 frontend/video pair does not collide with each other (disjoint
 trees); same-recipe concurrency and E2E-vs-E2E concurrency do.
 The one deliberate exception inside a run: `test`'s xdist workers
-each mint a per-run test database (`justfile:121` comment), so
+each mint a per-run test database (`justfile:115-116` comment), so
 intra-run parallelism is safe by design — the finding is about
 concurrent *invocations*, not workers.
 
@@ -1522,7 +1536,7 @@ above plus §1's verbatim warnings (schema 2.6.6 declared vs CLI
 2.6.8 found; internal `schema.d.ts` diagnostic; exit 0, `Found 1
 info.`). The defect is not invocation resolution — `pnpm exec`
 resolves the workspace-local binary, falling back to a global one
-only when `node_modules` is absent — but that the gate reports
+only when the workspace binary is not found — but that the gate reports
 success while carrying the mismatch as an info-level warning,
 leaving the stale `biome.json:2` declaration invisible in a green
 run (next to an internal-tool diagnostic a reader likewise cannot
@@ -1629,7 +1643,7 @@ New findings in this section: F-17 (`test` sizing), F-18
 (`rm -rf test-results`), F-21 (`check-generated` writes),
 F-22 (`dotenv-load` surface), F-23 (default-port collisions),
 F-24 (no cwd pin), F-25 (shared mutable paths), F-26 (worker-size
-race), F-27 (Biome resolution skew), F-28 (just version skew).
+race), F-27 (stale Biome schema declaration), F-28 (just version skew).
 Deepened without renumbering: F-07 (bare `python3` framing, §4.4),
 F-08 (`test-e2e` extraction target, F-18), F-09 (`db-reset` FORCE
 and recreate window, §4.2).
@@ -1881,8 +1895,7 @@ is no recipe body for those steps to drift from.
 
 #### 5.3.1 CI `python3` sites in `publish.yml`, `mutation.yml`, `screenshots.yml`
 
-This closes the declined-to-judge list section 4.4 recorded for
-these three files. Each site is verdicted on its import evidence,
+This closes the six CI python3 sites in these three files. Each site is verdicted on its import evidence,
 the same standard section 4 applied to the justified
 `pins.yml:47-52`/`ci.yml:148-164`/`nightly.yml:80-86` sites: a bare
 `python3` earns its place where the code is stdlib-only and no
@@ -2038,7 +2051,7 @@ has no execute bit [M-FILE]. Semantics: depends runs
 prerequisites, in parallel — their order does not set a sequence,
 so sequential legs need run steps [M-TASKS]; confirm prompts
 after dependencies have run [M-TOML]; hide = true
-removes a task from mise tasks ls and completions while
+removes a task from mise tasks ls while
 mise run still runs it by name [M-TOML]; description is the
 doc string [M-TOML]; mise run --dry-run/-n prints the tasks in
 the order they would run [M-RUN]; dotenv loading is
@@ -2231,15 +2244,15 @@ beats it on raw Windows mechanisms (3 vs 2) — but a switch would
 re-declare all 38 recipes and repoint the section-2-counted
 just <name> reference surface (hundreds of exact-token lines for
 check, test-file, verify, generate...) for capabilities this repo's
-findings do not need. The unused just features Task 7's
-proposals then rely on are exactly the sourced ones: [group]
-against the flat list (section 2 (e)), [private] for F-01's five
-composition legs (subject to the 1.58.0 confirm in 6.3),
-[confirm] for db-reset (F-09; --yes keeps any automated use
-possible [J-README]), [doc]/comment reordering for F-03,
-prior dependencies for F-04's convertible sites, and the
-already-proven [positional-arguments] pattern extended per
-F-10. GNU make is eliminated on the scored matrix — 0
+findings do not need. The just features the proposals rely on
+are the sourced ones: [group] against the flat list (section 2
+(e)), [private] for F-01's five composition legs (subject to
+the 1.58.0 confirm in 6.3), [confirm] for db-reset (F-09;
+--yes keeps any automated use possible [J-README]),
+[doc]/comment reordering for F-03, and prior dependencies for
+F-04's convertible sites; the already-used
+[positional-arguments] pattern is extended per F-10. GNU make
+is eliminated on the scored matrix — 0
 cross-platform on sourced POSIX-shell grounds, 0 install/CI under
 the unknown-no-credit rule — not on expectation.
 
@@ -2531,19 +2544,26 @@ for the decision tree). No other remainder is left implicit.
 - **Exact change:** add a stdlib-only module `scripts/worker_count.py`
   exposing the sizing decision for both modes, preserving today's
   Linux numbers verbatim: mode `test` — 4 workers at >= 4 GB
-  available, 2 at >= 2 GB, else 1, capped at `os.cpu_count()`;
+  available, 2 at >= 2 GB, else 1, capped at `os.cpu_count()` where
+  it returns a count, with no cap when `os.cpu_count()` is None;
   mode `e2e` — 2 at >= 6 GB, else 1; an explicit non-empty
   `--workers` argument wins unchanged; `NARRE_E2E_ATTACH` present
   forces 0 (serial) unchanged, with the existing echo strings kept.
   Available memory is read portably, in order: `os.sysconf`
   (`os.sysconf("SC_AVPHYS_PAGES") * os.sysconf("SC_PAGE_SIZE")`)
-  where those names are present in `os.sysconf_names` (the available-
-  pages key is `SC_AVPHYS_PAGES` — verified against Python 3.14.4's
-  `os.sysconf_names`, which has no `SC_AVAIL_PHYS`); the current
-  `/proc/meminfo` `MemAvailable` parse as the Linux branch; a Windows
-  branch via stdlib `ctypes` (`GlobalMemoryStatusEx` available
-  physical memory); otherwise `None`, which thresholds as
-  below-lowest (1 worker) — never an abort, on any platform.
+  only where `hasattr(os, "sysconf")` and
+  `hasattr(os, "sysconf_names")` both hold and those names are
+  present in `os.sysconf_names` (both attributes are absent
+  entirely on Windows, so the guard must precede any access to
+  either; the available-pages key is `SC_AVPHYS_PAGES` — verified
+  against Python 3.14.4's `os.sysconf_names`, which has no
+  `SC_AVAIL_PHYS`); the current `/proc/meminfo` `MemAvailable`
+  parse as the Linux branch; a Windows branch via stdlib
+  `ctypes` (`GlobalMemoryStatusEx` available physical memory);
+  otherwise `None`, which thresholds as below-lowest (1 worker).
+  On the probed paths a missing probe must degrade to that
+  fallback rather than abort; no probe chain can guarantee
+  behaviour on an unprobed platform.
   CLI form: `uv run python -m scripts.worker_count --mode test|e2e
   --workers "{{workers}}"` prints the count on stdout (human echoes
   to stderr). `test` (justfile:125-143) becomes one logical sh line —
@@ -2554,13 +2574,18 @@ for the decision tree). No other remainder is left implicit.
   through P-04's entry module (import, not CLI). Add table-driven
   unit tests (`scripts/tests/test_worker_count.py`) monkeypatching
   the memory/core probes: both threshold tables, explicit override,
-  attached override, the `None`-memory fallback for both modes, and
-  one unmocked test exercising the real memory probe: it asserts
-  every `os.sysconf` key name the probe uses is present in
-  `os.sysconf_names`, and that the real probe returns a non-negative
-  int or the documented `None` fallback without raising on the host
-  platform — the test that makes a wrong constant name fail loudly
-  instead of silently degrading off-Linux sizing to one worker.
+  attached override, the `None`-memory fallback for both modes, a
+  simulated no-`sysconf` host (both attributes removed, as on
+  Windows) falling through the later branches without raising, and
+  a `cpu_count()` returning `None` case asserting the threshold
+  count is returned with no cap; plus one unmocked test exercising
+  the real memory probe: on a host exposing `os.sysconf_names` it
+  asserts every `os.sysconf` key name the probe uses is present
+  there, and either way it asserts that the real probe returns a
+  non-negative int or the documented `None` fallback without
+  raising on the host platform — the test that makes a wrong
+  constant name fail loudly instead of silently degrading
+  off-Linux sizing to one worker.
 - **Spec section 8 statements:** (1) *Failure prevented:* a macOS or
   Windows contributor running `just test-e2e` today aborts before
   pytest (F-18) and running `just test` silently degrades to one
@@ -3365,7 +3390,12 @@ for the decision tree). No other remainder is left implicit.
   and `just test-frontend` on every PR", while CI never invokes
   `just check` (F-11), runs coverage variants on code PRs
   (`_test.yml:91` with `ci.yml:214`; `ci.yml:497`) and skips suite
-  jobs on docs-only PRs (`ci.yml:207-209`); `test-docs` is named by
+  jobs on docs-only PRs (`ci.yml:207-209`); `TESTING.md:90-92` claims
+  just joins `test-e2e-file` arguments unquoted so a `-k` selection
+  must be a single word, while the recipe declares
+  `[positional-arguments]` (justfile:198) and runs
+  `exec uv run pytest "$@" …` (justfile:207), so the caveat is false
+  (F-12); `test-docs` is named by
   no gate surface (grep zero hits in AGENTS.md and TESTING.md,
   section 3 F-13) though its omission from `verify` is sound
   (collected by the `test` leg via testpaths, `pyproject.toml:148`;
@@ -3389,7 +3419,11 @@ for the decision tree). No other remainder is left implicit.
   running the three files without the DB conftest), mirroring how
   `check-generated` (:95-97) and `fuzz` (:93-94) document their
   `verify` exclusions; (4) `QUICKSTART.md:62` comment corrected to
-  match (1).
+  match (1); (5) `:90-92` drops the unquoted-join caveat for
+  `test-e2e-file` `-k` selections and states instead that
+  `[positional-arguments]`/`"$@"` (justfile:198,207) pass each
+  argument separately, so a multi-word `-k` expression quoted as
+  one shell argument arrives intact.
 - **Spec section 8 statements:** (1) *Failure prevented:* a reader
   trusting TESTING.md both under-running `check` locally (two legs
   unaccounted) and misjudging what a green PR proves (F-12), and a
@@ -3457,7 +3491,10 @@ for the decision tree). No other remainder is left implicit.
   nameable anymore — after P-07/P-08/P-11/P-16/P-19 the "extra
   three" framing no longer denotes a meaningful set, which is the
   honest reason the names go); in §6 (`:281-292`), remove the
-  24-name list block including the phantom `callers`, keeping the
+  24-name list block including the phantom `callers` and remove
+  or rewrite the lead-in sentence at `:284` ("The list below is
+  the 24 the architecture targets.") so no sentence points to
+  the removed list, keeping the
   budget sentence and the "`just --list` is the count" authority
   (`:281`, `:610-612`, §14) — a snapshot list is what produced
   F-16, and §14 already records why no snapshot is kept. (3) No
@@ -3541,7 +3578,7 @@ for the decision tree). No other remainder is left implicit.
 - **Lane:** B — one file, count-neutral, no behaviour change.
 - **Public count:** delta 0.
 - **Proof gate:** `just --list` shows a purpose sentence for every
-  listed recipe (the eleven named in F-03 spot-checked) under group
+  listed recipe (the eight still-public F-03 recipes spot-checked) under group
   headings; `just --dump` shows no body diff beyond comments/
   attributes; `just check` green.
 - **Owner decision:** No.
@@ -3606,15 +3643,17 @@ for the decision tree). No other remainder is left implicit.
   introduce `--no-cd` semantics by accident; extraction scripts run
   via `uv run python -m` from recipe cwd inherit the anchor.
 - **A-03 — F-25 residual accepted (E2E part fixed by P-04).** The
-  remaining shared paths — `fuzz/workdir` (justfile:213-214),
-  the single `coverage.xml` (consumed at fixed path by
-  `_test.yml:104-110`), same-recipe coverage concurrency, and two
-  concurrent E2E runs still able to rename each other's live
-  `test-results/` (P-04's rename-aside preserves evidence, it is not
-  a lock)
-  (in-place lcov rewrite, `scripts/sonar_lcov.py:52`) — are
-  single-operator local tooling plus CI-fixed artifact paths;
-  per-run directories for coverage would break the CI upload
+  remaining shared paths are:
+  - `fuzz/workdir` (justfile:213-214);
+  - the single `coverage.xml` (consumed at fixed path by
+    `_test.yml:104-110`);
+  - same-recipe coverage concurrency, including the in-place lcov
+    rewrite (`scripts/sonar_lcov.py:52`); and
+  - two concurrent E2E runs still able to rename each other's live
+    `test-results/` (P-04's rename-aside preserves evidence; it is
+    not a lock).
+  These are single-operator local tooling plus CI-fixed artifact
+  paths; per-run directories for coverage would break the CI upload
   contract, and concurrent same-recipe invocations are operator
   error with loud, recoverable symptoms (gitignored artifacts).
   Reopen if parallel local coverage/fuzz runs become a workflow.
@@ -3756,7 +3795,7 @@ Outputs, verbatim in substance:
   `MM docs/superpowers/reports/2026-12-12-justfile-audit.md`
   (only the report). The two letters distinguish the rounds: the
   first `M` is the pre-fix section 7 snapshot staged by the
-  controller, the second `M` is the fix-round-1 corrections sitting
+  controller, the second `M` is the fix-rounds 1-2 corrections sitting
   unstaged on top of it. (At the pre-fix handoff, before the
   controller staged it, the line was ` M` — the report only,
   nothing staged.)
@@ -3781,7 +3820,8 @@ Outputs, verbatim in substance:
   the plan, the spec design, and this report — i.e. since the
   plan/spec commit's parent, only report + plan + spec changed,
   and since the plan/spec commit itself only the report.
-- Hunks, by view (`git diff -U0 | grep -c '^@@'`): (a) pre-fix
+- Hunks, by view — (a) `git diff --cached -U0`, (b) `git diff -U0`,
+  (c) `git diff HEAD -U0`, each piped to `grep -c '^@@'`: (a) pre-fix
   handoff — **1 hunk**, an insertion-only hunk beginning immediately
   after line 2316 (the section 7 heading line); (b) fix rounds vs the
   staged snapshot — **14 hunks** (93 insertions, 37 deletions: 10 in
