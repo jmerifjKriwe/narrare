@@ -8,11 +8,8 @@ web framework: ``app/api/error_handlers.py`` turns any ``DomainError``
 into a ``JSONResponse``.
 """
 
+from collections.abc import Callable, Sequence  # noqa: TC003
 from enum import StrEnum
-from typing import TYPE_CHECKING
-
-if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
 
 
 class ErrorCode(StrEnum):

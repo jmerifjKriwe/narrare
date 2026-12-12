@@ -40,29 +40,10 @@ from app.capabilities.knowledge.schemas import (
     SkippedRelationRead,
     SuggestionRead,
 )
-from app.capabilities.knowledge.service import (
-    AlreadyReviewedError,
-    CrossNovelMergeError,
-    DocumentTooLargeError,
-    EmptyDocumentError,
-    FindingAlreadyReviewedError,
-    InvalidEntityUpdateError,
-    InvalidRelationError,
-    KnowledgeService,
-    NotFoundError,
-    NothingStaleError,
-    RelationExistsError,
-    RelationLimitError,
-    RelationTargetInvalidError,
-    SelfMergeError,
-)
-from app.kernel.auth import SetupRequiredError, current_user_id
+from app.capabilities.knowledge.service import KnowledgeService
+from app.kernel.auth import current_user_id
 from app.kernel.db.session import get_session
 from app.kernel.embeddings import AiDisabled, EmbeddingProvider, get_embedding_provider
-from app.kernel.errors import ErrorCode, NotConfiguredError, coded, coded_detail
-from app.kernel.jobs import JobLaneBusyError
-from app.kernel.retrieval import EmbeddingMismatchError
-from app.kernel.secrets import KeyUnavailableError
 
 router = APIRouter(prefix="/api/knowledge", tags=["knowledge"])
 
@@ -153,26 +134,7 @@ async def upload_document(
     resolved = (title or "").strip() or file.filename
     if not resolved:
         raise HTTPException(status_code=422, detail="document needs a title or a filename")
-    try:
-        document = await service.ingest(resolved, text)
-    except NotConfiguredError as error:
-        # No embedding boundary serves ingest: the named 409, and no row.
-        raise HTTPException(status_code=409, detail=error.payload()) from None
-    except EmptyDocumentError:
-        raise HTTPException(
-            status_code=422,
-            detail=coded_detail(ErrorCode.DOCUMENT_EMPTY, "document is empty"),
-        ) from None
-    except DocumentTooLargeError:
-        raise HTTPException(status_code=413, detail="document too large") from None
-    except SetupRequiredError:
-        raise HTTPException(status_code=409, detail="setup required") from None
-    except EmbeddingMismatchError as error:
-        # A dict, not a sentence: the UI localizes this error and needs a code.
-        raise HTTPException(
-            status_code=409,
-            detail=coded(ErrorCode.EMBEDDING_MISMATCH, stored=error.stored, found=error.found),
-        ) from None
+    document = await service.ingest(resolved, text)
     # A document is born inside its generation: ingest stamped it with the
     # generation that embedded it, so the fresh row is never stale.
     return DocumentRead.of(document, await service.chunk_count(document.id), stale=False)
@@ -192,10 +154,7 @@ async def delete_document(document_id: UUID, service: ServiceDep) -> None:
 
     Raise HTTP 404 for an absent or unowned document.
     """
-    try:
-        await service.delete_document(document_id)
-    except NotFoundError:
-        raise HTTPException(status_code=404, detail="document not found") from None
+    await service.delete_document(document_id)
 
 
 @router.get(
@@ -212,10 +171,7 @@ async def list_document_chunks(document_id: UUID, service: ServiceDep) -> list[C
 
     Raise HTTP 404 for an absent or unowned document.
     """
-    try:
-        chunks = await service.list_document_chunks(document_id)
-    except NotFoundError:
-        raise HTTPException(status_code=404, detail="document not found") from None
+    chunks = await service.list_document_chunks(document_id)
     return [
         ChunkRead(
             id=chunk.id,
@@ -258,19 +214,7 @@ async def reembed(service: EmbeddingServiceDep) -> ReembedAccepted:
     user's own switch refuses the same way before the lane: the coded
     ``ai-disabled`` 409, no job row.
     """
-    try:
-        job = await service.enqueue_reembed()
-    except NotConfiguredError as error:
-        raise HTTPException(status_code=409, detail=error.payload()) from None
-    except SetupRequiredError:
-        raise HTTPException(status_code=409, detail="setup required") from None
-    except NothingStaleError:
-        raise HTTPException(status_code=409, detail="nothing to re-embed") from None
-    except JobLaneBusyError as busy:
-        raise HTTPException(
-            status_code=409,
-            detail=coded(ErrorCode.JOB_LANE_BUSY, job_id=str(busy.job.id)),
-        ) from None
+    job = await service.enqueue_reembed()
     return ReembedAccepted(job_id=job.id)
 
 
@@ -287,15 +231,7 @@ async def reembed(service: EmbeddingServiceDep) -> ReembedAccepted:
     },
 )
 async def search(payload: SearchRequest, service: EmbeddingServiceDep) -> list[SearchHit]:
-    try:
-        hits = await service.search(payload.query, payload.limit)
-    except NotConfiguredError as error:
-        raise HTTPException(status_code=409, detail=error.payload()) from None
-    except EmbeddingMismatchError as error:
-        raise HTTPException(
-            status_code=409,
-            detail=coded(ErrorCode.EMBEDDING_MISMATCH, stored=error.stored, found=error.found),
-        ) from None
+    hits = await service.search(payload.query, payload.limit)
     return [
         SearchHit(
             chunk_id=hit.chunk_id,
@@ -342,27 +278,7 @@ async def start_extraction(
     from a different novel. Respond with HTTP 409 when setup is required, or
     when the novel's extraction lane holds work this request cannot reuse.
     """
-    try:
-        job = await service.enqueue_extraction(novel_id, payload.chapter_id)
-    except NotConfiguredError as error:
-        # No model serves the run: refuse before the lane, so no job lands.
-        raise HTTPException(status_code=409, detail=error.payload()) from None
-    except KeyUnavailableError as error:
-        # The row resolved but its key tier cannot produce the key; the
-        # message names the row, never the key.
-        raise HTTPException(
-            status_code=503,
-            detail=coded_detail(ErrorCode.KEY_UNAVAILABLE, str(error)),
-        ) from None
-    except NotFoundError:
-        raise HTTPException(status_code=404, detail="novel or chapter not found") from None
-    except JobLaneBusyError as busy:
-        raise HTTPException(
-            status_code=409,
-            detail=coded(ErrorCode.JOB_LANE_BUSY, job_id=str(busy.job.id)),
-        ) from None
-    except SetupRequiredError:
-        raise HTTPException(status_code=409, detail="setup required") from None
+    job = await service.enqueue_extraction(novel_id, payload.chapter_id)
     return ExtractionAccepted(job_id=job.id)
 
 
@@ -386,10 +302,7 @@ async def list_entities(
 
     Raise HTTP 404 for an absent or unowned novel.
     """
-    try:
-        entities = await service.list_entities(novel_id, type=type, tag=tag, q=q)
-    except NotFoundError:
-        raise HTTPException(status_code=404, detail="novel not found") from None
+    entities = await service.list_entities(novel_id, type=type, tag=tag, q=q)
     return [EntityRead.model_validate(entity) for entity in entities]
 
 
@@ -410,10 +323,7 @@ async def list_suggestions(
 
     Return them oldest first; raise HTTP 404 for an absent or unowned novel.
     """
-    try:
-        suggestions = await service.list_suggestions(novel_id, status)
-    except NotFoundError:
-        raise HTTPException(status_code=404, detail="novel not found") from None
+    suggestions = await service.list_suggestions(novel_id, status)
     return [SuggestionRead.model_validate(suggestion) for suggestion in suggestions]
 
 
@@ -437,17 +347,7 @@ async def accept_suggestion(suggestion_id: UUID, service: ServiceDep) -> AcceptR
     and no ledger keeps them. Raise HTTP 404 for an absent or unowned
     suggestion, or HTTP 409 for an already reviewed suggestion.
     """
-    try:
-        entity, skipped = await service.accept_suggestion(suggestion_id)
-    except NotFoundError:
-        raise HTTPException(status_code=404, detail="suggestion not found") from None
-    except AlreadyReviewedError:
-        raise HTTPException(status_code=409, detail="suggestion already reviewed") from None
-    except RelationExistsError:
-        # The edge insert's race backstop: a duplicate cannot survive the
-        # dedupe, but if the unique constraint catches one anyway, the answer
-        # is add_relation's — the conflict, not a crash.
-        raise HTTPException(status_code=409, detail="this relation exists already") from None
+    entity, skipped = await service.accept_suggestion(suggestion_id)
     return AcceptRead(
         entity=EntityRead.model_validate(entity),
         skipped_relations=[
@@ -471,12 +371,7 @@ async def discard_suggestion(suggestion_id: UUID, service: ServiceDep) -> Sugges
     Return the suggestion; raise HTTP 404 for an absent or unowned suggestion,
     or HTTP 409 for an already reviewed suggestion.
     """
-    try:
-        suggestion = await service.discard_suggestion(suggestion_id)
-    except NotFoundError:
-        raise HTTPException(status_code=404, detail="suggestion not found") from None
-    except AlreadyReviewedError:
-        raise HTTPException(status_code=409, detail="suggestion already reviewed") from None
+    suggestion = await service.discard_suggestion(suggestion_id)
     return SuggestionRead.model_validate(suggestion)
 
 
@@ -510,27 +405,7 @@ async def start_consistency(novel_id: UUID, service: ServiceDep) -> ConsistencyA
     HTTP 404 names an absent or unowned novel. Raise HTTP 409 if setup is
     required, or while the novel's check lane holds a running job.
     """
-    try:
-        job = await service.enqueue_consistency(novel_id)
-    except NotConfiguredError as error:
-        # No model serves the run: refuse before the lane, so no job lands.
-        raise HTTPException(status_code=409, detail=error.payload()) from None
-    except KeyUnavailableError as error:
-        # The row resolved but its key tier cannot produce the key; the
-        # message names the row, never the key.
-        raise HTTPException(
-            status_code=503,
-            detail=coded_detail(ErrorCode.KEY_UNAVAILABLE, str(error)),
-        ) from None
-    except NotFoundError:
-        raise HTTPException(status_code=404, detail="novel not found") from None
-    except JobLaneBusyError as busy:
-        raise HTTPException(
-            status_code=409,
-            detail=coded(ErrorCode.JOB_LANE_BUSY, job_id=str(busy.job.id)),
-        ) from None
-    except SetupRequiredError:
-        raise HTTPException(status_code=409, detail="setup required") from None
+    job = await service.enqueue_consistency(novel_id)
     return ConsistencyAccepted(job_id=job.id)
 
 
@@ -552,10 +427,7 @@ async def list_findings(
     Return them oldest first, each with its evidence composed; raise HTTP 404
     for an absent or unowned novel.
     """
-    try:
-        findings = await service.list_findings(novel_id, status)
-    except NotFoundError:
-        raise HTTPException(status_code=404, detail="novel not found") from None
+    findings = await service.list_findings(novel_id, status)
     return list(findings)
 
 
@@ -573,12 +445,7 @@ async def acknowledge_finding(finding_id: UUID, service: ServiceDep) -> FindingR
     Return the composed read; raise HTTP 404 for an absent or unowned finding,
     or HTTP 409 for an already reviewed finding.
     """
-    try:
-        finding = await service.acknowledge_finding(finding_id)
-    except NotFoundError:
-        raise HTTPException(status_code=404, detail="finding not found") from None
-    except FindingAlreadyReviewedError:
-        raise HTTPException(status_code=409, detail="finding already reviewed") from None
+    finding = await service.acknowledge_finding(finding_id)
     return finding
 
 
@@ -595,12 +462,7 @@ async def dismiss_finding(finding_id: UUID, service: ServiceDep) -> FindingRead:
 
     Raise HTTP 404 for an absent or unowned finding, or HTTP 409 if already reviewed.
     """
-    try:
-        finding = await service.dismiss_finding(finding_id)
-    except NotFoundError:
-        raise HTTPException(status_code=404, detail="finding not found") from None
-    except FindingAlreadyReviewedError:
-        raise HTTPException(status_code=409, detail="finding already reviewed") from None
+    finding = await service.dismiss_finding(finding_id)
     return finding
 
 
@@ -626,39 +488,7 @@ async def create_entity(payload: EntityCreate, service: ServiceDep) -> EntityRea
     the novel (``relation-target-invalid``, naming the row), or a duplicate
     line (``relation-duplicate``).
     """
-    try:
-        entity = await service.create_entity(payload)
-    except NotFoundError:
-        raise HTTPException(
-            status_code=404, detail=coded_detail(ErrorCode.NOT_FOUND, "novel not found")
-        ) from None
-    except RelationLimitError as error:
-        raise HTTPException(
-            status_code=422,
-            detail=coded_detail(ErrorCode.RELATION_LIMIT, str(error), row=error.row),
-        ) from None
-    except InvalidEntityUpdateError as error:
-        raise HTTPException(
-            status_code=422,
-            detail=coded_detail(ErrorCode.ENTITY_INVALID, str(error), field=error.field),
-        ) from None
-    except InvalidRelationError as error:
-        raise HTTPException(
-            status_code=422,
-            detail=coded_detail(
-                ErrorCode.ENTITY_INVALID, f"relation type: {error}", field="relation type"
-            ),
-        ) from None
-    except RelationTargetInvalidError as error:
-        raise HTTPException(
-            status_code=422,
-            detail=coded_detail(ErrorCode.RELATION_TARGET_INVALID, str(error), row=error.index),
-        ) from None
-    except RelationExistsError as error:
-        raise HTTPException(
-            status_code=422,
-            detail=coded_detail(ErrorCode.RELATION_DUPLICATE, str(error), row=error.row),
-        ) from None
+    entity = await service.create_entity(payload)
     return EntityRead.model_validate(entity)
 
 
@@ -668,8 +498,8 @@ async def create_entity(payload: EntityCreate, service: ServiceDep) -> EntityRea
     responses={
         404: {"model": KnowledgeErrorRead, "description": "Entity not found"},
         422: {
-            "model": KnowledgeValidationBody | KnowledgeErrorRead,
-            "description": "A framework field list or a refusal sentence",
+            "model": KnowledgeValidationBody | EntityInvalidRefusalBody,
+            "description": "A framework field list or a coded entity-invalid refusal",
         },
         500: {"description": "A server fault answers 500, with no body the client reads"},
     },
@@ -681,12 +511,7 @@ async def update_entity(entity_id: UUID, payload: EntityUpdate, service: Service
     HTTP 422 for an invalid name, type, alias or tag — a null content
     clears the body.
     """
-    try:
-        entity = await service.update_entity(entity_id, payload)
-    except NotFoundError:
-        raise HTTPException(status_code=404, detail="entity not found") from None
-    except InvalidEntityUpdateError as error:
-        raise HTTPException(status_code=422, detail=str(error)) from None
+    entity = await service.update_entity(entity_id, payload)
     return EntityRead.model_validate(entity)
 
 
@@ -704,10 +529,7 @@ async def delete_entity(entity_id: UUID, service: ServiceDep) -> None:
 
     Raise HTTP 404 for an absent or unowned entity.
     """
-    try:
-        await service.delete_entity(entity_id)
-    except NotFoundError:
-        raise HTTPException(status_code=404, detail="entity not found") from None
+    await service.delete_entity(entity_id)
 
 
 @router.get(
@@ -724,10 +546,7 @@ async def list_novel_relations(novel_id: UUID, service: ServiceDep) -> list[Rela
 
     Raise HTTP 404 for an absent or unowned novel.
     """
-    try:
-        relations = await service.novel_relations(novel_id)
-    except NotFoundError:
-        raise HTTPException(status_code=404, detail="novel not found") from None
+    relations = await service.novel_relations(novel_id)
     return [RelationRead.model_validate(relation) for relation in relations]
 
 
@@ -742,10 +561,7 @@ async def list_relations(entity_id: UUID, service: ServiceDep) -> list[RelationR
     Raise HTTP 404 for an absent or unowned entity — another user's rows
     are the same absence, including their edges.
     """
-    try:
-        relations = await service.entity_relations(entity_id)
-    except NotFoundError:
-        raise HTTPException(status_code=404, detail="entity not found") from None
+    relations = await service.entity_relations(entity_id)
     return [RelationRead.model_validate(relation) for relation in relations]
 
 
@@ -772,21 +588,9 @@ async def add_relation(
     type (``entity-invalid``, the create endpoint's own shape), or HTTP 409
     when this exact edge carries the type already.
     """
-    try:
-        relation = await service.add_relation(
-            entity_id, payload.to_entity_id, payload.relation_type, payload.note
-        )
-    except NotFoundError:
-        raise HTTPException(status_code=404, detail="entity not found") from None
-    except InvalidRelationError as error:
-        raise HTTPException(
-            status_code=422,
-            detail=coded_detail(
-                ErrorCode.ENTITY_INVALID, f"relation type: {error}", field="relation type"
-            ),
-        ) from None
-    except RelationExistsError:
-        raise HTTPException(status_code=409, detail="this relation exists already") from None
+    relation = await service.add_relation(
+        entity_id, payload.to_entity_id, payload.relation_type, payload.note
+    )
     return RelationRead.model_validate(relation)
 
 
@@ -812,19 +616,7 @@ async def update_relation(
     endpoint's own shape), or HTTP 409 when the new type would duplicate the
     edge's sibling.
     """
-    try:
-        relation = await service.update_relation(relation_id, payload)
-    except NotFoundError:
-        raise HTTPException(status_code=404, detail="relation not found") from None
-    except InvalidRelationError as error:
-        raise HTTPException(
-            status_code=422,
-            detail=coded_detail(
-                ErrorCode.ENTITY_INVALID, f"relation type: {error}", field="relation type"
-            ),
-        ) from None
-    except RelationExistsError:
-        raise HTTPException(status_code=409, detail="this relation exists already") from None
+    relation = await service.update_relation(relation_id, payload)
     return RelationRead.model_validate(relation)
 
 
@@ -838,10 +630,7 @@ async def delete_relation(relation_id: UUID, service: ServiceDep) -> None:
 
     Raise HTTP 404 for an absent or unowned edge.
     """
-    try:
-        await service.delete_relation(relation_id)
-    except NotFoundError:
-        raise HTTPException(status_code=404, detail="relation not found") from None
+    await service.delete_relation(relation_id)
 
 
 @router.post(
@@ -864,14 +653,5 @@ async def merge_entity(entity_id: UUID, payload: EntityMerge, service: ServiceDe
     Return the folded target; raise HTTP 404 if either entity is absent or
     unowned, or HTTP 422 for a self-merge or a target in another novel.
     """
-    try:
-        target = await service.merge_entities(entity_id, payload.target_id)
-    except NotFoundError:
-        raise HTTPException(status_code=404, detail="entity not found") from None
-    except SelfMergeError:
-        raise HTTPException(status_code=422, detail="an entity cannot merge into itself") from None
-    except CrossNovelMergeError:
-        raise HTTPException(
-            status_code=422, detail="an entity cannot merge into another novel's entity"
-        ) from None
+    target = await service.merge_entities(entity_id, payload.target_id)
     return EntityRead.model_validate(target)

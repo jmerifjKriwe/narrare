@@ -63,7 +63,7 @@ from app.kernel.embeddings import (
 )
 from app.kernel.embeddings.state import REEMBED_JOB_KIND, EmbeddingState
 from app.kernel.embeddings.state import embedding_state as read_embedding_state
-from app.kernel.errors import ErrorCode, NotConfiguredError
+from app.kernel.errors import CodedError, DomainError, ErrorCode, NotConfiguredError, coded_detail
 from app.kernel.jobs import (
     Job,
     JobLaneBusyError,
@@ -84,95 +84,185 @@ MAX_LABEL_LENGTH = 200
 """The width an alias or tag may carry, the name column's own limit."""
 
 
-class EmptyDocumentError(Exception):
+class EmptyDocumentError(CodedError):
     """The upload carries no text to embed."""
 
+    status = 422
+    code = ErrorCode.DOCUMENT_EMPTY
 
-class DocumentTooLargeError(Exception):
+    def __init__(self, message: str = "document is empty") -> None:
+        super().__init__(message)
+
+
+class DocumentTooLargeError(DomainError):
     """The upload is larger than MAX_UPLOAD_BYTES."""
 
+    status = 413
 
-class NothingStaleError(Exception):
+    def __init__(self, message: str = "document too large") -> None:
+        super().__init__(message)
+
+
+class NothingStaleError(DomainError):
     """Every document already sits inside the active generation; there is
     nothing for the re-embed job to move."""
 
+    status = 409
 
-class NotFoundError(Exception):
-    """The row does not exist or belongs to another user; the two are one answer."""
+    def __init__(self, message: str = "nothing to re-embed") -> None:
+        super().__init__(message)
 
 
-class AlreadyReviewedError(Exception):
+class NotFoundError(DomainError):
+    """The row does not exist or belongs to another user; the two are one answer.
+
+    The message is the resource sentence the surface answers — ``document
+    not found``, ``novel not found``, ``entity not found`` …; the default keeps a
+    bare raise honest.
+    """
+
+    status = 404
+
+    def __init__(self, message: str = "not found") -> None:
+        super().__init__(message)
+
+
+class NovelNotFoundError(CodedError):
+    """An entity create names an absent or unowned novel: this door's 404
+    is the coded ``not-found`` refusal its schema declares, where the novel
+    list doors answer the plain sentence."""
+
+    status = 404
+    code = ErrorCode.NOT_FOUND
+
+    def __init__(self, message: str = "novel not found") -> None:
+        super().__init__(message)
+
+
+class AlreadyReviewedError(DomainError):
     """The suggestion was accepted or discarded before; review is exactly-once."""
 
+    status = 409
 
-class FindingAlreadyReviewedError(Exception):
+    def __init__(self, message: str = "suggestion already reviewed") -> None:
+        super().__init__(message)
+
+
+class FindingAlreadyReviewedError(DomainError):
     """The finding was acknowledged or dismissed before; review is exactly-once."""
 
+    status = 409
 
-class InvalidEntityUpdateError(ValueError):
+    def __init__(self, message: str = "finding already reviewed") -> None:
+        super().__init__(message)
+
+
+class InvalidEntityUpdateError(CodedError, ValueError):
     """The update breaks the entity contract: a blank or over-long name, a
     type outside the extraction vocabulary, or a blank or over-long alias
     or tag. ``field`` names which one, so the surface can mark it."""
+
+    status = 422
+    code = ErrorCode.ENTITY_INVALID
 
     def __init__(self, message: str, *, field: str) -> None:
         super().__init__(message)
         self.field = field
 
+    def payload(self) -> dict[str, object]:
+        return coded_detail(self.code, str(self), field=self.field)
 
-class SelfMergeError(Exception):
+
+class SelfMergeError(DomainError):
     """The merge names its own source as the target; folding a row into
     itself is a no-op with a delete's blast radius, so it is refused."""
 
+    status = 422
 
-class CrossNovelMergeError(Exception):
+    def __init__(self, message: str = "an entity cannot merge into itself") -> None:
+        super().__init__(message)
+
+
+class CrossNovelMergeError(DomainError):
     """The merge names a target in another novel; a merge folds two entries
     of one story, so the relation is invalid — the target row is neither
     missing nor the caller's to discard."""
 
+    status = 422
 
-class InvalidRelationError(ValueError):
+    def __init__(self, message: str = "an entity cannot merge into another novel's entity") -> None:
+        super().__init__(message)
+
+
+class InvalidRelationError(CodedError, ValueError):
     """The relation breaks its contract: a blank or over-long relation_type."""
 
+    status = 422
+    code = ErrorCode.ENTITY_INVALID
 
-class RelationExistsError(Exception):
+    def payload(self) -> dict[str, object]:
+        return coded_detail(self.code, f"relation type: {self}", field="relation type")
+
+
+class RelationExistsError(DomainError):
     """The same directed edge between the same two rows already carries
-    this relation_type; the edge, not the wording, is the duplicate.
+    this relation_type; the edge, not the wording, is the duplicate."""
 
-    ``row`` is the duplicate line's index in a create's sent list, or None
-    when the refusal is the sibling routes' status-only 409.
-    """
+    status = 409
 
-    def __init__(self, row: int | None = None) -> None:
-        super().__init__(
-            "this relation exists already"
-            if row is None
-            else f"relation row {row} duplicates an earlier relation"
-        )
+    def __init__(self, message: str = "this relation exists already") -> None:
+        super().__init__(message)
+
+
+class DuplicateRelationRowError(CodedError):
+    """A create's relation line repeats an earlier line: ``row`` is the
+    duplicate line's index in the sent list."""
+
+    status = 422
+    code = ErrorCode.RELATION_DUPLICATE
+
+    def __init__(self, row: int) -> None:
+        super().__init__(f"relation row {row} duplicates an earlier relation")
         self.row = row
 
+    def payload(self) -> dict[str, object]:
+        return coded_detail(self.code, str(self), row=self.row)
 
-class RelationLimitError(ValueError):
+
+class RelationLimitError(CodedError, ValueError):
     """A create carries more relation lines than ``MAX_RELATIONS``.
 
     ``row`` is the first line over the bound, in the request list's
     indexing, so the answer can name the row the writer has to remove.
     """
 
+    status = 422
+    code = ErrorCode.RELATION_LIMIT
+
     def __init__(self, row: int) -> None:
         super().__init__(f"a create carries at most {MAX_RELATIONS} relation lines")
         self.row = row
 
+    def payload(self) -> dict[str, object]:
+        return coded_detail(self.code, str(self), row=self.row)
 
-class RelationTargetInvalidError(ValueError):
+
+class RelationTargetInvalidError(CodedError, ValueError):
     """A create's relation line names an entity outside the novel.
 
     ``index`` is the refused line's position in the request's list, so the
     answer can name the row the writer has to correct.
     """
 
+    status = 422
+    code = ErrorCode.RELATION_TARGET_INVALID
+
     def __init__(self, index: int) -> None:
         super().__init__(f"relation row {index} names an entity outside the novel")
         self.index = index
+
+    def payload(self) -> dict[str, object]:
+        return coded_detail(self.code, str(self), row=self.index)
 
 
 class _EndsMovedError(Exception):
@@ -340,7 +430,7 @@ class KnowledgeService:
         """
         document = await self.documents.get(document_id)
         if document is None:
-            raise NotFoundError
+            raise NotFoundError("document not found")
         await self.documents.delete(document)
         await self.session.commit()
 
@@ -353,7 +443,7 @@ class KnowledgeService:
         for an absent or unowned document.
         """
         if await self.documents.get(document_id) is None:
-            raise NotFoundError
+            raise NotFoundError("document not found")
         return await self.chunks.of_document(document_id)
 
     async def search(self, query: str, limit: int) -> Sequence[Passage]:
@@ -412,7 +502,7 @@ class KnowledgeService:
             subjects={},
         )
 
-    async def _own_novel(self, novel_id: UUID) -> Novel:
+    async def _own_novel(self, novel_id: UUID, message: str = "novel not found") -> Novel:
         """The novel or NotFoundError — every list below answers per novel.
 
         Reading the novel through the kernel models is the sanctioned seam:
@@ -422,7 +512,7 @@ class KnowledgeService:
             select(Novel).where(Novel.id == novel_id, Novel.user_id == self.user_id)
         )
         if novel is None:
-            raise NotFoundError
+            raise NotFoundError(message)
         return novel
 
     async def enqueue_extraction(self, novel_id: UUID, chapter_id: UUID) -> Job:
@@ -455,7 +545,7 @@ class KnowledgeService:
         # cannot work never lands. The handler repeats the check as the race
         # guard for a provider removed between enqueue and run.
         await require_provider(self.session, self.user_id, "knowledge.extract-entities")
-        await self._own_novel(novel_id)
+        await self._own_novel(novel_id, message="novel or chapter not found")
         chapter = await self.session.scalar(
             select(Chapter).where(
                 Chapter.id == chapter_id,
@@ -464,7 +554,7 @@ class KnowledgeService:
             )
         )
         if chapter is None:
-            raise NotFoundError
+            raise NotFoundError("novel or chapter not found")
         subject = str(chapter_id)
         return await self._enqueue_once(
             KIND,
@@ -651,7 +741,7 @@ class KnowledgeService:
         source = ends.get(entity.id)
         target = ends.get(to_entity_id)
         if source is None or target is None or target.novel_id != source.novel_id:
-            raise NotFoundError
+            raise NotFoundError("entity not found")
         checked = _validate_relation_type(relation_type)
         if await self.relations.edge(source.id, target.id, checked) is not None:
             raise RelationExistsError
@@ -680,7 +770,7 @@ class KnowledgeService:
         """
         suggestion = await self.suggestions.locked(suggestion_id)
         if suggestion is None:
-            raise NotFoundError
+            raise NotFoundError("suggestion not found")
         if suggestion.status != PENDING:
             raise AlreadyReviewedError
         entity = await self._create_entity_row(
@@ -781,7 +871,7 @@ class KnowledgeService:
         """
         suggestion = await self.suggestions.locked(suggestion_id)
         if suggestion is None:
-            raise NotFoundError
+            raise NotFoundError("suggestion not found")
         if suggestion.status != PENDING:
             raise AlreadyReviewedError
         suggestion.status = DISCARDED
@@ -888,7 +978,7 @@ class KnowledgeService:
         """
         finding = await self.findings.locked(finding_id)
         if finding is None:
-            raise NotFoundError
+            raise NotFoundError("finding not found")
         if finding.status != PENDING:
             raise FindingAlreadyReviewedError
         finding.status = ACKNOWLEDGED
@@ -904,7 +994,7 @@ class KnowledgeService:
         """
         finding = await self.findings.locked(finding_id)
         if finding is None:
-            raise NotFoundError
+            raise NotFoundError("finding not found")
         if finding.status != PENDING:
             raise FindingAlreadyReviewedError
         finding.status = DISMISSED
@@ -930,7 +1020,7 @@ class KnowledgeService:
         """
         entity = await self.entities.get(entity_id)
         if entity is None:
-            raise NotFoundError
+            raise NotFoundError("entity not found")
         provided = changes.model_fields_set
         # One field at a time, validate and carry together: the
         # assignments are in-memory until the single commit below, so a
@@ -968,7 +1058,7 @@ class KnowledgeService:
         """
         entity = await self.entities.get(entity_id)
         if entity is None:
-            raise NotFoundError
+            raise NotFoundError("entity not found")
         await self.entities.delete(entity)
         # the canon lost a row (D8): the deletion is a write to the book
         await touch_novel(self.session, self.user_id, entity.novel_id)
@@ -990,7 +1080,7 @@ class KnowledgeService:
         """
         entity = await self.entities.get(entity_id)
         if entity is None:
-            raise NotFoundError
+            raise NotFoundError("entity not found")
         return await self.relations.list_for_entity(entity_id)
 
     async def create_entity(self, payload: EntityCreate) -> Entity:
@@ -1003,15 +1093,18 @@ class KnowledgeService:
         back with it. Duplicate names are allowed (the graph can merge them);
         the dialog warns without blocking.
 
-        Commit and return the entity. Raise NotFoundError for an absent or
-        unowned novel — including one deleted between the ownership check and
-        the row's flush — InvalidEntityUpdateError for an invalid name, type,
-        alias or tag, RelationLimitError for more than MAX_RELATIONS lines,
-        InvalidRelationError for a blank or over-long relation type,
+        Commit and return the entity. Raise NovelNotFoundError for an absent
+        or unowned novel — including one deleted between the ownership check
+        and the row's flush — InvalidEntityUpdateError for an invalid name,
+        type, alias or tag, RelationLimitError for more than MAX_RELATIONS
+        lines, InvalidRelationError for a blank or over-long relation type,
         RelationTargetInvalidError for a line outside the novel, or
-        RelationExistsError for a duplicate line.
+        DuplicateRelationRowError for a duplicate line.
         """
-        await self._own_novel(payload.novel_id)
+        try:
+            await self._own_novel(payload.novel_id)
+        except NotFoundError:
+            raise NovelNotFoundError from None
         if len(payload.relations) > MAX_RELATIONS:
             raise RelationLimitError(MAX_RELATIONS)
         try:
@@ -1028,7 +1121,7 @@ class KnowledgeService:
             # the foreign key answers as the scoped absence, not a 500.
             await self.session.rollback()
             if getattr(error.orig, "sqlstate", None) == FOREIGN_KEY_VIOLATION:
-                raise NotFoundError from None
+                raise NovelNotFoundError from None
             raise
         # Every end the create will touch is locked once, ascending, before
         # the first line. Per line, the ascending rule is only local: lines
@@ -1048,7 +1141,7 @@ class KnowledgeService:
                     # or folded away before the create reached it.
                     raise RelationTargetInvalidError(index) from None
                 except RelationExistsError as error:
-                    raise RelationExistsError(index) from error
+                    raise DuplicateRelationRowError(index) from error
                 except IntegrityError as error:
                     # The unique violation is the concurrent create of the
                     # same edge — both hold the ends key-share, compatible —
@@ -1058,9 +1151,9 @@ class KnowledgeService:
                     if getattr(error.orig, "sqlstate", None) == FOREIGN_KEY_VIOLATION:
                         raise RelationTargetInvalidError(index) from None
                     if getattr(error.orig, "sqlstate", None) == UNIQUE_VIOLATION:
-                        raise RelationExistsError(index) from None
+                        raise DuplicateRelationRowError(index) from None
                     raise
-        except InvalidRelationError, RelationTargetInvalidError, RelationExistsError:
+        except InvalidRelationError, RelationTargetInvalidError, DuplicateRelationRowError:
             await self.session.rollback()
             raise
         # the canon gained a row and its edges (D8): the book was written in
@@ -1086,7 +1179,7 @@ class KnowledgeService:
         """
         entity = await self.entities.get(entity_id)
         if entity is None:
-            raise NotFoundError
+            raise NotFoundError("entity not found")
         try:
             relation = await self._place_relation(entity, to_entity_id, relation_type, note)
         except IntegrityError as error:
@@ -1101,7 +1194,7 @@ class KnowledgeService:
             await self.session.rollback()
             if getattr(error.orig, "sqlstate", None) == UNIQUE_VIOLATION:
                 raise RelationExistsError from None
-            raise NotFoundError from None
+            raise NotFoundError("entity not found") from None
         # the canon gained an edge (D8): the book was written in
         await touch_novel(self.session, self.user_id, entity.novel_id)
         await self.session.commit()
@@ -1128,7 +1221,7 @@ class KnowledgeService:
         # the new source cannot flush onto an unguarded row.
         relation = await self._relation_under_lock(relation_id)
         if relation is None:
-            raise NotFoundError
+            raise NotFoundError("relation not found")
         # The edge's novel, from either end: an edge joins one story —
         # add_relation enforces it at birth and a merge cannot cross
         # novels — so the from-end's row answers for the whole edge. Read
@@ -1176,7 +1269,7 @@ class KnowledgeService:
         # under a stale read.
         relation = await self._relation_under_lock(relation_id)
         if relation is None:
-            raise NotFoundError
+            raise NotFoundError("relation not found")
         # Either end names the edge's novel (see update_relation): the
         # canon is about to lose an edge (D8), and the book was written in.
         end = await self.entities.get(relation.from_entity_id)
@@ -1246,7 +1339,7 @@ class KnowledgeService:
         second = await self.entities.locked(second_id)
         source, target = (first, second) if source_id == first_id else (second, first)
         if source is None or target is None:
-            raise NotFoundError
+            raise NotFoundError("entity not found")
         if target.novel_id != source.novel_id:
             raise CrossNovelMergeError
 

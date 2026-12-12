@@ -876,12 +876,12 @@ class InterviewService:
                 if resolved is None:
                     raise NotConfiguredError(ErrorCode.LLM_NOT_CONFIGURED)
                 if isinstance(resolved, AiDisabled):
-                    # The user's own switch, not a missing model: the router's
-                    # coded 409 names it, and no call ran.
+                    # The user's own switch, not a missing model: the central
+                    # handler's coded 409 names it, and no call ran.
                     raise NotConfiguredError(ErrorCode.AI_DISABLED)
             except NotConfiguredError:
-                # A missing model is the router's coded 409, not the generic
-                # 502: the writer can fix it in Settings, and no call ran.
+                # A missing model answers the central handler's coded 409, not
+                # the generic 502: the writer can fix it in Settings, and no call ran.
                 raise
             except Exception as error:
                 raise ProviderUnavailableError(str(error)) from None

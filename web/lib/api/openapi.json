@@ -9461,14 +9461,14 @@
                       "$ref": "#/components/schemas/KnowledgeValidationBody"
                     },
                     {
-                      "$ref": "#/components/schemas/KnowledgeErrorRead"
+                      "$ref": "#/components/schemas/EntityInvalidRefusalBody"
                     }
                   ],
                   "title": "Response 422 Update Entity Api Knowledge Entities  Entity Id  Patch"
                 }
               }
             },
-            "description": "A framework field list or a refusal sentence"
+            "description": "A framework field list or a coded entity-invalid refusal"
           },
           "500": {
             "description": "A server fault answers 500, with no body the client reads"

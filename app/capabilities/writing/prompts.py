@@ -581,7 +581,7 @@ async def _assemble_live(context: LiveTestContext) -> AssembledContext:
         model=context.resolved.model,
         render_novel_id=context.novel_id,
     )
-    chapter = await service.get_chapter(scene.chapter_id)
+    chapter = await service.get_chapter(scene.chapter_id, message="scene not found")
     novel = await service.novels.get(chapter.novel_id)
     facts = {"chapter": chapter.title}
     if novel is not None:

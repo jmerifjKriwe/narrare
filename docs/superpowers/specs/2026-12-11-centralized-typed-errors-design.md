@@ -225,6 +225,8 @@ Every exception class whose current router translations vary across routes, carr
 
 Exactly four endpoints/groups change response shape; all other ~190+ sites keep byte-identical status, body, and headers:
 
+> **Scope note:** "exactly four" scopes to router-translated endpoints. Two latent internal conversions also change their answer, where BASE answered with an unhandled 500 and HEAD answers centrally: the writing prompts live-assembly `NotFoundError` (`writing/prompts.py:584`, `_assemble_live` re-reading the scene's chapter; now 404 `scene not found`) and the knowledge accept-suggestion `InvalidRelationError` (`knowledge/service.py:834`, `_resolve_proposals` validating a proposed relation type; now 422). Neither was translated by a router at BASE, so neither counts among the four.
+
 1. **`settings` `KeyUnavailableError` (`GET /api/settings/providers/{id}/models`, `GET /api/settings/tasks`, `GET /api/settings/driver`):**
    - Before: `502 {"detail": "<sentence>"}`
    - After: `503 {"detail": {"code": "key-unavailable", "detail": "<sentence>"}}`

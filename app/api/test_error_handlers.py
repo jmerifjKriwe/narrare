@@ -6,6 +6,9 @@ custom header, a flat body — while a non-domain exception propagates as a
 500 instead of being dressed up as a domain refusal.
 """
 
+import ast
+from pathlib import Path
+
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -197,3 +200,192 @@ def test_a_non_domain_error_propagates_as_a_500() -> None:
     client = TestClient(_app(), raise_server_exceptions=False)
     response = client.get("/boom")
     assert response.status_code == 500
+
+
+# ---------------------------------------------------------------------------
+# Router anti-regression gate (Spec 5.7 item 3)
+#
+# Rule, stated narrowly: a violation is an ExceptHandler in a scanned
+# router whose caught type names a DomainError/CodedError descendant
+# (resolved statically, see _domain_error_names, plus any per-file import
+# alias of a domain name) and whose handler subtree
+# constructs HTTPException (by imported name, alias, or attribute).
+# Direct guards outside any except block (upload size, blank title,
+# job-not-found) and the Spec 5.6 local catches -- SSE/streaming handlers
+# that build StreamingResponse frames, and non-domain catches such as the
+# prompts live-test first-token except Exception -- construct no such
+# pairing and must not trip the gate. No file is allow-listed.
+# ---------------------------------------------------------------------------
+
+_APP_DIR = Path(__file__).resolve().parents[1]
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+
+
+def _scanned_routers() -> list[Path]:
+    return [
+        *sorted((_APP_DIR / "capabilities").glob("*/router.py")),
+        _APP_DIR / "kernel" / "embeddings" / "dependency.py",
+        _APP_DIR / "kernel" / "updates" / "router.py",
+    ]
+
+
+def _base_names(node: ast.expr) -> set[str]:
+    names: set[str] = set()
+    for sub in ast.walk(node):
+        if isinstance(sub, ast.Name):
+            names.add(sub.id)
+        elif isinstance(sub, ast.Attribute):
+            names.add(sub.attr)
+    return names
+
+
+def _domain_error_names() -> set[str]:
+    definitions: list[tuple[str, set[str]]] = []
+    for path in sorted(_APP_DIR.rglob("*.py")):
+        if "tests" in path.parts or path.name.startswith("test_"):
+            continue
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.ClassDef):
+                bases: set[str] = set()
+                for base in node.bases:
+                    bases |= _base_names(base)
+                definitions.append((node.name, bases))
+    names = {"DomainError", "CodedError"}
+    changed = True
+    while changed:
+        changed = False
+        for class_name, bases in definitions:
+            if class_name not in names and bases & names:
+                names.add(class_name)
+                changed = True
+    return names
+
+
+def _http_exception_names(tree: ast.Module) -> set[str]:
+    names = {"HTTPException"}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.module in {
+            "fastapi",
+            "starlette",
+            "starlette.exceptions",
+        }:
+            for alias in node.names:
+                if alias.name == "HTTPException":
+                    names.add(alias.asname or alias.name)
+    return names
+
+
+def _domain_alias_names(tree: ast.Module, domain_names: set[str]) -> set[str]:
+    names: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom):
+            for alias in node.names:
+                if alias.asname is not None and alias.name in domain_names:
+                    names.add(alias.asname)
+    return names
+
+
+def _is_http_exception_call(node: ast.Call, names: set[str]) -> bool:
+    if isinstance(node.func, ast.Name):
+        return node.func.id in names
+    return isinstance(node.func, ast.Attribute) and node.func.attr == "HTTPException"
+
+
+def _translation_violations(
+    tree: ast.Module, domain_names: set[str], *, source: str = "<router>"
+) -> list[str]:
+    http_names = _http_exception_names(tree)
+    effective_domain = domain_names | _domain_alias_names(tree, domain_names)
+    violations: list[str] = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.ExceptHandler) or node.type is None:
+            continue
+        caught = _base_names(node.type) & effective_domain
+        if not caught:
+            continue
+        for sub in ast.walk(node):
+            if isinstance(sub, ast.Call) and _is_http_exception_call(sub, http_names):
+                violations.append(
+                    f"{source}:{node.lineno}: except {', '.join(sorted(caught))} "
+                    f"constructs HTTPException at line {sub.lineno}"
+                )
+    return violations
+
+
+def test_no_router_translates_a_domain_error() -> None:
+    capability_routers = sorted((_APP_DIR / "capabilities").glob("*/router.py"))
+    assert capability_routers, "the anti-regression gate scanned no capability routers"
+    scanned = _scanned_routers()
+    assert scanned, "the anti-regression gate scanned no routers - its scope is broken"
+    for path in scanned:
+        assert path.is_file(), f"scanned router missing from the tree: {path}"
+    domain_names = _domain_error_names()
+    assert {
+        "DomainError",
+        "CodedError",
+        "NotConfiguredError",
+        "NotFoundError",
+        "KeyUnavailableError",
+    } <= domain_names
+    violations: list[str] = []
+    for path in scanned:
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        violations.extend(
+            _translation_violations(tree, domain_names, source=str(path.relative_to(_REPO_ROOT)))
+        )
+    assert not violations, (
+        "routers must not hand-translate a DomainError into HTTPException; "
+        "let it propagate to the central handler:\n" + "\n".join(violations)
+    )
+
+
+def test_the_gate_flags_a_synthetic_domain_translation() -> None:
+    domain_names = {"DomainError", "CodedError", "NotFoundError", "KeyUnavailableError"}
+    translated = ast.parse(
+        "\n".join(
+            [
+                "try:",
+                "    raise NotFoundError('missing')",
+                "except NotFoundError:",
+                "    raise HTTPException(status_code=404, detail='missing')",
+            ]
+        )
+    )
+    assert _translation_violations(translated, domain_names)
+
+    aliased = ast.parse(
+        "\n".join(
+            [
+                "from app.capabilities.knowledge.service import NotFoundError as MissingEntity",
+                "try:",
+                "    raise MissingEntity('missing')",
+                "except MissingEntity:",
+                "    raise HTTPException(status_code=404, detail='missing')",
+            ]
+        )
+    )
+    assert _translation_violations(aliased, domain_names)
+
+    streamed = ast.parse(
+        "\n".join(
+            [
+                "try:",
+                "    resolve()",
+                "except KeyUnavailableError:",
+                "    return StreamingResponse('event: error')",
+            ]
+        )
+    )
+    assert _translation_violations(streamed, domain_names) == []
+
+    non_domain = ast.parse(
+        "\n".join(
+            [
+                "try:",
+                "    first = await anext(events)",
+                "except Exception:",
+                "    raise HTTPException(status_code=502, detail='failed')",
+            ]
+        )
+    )
+    assert _translation_violations(non_domain, domain_names) == []
