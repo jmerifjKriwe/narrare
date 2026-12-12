@@ -11,6 +11,7 @@
  * client is mocked at its module boundary — the request's truth is the
  * backend's and the E2E's.
  */
+import { Suspense, type ComponentType, type ReactNode } from "react";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
 import { cleanup, configure, render, screen, waitFor } from "@testing-library/react";
@@ -35,11 +36,21 @@ vi.mock("./ShelfPage", () => ({ ShelfPage: () => <p>shelf placeholder</p> }));
 // The workspace's face, mocked for the same reason (W4 Task 11): this file
 // pins the gate, WorkspacePage.test pins the page.
 vi.mock("./WorkspacePage", () => ({ WorkspacePage: () => <p>workspace placeholder</p> }));
+// The dock faces, mocked at their module boundaries for the same reason:
+// the factories' lazy loaders resolve to these modules, so rendering a
+// factory route's component proves which face it mounts without loading
+// the real docks (their contracts live in their own test files).
+vi.mock("./LoreGraphDock", () => ({ LoreGraphDock: () => <p>lore dock face</p> }));
+vi.mock("./chat/ChatDock", () => ({
+  ChatDock: () => <p>chat dock face</p>,
+  ChatHost: ({ children }: { children?: ReactNode }) => <>{children}</>,
+}));
 // The statistics page's face, mocked for the same reason (Task 4):
 // this file pins the gate, StatisticsPage.test pins the page.
 vi.mock("./StatisticsPage", () => ({ StatisticsPage: () => <p>statistics placeholder</p> }));
 
 import { capabilityRoutes } from "@shell/lib/generated/routes";
+import { dockRoutes, workspaceRoute } from "./routes";
 import { t } from "@shell/lib/i18n";
 import { queryClient } from "@shell/lib/query";
 import { rootRoute } from "@shell/routes/__root";
@@ -146,6 +157,53 @@ describe("the /novels/$novelId workspace gate (W4 Task 11)", () => {
     ).toBeTruthy();
     expect(router.state.location.pathname).toBe("/setup");
     expect(screen.queryByText("workspace placeholder")).toBeNull();
+  });
+});
+
+describe("the workspace dock factories", () => {
+  it("the lore factory mounts at lore under the workspace route and keeps a named entity selection", async () => {
+    const route = dockRoutes[0](workspaceRoute);
+    const options = route.options as unknown as {
+      path: string;
+      getParentRoute: () => unknown;
+      component: ComponentType;
+      validateSearch?: (search: Record<string, unknown>) => unknown;
+    };
+    expect(options.path).toBe("lore");
+    expect(options.getParentRoute()).toBe(workspaceRoute);
+    // The component is a React.lazy wrapper (routes.tsx), never the inner
+    // component itself — identity is proven by resolving it through
+    // Suspense to the mocked LoreGraphDock face.
+    const LoreFace = options.component;
+    render(
+      <Suspense fallback={<p>loading dock face</p>}>
+        <LoreFace />
+      </Suspense>,
+    );
+    expect(await screen.findByText("lore dock face")).toBeTruthy();
+    const validateSearch = options.validateSearch;
+    expect(validateSearch?.({ entity: "Mira" })).toEqual({ entity: "Mira" });
+    expect(validateSearch?.({ entity: "" })).toEqual({});
+    expect(validateSearch?.({ entity: 42 })).toEqual({});
+    expect(validateSearch?.({})).toEqual({});
+  });
+
+  it("the narratrix factory mounts the free chat at narratrix under the workspace route", async () => {
+    const route = dockRoutes[1](workspaceRoute);
+    const options = route.options as unknown as {
+      path: string;
+      getParentRoute: () => unknown;
+      component: ComponentType;
+    };
+    expect(options.path).toBe("narratrix");
+    expect(options.getParentRoute()).toBe(workspaceRoute);
+    const ChatFace = options.component;
+    render(
+      <Suspense fallback={<p>loading dock face</p>}>
+        <ChatFace />
+      </Suspense>,
+    );
+    expect(await screen.findByText("chat dock face")).toBeTruthy();
   });
 });
 describe("the /statistics gate", () => {

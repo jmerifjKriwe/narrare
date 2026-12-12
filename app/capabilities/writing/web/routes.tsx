@@ -15,6 +15,10 @@ const WorkspacePage = lazy(async () => {
   const page = await import("./WorkspacePage");
   return { default: page.WorkspacePage };
 });
+const ChatDock = lazy(async () => {
+  const face = await import("./chat/ChatDock");
+  return { default: face.ChatDock };
+});
 const StatisticsPage = lazy(async () => {
   const page = await import("./StatisticsPage");
   return { default: page.StatisticsPage };
@@ -92,10 +96,11 @@ const statisticsRoute = createRoute({
 // capability may itself export a dock — factories, never an import of the
 // workspace route (rule 1); the generated table passes the workspace route
 // in, the one place the two sides meet. Path "lore" mounts the Lore &
-// Graph face in this workspace's own dock column (#870); the generated
-// dock registry picks the row up from this export alone, beside the
-// knowledge capability's own dock. The `entity` search param is the
-// face's selection — a neighbour chip rewrites it, nothing local does.
+// Graph face in this workspace's own dock column (#870); path "narratrix"
+// mounts the free chat beside it. The generated dock registry picks one
+// row per factory up from this export alone, beside the knowledge
+// capability's own dock. The `entity` search param is the lore face's
+// selection — a neighbour chip rewrites it, nothing local does.
 export const dockRoutes = [
   <Parent extends AnyRoute>(parent: Parent) =>
     createRoute({
@@ -106,6 +111,12 @@ export const dockRoutes = [
         return typeof entity === "string" && entity !== "" ? { entity } : {};
       },
       component: LoreGraphDock,
+    }),
+  <Parent extends AnyRoute>(parent: Parent) =>
+    createRoute({
+      getParentRoute: () => parent,
+      path: "narratrix",
+      component: ChatDock,
     }),
 ] as const;
 

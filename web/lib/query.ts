@@ -1823,7 +1823,7 @@ function invalidateNovelShelf(): void {
 //
 // The knowledge graph page hosts the first assistant session; chat owns the
 // wire. The key prefix is `["chat", …]`, so every read and every write of the
-// substrate shares one family: the list (`["chat", "sessions", novelId]`), one
+// substrate shares one family: the list (`["chat", "sessions", novelId, mode]`), one
 // session's transcript and draft (`["chat", "session", sessionId]`), and the
 // three mutations, each invalidating both on settle so a panel that was hidden
 // while the model answered reads the reply when it returns.
@@ -1854,19 +1854,24 @@ function invalidateAssistantSessions(): void {
 }
 
 /**
- * The novel's interviews: open first, then closed, newest first in each state.
- * A row carries the draft's name, never the proposal — opening a session reads
- * the transcript and the draft. The graph's door counts the open rows here,
- * and the panel's list groups them by the same `closed_at`.
+ * The novel's sessions of one mode: open first, then closed, newest first in
+ * each state. The mode is required and rides the key and the wire alike, so
+ * the interview's consumers (`knowledge.entity`) and the conversations list
+ * (`chat.free`) never share a cache entry — the server filters, not the
+ * face. A row carries the draft's name, never the proposal — opening a
+ * session reads the transcript and the draft; a free conversation's row
+ * carries its first question instead. The graph's door counts the open rows
+ * here, and the panel's list groups them by the same `closed_at`.
  */
 export function useAssistantSessionsQuery(
   novelId: string,
+  mode: string,
 ): UseQueryResult<AssistantSessionSummary[]> {
   return useQuery({
-    queryKey: ["chat", "sessions", novelId],
+    queryKey: ["chat", "sessions", novelId, mode],
     queryFn: async () => {
       const { data, error, response } = await client.GET("/api/chat/sessions", {
-        params: { query: { novel_id: novelId } },
+        params: { query: { novel_id: novelId, mode } },
       });
       if (!response.ok || !data) throw assistantFailure({ response, error });
       return data.items;

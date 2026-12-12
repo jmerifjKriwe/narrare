@@ -2703,3 +2703,53 @@ describe("the confirmed scene split — menu, atomic request, focus and one undo
     expect(await screen.findByTestId("scene-split-panel")).toBeTruthy();
   }, 25000);
 });
+
+describe("the chat door (Ctrl+J)", () => {
+  /** The door's chord at the page (jsdom's userAgent is no Mac, so Ctrl). */
+  async function pressChatKey(target: Document | Element = document) {
+    await act(async () => {});
+    fireEvent.keyDown(target, { key: "j", ctrlKey: true });
+  }
+
+  it("toggles to the narratrix dock and back, and stands down while typing or in zen", async () => {
+    const router = await renderWorkspace();
+    await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
+    const basePath = `/novels/${NOVEL_ID}`;
+
+    // On the desk it opens the dock.
+    await pressChatKey();
+    expect(await screen.findByTestId("chat-dock")).toBeTruthy();
+    await waitFor(() => expect(router.state.location.pathname).toBe(`${basePath}/narratrix`));
+
+    // While the writer types in a field (the chat composer itself), the
+    // chord stands down — it must not toggle the dock shut under her text.
+    // The negative waits a real beat (the positive toggle above needed
+    // waitFor to land), so a wrong navigation has its chance to show.
+    const composer = screen.getByLabelText(de["writing.chat.placeholder"]);
+    await act(async () => {});
+    fireEvent.keyDown(composer, { key: "j", ctrlKey: true });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    });
+    expect(router.state.location.pathname).toBe(`${basePath}/narratrix`);
+    expect(screen.getByTestId("chat-dock")).toBeTruthy();
+
+    // Pressed on the desk again it returns to the workspace base.
+    await pressChatKey();
+    await waitFor(() => expect(router.state.location.pathname).toBe(basePath));
+    await waitFor(() => expect(screen.queryByTestId("chat-dock")).toBeNull());
+
+    // In zen the room owns the desk: the chord stands down there too.
+    await pressZenKey("F9");
+    expect(await screen.findByRole("button", { name: de["writing.workspace.zen.exit"] })).toBeTruthy();
+    await pressChatKey();
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    });
+    expect(router.state.location.pathname).toBe(basePath);
+    expect(screen.queryByRole("button", { name: de["writing.workspace.zen.exit"] })).toBeTruthy();
+    expect(screen.queryByTestId("chat-dock")).toBeNull();
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(await screen.findByTestId("workspace-ribbon")).toBeTruthy();
+  }, 25000);
+});

@@ -35,6 +35,14 @@ The template declares it, the interview's contract requires it, and the fake
 dispatches on it — the one line that tells an interview from any other prompt.
 """
 
+PURPOSE_FREE_CHAT = "free-chat"
+"""The free chat's purpose: a conversational answer from the sources and the transcript.
+
+Like the interview's, the template declares it on its first line, the free
+chat's contract requires it, and the fake dispatches on it — onto the prose
+path, never a structured shape.
+"""
+
 TYPE_PREFIX = "TYPE: "
 SLOTS_PREFIX = "SLOTS: "
 RELATIONS_PREFIX = "RELATIONS: "
