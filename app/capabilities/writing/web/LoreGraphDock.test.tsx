@@ -32,11 +32,13 @@ vi.mock("@shell/lib/api/client", () => ({
 }));
 
 import type {
+  Chapter,
   Chunk,
   Entity,
   Hit,
   KnowledgeDocument,
   Relation,
+  Scene,
   ScenePassage,
 } from "@shell/lib/api/client";
 import { applyLocale } from "@shell/lib/locale";
@@ -101,6 +103,40 @@ let failRelations = false;
 
 const SCENE_ID = "22222222-2222-2222-2222-222222222222";
 
+function chapterRow(overrides: Partial<Chapter> = {}): Chapter {
+  return {
+    id: "c1",
+    novel_id: NOVEL_ID,
+    title: "Kapitel",
+    position: 0,
+    scene_count: 1,
+    target_words: null,
+    word_count: 0,
+    created_at: "2026-11-18T10:00:00Z",
+    updated_at: "2026-11-18T10:00:00Z",
+    ...overrides,
+  };
+}
+
+function sceneRow(overrides: Partial<Scene> = {}): Scene {
+  return {
+    id: SCENE_ID,
+    chapter_id: "c1",
+    title: "Szene",
+    body: "Prosa",
+    setting: null,
+    story_time: null,
+    position: 2,
+    word_count: 1,
+    body_version: "v-default",
+    created_at: "2026-11-18T10:00:00Z",
+    updated_at: "2026-11-18T10:00:00Z",
+    ...overrides,
+  };
+}
+
+let chapterQueue: Chapter[];
+let sceneQueue: Scene[];
 function passageRow(overrides: Partial<ScenePassage> = {}): ScenePassage {
   return {
     id: "sp-1",
@@ -244,6 +280,8 @@ beforeEach(() => {
   relationQueue = [...RELATIONS];
   failEntities = false;
   failRelations = false;
+  chapterQueue = [chapterRow()];
+  sceneQueue = [sceneRow()];
   passageQueue = [];
   passageList404 = false;
   documentQueue = [documentRow()];
@@ -281,6 +319,17 @@ beforeEach(() => {
       }
       if (path === "/api/knowledge/documents") {
         return reply.get(path, 200, documentQueue);
+      }
+      if (path === "/api/writing/novels/{novel_id}/chapters") {
+        return reply.get(path, 200, chapterQueue);
+      }
+      if (path === "/api/writing/chapters/{chapter_id}/scenes") {
+        const chapterId = init?.params?.path?.chapter_id;
+        return reply.get(
+          path,
+          200,
+          sceneQueue.filter((scene) => scene.chapter_id === chapterId),
+        );
       }
       if (path === "/api/knowledge/documents/{document_id}/chunks") {
         const documentId = init?.params?.path?.document_id;
@@ -950,6 +999,11 @@ describe("the detach confirm removes only the link", () => {
     const dialog = await screen.findByRole("alertdialog");
     expect(dialog.textContent).toContain("Field Notes");
     expect(dialog.textContent).toContain("Ein langer Abschnitt");
+    // The dialog names the scene it detaches from - its written-out
+    // label (K1-S2, Kapitel 1, Szene 2), never the raw scene id.
+    expect(dialog.textContent).toContain("K1-S2");
+    expect(dialog.textContent).toContain("Kapitel 1, Szene 2");
+    expect(dialog.textContent).not.toContain(SCENE_ID);
     fireEvent.keyDown(document, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     expect(api.DELETE).not.toHaveBeenCalled();

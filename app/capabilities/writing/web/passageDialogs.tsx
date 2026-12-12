@@ -400,11 +400,16 @@ export function PassagePickerDialog({
  *  focused; the scrim does not dismiss. */
 export function DetachPassageDialog({
   sceneId,
+  sceneLabel,
   passage,
   openerId,
   onClose,
 }: {
   sceneId: string;
+  /** The scene's written-out label (its code and chapter/scene words),
+   *  threaded from the dock face — the confirm names both sides of the
+   *  link it removes, never the raw scene id. */
+  sceneLabel: string;
   passage: ScenePassage;
   openerId: string;
   onClose: () => void;
@@ -448,7 +453,10 @@ export function DetachPassageDialog({
           {t("writing.loreDock.passageDetachTitle")}
         </h2>
         <p id={bodyId} className="mt-0.5 text-meta leading-snug text-muted">
-          {t("writing.loreDock.passageDetachBody", { title: passage.document_title })}
+          {t("writing.loreDock.passageDetachBody", {
+            title: passage.document_title,
+            scene: sceneLabel,
+          })}
         </p>
         <p className="mt-1 text-meta leading-snug text-foreground">
           {passageExcerpt(passage.text)}

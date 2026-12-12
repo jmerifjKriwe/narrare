@@ -319,6 +319,8 @@ def test_the_lore_graph_tab_centres_the_entity_and_opens_the_graph(
     confirm_dialog = page.get_by_role("alertdialog")
     expect(confirm_dialog).to_be_visible()
     expect(confirm_dialog).to_contain_text(document_title)
+    # The confirm also names the scene by its written-out label.
+    expect(confirm_dialog).to_contain_text("K1-S2")
     confirm_dialog.get_by_role("button", name=t("writing.workspace.crud.cancel")).click()
     expect(confirm_dialog).to_be_hidden()
     expect(passage_chip).to_be_visible()

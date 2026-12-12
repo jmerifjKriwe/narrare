@@ -34,6 +34,7 @@ import { useId, useMemo, useState } from "react";
 import type { Entity, ScenePassage } from "@shell/lib/api/client";
 import { useTranslation } from "@shell/lib/i18n";
 import {
+  useChaptersQuery,
   useEntitiesQuery,
   useNovelRelationsQuery,
   useScenePassagesQuery,
@@ -42,6 +43,12 @@ import { FOCUS } from "@shell/ui/card";
 import { Icon } from "@shell/ui/icons";
 
 import { DetachPassageDialog, PassagePickerDialog, passageExcerpt } from "./passageDialogs";
+import {
+  orderedSceneEntries,
+  sceneCodeNumbers,
+  scenesByChapterFrom,
+  useChapterScenes,
+} from "./workspace";
 
 const LORE_PATH = "/novels/$novelId/lore";
 const GRAPH_PATH = "/novels/$novelId/knowledge/graph";
@@ -162,6 +169,28 @@ export function LoreGraphDock() {
   const [detachTarget, setDetachTarget] = useState<ScenePassage | null>(null);
   const attachOpenerId = useId();
   const detachOpenerBase = useId();
+  // The target scene's written-out label for the detach confirm
+  // (#1312 fix round): resolved through the chapters/scenes reads the
+  // workspace already caches, only asked while a detach stands. The
+  // fallback speaks only when those reads have not answered — the raw
+  // scene id never reaches dialog copy.
+  const chapters = useChaptersQuery(novelId);
+  const chapterScenes = useChapterScenes(
+    detachTarget !== null ? (chapters.data ?? []) : [],
+  );
+  const targetEntry = orderedSceneEntries(
+    chapters.data ?? [],
+    scenesByChapterFrom(chapters.data ?? [], chapterScenes),
+  ).find((entry) => entry.scene.id === sceneId);
+  const targetCodes = targetEntry !== undefined ? sceneCodeNumbers(targetEntry) : null;
+  const sceneLabel =
+    targetCodes !== null
+      ? t("writing.workspace.sceneCode", targetCodes) +
+        " · " +
+        t("writing.workspace.tree.chapterLabel", { number: targetCodes.chapter }) +
+        ", " +
+        t("writing.workspace.tree.sceneWord", { number: targetCodes.scene })
+      : t("writing.loreDock.passageDetachSceneFallback");
 
   const entityList = entities.data ?? [];
   const centre: Entity | undefined = useMemo(() => {
@@ -442,6 +471,7 @@ export function LoreGraphDock() {
         {detachTarget !== null && sceneId !== undefined && (
           <DetachPassageDialog
             sceneId={sceneId}
+            sceneLabel={sceneLabel}
             passage={detachTarget}
             openerId={detachOpenerBase + "-" + detachTarget.id}
             onClose={() => setDetachTarget(null)}
