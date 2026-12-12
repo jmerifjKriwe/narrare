@@ -11836,6 +11836,16 @@
             },
             "description": "Successful Response"
           },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsErrorRead"
+                }
+              }
+            },
+            "description": "Profile not found"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -12039,6 +12049,16 @@
             },
             "description": "Successful Response"
           },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsErrorRead"
+                }
+              }
+            },
+            "description": "The catalog carries no such entry"
+          },
           "409": {
             "content": {
               "application/json": {
@@ -12053,11 +12073,19 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/SettingsValidationBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SettingsErrorRead"
+                    }
+                  ],
+                  "title": "Response 422 Download Embedding Model Api Settings Embedding Catalog  Entry Id  Download Post"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "A framework field list, or an unaccepted licence or unpinned entry"
           }
         },
         "summary": "Download Embedding Model",
@@ -12880,6 +12908,16 @@
           "204": {
             "description": "Successful Response"
           },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsErrorRead"
+                }
+              }
+            },
+            "description": "Provider not found"
+          },
           "409": {
             "content": {
               "application/json": {
@@ -13027,6 +13065,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsErrorRead"
+                }
+              }
+            },
+            "description": "Provider not found"
           },
           "409": {
             "content": {

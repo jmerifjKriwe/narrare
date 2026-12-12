@@ -8423,6 +8423,15 @@ export interface operations {
                     "application/json": components["schemas"]["AssignmentRead"];
                 };
             };
+            /** @description Profile not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsErrorRead"];
+                };
+            };
             /** @description A refused field list, or the coded output-profile conflict naming the model's known limit */
             422: {
                 headers: {
@@ -8574,6 +8583,15 @@ export interface operations {
                     "application/json": components["schemas"]["app__capabilities__settings__schemas__DownloadAccepted"];
                 };
             };
+            /** @description The catalog carries no such entry */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsErrorRead"];
+                };
+            };
             /** @description A download of the same entry already holds the lane */
             409: {
                 headers: {
@@ -8583,13 +8601,13 @@ export interface operations {
                     "application/json": components["schemas"]["app__capabilities__settings__schemas__JobLaneBusyBody"];
                 };
             };
-            /** @description Validation Error */
+            /** @description A framework field list, or an unaccepted licence or unpinned entry */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["SettingsValidationBody"] | components["schemas"]["SettingsErrorRead"];
                 };
             };
         };
@@ -9228,6 +9246,15 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Provider not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsErrorRead"];
+                };
+            };
             /** @description Models still point at the provider — guard or FK backstop refused */
             409: {
                 headers: {
@@ -9328,6 +9355,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": string[];
+                };
+            };
+            /** @description Provider not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsErrorRead"];
                 };
             };
             /** @description The provider has no endpoint to discover on */

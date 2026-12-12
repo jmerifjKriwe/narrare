@@ -624,6 +624,7 @@ async def update_provider(
     "/providers/{provider_id}",
     status_code=204,
     responses={
+        404: {"model": SettingsErrorRead, "description": "Provider not found"},
         409: {
             "model": ProviderHasModelsBody | ProviderHasModelsBackstopBody,
             "description": "Models still point at the provider — guard or FK backstop refused",
@@ -658,6 +659,7 @@ async def delete_provider(provider_id: UUID, service: ProviderServiceDep) -> Non
     "/providers/{provider_id}/models",
     response_model=list[str],
     responses={
+        404: {"model": SettingsErrorRead, "description": "Provider not found"},
         409: {
             "model": SettingsErrorRead,
             "description": "The provider has no endpoint to discover on",
@@ -704,6 +706,7 @@ async def list_assignments(service: ModelServiceDep) -> list[AssignmentRead]:
     "/assignments/{task_key}",
     response_model=AssignmentRead,
     responses={
+        404: {"model": SettingsErrorRead, "description": "Profile not found"},
         422: {
             "model": AssignmentRefusalsRead,
             "description": (
@@ -847,10 +850,15 @@ async def list_embedding_catalog(service: CatalogServiceDep) -> list[CatalogEntr
     response_model=DownloadAccepted,
     status_code=202,
     responses={
+        404: {"model": SettingsErrorRead, "description": "The catalog carries no such entry"},
         409: {
             "model": JobLaneBusyBody,
             "description": "A download of the same entry already holds the lane",
-        }
+        },
+        422: {
+            "model": SettingsValidationBody | SettingsErrorRead,
+            "description": "A framework field list, or an unaccepted licence or unpinned entry",
+        },
     },
 )
 async def download_embedding_model(
