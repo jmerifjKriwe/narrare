@@ -113,8 +113,8 @@ def test_the_drill_in_creates_a_plan_from_a_written_scene(page: Page, installed:
 
 def test_the_drill_in_links_a_plan_to_a_written_scene(page: Page, installed: Stack) -> None:
     """A planned-only plan links to the written scene through the dock's
-    picker: the save writes the scene id, and the row reads the manuscript's
-    title — the plan's own title gives way to it."""
+    picker: the save writes the scene id, the row displays the manuscript's
+    title, and the plan's own title stays in the stored row for an unlink."""
     novel = create_novel("Das Signal")
     novel_id = str(novel["id"])
     chapter = create_chapter(novel_id, "Ankunft")
@@ -134,6 +134,8 @@ def test_the_drill_in_links_a_plan_to_a_written_scene(page: Page, installed: Sta
 
     aggregate = read_scenes(novel_id, chapter_id)
     assert aggregate["scenes"][0]["scene_id"] == str(written["id"])
+    # The display rule never writes back: the plan's own title survives.
+    assert aggregate["scenes"][0]["title"] == "Plan ohne Szene"
     assert aggregate["counts"]["planned"] == 1
     assert aggregate["counts"]["planned_only"] == 0
 

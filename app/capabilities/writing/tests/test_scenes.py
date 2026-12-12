@@ -477,6 +477,24 @@ async def test_delete_advances_the_novel_timestamp() -> None:
     assert after > before
 
 
+async def test_delete_advances_the_chapter_timestamp() -> None:
+    """The chapter stamp is also planning's compare-and-swap: deleting a scene
+    nulls any plan's scene_id through the FK, so the stamp the dock holds must
+    move and the next save meets a conflict, not a 422 for the lost id."""
+    async with _client() as client:
+        novel_id = await _create_novel(client)
+        chapter_id = await _create_chapter(client, novel_id)
+        scenes = await _three_scenes(client, chapter_id)
+        before = datetime.fromisoformat(
+            (await client.get(f"/api/writing/chapters/{chapter_id}")).json()["updated_at"]
+        )
+        await client.delete(f"/api/writing/scenes/{scenes[1]['id']}")
+        after = datetime.fromisoformat(
+            (await client.get(f"/api/writing/chapters/{chapter_id}")).json()["updated_at"]
+        )
+    assert after > before
+
+
 async def test_the_last_scene_can_be_deleted_an_empty_chapter_is_real() -> None:
     """D16: an empty chapter is a real state — the last scene may go, and
     the chapter reads honestly at zero, never a refused delete."""

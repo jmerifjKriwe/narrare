@@ -6,7 +6,9 @@ share the user, chapter and position, their trimmed titles are equal and not
 blank, and the pairing is one-to-one on both sides. A duplicate, a partial
 match or a blank title stays unlinked — the writer resolves it, the backfill
 never guesses. It is frozen with revision ``9f2c7a1b4e60`` and must be treated
-as immutable after shipping: the migration imports it.
+as immutable after shipping: the revision carries its own copy of this SQL (a
+migration may not import capability code), and a drift-guard test keeps the
+two texts equal.
 """
 
 from sqlalchemy import TextClause, text

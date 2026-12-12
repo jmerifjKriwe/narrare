@@ -12,7 +12,33 @@ import pgvector.sqlalchemy  # pyright: ignore[reportUnusedImport]
 import sqlalchemy as sa  # pyright: ignore[reportUnusedImport]
 from alembic import op  # pyright: ignore[reportUnusedImport]
 
-from app.capabilities.planning.backfill import BACKFILL_SCENE_LINKS
+# The frozen backfill, inlined: a migration may not import application code
+# (the direction is kernel -> capability), and a revision must keep running
+# even when that code moves on. The tested statement lives at
+# app/capabilities/planning/backfill.py; a drift-guard test asserts the two
+# texts stay equal. Do not edit this SQL after shipping.
+BACKFILL_SCENE_LINKS_SQL = """
+    UPDATE scene_plans AS plan
+    SET scene_id = match.scene_id, link_source = 'backfill'
+    FROM (
+        SELECT candidate.plan_id, candidate.scene_id
+        FROM (
+            SELECT p.id AS plan_id, s.id AS scene_id,
+                   count(*) OVER (PARTITION BY p.id) AS plan_matches,
+                   count(*) OVER (PARTITION BY s.id) AS scene_matches
+            FROM scene_plans AS p
+            JOIN scenes AS s
+              ON s.chapter_id = p.chapter_id
+             AND s.position = p.position
+             AND s.user_id = p.user_id
+             AND btrim(s.title) = btrim(p.title)
+             AND btrim(p.title) <> ''
+            WHERE p.scene_id IS NULL
+        ) AS candidate
+        WHERE candidate.plan_matches = 1 AND candidate.scene_matches = 1
+    ) AS match
+    WHERE plan.id = match.plan_id
+    """
 
 revision: str = "9f2c7a1b4e60"
 down_revision: str | Sequence[str] | None = "eaf568b9ffc7"
@@ -44,7 +70,7 @@ def upgrade() -> None:
         ["id"],
         ondelete="SET NULL",
     )
-    op.execute(BACKFILL_SCENE_LINKS)
+    op.execute(sa.text(BACKFILL_SCENE_LINKS_SQL))
     # The temporary 'user' default only let the NOT NULL column be added to
     # existing rows; the backfill sets 'backfill' explicitly via its UPDATE,
     # and later writes state the source themselves.

@@ -1768,6 +1768,9 @@ describe("the manuscript scenes in the storyboard and the drill-in", () => {
     await waitFor(() => expect(api.PUT).toHaveBeenCalled());
     expect(savedScenes()[0].id).toBe("s-2-1");
     expect(savedScenes()[0].scene_id).toBe("m-2-1");
+    // Decision #11 is a display rule: the linked row showed the manuscript
+    // title, while the payload keeps the plan's own title for an unlink.
+    expect(savedScenes()[0].title).toBe("Plan ohne Szene");
   });
 
   it("the drill-in links an unplanned scene to an existing plan", async () => {
@@ -1796,6 +1799,9 @@ describe("the manuscript scenes in the storyboard and the drill-in", () => {
     await waitFor(() => expect(api.PUT).toHaveBeenCalled());
     expect(savedScenes()[0].id).toBe("s-2-1");
     expect(savedScenes()[0].scene_id).toBe("m-2-1");
+    // The row displays the manuscript title; the plan's own title survives
+    // in the payload, so an unlink can fall back to it.
+    expect(savedScenes()[0].title).toBe("Der geplante Ausfall");
   });
 
   it("confirming a backfill link clears the badge", async () => {
@@ -2025,6 +2031,53 @@ describe("the manuscript scenes in the storyboard and the drill-in", () => {
     // The title belongs to the manuscript: the form shows it, no input.
     expect(within(dialog).queryByLabelText(de["planning.storyboard.sceneTitleField"])).toBeNull();
     expect(within(dialog).getByText("Der Ausfall am Relais")).toBeTruthy();
+  });
+
+  it("keeps the plan's own title through a linked save and falls back to it on unlink", async () => {
+    setSignalAggregate(
+      [manuscriptRow("m-2-1", 1, "Der Ausfall am Relais")],
+      [planRow("c2", { id: "s-2-1", title: "Plan aus der Struktur", scene_id: "m-2-1" })],
+    );
+    const dock = await openSignalDock();
+    const linkedRow = (await within(dock).findAllByTestId("drill-in-scene"))[0];
+    expect(within(linkedRow).getByText(/Szene 2\.1: Der Ausfall am Relais/)).toBeTruthy();
+
+    // An ordinary content edit on the linked row: the PUT must keep the
+    // plan's title, not write the displayed manuscript title back.
+    fireEvent.click(within(linkedRow).getByRole("button", { name: de["planning.storyboard.editScene"] }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText(de["planning.storyboard.purpose"]), {
+      target: { value: "Nur Inhalt." },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: de["planning.crud.saveChanges"] }));
+    fireEvent.click(within(dock).getByRole("button", { name: de["planning.storyboard.saveAggregate"] }));
+    await waitFor(() => expect(api.PUT).toHaveBeenCalled());
+    expect(savedScenes()[0].title).toBe("Plan aus der Struktur");
+    expect(savedScenes()[0].scene_id).toBe("m-2-1");
+
+    // After the save settles, unlink: the display falls back to the plan's
+    // preserved title (the manuscript row stands unplanned beside it).
+    await waitFor(() =>
+      expect(
+        within(dock).queryByRole("button", { name: de["planning.storyboard.saveAggregate"] }),
+      ).toBeNull(),
+    );
+    const relinked = (await within(dock).findAllByTestId("drill-in-scene"))[0];
+    fireEvent.click(within(relinked).getByTestId("unlink-scene-s-2-1"));
+    const plannedOnly = (await within(dock).findAllByTestId("drill-in-scene"))[0];
+    expect(within(plannedOnly).getByText(/Plan aus der Struktur/)).toBeTruthy();
+
+    fireEvent.click(within(dock).getByRole("button", { name: de["planning.storyboard.saveAggregate"] }));
+    await waitFor(() => expect(api.PUT).toHaveBeenCalledTimes(2));
+    const calls = api.PUT.mock.calls.filter(
+      ([path, init]) =>
+        path === "/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes" &&
+        (init as { params?: { path?: { chapter_id?: string } } })?.params?.path?.chapter_id === "c2",
+    );
+    const last = (calls.at(-1)?.[1] as { body: { scenes: { title: string; scene_id?: string | null }[] } })
+      .body.scenes;
+    expect(last[0].title).toBe("Plan aus der Struktur");
+    expect(last[0].scene_id).toBeNull();
   });
 });
 

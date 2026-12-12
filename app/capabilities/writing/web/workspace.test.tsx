@@ -383,23 +383,31 @@ describe("rowsInOrder — the cache write an arrangement asks for", () => {
 });
 
 describe("the invalidation seams", () => {
-  it("a structure write asks the chapters, the novels family and the activity", () => {
+  it("a structure write asks the chapters, the novels family, the activity and the board", () => {
     const spy = vi.spyOn(queryClient, "invalidateQueries");
     invalidateStructureReads("n1");
     expect(spy).toHaveBeenCalledWith({ queryKey: ["chapters", "n1"] });
     expect(spy).toHaveBeenCalledWith({ queryKey: ["novels"] });
     expect(spy).toHaveBeenCalledWith({ queryKey: ["activity"] });
+    // Planning's board reads the same chapters; a shape change is visible
+    // there even when no chapter id is named (a created chapter).
+    expect(spy).toHaveBeenCalledWith({ queryKey: ["planning", "storyboard", "n1"] });
+    expect(spy).not.toHaveBeenCalledWith({ queryKey: ["planning", "scenes", "c1"] });
     expect(spy).not.toHaveBeenCalledWith({ queryKey: ["scenes", "c1"] });
     spy.mockRestore();
   });
 
-  it("a scene write asks the scene's list beside the structure family (Task 12's seam, unchanged)", () => {
+  it("a scene write asks the scene's list, the structure family and planning's aggregate and board", () => {
     const spy = vi.spyOn(queryClient, "invalidateQueries");
     invalidateSceneReads("c1", "n1");
     expect(spy).toHaveBeenCalledWith({ queryKey: ["scenes", "c1"] });
     expect(spy).toHaveBeenCalledWith({ queryKey: ["chapters", "n1"] });
     expect(spy).toHaveBeenCalledWith({ queryKey: ["novels"] });
     expect(spy).toHaveBeenCalledWith({ queryKey: ["activity"] });
+    // The manuscript edit planning would otherwise miss for its 30 s
+    // staleTime: the chapter's aggregate and the novel's board both move.
+    expect(spy).toHaveBeenCalledWith({ queryKey: ["planning", "scenes", "c1"] });
+    expect(spy).toHaveBeenCalledWith({ queryKey: ["planning", "storyboard", "n1"] });
     spy.mockRestore();
   });
 });
@@ -440,6 +448,7 @@ describe("the CRUD mutations", () => {
     expect(invalidated).toContainEqual(["chapters", "n1"]);
     expect(invalidated).toContainEqual(["novels"]);
     expect(invalidated).toContainEqual(["activity"]);
+    expect(invalidated).toContainEqual(["planning", "storyboard", "n1"]);
   });
 
   it("createScene posts the empty scene under its chapter and asks the scene family", async () => {
@@ -454,6 +463,8 @@ describe("the CRUD mutations", () => {
     expect(invalidated).toContainEqual(["chapters", "n1"]);
     expect(invalidated).toContainEqual(["novels"]);
     expect(invalidated).toContainEqual(["activity"]);
+    expect(invalidated).toContainEqual(["planning", "scenes", "c1"]);
+    expect(invalidated).toContainEqual(["planning", "storyboard", "n1"]);
   });
 
   it("updateChapter carries the title alone and asks the structure family", async () => {
@@ -466,6 +477,8 @@ describe("the CRUD mutations", () => {
     });
     expect(invalidated).toContainEqual(["chapters", "n1"]);
     expect(invalidated).toContainEqual(["novels"]);
+    expect(invalidated).toContainEqual(["planning", "scenes", "c1"]);
+    expect(invalidated).toContainEqual(["planning", "storyboard", "n1"]);
   });
 
   it("updateScene carries only the changed fields — a carried null clears a label", async () => {
@@ -482,6 +495,8 @@ describe("the CRUD mutations", () => {
     });
     expect(invalidated).toContainEqual(["scenes", "c1"]);
     expect(invalidated).toContainEqual(["chapters", "n1"]);
+    expect(invalidated).toContainEqual(["planning", "scenes", "c1"]);
+    expect(invalidated).toContainEqual(["planning", "storyboard", "n1"]);
   });
 
   it("deleteChapter removes the row, asks the structure family and retires the dead scene list", async () => {
@@ -495,6 +510,8 @@ describe("the CRUD mutations", () => {
     expect(invalidated).toContainEqual(["novels"]);
     expect(invalidated).toContainEqual(["activity"]);
     expect(removed).toContainEqual(["scenes", "c1"]);
+    expect(invalidated).toContainEqual(["planning", "scenes", "c1"]);
+    expect(invalidated).toContainEqual(["planning", "storyboard", "n1"]);
   });
 
   it("deleteScene is always allowed — the last scene leaves the chapter empty (D16)", async () => {
@@ -507,6 +524,8 @@ describe("the CRUD mutations", () => {
     expect(invalidated).toContainEqual(["scenes", "c1"]);
     expect(invalidated).toContainEqual(["chapters", "n1"]);
     expect(invalidated).toContainEqual(["activity"]);
+    expect(invalidated).toContainEqual(["planning", "scenes", "c1"]);
+    expect(invalidated).toContainEqual(["planning", "storyboard", "n1"]);
   });
 
   it("a refused create throws with its status and asks for nothing", async () => {
@@ -556,6 +575,8 @@ describe("the reorder mutations — the whole set or a 409 naming the stored ids
     });
     expect(invalidated).toContainEqual(["novels"]);
     expect(invalidated).toContainEqual(["activity"]);
+    // The board orders by the same chapter positions, so it refetches.
+    expect(invalidated).toContainEqual(["planning", "storyboard", "n1"]);
     // The optimistic order is what the 204 acknowledged — a chapters refetch
     // mid-unsaved-body is the state the save-side rule guards against.
     expect(invalidated).not.toContainEqual(["chapters", "n1"]);
@@ -571,6 +592,10 @@ describe("the reorder mutations — the whole set or a 409 naming the stored ids
     });
     expect(invalidated).toContainEqual(["novels"]);
     expect(invalidated).not.toContainEqual(["scenes", "c1"]);
+    // Planning reads the same scene order: its aggregate refetches, as does
+    // the board whose sync figures derive from the aggregate.
+    expect(invalidated).toContainEqual(["planning", "scenes", "c1"]);
+    expect(invalidated).toContainEqual(["planning", "storyboard", "n1"]);
   });
 
   it("a 409 carries the stored ids — the arrangement the client reverts to", async () => {

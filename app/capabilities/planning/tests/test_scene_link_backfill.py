@@ -7,6 +7,7 @@ decides instead of the backfill guessing. Each test stages the rows the way the
 old data has them (plans without a link), runs the SQL once, and reads back.
 """
 
+import importlib
 from typing import TYPE_CHECKING
 from uuid import UUID, uuid4
 
@@ -147,3 +148,17 @@ async def test_trimmed_titles_match() -> None:
 
         assert plans[0].scene_id == scene_id
         assert plans[0].link_source == "backfill"
+
+
+def test_the_revision_runs_the_statement_this_module_tests() -> None:
+    """The revision inlines its own frozen copy (a migration may not import
+    capability code); this guard keeps that copy and the tested statement
+    equal. Whitespace is normalized — only the SQL's words matter."""
+    revision = importlib.import_module(
+        "app.kernel.db.migrations.versions.9f2c7a1b4e60_link_scene_plans_to_written_scenes"
+    )
+
+    def normalize(sql: object) -> str:
+        return " ".join(str(sql).split())
+
+    assert normalize(revision.BACKFILL_SCENE_LINKS_SQL) == normalize(BACKFILL_SCENE_LINKS)

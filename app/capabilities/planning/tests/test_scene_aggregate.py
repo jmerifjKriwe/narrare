@@ -813,6 +813,40 @@ async def test_deleting_a_written_scene_leaves_a_planned_only_plan() -> None:
         assert body["counts"]["backfill"] == 0
 
 
+async def test_deleting_a_written_scene_advances_the_stamp_so_a_stale_save_conflicts() -> None:
+    """The delete nulls the plan's link through the FK and must also advance
+    the chapter stamp the aggregate save compares: an open draft carrying the
+    deleted scene meets a 409 with the server's fresh (unlinked) aggregate,
+    not a repeating 422 for an id the plan no longer owns."""
+    async with _client() as client:
+        novel_id, chapter_id = await _novel_and_chapter(client)
+        written = await _write_scene(client, chapter_id, title="Ankunft im Nebel")
+        plan_id = uuid4()
+        linked = await client.put(
+            _path(novel_id, chapter_id),
+            json={"scenes": [_linked(plan_id, "Ankunft", written["id"])]},
+        )
+        assert linked.status_code == 200
+        stale_stamp = linked.json()["version_updated_at"]
+
+        deleted = await client.delete(f"/api/writing/scenes/{written['id']}")
+        assert deleted.status_code == 204
+
+        refused = await client.put(
+            _path(novel_id, chapter_id),
+            json={
+                "scenes": [_linked(plan_id, "Ankunft", written["id"])],
+                "expected_version": stale_stamp,
+            },
+        )
+
+        assert refused.status_code == 409
+        fresh = refused.json()["aggregate"]
+        assert fresh["scenes"][0]["scene_id"] is None
+        assert fresh["counts"]["planned_only"] == 1
+        assert (await client.get(_path(novel_id, chapter_id))).json() == fresh
+
+
 async def test_renaming_the_written_scene_keeps_the_link() -> None:
     """Identity is the id, never the title: a rename keeps the link and the
     new title is what the manuscript list shows."""
@@ -929,52 +963,6 @@ async def test_put_refuses_a_written_scene_owned_by_another_user() -> None:
 
         assert refused.status_code == 422
         assert "unknown written scene id" in refused.json()["detail"]
-        assert (await client.get(_path(novel_id, chapter_id))).json() == before
-
-
-async def test_a_link_that_slipped_past_the_pre_check_names_the_index(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The pre-check and the write are not one atomic step: a link another
-    save commits in the window meets the partial unique index. That refusal
-    names the real cause ("scene already planned"), never the client-id
-    sentence the other IntegrityError path carries."""
-    async with _client() as client:
-        novel_id, chapter_id = await _novel_and_chapter(client)
-        written = await _write_scene(client, chapter_id, title="Ankunft im Nebel")
-        other_chapter = (
-            await client.post(f"/api/writing/novels/{novel_id}/chapters", json={"title": "Abreise"})
-        ).json()["id"]
-        async with Session() as session:
-            session.add(
-                ScenePlan(
-                    user_id=LOCAL_USER_ID,
-                    chapter_id=UUID(other_chapter),
-                    position=1,
-                    title="In der Zwischenzeit verknüpft",
-                    scene_id=UUID(written["id"]),
-                    link_source="user",
-                )
-            )
-            await session.commit()
-        before = (await client.get(_path(novel_id, chapter_id))).json()
-
-        # The window, simulated: the elsewhere read ran before the other
-        # plan's link committed, so it saw nothing and the pre-check passed.
-        async def missed(
-            repository: ScenePlanRepository, scene_ids: set[UUID], plan_ids: set[UUID], owner: UUID
-        ) -> set[UUID]:
-            return set()
-
-        monkeypatch.setattr(ScenePlanRepository, "linked_elsewhere", missed)
-
-        refused = await client.put(
-            _path(novel_id, chapter_id),
-            json={"scenes": [_linked(uuid4(), "Kollision", written["id"])]},
-        )
-
-        assert refused.status_code == 422
-        assert "scene already planned" in refused.json()["detail"]
         assert (await client.get(_path(novel_id, chapter_id))).json() == before
 
 

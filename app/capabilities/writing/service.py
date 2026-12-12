@@ -1092,11 +1092,13 @@ class WritingService:
 
         Always allowed (D16): an empty chapter is a real state, so the last
         scene may go and the chapter reads honestly at zero. The delete, the
-        survivors' renumber and the novel's timestamp bump are one
-        transaction under the book's row lock, the one every append takes.
-        The renumber moves a position, never a "last written" — ``renumber``
-        pins each survivor's ``updated_at`` to itself, and the novel's row
-        advances (D8). The removed words count negative on today's activity
+        survivors' renumber, the chapter's stamp and the novel's timestamp
+        bump are one transaction under the book's row lock, the one every
+        append takes. The renumber moves a position, never a "last written" —
+        ``renumber`` pins each survivor's ``updated_at`` to itself, while the
+        chapter advances: the FK's SET NULL unlinks any plan, so planning's
+        compare-and-swap must see the moved stamp and reload. The novel's row
+        advances too (D8). The removed words count negative on today's activity
         row, re-read under the lock so a concurrent save cannot stale the
         subtraction. Raise NotFoundError for an absent or unowned scene.
         """
@@ -1113,6 +1115,14 @@ class WritingService:
             raise NotFoundError
         survivors = await self.scenes.list_for_chapter(chapter_id)
         await self.scenes.renumber(chapter_id, [survivor.id for survivor in survivors])
+        # The chapter stamp is planning's compare-and-swap: the aggregate's
+        # `expected_version` and the dock's pre-read both read it. The delete
+        # nulls any plan's `scene_id` through the FK, so an open planning
+        # draft still carrying the removed scene must meet a moved stamp and
+        # reload (409), not the 422 an unchanged stamp would earn for the id
+        # it no longer owns. Assigning the loaded row flushes with this one
+        # commit; the survivors keep their own stamps above.
+        chapter.updated_at = datetime.now(UTC)
         await self.scenes.touch_novel(novel_id)
         if removed_words:
             await self.daily_words.add_words(novel_id, datetime.now(UTC).date(), -removed_words)

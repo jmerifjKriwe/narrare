@@ -79,32 +79,26 @@ function serialize(scenes: readonly SceneDraft[]): string {
 }
 
 /** The working copy from the server's rows: the PUT's own shape, position
- *  implied by the array (the server renumbers 1..N). A linked entry shows
- *  the written scene's title — the manuscript owns it; the plan's own title
- *  is the planned-only entry's.
+ *  implied by the array (the server renumbers 1..N). The draft title is
+ *  always the plan's own.
  *
- *  This is deliberate, not a slip: design Decision #11 says the scene title
- *  wins, so saving a linked row persists the manuscript title into the
- *  plan's own title. Do not "fix" it back to the plan title. */
+ *  Design Decision #11 is a DISPLAY rule: a linked entry shows the written
+ *  scene's manuscript title (derived through `manuscriptById`), while the
+ *  plan's title stays with the plan. Substituting the manuscript title here
+ *  would write it back through the PUT and permanently erase the plan's
+ *  word — and an unlink would keep a title the writer never planned. */
 function draftFrom(aggregate: SceneAggregate): SceneDraft[] {
-  const manuscriptTitles = new Map(
-    aggregate.manuscript_scenes.map((scene) => [scene.id, scene.title]),
-  );
-  return aggregate.scenes.map((scene) => {
-    const manuscriptTitle =
-      scene.scene_id === null ? undefined : manuscriptTitles.get(scene.scene_id);
-    return {
-      id: scene.id,
-      scene_id: scene.scene_id ?? null,
-      confirm_link: false,
-      title: manuscriptTitle ?? scene.title,
-      purpose: scene.purpose,
-      conflict: scene.conflict,
-      resolution: scene.resolution,
-      beats: [...scene.beats],
-      status: scene.status,
-    };
-  });
+  return aggregate.scenes.map((scene) => ({
+    id: scene.id,
+    scene_id: scene.scene_id ?? null,
+    confirm_link: false,
+    title: scene.title,
+    purpose: scene.purpose,
+    conflict: scene.conflict,
+    resolution: scene.resolution,
+    beats: [...scene.beats],
+    status: scene.status,
+  }));
 }
 
 /** One written scene of the chapter — the aggregate's manuscript row. */
@@ -199,6 +193,18 @@ export function SceneDrillIn({
     () => new Map((aggregate?.manuscript_scenes ?? []).map((scene) => [scene.id, scene])),
     [aggregate],
   );
+  /** The written scene's title for a linked row — undefined for a
+   *  planned-only row or a link the fan no longer lists. Display only. */
+  function manuscriptTitleOf(scene: SceneDraft): string | undefined {
+    if (scene.scene_id === null || scene.scene_id === undefined) return undefined;
+    return manuscriptById.get(scene.scene_id)?.title;
+  }
+  /** The title a row shows: a linked plan reads the written scene's title
+   *  (Decision #11 is a display rule), a planned-only row its own. The draft
+   *  keeps the plan's title throughout, so this never feeds the PUT. */
+  function displayTitleOf(scene: SceneDraft): string {
+    return sceneDisplayTitle(t, scene, manuscriptTitleOf(scene));
+  }
   // The written scenes no plan links — the dock speaks them as unplanned
   // rows, and their count never hides behind the plans.
   const linkedSceneIds = useMemo(
@@ -301,12 +307,9 @@ export function SceneDrillIn({
               ...scene,
               scene_id: sceneId,
               confirm_link: sceneId === null ? false : scene.confirm_link,
-              // A linked entry shows the manuscript's title at once — the
-              // refetch would only repeat it.
-              title:
-                sceneId === null
-                  ? scene.title
-                  : (manuscriptById.get(sceneId)?.title ?? scene.title),
+              // The plan's own title is untouched: the linked row's display
+              // derives the manuscript title, and an unlink falls back to
+              // the plan's preserved word.
             }
           : scene,
       ),
@@ -365,7 +368,7 @@ export function SceneDrillIn({
         {t("planning.storyboard.sceneLabel", {
           chapter: chapterNumber,
           position,
-          title: sceneDisplayTitle(t, scene),
+          title: displayTitleOf(scene),
         })}
       </span>
       <span className={`shrink-0 rounded-[var(--radius-control)] px-1.5 py-0.5 font-mono text-[11px] font-medium ${STATUS_CHIP[scene.status] ?? STATUS_CHIP.planned}`}>
@@ -787,7 +790,7 @@ export function SceneDrillIn({
           emptyKey="planning.storyboard.linkEmpty"
           options={plannedOnlyRows.map(({ scene }) => ({
             id: scene.id,
-            label: sceneDisplayTitle(t, scene),
+            label: displayTitleOf(scene),
           }))}
           onPick={(planId) => setRowSceneId(planId, linkPlanSceneId)}
           onClose={closeLinkDialogs}
@@ -803,6 +806,7 @@ export function SceneDrillIn({
         <SceneEditDialog
           scene={rows[editIndex]}
           titleLocked={rows[editIndex].scene_id !== null}
+          manuscriptTitle={manuscriptTitleOf(rows[editIndex])}
           openerId={`drill-scene-${rows[editIndex].id}-edit`}
           onClose={() => setEditIndex(null)}
           onApply={(fields) => {
@@ -814,6 +818,7 @@ export function SceneDrillIn({
       {removeIndex !== null && rows[removeIndex] !== undefined && (
         <RemoveSceneDialog
           scene={rows[removeIndex]}
+          manuscriptTitle={manuscriptTitleOf(rows[removeIndex])}
           openerId={`drill-scene-${rows[removeIndex].id}-remove`}
           onCancel={() => setRemoveIndex(null)}
           onRemoved={() => {

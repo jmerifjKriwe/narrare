@@ -470,6 +470,7 @@ interface SceneFormState {
 export function SceneEditDialog({
   scene,
   titleLocked,
+  manuscriptTitle,
   openerId,
   onClose,
   onApply,
@@ -478,6 +479,10 @@ export function SceneEditDialog({
   /** A linked row's title is the manuscript scene's: it is shown, never
    *  edited here — the plan's own title is not the entry's title. */
   titleLocked: boolean;
+  /** The written scene's title the locked field displays. Display only: the
+   *  form's own title stays the plan's and is what `onApply` returns, so a
+   *  save never writes the manuscript title into the plan. */
+  manuscriptTitle?: string;
   openerId: string;
   onClose: () => void;
   /** The answers land in the dock's working copy. */
@@ -505,8 +510,11 @@ export function SceneEditDialog({
   const purposeRef = useRef<HTMLTextAreaElement | null>(null);
   const headingId = useId();
   const suffix = useId();
+  // The locked field reads the manuscript's title; `form.title` remains the
+  // plan's own and is what the apply hands back unchanged.
+  const shownLockedTitle = manuscriptTitle ?? scene.title;
   const lockedTitle =
-    scene.title.trim() === "" ? t("planning.storyboard.untitledScene") : scene.title;
+    shownLockedTitle.trim() === "" ? t("planning.storyboard.untitledScene") : shownLockedTitle;
 
   return (
     <Modal
@@ -813,11 +821,18 @@ export function DiscardDraftDialog({
 
 // --- The scene remove -------------------------------------------------------
 
-/** The display title a scene carries on the dock: its own, or the
- *  placeholder an untitled scene reads — the confirm names the row it
- *  takes, never an empty string. */
-export function sceneDisplayTitle(t: ReturnType<typeof useTranslation>, scene: SceneDraft): string {
-  return scene.title.trim() === "" ? t("planning.storyboard.untitledScene") : scene.title;
+/** The display title a scene carries on the dock: a linked row's
+ *  manuscript title when the caller supplies it, else the plan's own — or
+ *  the placeholder an untitled scene reads. The confirm names the row it
+ *  takes, never an empty string. Display only; the draft keeps the plan's
+ *  title. */
+export function sceneDisplayTitle(
+  t: ReturnType<typeof useTranslation>,
+  scene: SceneDraft,
+  manuscriptTitle?: string,
+): string {
+  const title = manuscriptTitle ?? scene.title;
+  return title.trim() === "" ? t("planning.storyboard.untitledScene") : title;
 }
 
 /**
@@ -828,16 +843,20 @@ export function sceneDisplayTitle(t: ReturnType<typeof useTranslation>, scene: S
  */
 export function RemoveSceneDialog({
   scene,
+  manuscriptTitle,
   openerId,
   onCancel,
   onRemoved,
 }: {
   scene: SceneDraft;
+  /** The written scene's title a linked row displays; display only. */
+  manuscriptTitle?: string;
   openerId: string;
   onCancel: () => void;
   onRemoved: () => void;
 }) {
   const t = useTranslation();
+  const displayTitle = sceneDisplayTitle(t, scene, manuscriptTitle);
   const cancelRef = useRef<HTMLButtonElement | null>(null);
   const headingId = useId();
   const bodyId = useId();
@@ -862,7 +881,7 @@ export function RemoveSceneDialog({
           {t("planning.storyboard.deleteSceneTitle")}
         </h2>
         <p id={bodyId} className="mt-0.5 text-meta leading-snug text-muted">
-          {t("planning.storyboard.deleteSceneBody", { title: sceneDisplayTitle(t, scene) })}
+          {t("planning.storyboard.deleteSceneBody", { title: displayTitle })}
         </p>
       </div>
       <div className="flex items-center justify-center gap-2 pt-1">
