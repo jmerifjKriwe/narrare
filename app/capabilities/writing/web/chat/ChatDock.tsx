@@ -18,14 +18,26 @@ import { useTranslation } from "@shell/lib/i18n";
 import { FOCUS } from "@shell/ui/card";
 import { Icon } from "@shell/ui/icons";
 
+import type { SinkController } from "../workspace";
 import { chatFailureFace, type ChatController, type ChatSource } from "./chatState";
 import { CHAT_TEXT_MAX, useFreeChat } from "./useFreeChat";
 
 const ChatContext = createContext<ChatController | null>(null);
 
-/** The workspace-level host: owns the streaming state above the route. */
-export function ChatHost({ novelId, children }: { novelId: string; children: ReactNode }) {
-  const controller = useFreeChat(novelId);
+/** The workspace-level host: owns the streaming state above the route.
+ *  The page-owned sink controller rides this one context (stage 2, spec
+ *  8.2.4 — props cannot cross the lazy dock route), merged over
+ *  useFreeChat's controller; absent, the sink fields stay inert. */
+export function ChatHost({ novelId, sink, children }: { novelId: string; sink?: SinkController; children: ReactNode }) {
+  const base = useFreeChat(novelId);
+  const controller: ChatController = {
+    ...base,
+    sinkStanding: sink !== undefined && sink.proposal !== null,
+    sinkCanInsert: sink?.canInsert ?? false,
+    sinkCanReplace: sink?.canReplace ?? false,
+    sinkInsertAtCursor: (text: string) => sink?.propose("insert", text),
+    sinkReplaceSelection: (text: string) => sink?.propose("replace", text),
+  };
   return <ChatContext.Provider value={controller}>{children}</ChatContext.Provider>;
 }
 
@@ -64,11 +76,45 @@ export function ChatSources({ sources }: { sources: readonly ChatSource[] }) {
   );
 }
 
-/** The finished answer's actions — the stage-2 seam (spec §9). */
-export function ChatAnswerActions({ onRegenerate }: { onRegenerate: () => void }) {
+/** The finished answer's actions — the stage-2 seam (spec 8.1): the two
+ *  drawn sink doors beside »Neu generieren«, in drawn order and dress
+ *  (insert primary-filled, replace secondary-outlined, regenerate plain).
+ *  Callers never reach a door while a proposal stands: the showActions
+ *  gate in ChatDockView hides the whole row then. */
+export function ChatAnswerActions({
+  onRegenerate,
+  onInsertAtCursor,
+  onReplaceSelection,
+  canInsert,
+  canReplace,
+}: {
+  onRegenerate: () => void;
+  onInsertAtCursor: () => void;
+  onReplaceSelection: () => void;
+  canInsert: boolean;
+  canReplace: boolean;
+}) {
   const t = useTranslation();
   return (
     <div className="mt-1 flex flex-wrap items-center gap-1.5">
+      <button
+        type="button"
+        data-testid="chat-insert-at-cursor"
+        disabled={!canInsert}
+        onClick={onInsertAtCursor}
+        className={"rounded bg-primary px-2 py-1 text-[11px] font-semibold text-primary-foreground transition-colors hover:opacity-95 disabled:cursor-not-allowed disabled:bg-surface-container disabled:text-muted " + FOCUS}
+      >
+        {t("writing.chat.insertAtCursor")}
+      </button>
+      <button
+        type="button"
+        data-testid="chat-replace-selection"
+        disabled={!canReplace}
+        onClick={onReplaceSelection}
+        className={"rounded border border-rule bg-card px-2 py-1 text-[11px] font-semibold text-primary transition-colors hover:bg-surface-container-low disabled:cursor-not-allowed disabled:text-muted " + FOCUS}
+      >
+        {t("writing.chat.replaceSelection")}
+      </button>
       <button
         type="button"
         data-testid="chat-regenerate"
@@ -118,12 +164,20 @@ function StoredTurn({
   showSources,
   finishedSources,
   onRegenerate,
+  onInsertAtCursor,
+  onReplaceSelection,
+  canInsert,
+  canReplace,
 }: {
   turn: AssistantTurnRead;
   isLastAssistant: boolean;
   showSources: boolean;
   finishedSources: readonly ChatSource[] | null;
   onRegenerate: () => void;
+  onInsertAtCursor: (text: string) => void;
+  onReplaceSelection: (text: string) => void;
+  canInsert: boolean;
+  canReplace: boolean;
 }) {
   const t = useTranslation();
   if (turn.role === "user") return <UserBubble text={turn.text} createdAt={turn.created_at} />;
@@ -143,7 +197,13 @@ function StoredTurn({
           </div>
         )}
         {isLastAssistant && (
-          <ChatAnswerActions onRegenerate={onRegenerate} />
+          <ChatAnswerActions
+            onRegenerate={onRegenerate}
+            onInsertAtCursor={() => onInsertAtCursor(turn.text)}
+            onReplaceSelection={() => onReplaceSelection(turn.text)}
+            canInsert={canInsert}
+            canReplace={canReplace}
+          />
         )}
       </div>
     </div>
@@ -212,7 +272,7 @@ export function ChatDockView({ controller, onHide }: { controller: ChatControlle
     for (const turn of controller.turns) if (turn.role === "assistant") seq = turn.seq;
     return seq;
   })();
-  const showActions = !controller.ended && !streaming && !controller.busyElsewhere;
+  const showActions = !controller.ended && !streaming && !controller.busyElsewhere && !controller.sinkStanding;
   const showFinishedSources =
     controller.finishedAnswer !== null &&
     lastAssistantSeq !== null &&
@@ -268,6 +328,10 @@ export function ChatDockView({ controller, onHide }: { controller: ChatControlle
                 showSources={showFinishedSources && turn.seq === lastAssistantSeq}
                 finishedSources={controller.finishedAnswer?.sources ?? null}
                 onRegenerate={controller.regenerate}
+                onInsertAtCursor={controller.sinkInsertAtCursor}
+                onReplaceSelection={controller.sinkReplaceSelection}
+                canInsert={controller.sinkCanInsert}
+                canReplace={controller.sinkCanReplace}
               />
             ))}
 

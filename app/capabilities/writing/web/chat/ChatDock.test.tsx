@@ -92,6 +92,11 @@ function controller(overrides: Partial<ChatController> = {}): ChatController {
     sessionsFailed: false,
     retrySessions: vi.fn(),
     ended: false,
+    sinkStanding: false,
+    sinkCanInsert: true,
+    sinkCanReplace: false,
+    sinkInsertAtCursor: vi.fn(),
+    sinkReplaceSelection: vi.fn(),
     ...overrides,
   };
 }
@@ -306,6 +311,64 @@ describe("the stored transcript", () => {
   });
 });
 
+describe("the sink doors on the finished answer (stage 2, spec 8.1)", () => {
+  const pair = [
+    turn({ seq: 1, role: "user", text: "Frage?" }),
+    turn({ seq: 2, role: "assistant", text: "Gespeicherte Antwort" }),
+  ];
+
+  it("both doors stand beside Neu generieren in drawn order, replace disabled at an empty selection", () => {
+    render(<ChatDockView controller={controller({ turns: pair })} onHide={() => {}} />);
+    const insert = screen.getByTestId("chat-insert-at-cursor");
+    const replace = screen.getByTestId("chat-replace-selection");
+    const regenerate = screen.getByTestId("chat-regenerate");
+    expect(insert.textContent).toContain("Am Cursor einfügen");
+    expect(replace.textContent).toContain("Auswahl ersetzen");
+    expect(regenerate.textContent).toContain("Neu generieren");
+    expect(insert).toHaveProperty("disabled", false);
+    expect(replace).toHaveProperty("disabled", true);
+    const row = screen.getByTestId("chat-transcript").textContent ?? "";
+    const insertAt = row.indexOf("Am Cursor einfügen");
+    const replaceAt = row.indexOf("Auswahl ersetzen");
+    const regenerateAt = row.indexOf("Neu generieren");
+    expect(insertAt).toBeGreaterThanOrEqual(0);
+    expect(insertAt).toBeLessThan(replaceAt);
+    expect(replaceAt).toBeLessThan(regenerateAt);
+  });
+
+  it("replace enables with a selection; insert closes without a target", () => {
+    render(
+      <ChatDockView controller={controller({ turns: pair, sinkCanReplace: true })} onHide={() => {}} />,
+    );
+    expect(screen.getByTestId("chat-replace-selection")).toHaveProperty("disabled", false);
+    cleanup();
+    render(
+      <ChatDockView controller={controller({ turns: pair, sinkCanInsert: false })} onHide={() => {}} />,
+    );
+    expect(screen.getByTestId("chat-insert-at-cursor")).toHaveProperty("disabled", true);
+  });
+
+  it("door clicks call back with the finished answer's own text", () => {
+    const c = controller({
+      turns: pair,
+      sinkCanReplace: true,
+      sinkInsertAtCursor: vi.fn(),
+      sinkReplaceSelection: vi.fn(),
+    });
+    render(<ChatDockView controller={c} onHide={() => {}} />);
+    fireEvent.click(screen.getByTestId("chat-insert-at-cursor"));
+    expect(c.sinkInsertAtCursor).toHaveBeenCalledWith("Gespeicherte Antwort");
+    fireEvent.click(screen.getByTestId("chat-replace-selection"));
+    expect(c.sinkReplaceSelection).toHaveBeenCalledWith("Gespeicherte Antwort");
+  });
+
+  it("the whole actions row stands down while a proposal stands", () => {
+    render(<ChatDockView controller={controller({ turns: pair, sinkStanding: true })} onHide={() => {}} />);
+    expect(screen.queryByTestId("chat-regenerate")).toBeNull();
+    expect(screen.queryByTestId("chat-insert-at-cursor")).toBeNull();
+    expect(screen.queryByTestId("chat-replace-selection")).toBeNull();
+  });
+});
 describe("the ended conversation (read-only)", () => {
   it("stands behind its ended sentence: composer and send disabled, no regenerate", () => {
     render(
