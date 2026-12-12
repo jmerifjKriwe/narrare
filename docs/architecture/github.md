@@ -12,7 +12,7 @@ why each piece is shaped the way it is lives in the design spec, not here.
 | File | Triggers | Jobs | Blocks merge |
 | --- | --- | --- | --- |
 | `ci.yml` | `pull_request`, `push: main`, `workflow_dispatch` | `lint-types` (calls `_lint.yml`), `changes` (calls the `release-pr` composite action), `tests` (calls `_test.yml`), `frontend`, `sonar` (advisory, ADR-104 — not in `ci-required`), `build`, `video-check`, `e2e-suites` (matrix, calls `_e2e.yml`), `dependency-review` (PR only), `workflow-lint`, `ci-required` | yes — `ci-required` is one of the ruleset's two required checks |
-| `release-gates.yml` | `pull_request`, `pull_request_review: [submitted]` | `changes` (calls the `release-pr` composite action), `version-bump` (release PR only), `container`, `container-e2e`, `container-upgrade`, `container-external` (approved release PR only), `release-gates-required` | yes — `release-gates-required` is the other required check; it reports green on a non-release PR so every PR carries it |
+| `release-gates.yml` | `pull_request`, `pull_request_review: [submitted]` | `changes` (calls the `release-pr` composite action), `version-bump` (release PR only), `container`, `container-gates` (calls `_container-gates.yml`; approved release PR only), `release-gates-required` | yes — `release-gates-required` is the other required check; it reports green on a non-release PR so every PR carries it |
 | `nightly.yml` | `schedule` (daily 03:17 UTC), `workflow_dispatch` | `gate`, `audit`, `lint-types`, `tests`, `frontend`, `build`, `container` (build + smoke, no push), `e2e-suites` (every capability), `nightly-result` | no — a red run reports through the [`ci/nightly` issue](#the-nightly-and-its-audit) |
 | `release-please.yml` | `push: main`, `workflow_dispatch` | `release-please`, `notify-failure` (open, update or close the `ci/release-please` issue) | no |
 | `codeql.yml` | `pull_request` (every PR), `push: main` (code paths), `schedule` (weekly, Sunday 06:07 UTC), `workflow_dispatch` | `analyze` (matrix: `python`, `javascript-typescript`, `actions`) | no — advisory |
@@ -21,7 +21,7 @@ why each piece is shaped the way it is lives in the design spec, not here.
 | `fuzz.yml` | `schedule` (weekly, Sunday 05:17 UTC), `workflow_dispatch` | `fuzz`, `notify-failure` (open, update or close the `ci/fuzz` issue on weekly runs) | no — advisory |
 | `mutation.yml` | `schedule` (monthly, 1st 04:17 UTC), `workflow_dispatch` | `mutation` (mutmut over `app/kernel`, report artifact), `untested` (the map of functions no test reaches), `notify-failure` (open, update or close the `ci/mutation` issue on monthly runs) | no — advisory |
 | `screenshots.yml` | `push: main`, `schedule` (weekly, Sunday 06:00 UTC), `workflow_dispatch` | `decide` (whether a commit owes a regeneration), `screenshots` (regenerate the README images, open or defer to an update PR), `notify-failure` (open, update or close the `ci/screenshots` issue on push and weekly runs; a decide-skip reports nothing) | no — advisory; deliberately not a required check |
-| `publish.yml` | `push: tags: ['v*']`, `workflow_dispatch` (a tag input) | `resolve` (checkout the tag, wait for its draft, resolve the identity), `container` (build, size ceiling, smoke, push the candidate), `container-e2e`, `container-upgrade`, `container-external`, `publish` (choose which shared tags may move, promote, sign, record the digest, publish the draft last), `notify-failure` (open, update or close the `ci/publish` issue for the tag) | no — a failed publish leaves the Release a draft, fails the run and reports through the `ci/publish` issue |
+| `publish.yml` | `push: tags: ['v*']`, `workflow_dispatch` (a tag input) | `resolve` (checkout the tag, wait for its draft, resolve the identity), `container` (build, size ceiling, smoke, push the candidate), `container-gates` (calls `_container-gates.yml`), `publish` (choose which shared tags may move, promote, sign, record the digest, publish the draft last), `notify-failure` (open, update or close the `ci/publish` issue for the tag) | no — a failed publish leaves the Release a draft, fails the run and reports through the `ci/publish` issue |
 
 `publish.yml` builds the release image from the tag itself. `resolve` reads the
 tag's Release and waits for its draft, then resolves the version, commit, image
@@ -66,7 +66,9 @@ same tag closes it, and a cancelled run is silent.
 (`on: workflow_call` only): each defines one job (`lint-types`, `tests`,
 `e2e`) and runs only when called — `ci.yml` and `nightly.yml`
 call them with the same job names, so aggregators never had to rename a
-gate. The Postgres service (pinned by digest, `pg17`) and the Playwright
+gate. `_container-gates.yml` is the same shape with three jobs
+(`container-e2e`, `container-upgrade`, `container-external`), called by
+`publish.yml` and `release-gates.yml` behind their `container` builds. The Postgres service (pinned by digest, `pg17`) and the Playwright
 cache live inside the reusables; the composite in `.github/actions/setup`
 carries uv, Python, the locked sync, pnpm, Node and just, one place for the
 versions — with `python: false` and `node: false` for the jobs that need
@@ -90,7 +92,7 @@ Three named, deliberate shapes a reader should not "fix":
   2. `sha_pinning_required` (see settings below) rejects the `./`
      self-reference.
   The trade is commented at every site (`ci.yml`, `release-gates.yml`,
-  `nightly.yml`, `_lint.yml`, `_test.yml`, `_e2e.yml`).
+  `nightly.yml`, `_lint.yml`, `_test.yml`, `_e2e.yml`, `_container-gates.yml`).
 - **Pin hygiene.** Actions are pinned by commit SHA with a trailing release
   comment; Dependabot's weekly `github-actions` group keeps them current.
   Five values it cannot see are read from the tree by

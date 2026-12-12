@@ -1,0 +1,317 @@
+# Reusable container gates: the single definition of the three artefact
+# gates (container-e2e, container-upgrade, container-external), called as
+# `./.github/workflows/_container-gates.yml` from release-gates.yml (the
+# approval-triggered pre-merge candidate) and publish.yml (the tag-driven
+# release). The two callers were two copies of the same three jobs; they
+# differ only in where the candidate image comes from, which checkout the
+# suite drives, and how the previous release's image is found — those are
+# the inputs below. This file declares no trigger of its own
+# (`on: workflow_call`): it does nothing until called, and each caller
+# sequences it behind its own `container` build job, so every gate starts
+# the same candidate the smoke passed.
+
+on:
+  workflow_call:
+    inputs:
+      image:
+        description: >-
+          The full candidate image reference every gate pulls and retags
+          `narrare:candidate` (for example the `:sha-<commit>` image the
+          caller's build job pushed after its smoke).
+        type: string
+        required: true
+      checkout-ref:
+        description: >-
+          Ref the gate checkouts run at (the release tag in publish.yml).
+          Empty keeps the caller's default checkout behaviour.
+        type: string
+        required: false
+        default: ""
+      previous-mode:
+        description: >-
+          How the upgrade gate finds the previous release's image:
+          `latest` trusts the newest published release's tag;
+          `walk` walks back to the newest release that has a manifest
+          (publish.yml's path, because its newest releases may predate
+          the image pipeline).
+        type: string
+        required: true
+      image-base:
+        description: >-
+          Registry repository the previous image is tagged from in `walk`
+          mode (the caller's resolved image identity). Unused in `latest`
+          mode, which derives it from the repository name.
+        type: string
+        required: false
+        default: ""
+
+# Deny by default: each job below grants the scopes it uses.
+permissions: {}
+
+# Actions are pinned by commit SHA and name their release in a trailing
+# comment, like every other workflow here (see ci.yml's header comment).
+
+jobs:
+  container-e2e:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.checkout-ref }}
+          persist-credentials: false
+      - uses: ./.github/actions/setup # zizmor: ignore[self-repository] — actionlint 1.17.1 rejects `$/`
+      # The bytes under test are the bytes the smoke passed, not a second
+      # build: this job pulls the digest the caller's `container` job
+      # pushed, so every gate starts the same candidate.
+      - name: Pull the image the smoke passed
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ACTOR: ${{ github.actor }}
+          SOURCE: ${{ inputs.image }}
+        run: |
+          set -euo pipefail
+          echo "$TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
+          docker pull "$SOURCE"
+          docker tag "$SOURCE" narrare:candidate
+      - run: uv run playwright install chromium
+      - name: Start the image and its database
+        run: |
+          set -euo pipefail
+          docker network create e2e
+          docker run -d --name e2e-pg --network e2e -p 5439:5432 \
+            -e POSTGRES_USER=narrare -e POSTGRES_PASSWORD=narrare -e POSTGRES_DB=narrare \
+            pgvector/pgvector@sha256:b513c48566e4777cd3370451400000c78eda6a08131d68f4c31d4a76f27bd8fd
+          for _ in $(seq 1 60); do
+            docker exec e2e-pg pg_isready -U narrare -d narrare && break
+            sleep 1
+          done
+          key=$(docker run --rm --entrypoint .venv/bin/python narrare:candidate \
+            -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())')
+          docker run -d --name e2e-app --network e2e -p 8080:8000 \
+            -e NARRE_DB_HOST=e2e-pg -e NARRE_DB_NAME=narrare -e NARRE_DB_USER=narrare \
+            -e NARRE_DB_PASSWORD=narrare -e NARRE_SECRET_KEY="$key" \
+            -e NARRE_UPDATE_CHECK_URL=off \
+            -e NARRE_ALLOW_FAKE=1 \
+            -e NARRE_LLM_PROVIDER=fake \
+            -e NARRE_EMBEDDING_PROVIDER=fake \
+            -e NARRE_ALLOWED_ORIGINS=http://127.0.0.1:8080 \
+            narrare:candidate
+          for _ in $(seq 1 90); do
+            curl -sf -o /dev/null http://127.0.0.1:8080/ && exit 0
+            sleep 1
+          done
+          docker logs e2e-app
+          exit 1
+      # The suite drives the container, not a spawned stack: NARRE_E2E_ATTACH
+      # is one origin (the image serves the shell and the API together) and the
+      # database the tests may read is the instance's own. The container was
+      # started with NARRE_ALLOWED_ORIGINS naming this exact attach origin: an
+      # attached instance cannot be reconfigured by the suite's environment.
+      - name: Drive the image with the chat suite
+        run: |
+          NARRE_E2E_ATTACH=http://127.0.0.1:8080 \
+          NARRE_DATABASE_URL=postgresql+asyncpg://narrare:narrare@127.0.0.1:5439/narrare \
+          just test-e2e chat
+      - name: Clean up
+        if: always()
+        run: |
+          docker logs e2e-app 2>&1 | tail -60 || true
+          docker rm -f e2e-app e2e-pg >/dev/null 2>&1 || true
+          docker network rm e2e >/dev/null 2>&1 || true
+
+  container-upgrade:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.checkout-ref }}
+          persist-credentials: false
+      # The bytes under test are the bytes the smoke passed, not a second
+      # build: this job pulls the digest the caller's `container` job
+      # pushed, so every gate starts the same candidate.
+      - name: Pull the image the smoke passed
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ACTOR: ${{ github.actor }}
+          SOURCE: ${{ inputs.image }}
+        run: |
+          set -euo pipefail
+          echo "$TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
+          docker pull "$SOURCE"
+          docker tag "$SOURCE" narrare:candidate
+      # Only an unknown manifest means "no image for that tag". Any other
+      # inspect failure — an outage in the gap, a parse error — is a
+      # registry problem, and skipping the upgrade test over it would be
+      # the same green the failed-pull rule closed. The two modes differ
+      # only in which releases can be the canary (see the input).
+      - name: Find the previous release's image
+        id: previous
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          MODE: ${{ inputs.previous-mode }}
+          IMAGE_BASE: ${{ inputs.image-base }}
+        run: |
+          set -euo pipefail
+          if [ "$MODE" = walk ]; then
+            tags=$(gh release list --exclude-drafts --limit 100 --json tagName --jq '.[].tagName')
+            if [ -z "$tags" ]; then
+              echo "::notice::no published release yet; this is the first container release"
+              exit 0
+            fi
+            reason_file=$(mktemp)
+            trap 'rm -f "$reason_file"' EXIT
+            image=""
+            while IFS= read -r tag; do
+              [ -n "$tag" ] || continue
+              candidate="$IMAGE_BASE:${tag#v}"
+              if docker buildx imagetools inspect "$candidate" >/dev/null 2>"$reason_file"; then
+                image="$candidate"
+                break
+              fi
+              reason=$(cat "$reason_file")
+              case "$reason" in
+                *"not found"*|*"manifest unknown"*|*"NAME_UNKNOWN"*) continue ;;
+                *)
+                  echo "::error::could not read $candidate: $reason"
+                  exit 1
+                  ;;
+              esac
+            done <<< "$tags"
+            if [ -z "$image" ]; then
+              echo "::notice::no published release carries an image yet; this is the first container release"
+              exit 0
+            fi
+            docker pull "$image"
+            echo "image=$image" >> "$GITHUB_OUTPUT"
+          elif [ "$MODE" = latest ]; then
+            tag=$(gh release list --exclude-drafts --limit 1 --json tagName --jq '.[0].tagName // empty')
+            image="ghcr.io/${GITHUB_REPOSITORY,,}:${tag#v}"
+            if [ -z "$tag" ]; then
+              echo "::notice::no published release yet; this is the first container release"
+              exit 0
+            fi
+            if ! reason=$(docker buildx imagetools inspect "$image" 2>&1 >/dev/null); then
+              case "$reason" in
+                *"not found"*|*"manifest unknown"*|*"NAME_UNKNOWN"*)
+                  echo "::notice::no image for $tag; this is the first container release"
+                  exit 0
+                  ;;
+                *)
+                  echo "::error::could not read $image: $reason"
+                  exit 1
+                  ;;
+              esac
+            fi
+            docker pull "$image"
+            echo "image=$image" >> "$GITHUB_OUTPUT"
+          else
+            echo "::error::unknown previous-mode '$MODE' (want latest or walk)"
+            exit 1
+          fi
+      - uses: ./.github/actions/container-upgrade # zizmor: ignore[self-repository] — actionlint 1.17.1 rejects `$/`
+        with:
+          previous-image: ${{ steps.previous.outputs.image }}
+
+  container-external:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.checkout-ref }}
+          persist-credentials: false
+      # The bytes under test are the bytes the smoke passed, not a second
+      # build: this job pulls the digest the caller's `container` job
+      # pushed, so every gate starts the same candidate.
+      - name: Pull the image the smoke passed
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ACTOR: ${{ github.actor }}
+          SOURCE: ${{ inputs.image }}
+        run: |
+          set -euo pipefail
+          echo "$TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
+          docker pull "$SOURCE"
+          docker tag "$SOURCE" narrare:candidate
+      - name: A plain PostgreSQL is refused by name
+        run: |
+          set -euo pipefail
+          docker network create ext
+          docker run -d --name ext-plain --network ext \
+            -e POSTGRES_USER=narrare -e POSTGRES_PASSWORD=narrare -e POSTGRES_DB=narrare \
+            postgres:17@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
+          for _ in $(seq 1 60); do
+            docker exec ext-plain pg_isready -U narrare -d narrare && break
+            sleep 1
+          done
+          key=$(docker run --rm --entrypoint .venv/bin/python narrare:candidate \
+            -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())')
+          docker run -d --name ext-app --network ext \
+            -e NARRE_DB_HOST=ext-plain -e NARRE_DB_NAME=narrare -e NARRE_DB_USER=narrare \
+            -e NARRE_DB_PASSWORD=narrare -e NARRE_SECRET_KEY="$key" \
+            -e NARRE_ALLOW_FAKE=1 -e NARRE_EMBEDDING_PROVIDER=fake narrare:candidate
+          code=$(docker wait ext-app)
+          logs=$(docker logs ext-app 2>&1)
+          echo "$logs" | tail -5
+          [ "$code" -ne 0 ]
+          echo "$logs" | grep -q "cannot provide the extension"
+          echo "$logs" | grep -q "'vector'"
+      - name: An unprivileged user on a prepared server is served
+        run: |
+          set -euo pipefail
+          # The hosting topology: the platform creates the extensions and the
+          # database, the app user only owns the tables.
+          docker run -d --name ext-pg --network ext -p 5439:5432 \
+            -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD=postgres \
+            pgvector/pgvector@sha256:38681dc6eaf55308e2a4c6de392d131652dcfac70e1263e35cd9b5ea3fe39782 # pg18 — prepared-server topology
+          for _ in $(seq 1 60); do
+            docker exec ext-pg pg_isready -U postgres && break
+            sleep 1
+          done
+          docker exec -i ext-pg psql -U postgres -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE DATABASE narrare;
+          \c narrare
+          CREATE EXTENSION vector; CREATE EXTENSION pg_trgm; CREATE EXTENSION unaccent;
+          CREATE ROLE app LOGIN PASSWORD 'app';
+          GRANT ALL ON DATABASE narrare TO app;
+          GRANT CREATE, USAGE ON SCHEMA public TO app;
+          SQL
+          key=$(docker run --rm --entrypoint .venv/bin/python narrare:candidate \
+            -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())')
+          docker run -d --name ext-user --network ext -p 8091:8000 \
+            -e NARRE_DB_HOST=ext-pg -e NARRE_DB_NAME=narrare -e NARRE_DB_USER=app \
+            -e NARRE_DB_PASSWORD=app -e NARRE_SECRET_KEY="$key" \
+            -e NARRE_ALLOW_FAKE=1 -e NARRE_EMBEDDING_PROVIDER=fake narrare:candidate
+          for _ in $(seq 1 90); do
+            curl -sf -o /dev/null http://127.0.0.1:8091/ && break
+            sleep 1
+          done
+          curl -sf -o /dev/null http://127.0.0.1:8091/
+      - name: Incomplete parts are refused by name
+        run: |
+          set -euo pipefail
+          docker run -d --name ext-incomplete --network ext \
+            -e NARRE_ALLOW_FAKE=1 -e NARRE_DB_HOST=ext-plain -e NARRE_EMBEDDING_PROVIDER=fake narrare:candidate
+          code=$(docker wait ext-incomplete)
+          logs=$(docker logs ext-incomplete 2>&1)
+          echo "$logs" | tail -3
+          [ "$code" -ne 0 ]
+          echo "$logs" | grep -q "NARRE_DB_NAME"
+          echo "$logs" | grep -q "NARRE_DB_USER"
+      - name: Clean up
+        if: always()
+        run: |
+          docker rm -f ext-app ext-user ext-incomplete ext-pg ext-plain >/dev/null 2>&1 || true
+          docker network rm ext >/dev/null 2>&1 || true

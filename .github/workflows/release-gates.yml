@@ -102,6 +102,10 @@ jobs:
       contents: read
       packages: write
     timeout-minutes: 30
+    outputs:
+      # The exact candidate this job pushed, so the gates pull the bytes
+      # the smoke passed by name rather than reconstructing the `:sha-` ref.
+      image: ${{ steps.push.outputs.image }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -132,6 +136,7 @@ jobs:
       # Pushed only after the smoke: a tag in the registry always names an
       # image that was started. Re-tagging the local image keeps its digest.
       - name: Push the tested image under its commit
+        id: push
         env:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
           ACTOR: ${{ github.actor }}
@@ -142,251 +147,26 @@ jobs:
           echo "$TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
           docker tag narrare:candidate "$image:sha-$SHA"
           docker push "$image:sha-$SHA"
+          echo "image=$image:sha-$SHA" >> "$GITHUB_OUTPUT"
 
-  container-e2e:
+  # The three artefact gates are one reusable definition shared with
+  # publish.yml; only the candidate source and the previous-image lookup
+  # differ, and both are inputs there. Sequenced behind `container`, whose
+  # pushed `:sha-` image is the input: every gate starts the same bytes
+  # the smoke passed.
+  container-gates:
     needs: [changes, container]
     if: >-
       github.event_name == 'pull_request_review'
       && github.event.review.state == 'approved'
       && needs.changes.outputs.release_pr == 'true'
-    runs-on: ubuntu-latest
     permissions:
       contents: read
       packages: read
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup # zizmor: ignore[self-repository] — actionlint 1.17.1 rejects `$/`
-      # The bytes under test are the bytes the smoke passed, not a second
-      # build: this job pulls the digest `container` pushed, so every gate
-      # starts the same pre-merge candidate.
-      - name: Pull the image the smoke passed
-        env:
-          TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          ACTOR: ${{ github.actor }}
-          SHA: ${{ github.event.pull_request.head.sha }}
-        run: |
-          set -euo pipefail
-          image="ghcr.io/${GITHUB_REPOSITORY,,}:sha-$SHA"
-          echo "$TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
-          docker pull "$image"
-          docker tag "$image" narrare:candidate
-      - run: uv run playwright install chromium
-      - name: Start the image and its database
-        run: |
-          set -euo pipefail
-          docker network create e2e
-          docker run -d --name e2e-pg --network e2e -p 5439:5432 \
-            -e POSTGRES_USER=narrare -e POSTGRES_PASSWORD=narrare -e POSTGRES_DB=narrare \
-            pgvector/pgvector@sha256:b513c48566e4777cd3370451400000c78eda6a08131d68f4c31d4a76f27bd8fd
-          for _ in $(seq 1 60); do
-            docker exec e2e-pg pg_isready -U narrare -d narrare && break
-            sleep 1
-          done
-          key=$(docker run --rm --entrypoint .venv/bin/python narrare:candidate \
-            -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())')
-          docker run -d --name e2e-app --network e2e -p 8080:8000 \
-            -e NARRE_DB_HOST=e2e-pg -e NARRE_DB_NAME=narrare -e NARRE_DB_USER=narrare \
-            -e NARRE_DB_PASSWORD=narrare -e NARRE_SECRET_KEY="$key" \
-            -e NARRE_UPDATE_CHECK_URL=off \
-            -e NARRE_ALLOW_FAKE=1 \
-            -e NARRE_LLM_PROVIDER=fake \
-            -e NARRE_EMBEDDING_PROVIDER=fake \
-            -e NARRE_ALLOWED_ORIGINS=http://127.0.0.1:8080 \
-            narrare:candidate
-          for _ in $(seq 1 90); do
-            curl -sf -o /dev/null http://127.0.0.1:8080/ && exit 0
-            sleep 1
-          done
-          docker logs e2e-app
-          exit 1
-      # The suite drives the container, not a spawned stack: NARRE_E2E_ATTACH
-      # is one origin (the image serves the shell and the API together) and the
-      # database the tests may read is the instance's own. The container was
-      # started with NARRE_ALLOWED_ORIGINS naming this exact attach origin: an
-      # attached instance cannot be reconfigured by the suite's environment.
-      - name: Drive the image with the chat suite
-        run: |
-          NARRE_E2E_ATTACH=http://127.0.0.1:8080 \
-          NARRE_DATABASE_URL=postgresql+asyncpg://narrare:narrare@127.0.0.1:5439/narrare \
-          just test-e2e chat
-      - name: Clean up
-        if: always()
-        run: |
-          docker logs e2e-app 2>&1 | tail -60 || true
-          docker rm -f e2e-app e2e-pg >/dev/null 2>&1 || true
-          docker network rm e2e >/dev/null 2>&1 || true
-
-  container-upgrade:
-    needs: [changes, container]
-    if: >-
-      github.event_name == 'pull_request_review'
-      && github.event.review.state == 'approved'
-      && needs.changes.outputs.release_pr == 'true'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      packages: read
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      # The bytes under test are the bytes the smoke passed, not a second
-      # build: this job pulls the digest `container` pushed, so every gate
-      # starts the same pre-merge candidate.
-      - name: Pull the image the smoke passed
-        env:
-          TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          ACTOR: ${{ github.actor }}
-          SHA: ${{ github.event.pull_request.head.sha }}
-        run: |
-          set -euo pipefail
-          image="ghcr.io/${GITHUB_REPOSITORY,,}:sha-$SHA"
-          echo "$TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
-          docker pull "$image"
-          docker tag "$image" narrare:candidate
-      - name: Find the previous release's image
-        id: previous
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          set -euo pipefail
-          tag=$(gh release list --exclude-drafts --limit 1 --json tagName --jq '.[0].tagName // empty')
-          image="ghcr.io/${GITHUB_REPOSITORY,,}:${tag#v}"
-          # The step above pulled :sha-<head> from this registry with this
-          # token, so a failed inspect here is about the tag, not the registry
-          # — and on the first container release the tag is legitimately
-          # absent. A canary on :latest cannot serve: nothing pushes it before
-          # the first release, so it would redden exactly that release.
-          if [ -z "$tag" ]; then
-            echo "::notice::no published release yet; this is the first container release"
-            exit 0
-          fi
-          # Only an unknown manifest means "no image for that tag". Any other
-          # inspect failure — an outage in the gap, a parse error — is a
-          # registry problem, and skipping the upgrade test over it would be
-          # the same green the failed-pull rule closed.
-          if ! reason=$(docker buildx imagetools inspect "$image" 2>&1 >/dev/null); then
-            case "$reason" in
-              *"not found"*|*"manifest unknown"*|*"NAME_UNKNOWN"*)
-                echo "::notice::no image for $tag; this is the first container release"
-                exit 0
-                ;;
-              *)
-                echo "::error::could not read $image: $reason"
-                exit 1
-                ;;
-            esac
-          fi
-          docker pull "$image"
-          echo "image=$image" >> "$GITHUB_OUTPUT"
-      - uses: ./.github/actions/container-upgrade # zizmor: ignore[self-repository] — actionlint 1.17.1 rejects `$/`
-        with:
-          previous-image: ${{ steps.previous.outputs.image }}
-
-  container-external:
-    needs: [changes, container]
-    if: >-
-      github.event_name == 'pull_request_review'
-      && github.event.review.state == 'approved'
-      && needs.changes.outputs.release_pr == 'true'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      packages: read
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      # The bytes under test are the bytes the smoke passed, not a second
-      # build: this job pulls the digest `container` pushed, so every gate
-      # starts the same pre-merge candidate.
-      - name: Pull the image the smoke passed
-        env:
-          TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          ACTOR: ${{ github.actor }}
-          SHA: ${{ github.event.pull_request.head.sha }}
-        run: |
-          set -euo pipefail
-          image="ghcr.io/${GITHUB_REPOSITORY,,}:sha-$SHA"
-          echo "$TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
-          docker pull "$image"
-          docker tag "$image" narrare:candidate
-      - name: A plain PostgreSQL is refused by name
-        run: |
-          set -euo pipefail
-          docker network create ext
-          docker run -d --name ext-plain --network ext \
-            -e POSTGRES_USER=narrare -e POSTGRES_PASSWORD=narrare -e POSTGRES_DB=narrare \
-            postgres:17@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
-          for _ in $(seq 1 60); do
-            docker exec ext-plain pg_isready -U narrare -d narrare && break
-            sleep 1
-          done
-          key=$(docker run --rm --entrypoint .venv/bin/python narrare:candidate \
-            -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())')
-          docker run -d --name ext-app --network ext \
-            -e NARRE_DB_HOST=ext-plain -e NARRE_DB_NAME=narrare -e NARRE_DB_USER=narrare \
-            -e NARRE_DB_PASSWORD=narrare -e NARRE_SECRET_KEY="$key" \
-            -e NARRE_ALLOW_FAKE=1 -e NARRE_EMBEDDING_PROVIDER=fake narrare:candidate
-          code=$(docker wait ext-app)
-          logs=$(docker logs ext-app 2>&1)
-          echo "$logs" | tail -5
-          [ "$code" -ne 0 ]
-          echo "$logs" | grep -q "cannot provide the extension"
-          echo "$logs" | grep -q "'vector'"
-      - name: An unprivileged user on a prepared server is served
-        run: |
-          set -euo pipefail
-          # The hosting topology: the platform creates the extensions and the
-          # database, the app user only owns the tables.
-          docker run -d --name ext-pg --network ext -p 5439:5432 \
-            -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD=postgres \
-            pgvector/pgvector@sha256:38681dc6eaf55308e2a4c6de392d131652dcfac70e1263e35cd9b5ea3fe39782 # pg18 — prepared-server topology
-          for _ in $(seq 1 60); do
-            docker exec ext-pg pg_isready -U postgres && break
-            sleep 1
-          done
-          docker exec -i ext-pg psql -U postgres -v ON_ERROR_STOP=1 <<'SQL'
-          CREATE DATABASE narrare;
-          \c narrare
-          CREATE EXTENSION vector; CREATE EXTENSION pg_trgm; CREATE EXTENSION unaccent;
-          CREATE ROLE app LOGIN PASSWORD 'app';
-          GRANT ALL ON DATABASE narrare TO app;
-          GRANT CREATE, USAGE ON SCHEMA public TO app;
-          SQL
-          key=$(docker run --rm --entrypoint .venv/bin/python narrare:candidate \
-            -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())')
-          docker run -d --name ext-user --network ext -p 8091:8000 \
-            -e NARRE_DB_HOST=ext-pg -e NARRE_DB_NAME=narrare -e NARRE_DB_USER=app \
-            -e NARRE_DB_PASSWORD=app -e NARRE_SECRET_KEY="$key" \
-            -e NARRE_ALLOW_FAKE=1 -e NARRE_EMBEDDING_PROVIDER=fake narrare:candidate
-          for _ in $(seq 1 90); do
-            curl -sf -o /dev/null http://127.0.0.1:8091/ && break
-            sleep 1
-          done
-          curl -sf -o /dev/null http://127.0.0.1:8091/
-      - name: Incomplete parts are refused by name
-        run: |
-          set -euo pipefail
-          docker run -d --name ext-incomplete --network ext \
-            -e NARRE_ALLOW_FAKE=1 -e NARRE_DB_HOST=ext-plain -e NARRE_EMBEDDING_PROVIDER=fake narrare:candidate
-          code=$(docker wait ext-incomplete)
-          logs=$(docker logs ext-incomplete 2>&1)
-          echo "$logs" | tail -3
-          [ "$code" -ne 0 ]
-          echo "$logs" | grep -q "NARRE_DB_NAME"
-          echo "$logs" | grep -q "NARRE_DB_USER"
-      - name: Clean up
-        if: always()
-        run: |
-          docker rm -f ext-app ext-user ext-incomplete ext-pg ext-plain >/dev/null 2>&1 || true
-          docker network rm ext >/dev/null 2>&1 || true
+    uses: ./.github/workflows/_container-gates.yml # zizmor: ignore[self-repository]
+    with:
+      image: ${{ needs.container.outputs.image }}
+      previous-mode: latest
 
   # The second required check: the ruleset names `release-gates-required`
   # beside `ci-required`, so the approval gates no longer report through the
@@ -401,19 +181,19 @@ jobs:
   #   green — not the release PR: no release gate is owed, so green is the
   #           truth and the notice says so,
   #   red   — the release PR's `pull_request` run: `version-bump` must have
-  #           succeeded, and the four `container*` gates must be skipped
+  #           succeeded, and `container`/`container-gates` must be skipped
   #           (they are owed only after approval),
   #   red   — a review of the release PR that is not an approval: the run
   #           judged nothing and must not go green over a failed gate,
-  #   red   — an approved review: all four `container*` gates must have
-  #           succeeded; `version-bump` is skipped there and that is
+  #   red   — an approved review: `container` and `container-gates` must
+  #           have succeeded; `version-bump` is skipped there and that is
   #           legitimate.
   # `always()`: the hole this closes is a skipped job — a failed `needs`
   # dependency used to leave everything downstream skipped, and a skipped
   # required check passes. No permissions: this job only reads results.
   release-gates-required:
     name: release-gates-required
-    needs: [changes, version-bump, container, container-e2e, container-upgrade, container-external]
+    needs: [changes, version-bump, container, container-gates]
     if: always()
     runs-on: ubuntu-latest
     permissions: {}
@@ -425,9 +205,7 @@ jobs:
           RELEASE_PR: ${{ needs.changes.outputs.release_pr }}
           VERSION_BUMP: ${{ needs.version-bump.result }}
           CONTAINER: ${{ needs.container.result }}
-          CONTAINER_E2E: ${{ needs.container-e2e.result }}
-          CONTAINER_UPGRADE: ${{ needs.container-upgrade.result }}
-          CONTAINER_EXTERNAL: ${{ needs.container-external.result }}
+          CONTAINER_GATES: ${{ needs.container-gates.result }}
           EVENT: ${{ github.event_name }}
           REVIEW_STATE: ${{ github.event.review.state }}
         run: |
@@ -460,7 +238,7 @@ jobs:
             # heavy gates are skips by design, and the cheap version-bump gate
             # is what must be green.
             [ "$VERSION_BUMP" = success ] || note "version-bump=$VERSION_BUMP"
-            for gate in "container=$CONTAINER" "container-e2e=$CONTAINER_E2E" "container-upgrade=$CONTAINER_UPGRADE" "container-external=$CONTAINER_EXTERNAL"; do
+            for gate in "container=$CONTAINER" "container-gates=$CONTAINER_GATES"; do
               result=${gate#*=}
               [ "$result" = skipped ] || note "$gate (owed only after approval, so it must be skipped)"
             done
@@ -473,7 +251,7 @@ jobs:
               echo "::error::this run judged nothing: review state is '$REVIEW_STATE'; approve the release PR to run the artefact gates"
               note "review state=$REVIEW_STATE"
             else
-              for gate in "container=$CONTAINER" "container-e2e=$CONTAINER_E2E" "container-upgrade=$CONTAINER_UPGRADE" "container-external=$CONTAINER_EXTERNAL"; do
+              for gate in "container=$CONTAINER" "container-gates=$CONTAINER_GATES"; do
                 result=${gate#*=}
                 [ "$result" = success ] || note "$gate"
               done
