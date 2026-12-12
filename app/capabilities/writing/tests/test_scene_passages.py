@@ -17,16 +17,13 @@ import pytest
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import delete, text
 from sqlalchemy import text as sa_text
-from sqlalchemy.exc import IntegrityError
 
 from app.api.main import app
 from app.capabilities.writing.models import ScenePassage
 from app.capabilities.writing.repository import ScenePassageRepository
-from app.capabilities.writing.service import WritingService
 from app.kernel.auth import LOCAL_USER_ID
-from app.kernel.contracts.models import Chunk
+from app.kernel.contracts.models import Chunk, Scene
 from app.kernel.db.session import Session
-from app.kernel.db.sqlstate import FOREIGN_KEY_VIOLATION
 from app.kernel.db.testsupport import seed_user
 from app.kernel.interchange import ArchiveTree
 from app.kernel.interchange.engine import export_novel, import_archive
@@ -261,42 +258,78 @@ async def test_a_race_past_the_check_is_the_same_named_409(
     assert [row["chunk_id"] for row in rows] == [str(chunk_ids[0])]
 
 
-async def test_a_vanished_chunk_surfaces_its_integrity_error_not_the_duplicate(
+async def test_a_chunk_vanished_in_the_attach_race_answers_the_passage_404(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """#1325: the insert's backstop maps only the unique violation.
+    """#1337: a chunk the knowledge side deletes between the ownership read
+    and the flush trips the chunk foreign key at flush — the same scoped
+    absence the vanished-chunk pre-check answers, 404 ``passage not
+    found``, not a 500.
 
-    The real pre-check runs and finds no link, then the chunk is deleted in
-    a separate session between the ownership read and the flush: a
-    foreign-key failure (23503), not a duplicate, so it surfaces as itself
-    instead of the named 409 a broad catch would report.
+    The real duplicate pre-check runs and finds no link, then the chunk is
+    deleted in a separate session before the insert flushes: the flush's
+    23503 names the chunk constraint, and the service raises the same
+    ``PassageNotFoundError`` the pre-check would have raised.
     """
     _, chunk_ids = await _ingest("Leuchtturm am Horizont.", "Recherche")
     async with _client() as client:
         scene = await _scene(client)
 
-    original_find = ScenePassageRepository.find
+        original_find = ScenePassageRepository.find
 
-    async def find_vanishing(
-        repository: ScenePassageRepository, scene_id: UUID, chunk_id: UUID
-    ) -> ScenePassage | None:
-        result = await original_find(repository, scene_id, chunk_id)
-        # The real read ran and found no link yet — the race is the seam.
-        assert result is None
-        async with Session() as other:
-            await other.execute(delete(Chunk).where(Chunk.id == chunk_id))
-            await other.commit()
-        return result
+        async def find_vanishing(
+            repository: ScenePassageRepository, scene_id: UUID, chunk_id: UUID
+        ) -> ScenePassage | None:
+            result = await original_find(repository, scene_id, chunk_id)
+            # The real read ran and found no link yet — the race is the seam.
+            assert result is None
+            async with Session() as other:
+                await other.execute(delete(Chunk).where(Chunk.id == chunk_id))
+                await other.commit()
+            return result
 
-    monkeypatch.setattr(ScenePassageRepository, "find", find_vanishing)
+        monkeypatch.setattr(ScenePassageRepository, "find", find_vanishing)
 
-    async with Session() as session:
-        service = WritingService(session, LOCAL_USER_ID)
-        with pytest.raises(IntegrityError) as raised:
-            await service.attach_scene_passage(UUID(scene["id"]), chunk_ids[0])
-        # The FK verdict itself: 23503 is the case the narrow catch must
-        # let through, 23505 the one it maps to the named duplicate.
-        assert getattr(raised.value.orig, "sqlstate", None) == FOREIGN_KEY_VIOLATION
+        attached = await _attach(client, scene["id"], chunk_ids[0])
+
+    assert attached.status_code == 404
+    assert attached.json() == {"detail": "passage not found"}
+
+
+async def test_a_scene_vanished_in_the_attach_race_answers_the_scene_404(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """#1337: a scene deleted between the reads and the flush trips the
+    scene foreign key — the scoped absence answers 404 ``scene not found``,
+    not a mislabelled missing passage and not a 500.
+
+    The same second-session seam as the vanished chunk, one level up: the
+    flush's 23503 names the scene constraint, and the service raises the
+    ``NotFoundError`` the vanished-scene pre-check would have raised.
+    """
+    _, chunk_ids = await _ingest("Leuchtturm am Horizont.", "Recherche")
+    async with _client() as client:
+        scene = await _scene(client)
+
+        original_find = ScenePassageRepository.find
+
+        async def find_vanishing_scene(
+            repository: ScenePassageRepository, scene_id: UUID, chunk_id: UUID
+        ) -> ScenePassage | None:
+            result = await original_find(repository, scene_id, chunk_id)
+            # The real read ran and found no link yet — the race is the seam.
+            assert result is None
+            async with Session() as other:
+                await other.execute(delete(Scene).where(Scene.id == scene_id))
+                await other.commit()
+            return result
+
+        monkeypatch.setattr(ScenePassageRepository, "find", find_vanishing_scene)
+
+        attached = await _attach(client, scene["id"], chunk_ids[0])
+
+    assert attached.status_code == 404
+    assert attached.json() == {"detail": "scene not found"}
 
 
 async def test_passages_beyond_the_budget_are_attached_but_not_included() -> None:
