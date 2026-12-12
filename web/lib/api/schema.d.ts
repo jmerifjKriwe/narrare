@@ -228,6 +228,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/knowledge/documents/{document_id}/chunks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Document Chunks
+         * @description List one owned document's passages in position order, for picking
+         *     passages to attach to a scene. The read carries no embedding.
+         *
+         *     Raise HTTP 404 for an absent or unowned document.
+         */
+        get: operations["list_document_chunks_api_knowledge_documents__document_id__chunks_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/knowledge/embedding": {
         parameters: {
             query?: never;
@@ -2016,6 +2039,60 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/writing/scenes/{scene_id}/passages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Scene Passages
+         * @description Return an owned scene's attached passages in attach order, each with
+         *     its budget verdict; respond with HTTP 404 when the scene is not found.
+         */
+        get: operations["list_scene_passages_api_writing_scenes__scene_id__passages_get"];
+        put?: never;
+        /**
+         * Attach Scene Passage
+         * @description Attach one owned library passage to an owned scene.
+         *
+         *     Respond with HTTP 404 ``scene not found`` for an absent or unowned
+         *     scene, HTTP 404 ``passage not found`` for an absent or unowned chunk,
+         *     or HTTP 409 when the chunk is already attached to this scene.
+         */
+        post: operations["attach_scene_passage_api_writing_scenes__scene_id__passages_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/writing/scenes/{scene_id}/passages/{passage_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Detach Scene Passage
+         * @description Detach one passage from an owned scene: only the link is removed,
+         *     the passage stays in the library.
+         *
+         *     Respond with HTTP 404 ``scene not found`` for an absent or unowned
+         *     scene, or HTTP 404 ``passage not found`` for a link that is absent,
+         *     foreign, or belongs to another scene.
+         */
+        delete: operations["detach_scene_passage_api_writing_scenes__scene_id__passages__passage_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/writing/scenes/{scene_id}/split": {
         parameters: {
             query?: never;
@@ -2412,6 +2489,35 @@ export interface components {
             limit: number;
             /** Question */
             question: string;
+        };
+        /**
+         * ChunkRead
+         * @description One passage of a document, for browsing its chunks in order.
+         *
+         *     The read carries no embedding: the vector stays in the store, and
+         *     the picker needs the text, the place in the document and the id an
+         *     attach names.
+         */
+        ChunkRead: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Document Id
+             * Format: uuid
+             */
+            document_id: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Position */
+            position: number;
+            /** Text */
+            text: string;
         };
         /**
          * CodedSentenceDetail
@@ -4751,6 +4857,56 @@ export interface components {
             ids: string[];
         };
         /**
+         * ScenePassageCreate
+         * @description The attach body: the library passage to link to the scene.
+         */
+        ScenePassageCreate: {
+            /**
+             * Chunk Id
+             * Format: uuid
+             */
+            chunk_id: string;
+        };
+        /**
+         * ScenePassageRead
+         * @description One attached passage as the dock lists it: the link, the chunk's
+         *     text and place in its document, the document's title, and the budget
+         *     verdict — ``included`` is the packing helper's say-so over the scene's
+         *     ordered texts, the same verdict the continuation packs by.
+         */
+        ScenePassageRead: {
+            /**
+             * Chunk Id
+             * Format: uuid
+             */
+            chunk_id: string;
+            /** Chunk Position */
+            chunk_position: number;
+            /**
+             * Document Id
+             * Format: uuid
+             */
+            document_id: string;
+            /** Document Title */
+            document_title: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Included */
+            included: boolean;
+            /** Position */
+            position: number;
+            /**
+             * Scene Id
+             * Format: uuid
+             */
+            scene_id: string;
+            /** Text */
+            text: string;
+        };
+        /**
          * SceneSplitCreate
          * @description The split body: the two prose slices and the new scene's title.
          *
@@ -6519,6 +6675,53 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Document not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnowledgeErrorRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description A server fault answers 500, with no body the client reads */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    list_document_chunks_api_knowledge_documents__document_id__chunks_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChunkRead"][];
+                };
             };
             /** @description Document not found */
             404: {
@@ -8423,6 +8626,15 @@ export interface operations {
                     "application/json": components["schemas"]["AssignmentRead"];
                 };
             };
+            /** @description Profile not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsErrorRead"];
+                };
+            };
             /** @description A refused field list, or the coded output-profile conflict naming the model's known limit */
             422: {
                 headers: {
@@ -8574,6 +8786,15 @@ export interface operations {
                     "application/json": components["schemas"]["app__capabilities__settings__schemas__DownloadAccepted"];
                 };
             };
+            /** @description The catalog carries no such entry */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsErrorRead"];
+                };
+            };
             /** @description A download of the same entry already holds the lane */
             409: {
                 headers: {
@@ -8583,13 +8804,13 @@ export interface operations {
                     "application/json": components["schemas"]["app__capabilities__settings__schemas__JobLaneBusyBody"];
                 };
             };
-            /** @description Validation Error */
+            /** @description A framework field list, or an unaccepted licence or unpinned entry */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["SettingsValidationBody"] | components["schemas"]["SettingsErrorRead"];
                 };
             };
         };
@@ -9228,6 +9449,15 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Provider not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsErrorRead"];
+                };
+            };
             /** @description Models still point at the provider — guard or FK backstop refused */
             409: {
                 headers: {
@@ -9328,6 +9558,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": string[];
+                };
+            };
+            /** @description Provider not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsErrorRead"];
                 };
             };
             /** @description The provider has no endpoint to discover on */
@@ -10703,6 +10942,159 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+        };
+    };
+    list_scene_passages_api_writing_scenes__scene_id__passages_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scene_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScenePassageRead"][];
+                };
+            };
+            /** @description Scene not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WritingErrorRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description A server fault answers 500, with no body the client reads */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    attach_scene_passage_api_writing_scenes__scene_id__passages_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scene_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScenePassageCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScenePassageRead"];
+                };
+            };
+            /** @description Scene or passage not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WritingErrorRead"];
+                };
+            };
+            /** @description This passage is already attached to this scene */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WritingErrorRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description A server fault answers 500, with no body the client reads */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    detach_scene_passage_api_writing_scenes__scene_id__passages__passage_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scene_id: string;
+                passage_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Scene or passage not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WritingErrorRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description A server fault answers 500, with no body the client reads */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

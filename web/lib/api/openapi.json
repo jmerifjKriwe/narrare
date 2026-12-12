@@ -665,6 +665,43 @@
         "title": "ChatRequest",
         "type": "object"
       },
+      "ChunkRead": {
+        "description": "One passage of a document, for browsing its chunks in order.\n\nThe read carries no embedding: the vector stays in the store, and\nthe picker needs the text, the place in the document and the id an\nattach names.",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "document_id": {
+            "format": "uuid",
+            "title": "Document Id",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "position": {
+            "title": "Position",
+            "type": "integer"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "document_id",
+          "position",
+          "text",
+          "created_at"
+        ],
+        "title": "ChunkRead",
+        "type": "object"
+      },
       "CodedSentenceDetail": {
         "description": "The coded refusal's facts with their sentence: the code and, when\nthe refusal carries one, its sentence — the search door's other\nrefusals (not-configured, the user's own AI switch, the lost key).\nThe code set is closed so the mismatch answer cannot slip through\nthis branch without its widths.",
         "properties": {
@@ -5574,6 +5611,79 @@
         "title": "SceneOrderUpdate",
         "type": "object"
       },
+      "ScenePassageCreate": {
+        "description": "The attach body: the library passage to link to the scene.",
+        "properties": {
+          "chunk_id": {
+            "format": "uuid",
+            "title": "Chunk Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "chunk_id"
+        ],
+        "title": "ScenePassageCreate",
+        "type": "object"
+      },
+      "ScenePassageRead": {
+        "description": "One attached passage as the dock lists it: the link, the chunk's\ntext and place in its document, the document's title, and the budget\nverdict — ``included`` is the packing helper's say-so over the scene's\nordered texts, the same verdict the continuation packs by.",
+        "properties": {
+          "chunk_id": {
+            "format": "uuid",
+            "title": "Chunk Id",
+            "type": "string"
+          },
+          "chunk_position": {
+            "title": "Chunk Position",
+            "type": "integer"
+          },
+          "document_id": {
+            "format": "uuid",
+            "title": "Document Id",
+            "type": "string"
+          },
+          "document_title": {
+            "title": "Document Title",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "included": {
+            "title": "Included",
+            "type": "boolean"
+          },
+          "position": {
+            "title": "Position",
+            "type": "integer"
+          },
+          "scene_id": {
+            "format": "uuid",
+            "title": "Scene Id",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "scene_id",
+          "chunk_id",
+          "document_id",
+          "document_title",
+          "text",
+          "chunk_position",
+          "position",
+          "included"
+        ],
+        "title": "ScenePassageRead",
+        "type": "object"
+      },
       "SceneSplitCreate": {
         "description": "The split body: the two prose slices and the new scene's title.\n\nThe client computes the slices from canonical text and the backend\ncanonicalizes each one again through the one scene profile, so a direct\ncaller cannot store raw markers. ``before`` stays on the old scene (which\nkeeps its title and labels); ``after`` becomes the new scene's body.\n``expected_version`` is the old scene's ``body_version`` the caller wrote\nfrom: carried, it makes the split a compare-and-swap against the body\nread under the book's lock; absent is the explicit overwrite.",
         "properties": {
@@ -9067,6 +9177,67 @@
         ]
       }
     },
+    "/api/knowledge/documents/{document_id}/chunks": {
+      "get": {
+        "description": "List one owned document's passages in position order, for picking\npassages to attach to a scene. The read carries no embedding.\n\nRaise HTTP 404 for an absent or unowned document.",
+        "operationId": "list_document_chunks_api_knowledge_documents__document_id__chunks_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Document Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ChunkRead"
+                  },
+                  "title": "Response List Document Chunks Api Knowledge Documents  Document Id  Chunks Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeErrorRead"
+                }
+              }
+            },
+            "description": "Document not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "description": "A server fault answers 500, with no body the client reads"
+          }
+        },
+        "summary": "List Document Chunks",
+        "tags": [
+          "knowledge"
+        ]
+      }
+    },
     "/api/knowledge/embedding": {
       "get": {
         "description": "The corpus's position: which generation serves, how many documents\nsit outside it, and where the last re-embed job stands. The settings\nsection reads this one endpoint; the sources page's stale flags read\nthe same generation.",
@@ -11836,6 +12007,16 @@
             },
             "description": "Successful Response"
           },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsErrorRead"
+                }
+              }
+            },
+            "description": "Profile not found"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -12039,6 +12220,16 @@
             },
             "description": "Successful Response"
           },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsErrorRead"
+                }
+              }
+            },
+            "description": "The catalog carries no such entry"
+          },
           "409": {
             "content": {
               "application/json": {
@@ -12053,11 +12244,19 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/SettingsValidationBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SettingsErrorRead"
+                    }
+                  ],
+                  "title": "Response 422 Download Embedding Model Api Settings Embedding Catalog  Entry Id  Download Post"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "A framework field list, or an unaccepted licence or unpinned entry"
           }
         },
         "summary": "Download Embedding Model",
@@ -12880,6 +13079,16 @@
           "204": {
             "description": "Successful Response"
           },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsErrorRead"
+                }
+              }
+            },
+            "description": "Provider not found"
+          },
           "409": {
             "content": {
               "application/json": {
@@ -13027,6 +13236,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsErrorRead"
+                }
+              }
+            },
+            "description": "Provider not found"
           },
           "409": {
             "content": {
@@ -14837,6 +15056,202 @@
           }
         },
         "summary": "Continue Scene",
+        "tags": [
+          "writing"
+        ]
+      }
+    },
+    "/api/writing/scenes/{scene_id}/passages": {
+      "get": {
+        "description": "Return an owned scene's attached passages in attach order, each with\nits budget verdict; respond with HTTP 404 when the scene is not found.",
+        "operationId": "list_scene_passages_api_writing_scenes__scene_id__passages_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "scene_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Scene Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ScenePassageRead"
+                  },
+                  "title": "Response List Scene Passages Api Writing Scenes  Scene Id  Passages Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WritingErrorRead"
+                }
+              }
+            },
+            "description": "Scene not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "description": "A server fault answers 500, with no body the client reads"
+          }
+        },
+        "summary": "List Scene Passages",
+        "tags": [
+          "writing"
+        ]
+      },
+      "post": {
+        "description": "Attach one owned library passage to an owned scene.\n\nRespond with HTTP 404 ``scene not found`` for an absent or unowned\nscene, HTTP 404 ``passage not found`` for an absent or unowned chunk,\nor HTTP 409 when the chunk is already attached to this scene.",
+        "operationId": "attach_scene_passage_api_writing_scenes__scene_id__passages_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "scene_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Scene Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScenePassageCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScenePassageRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WritingErrorRead"
+                }
+              }
+            },
+            "description": "Scene or passage not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WritingErrorRead"
+                }
+              }
+            },
+            "description": "This passage is already attached to this scene"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "description": "A server fault answers 500, with no body the client reads"
+          }
+        },
+        "summary": "Attach Scene Passage",
+        "tags": [
+          "writing"
+        ]
+      }
+    },
+    "/api/writing/scenes/{scene_id}/passages/{passage_id}": {
+      "delete": {
+        "description": "Detach one passage from an owned scene: only the link is removed,\nthe passage stays in the library.\n\nRespond with HTTP 404 ``scene not found`` for an absent or unowned\nscene, or HTTP 404 ``passage not found`` for a link that is absent,\nforeign, or belongs to another scene.",
+        "operationId": "detach_scene_passage_api_writing_scenes__scene_id__passages__passage_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "scene_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Scene Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "passage_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Passage Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WritingErrorRead"
+                }
+              }
+            },
+            "description": "Scene or passage not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "description": "A server fault answers 500, with no body the client reads"
+          }
+        },
+        "summary": "Detach Scene Passage",
         "tags": [
           "writing"
         ]

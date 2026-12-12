@@ -1,6 +1,8 @@
-"""Declared-vs-sent error shapes on the settings routes (#1305)."""
+"""Declared-vs-sent error shapes on the settings routes (#1305, #1309)."""
 
 import asyncio
+import json
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
@@ -35,6 +37,9 @@ pytestmark = pytest.mark.timeout(60)
 REMOTE = "https://api.vendor.example/v1"
 LOCAL = "http://127.0.0.1:9/v1"
 SECRET = "sk-test-secret"
+TEST_CATALOG = (
+    Path(__file__).resolve().parents[3] / "kernel" / "testing" / "assets" / "test-catalog.json"
+)
 SPEC = app.openapi()
 
 
@@ -321,3 +326,86 @@ async def test_embedding_profile_patch_errors_are_the_declared_shapes(
     assert no_store.status_code == 503, no_store.text
     assert isinstance(no_store.json()["detail"], str)
     _assert_declared(path, "patch", 503, no_store.json(), SettingsErrorRead)
+
+
+async def test_provider_delete_and_models_404_are_the_declared_shapes() -> None:
+    """Missing provider id answers the declared SettingsErrorRead 404 on DELETE and models GET."""
+    missing = uuid4()
+    async with _client() as client:
+        deleted = await client.delete(f"/api/settings/providers/{missing}")
+        listed = await client.get(f"/api/settings/providers/{missing}/models")
+
+    for path, method, response in (
+        ("/api/settings/providers/{provider_id}", "delete", deleted),
+        ("/api/settings/providers/{provider_id}/models", "get", listed),
+    ):
+        assert response.status_code == 404, (method, path, response.text)
+        assert response.json()["detail"] == "provider not found"
+        _assert_declared(path, method, 404, response.json(), SettingsErrorRead)
+
+
+async def test_assignment_put_404_is_the_declared_shape() -> None:
+    """PUT /api/settings/assignments/{task_key} 404 on unknown profile matches SettingsErrorRead."""
+    async with _client() as client:
+        response = await client.put(
+            "/api/settings/assignments/chat.ask", json={"profile_id": str(uuid4())}
+        )
+
+    assert response.status_code == 404, response.text
+    assert response.json()["detail"] == "profile not found"
+    _assert_declared(
+        "/api/settings/assignments/{task_key}", "put", 404, response.json(), SettingsErrorRead
+    )
+
+
+async def test_embedding_catalog_download_errors_are_the_declared_shapes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """POST /api/settings/embedding-catalog/{entry_id}/download 404 and 422 union match."""
+    catalog_data = json.loads(TEST_CATALOG.read_text(encoding="utf-8"))
+    pinned = catalog_data["entries"][0]
+    unpinned = {
+        **pinned,
+        "id": "unpinned-test",
+        "files": [{**file, "sha256": "", "bytes": 0} for file in pinned["files"]],
+    }
+    unpinned_catalog = tmp_path / "unpinned.json"
+    unpinned_catalog.write_text(
+        json.dumps({"catalog_version": 2, "entries": [unpinned]}), encoding="utf-8"
+    )
+
+    path = "/api/settings/embedding-catalog/{entry_id}/download"
+    monkeypatch.setenv("NARRE_EMBEDDING_CATALOG", str(TEST_CATALOG))
+    async with _client() as client:
+        missing = await client.post("/api/settings/embedding-catalog/nope/download", json={})
+        licence_refused = await client.post(
+            "/api/settings/embedding-catalog/tiny-licensed-test/download",
+            json={"accept_license": False},
+        )
+        malformed = await client.post(
+            "/api/settings/embedding-catalog/tiny-licensed-test/download",
+            json={"accept_license": "not-a-bool"},
+        )
+        monkeypatch.setenv("NARRE_EMBEDDING_CATALOG", str(unpinned_catalog))
+        unpinned_refused = await client.post(
+            "/api/settings/embedding-catalog/unpinned-test/download",
+            json={"accept_license": True},
+        )
+
+    assert missing.status_code == 404, missing.text
+    assert "nope" in missing.json()["detail"]
+    _assert_declared(path, "post", 404, missing.json(), SettingsErrorRead)
+
+    assert licence_refused.status_code == 422, licence_refused.text
+    assert "licence" in licence_refused.json()["detail"]
+    _assert_declared(path, "post", 422, licence_refused.json(), SettingsErrorRead)
+
+    assert unpinned_refused.status_code == 422, unpinned_refused.text
+    assert "NARRE_EMBEDDING_CATALOG" in unpinned_refused.json()["detail"]
+    _assert_declared(path, "post", 422, unpinned_refused.json(), SettingsErrorRead)
+
+    assert malformed.status_code == 422, malformed.text
+    _assert_declared(path, "post", 422, malformed.json(), SettingsValidationBody)
+    for item in malformed.json()["detail"]:
+        assert set(item) <= {"loc", "msg", "type", "input", "ctx"}
+        assert "input" in item
