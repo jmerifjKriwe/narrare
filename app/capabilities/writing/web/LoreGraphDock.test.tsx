@@ -4,9 +4,13 @@
  * tab: a compact neighbourhood glance at the entity the route's `entity`
  * search param names (the URL is the selection's whole truth, the dock
  * discipline's own rule), deep-linking to the knowledge graph page, over
- * the shell's entity/relation reads. The context-sources card below it is
- * honest empty geometry: no scene-attached source data exists, so the
- * attach door stays disabled and no example chip is invented.
+ * the shell's entity/relation reads. The context-sources card below it
+ * carries the scene's attached passages (#1312): chips with the document
+ * title and a truncated excerpt, the budget-overflow hint when the server
+ * marks a passage excluded, a picker (library search or document browse)
+ * that attaches one passage per open, and a detach confirm that removes
+ * only the link. The target scene is the route's scene search param —
+ * the graph's entity focus never retargets attachments.
  */
 import { QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, configure, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -27,7 +31,16 @@ vi.mock("@shell/lib/api/client", () => ({
   client: { GET: vi.fn(), POST: vi.fn(), PATCH: vi.fn(), PUT: vi.fn(), DELETE: vi.fn() },
 }));
 
-import type { Entity, Relation } from "@shell/lib/api/client";
+import type {
+  Chapter,
+  Chunk,
+  Entity,
+  Hit,
+  KnowledgeDocument,
+  Relation,
+  Scene,
+  ScenePassage,
+} from "@shell/lib/api/client";
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
 import { apiMock, reply } from "@shell/lib/test/api";
@@ -88,6 +101,136 @@ let relationQueue: Relation[];
 let failEntities = false;
 let failRelations = false;
 
+const SCENE_ID = "22222222-2222-2222-2222-222222222222";
+
+function chapterRow(overrides: Partial<Chapter> = {}): Chapter {
+  return {
+    id: "c1",
+    novel_id: NOVEL_ID,
+    title: "Kapitel",
+    position: 0,
+    scene_count: 1,
+    target_words: null,
+    word_count: 0,
+    created_at: "2026-11-18T10:00:00Z",
+    updated_at: "2026-11-18T10:00:00Z",
+    ...overrides,
+  };
+}
+
+function sceneRow(overrides: Partial<Scene> = {}): Scene {
+  return {
+    id: SCENE_ID,
+    chapter_id: "c1",
+    title: "Szene",
+    body: "Prosa",
+    setting: null,
+    story_time: null,
+    position: 2,
+    word_count: 1,
+    body_version: "v-default",
+    created_at: "2026-11-18T10:00:00Z",
+    updated_at: "2026-11-18T10:00:00Z",
+    ...overrides,
+  };
+}
+
+let chapterQueue: Chapter[];
+let sceneQueue: Scene[];
+function passageRow(overrides: Partial<ScenePassage> = {}): ScenePassage {
+  return {
+    id: "sp-1",
+    scene_id: SCENE_ID,
+    chunk_id: "chunk-1",
+    document_id: "doc-1",
+    document_title: "Field Notes",
+    text: "Ein langer Abschnitt über das Signal der Forschungsstation.",
+    chunk_position: 0,
+    position: 0,
+    included: true,
+    ...overrides,
+  };
+}
+
+function documentRow(overrides: Partial<KnowledgeDocument> = {}): KnowledgeDocument {
+  return {
+    id: "doc-1",
+    title: "Field Notes",
+    byte_size: 1234,
+    chunk_count: 2,
+    stale: false,
+    created_at: "2026-11-18T10:00:00Z",
+    ...overrides,
+  };
+}
+
+function chunkRow(overrides: Partial<Chunk> = {}): Chunk {
+  return {
+    id: "chunk-1",
+    document_id: "doc-1",
+    position: 0,
+    text: "Ein langer Abschnitt über das Signal der Forschungsstation.",
+    created_at: "2026-11-18T10:00:00Z",
+    ...overrides,
+  };
+}
+
+function hitRow(overrides: Partial<Hit> = {}): Hit {
+  return {
+    chunk_id: "chunk-2",
+    document_id: "doc-1",
+    document_title: "Field Notes",
+    text: "Das Signal antwortet im selben Takt wie die Gezeiten.",
+    score: 0.91,
+    ...overrides,
+  };
+}
+
+let passageQueue: ScenePassage[];
+let passageList404 = false;
+let passageListErrorStatus: 500 | undefined;
+let passageListPending = false;
+let failSearch = false;
+let documentQueue: KnowledgeDocument[];
+let chunkQueue: Chunk[];
+let searchHits: Hit[];
+
+/** The wire facts a POST attach resolves a chunk id against: its document
+ *  and text, so the mock builds the attached row the way the server would. */
+const chunkMeta = new Map<
+  string,
+  { document_id: string; document_title: string; text: string; chunk_position: number }
+>();
+
+function seedChunkMeta(): void {
+  chunkMeta.clear();
+  for (const passage of passageQueue) {
+    chunkMeta.set(passage.chunk_id, {
+      document_id: passage.document_id,
+      document_title: passage.document_title,
+      text: passage.text,
+      chunk_position: passage.chunk_position,
+    });
+  }
+  for (const chunk of chunkQueue) {
+    chunkMeta.set(chunk.id, {
+      document_id: chunk.document_id,
+      document_title:
+        documentQueue.find((doc) => doc.id === chunk.document_id)?.title ?? "Field Notes",
+      text: chunk.text,
+      chunk_position: chunk.position,
+    });
+  }
+  for (const hit of searchHits) {
+    chunkMeta.set(hit.chunk_id, {
+      document_id: hit.document_id,
+      document_title: hit.document_title,
+      text: hit.text,
+      chunk_position: 0,
+    });
+  }
+}
+
 const harnessRoot = createRootRoute({ component: () => <Outlet /> });
 
 async function renderFace(entryPath = `/novels/${NOVEL_ID}/lore`) {
@@ -99,9 +242,13 @@ async function renderFace(entryPath = `/novels/${NOVEL_ID}/lore`) {
   const lore = createRoute({
     getParentRoute: () => workspace,
     path: "lore",
-    validateSearch: (search: Record<string, unknown>): { entity?: string } => {
+    validateSearch: (search: Record<string, unknown>): { entity?: string; scene?: string } => {
       const entity = search.entity;
-      return typeof entity === "string" && entity !== "" ? { entity } : {};
+      const scene = search.scene;
+      return {
+        ...(typeof entity === "string" && entity !== "" ? { entity } : {}),
+        ...(typeof scene === "string" && scene !== "" ? { scene } : {}),
+      };
     },
     component: LoreGraphDock,
   });
@@ -136,7 +283,21 @@ beforeEach(() => {
   relationQueue = [...RELATIONS];
   failEntities = false;
   failRelations = false;
-  api.GET.mockImplementation(async (path: string) => {
+  chapterQueue = [chapterRow()];
+  sceneQueue = [sceneRow()];
+  passageQueue = [];
+  passageList404 = false;
+  passageListErrorStatus = undefined;
+  passageListPending = false;
+  failSearch = false;
+  documentQueue = [documentRow()];
+  chunkQueue = [chunkRow(), chunkRow({ id: "chunk-2", position: 1, text: "Das Signal antwortet im selben Takt wie die Gezeiten." })];
+  searchHits = [];
+  api.GET.mockImplementation(
+    async (
+      path: string,
+      init?: { params?: { path?: Record<string, string> } },
+    ) => {
     if (path === "/api/knowledge/novels/{novel_id}/entities") {
       return failEntities
         ? reply.get("/api/knowledge/novels/{novel_id}/entities", 422, {
@@ -151,8 +312,105 @@ beforeEach(() => {
           })
         : reply.get("/api/knowledge/novels/{novel_id}/relations", 200, relationQueue);
     }
-    throw new Error(`unexpected GET: ${path}`);
-  });
+      if (path === "/api/writing/scenes/{scene_id}/passages") {
+        if (passageListPending) {
+          return new Promise(() => {});
+        }
+        if (passageList404) {
+          return reply.get(path, 404, { detail: "scene not found" });
+        }
+        if (passageListErrorStatus !== undefined) {
+          return reply.get(path, passageListErrorStatus, undefined);
+        }
+        const sceneId = init?.params?.path?.scene_id;
+        return reply.get(
+          path,
+          200,
+          passageQueue.filter((passage) => passage.scene_id === sceneId),
+        );
+      }
+      if (path === "/api/knowledge/documents") {
+        return reply.get(path, 200, documentQueue);
+      }
+      if (path === "/api/writing/novels/{novel_id}/chapters") {
+        return reply.get(path, 200, chapterQueue);
+      }
+      if (path === "/api/writing/chapters/{chapter_id}/scenes") {
+        const chapterId = init?.params?.path?.chapter_id;
+        return reply.get(
+          path,
+          200,
+          sceneQueue.filter((scene) => scene.chapter_id === chapterId),
+        );
+      }
+      if (path === "/api/knowledge/documents/{document_id}/chunks") {
+        const documentId = init?.params?.path?.document_id;
+        return reply.get(
+          path,
+          200,
+          chunkQueue.filter((chunk) => chunk.document_id === documentId),
+        );
+      }
+      throw new Error("unexpected GET: " + path);
+    },
+  );
+  api.POST.mockImplementation(
+    async (
+      path: string,
+      init?: {
+        params?: { path?: Record<string, string> };
+        body?: { chunk_id?: string };
+      },
+    ) => {
+      if (path === "/api/knowledge/search") {
+        return failSearch
+          ? reply.post(path, 500, undefined)
+          : reply.post(path, 200, searchHits);
+      }
+      if (path === "/api/writing/scenes/{scene_id}/passages") {
+        const sceneId = init?.params?.path?.scene_id ?? SCENE_ID;
+        const chunkId = init?.body?.chunk_id ?? "";
+        if (
+          passageQueue.some(
+            (passage) => passage.chunk_id === chunkId && passage.scene_id === sceneId,
+          )
+        ) {
+          return reply.post(path, 409, {
+            detail: "this passage is already attached to this scene",
+          });
+        }
+        seedChunkMeta();
+        const meta = chunkMeta.get(chunkId);
+        const row: ScenePassage = {
+          id: "sp-" + chunkId,
+          scene_id: sceneId,
+          chunk_id: chunkId,
+          document_id: meta?.document_id ?? "doc-1",
+          document_title: meta?.document_title ?? "Field Notes",
+          text: meta?.text ?? "",
+          chunk_position: meta?.chunk_position ?? 0,
+          position: passageQueue.length,
+          included: true,
+        };
+        passageQueue = [...passageQueue, row];
+        return reply.post(path, 201, row);
+      }
+      throw new Error("unexpected POST: " + path);
+    },
+  );
+  api.DELETE.mockImplementation(
+    async (
+      path: string,
+      init?: { params?: { path?: Record<string, string> } },
+    ) => {
+      if (path === "/api/writing/scenes/{scene_id}/passages/{passage_id}") {
+        const passageId = init?.params?.path?.passage_id ?? "";
+        passageQueue = passageQueue.filter((passage) => passage.id !== passageId);
+        return reply.delete(path, 204, undefined);
+      }
+      throw new Error("unexpected DELETE: " + path);
+    },
+  );
 });
 
 afterEach(() => {
@@ -554,19 +812,290 @@ describe("the neighbour filter's edge paths", () => {
   });
 });
 
-describe("the context-sources card stays honest empty geometry", () => {
-  it("the attach door is disabled and invents no source chips", async () => {
-    await renderFace(`/novels/${NOVEL_ID}/lore?entity=${STATION.id}`);
+describe("the context-sources card carries the scene's attached passages (#1312)", () => {
+  it("with a scene param and an empty list the attach door stands open over the neutral placeholder — no invented chips", async () => {
+    passageQueue = [];
+    await renderFace(`/novels/${NOVEL_ID}/lore?scene=${SCENE_ID}`);
     const contexts = await screen.findByTestId("lore-contexts");
     expect(within(contexts).getByText(de["writing.loreDock.contexts"])).toBeTruthy();
     const attach = within(contexts).getByRole("button", {
       name: de["writing.loreDock.attachSource"],
     });
+    await waitFor(() => expect(attach.hasAttribute("disabled")).toBe(false));
+    // The standing neutral placeholder — and no chip invented for an empty scene.
+    expect(await within(contexts).findByText("—")).toBeTruthy();
+    expect(within(contexts).queryAllByTestId("lore-passage-chip")).toHaveLength(0);
+    expect(within(contexts).queryByText(de["writing.loreDock.passageTargetUnavailable"])).toBeNull();
+  });
+
+  it("chips render the document title and a truncated excerpt, the full text on the chip", async () => {
+    const longText = "A".repeat(140);
+    passageQueue = [passageRow({ text: longText })];
+    await renderFace(`/novels/${NOVEL_ID}/lore?scene=${SCENE_ID}`);
+    const contexts = await screen.findByTestId("lore-contexts");
+    const chip = await within(contexts).findByTestId("lore-passage-chip");
+    expect(chip.textContent).toContain("Field Notes");
+    expect(chip.textContent).toContain("A".repeat(80) + "…");
+    expect(chip.textContent).not.toContain("A".repeat(140));
+    // The full passage stays reachable: tooltip and accessible label.
+    expect(chip.getAttribute("title")).toContain(longText);
+    expect(within(chip).getByTestId("lore-passage-detach")).toBeTruthy();
+  });
+
+  it("a passage the server marks excluded shows the budget-overflow hint openly", async () => {
+    passageQueue = [
+      passageRow(),
+      passageRow({ id: "sp-2", chunk_id: "chunk-2", position: 1, included: false }),
+    ];
+    await renderFace(`/novels/${NOVEL_ID}/lore?scene=${SCENE_ID}`);
+    const contexts = await screen.findByTestId("lore-contexts");
+    expect(await within(contexts).findAllByTestId("lore-passage-chip")).toHaveLength(2);
+    expect(
+      within(contexts).getByText(de["writing.loreDock.passageOverflowHint"]),
+    ).toBeTruthy();
+  });
+
+  it("without a scene param the attach door is disabled, the target names itself unavailable, and no passages query fires", async () => {
+    await renderFace(`/novels/${NOVEL_ID}/lore?entity=${STATION.id}`);
+    const contexts = await screen.findByTestId("lore-contexts");
+    const attach = within(contexts).getByRole("button", {
+      name: de["writing.loreDock.attachSource"],
+    });
     expect(attach.hasAttribute("disabled")).toBe(true);
-    // The standing neutral placeholder — and nothing named like a source.
-    expect(within(contexts).getByText("—")).toBeTruthy();
-    expect(within(contexts).queryByText("Forschungsstation 7")).toBeNull();
-    expect(within(contexts).queryByText("Maya Chen")).toBeNull();
+    expect(
+      within(contexts).getByText(de["writing.loreDock.passageTargetUnavailable"]),
+    ).toBeTruthy();
+    expect(within(contexts).queryAllByTestId("lore-passage-chip")).toHaveLength(0);
+    const calls = api.GET.mock.calls.filter(
+      (call) => call[0] === "/api/writing/scenes/{scene_id}/passages",
+    );
+    expect(calls).toHaveLength(0);
+  });
+
+  it("a 404 passages list (a scene the server no longer holds) shows the target-unavailable state with the door disabled", async () => {
+    passageList404 = true;
+    await renderFace(`/novels/${NOVEL_ID}/lore?scene=${SCENE_ID}`);
+    const contexts = await screen.findByTestId("lore-contexts");
+    expect(
+      await within(contexts).findByText(de["writing.loreDock.passageTargetUnavailable"]),
+    ).toBeTruthy();
+    const attach = within(contexts).getByRole("button", {
+      name: de["writing.loreDock.attachSource"],
+    });
+    expect(attach.hasAttribute("disabled")).toBe(true);
+    expect(within(contexts).queryAllByTestId("lore-passage-chip")).toHaveLength(0);
+  });
+
+  it("a 500 passages list shows the outage face with a retry that refetches — not target-unavailable", async () => {
+    passageListErrorStatus = 500;
+    await renderFace(`/novels/${NOVEL_ID}/lore?scene=${SCENE_ID}`);
+    const contexts = await screen.findByTestId("lore-contexts");
+    const alert = await within(contexts).findByRole("alert");
+    expect(alert.textContent).toContain(de["writing.loreDock.passageFailed"]);
+    expect(
+      within(contexts).queryByText(de["writing.loreDock.passageTargetUnavailable"]),
+    ).toBeNull();
+    const attach = within(contexts).getByRole("button", {
+      name: de["writing.loreDock.attachSource"],
+    });
+    expect(attach.hasAttribute("disabled")).toBe(true);
+    passageListErrorStatus = undefined;
+    fireEvent.click(within(alert).getByRole("button", { name: de["writing.loreDock.retry"] }));
+    expect(await within(contexts).findByText("—")).toBeTruthy();
+  });
+
+  it("while the passages query is pending the card shows loading, not the empty-scene placeholder", async () => {
+    passageListPending = true;
+    await renderFace(`/novels/${NOVEL_ID}/lore?scene=${SCENE_ID}`);
+    const contexts = await screen.findByTestId("lore-contexts");
+    expect(await within(contexts).findByText(de["writing.loreDock.loading"])).toBeTruthy();
+    expect(within(contexts).queryByText("—")).toBeNull();
+    expect(
+      within(contexts).queryByText(de["writing.loreDock.passageTargetUnavailable"]),
+    ).toBeNull();
+  });
+
+  it("a neighbour chip recentres without retargeting the scene — the scene param survives", async () => {
+    passageQueue = [];
+    const router = await renderFace(
+      `/novels/${NOVEL_ID}/lore?entity=${STATION.id}&scene=${SCENE_ID}`,
+    );
+    const card = await screen.findByTestId("lore-graph");
+    const chips = await within(card).findAllByTestId("lore-neighbour-chip");
+    fireEvent.click(chips[1]); // ARIA
+    await waitFor(() =>
+      expect(router.state.location.search).toEqual({ entity: ARIA.id, scene: SCENE_ID }),
+    );
+  });
+});
+
+describe("the passage picker attaches from search and from browse", () => {
+  it("typing in the search attaches the clicked hit — POST body names the chunk", async () => {
+    passageQueue = [];
+    searchHits = [hitRow()];
+    await renderFace(`/novels/${NOVEL_ID}/lore?scene=${SCENE_ID}`);
+    const contexts = await screen.findByTestId("lore-contexts");
+    fireEvent.click(
+      await within(contexts).findByRole("button", {
+        name: de["writing.loreDock.attachSource"],
+      }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText(de["writing.loreDock.pickPassageTitle"])).toBeTruthy();
+    const box = within(dialog).getByLabelText(de["writing.loreDock.passageSearchLabel"]);
+    fireEvent.change(box, { target: { value: "Gezeiten" } });
+    const hit = await within(dialog).findByTestId("passage-hit");
+    expect(hit.textContent).toContain("Field Notes");
+    fireEvent.click(
+      within(hit).getByRole("button", { name: de["writing.loreDock.attachSource"] }),
+    );
+    await waitFor(() =>
+      expect(api.POST).toHaveBeenCalledWith("/api/writing/scenes/{scene_id}/passages", {
+        params: { path: { scene_id: SCENE_ID } },
+        body: { chunk_id: "chunk-2" },
+      }),
+    );
+    // The picker closes on the landed attach and the chip stands in the card.
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    const chip = await within(contexts).findByTestId("lore-passage-chip");
+    expect(chip.textContent).toContain("Field Notes");
+  });
+
+  it("the browse path selects a document, lists its chunks, and attaches one", async () => {
+    passageQueue = [];
+    documentQueue = [documentRow()];
+    chunkQueue = [
+      chunkRow(),
+      chunkRow({ id: "chunk-2", position: 1, text: "Das Signal antwortet im selben Takt wie die Gezeiten." }),
+    ];
+    await renderFace(`/novels/${NOVEL_ID}/lore?scene=${SCENE_ID}`);
+    const contexts = await screen.findByTestId("lore-contexts");
+    fireEvent.click(
+      await within(contexts).findByRole("button", {
+        name: de["writing.loreDock.attachSource"],
+      }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    expect(
+      within(dialog).getByText(de["writing.loreDock.passageBrowseDocuments"]),
+    ).toBeTruthy();
+    fireEvent.click(await within(dialog).findByRole("button", { name: "Field Notes" }));
+    const chunks = await within(dialog).findAllByTestId("passage-chunk");
+    expect(chunks).toHaveLength(2);
+    fireEvent.click(
+      within(chunks[1]).getByRole("button", { name: de["writing.loreDock.attachSource"] }),
+    );
+    await waitFor(() =>
+      expect(api.POST).toHaveBeenCalledWith("/api/writing/scenes/{scene_id}/passages", {
+        params: { path: { scene_id: SCENE_ID } },
+        body: { chunk_id: "chunk-2" },
+      }),
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(await within(contexts).findByTestId("lore-passage-chip")).toBeTruthy();
+  });
+
+  it("an already-attached passage is marked and not attachable again — in search and in browse", async () => {
+    passageQueue = [passageRow()];
+    searchHits = [hitRow({ chunk_id: "chunk-1", text: "Ein langer Abschnitt über das Signal der Forschungsstation." })];
+    await renderFace(`/novels/${NOVEL_ID}/lore?scene=${SCENE_ID}`);
+    const contexts = await screen.findByTestId("lore-contexts");
+    fireEvent.click(
+      await within(contexts).findByRole("button", {
+        name: de["writing.loreDock.attachSource"],
+      }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    const box = within(dialog).getByLabelText(de["writing.loreDock.passageSearchLabel"]);
+    fireEvent.change(box, { target: { value: "Signal" } });
+    const hit = await within(dialog).findByTestId("passage-hit");
+    expect(within(hit).getByText(de["writing.loreDock.passageAlreadyAttached"])).toBeTruthy();
+    const hitAttach = within(hit).getByRole("button", {
+      name: de["writing.loreDock.attachSource"],
+    });
+    expect(hitAttach.hasAttribute("disabled")).toBe(true);
+    // The browse column marks the same chunk the same way.
+    fireEvent.click(await within(dialog).findByRole("button", { name: "Field Notes" }));
+    const chunks = await within(dialog).findAllByTestId("passage-chunk");
+    expect(within(chunks[0]).getByText(de["writing.loreDock.passageAlreadyAttached"])).toBeTruthy();
+    expect(
+      within(chunks[0])
+        .getByRole("button", { name: de["writing.loreDock.attachSource"] })
+        .hasAttribute("disabled"),
+    ).toBe(true);
+    const attachCalls = api.POST.mock.calls.filter(
+      (call) => call[0] === "/api/writing/scenes/{scene_id}/passages",
+    );
+    expect(attachCalls).toHaveLength(0);
+  });
+
+  it("a failing search shows the generic passage failure copy, not the graph sentence", async () => {
+    failSearch = true;
+    passageQueue = [];
+    await renderFace(`/novels/${NOVEL_ID}/lore?scene=${SCENE_ID}`);
+    const contexts = await screen.findByTestId("lore-contexts");
+    fireEvent.click(
+      await within(contexts).findByRole("button", {
+        name: de["writing.loreDock.attachSource"],
+      }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    const box = within(dialog).getByLabelText(de["writing.loreDock.passageSearchLabel"]);
+    fireEvent.change(box, { target: { value: "Gezeiten" } });
+    const alert = await within(dialog).findByRole("alert");
+    expect(alert.textContent).toContain(de["writing.loreDock.passageFailed"]);
+    expect(alert.textContent).not.toContain(de["writing.loreDock.failed"]);
+  });
+});
+
+describe("the detach confirm removes only the link", () => {
+  it("Escape and Abbrechen send nothing; the confirm sends DELETE and the chip goes", async () => {
+    passageQueue = [passageRow()];
+    await renderFace(`/novels/${NOVEL_ID}/lore?scene=${SCENE_ID}`);
+    const contexts = await screen.findByTestId("lore-contexts");
+    const chip = await within(contexts).findByTestId("lore-passage-chip");
+
+    // Escape cancels without a write.
+    fireEvent.click(within(chip).getByTestId("lore-passage-detach"));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog.textContent).toContain("Field Notes");
+    expect(dialog.textContent).toContain("Ein langer Abschnitt");
+    // The dialog names the scene it detaches from - its written-out
+    // label (K1-S2, Kapitel 1, Szene 2), never the raw scene id.
+    expect(dialog.textContent).toContain("K1-S2");
+    expect(dialog.textContent).toContain("Kapitel 1, Szene 2");
+    expect(dialog.textContent).not.toContain(SCENE_ID);
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(api.DELETE).not.toHaveBeenCalled();
+    expect(within(contexts).getByTestId("lore-passage-chip")).toBeTruthy();
+
+    // Abbrechen cancels without a write.
+    fireEvent.click(within(chip).getByTestId("lore-passage-detach"));
+    const again = await screen.findByRole("alertdialog");
+    fireEvent.click(
+      within(again).getByRole("button", { name: de["writing.workspace.crud.cancel"] }),
+    );
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(api.DELETE).not.toHaveBeenCalled();
+    expect(within(contexts).getByTestId("lore-passage-chip")).toBeTruthy();
+
+    // The confirm detaches: DELETE names scene and passage link.
+    fireEvent.click(within(chip).getByTestId("lore-passage-detach"));
+    const third = await screen.findByRole("alertdialog");
+    fireEvent.click(
+      within(third).getByRole("button", { name: de["writing.loreDock.passageDetachConfirm"] }),
+    );
+    await waitFor(() =>
+      expect(api.DELETE).toHaveBeenCalledWith(
+        "/api/writing/scenes/{scene_id}/passages/{passage_id}",
+        { params: { path: { scene_id: SCENE_ID, passage_id: "sp-1" } } },
+      ),
+    );
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    await waitFor(() =>
+      expect(within(contexts).queryByTestId("lore-passage-chip")).toBeNull(),
+    );
   });
 });
 

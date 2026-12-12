@@ -40,6 +40,7 @@ from uuid import UUID  # noqa: TC003
 
 from sqlalchemy.ext.asyncio import AsyncSession  # noqa: TC002
 
+from app.capabilities.writing.passages import PASSAGES_HEADING, PASSAGES_INTRO, passage_block
 from app.kernel.content import project_text
 from app.kernel.content.profiles import SCENE_PROFILE_ID
 from app.kernel.context import BudgetImpossibleError, ContextBudgets
@@ -90,7 +91,8 @@ CONTINUATION_TEMPLATE = (
     "Text so far:\n"
     "{{ tail }}\n"
     "\n"
-    "{{ entities_section }}{{ predecessors_section }}{{ style_section }}"
+    "{{ entities_section }}{{ predecessors_section }}"
+    "{{ passages_section }}{{ style_section }}"
     "Continue the chapter in the same voice. Keep the language of the existing "
     "text. Return only the new text, without a heading or commentary."
     "{{ instruction }}"
@@ -110,6 +112,10 @@ def sample_variables() -> dict[str, object]:
         "tail": "The fog came in from the lake.",
         "entities_section": "Referenced entities:\n### Mira (character)\nThe wanderer.\n\n",
         "predecessors_section": "Previous chapters:\n### Origin\nMira arrived.\n\n",
+        "passages_section": (
+            f"{PASSAGES_HEADING}\n\n{PASSAGES_INTRO}\n\n"
+            "The lighthouse keeper logged the fog horns in 1897.\n\n"
+        ),
         "style_section": "Style notes:\nGenre: Mystery\nBlurb: A year of fog.\n\n",
         "instruction": "\n\nWriter's instruction:\nLet Mira linger at the shore.",
     }
@@ -140,8 +146,9 @@ def _packed_variables(
     blurb: str | None,
     active_chapter_id: UUID | None = None,
     prompt: str | None = None,
-) -> dict[str, str]:
-    """The template's variables: the three sections packed within their slices.
+    passages: Sequence[str] = (),
+) -> tuple[dict[str, str], int]:
+    """The template's variables: the sections packed within their slices.
 
     The assembly rules are today's, wrapped around the packers: a section
     whose slice cannot hold its heading plus separator — or that has no
@@ -149,30 +156,64 @@ def _packed_variables(
     one carries its own blank-line separator, so the template needs none.
     The writer instruction (W4 D5) is no section: its block rides whole as
     frame, charged to the immediate slice by the fit, never packed or cut.
+
+    Attached passages are no slice of their own: the research block (the
+    packer's whole output plus its blank separator, like every section) is
+    financed from the recent-chapters slice first, any excess from the
+    entities slice, and any excess past both donors is returned for
+    ``_fit_tail`` to finance from immediate-text tail room — so the
+    rendered prompt stays within the allocated input allowance while the
+    included prefix rides whole. A passage section larger than the whole
+    allowance (every slice together) refuses ``budget`` here, before any
+    render, instead of overflowing it. Its heading overhead rides inside
+    the block, so the dock's included verdict and the prompt stay the
+    same set.
     """
+    block = passage_block(passages)
+    passages_section = block + "\n\n" if block else ""
+    recent_budget = budgets.recent_chapters
+    entities_budget = budgets.referenced_entities
+    charge = len(passages_section)
+    excess = 0
+    if charge:
+        total = (
+            budgets.immediate_text
+            + budgets.referenced_entities
+            + budgets.recent_chapters
+            + budgets.style_hints
+        )
+        if charge > total:
+            raise PromptRenderError(
+                "budget",
+                f"the attached passages section ({charge} characters) exceeds the "
+                f"whole allocated input allowance ({total} characters)",
+            )
+        from_recent = min(charge, recent_budget)
+        recent_budget -= from_recent
+        entities_budget = max(0, entities_budget - (charge - from_recent))
+        excess = max(0, charge - budgets.recent_chapters - budgets.referenced_entities)
     variables = {
         "novel_title": novel_title,
         "chapter_title": chapter_title,
         "entities_section": "",
         "predecessors_section": "",
+        "passages_section": passages_section,
         "style_section": "",
         "instruction": _instruction_block(prompt),
     }
-    if budgets.referenced_entities >= len(_ENTITIES_HEADING) + _SECTION_OVERHEAD and entities:
-        entities_block = _entities_block(entities, budgets.referenced_entities)
+    if entities_budget >= len(_ENTITIES_HEADING) + _SECTION_OVERHEAD and entities:
+        entities_block = _entities_block(entities, entities_budget)
         if entities_block:
             variables["entities_section"] = entities_block + "\n\n"
-    if budgets.recent_chapters >= len(_PREDECESSORS_HEADING) + _SECTION_OVERHEAD and predecessors:
-        predecessors_block = _predecessors_block(
-            predecessors, active_chapter_id, budgets.recent_chapters
-        )
+    if recent_budget >= len(_PREDECESSORS_HEADING) + _SECTION_OVERHEAD and predecessors:
+        predecessors_block = _predecessors_block(predecessors, active_chapter_id, recent_budget)
         if predecessors_block:
             variables["predecessors_section"] = predecessors_block + "\n\n"
     if budgets.style_hints >= len(_STYLE_HEADING) + _SECTION_OVERHEAD and (
         genre is not None or blurb is not None
     ):
         variables["style_section"] = _style_block(genre, blurb, budgets.style_hints)
-    return variables
+    return variables, excess
 
 
 async def _fit_tail(
@@ -180,6 +221,7 @@ async def _fit_tail(
     budgets: ContextBudgets,
     body: str,
     variables: dict[str, str],
+    passage_excess: int = 0,
 ) -> str:
     """Render with the tail cut to what the template's frame leaves of the slice.
 
@@ -193,8 +235,15 @@ async def _fit_tail(
     sections, already within their own slices, are never cut to fit. A frame
     that merely does not fit degrades the tail (to empty, at the floor) the
     way the bundled scaffolding degrades in a degenerate window today.
+
+    ``passage_excess`` is the attached-passages section's charge past the
+    recent-chapters and referenced-entities donor slices: the tail's room
+    shrinks by it (the immediate slice finances it), so sections plus tail
+    plus frame stay within the allocated allowance. Zero — no passages, or
+    the donors covered the section — is today's fit, byte for byte.
     """
-    candidate = body[-budgets.immediate_text :] if budgets.immediate_text > 0 else ""
+    immediate = budgets.immediate_text - passage_excess
+    candidate = body[-immediate:] if immediate > 0 else ""
     variables["tail"] = candidate
     rendered = await render_one(variables)
 
@@ -217,27 +266,27 @@ async def _fit_tail(
     # The fixed scaffolding (header, Text-so-far, instruction) is uncuttable:
     # if it alone exceeds the immediate slice, the window cannot hold even an
     # empty continuation, so refuse instead of overflowing.
-    if measured > budgets.immediate_text:
+    if measured > immediate:
         raise BudgetImpossibleError(
             "the continuation scaffold does not fit the immediate-text budget "
-            f"({measured} characters vs {budgets.immediate_text})"
+            f"({measured} characters vs {immediate})"
         )
-    room = budgets.immediate_text - measured
+    room = immediate - measured
     tail = body[-room:] if room > 0 else ""
     if tail != candidate:
         variables["tail"] = tail
         rendered = await render_one(variables)
         grown = frame(rendered) - measured
         if grown > 0:
-            room = budgets.immediate_text - measured - grown
+            room = immediate - measured - grown
             variables["tail"] = body[-room:] if room > 0 else ""
             rendered = await render_one(variables)
-            if frame(rendered) + len(variables["tail"]) > budgets.immediate_text:
+            if frame(rendered) + len(variables["tail"]) > immediate:
                 raise PromptRenderError(
                     "budget",
                     f"the template's frame grew to {frame(rendered)} characters and leaves "
                     f"no room for the chapter tail ({len(variables['tail'])} characters) "
-                    f"inside the immediate-text budget ({budgets.immediate_text}); "
+                    f"inside the immediate-text budget ({immediate}); "
                     "the sections are never cut to fit",
                 )
     return rendered
@@ -259,6 +308,7 @@ def scaffold_length(novel_title: str, chapter_title: str, prompt: str | None = N
         "tail": "",
         "entities_section": "",
         "predecessors_section": "",
+        "passages_section": "",
         "style_section": "",
         "instruction": _instruction_block(prompt),
     }
@@ -277,6 +327,7 @@ def continuation_prompt(
     blurb: str | None = None,
     active_chapter_id: UUID | None = None,
     prompt: str | None = None,
+    passages: Sequence[str] = (),
 ) -> str:
     """The bundled continuation prompt, rendered offline inside the four budgets.
 
@@ -301,28 +352,35 @@ def continuation_prompt(
     tail cut to fit — the same flow the chain render runs. A carried writer
     instruction (W4 D5) rides as frame after the closing instruction: the tail
     shrinks by its block, and a block the slice cannot hold refuses
-    `BudgetImpossibleError` — never a truncated instruction.
+    `BudgetImpossibleError` — never a truncated instruction. Attached
+    passages render as the research section after the predecessors, financed
+    from the recent-chapters slice first, then the entities slice, then, past
+    both donors, from the tail's immediate-text room (see _packed_variables);
+    a section larger than the whole allowance refuses ``budget``.
     """
 
     async def bundled(variables: dict[str, str]) -> str:
         return render_source(CONTINUATION_TEMPLATE, variables, include=no_includes)
 
+    variables, excess = _packed_variables(
+        budgets,
+        novel_title,
+        chapter_title,
+        entities,
+        predecessors,
+        genre,
+        blurb,
+        active_chapter_id,
+        prompt,
+        passages=passages,
+    )
     return asyncio.run(
         _fit_tail(
             bundled,
             budgets,
             project_text(body, SCENE_PROFILE_ID),
-            _packed_variables(
-                budgets,
-                novel_title,
-                chapter_title,
-                entities,
-                predecessors,
-                genre,
-                blurb,
-                active_chapter_id,
-                prompt,
-            ),
+            variables,
+            passage_excess=excess,
         )
     )
 
@@ -342,6 +400,7 @@ async def render_continuation(
     blurb: str | None,
     active_chapter_id: UUID | None = None,
     prompt: str | None = None,
+    passages: Sequence[str] = (),
     source: str | None = None,
 ) -> str:
     """The continuation prompt through the effective chain, the budgets held.
@@ -363,6 +422,10 @@ async def render_continuation(
     source may place anywhere — an override that does not name the
     ``instruction`` variable renders without it, and only what rendered is
     charged. A block the slice cannot hold refuses like any frame too big.
+
+    Attached passages are refused the same way when the source omits them:
+    a non-empty passages section the rendered text does not carry raises
+    PromptRenderError, so curated research is never dropped silently.
     """
 
     async def chain(variables: dict[str, str]) -> str:
@@ -370,22 +433,27 @@ async def render_continuation(
             session, user_id, CONTINUATION_KEY, variables, novel_id=novel_id, source=source
         )
 
-    return await _fit_tail(
-        chain,
+    variables, excess = _packed_variables(
         budgets,
-        project_text(body, SCENE_PROFILE_ID),
-        _packed_variables(
-            budgets,
-            novel_title,
-            chapter_title,
-            entities,
-            predecessors,
-            genre,
-            blurb,
-            active_chapter_id,
-            prompt,
-        ),
+        novel_title,
+        chapter_title,
+        entities,
+        predecessors,
+        genre,
+        blurb,
+        active_chapter_id,
+        prompt,
+        passages=passages,
     )
+    rendered = await _fit_tail(
+        chain, budgets, project_text(body, SCENE_PROFILE_ID), variables, passage_excess=excess
+    )
+    passages_section = variables.get("passages_section", "")
+    if passages_section and passages_section not in rendered:
+        raise PromptRenderError(
+            "runtime", "attached passages are not placed by the active prompt template"
+        )
+    return rendered
 
 
 def _entities_block(entities: Sequence[Entity], budget: int) -> str:

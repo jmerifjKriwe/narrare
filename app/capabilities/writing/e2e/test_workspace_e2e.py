@@ -242,14 +242,27 @@ def _link_canon(entity_id: str, to_entity_id: str, relation_type: str) -> None:
     response.raise_for_status()
 
 
+def _seed_document(title: str, text: str) -> dict[str, Any]:
+    """One library document through the knowledge API multipart door —
+    the same file field the sources page picker sends."""
+    with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+        response = client.post(
+            "/api/knowledge/documents",
+            files={"file": (title, text.encode("utf-8"), "text/plain")},
+        )
+    response.raise_for_status()
+    document: dict[str, Any] = response.json()
+    return document
+
+
 def test_the_lore_graph_tab_centres_the_entity_and_opens_the_graph(
     page: Page, installed: Stack
 ) -> None:
     """#870: the inspector's second tab — the shared scene-context line over
     the tabs, the mini-graph centred on the first entity with its real
-    neighbour chipped, the context sources honestly disabled over the
-    standing slots, and "Graph öffnen" landing on the graph page with the
-    centre selected."""
+    neighbour chipped, a real passage attach/detach flow in the context
+    sources card over the standing slots, and "Graph öffnen" landing on
+    the graph page with the centre selected."""
     novel = _seed_klang()
     novel_id = str(novel["id"])
     station = _create_canon_entity(novel_id, "Forschungsstation 7", "location")
@@ -268,7 +281,7 @@ def test_the_lore_graph_tab_centres_the_entity_and_opens_the_graph(
     expect(lore_tab).to_be_visible()
     expect(lore_tab).to_have_attribute("aria-pressed", "false")
     lore_tab.click()
-    expect(page).to_have_url(f"{BASE}/novels/{novel_id}/lore")
+    expect(page).to_have_url(re.compile(rf"/novels/{novel_id}/lore\?scene="))
     expect(lore_tab).to_have_attribute("aria-pressed", "true")
 
     # The mini-graph centres the station (the canon's first row) with Maya
@@ -282,12 +295,45 @@ def test_the_lore_graph_tab_centres_the_entity_and_opens_the_graph(
     expect(page.get_by_test_id("dock-cover")).to_be_visible()
     expect(page.get_by_test_id("dock-foot")).to_be_visible()
 
-    # The context sources: attach disabled, the neutral standing — no
-    # invented source chip.
+    # The context sources (#1312): a library document seeded through the
+    # knowledge API with a unique phrase; the attach door stands open,
+    # the picker finds the passage by search, the chip lands in the
+    # card, and detach goes through its confirm (cancel keeps the chip,
+    # confirm removes only the link).
+    phrase = "Zorvikleuchten über dem Fjord bei Nacht"
+    document_title = "Reisebericht Zorvik.txt"
+    _seed_document(document_title, f"Notizen. {phrase}. Ende der Notizen.")
     contexts = page.get_by_test_id("lore-contexts")
     expect(contexts).to_be_visible()
-    expect(contexts.get_by_role("button", name=t("writing.loreDock.attachSource"))).to_be_disabled()
-    expect(contexts.get_by_text("—", exact=True)).to_be_visible()
+    attach = contexts.get_by_role("button", name=t("writing.loreDock.attachSource"))
+    expect(attach).to_be_enabled()
+    attach.click()
+    picker = page.get_by_role("dialog")
+    expect(picker.get_by_text(t("writing.loreDock.pickPassageTitle"))).to_be_visible()
+    picker.get_by_label(t("writing.loreDock.passageSearchLabel")).fill(phrase)
+    hit = picker.get_by_test_id("passage-hit")
+    expect(hit).to_be_visible()
+    hit.get_by_role("button", name=t("writing.loreDock.attachSource")).click()
+    passage_chip = contexts.get_by_test_id("lore-passage-chip")
+    expect(passage_chip).to_be_visible()
+    expect(passage_chip).to_contain_text(document_title)
+
+    passage_chip.get_by_test_id("lore-passage-detach").click()
+    confirm_dialog = page.get_by_role("alertdialog")
+    expect(confirm_dialog).to_be_visible()
+    expect(confirm_dialog).to_contain_text(document_title)
+    # The confirm also names the scene by its written-out label.
+    expect(confirm_dialog).to_contain_text("K1-S2")
+    confirm_dialog.get_by_role("button", name=t("writing.workspace.crud.cancel")).click()
+    expect(confirm_dialog).to_be_hidden()
+    expect(passage_chip).to_be_visible()
+
+    passage_chip.get_by_test_id("lore-passage-detach").click()
+    confirm_dialog = page.get_by_role("alertdialog")
+    expect(confirm_dialog).to_be_visible()
+    confirm_dialog.get_by_role("button", name=t("writing.loreDock.passageDetachConfirm")).click()
+    expect(confirm_dialog).to_be_hidden()
+    expect(passage_chip).to_have_count(0)
     # The populated lore face itself clears the axe floor (not only the
     # graph page it deep-links to, audited below).
     assert_accessible(page)

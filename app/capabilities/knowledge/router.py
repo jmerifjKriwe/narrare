@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.capabilities.knowledge.schemas import (
     AcceptRead,
+    ChunkRead,
     ConsistencyAccepted,
     DocumentEmptyBody,
     DocumentRead,
@@ -195,6 +196,36 @@ async def delete_document(document_id: UUID, service: ServiceDep) -> None:
         await service.delete_document(document_id)
     except NotFoundError:
         raise HTTPException(status_code=404, detail="document not found") from None
+
+
+@router.get(
+    "/documents/{document_id}/chunks",
+    response_model=list[ChunkRead],
+    responses={
+        404: {"model": KnowledgeErrorRead, "description": "Document not found"},
+        500: {"description": "A server fault answers 500, with no body the client reads"},
+    },
+)
+async def list_document_chunks(document_id: UUID, service: ServiceDep) -> list[ChunkRead]:
+    """List one owned document's passages in position order, for picking
+    passages to attach to a scene. The read carries no embedding.
+
+    Raise HTTP 404 for an absent or unowned document.
+    """
+    try:
+        chunks = await service.list_document_chunks(document_id)
+    except NotFoundError:
+        raise HTTPException(status_code=404, detail="document not found") from None
+    return [
+        ChunkRead(
+            id=chunk.id,
+            document_id=chunk.document_id,
+            position=chunk.position,
+            text=chunk.text,
+            created_at=chunk.created_at,
+        )
+        for chunk in chunks
+    ]
 
 
 @router.post(

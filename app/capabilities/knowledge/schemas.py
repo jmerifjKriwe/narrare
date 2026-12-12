@@ -124,6 +124,20 @@ class SearchHit(BaseModel):
     score: float
 
 
+class ChunkRead(BaseModel):
+    """One passage of a document, for browsing its chunks in order.
+
+    The read carries no embedding: the vector stays in the store, and
+    the picker needs the text, the place in the document and the id an
+    attach names."""
+
+    id: UUID
+    document_id: UUID
+    position: int
+    text: str
+    created_at: datetime
+
+
 class ReembedAccepted(BaseModel):
     """The re-embed enqueue's whole answer: what to poll."""
 
