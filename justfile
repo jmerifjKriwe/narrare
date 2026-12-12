@@ -62,6 +62,8 @@ dev-setup:
     just dev-services
     just db-init
 
+# CI's lint-types job additionally runs check-generated (it writes files,
+# so it stays out of this fast gate) and gitleaks, on a clean checkout.
 # Fast gate: lint, types, the brand invariants and the portable design tokens.
 check:
     just lint
@@ -81,6 +83,7 @@ design-tokens:
 check-design-tokens:
     uv run python -m scripts.export_design_tokens --check
 
+# video-check stays out (see its own comment): required in CI, optional here.
 # check, the integration tests, the web unit suite, the production build and
 # the E2E — the E2E leg narrows like test-e2e's, one scope for both.
 # Full gate: check, every suite and the web build; the E2E narrows to affected capabilities unless `all`.
@@ -245,7 +248,9 @@ screenshots *args:
 demo-video *args:
     uv run python -m scripts.demo_video_cli {{args}}
 
-# Optional checks for the standalone demo-video renderer (not part of verify).
+# Checks for the standalone demo-video renderer: not part of verify locally
+# (its workspace installs separately), but required in CI via ci-required —
+# a red video-check here is a red PR there.
 video-check:
     uv run pyright scripts/demo_video_cli.py scripts/demo_video_manifest.py scripts/demo_video
     pnpm --dir video exec biome lint --config-path=biome.video.json --error-on-warnings
