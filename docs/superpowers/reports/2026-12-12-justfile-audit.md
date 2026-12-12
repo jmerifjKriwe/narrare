@@ -1963,6 +1963,355 @@ unquoted `{{args}}`).
 
 ## 6. Runner evaluation
 
+Documentation-based evaluation only: no candidate was installed or
+trialled, and no repository recipe was executed for this section. Every
+feature claim below is sourced from primary documentation fetched on
+2026-12-12 (official manuals and the candidates' own repositories,
+reached directly and through Context7 library resolution: casey/just,
+websites/mise_jdx_dev, websites/taskfile_dev, websites/gnu_software_make_manual,
+nat-n/poethepoet), recorded in the evidence codes under the matrix
+with source URL and access date 2026-12-12. The one permitted exception
+is a scratch probe of the already-installed local just (1.51.0, in
+/tmp/opencode/just-task6-probe/, never presented as 1.58.0 evidence):
+an eight-recipe justfile exercising [private] direct invocation and
+dependency use, [confirm] with piped n, [group], [doc],
+--dry-run over a dependency, set dotenv-load, and the default
+working directory from a subdirectory; outcomes are quoted in 6.3.
+A claim that could not be sourced is marked U (unknown) in the
+evidence column and earns no credit; absence of a directive in the
+fetched primary pages is recorded as U, not asserted as proof the
+feature does not exist anywhere. This section consumes sections 1-5:
+38 recipes and their feature usage ([positional-arguments] 4x,
+dotenv-load, six bash shebangs, body-call composition — sections 1-2),
+the Linux-only body inventory of section 4 (F-17...F-19, F-24),
+unwrapped entry points (section 5), and the 38-vs-24/27 budget
+(F-15, section 3). Finding IDs F-01...F-32 stand as written in
+sections 2-5; this section opens no new finding (see the close of
+6.4). Recipe-body portability is scored separately from the runner
+at every row: no candidate inherits credit for fixing
+/proc/meminfo, nproc, bash-array or trap bodies (section 4).
+
+### 6.1 Feature evidence, candidate by candidate
+
+Scores use the brief's scale: 3 strongest (for migration cost:
+cheapest), 0 fails the criterion or earns no sourced credit.
+Weights sum to 100: cross-platform execution incl. Windows 30,
+install/pinning and CI reuse 20, recipe semantics (deps, groups,
+confirm, private, doc, dry-run, dotenv) 20, migration cost for
+38 recipes plus CI/doc references 15, familiarity and lock-in risk 15.
+
+**just (kept, better used).** Cross-platform: supported on
+Linux/macOS/Windows [J-INDEX]; default shell is sh -cu, and just
+"uses sh on Windows by default", with [windows] on the shell
+setting (e.g. PowerShell) as the selection mechanism [J-SHELL];
+OS-conditional recipes exist ([unix]/[windows]/[linux]/
+[macos] attributes, recipes since 1.8.0, any top-level item since
+1.56.0) [J-ATTR][J-README]. Shebang recipes are saved to a temp file
+and run by their interpreter; on Windows just splits the shebang
+line and invokes it with the temp file as final argument, so a bash
+shebang still presupposes bash there [J-SHEBANG]. Semantics: prior
+dependencies run before the recipe, && subsequent dependencies
+after it, and a recipe with identical arguments runs once per
+invocation [J-README]; [group('name')] 1.27.0 groups --list
+output [J-ATTR][J-README]; [confirm] 1.17.0 and
+[confirm(PROMPT)] 1.23.0 require terminal confirmation,
+overridable wholesale with --yes [J-ATTR][J-README];
+[private] 1.10.0 hides a recipe from --list/--summary
+(direct-by-name behaviour probed, 6.3) [J-ATTR][J-README];
+documentation comes from preceding comments (only the last line is
+shown — F-03) or [doc(...)] 1.27.0 (const-expression form
+1.56.0) [J-ATTR][J-README]; --dry-run expands dependency bodies
+(probe, 6.3); set dotenv-load loads a .env file if present,
+with dotenv-filename/dotenv-path/dotenv-override/
+dotenv-required siblings [J-SETTINGS][J-DOTENV]. Install/pinning:
+package managers, pre-built binaries, or cargo install just
+[J-INSTALL]; GitHub Actions via extractions/setup-just with a
+just-version pin, or taiki-e/install-action [J-README]; this
+repo already pins CI at 1.58.0 through its own setup action
+(F-28, section 4) while local installs stay unpinned.
+
+**mise tasks.** Cross-platform: run_windows replaces run on
+Windows for TOML tasks [M-TOML]; the default inline shell is
+sh -o errexit -c on Unix and cmd /c on Windows, overridable per
+task or with mise run --shell [M-RUN]; file tasks note Windows
+has no execute bit [M-FILE]. Semantics: depends runs
+prerequisites, in parallel — their order does not set a sequence,
+so sequential legs need run steps [M-TASKS]; confirm prompts
+after dependencies have run [M-TOML]; hide = true
+removes a task from mise tasks ls and completions while
+mise run still runs it by name [M-TOML]; description is the
+doc string [M-TOML]; mise run --dry-run/-n prints the tasks in
+the order they would run [M-RUN]; dotenv loading is
+[env] _.file = ".env" (missing files skipped) [M-ENV]. Grouping
+by heading: U — no group-heading mechanism was sourced; file
+tasks get db:migrate-style namespaced names from their path
+[M-FILE]. Install/pinning and CI: the strongest pinning story of
+the five — tool versions pinned or locked (mise.lock,
+mise install --locked) [M-ENV][M-VERSIONS], and
+jdx/mise-action installs mise plus the declared tools with
+caching and an explicit mise version input [M-CI][M-ACTION]. That
+same mechanism could pin just itself (F-28) whether or not mise
+becomes the runner; the two decisions are separable.
+
+**go-task (Taskfile).** Cross-platform: runs on Linux, macOS and
+Windows through an embedded shell interpreter (a supported subset,
+with set/shopt options such as pipefail); per-command and
+per-task platforms restrictions ([windows],
+[windows/amd64], GOOS/GOARCH names) skip non-matching work, and
+bash/pwsh/cmd /c are invoked explicitly where needed
+[T-PLATFORMS][T-ENV]. Semantics: deps run before cmds but
+concurrently — entry order sets no execution order, so sequential
+composition uses task calls inside cmds [T-DEPS]; prompt
+asks for confirmation before commands run (declining exits 205;
+--yes accepts automatically) [T-COND]; internal: true hides a
+task from --list/--list-all and a direct CLI call fails
+[T-DEF]; desc is the one-line doc string and summary the long
+form [T-DEF]; --dry/-n prints commands but still executes
+sh: variables while preparing them [T-RUN]; dotenv loads files
+at root or per task, process environment winning by default
+[T-ENV]. Grouping: taskfiles included under a namespace
+(docs:build) [T-INCLUDES]; a --list group-heading mechanism
+was U in the fetched pages. Install/pinning: binaries and
+package managers [T-INSTALL]; CI via go-task/setup-task with an
+exact or range version input (default 3.x, i.e. unpinned
+unless set) [T-ACTION]. Working directory: tasks run from the
+Taskfile's directory unless dir/{{.USER_WORKING_DIR}} says so
+[T-RUN].
+
+**GNU make.** Cross-platform: if SHELL is unset in the
+makefile, the shell is /bin/sh; SHELL is never taken from the
+environment — except on MS-DOS/MS-Windows, where the environment
+value is used, with MAKESHELL as the MS-DOS override
+[G-SHELL]. No sourced built-in picks a Windows shell or declares
+OS-conditional targets: conditional directives (ifeq/ifdef)
+compare variable strings [G-COND], and any OS test built on them
+is makefile plumbing scored U here. Semantics: normal
+prerequisites impose recipe order and timestamp rebuild
+semantics (a newer prerequisite makes the target out of date);
+order-only prerequisites (|) impose order without the rebuild
+trigger [G-PREREQ]; .PHONY is the mechanism that keeps a phony
+target always running [G-PHONY]; -n/--dry-run prints recipes
+without executing most of them (makefile-remaking recipes still
+run) [G-DRY]. Groups, private targets, confirmation prompts,
+doc-string directives and dotenv loading: U — no native
+directive for any of them was located in the fetched manual
+pages, so none earns credit. Install/pinning and CI setup:
+U in the fetched pages (no pinning or setup-action mechanism
+sourced), hence no credit.
+
+**poe (Poe the Poet).** Declares tasks in pyproject.toml
+(or poe_tasks.toml) for poetry/uv projects, composable in
+sequence, in parallel or as a DAG [P-README]. Cross-platform:
+shell tasks search for a POSIX shell (sh, bash, zsh); on
+Windows poe first looks for Git Bash at its usual location, then
+the PATH [P-SHELL]; a per-task interpreter (posix, pwsh,
+powershell, ...) or an interpreter preference list such as
+["posix", "pwsh"] selects otherwise [P-SHELL]; cmd/script/
+expr tasks need no shell [P-README]. OS-conditional task
+variants: U — none sourced. Semantics: deps run before the
+task, uses captures another task's output, sequence composes
+in order [P-OPT][P-COMP]; [tool.poe.groups.<name>] groups tasks
+under headings with an optional shared executor [P-HELP];
+help is the doc string [P-HELP][P-OPT]; -d/--dry-run prints
+without running [P-HELP]; envfile loads env files before the
+task [P-OPT]. Private tasks: underscore-prefixed tasks are
+"hidden" composition inputs in the composition guide's own
+example [P-COMP]; that direct invocation then errors is stated in
+the repo's agent-skill reference (a weaker source than the user
+guide, flagged as such) [P-SKILL]. Confirmation prompts: U —
+zero confirm/prompt hits across the fetched options, help,
+composition, installation and shell pages, so no credit.
+Install/pinning: global via pipx, uv tool install, brew or pip;
+per-project as a dev dependency (uv add --dev poethepoet,
+poetry add --group dev poethepoet) run through uv run poe /
+poetry run poe [P-INSTALL]. No dedicated CI setup action was
+sourced (U); CI reuse rides on the project's existing uv sync.
+
+### 6.2 Weighted scoring matrix
+
+One line of evidence per cell; codes resolve to the sources below
+(Section 6 sources). U sub-claims earn no credit, per the method note.
+
+| Criterion (weight) | just | mise tasks | go-task | GNU make | poe |
+| --- | --- | --- | --- | --- | --- |
+| Cross-platform incl. Windows (30) | **2** — Windows supported, [windows] shell selection sourced, but default sh and shebang-split on Windows [J-INDEX][J-SHELL][J-SHEBANG] | **2** — run_windows + cmd /c default Windows shell sourced; file-task execute-bit caveat [M-TOML][M-RUN] | **3** — embedded shell, platforms per-command/task restrictions, explicit pwsh/cmd sourced [T-PLATFORMS] | **0** — no default/declarative Windows shell; on MS-Windows an environment SHELL is honored, else /bin/sh; no built-in OS-conditional targets (U) [G-SHELL][G-COND] | **2** — cmd tasks shell-free; shell tasks seek Git Bash on Windows, interpreter lists are the opt-in [P-SHELL][P-README] |
+| Install/pinning and CI reuse (20) | **2** — setup-just just-version pin and repo's own 1.58.0 CI pin sourced; no native lockfile [J-README] (section 4 F-28) | **3** — pinned/locked tool versions, mise-action installs mise+tools with cache and version input [M-VERSIONS][M-CI][M-ACTION] | **2** — setup-task exact-version input sourced (default 3.x unpinned) [T-ACTION][T-INSTALL] | **0** — no install/pinning/CI mechanism sourced (U), no credit [G-SHELL][G-PREREQ] | **2** — project dev-dependency install via uv/poetry sourced; dedicated CI action U [P-INSTALL] |
+| Recipe semantics: deps, groups, confirm, private, doc, dry-run, dotenv (20) | **3** — all seven sourced: prior/&& deps, [group], [confirm], [private], [doc], --dry-run, dotenv-load [J-ATTR][J-README][J-PROBE] | **3** — depends (parallel), confirm, hide, description, --dry-run, _.file dotenv sourced; group headings U, namespaces only [M-TASKS][M-TOML][M-RUN][M-ENV] | **2** — deps/prompt/desc/--dry/dotenv sourced, but internal: direct calls fail and group headings U [T-DEPS][T-DEF][T-RUN] | **1** — prerequisites and -n sourced (with timestamp/.PHONY and remake caveats); groups/private/confirm/doc/dotenv U [G-PREREQ][G-DRY] | **2** — deps/sequence, groups, help, -d, envfile sourced; confirm U, private direct-block from skill reference only [P-OPT][P-HELP][P-SKILL] |
+| Migration cost, 38 recipes + CI/doc refs (15; 3 = cheapest) | **3** — zero rewrite; adopt unused features in place (sections 2-4 remedies) | **1** — 38 recipes re-declared, every just <name> reference (section 2 counts) repointed | **1** — 38 recipes re-declared in YAML; internal: breaks F-01's named-CI-legs pattern | **1** — 38 recipes re-declared as targets with .PHONY discipline | **1** — 38 recipes re-declared inside pyproject.toml; shell bodies become TOML strings/scripts |
+| Familiarity and lock-in risk (15; 3 = most familiar, least locked in) | **3** — the repo's stated surface: AGENTS.md gates, 30 just workflow lines, section 2 reference counts; bodies are plain shell | **1** — zero mise/Taskfile/poe references in repo surfaces at BASE (grep, Section 6 sources); couples tools+env+tasks to one model | **1** — zero repo references; narrow single-purpose runner, but wholly new surface | **2** — zero repo references and no Makefile at BASE; POSIX bodies carry over on Linux (scored under body portability, not here) | **2** — zero poe references, but executor is the repo's existing uv/pyproject workflow [P-INSTALL] |
+
+Recipe-body portability, scored separately (Task 4 inventory,
+applies identically under every candidate — no candidate earns
+credit for it): test /proc/meminfo+nproc extraction (F-17),
+test-e2e no-fallback probe (F-18), six bash shebangs +
+pipefail, dev job control and E2E arrays (F-19) stay
+extract-to-script/needs-runner-feature work whichever runner
+is chosen; the runner mechanisms above (just [windows], mise
+run_windows, go-task platforms, poe interpreter) exist to
+host that extraction, not to replace it.
+
+Weighted totals (score x weight; maximum 300):
+
+| Candidate | Arithmetic | Total |
+| --- | --- | ---: |
+| just (kept) | 2x30 + 2x20 + 3x20 + 3x15 + 3x15 = 60+40+60+45+45 | **250** (83.3/100) |
+| mise tasks | 2x30 + 3x20 + 3x20 + 1x15 + 1x15 = 60+60+60+15+15 | 210 (70.0/100) |
+| go-task | 3x30 + 2x20 + 2x20 + 1x15 + 1x15 = 90+40+40+15+15 | 200 (66.7/100) |
+| poe | 2x30 + 2x20 + 2x20 + 1x15 + 2x15 = 60+40+40+15+30 | 185 (61.7/100) |
+| GNU make | 0x30 + 0x20 + 1x20 + 1x15 + 2x15 = 0+0+20+15+30 | 65 (21.7/100) |
+
+### 6.3 Just-specific resolutions the earlier sections left open
+
+**F-24 (working directory) — resolved for just.** By default
+recipes run with the working directory set to the directory
+containing the justfile; [no-cd]/set no-cd opts out per recipe
+or module, and [working-directory]/set working-directory
+override it [J-README][J-ATTR]. The local 1.51.0 probe confirms
+it twice over: from a subdirectory, just pwdrecipe (discovery)
+and just -f ../justfile pwdrecipe both printed the justfile's
+directory. So the relative paths of F-24 (test-results,
+.nvmrc, compose file, fuzz/workdir, coverage paths) are
+anchored at the repo root by the documented default — no pin is
+missing, and a proposal must not introduce --no-cd semantics
+by accident. (Documented nuance: [no-cd] does not affect dotenv
+search [J-README].)
+
+**F-01 ([private] name invocation, CI-pinned 1.58.0) — sourced,
+probed at 1.51.0, one residual confirm.** [private] has existed
+since 1.10.0 [J-ATTR], hence in both the local 1.51.0 and the
+CI-pinned 1.58.0. The probe at 1.51.0: helper absent from
+--list and --summary, yet just helper ran it (exit 0) and
+the dependent recipe ran it too. For 1.58.0 specifically: the
+fetched CHANGELOG segment 1.52.0-1.58.0 contains no
+private-invocation-blocking change (its private mentions are
+variable/module/chooser fixes) [J-CHANGELOG], and the current
+manual still describes [private] as hiding recipes "only meant
+to be used as dependencies" without blocking invocation
+[J-README]. 1.58.0 itself was not probed (installing it is
+outside this audit's permissions), so F-01's caveat stands in
+narrowed form: Task 7 must confirm direct invocation on the
+pinned 1.58.0 binary before privatising the two recipes CI calls
+by name (check-brand, check-design-tokens,
+.github/workflows/_lint.yml:84,88). Contrast go-task, where
+internal: true tasks fail direct CLI calls by documented design
+[T-DEF] — privatising F-01's five under go-task would need public
+wrapper tasks, which is part of its semantics score above.
+
+**F-19 (shebang/OS dependency) — runner feature verified, body
+work unchanged.** just can select a shell per OS ([windows]
+settings and recipes; dedicated windows-shell setting since
+1.2.0, now deprecated in favour of [windows] on set shell
+[J-SETTINGS][J-CHANGELOG]) and execute shebang bodies through
+their interpreter on Windows by splitting the shebang line
+[J-SHEBANG]. That verifies the availability section 4 recorded as open;
+it does not make the six #!/usr/bin/env bash bodies portable —
+under just as under mise/go-task/poe they still need bash, hence
+F-19's extract-to-script half stands.
+
+**Version floors for a stay-on-just programme.** Every feature
+the stay proposals rely on predates both binaries in play:
+[private] 1.10.0, [confirm] 1.17.0, [group]/[doc] 1.27.0,
+[positional-arguments] 1.29.0, [working-directory] 1.38.0,
+prior/&& dependencies and dotenv-load longstanding
+[J-ATTR][J-SETTINGS]. Two forms to avoid unless the local
+floor is deliberately raised to match CI's 1.58.0 (F-28):
+[doc(...)] const-expression values (1.56.0) and [windows] /
+[unix] applied to settings such as set shell (any-item form
+1.56.0; recipes have had conditionals since 1.8.0) [J-ATTR].
+Task 7 owns the pinning decision; section 6 scores only that the
+capability exists on the pinned version.
+
+### 6.4 Recommendation and its trigger
+
+**Stay on just, better used (250/300).** The margin over the
+nearest alternative (mise tasks, 210) comes from migration cost
+and familiarity, not from capability: mise matches just on
+semantics (3) and beats it on pinning (3 vs 2), and go-task
+beats it on raw Windows mechanisms (3 vs 2) — but a switch would
+re-declare all 38 recipes and repoint the section-2-counted
+just <name> reference surface (hundreds of exact-token lines for
+check, test-file, verify, generate...) for capabilities this repo's
+findings do not need. The unused just features Task 7's
+proposals then rely on are exactly the sourced ones: [group]
+against the flat list (section 2 (e)), [private] for F-01's five
+composition legs (subject to the 1.58.0 confirm in 6.3),
+[confirm] for db-reset (F-09; --yes keeps any automated use
+possible [J-README]), [doc]/comment reordering for F-03,
+prior dependencies for F-04's convertible sites, and the
+already-proven [positional-arguments] pattern extended per
+F-10. GNU make is eliminated on the scored matrix — 0
+cross-platform on sourced POSIX-shell grounds, 0 install/CI under
+the unknown-no-credit rule — not on expectation.
+
+**Sensitivity — what reverses this.** One weight reallocation
+flips the winner: moving 14 points from migration cost to
+install/pinning (install/CI 34, migration 1, all else fixed)
+scores mise 238 against just 236. In plain terms, mise wins iff
+the owner decides pinning/CI-reuse dominance is worth more than
+the entire migration bill. The future-fact trigger is the same
+decision arriving by adoption: if the repo adopts mise.toml
+tool-pinning to close F-28 (locally pinning just 1.58.0), mise's
+migration and familiarity scores must be re-scored before any
+runner switch is costed — and if a first Windows-native
+contributor (gates must run without WSL/Git-Bash) elevates
+cross-platform execution from the spec's heavily-weighted
+criterion to a hard requirement, this evaluation must be re-run
+with go-task (3) ahead of just and mise (2) on that criterion
+and F-19's extraction costed as a precondition. A switch
+recommendation, if the owner overturns this one, explicitly
+requires owner approval and Lane A routing in Task 7; no switch
+is recommended here, so Task 7 stays with in-place justfile
+proposals (Lane A or B per proposal, as section 7 decides).
+
+No new finding is opened by this section: the unknowns (6.1)
+are gaps in sourced documentation for features this repo does
+not use, and the recommendation itself is not a finding. F-28's
+missing local pin and F-01's narrowed 1.58.0 confirm carry into
+Task 7 as stated.
+
+#### Section 6 sources (all accessed 2026-12-12)
+
+- [J-INDEX] just manual index — Linux/macOS/Windows supported, no additional dependencies: https://just.systems/man/en/
+- [J-ATTR] Attributes table (since-versions: [confirm] 1.17.0, [confirm(PROMPT)] 1.23.0, [doc] 1.27.0 / const-expression 1.56.0, [group] 1.27.0, [private] 1.10.0, [positional-arguments] 1.29.0, [windows] 1.8.0 / any-item 1.56.0, [working-directory] 1.38.0, [parallel] 1.42.0): https://just.systems/man/en/attributes.html
+- [J-SETTINGS] Settings (dotenv-load siblings, windows-shell deprecated in favour of [windows] on set shell, working-directory 1.33.0): https://just.systems/man/en/settings.html
+- [J-SHELL] Shell page (default sh -cu; Windows default sh; [windows] set shell := ["powershell.exe", ...]): https://just.systems/man/en/shell.html
+- [J-SHEBANG] Shebang Recipes (temp-file execution; Windows splits the shebang line): https://just.systems/man/en/shebang-recipes.html
+- [J-DOTENV] Dotenv Settings (.env loading rules): https://just.systems/man/en/dotenv-settings.html
+- [J-INSTALL] Installation (package managers, pre-built binaries, cargo install just): https://just.systems/man/en/installation.html
+- [J-README] just README via Context7 (/casey/just): https://github.com/casey/just/blob/master/README.md — dependencies prior/&&/dedup, Private Recipes, [group] listing, Documentation Comments/[doc], Requiring Confirmation (--yes), Working Directory default, Enabling and Disabling Items ([unix]/[windows]/set shell), GitHub Actions (extractions/setup-just, just-version pin).
+- [J-CHANGELOG] just CHANGELOG, 1.52.0-1.58.0 segment scanned for private-invocation changes (none blocking found) and 1.2.0 windows-shell addition: https://raw.githubusercontent.com/casey/just/master/CHANGELOG.md
+- [J-PROBE] Local scratch probe, just 1.51.0, /tmp/opencode/just-task6-probe/ (2026-12-12): [private] hidden from --list/--summary yet just helper exit 0; [group] heading in --list; [doc('Explicit doc')] shown; [confirm] piped n -> not confirmed, exit 1; --dry-run prints dependency bodies; cwd from subdirectory = justfile directory (discovery and -f); dotenv-load supplies PROBE_ENV. Not evidence about 1.58.0.
+- [M-TASKS] mise Tasks (depends = parallel prerequisites, order sets no sequence; run steps for sequencing): https://mise.jdx.dev/tasks/
+- [M-TOML] TOML tasks (confirm, hide = true still runnable by name, description, run_windows, default dir = config root): https://mise.jdx.dev/tasks/toml-tasks.html
+- [M-FILE] File tasks (#MISE properties, executable-bit/Windows note, --dry-run placement, path-derived namespaced names): https://mise.jdx.dev/tasks/file-tasks.html
+- [M-RUN] mise run CLI (--dry-run/-n prints run order; shell defaults sh Unix / cmd /c Windows): https://mise.jdx.dev/cli/run.html
+- [M-ENV] Environments via Context7 (/websites/mise_jdx_dev): [env] _.file = ".env" dotenv loading: https://mise.jdx.dev/environments/
+- [M-CI] Continuous integration (mise-action, lockfile, mise install --locked): https://mise.jdx.dev/continuous-integration.html
+- [M-VERSIONS] Version requests (pin vs lockfile) via Context7: https://mise.jdx.dev/dev-tools/versions.html
+- [M-ACTION] mise-action README (jdx/mise-action@v5, version input, caching): https://raw.githubusercontent.com/jdx/mise-action/main/README.md
+- [T-PLATFORMS] Platforms and shells (Linux/macOS/Windows; embedded shell; platforms restrictions; explicit bash/pwsh/cmd; exeExt): https://taskfile.dev/docs/guide/platforms
+- [T-DEPS] Dependencies and task calls (deps concurrently, order unset; cmds task calls for sequence): https://taskfile.dev/docs/guide/dependencies
+- [T-COND] Conditional execution (prompt confirmation, exit 205 on decline, --yes): https://taskfile.dev/docs/guide/conditional-execution
+- [T-ENV] Environment variables (dotenv root/task, precedence; same shell syntax incl. Windows): https://taskfile.dev/docs/guide/environment
+- [T-DEF] Defining tasks (desc/summary; internal: true hidden and direct CLI call fails): https://taskfile.dev/docs/guide/defining-tasks
+- [T-RUN] Running tasks (--list/--list-all; --dry/-n with sh:-variable caveat; runs from Taskfile directory): https://taskfile.dev/docs/guide/running-tasks
+- [T-INCLUDES] Including Taskfiles (namespaces; internal: true includes) via Context7 (/websites/taskfile_dev): https://taskfile.dev/docs/guide/includes
+- [T-INSTALL] Installation (binaries, package managers, Windows): https://taskfile.dev/installation
+- [T-ACTION] setup-task README (go-task/setup-task@v2, exact/range version, default 3.x): https://raw.githubusercontent.com/go-task/setup-task/main/README.md
+- [G-SHELL] Choosing the Shell (/bin/sh default; SHELL env rules incl. MS-Windows; MAKESHELL): https://www.gnu.org/software/make/manual/html_node/Choosing-the-Shell.html
+- [G-PREREQ] Types of Prerequisites (normal: order + out-of-date; order-only |): https://www.gnu.org/software/make/manual/html_node/Prerequisite-Types.html
+- [G-PHONY] Phony Targets (.PHONY) via Context7 (/websites/gnu_software_make_manual): https://www.gnu.org/software/make/manual/html_node/Phony-Targets.html
+- [G-DRY] Instead of Executing Recipes (-n/--dry-run, remake caveat) via Context7: https://www.gnu.org/software/make/manual/html_node/Instead-of-Execution.html
+- [G-COND] Conditional Syntax (ifeq/ifdef string tests; no OS built-in sourced): https://www.gnu.org/software/make/manual/html_node/Conditional-Syntax.html
+- [P-README] Poe README (pyproject tasks; cmd/shell/expr/script; sequence/parallel/DAG; .env; self-documenting groups; rendered docs domain poethepoet.natn.io): https://raw.githubusercontent.com/nat-n/poethepoet/main/README.md
+- [P-OPT] Standard task options (help, env, envfile, cwd, deps, uses): https://raw.githubusercontent.com/nat-n/poethepoet/main/docs/tasks/options.rst
+- [P-HELP] Documenting tasks (help text; [tool.poe.groups.*] headings/executor; -d, --dry-run in CLI transcript): https://raw.githubusercontent.com/nat-n/poethepoet/main/docs/guides/help_guide.rst
+- [P-COMP] Composition guide (deps, uses, sequence; hidden _-task example): https://raw.githubusercontent.com/nat-n/poethepoet/main/docs/guides/composition_guide.rst
+- [P-SHELL] Shell tasks (POSIX search; Windows Git Bash first; interpreter values incl. pwsh/powershell): https://raw.githubusercontent.com/nat-n/poethepoet/main/docs/tasks/task_types/shell.rst
+- [P-INSTALL] Installation (pipx/uv tool install/brew/pip; uv add --dev poethepoet; poetry add --group dev): https://raw.githubusercontent.com/nat-n/poethepoet/main/docs/installation.rst
+- [P-SKILL] Poe repo agent-skill references via Context7 (/nat-n/poethepoet): underscore tasks hidden and direct execution errors; group/deps shapes. Weaker than the user guide; flagged in 6.1: https://github.com/nat-n/poethepoet/blob/main/poethepoet/skills/poethepoet/references/creating-tasks.md
+- Repo-local evidence (familiarity/migration): section 2 reference counts; grep -rn "just " .github/workflows/ (30 lines; real run: invocations tabulated in section 5.3); grep at BASE over .github, AGENTS.md, TESTING.md, pyproject.toml, package files and justfile found no mise/go-task/Taskfile/poe runner references (poetry excluded); no Makefile/makefile/GNUmakefile at BASE; CI pin just-version: "1.58.0" (.github/workflows/ci.yml:58, section 4).
+
 ## 7. Prioritised proposals
 
 ## Appendix A. Probe outputs
