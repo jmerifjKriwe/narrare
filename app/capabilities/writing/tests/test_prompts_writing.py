@@ -222,6 +222,71 @@ async def test_a_huge_frame_shrinks_the_tail_and_holds_the_total() -> None:
     )
 
 
+async def test_a_trimmed_section_is_counted_at_its_rendered_length() -> None:
+    """A section placed through |trim counts at its stripped length, so the
+    tail gets exactly the room the rendered frame leaves."""
+    from app.capabilities.writing.prompts import render_continuation
+    from app.kernel.prompts.models import PromptTemplateRepository
+
+    override = (
+        "Novel: {{ novel_title }}\nChapter: {{ chapter_title }}\n\n"
+        "Text so far:\n{{ tail }}\n\n"
+        "{{ entities_section }}{{ predecessors_section }}{{ style_section|trim }}"
+        "Continue the chapter in the same voice."
+    )
+    empty = {
+        "novel_title": NOVEL_TITLE,
+        "chapter_title": CHAPTER_TITLE,
+        "tail": "",
+        "entities_section": "",
+        "predecessors_section": "",
+        "style_section": "",
+    }
+    probe = render_source(override, empty, include=no_includes)
+    # The frame, per the design: the render beyond the sections and the tail —
+    # with every section empty, the probe itself.
+    frame = len(probe)
+    body = "Z" * 5000
+
+    async with Session() as session:
+        await PromptTemplateRepository(session, LOCAL_USER_ID).save(
+            "writing.continuation", override, None
+        )
+        await session.commit()
+        prompt = await render_continuation(
+            session,
+            LOCAL_USER_ID,
+            None,
+            budgets=BUDGETS,
+            novel_title=NOVEL_TITLE,
+            chapter_title=CHAPTER_TITLE,
+            body=body,
+            entities=ENTITIES,
+            predecessors=PREDECESSORS,
+            genre=GENRE,
+            blurb=BLURB,
+        )
+    # The trimmed section is charged at its rendered (stripped) length, so the
+    # tail holds exactly the room the frame leaves.
+    assert prompt.count("Z") == BUDGETS.immediate_text - frame
+    # Whole sections, in the template's order — trim only drops the trailing
+    # blank separator.
+    assert "### Mira (character)\nDie Wanderin." in prompt
+    assert "### Ursprung\nMira kam." in prompt
+    assert "Style notes:\nGenre: Mystery\nBlurb: Ein Nebeljahr." in prompt
+    assert (
+        prompt.index("Referenced entities:")
+        < prompt.index("Previous chapters:")
+        < prompt.index("Style notes:")
+    )
+    assert len(prompt) <= (
+        BUDGETS.immediate_text
+        + BUDGETS.referenced_entities
+        + BUDGETS.recent_chapters
+        + BUDGETS.style_hints
+    )
+
+
 async def test_glue_that_grows_as_the_tail_shrinks_is_refused_by_name() -> None:
     """A frame that only fits while the tail is long cannot be truncated into
     fitting: the render is refused `budget`, the sections untouched."""

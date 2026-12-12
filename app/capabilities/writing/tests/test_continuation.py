@@ -1537,6 +1537,67 @@ async def test_an_override_omitting_passages_section_is_refused_only_when_passag
     assert raised.value.detail == "attached passages are not placed by the active prompt template"
 
 
+async def test_an_override_trimming_the_passages_section_still_places_them() -> None:
+    """A whitespace-trimmed placement is a placement: the passages render in
+    full and the verbatim refusal does not fire."""
+    from app.kernel.prompts.models import PromptTemplateRepository
+
+    passage = "The lighthouse keeper logged the fog horns in 1897."
+    override = (
+        "Novel: {{ novel_title }}\nChapter: {{ chapter_title }}\n\n"
+        "Text so far:\n{{ tail }}\n\n"
+        "{{ entities_section }}{{ predecessors_section }}"
+        "{{ passages_section|trim }}"
+        "{{ style_section }}"
+        "Continue the chapter in the same voice."
+    )
+    chunk_id = await _ingest_one_chunk(passage)
+    async with Session() as session:
+        await PromptTemplateRepository(session, LOCAL_USER_ID).save(
+            "writing.continuation", override, None
+        )
+        await session.commit()
+        service = WritingService(session, LOCAL_USER_ID)
+        novel = await service.create_novel("Der Nebel")
+        chapter = await service.create_chapter(novel.id, "Ankunft")
+        scene = await service.create_scene(chapter.id, _scene_payload("Der Nebel kam von See."))
+        await service.attach_scene_passage(scene.id, chunk_id)
+        prompt = await service.continuation_prompt(scene.id)
+    assert PASSAGES_HEADING in prompt
+    assert PASSAGES_INTRO in prompt
+    assert passage in prompt
+
+
+async def test_an_override_uppercasing_the_passages_section_is_still_refused() -> None:
+    """A transform that does not preserve the stripped passage text still
+    refuses: the approved boundary is whitespace trimming alone."""
+    from app.kernel.prompts.models import PromptTemplateRepository
+
+    passage = "The lighthouse keeper logged the fog horns in 1897."
+    override = (
+        "Novel: {{ novel_title }}\nChapter: {{ chapter_title }}\n\n"
+        "Text so far:\n{{ tail }}\n\n"
+        "{{ entities_section }}{{ predecessors_section }}"
+        "{{ passages_section|upper }}"
+        "{{ style_section }}"
+        "Continue the chapter in the same voice."
+    )
+    chunk_id = await _ingest_one_chunk(passage)
+    async with Session() as session:
+        await PromptTemplateRepository(session, LOCAL_USER_ID).save(
+            "writing.continuation", override, None
+        )
+        await session.commit()
+        service = WritingService(session, LOCAL_USER_ID)
+        novel = await service.create_novel("Der Nebel")
+        chapter = await service.create_chapter(novel.id, "Ankunft")
+        scene = await service.create_scene(chapter.id, _scene_payload("Der Nebel kam von See."))
+        await service.attach_scene_passage(scene.id, chunk_id)
+        with pytest.raises(PromptRenderError) as raised:
+            await service.continuation_prompt(scene.id)
+    assert raised.value.detail == "attached passages are not placed by the active prompt template"
+
+
 async def test_earlier_chapters_scenes_arrive_nearest_first_with_separators() -> None:
     """Earlier chapters' scenes ride nearest first — chapter reverse, scenes
     reverse within each — with the chapter title as the boundary separator."""

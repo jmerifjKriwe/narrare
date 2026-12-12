@@ -10,6 +10,8 @@ chunks, and a novel import starts with none — chunk ids belong to the
 caller's library, not to the interchange format.
 """
 
+import asyncio
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -676,3 +678,190 @@ async def test_import_of_an_exported_novel_starts_with_no_passages() -> None:
         ).json()
         assert len(imported_scenes) == 1
         assert await _passages(client, imported_scenes[0]["id"]) == []
+
+
+# --- concurrent attach: one allocator under the book's lock (#1324) -------
+
+
+async def test_concurrent_attaches_get_distinct_positions() -> None:
+    """Eight attaches on one scene run one at a time under the book's row
+    lock, so the ``max + 1`` allocator gives each its own number — the same
+    invariant the chapter and scene appends carry (#521)."""
+    paragraphs = [f"Absatz {index}. " + "Wort " * 90 for index in range(8)]
+    _, chunk_ids = await _ingest("\n\n".join(paragraphs), "Acht")
+    assert len(chunk_ids) == 8
+    async with _client() as client:
+        scene = await _scene(client)
+
+    async def attach_one(chunk_id: UUID) -> int:
+        # One request of its own, the way eight clicks arrive: separate
+        # connections, separate transactions.
+        async with _client() as client:
+            response = await _attach(client, scene["id"], chunk_id)
+            return response.status_code
+
+    codes = await asyncio.gather(*(attach_one(chunk_id) for chunk_id in chunk_ids))
+    assert codes == [201] * 8
+
+    async with _client() as client:
+        rows = await _passages(client, scene["id"])
+
+    assert {row["chunk_id"] for row in rows} == {str(chunk_id) for chunk_id in chunk_ids}
+    assert sorted(row["position"] for row in rows) == list(range(8))
+    # The list read is the position order, so the rail cannot show the same
+    # number twice or leave the ties to the planner.
+    assert [row["position"] for row in rows] == list(range(8))
+
+
+async def test_listed_order_breaks_position_ties_by_created_at_then_id() -> None:
+    """``position`` alone no longer decides the order: a forced tie falls
+    back to the attach stamps, then the id, so the read is deterministic
+    even for two rows sharing one number."""
+    _, chunk_ids = await _ingest(_two_chunks("Erster Absatz.", "Zweiter Absatz."), "Recherche")
+    assert len(chunk_ids) == 2
+    async with _client() as client:
+        scene = await _scene(client)
+        assert (await _attach(client, scene["id"], chunk_ids[0])).status_code == 201
+        assert (await _attach(client, scene["id"], chunk_ids[1])).status_code == 201
+        before = await _passages(client, scene["id"])
+    assert [row["chunk_id"] for row in before] == [str(chunk_ids[0]), str(chunk_ids[1])]
+
+    first_at = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
+    second_at = first_at + timedelta(seconds=1)
+    # Rebuild the two links with fixed ids, the way leg 2 does: the early
+    # chunk (ascending chunk order) takes the SMALLER id and the late chunk
+    # the larger, so heap order and chunk order are both [smaller, larger].
+    # Positions tie at 0, and the larger id's stamp is EARLIER. The expected
+    # order [larger, smaller] is the reverse of what either keyless read can
+    # produce: (position, id) gives smaller-first, position alone the seat
+    # order. Only (position, created_at, id) answers [larger, smaller].
+    smaller_id = UUID("00000000-0000-0000-0000-000000000001")
+    larger_id = UUID("ffffffff-0000-0000-0000-000000000002")
+    early_chunk, late_chunk = sorted(chunk_ids)
+    scene_id = UUID(scene["id"])
+    async with Session() as session:
+        await session.execute(
+            text("DELETE FROM scene_passages WHERE scene_id = :scene"), {"scene": scene_id}
+        )
+        for link_id, chunk_id, stamp in (
+            (smaller_id, early_chunk, second_at),
+            (larger_id, late_chunk, first_at),
+        ):
+            session.add(
+                ScenePassage(
+                    id=link_id,
+                    user_id=LOCAL_USER_ID,
+                    scene_id=scene_id,
+                    chunk_id=chunk_id,
+                    position=0,
+                    created_at=stamp,
+                )
+            )
+            # Flush per row so the physical order really is the chunk order.
+            await session.flush()
+        await session.commit()
+
+    async with _client() as client:
+        after = await _passages(client, scene["id"])
+    assert [row["position"] for row in after] == [0, 0]
+    assert [row["id"] for row in after] == [str(larger_id), str(smaller_id)]
+
+    # With position and created_at tied, only the id can decide. Delete both
+    # links and re-insert them with fixed ids, ties everywhere else. The
+    # order without the id key follows the joined chunk ids (or the heap,
+    # which is this same insertion order), so insert in ascending chunk order
+    # and give the earlier chunk the LARGER link id: the id key's
+    # smaller-first answer is then the reverse of the keyless order, and a
+    # missing key cannot pass by seat order.
+    larger = UUID("ffffffff-0000-0000-0000-000000000002")
+    smaller = UUID("00000000-0000-0000-0000-000000000001")
+    early_chunk, late_chunk = sorted(chunk_ids)
+    scene_id = UUID(scene["id"])
+    async with Session() as session:
+        await session.execute(
+            text("DELETE FROM scene_passages WHERE scene_id = :scene"), {"scene": scene_id}
+        )
+        for link_id, chunk_id in ((larger, early_chunk), (smaller, late_chunk)):
+            session.add(
+                ScenePassage(
+                    id=link_id,
+                    user_id=LOCAL_USER_ID,
+                    scene_id=scene_id,
+                    chunk_id=chunk_id,
+                    position=0,
+                    created_at=first_at,
+                )
+            )
+            # Flush per row so the physical order really is the chunk order.
+            await session.flush()
+        await session.commit()
+
+    async with _client() as client:
+        tied = await _passages(client, scene["id"])
+    assert [row["id"] for row in tied] == [str(smaller), str(larger)]
+
+
+async def test_attach_and_split_undo_serialize_on_the_book_lock() -> None:
+    """The attach and the split undo both take the book's row lock first,
+    so one runs whole before the other: either the undo removes the
+    successor and the attach answers the scoped 404, or the link lands
+    first and the undo refuses with the house conflict. Never both
+    reported successful — that pair would leave a link on a deleted scene
+    or make the undo cascade away a live one."""
+    _, chunk_ids = await _ingest("Leuchtturm am Horizont.", "Recherche")
+    original = "Erste Hälfte.\n\nZweite Hälfte."
+    async with _client() as client:
+        chapter_id = await _create_chapter(client, await _create_novel(client))
+        scene = await _create_scene(client, chapter_id, title="Szene", body=original)
+        split = await client.post(
+            f"/api/writing/scenes/{scene['id']}/split",
+            json={"title": "Neu", "before": "Erste Hälfte.", "after": "Zweite Hälfte."},
+        )
+        assert split.status_code == 201
+        halves = split.json()
+        successor = halves["created"]
+        undo_payload = {
+            "body": original,
+            "next_scene_id": successor["id"],
+            "expected_version": halves["scene"]["body_version"],
+            "next_expected_version": successor["body_version"],
+        }
+
+    async def attach_one() -> Any:
+        async with _client() as client:
+            return await _attach(client, successor["id"], chunk_ids[0])
+
+    async def undo_one() -> Any:
+        async with _client() as client:
+            return await client.post(
+                f"/api/writing/scenes/{scene['id']}/split/undo", json=undo_payload
+            )
+
+    attached, undone = await asyncio.gather(attach_one(), undo_one())
+
+    async with _client() as client:
+        scenes = (await client.get(f"/api/writing/chapters/{chapter_id}/scenes")).json()
+        listed = [row["id"] for row in scenes]
+    async with Session() as session:
+        link_count = await session.scalar(
+            text("SELECT count(*) FROM scene_passages WHERE chunk_id = :chunk"),
+            {"chunk": chunk_ids[0]},
+        )
+
+    if undone.status_code == 200:
+        # The undo held the lock first: the successor and any link to it are
+        # gone, and the attach that waited answered the scoped absence.
+        assert attached.status_code == 404
+        assert attached.json() == {"detail": "scene not found"}
+        assert listed == [scene["id"]]
+        assert link_count == 0
+    else:
+        assert undone.status_code == 409
+        assert undone.json()["detail"]["code"] == "scene_conflict"
+        assert undone.json()["detail"]["scene"]["id"] == successor["id"]
+        assert attached.status_code == 201
+        assert listed == [scene["id"], successor["id"]]
+        assert link_count == 1
+        async with _client() as client:
+            rows = await _passages(client, successor["id"])
+        assert [row["chunk_id"] for row in rows] == [str(chunk_ids[0])]

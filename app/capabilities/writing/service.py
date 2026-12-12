@@ -1177,10 +1177,11 @@ class WritingService:
             error = await self._stored_scene_conflict(next_scene)
             raise error
         # The successor's attached passages refuse the undo: deleting the
-        # successor would cascade its links away silently. The check rides
-        # the book and chapter locks above, in this transaction, so a
-        # concurrent attach is read under the same locks the delete takes;
-        # the refusal is the house conflict carrying the successor, and
+        # successor would cascade its links away silently. The attach takes
+        # this same book lock before it reads or writes a link, so a
+        # concurrent attach is serialized against this check: the undo
+        # reads whatever link is committed at the moment it holds the lock.
+        # The refusal is the house conflict carrying the successor, and
         # nothing is written — detach first, then undo.
         if await self.passages.list_for_scene(payload.next_scene_id):
             error = await self._stored_scene_conflict(next_scene)
@@ -1269,8 +1270,13 @@ class WritingService:
 
         The scene is proved first (404 ``scene not found``), then the
         chunk (404 ``passage not found``) — a foreign chunk and an unknown
-        one are the same scoped absence. A chunk already on the scene is
-        refused as the named duplicate (409 at the router); the table's
+        one are the same scoped absence. The book's row is then locked, the
+        one gate every numbering writer passes, and the scene is proved
+        again under it: the position allocator below reads ``max + 1``, so
+        two attaches must not share that read, and a split undo that
+        deleted the scene while this attach waited answers the scoped
+        absence, never a foreign-key fault. A chunk already on the scene
+        is refused as the named duplicate (409 at the router); the table's
         unique key is the backstop for a race past the check, answered
         with the same refusal. A chunk or scene the other side deletes
         between the checks and the flush trips the insert's foreign key
@@ -1279,9 +1285,17 @@ class WritingService:
         empty scene). Return the attached passage as the list reads it,
         budget verdict included.
         """
-        await self.get_scene(scene_id)
+        scene = await self.get_scene(scene_id)
         if await self.passages.owned_chunk(chunk_id) is None:
             raise PassageNotFoundError
+        chapter = await self.get_chapter(scene.chapter_id)
+        await lock_novel(self.session, user_id=self.user_id, novel_id=chapter.novel_id)
+        # The get above may predate a split undo queued on this same lock
+        # (undo_scene_split's first lock is the book's too). Re-read the
+        # scene under it: the allocator counts from the rows committed
+        # here, and a row the undo removed is the scoped absence the
+        # router answers, never the FK's fault.
+        await self.get_scene(scene_id)
         if await self.passages.find(scene_id, chunk_id) is not None:
             raise PassageAlreadyAttachedError
         try:
