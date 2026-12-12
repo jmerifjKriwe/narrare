@@ -1636,6 +1636,331 @@ and recreate window, §4.2).
 
 ## 5. Completeness: unwrapped and unreferenced entry points
 
+Static audit only: no recipe was executed for this section, and no
+workflow was run. Every `file:line` below is evidence at this task's
+BASE (`31b7b71343f8b83253549800be406603c85a9dc3`, branch
+`docs/justfile-audit`); the audited files (`justfile`, the three
+`package.json` files, `scripts/`, `.github/`,
+`.pre-commit-config.yaml`, `README.md`, `CONTRIBUTING.md`,
+`TESTING.md`) are byte-identical between the audited commit named in
+the report header (`02f125276`) and BASE (`git diff 02f125276 HEAD`
+over those paths is empty), so every line cited is evidence at both
+commits. This section consumes section 2's reference-count method
+as-is and does not recount it: section 2 counted `just <name>`
+references to recipes (the dead-recipe direction — exact-token
+counts, the `\b` prefix-inflation caveat for `test`/`check`/`dev`/
+`test-e2e`/`test-frontend`, and the exclusion list including this
+report's self-quotation), and its zero-/near-zero-reference verdicts
+(F-01 privatisation candidates, F-02 `format`/`db-shell`/`sonar`/
+`dev-services-stop` deletions) already own the "wrappers nothing
+references" half of completeness. The direction here is the inverse:
+public entry points — package scripts, `scripts/*.py` modules, CI
+workflows — that no recipe reaches, or reached only in part, and
+workflows that bypass the recipe they duplicate. The probes are the
+brief's own: the `python3 -c` JSON enumeration in 5.1, a listing of
+`scripts/*.py` in 5.2, and `grep -rn "just " .github/workflows/`
+plus a per-workflow script-invocation check in 5.3.
+
+Verdicts use one closed enum for every entry point not already
+reached through a recipe: `wrap` (it should gain, or in CI use, a
+just recipe — stated only where a user-facing workflow needs the
+recipe to exist), `leave` (correctly unwrapped: its canonical caller
+is CI, a pre-commit hook, git, or a machine, or it is not an entry
+point at all, and the citing line is the justification), and
+`document` (correctly unwrapped in substance, but no document a
+maintainer would consult names the direct command, so Task 7 owes a
+documentation line, not a recipe). Entries already reached through a
+recipe are marked `—`. Finding IDs continue sections 2–4
+(`F-01`…`F-28`) in order of first appearance below: F-29 and F-30 in
+5.1, F-31 in 5.2, F-32 in 5.3. Where an earlier section already owns
+a finding this section touches (F-11's `_lint.yml` replication, F-14's
+pre-commit web hook, F-02's `sonar` deletion, F-07's bare `python3`,
+F-10's `screenshots` arguments), it is cited, not renumbered.
+
+### 5.1 Package entry points
+
+Probe (the brief's Step 1 command, verbatim, exit 0):
+
+```bash
+$ python3 -c "import json; [print(f, *json.load(open(f)).get('scripts', {})) for f in ('package.json','web/package.json','video/package.json')]"
+package.json
+web/package.json dev build start test typecheck generate test:coverage
+video/package.json dev test test:coverage typecheck
+```
+
+The inventory-time expectation is confirmed exactly at BASE: the root
+`package.json` carries no `scripts` object, web `start` and video
+`dev` have no just wrapper, and every other web/video script is
+reached through a recipe — in four cases (web `typecheck` and
+`generate`, video `test` and `typecheck`) as one leg of a composite
+recipe rather than a standalone recipe of its own. Per-script verdicts:
+
+| Entry point | Body | Reached through | Verdict |
+| --- | --- | --- | --- |
+| root (`package.json:1-9`) | no `scripts` object; workspace name (`:2`), `packageManager` (`:5`), Biome devDependency (`:7`) | — (nothing to wrap) | — |
+| `web` `dev` (`web/package.json:7`) | `vite` | `dev-web` (`justfile:35-36`), composed by `dev` (`justfile:44`) | — |
+| `web` `build` (`web/package.json:8`) | `vite build && node scripts/generate-notices.mjs` | `build` (`justfile:237-238`); the notices step rides inside the pnpm script, so it is reached transitively | — |
+| `web` `start` (`web/package.json:9`) | `vite preview --port 3100` | nothing: `grep -n preview justfile` → exit 1; `git grep` over the tracked tree finds only the definition and one historical design musing (`docs/superpowers/specs/2026-11-11-e2e-parallel-design.md:107`) | `document`, F-29 |
+| `web` `test` (`web/package.json:10`) | `vitest run` | `test-frontend` (`justfile:217-218`) | — |
+| `web` `typecheck` (`web/package.json:11`) | `tsc --noEmit` | `typecheck` leg (`justfile:103`) | — |
+| `web` `generate` (`web/package.json:12`) | `pnpm dlx … openapi-typescript … -o lib/api/schema.d.ts` | `generate` leg (`justfile:295`) | — |
+| `web` `test:coverage` (`web/package.json:13`) | `vitest run --coverage` | `test-frontend-cov` (`justfile:228`) | — |
+| `video` `dev` (`video/package.json:7`) | `remotion studio` | nothing: `grep -n 'remotion\|studio' justfile` → exit 1; `git grep` finds only the definition | `document`, F-30 |
+| `video` `test` (`video/package.json:8`) | `vitest run` | `video-check` leg (`justfile:253`) | — |
+| `video` `test:coverage` (`video/package.json:9`) | `vitest run --coverage` | `test-video-cov` (`justfile:261`) | — |
+| `video` `typecheck` (`video/package.json:10`) | `tsc --noEmit` | `video-check` leg (`justfile:252`) | — |
+
+**F-29 — Web `start` (production preview) is unwrapped and named by
+no document (`document`).** `web/package.json:9` defines the
+conventional `start` script (`vite preview --port 3100`, serving the
+production build on the same default port the dev server uses,
+`justfile:33-34`); no recipe reaches it and, per the `git grep`
+above, no live document instructs it. It is not a gate — the
+`AGENTS.md:32` yardstick ("`just --list` is the whole command
+surface, no hidden gates", restated at
+`docs/dev/QUICKSTART.md:67-68`) governs gates, and sections 2–3
+already verdict every gate — so the gap is discoverability of a
+manual smoke step (`just build`, then preview), not a hidden gate.
+Verdict `document`: Task 7 either names `pnpm --dir web start` after
+`just build` where a maintainer looks for the production-preview
+step, or wraps it at a cost of +1 public recipe against F-15's budget
+(38 live vs the 24/27 spec budget; section 2's arithmetic already
+spends the reduction to 28). Nothing in the tree instructs the step
+today, so no user-facing workflow currently needs the wrapper.
+
+**F-30 — Video `dev` (Remotion Studio) is unwrapped and omitted from
+the demos runbook (`document`).** `video/package.json:7` defines
+`remotion studio`, the interactive composition editor for the
+standalone renderer; the workflow that would use it is documented at
+`docs/demos/README.md:39-50` ("Run it"), which lists the direct
+`pnpm --dir video install` (`:44`), `just demo-video` (`:45-49`) and
+`just video-check` (`:50`) — and never Studio. The recipes that do
+exist cover the renderer's other surfaces (`demo-video`,
+`justfile:245-246`, capture-and-render; `video-check`,
+`justfile:249-253`, pyright/biome/tsc/vitest), so Studio is the one
+authoring surface neither reaches. Verdict `document`: add the
+Studio line to the Run-it block at `docs/demos/README.md:41-50`,
+where direct `pnpm` commands already appear (`:44`); wrapping it
+would cost +1 public recipe (F-15) for a standalone workspace whose
+install step is already documented unwrapped at the same place.
+
+### 5.2 `scripts/*.py` entry points
+
+Scope: the shell glob `scripts/*.py` — the 23 top-level modules
+(`ls scripts/*.py`, exit 0). Two boundary notes, each verdicted in
+one line so the glob is not mistaken for the whole tree: the only
+tracked non-test subpackages are `scripts/embedding_eval/` (its
+`__main__` is recipe-wrapped, `justfile:108`) and `scripts/demo_video/`
+(library-internal, imported by `scripts/demo_video_cli.py:42-46`);
+`scripts/tests/*` are reached through the test recipes
+(`justfile:143`, `:152`, and the three-file subset at `:158`), not as
+individual entry points. Classification follows the brief's five
+classes; the caller column gives the primary referencing `file:line`
+(one is enough where the justfile line is the wrapper).
+
+| File | CLI entry | Primary caller (`file:line`) | Class | Verdict |
+| --- | --- | --- | --- | --- |
+| `scripts/affected.py` (`main` `:442`) | yes (`__main__` `:522`) | partial: `justfile:176` (`--paths "{{scope}}" --worktree` only); CI modes: `.github/workflows/ci.yml:164,185`, `.github/workflows/nightly.yml:86`, `.github/actions/release-pr/action.yml:95` | recipe-wrapped (local mode) + CI-only (full CLI, parser `:415-438`) | `leave` |
+| `scripts/brand_assets.py` (`main` `:586`) | yes (`:598`) | `justfile:74` (`--check` only); writer documented only at `scripts/brand_assets.py:21` | recipe-wrapped (check mode only) | `wrap`, F-31 |
+| `scripts/check_commit_msg.py` (`main` `:209`) | yes (`:228`) | `.pre-commit-config.yaml:66` (`language: system` `:67`, commit-msg stage `:68`) | pre-commit-only | `leave` |
+| `scripts/check_pins.py` (`main` `:390`) | yes (`:415`) | `.github/workflows/pins.yml:52` (stdlib comment `:47-48`) | CI-only | `leave` |
+| `scripts/check_secrets.py` (`main` `:311`) | yes (`:347`) | `.pre-commit-config.yaml:16` (staged mode); full-history manual mode at `CONTRIBUTING.md:234`, `scripts/check_secrets.py:8` | pre-commit-only (+ documented manual mode) | `leave` |
+| `scripts/demo_video_cli.py` (`main` `:542`) | yes (`:562`) | `justfile:246` | recipe-wrapped | — |
+| `scripts/demo_video_manifest.py` | no `main` | `scripts/demo_video_cli.py:46`; named as a pyright input at `justfile:250` | library-internal | `leave` |
+| `scripts/export_design_tokens.py` (`main` `:81`) | yes (`:104`) | `justfile:78` (write), `:82` (`--check`) | recipe-wrapped | — |
+| `scripts/export_openapi.py` (`main` `:40`) | yes (`:49`) | `justfile:294`; also imported in-process at `scripts/merge_json.py:132` | recipe-wrapped | — |
+| `scripts/fuzz_archive.py` (`main` `:63`) | yes (`:68`) | `justfile:214` | recipe-wrapped | — |
+| `scripts/generate_capabilities.py` (`main` `:1819`) | yes (`:1857`) | `justfile:293` | recipe-wrapped | — |
+| `scripts/merge_json.py` (`main` `:147`) | yes (`:197`) | git drivers configured at `CONTRIBUTING.md:275,277`, declared at `.gitattributes:1-4` | documentation-only (git merge driver) | `leave` |
+| `scripts/new_capability.py` (`main` `:82`) | yes (`:127`) | `justfile:315` | recipe-wrapped | — |
+| `scripts/normalize_content.py` (`main` `:168`) | yes (`:185`) | its own docstring (`:13-14`); tests import it at `scripts/tests/test_normalize_content.py:8` | documentation-only (one-time backfill) | `leave` |
+| `scripts/screenshot_manifest.py` | no `main` | `scripts/screenshots.py:61` | library-internal | `leave` |
+| `scripts/screenshots.py` (`main` `:1259`) | yes (`:1290`) | local: `justfile:242`; CI bypass: `.github/workflows/screenshots.yml:97` | recipe-wrapped locally, bypassed in CI | `wrap` (CI side), F-32 |
+| `scripts/screenshots_decide.py` (`main` `:109`) | yes (`:127`) | `.github/workflows/screenshots.yml:52` | CI-only | `leave` |
+| `scripts/screenshots_pr.py` (`main` `:94`) | yes (`:116`) | `.github/workflows/screenshots.yml:117` | CI-only | `leave` |
+| `scripts/screenshots_publish.py` | no `main` | `scripts/screenshots.py:62` (`publish`) | library-internal | `leave` |
+| `scripts/side_by_side.py` (`main` `:101`) | yes (`:128`) | its own docstring (`:12-15`); tests at `app/kernel/tests/test_side_by_side.py:11` | documentation-only (one-off artifact) | `leave` |
+| `scripts/sonar.py` (`main` `:184`) | yes (`:198`) | `justfile:320` (the `sonar` recipe section 2 deletes under F-02) | recipe-wrapped today; direct command survives under F-02 | `leave` (via F-02) |
+| `scripts/sonar_lcov.py` | `__main__` only (`:61`) | `justfile:229,262` (bare `python3`, F-07) | recipe-wrapped | — |
+| `scripts/stitch_download.py` (`main` `:40`) | yes (`:81`) | `docs/design/stitch/README.md:250` ("batch helper", stdlib only); usage at `scripts/stitch_download.py:4-6` | documentation-only | `leave` |
+
+Counts: 8 fully recipe-wrapped (`demo_video_cli`,
+`export_design_tokens`, `export_openapi`, `fuzz_archive`,
+`generate_capabilities`, `new_capability`, `sonar` today, `sonar_lcov`);
+3 partially wrapped (`affected`, `brand_assets`, `screenshots`);
+3 CI-only (`check_pins`, `screenshots_decide`, `screenshots_pr`);
+2 pre-commit-only (`check_commit_msg`, `check_secrets`); 3
+library-internal (no `main`, imported by a wrapped sibling:
+`demo_video_manifest`, `screenshot_manifest`, `screenshots_publish`);
+4 documentation-only (`merge_json`, `normalize_content`,
+`side_by_side`, `stitch_download`). The `leave` verdicts rest on the
+cited caller being the entry point's canonical surface, not on the
+absence of a recipe: `affected.py`'s recipe-unreached modes
+(`--json`/`--docs-only`/`--base`/`--release-pr`/`--all`/`--none`,
+parser at `scripts/affected.py:415-438`) answer CI-matrix questions
+before any `uv sync` (`ci.yml:148-164`, `nightly.yml:80-86`) while the
+recipe already wraps the local question (`justfile:176`);
+`check_secrets.py`'s staged mode is the hook (`:16`) and its
+full-history mode is documented at both `CONTRIBUTING.md:234` and
+`scripts/check_secrets.py:6-8`, with CI deliberately running
+`gitleaks-action` instead (`_lint.yml:94`, stated at
+`scripts/check_secrets.py:8`); `merge_json.py` is invoked by git per
+clone configuration (`CONTRIBUTING.md:275,277`), a surface a recipe
+cannot replace; `normalize_content.py` is a one-time backfill with a
+dry-run default (`scripts/normalize_content.py:8-14`);
+`side_by_side.py` composes a named one-off artifact and is "not a
+gate" by its own header (`scripts/side_by_side.py:6-8`);
+`stitch_download.py` is a documented, stdlib-only batch helper whose
+bare-`python3` usage line (`scripts/stitch_download.py:5`) is the
+same justified class section 4 records for the pre-commit scripts.
+
+**F-31 — The brand-asset writer has no recipe, while its check does
+(`wrap`).** The pair is split at `justfile:73-74`: `check-brand`
+runs `scripts.brand_assets --check` and nothing runs the writer
+(`main` dispatches on `--check` at `scripts/brand_assets.py:594`).
+The writer's only instruction in the tracked tree is its module
+docstring (`scripts/brand_assets.py:21`); a `git grep` outside
+plans/specs/tests finds no other surface naming the command. The
+check's own failure text tells the maintainer to regenerate —
+"differs from the generator; rerun it" (`scripts/brand_assets.py:531`,
+`:554`) — but no recipe reaches the generator it names. The
+asymmetry is local and exact: the sibling pair is fully wrapped
+(`design-tokens` writer `justfile:77-78` beside
+`check-design-tokens` `justfile:81-82`, named at `AGENTS.md:167`).
+Verdict `wrap`: Task 7 should give the writer a recipe paired with
+`check-brand` (interacting with F-01's privatisation of the check
+leg), at a cost of +1 public recipe against F-15's budget and
+section 2's 38→28 arithmetic. The cheaper fallback, if Task 7
+spends the slot elsewhere, is `document`: name the writer command in
+the check's failure path or beside `justfile:73`. Unlike the
+one-time tools above, this writer is the recurring regeneration half
+of a standing gate, which is why it is a finding and they are not.
+
+### 5.3 CI bypasses
+
+Probe: `grep -rn "just " .github/workflows/` (14 workflow files),
+read as real `run:` invocations versus comments, input descriptions
+(`_lint.yml:25`), and one English false positive (`codeql.yml:62`,
+"the very commit that just landed"). Real invocations were then
+cross-checked per workflow for direct script/tool calls that
+duplicate a recipe body (`python3`, `uv run python`, `uv run …`,
+`pnpm …`). Eight workflows invoke recipes; six invoke none.
+Per-workflow verdicts (one line each for the six, as the brief
+requires):
+
+| Workflow | `just` invocations (`run:` lines) | Direct calls beside/bypassing recipes | Verdict |
+| --- | --- | --- | --- |
+| `_lint.yml` | `lint` `:75`, `typecheck` `:77`, `check-brand` `:84`, `check-design-tokens` `:88`, `test-docs` `:91`, `check-generated` `:93` | gitleaks action `:94` (no recipe; local equivalent documented, 5.2) | wrapped; gitleaks `leave`; replication itself is F-11 |
+| `_test.yml` | `test` `:88`, `test-cov` `:91` | none | wrapped |
+| `_e2e.yml` | `test-e2e "$CAPABILITY" 2` `:126` | Playwright install `:100` (documented at `docs/demos/README.md:43`, `CONTRIBUTING.md:202`); browser-start heredoc `:103-110`, stated "not a `just` recipe" at `:98-99` | wrapped; probe `leave` |
+| `ci.yml` | `test-frontend-cov` `:497`, `build` `:575`, `video-check` `:611`, `test-video-cov` `:619`; reusable `_lint` `:52`, `_test` `:210`, `_e2e` `:244` | `affected.py` modes `:164,:185` (`leave`, 5.2); Sonar scan action `:554` (the scanner reading wrapped coverage artifacts, not the `scripts.sonar` query recipe); video install `:610` with its guard `:603-609`; workflow-lint docker actionlint `:656` + zizmor `:658` (header `:628-634`); dependency-review `:279` (PR-diff API by construction) | wrapped, beside-items `leave` |
+| `codeql.yml` | none (real) — `:62` is prose | CodeQL init `:124` / analyze `:139` actions, matrix `:95-108` | `leave` — justified: advanced-setup advisory analysis (header `:3-7`); no local recipe equivalent is wanted |
+| `fuzz.yml` | `fuzz 600` `:61` | none (local equivalent stated at `:6`) | wrapped |
+| `mutation.yml` | none | mutmut via `uv run --with` `:175,:197,:302,:320`; `python3` heredocs at `:100,:321` (5.3.1) | `leave` — justified: monthly advisory rotation in a 60-minute CI job (header `:1-17`); no mutation recipe exists to bypass |
+| `nightly.yml` | `test-frontend` `:190`, `build` `:207`; reusable `_lint` `:143`, `_test` `:166`, `_e2e` `:229` | `affected.py --all` `:86` (`leave`, 5.2); audit job `uv export` `:113`, `uvx pip-audit` `:116`, `pnpm audit` `:120,:129` (header `:90-96`) | wrapped; audit/resolver `leave` |
+| `pins.yml` | none | `python3 scripts/check_pins.py --json` `:52` | `leave` — justified: the workflow's sole purpose (header `:3-12`), stdlib comment `:47-48` |
+| `publish.yml` | `test-e2e chat` `:234` (container leg) | docker/`gh`/cosign release plumbing throughout; `python3` heredocs at `:498,:597` (5.3.1) | wrapped (E2E leg); plumbing `leave` — no publish recipe exists to bypass |
+| `release-gates.yml` | `check-generated` `:86`, `test-e2e chat` `:214` | docker container plumbing beside them | wrapped |
+| `release-please.yml` | none | `release-please-action` `:62` | `leave` — justified: API-bound release orchestration (header `:3-4,23-29`); its local grammar guard is the pre-commit script in 5.2 |
+| `scorecard.yml` | none | `scorecard-action` `:77` | `leave` — justified: repo-posture grading published to OSSF (header `:3-11`) |
+| `screenshots.yml` | none | `screenshots_decide` `:52` and `screenshots_pr` `:117` (`leave`, 5.2/5.3.1); Playwright install `:95` (`leave`, documented); **`scripts.screenshots` direct at `:97`** | bypass — `wrap`, F-32 |
+
+Two boundary lines so the table is not over-read. First, the
+composite actions under `.github/actions/` are workflow plumbing,
+not recipes: the only one calling a `scripts/` entry point is
+`release-pr`, loading `affected.py` in-process
+(`.github/actions/release-pr/action.yml:95`, heredoc `:84-104`) —
+the same CI-only `affected` surface verdicted `leave` in 5.2 — and
+`container-upgrade`'s `python3 -c` JSON probes
+(`.github/actions/container-upgrade/action.yml:57,61,67,77,79`) are
+the same inline-stdlib class as 5.3.1, `leave`. Second, the
+container build/smoke/promote plumbing duplicated across
+`publish.yml`, `release-gates.yml` and `nightly.yml` is not a
+recipe bypass: no recipe performs container publication, so there
+is no recipe body for those steps to drift from.
+
+#### 5.3.1 CI `python3` sites in `publish.yml`, `mutation.yml`, `screenshots.yml`
+
+This closes the declined-to-judge list section 4.4 recorded for
+these three files. Each site is verdicted on its import evidence,
+the same standard section 4 applied to the justified
+`pins.yml:47-52`/`ci.yml:148-164`/`nightly.yml:80-86` sites: a bare
+`python3` earns its place where the code is stdlib-only and no
+recipe body is duplicated. None of the six duplicates a recipe —
+there is no tag-promotion, rotation-picking, notes-cleaning, or
+mutation recipe to wrap them — so none is a bypass; extracting the
+inline logic into tested `scripts/` modules would be a Task 7
+extraction proposal if the logic grows, not a completeness defect
+today.
+
+| Site | Invocation | Evidence | Verdict |
+| --- | --- | --- | --- |
+| `publish.yml:498` | `python3 - "$tags_file" "$VERSION" <<'PY' >> "$GITHUB_OUTPUT"` (shared-tag picker) | imports `re`, `sys` (`publish.yml:499-500`); runs in the `publish` job (`:415`…) which has no setup action — runner python is the only interpreter present | `leave` |
+| `publish.yml:597` | `python3 - "$body_file" "$clean_file" <<'PY'` (draft-notes cleaner) | imports `sys` only (`publish.yml:598`); same job, same reasoning | `leave` |
+| `mutation.yml:100` | `python3 - "$rotation_year" "$rotation_month" <<'PY'` (slice picker) | imports `json`, `os`, `sys` (`mutation.yml:101-103`); in-tree comment states the standard-library reading (`:106-109`) | `leave` |
+| `mutation.yml:321` | `python3 - <<'PY'` (untested-function summariser over mutmut estimates) | imports `os`, `re`, `Counter` (`mutation.yml:322-324`) | `leave` |
+| `screenshots.yml:52` | `python3 -m scripts.screenshots_decide …` | stdlib imports (`scripts/screenshots_decide.py:28-33`); the `decide` job is checkout-only (`screenshots.yml:40-55`) — no setup action, by design for a 5-minute gate job | `leave` |
+| `screenshots.yml:117` | `python3 -m scripts.screenshots_pr …` | stdlib imports (`scripts/screenshots_pr.py:22-28`); CI-only workflow glue querying `gh` with the repository from the environment (`screenshots.yml:99-117`) | `leave` |
+
+**F-32 — The Screenshots workflow bypasses its recipe while two
+documents claim it runs the recipe (`wrap`).** The recipe is one
+line — `uv run python -m scripts.screenshots {{args}}`
+(`justfile:241-242`, arguments unquoted per F-10) — and the workflow
+runs the same script directly with explicit arguments:
+`uv run python -m scripts.screenshots --out assets/screenshots
+--index docs/screenshots/README.md` (`screenshots.yml:97`).
+Statically it uses the same *script*, bypassing the recipe; the
+explicit arguments equal the script defaults today
+(`--out` `scripts/screenshots.py:1266`, `--index` `:1272`), so
+behaviour is identical at BASE and script-level changes reach both
+surfaces. The drift the bypass permits is everything a recipe
+would add around that line: pre-steps, environment, argument
+translation, or a changed default — none would reach CI — plus the
+converse, workflow-explicit arguments silently diverging from the
+script defaults or the recipe's `{{args}}` surface (so F-10's fix,
+when it lands in the recipe, would leave this second call site
+untouched). The false claim stands in two places:
+`README.md:207` ("The `Screenshots` GitHub Action uses the same
+recipe.") and `CONTRIBUTING.md:216` ("The same recipe runs as the
+`Screenshots` workflow.") are false as written. Verdict `wrap`:
+replace `screenshots.yml:97` with the recipe invocation
+(`just screenshots --out assets/screenshots --index
+docs/screenshots/README.md`; the two argument tokens contain no
+spaces, so F-10's re-split caveat does not bite them) — the job
+already carries the setup action that installs just
+(`screenshots.yml:84-87`; installer at
+`.github/actions/setup/action.yml:79-104`), so no recipe is added
+and the public count is unchanged — making both documents true.
+This is a static reading; the workflow was not run. The fallback,
+if Task 7 prefers zero workflow change, is `document`: correct both
+sentences to "same script, bypassing the recipe".
+
+Completeness summary. Package scripts: 11 defined, 9 reached through
+a recipe (4 of them as composite legs), 2 unwrapped and verdicted
+`document` (F-29, F-30), root `package.json` defining none.
+`scripts/*.py`: 23 top-level modules — 8 fully recipe-wrapped,
+3 partially wrapped (one `wrap` finding, F-31; one CI bypass, F-32;
+`affected` justified `leave`), 3 CI-only, 2 pre-commit-only,
+3 library-internal, 4 documentation-only, all `leave` with their
+canonical caller cited. Workflows: 14 files — 8 invoke recipes
+directly (two of them, `ci` and `nightly`, also calling the
+reusable `_lint`/`_test`/`_e2e` definitions), 6 invoke
+none, of which 5 are justified `leave` in their own headers
+(`codeql`, `mutation`, `pins`, `release-please`, `scorecard`) and 1
+(`screenshots`) bypasses its recipe (F-32). New findings in this
+section: F-29 (web `start`, `document`), F-30 (video `dev`,
+`document`), F-31 (brand writer, `wrap`), F-32 (screenshots CI
+bypass, `wrap`). Budget effect for Task 7's arithmetic: the two
+`document` verdicts cost 0; adopting both `wrap` verdicts costs
++1 public recipe (F-31's writer) and +0 (F-32 reuses `screenshots`),
+against section 2's privatise/delete/merge reduction to 28 and
+F-15's 24/27 budget — and wrapping F-29/F-30 instead would cost +1
+each. Cross-references without renumbering: F-11 (`_lint.yml`
+replication), F-14 (pre-commit web duplicate), F-02 (`sonar`
+deletion leaving `scripts/sonar.py` direct), F-07 (`sonar_lcov.py`
+bare `python3` at `justfile:229,262`), F-10 (`screenshots`/`demo-video`
+unquoted `{{args}}`).
+
 ## 6. Runner evaluation
 
 ## 7. Prioritised proposals
