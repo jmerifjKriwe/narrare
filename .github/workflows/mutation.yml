@@ -348,3 +348,63 @@ jobs:
           path: no-tests.txt
           if-no-files-found: error
           retention-days: 30
+
+  # A red month must not be discoverable only by scrolling through Actions: one
+  # open issue labeled `ci/mutation` carries the failed run and the jobs that
+  # did not end green, gains a comment for each further failure while it stays
+  # open, and is closed when a later month is green again. Both jobs report: a
+  # slice that found a surviving mutant is a finding, and so is a map that could
+  # not be built. A manual dispatch reports to no one but its own run log.
+  notify-failure:
+    needs: [mutation, untested]
+    if: always() && !cancelled() && (github.event_name == 'push' || github.event_name == 'schedule')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Collect the mutation result
+        id: result
+        env:
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          MUTATION_RESULT: ${{ needs.mutation.result }}
+          UNTESTED_RESULT: ${{ needs.untested.result }}
+        run: |
+          set -euo pipefail
+          failed=""
+          note() {
+            # Whatever did not end success — failed, cancelled or skipped — is
+            # red news: this workflow has no legitimately skipped job.
+            if [ "$2" != success ]; then
+              failed="${failed:+$failed, }$1 ($2)"
+            fi
+          }
+          note "mutation" "$MUTATION_RESULT"
+          note "untested" "$UNTESTED_RESULT"
+          if [ -n "$failed" ]; then
+            echo "failed=true" >> "$GITHUB_OUTPUT"
+            {
+              echo "body<<BODY"
+              printf 'Mutation not green: %s\n\nNot green jobs: %s\n' "$RUN_URL" "$failed"
+              echo "BODY"
+            } >> "$GITHUB_OUTPUT"
+          else
+            echo "failed=false" >> "$GITHUB_OUTPUT"
+            echo "body=" >> "$GITHUB_OUTPUT"
+          fi
+          echo "close_comment=Mutation green: $RUN_URL" >> "$GITHUB_OUTPUT"
+      - name: Open, update or close the ci/mutation issue
+        uses: ./.github/actions/failure-issue # zizmor: ignore[self-repository]
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          label: ci/mutation
+          label-color: D93F0B
+          label-description: A mutation run failed
+          title: Mutation failed
+          body: ${{ steps.result.outputs.body }}
+          close-comment: ${{ steps.result.outputs.close_comment }}
+          failed: ${{ steps.result.outputs.failed }}

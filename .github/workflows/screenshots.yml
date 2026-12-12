@@ -151,3 +151,65 @@ jobs:
             --head "$branch" \
             --title "Regenerated README screenshots" \
             --body "Automated screenshot regeneration from the Screenshots workflow. Review the updated frames and docs/screenshots/README.md, and merge if they look right."
+
+  # A red screenshots run must not be discoverable only by scrolling through
+  # Actions: one open issue labeled `ci/screenshots` carries the failed run,
+  # gains a comment for each further failure while it stays open, and is closed
+  # when a run that meant to regenerate ends green again. The decide-skipped
+  # pair is not a failure — decide only said this commit needed no capture — so
+  # that pair reports nothing at all and leaves an open issue alone. A manual
+  # dispatch reports to no one but its own run log.
+  notify-failure:
+    needs: [decide, screenshots]
+    # `screenshots` is skipped whenever the decision is "no". Anything else is
+    # news: decide did not succeed, or captures were attempted and did not end
+    # green.
+    if: always() && !cancelled() && (github.event_name == 'push' || github.event_name == 'schedule') && (needs.decide.result != 'success' || needs.screenshots.result != 'skipped')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Collect the screenshots result
+        id: result
+        env:
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          DECIDE_RESULT: ${{ needs.decide.result }}
+          SCREENSHOTS_RESULT: ${{ needs.screenshots.result }}
+        run: |
+          set -euo pipefail
+          failed=""
+          note() {
+            if [ "$2" != success ]; then
+              failed="${failed:+$failed, }$1 ($2)"
+            fi
+          }
+          note "decide" "$DECIDE_RESULT"
+          note "screenshots" "$SCREENSHOTS_RESULT"
+          if [ -n "$failed" ]; then
+            echo "failed=true" >> "$GITHUB_OUTPUT"
+            {
+              echo "body<<BODY"
+              printf 'Screenshots not green: %s\n\nNot green jobs: %s\n' "$RUN_URL" "$failed"
+              echo "BODY"
+            } >> "$GITHUB_OUTPUT"
+          else
+            echo "failed=false" >> "$GITHUB_OUTPUT"
+            echo "body=" >> "$GITHUB_OUTPUT"
+          fi
+          echo "close_comment=Screenshots green: $RUN_URL" >> "$GITHUB_OUTPUT"
+      - name: Open, update or close the ci/screenshots issue
+        uses: ./.github/actions/failure-issue # zizmor: ignore[self-repository]
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          label: ci/screenshots
+          label-color: D93F0B
+          label-description: A screenshots run failed
+          title: Screenshots failed
+          body: ${{ steps.result.outputs.body }}
+          close-comment: ${{ steps.result.outputs.close_comment }}
+          failed: ${{ steps.result.outputs.failed }}
