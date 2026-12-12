@@ -28,7 +28,7 @@ from sqlalchemy import delete, text
 from app.api.main import app
 from app.capabilities.writing.repository import SceneRepository
 from app.capabilities.writing.schemas import SceneUpdate
-from app.capabilities.writing.service import NotFoundError, WritingService
+from app.capabilities.writing.service import NotFoundError, OrderMismatchError, WritingService
 from app.kernel.auth import LOCAL_USER_ID
 from app.kernel.content import project_text
 from app.kernel.content.profiles import SCENE_PROFILE_ID
@@ -762,6 +762,25 @@ async def test_reorder_answers_404_for_a_foreign_chapter() -> None:
             f"/api/writing/chapters/{chapter_id}/scene-order", json={"ids": []}
         )
     assert refused.status_code == 404
+
+
+async def test_reorder_conflicts_carry_their_order_key() -> None:
+    """The service refusal names the ids it carries by key: a chapter whole
+    answers ``chapter_ids``, a scene whole ``scene_ids`` — the one field the
+    409 body names beside its code, so the client reverts to the stored
+    order by the same key at both levels."""
+    async with _client() as client:
+        novel_id = await _create_novel(client)
+        chapter_id = await _create_chapter(client, novel_id)
+        scenes = await _three_scenes(client, chapter_id)
+    async with Session() as session:
+        service = WritingService(session, LOCAL_USER_ID)
+        with pytest.raises(OrderMismatchError) as chapters_refused:
+            await service.reorder_chapters(UUID(novel_id), [UUID(chapter_id), uuid4()])
+        with pytest.raises(OrderMismatchError) as scenes_refused:
+            await service.reorder_scenes(UUID(chapter_id), [UUID(scenes[0]["id"])])
+    assert chapters_refused.value.key == "chapter_ids"
+    assert scenes_refused.value.key == "scene_ids"
 
 
 # --- Split: one atomic seat, one atomic undo ------------------------------

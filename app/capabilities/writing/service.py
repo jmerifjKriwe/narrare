@@ -61,6 +61,7 @@ from app.kernel.contracts.models import (
 )
 from app.kernel.contracts.positions import lock_novel
 from app.kernel.db.sqlstate import FOREIGN_KEY_VIOLATION, UNIQUE_VIOLATION
+from app.kernel.errors import CodedError, DomainError, ErrorCode, coded, field_refusal_detail
 from app.kernel.evidence import content_hash
 from app.kernel.interchange import (
     ArchiveError,
@@ -73,8 +74,18 @@ from app.kernel.interchange import (
 from app.kernel.interchange import engine as interchange_engine
 
 
-class NotFoundError(Exception):
-    """The row does not exist or belongs to another user; the two are one answer."""
+class NotFoundError(DomainError):
+    """The row does not exist or belongs to another user; the two are one answer.
+
+    The message is the resource sentence the surface answers — ``novel not
+    found``, ``chapter not found``, ``scene not found``; the default keeps a
+    bare raise honest.
+    """
+
+    status = 404
+
+    def __init__(self, message: str = "not found") -> None:
+        super().__init__(message)
 
 
 class PassageNotFoundError(NotFoundError):
@@ -83,68 +94,116 @@ class PassageNotFoundError(NotFoundError):
     the router answers as ``passage not found``, distinct from the scene's
     own ``scene not found``."""
 
+    def __init__(self, message: str = "passage not found") -> None:
+        super().__init__(message)
 
-class PassageAlreadyAttachedError(Exception):
+
+class PassageAlreadyAttachedError(DomainError):
     """This chunk is already attached to this scene — the named 409."""
 
+    status = 409
 
-class TargetNotEmptyError(Exception):
+    def __init__(self, message: str = "this passage is already attached to this scene") -> None:
+        super().__init__(message)
+
+
+class TargetNotEmptyError(CodedError):
     """The export target exists and is non-empty; `path` names it."""
+
+    status = 409
+    code = ErrorCode.TARGET_NOT_EMPTY
 
     def __init__(self, path: str) -> None:
         super().__init__(f"target not empty: {path}")
         self.path = path
 
+    def payload(self) -> dict[str, object]:
+        return coded(self.code, path=self.path)
 
-class OrderMismatchError(Exception):
+
+class OrderMismatchError(CodedError):
     """The body is not the parent's current whole of ids — a novel's chapters
     or a chapter's scenes; `current` is, in position order — the arrangement
     the client reverts to."""
 
-    def __init__(self, current: list[UUID]) -> None:
+    status = 409
+    code = ErrorCode.ORDER_MISMATCH
+
+    def __init__(self, current: list[UUID], *, key: Literal["chapter_ids", "scene_ids"]) -> None:
         super().__init__("order mismatch")
         self.current = current
+        self.key = key
+
+    def payload(self) -> dict[str, object]:
+        return coded(self.code, **{self.key: [str(i) for i in self.current]})
 
 
-class SceneConflictError(Exception):
+class SceneConflictError(CodedError):
     """A body write carried a stale stamp — another writer saved first.
     ``current`` is the stored scene, the truth the refused writer's surface
     shows so the conflict can be named instead of the words silently lost."""
+
+    status = 409
+    code = ErrorCode.SCENE_CONFLICT
 
     def __init__(self, current: SceneRead) -> None:
         super().__init__("scene conflict")
         self.current = current
 
+    def payload(self) -> dict[str, object]:
+        return coded(self.code, scene=self.current.model_dump(mode="json"))
 
-class ArchiveTooLargeError(Exception):
+
+class ArchiveTooLargeError(DomainError):
     """The archive is larger than MAX_ARCHIVE_BYTES."""
 
+    status = 413
 
-class ArchiveInvalidError(Exception):
+    def __init__(self, message: str = "archive too large") -> None:
+        super().__init__(message)
+
+
+class ArchiveInvalidError(CodedError):
     """The archive is unreadable or malformed; `file` names the offender."""
+
+    status = 422
+    code = ErrorCode.ARCHIVE_INVALID
 
     def __init__(self, file: str, reason: str) -> None:
         super().__init__(f"{file}: {reason}")
         self.file = file
         self.reason = reason
 
+    def payload(self) -> dict[str, object]:
+        return coded(self.code, file=self.file, reason=self.reason)
 
-class DuplicateSeriesError(Exception):
+
+class DuplicateSeriesError(DomainError):
     """The user already owns a series with this name, case-insensitively —
     one atelier, one series per name (the settings select resolves links by
     title)."""
 
+    status = 409
 
-class FieldRefusedError(ValueError):
+    def __init__(self, message: str = "series title already exists") -> None:
+        super().__init__(message)
+
+
+class FieldRefusedError(DomainError, ValueError):
     """The request breaks a field contract; `fields` names them.
 
-    The settings gate's pattern: the router turns each field into a 422
-    loc entry, so the client learns exactly which input was refused.
+    The settings gate's pattern: each field becomes a 422 loc entry, so the
+    client learns exactly which input was refused.
     """
+
+    status = 422
 
     def __init__(self, fields: tuple[str, ...], message: str) -> None:
         super().__init__(message)
         self.fields = fields
+
+    def response_detail(self) -> list[dict[str, object]]:
+        return field_refusal_detail(self.fields, lambda field: str(self))
 
 
 MAX_ARCHIVE_BYTES = 20_000_000
@@ -283,7 +342,7 @@ class WritingService:
     async def get_novel(self, novel_id: UUID) -> NovelRead:
         novel = await self.novels.get(novel_id)
         if novel is None:
-            raise NotFoundError
+            raise NotFoundError("novel not found")
         titles = await self.novels.series_titles([novel])
         return self._with_counts(
             novel,
@@ -328,7 +387,7 @@ class WritingService:
         """
         novel = await self.novels.get(novel_id)
         if novel is None:
-            raise NotFoundError
+            raise NotFoundError("novel not found")
         updates = normalized_novel_updates(changes)
         if changes.series_id is not None and await self.series.get(changes.series_id) is None:
             raise InvalidNovelUpdateError("series_id")
@@ -402,7 +461,7 @@ class WritingService:
             delete(Novel).where(Novel.id == novel_id, Novel.user_id == self.user_id)
         )
         if getattr(result, "rowcount", 0) == 0:
-            raise NotFoundError
+            raise NotFoundError("novel not found")
         await self.session.commit()
 
     async def duplicate_novel(self, novel_id: UUID) -> NovelRead:
@@ -428,7 +487,7 @@ class WritingService:
         await self._require_user()
         novel = await self.novels.get(novel_id)
         if novel is None:
-            raise NotFoundError
+            raise NotFoundError("novel not found")
         chapters = await self.chapters.list_for_novel(novel_id)
         copy = await self.novels.duplicate(novel, duplicated_title(novel.title))
         copied_chapters = await self.chapters.copy_into(copy.id, chapters)
@@ -536,7 +595,7 @@ class WritingService:
     async def create_chapter(self, novel_id: UUID, title: str) -> Chapter:
         await self._require_user()
         if await self.novels.get(novel_id) is None:
-            raise NotFoundError
+            raise NotFoundError("novel not found")
         # The same rule as the update: spaces are not a name, and "" after
         # the trim is the honest unnamed.
         chapter = await self.chapters.create(novel_id, title.strip())
@@ -549,7 +608,7 @@ class WritingService:
 
     async def list_chapters(self, novel_id: UUID) -> Sequence[ChapterRead]:
         if await self.novels.get(novel_id) is None:
-            raise NotFoundError
+            raise NotFoundError("novel not found")
         chapters = await self.chapters.list_for_novel(novel_id)
         counts = await self.scenes.counts([chapter.id for chapter in chapters])
         return [
@@ -563,7 +622,7 @@ class WritingService:
         which carries the scene-derived figures the raw row has no column for."""
         chapter = await self.chapters.get(chapter_id)
         if chapter is None:
-            raise NotFoundError
+            raise NotFoundError("chapter not found")
         return chapter
 
     async def read_chapter(self, chapter_id: UUID) -> ChapterRead:
@@ -825,7 +884,7 @@ class WritingService:
             delete(Chapter).where(Chapter.id == chapter_id, Chapter.user_id == self.user_id)
         )
         if getattr(result, "rowcount", 0) == 0:
-            raise NotFoundError
+            raise NotFoundError("chapter not found")
         survivors = await self.chapters.list_for_novel(novel_id)
         await self.chapters.renumber(novel_id, [survivor.id for survivor in survivors])
         await self.chapters.touch_novel(novel_id)
@@ -851,16 +910,16 @@ class WritingService:
         once. Raise NotFoundError for an absent or unowned novel.
         """
         if await self.novels.get(novel_id) is None:
-            raise NotFoundError
+            raise NotFoundError("novel not found")
         await lock_novel(self.session, user_id=self.user_id, novel_id=novel_id)
         if await self.novels.get(novel_id) is None:
-            raise NotFoundError
+            raise NotFoundError("novel not found")
         current = [chapter.id for chapter in await self.chapters.list_for_novel(novel_id)]
         # Set and length, one comparison each: the set catches an id the
         # book does not hold (a deleted chapter, a foreign one), the length
         # a body that repeats an id. Nothing is written before both agree.
         if set(chapter_ids) != set(current) or len(chapter_ids) != len(current):
-            raise OrderMismatchError(current)
+            raise OrderMismatchError(current, key="chapter_ids")
         await self.chapters.renumber(novel_id, chapter_ids)
         await self.chapters.touch_novel(novel_id)
         await self.session.commit()
@@ -913,7 +972,7 @@ class WritingService:
         derived word count the raw row has no column for."""
         scene = await self.scenes.get(scene_id)
         if scene is None:
-            raise NotFoundError
+            raise NotFoundError("scene not found")
         return scene
 
     async def read_scene(self, scene_id: UUID) -> SceneRead:
@@ -988,7 +1047,7 @@ class WritingService:
         if old_body is None:
             # A delete committed while this save waited for the lock: the
             # row is gone, and the answer is the one every absent scene gets.
-            raise NotFoundError
+            raise NotFoundError("scene not found")
         expected = changes.expected_version
         body_written = changes.body is not None and "body" in changes.model_fields_set
         if expected is not None and body_written and expected != body_version(old_body):
@@ -1058,7 +1117,7 @@ class WritingService:
         old_body = await self.scenes.committed_body(scene_id)
         if old_body is None:
             # A delete committed while this split waited for the lock.
-            raise NotFoundError
+            raise NotFoundError("scene not found")
         expected = payload.expected_version
         if expected is not None and expected != body_version(old_body):
             error = await self._stored_scene_conflict(scene)
@@ -1070,7 +1129,7 @@ class WritingService:
         # pre-lock instance's position, which a reorder may have moved.
         current = [row.id for row in await self.scenes.list_for_chapter(chapter.id)]
         if scene_id not in current:
-            raise NotFoundError
+            raise NotFoundError("scene not found")
         index = current.index(scene_id)
         created = await self.scenes.create(
             chapter.id,
@@ -1146,7 +1205,7 @@ class WritingService:
         await self.chapters.lock(chapter.id)
         old_body = await self.scenes.committed_body(scene_id)
         if old_body is None:
-            raise NotFoundError
+            raise NotFoundError("scene not found")
         # The URL's subject answers first: a stale old stamp reports the old
         # scene, so the writer sees the prose they actually raced. Only then
         # does the successor check and its stamp matter.
@@ -1247,7 +1306,7 @@ class WritingService:
             delete(Scene).where(Scene.id == scene_id, Scene.user_id == self.user_id)
         )
         if getattr(result, "rowcount", 0) == 0:
-            raise NotFoundError
+            raise NotFoundError("scene not found")
         survivors = await self.scenes.list_for_chapter(chapter_id)
         await self.scenes.renumber(chapter_id, [survivor.id for survivor in survivors])
         # The chapter stamp is planning's compare-and-swap: the aggregate's
@@ -1287,7 +1346,7 @@ class WritingService:
         """
         scene = await self.get_scene(scene_id)
         if await self.passages.owned_chunk(chunk_id) is None:
-            raise PassageNotFoundError
+            raise PassageNotFoundError("passage not found")
         chapter = await self.get_chapter(scene.chapter_id)
         await lock_novel(self.session, user_id=self.user_id, novel_id=chapter.novel_id)
         # The get above may predate a split undo queued on this same lock
@@ -1319,9 +1378,9 @@ class WritingService:
             if sqlstate == FOREIGN_KEY_VIOLATION:
                 constraint = _fk_constraint_name(error)
                 if constraint == _CHUNK_FK:
-                    raise PassageNotFoundError from None
+                    raise PassageNotFoundError("passage not found") from None
                 if constraint == _SCENE_FK:
-                    raise NotFoundError from None
+                    raise NotFoundError("scene not found") from None
             raise
         await self.session.commit()
         for row in await self.list_scene_passages(scene_id):
@@ -1363,7 +1422,7 @@ class WritingService:
         await self.get_scene(scene_id)
         passage = await self.passages.get(scene_id, passage_id)
         if passage is None:
-            raise PassageNotFoundError
+            raise PassageNotFoundError("passage not found")
         await self.passages.delete(passage)
         await self.session.commit()
 
@@ -1391,7 +1450,7 @@ class WritingService:
         # chapter does not hold (a deleted scene, a foreign one), the length
         # a body that repeats an id. Nothing is written before both agree.
         if set(ids) != set(current) or len(ids) != len(current):
-            raise OrderMismatchError(current)
+            raise OrderMismatchError(current, key="scene_ids")
         await self.scenes.renumber(chapter_id, ids)
         await self.scenes.touch_novel(novel_id)
         await self.session.commit()
@@ -1418,7 +1477,7 @@ class WritingService:
                 self.session, self.user_id, novel_id
             )
         except interchange_engine.NovelNotFoundError:
-            raise NotFoundError from None
+            raise NotFoundError("novel not found") from None
         if mode == "zip":
             payload = zip_bytes(files)
             await self.novels.touch_exported(novel_id)
@@ -1529,6 +1588,6 @@ class WritingService:
                 self.session, self.user_id, tree, novel_id
             )
         except interchange_engine.NovelNotFoundError:
-            raise NotFoundError from None
+            raise NotFoundError("novel not found") from None
         except ArchiveError as error:
             raise ArchiveInvalidError(error.path, error.reason) from None
