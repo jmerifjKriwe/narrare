@@ -586,7 +586,7 @@ describe("regenerate", () => {
     expect(result.current.composer).toBe("Stehender Entwurf");
   });
 
-  it("stopping a regenerate keeps the original pair's question in the composer, unsaved as draft", async () => {
+  it("stopping a regenerate keeps the standing composer, unsaved as draft", async () => {
     const { result } = renderAdopted("s1", turns);
     const wire = controlledStream();
     mocks.fetchFn.mockResolvedValue({ ok: true, status: 200, body: wire.stream, json: async () => null });
@@ -598,7 +598,7 @@ describe("regenerate", () => {
     expect(result.current.stopped).toEqual({
       sessionId: "s1",
       text: "Halbe neue Antwort",
-      question: "Letzte Frage?",
+      question: "",
       regenerate: true,
     });
     expect(result.current.composer).toBe("Stehender Entwurf");
@@ -616,7 +616,7 @@ describe("regenerate", () => {
     act(() => result.current.regenerate());
     await waitFor(() => expect(result.current.failure?.code).toBe("provider-unavailable"));
     expect(result.current.failure?.regenerate).toBe(true);
-    expect(result.current.failure?.question).toBe("Letzte Frage?");
+    expect(result.current.failure?.question).toBe("");
     expect(result.current.composer).toBe("Stehender Entwurf");
     mocks.fetchFn.mockResolvedValue(sseFetch([deltaFrame("Noch einmal."), doneFrame]));
     act(() => result.current.retry());
@@ -624,10 +624,26 @@ describe("regenerate", () => {
     expect(JSON.parse(fetchInit(1).body)).toEqual({ text: "", regenerate: true });
   });
 
-  it("regenerate without a stored user question does nothing", () => {
-    const { result } = renderAdopted("s1", [turn("assistant", "Nur eine Antwort.", 1)]);
+  it("regenerate with no user turn in the displayed window still posts {regenerate:true}", async () => {
+    // The user turn aged out of the bounded read (assistant-only window,
+    // seq 2..N): the server resolves the question itself, so the client
+    // must not pre-scan the displayed turns and silently stand down.
+    const { result } = renderAdopted("s1", [
+      turn("assistant", "Letzte Antwort im Fenster.", 2),
+      turn("assistant", "Noch eine Antwort.", 3),
+    ]);
+    const wire = controlledStream();
+    mocks.fetchFn.mockResolvedValue({ ok: true, status: 200, body: wire.stream, json: async () => null });
     act(() => result.current.regenerate());
-    expect(mocks.fetchFn).not.toHaveBeenCalled();
+    expect(mocks.fetchFn).toHaveBeenCalledTimes(1);
+    expect(String(mocks.fetchFn.mock.calls[0][0])).toContain("/s1/turns/stream");
+    expect(JSON.parse(fetchInit().body)).toEqual({ text: "", regenerate: true });
+    expect(result.current.stream?.regenerate).toBe(true);
+    expect(result.current.stream?.question).toBeNull();
+    act(() => {
+      wire.push(doneFrame);
+      wire.close();
+    });
   });
 });
 
