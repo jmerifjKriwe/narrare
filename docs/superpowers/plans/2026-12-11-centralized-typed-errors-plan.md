@@ -90,7 +90,7 @@ Rebase note (fold into this task's first step before writing tests): `git fetch 
   - `SetupRequiredError(DomainError)`: `status = 409`, message `"setup required"`
   - `JobLaneBusyError(CodedError)`: `status = 409`, `code = ErrorCode.JOB_LANE_BUSY`, carries `.job`, `payload() = coded(code, job_id=str(self.job.id))` (match today's `job_id` fact exactly as caught in routers)
   - `ModelDiscoveryError(DomainError)`: `status = 502`; `NoEndpointError(DomainError)`: `status = 409`
-  - `LiveContextMissingError(CodedError)`: `status = 409`, `code = ErrorCode.NO_CONTEXT`, `payload() = coded(code)`
+  - `LiveContextMissingError(CodedError, RuntimeError)`: `status = 409`, `code = ErrorCode.NO_CONTEXT`, `payload()` preserves the sentence: `coded_detail(code, str(self))` when `str(self)` is non-empty, else `coded(code)`
   - `EmbeddingEntryRefusedError(DomainError)`: `@property status` = 404 if `reason == "unknown"` else 422; `response_detail() = self.message`
   - `DownloadRefusedError(DomainError)`: same dynamic status; `response_detail() = self.message` (verify exact attribute name in `download.py:106` before editing)
   - `EmbeddingLicenseMissingError(DomainError)`: `status = 422`, detail `{"detail": str(self), "license_id": self.license_id}`
@@ -198,12 +198,12 @@ git commit -m "refactor(prompts): prompt errors answer through the central handl
 ### Task 5: `setup` migration
 
 **Files:**
-- Modify: `app/capabilities/setup/service.py` (or the module defining `AlreadySetUpError` — locate by grep before editing), `app/capabilities/setup/router.py`, embedding probe service boundary for `ConnectionRefusedError`
+- Modify: `app/capabilities/setup/service.py` (defines `AlreadySetUpError` and the custom `ConnectionRefusedError`), `app/capabilities/setup/router.py`
 - Test: `app/capabilities/setup/tests/test_error_declarations.py`, `app/capabilities/setup/tests/test_setup.py`, `app/capabilities/setup/tests/test_download.py`
 
 **Interfaces:**
 - Consumes: kernel embedding errors (Task 2).
-- Produces: `AlreadySetUpError(DomainError)` `status = 409`, message `"setup already complete"`; probe boundary wraps builtin `ConnectionRefusedError` into `EmbeddingProbeFailedError(str(error))` (422, Task 2 class).
+- Produces: `AlreadySetUpError(DomainError)` `status = 409`, message `"setup already complete"`; custom `ConnectionRefusedError(DomainError)` `status = 422` in `setup/service.py` for LLM/preset refusals (raised by `_prove_llm()` and `_llm_display_name()`), while only embedding-endpoint failures raise `EmbeddingProbeFailedError` (422, Task 2 class, from `_prove_embedding()` / the kernel probe).
 
 - [ ] **Step 1: Run pinning tests (green before)**
 
@@ -212,7 +212,7 @@ Expected: PASS — including `test_setup.py:175` (`ai_role` 422, unchanged by de
 
 - [ ] **Step 2: Migrate `setup`**
 
-`AlreadySetUpError` → `DomainError` 409. Delete its 3 catch sites (100-101, 176-177, 208-209) and the provision/embedding/lane translations (102-140, 178-186) now answered centrally. Move the `ConnectionRefusedError` catch from `setup/router.py:139-140` to the probe service boundary.
+`AlreadySetUpError` → `DomainError` 409. Delete its 3 catch sites (100-101, 176-177, 208-209) and the provision/embedding/lane translations (102-140, 178-186) now answered centrally. Define the custom `ConnectionRefusedError(DomainError)` (422) in `setup/service.py` for the LLM/preset refusals (`_prove_llm()`, `_llm_display_name()`), deleting its router translation; embedding probe failures keep raising `EmbeddingProbeFailedError`.
 
 - [ ] **Step 3: Run tests to verify they pass**
 
