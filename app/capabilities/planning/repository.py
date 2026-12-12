@@ -86,6 +86,63 @@ class ScenePlanRepository(ScopedRepository[ScenePlan]):
         )
         return result.all()
 
+    async def list_written_scenes(self, chapter_id: UUID) -> Sequence[tuple[Scene, int]]:
+        """The chapter's written scenes in manuscript order, with their word
+        counts — read-only, the same way word_counts reads the kernel table.
+
+        The prose belongs to writing; planning reads it to list the
+        manuscript it describes and never writes a scene row.
+        """
+        rows = await self.session.execute(
+            select(Scene, func.coalesce(_word_count_expression(Scene.body), 0))
+            .where(Scene.chapter_id == chapter_id, Scene.user_id == self.user_id)
+            .order_by(Scene.position)
+        )
+        return [(scene, int(words)) for scene, words in rows]
+
+    async def owned_written_scenes(
+        self, chapter_id: UUID, scene_ids: set[UUID]
+    ) -> dict[UUID, Scene]:
+        """The payload's written scenes this chapter and user own, by id.
+
+        A link may only name a scene of the linked plan's own chapter: the
+        caller refuses every id this map misses.
+        """
+        if not scene_ids:
+            return {}
+        result = await self.session.scalars(
+            select(Scene).where(
+                Scene.chapter_id == chapter_id,
+                Scene.user_id == self.user_id,
+                Scene.id.in_(scene_ids),
+            )
+        )
+        return {scene.id: scene for scene in result.all()}
+
+    async def linked_elsewhere(
+        self, scene_ids: set[UUID], plan_ids: set[UUID], chapter_id: UUID
+    ) -> set[UUID]:
+        """The payload's scenes one of this user's other plans already links.
+
+        The partial unique index spans chapters, so a scene planned in
+        another chapter is a refusal; a plan of this chapter that is absent
+        from the payload is deleted by the save, so it does not count. Read
+        user-scoped like every planning query: another user's plan is not
+        ours to see, and its occupancy is left to the one-plan-per-scene
+        index, whose conflict the save maps to the same refusal.
+        """
+        if not scene_ids:
+            return set()
+        result = await self.session.scalars(
+            select(ScenePlan.scene_id).where(
+                self.owned(),
+                ScenePlan.scene_id.in_(scene_ids),
+                ScenePlan.id.not_in(plan_ids),
+                ScenePlan.chapter_id != chapter_id,
+            )
+        )
+        return {scene_id for scene_id in result.all() if scene_id is not None}
+
     async def existing_ids(self, scene_ids: set[UUID]) -> set[UUID]:
         """The ids the user already owns, in any chapter.
 
@@ -186,6 +243,21 @@ class StoryboardRepository(ScopedRepository[ChapterStage]):
             .outerjoin(Scene, and_(Scene.chapter_id == Chapter.id, Scene.user_id == self.user_id))
             .where(Chapter.novel_id == novel_id, Chapter.user_id == self.user_id)
             .group_by(Chapter.id)
+        )
+        return {chapter_id: int(count) for chapter_id, count in rows}
+
+    async def written_counts(self, chapter_ids: Sequence[UUID]) -> dict[UUID, int]:
+        """How many written scenes each chapter holds, in one grouped query.
+
+        A written scene exists even with an empty body, so this counts rows
+        rather than words — the storyboard's emptiness test.
+        """
+        if not chapter_ids:
+            return {}
+        rows = await self.session.execute(
+            select(Scene.chapter_id, func.count(Scene.id))
+            .where(Scene.chapter_id.in_(chapter_ids), Scene.user_id == self.user_id)
+            .group_by(Scene.chapter_id)
         )
         return {chapter_id: int(count) for chapter_id, count in rows}
 

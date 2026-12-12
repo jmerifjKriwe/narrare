@@ -1029,9 +1029,13 @@ class WritingService:
         )
 
     async def undo_scene_split(self, scene_id: UUID, payload: SceneSplitUndo) -> SceneRead:
-        """Undo one split, in one transaction under the book lock.
+        """Undo one split, in one transaction under the book lock, then the
+        chapter's.
 
-        ``body`` is the original prose restored to the old scene;
+        The chapter row is taken before any scene row — planning's own order,
+        its save locking the chapter first and the written scene's link next —
+        so a save and an undo queue instead of deadlocking. ``body`` is the
+        original prose restored to the old scene;
         ``next_scene_id`` must be that scene's immediate successor in the
         chapter — the split's own new row — because the undo deletes it and
         closes the gap by renumbering the survivors in the same transaction.
@@ -1054,6 +1058,14 @@ class WritingService:
         chapter = await self.get_chapter(scene.chapter_id)
         novel_id = chapter.novel_id
         await lock_novel(self.session, user_id=self.user_id, novel_id=novel_id)
+        # Planning's aggregate save locks this chapter row before it touches a
+        # written scene: its compare-and-swap reads the stamp under the lock,
+        # then its link's INSERT takes the scene's FK KEY SHARE. Take the same
+        # chapter row here, after the book lock and before the successor's
+        # delete, so the two writers queue on the chapter instead of each
+        # holding a row the other needs — a delete's row lock against
+        # planning's KEY SHARE is PostgreSQL's 40P01.
+        await self.chapters.lock(chapter.id)
         old_body = await self.scenes.committed_body(scene_id)
         if old_body is None:
             raise NotFoundError
@@ -1098,6 +1110,14 @@ class WritingService:
         await self.session.flush()
         survivors = await self.scenes.list_for_chapter(chapter.id)
         await self.scenes.renumber(chapter.id, [row.id for row in survivors])
+        # The chapter stamp is planning's compare-and-swap: the successor the
+        # delete above removed just lost its FK link from any plan, so an open
+        # planning draft still carrying that id must meet a moved stamp and
+        # reload (409), not the 422 an unchanged stamp would earn for a scene
+        # it no longer owns (delete_scene's contract). The restored save
+        # above already advanced the novel's row; the chapter is the row
+        # planning reads.
+        chapter.updated_at = datetime.now(UTC)
         delta = restored_words - old_words - next_words
         if delta:
             await self.daily_words.add_words(novel_id, datetime.now(UTC).date(), delta)
@@ -1110,11 +1130,16 @@ class WritingService:
 
         Always allowed (D16): an empty chapter is a real state, so the last
         scene may go and the chapter reads honestly at zero. The delete, the
-        survivors' renumber and the novel's timestamp bump are one
-        transaction under the book's row lock, the one every append takes.
-        The renumber moves a position, never a "last written" — ``renumber``
-        pins each survivor's ``updated_at`` to itself, and the novel's row
-        advances (D8). The removed words count negative on today's activity
+        survivors' renumber, the chapter's stamp and the novel's timestamp
+        bump are one transaction under the book's row lock, the one every
+        append takes, then the chapter's: the chapter row is locked before the
+        scene row, planning's own order, so a planning save and this delete
+        queue instead of deadlocking (40P01). The renumber moves a position,
+        never a "last written" —
+        ``renumber`` pins each survivor's ``updated_at`` to itself, while the
+        chapter advances: the FK's SET NULL unlinks any plan, so planning's
+        compare-and-swap must see the moved stamp and reload. The novel's row
+        advances too (D8). The removed words count negative on today's activity
         row, re-read under the lock so a concurrent save cannot stale the
         subtraction. Raise NotFoundError for an absent or unowned scene.
         """
@@ -1122,6 +1147,12 @@ class WritingService:
         chapter = await self.get_chapter(scene.chapter_id)
         chapter_id, novel_id = chapter.id, chapter.novel_id
         await lock_novel(self.session, user_id=self.user_id, novel_id=novel_id)
+        # The chapter row before the scene row, planning's order: its save
+        # locks the chapter first and then takes the written scene's FK KEY
+        # SHARE, so a delete that locked the scene first and stamped the
+        # chapter at commit would deadlock against it (40P01). With this lock
+        # the delete waits at the chapter and lands after the save commits.
+        await self.chapters.lock(chapter_id)
         removed_body = await self.scenes.committed_body(scene_id)
         (removed_words,) = await self.scenes.count_words(removed_body or "")
         result = await self.session.execute(
@@ -1131,6 +1162,14 @@ class WritingService:
             raise NotFoundError
         survivors = await self.scenes.list_for_chapter(chapter_id)
         await self.scenes.renumber(chapter_id, [survivor.id for survivor in survivors])
+        # The chapter stamp is planning's compare-and-swap: the aggregate's
+        # `expected_version` and the dock's pre-read both read it. The delete
+        # nulls any plan's `scene_id` through the FK, so an open planning
+        # draft still carrying the removed scene must meet a moved stamp and
+        # reload (409), not the 422 an unchanged stamp would earn for the id
+        # it no longer owns. Assigning the loaded row flushes with this one
+        # commit; the survivors keep their own stamps above.
+        chapter.updated_at = datetime.now(UTC)
         await self.scenes.touch_novel(novel_id)
         if removed_words:
             await self.daily_words.add_words(novel_id, datetime.now(UTC).date(), -removed_words)

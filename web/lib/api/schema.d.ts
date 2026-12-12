@@ -672,9 +672,10 @@ export interface paths {
          * Read Scenes
          * @description Read the chapter's scenes in position order, with the version stamp.
          *
-         *     No auto-create: a chapter without plans answers with an empty list.
-         *     Raise HTTP 404 for an absent or unowned chapter — a foreign novel reads
-         *     as missing, never as an oracle.
+         *     No auto-create: a chapter without plans still lists its written scenes
+         *     in `manuscript_scenes`, with an empty `scenes` list. Raise HTTP 404 for
+         *     an absent or unowned chapter — a foreign novel reads as missing, never
+         *     as an oracle.
          */
         get: operations["read_scenes_api_planning_novels__novel_id__chapters__chapter_id__scenes_get"];
         /**
@@ -3590,6 +3591,25 @@ export interface components {
             detail?: string | null;
         };
         /**
+         * ManuscriptSceneRead
+         * @description One written scene of the chapter, as the planning views list it: the
+         *     manuscript's own order and title, with its derived word count. Planning
+         *     reads this row; it never writes it.
+         */
+        ManuscriptSceneRead: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Position */
+            position: number;
+            /** Title */
+            title: string;
+            /** Word Count */
+            word_count: number;
+        };
+        /**
          * ModelCreate
          * @description One new model under one of the user's providers.
          *
@@ -4593,6 +4613,11 @@ export interface components {
          * @description The chapter's scenes in position order, with the version the dock
          *     compares its snapshot against: the chapter's own stamp, touched by
          *     every aggregate write.
+         *
+         *     Two sources, one shape: ``manuscript_scenes`` lists the written scenes
+         *     in manuscript order and ``scenes`` the plans (a linked one carries its
+         *     ``scene_id``; an unlinked one is planned-only). ``counts`` names both
+         *     sources so the views never derive them.
          */
         SceneAggregateRead: {
             /**
@@ -4600,6 +4625,9 @@ export interface components {
              * Format: uuid
              */
             chapter_id: string;
+            counts: components["schemas"]["SceneCountsRead"];
+            /** Manuscript Scenes */
+            manuscript_scenes: components["schemas"]["ManuscriptSceneRead"][];
             /** Scenes */
             scenes: components["schemas"]["app__capabilities__planning__schemas__SceneRead"][];
             /**
@@ -4655,6 +4683,27 @@ export interface components {
         SceneContinue: {
             /** Prompt */
             prompt?: string | null;
+        };
+        /**
+         * SceneCountsRead
+         * @description The aggregate's counts, so the views never derive them.
+         *
+         *     ``written`` is the manuscript's scenes; ``planned`` the plans that link
+         *     one; ``unplanned`` the written scenes no plan links; ``planned_only``
+         *     the plans without a link; ``backfill`` the links the one-time migration
+         *     paired and the writer has not confirmed.
+         */
+        SceneCountsRead: {
+            /** Backfill */
+            backfill: number;
+            /** Planned */
+            planned: number;
+            /** Planned Only */
+            planned_only: number;
+            /** Unplanned */
+            unplanned: number;
+            /** Written */
+            written: number;
         };
         /** SceneCreate */
         SceneCreate: {
@@ -4799,6 +4848,11 @@ export interface components {
             /** Beats */
             beats?: string[];
             /**
+             * Confirm Link
+             * @default false
+             */
+            confirm_link: boolean;
+            /**
              * Conflict
              * @default
              */
@@ -4818,6 +4872,8 @@ export interface components {
              * @default
              */
             resolution: string;
+            /** Scene Id */
+            scene_id?: string | null;
             /**
              * Status
              * @default planned
@@ -5379,7 +5435,7 @@ export interface components {
          *     ``assignment_source`` is ``assigned`` when the writer set the stage by
          *     hand, ``suggested`` when the column is the position-ratio suggestion —
          *     a suggestion is computed, never persisted. ``sync_status`` is one of
-         *     ``empty | planned | deviated | completed | on_track``.
+         *     ``empty | planned | unplanned | deviated | completed | on_track``.
          */
         StoryboardChapterRead: {
             /** Assignment Source */
@@ -5807,12 +5863,16 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /** Link Source */
+            link_source: string;
             /** Position */
             position: number;
             /** Purpose */
             purpose: string;
             /** Resolution */
             resolution: string;
+            /** Scene Id */
+            scene_id: string | null;
             /** Status */
             status: string;
             /** Title */

@@ -410,12 +410,16 @@ describe("the planning reads", () => {
   const SECOND_CHAPTER = { ...CHAPTERS[0], id: "c2", position: 1 };
   const AGGREGATE_C1 = {
     chapter_id: CHAPTERS[0].id,
+    manuscript_scenes: [],
     scenes: [],
+    counts: { written: 0, planned: 0, unplanned: 0, planned_only: 0, backfill: 0 },
     version_updated_at: "2026-11-19T10:00:00Z",
   };
   const AGGREGATE_C2 = {
     chapter_id: SECOND_CHAPTER.id,
+    manuscript_scenes: [],
     scenes: [],
+    counts: { written: 0, planned: 0, unplanned: 0, planned_only: 0, backfill: 0 },
     version_updated_at: "2026-11-19T10:00:00Z",
   };
 

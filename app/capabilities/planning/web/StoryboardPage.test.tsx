@@ -33,7 +33,7 @@ vi.mock("@shell/lib/api/client", () => ({
   client: { GET: vi.fn(), POST: vi.fn(), PATCH: vi.fn(), PUT: vi.fn(), DELETE: vi.fn() },
 }));
 
-import type { Chapter, Storyboard } from "@shell/lib/api/client";
+import type { Chapter, SceneAggregate, Storyboard } from "@shell/lib/api/client";
 import { ApiError } from "@shell/lib/api/errors";
 import { structures } from "@shell/lib/generated/structures";
 import { applyLocale } from "@shell/lib/locale";
@@ -190,56 +190,114 @@ function storyboardRow(structureId: StructureId, overrides: Partial<Storyboard> 
   } as Storyboard;
 }
 
-function sceneAggregate(chapterId: string, version = "2026-11-19T10:00:00Z") {
+type PlanRow = SceneAggregate["scenes"][number];
+type ManuscriptRow = SceneAggregate["manuscript_scenes"][number];
+
+function manuscriptRow(id: string, position: number, title: string, wordCount = 0): ManuscriptRow {
+  return { id, position, title, word_count: wordCount };
+}
+
+/** One plan row, the schema's shape — linked plans carry the manuscript
+ *  scene's id in `scene_id`, an unlinked one is planned-only. */
+function planRow(chapterId: string, overrides: Partial<PlanRow> & { id: string }): PlanRow {
   return {
     chapter_id: chapterId,
-    version_updated_at: version,
-    scenes:
-      chapterId === "c2"
-        ? [
-            {
-              id: "s-2-1",
-              chapter_id: chapterId,
-              position: 1,
-              title: "Kalibrierung der Messsonde",
-              purpose: "Mayas Arbeitsroutine etablieren.",
-              conflict: "Die Sensoren empfangen unbekannte Rauschmuster.",
-              resolution: "Maya schaltet die Filter manuell aus.",
-              beats: ["Sonde schlägt bei 14.2 Hz aus", "Erste manuelle Filterumgehung"],
-              status: "complete",
-              created_at: "2026-11-19T10:00:00Z",
-              updated_at: "2026-11-19T10:00:00Z",
-            },
-            {
-              id: "s-2-2",
-              chapter_id: chapterId,
-              position: 2,
-              title: "ARIA meldet Modulation",
-              purpose: "Das Signal als Botschaft offenbaren.",
-              conflict: "Die Bord-KI verlangt die Sperrung der Frequenz.",
-              resolution: "Maya überschreibt ARIA.",
-              beats: ["Warnmeldung der KI"],
-              status: "in_progress",
-              created_at: "2026-11-19T10:00:00Z",
-              updated_at: "2026-11-19T10:00:00Z",
-            },
-          ]
-        : [
-            {
-              id: `s-${chapterId}-1`,
-              chapter_id: chapterId,
-              position: 1,
-              title: "Erste Szene",
-              purpose: "",
-              conflict: "",
-              resolution: "",
-              beats: [],
-              status: "planned",
-              created_at: "2026-11-19T10:00:00Z",
-              updated_at: "2026-11-19T10:00:00Z",
-            },
-          ],
+    scene_id: null,
+    link_source: "user",
+    position: 1,
+    title: "Erste Szene",
+    purpose: "",
+    conflict: "",
+    resolution: "",
+    beats: [],
+    status: "planned",
+    created_at: "2026-11-19T10:00:00Z",
+    updated_at: "2026-11-19T10:00:00Z",
+    ...overrides,
   };
+}
+
+/** The counts as the server derives them, so the fixtures never invent a
+ *  number the API would not answer. */
+function countsOf(manuscript: ManuscriptRow[], scenes: PlanRow[]): SceneAggregate["counts"] {
+  const linked = new Set(
+    scenes.filter((scene) => scene.scene_id !== null).map((scene) => scene.scene_id),
+  );
+  return {
+    written: manuscript.length,
+    planned: linked.size,
+    unplanned: manuscript.filter((scene) => !linked.has(scene.id)).length,
+    planned_only: scenes.filter((scene) => scene.scene_id === null).length,
+    backfill: scenes.filter((scene) => scene.scene_id !== null && scene.link_source === "backfill")
+      .length,
+  };
+}
+
+function aggregateOf(
+  chapterId: string,
+  manuscript: ManuscriptRow[],
+  scenes: PlanRow[],
+  version = "2026-11-19T10:00:00Z",
+): SceneAggregate {
+  return {
+    chapter_id: chapterId,
+    manuscript_scenes: manuscript,
+    scenes,
+    counts: countsOf(manuscript, scenes),
+    version_updated_at: version,
+  };
+}
+
+/** A chapter's real aggregate: its written scenes and the plans beside
+ *  them. Chapter 2 is the suite's working chapter, with two linked plans;
+ *  the others carry one linked plan each. */
+function sceneAggregate(chapterId: string, version = "2026-11-19T10:00:00Z"): SceneAggregate {
+  if (chapterId === "c2") {
+    return aggregateOf(
+      chapterId,
+      [
+        manuscriptRow("m-2-1", 1, "Kalibrierung der Messsonde", 120),
+        manuscriptRow("m-2-2", 2, "ARIA meldet Modulation", 90),
+      ],
+      [
+        planRow(chapterId, {
+          id: "s-2-1",
+          scene_id: "m-2-1",
+          position: 1,
+          title: "Kalibrierung der Messsonde",
+          purpose: "Mayas Arbeitsroutine etablieren.",
+          conflict: "Die Sensoren empfangen unbekannte Rauschmuster.",
+          resolution: "Maya schaltet die Filter manuell aus.",
+          beats: ["Sonde schlägt bei 14.2 Hz aus", "Erste manuelle Filterumgehung"],
+          status: "complete",
+        }),
+        planRow(chapterId, {
+          id: "s-2-2",
+          scene_id: "m-2-2",
+          position: 2,
+          title: "ARIA meldet Modulation",
+          purpose: "Das Signal als Botschaft offenbaren.",
+          conflict: "Die Bord-KI verlangt die Sperrung der Frequenz.",
+          resolution: "Maya überschreibt ARIA.",
+          beats: ["Warnmeldung der KI"],
+          status: "in_progress",
+        }),
+      ],
+      version,
+    );
+  }
+  return aggregateOf(
+    chapterId,
+    [manuscriptRow(`m-${chapterId}-1`, 1, "Erste Szene")],
+    [
+      planRow(chapterId, {
+        id: `s-${chapterId}-1`,
+        scene_id: `m-${chapterId}-1`,
+        title: "Erste Szene",
+      }),
+    ],
+    version,
+  );
 }
 
 const AGGREGATES = new Map([
@@ -389,10 +447,12 @@ beforeEach(() => {
   scenesHangAfterNext = false;
   scenesHangServed = false;
   BOARD_CHAPTERS = freshBoardChapters();
-  // Chapter 2's aggregate, fresh before every test: the conflict pins
-  // move its rows and its stamp, and one test's move must not leak into
-  // the next test's fixture.
-  AGGREGATES.set("c2", sceneAggregate("c2"));
+  // Every chapter's aggregate, fresh before every test: the conflict pins
+  // and the manuscript-scene pins move rows and stamps, and one test's
+  // move must not leak into the next test's fixture.
+  for (const chapterId of ["c1", "c2", "c3"]) {
+    AGGREGATES.set(chapterId, sceneAggregate(chapterId));
+  }
   api.GET.mockImplementation(baseGet);
   api.POST.mockImplementation((_path: string, init?: { body?: { structure_id?: string; confirm?: boolean } }) => {
     if (_path === "/api/planning/novels/{novel_id}/remap") {
@@ -433,6 +493,10 @@ beforeEach(() => {
         const chapterId = init?.params?.path?.chapter_id ?? "";
         const moved = sceneAggregate(chapterId, "2026-11-19T12:00:00Z");
         moved.scenes[0] = { ...moved.scenes[0], title: "Vom Server nach dem Lesen geändert" };
+        moved.manuscript_scenes[0] = {
+          ...moved.manuscript_scenes[0],
+          title: "Vom Server nach dem Lesen geändert",
+        };
         // The server's truth behind the 409, so the face's reload and the
         // settle's refetch read the same moved rows.
         sceneVersion = moved.version_updated_at;
@@ -446,19 +510,65 @@ beforeEach(() => {
       }
       sceneVersion = "2026-11-19T11:00:00Z";
       const chapterId = init?.params?.path?.chapter_id ?? "";
-      const body = init?.body as { scenes: { id: string; title: string; purpose: string; conflict: string; resolution: string; beats: string[]; status: string }[] };
-      return Promise.resolve(
-        reply.put("/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes", 200, {
+      const body = init?.body as {
+        scenes: {
+          id: string;
+          title: string;
+          purpose: string;
+          conflict: string;
+          resolution: string;
+          beats: string[];
+          status: string;
+          scene_id?: string | null;
+          confirm_link?: boolean;
+        }[];
+      };
+      // The link's source follows the server's own rule: a confirm or a
+      // changed link is the writer's claim, an untouched backfill link keeps
+      // its badge through an ordinary content save.
+      const previousById = new Map(
+        (AGGREGATES.get(chapterId)?.scenes ?? []).map((existing) => [existing.id, existing]),
+      );
+      const saved = body.scenes.map((scene, at) => {
+        const previous = previousById.get(scene.id);
+        let linkSource = "user";
+        if (
+          previous !== undefined &&
+          scene.confirm_link !== true &&
+          previous.scene_id === (scene.scene_id ?? null)
+        ) {
+          linkSource = previous.link_source;
+        }
+        return {
+          id: scene.id,
           chapter_id: chapterId,
-          version_updated_at: sceneVersion,
-          scenes: body.scenes.map((scene, at) => ({
-            ...scene,
-            chapter_id: chapterId,
-            position: at + 1,
-            created_at: "2026-11-19T10:00:00Z",
-            updated_at: sceneVersion,
-          })),
-        }),
+          scene_id: scene.scene_id ?? null,
+          link_source: linkSource,
+          position: at + 1,
+          title: scene.title,
+          purpose: scene.purpose,
+          conflict: scene.conflict,
+          resolution: scene.resolution,
+          beats: scene.beats,
+          status: scene.status,
+          created_at: "2026-11-19T10:00:00Z",
+          updated_at: sceneVersion,
+        };
+      });
+      // The server's truth after the write: the saved plans beside the
+      // chapter's written scenes, so the settle's refetch reads the same
+      // aggregate the PUT answered.
+      const written = AGGREGATES.get(chapterId)?.manuscript_scenes ?? [];
+      const answer = {
+        chapter_id: chapterId,
+        manuscript_scenes: written,
+        scenes: saved,
+        counts: countsOf(written, saved),
+        version_updated_at: sceneVersion,
+      };
+      AGGREGATES.set(chapterId, answer);
+      return Promise.resolve(
+        reply.put("/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes", 200, answer),
       );
     }
     throw new Error(`unexpected PUT: ${_path}`);
@@ -804,7 +914,7 @@ describe("the scene drill-in", () => {
     expect(screen.getByText(de["planning.storyboard.drillInNone"])).toBeTruthy();
   });
 
-  it("edits ride the aggregate PUT — fields, beats, status, order", async () => {
+  it("edits ride the aggregate PUT — fields, beats and status", async () => {
     await renderStoryboard();
     const cards = await screen.findAllByTestId("storyboard-card");
     fireEvent.click(within(cards[1]).getByText("Das Signal im Permafrost"));
@@ -823,11 +933,19 @@ describe("the scene drill-in", () => {
     fireEvent.keyDown(beatsInput, { key: "Enter" });
     fireEvent.click(within(dialog).getByRole("button", { name: de["planning.crud.saveChanges"] }));
 
-    // Move the second scene up — the draft reorders without a write.
-    fireEvent.click(within(scenes[1]).getByRole("button", { name: de["planning.storyboard.moveUp"] }));
+    // A written scene's order is the manuscript's: no reorder doors stand,
+    // and nothing was written before the explicit save.
+    for (const scene of scenes) {
+      expect(
+        within(scene).queryByRole("button", { name: de["planning.storyboard.moveUp"] }),
+      ).toBeNull();
+      expect(
+        within(scene).queryByRole("button", { name: de["planning.storyboard.moveDown"] }),
+      ).toBeNull();
+    }
     expect(api.PUT).not.toHaveBeenCalled();
 
-    // The save commits the whole aggregate in its new order.
+    // The save commits the whole aggregate; the manuscript's order holds.
     fireEvent.click(await within(dock).findByRole("button", { name: de["planning.storyboard.saveAggregate"] }));
     await waitFor(() =>
       expect(api.PUT).toHaveBeenCalledWith(
@@ -839,9 +957,9 @@ describe("the scene drill-in", () => {
     );
     const call = api.PUT.mock.calls.find(([, init]) => (init as { params?: { path?: { chapter_id?: string } } })?.params?.path?.chapter_id === "c2");
     const body = (call?.[1] as { body: { scenes: { id: string; purpose: string; beats: string[] }[] } }).body;
-    expect(body.scenes.map((scene) => scene.id)).toEqual(["s-2-2", "s-2-1"]);
-    expect(body.scenes[1].purpose).toBe("Die Isolation des Außenpostens zeigen.");
-    expect(body.scenes[1].beats).toContain("Dritter Beat");
+    expect(body.scenes.map((scene) => scene.id)).toEqual(["s-2-1", "s-2-2"]);
+    expect(body.scenes[0].purpose).toBe("Die Isolation des Außenpostens zeigen.");
+    expect(body.scenes[0].beats).toContain("Dritter Beat");
   });
 
   it("an added scene rides the PUT with a minted id; a removed one is absent", async () => {
@@ -1085,7 +1203,9 @@ describe("the review fixes", () => {
     await waitFor(() =>
       expect(api.PUT.mock.calls.some(([p]) => p === "/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes")).toBe(true),
     );
-    await waitFor(() => expect(screen.queryByText(/Wähle mich\./)).toBeNull());
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: de["planning.storyboard.saveAggregate"] })).toBeNull(),
+    );
 
     // The second edit rides the seeded stamp: no conflict face, a second PUT.
     const scenes = await within(dock).findAllByTestId("drill-in-scene");
@@ -1135,7 +1255,9 @@ describe("the review fixes", () => {
       ).toHaveLength(2),
     );
     expect(screen.queryByTestId("drill-in-conflict")).toBeNull();
-    await waitFor(() => expect(screen.queryByText(/Wähle mich\./)).toBeNull());
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: de["planning.storyboard.saveAggregate"] })).toBeNull(),
+    );
   });
 
   it("a chapter switch retires the stale failed face — no unversioned PUT can leave for the next chapter", async () => {
@@ -1217,6 +1339,8 @@ describe("the review fixes, second round", () => {
     moved.scenes.push({
       id: "s-2-3",
       chapter_id: "c2",
+      scene_id: null,
+      link_source: "user",
       position: 3,
       title: "Dritte Szene",
       purpose: "",
@@ -1338,8 +1462,14 @@ describe("the review fixes, second round", () => {
     await waitFor(() => {
       for (const scene of within(dock).getAllByTestId("drill-in-scene")) {
         expect((within(scene).getByRole("button", { name: de["planning.storyboard.editScene"] }) as HTMLButtonElement).disabled).toBe(true);
-        expect((within(scene).getByRole("button", { name: de["planning.storyboard.moveUp"] }) as HTMLButtonElement).disabled).toBe(true);
-        expect((within(scene).getByRole("button", { name: de["planning.storyboard.moveDown"] }) as HTMLButtonElement).disabled).toBe(true);
+        // Linked rows carry no reorder doors at all: the written order is
+        // the manuscript's.
+        expect(
+          within(scene).queryByRole("button", { name: de["planning.storyboard.moveUp"] }),
+        ).toBeNull();
+        expect(
+          within(scene).queryByRole("button", { name: de["planning.storyboard.moveDown"] }),
+        ).toBeNull();
         expect((within(scene).getByRole("button", { name: de["planning.storyboard.removeScene"] }) as HTMLButtonElement).disabled).toBe(true);
       }
       expect(
@@ -1509,6 +1639,448 @@ describe("the Codacy re-analysis round", () => {
   });
 });
 
+describe("the manuscript scenes in the storyboard and the drill-in", () => {
+  /** Chapter 2's aggregate replaced with the test's own two sources — the
+   *  pins below own the written scenes and the plans beside them. */
+  function setSignalAggregate(manuscript: ManuscriptRow[], scenes: PlanRow[]) {
+    AGGREGATES.set("c2", aggregateOf("c2", manuscript, scenes));
+  }
+
+  /** The board with chapter 2's dock standing — the shared preamble. */
+  async function openSignalDock() {
+    await renderStoryboard();
+    const cards = await screen.findAllByTestId("storyboard-card");
+    fireEvent.click(within(cards[1]).getByText("Das Signal im Permafrost"));
+    return screen.findByTestId("drill-in");
+  }
+
+  /** The saved chapter's PUT body — one per leg. */
+  function savedScenes() {
+    const call = api.PUT.mock.calls.find(
+      ([path, init]) =>
+        path === "/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes" &&
+        (init as { params?: { path?: { chapter_id?: string } } })?.params?.path?.chapter_id === "c2",
+    );
+    return (call?.[1] as { body: { scenes: { id: string; scene_id?: string | null; title: string; confirm_link?: boolean }[] } })
+      .body.scenes;
+  }
+
+  it("the chapter card counts written scenes and the plan progress", async () => {
+    // The brief's own figures: seven written scenes, five of them planned,
+    // two without a plan and nothing planned-only.
+    const manuscript = Array.from({ length: 7 }, (_, index) =>
+      manuscriptRow(`m-7-${index + 1}`, index + 1, `Geschriebene Szene ${index + 1}`),
+    );
+    const plans = manuscript.slice(0, 5).map((scene, index) =>
+      planRow("c1", {
+        id: `s-7-${index + 1}`,
+        scene_id: scene.id,
+        position: index + 1,
+        title: scene.title,
+      }),
+    );
+    AGGREGATES.set("c1", aggregateOf("c1", manuscript, plans));
+    await renderStoryboard();
+    const cards = await screen.findAllByTestId("storyboard-card");
+    const card = cards.find(
+      (entry) => within(entry).queryByText("Ankunft auf Horizon Station") !== null,
+    ) as HTMLElement;
+    expect(within(card).getByText("7 Szenen")).toBeTruthy();
+    expect(within(card).getByText("5 von 7 geplant")).toBeTruthy();
+    // No planned-only plan stands in this chapter's foot.
+    expect(within(card).queryByText(/Plan ohne Szene/)).toBeNull();
+  });
+
+  it("the backfill notice names the summed count and the reason", async () => {
+    const first = sceneAggregate("c1");
+    first.scenes[0] = { ...first.scenes[0], link_source: "backfill" };
+    first.counts = countsOf(first.manuscript_scenes, first.scenes);
+    AGGREGATES.set("c1", first);
+    const third = sceneAggregate("c3");
+    third.scenes[0] = { ...third.scenes[0], link_source: "backfill" };
+    third.counts = countsOf(third.manuscript_scenes, third.scenes);
+    AGGREGATES.set("c3", third);
+    await renderStoryboard();
+    const notice = await screen.findByTestId("backfill-notice");
+    expect(notice.textContent).toBe(
+      "2 Pläne wurden automatisch Szenen zugeordnet — eindeutig nach Kapitel, Position und Titel.",
+    );
+  });
+
+  it("the drill-in lists a written scene without a plan", async () => {
+    setSignalAggregate([manuscriptRow("m-2-1", 1, "Die leere Station")], []);
+    const dock = await openSignalDock();
+    const row = await within(dock).findByTestId("drill-in-unplanned-m-2-1");
+    expect(within(row).getByText("Die leere Station")).toBeTruthy();
+    expect(within(row).getByText(de["planning.storyboard.unplannedScene"])).toBeTruthy();
+    expect(within(row).getByTestId("plan-from-scene-m-2-1")).toBeTruthy();
+    // No planned-only plan stands — so no link door either.
+    expect(within(row).queryByTestId("link-plan-m-2-1")).toBeNull();
+    // The dock's chip counts the written scenes.
+    expect(within(dock).getByText("KAPITEL 2 · 1 SZENE")).toBeTruthy();
+  });
+
+  it("the drill-in creates a plan from a written scene", async () => {
+    setSignalAggregate([manuscriptRow("m-2-1", 1, "Die leere Station")], []);
+    const dock = await openSignalDock();
+    fireEvent.click(within(await within(dock).findByTestId("drill-in-unplanned-m-2-1")).getByTestId("plan-from-scene-m-2-1"));
+
+    // The scene now stands as a plan draft; no unplanned row remains.
+    const row = await within(dock).findByTestId("drill-in-scene");
+    expect(within(row).getByText(/Szene 2\.1: Die leere Station/)).toBeTruthy();
+    expect(within(dock).queryByTestId("drill-in-unplanned-m-2-1")).toBeNull();
+
+    fireEvent.click(within(dock).getByRole("button", { name: de["planning.storyboard.saveAggregate"] }));
+    await waitFor(() => expect(api.PUT).toHaveBeenCalled());
+    const [created] = savedScenes();
+    expect(created.scene_id).toBe("m-2-1");
+    expect(created.title).toBe("Die leere Station");
+  });
+
+  it("the drill-in links a plan to a written scene", async () => {
+    // A plan without a scene, and a written scene the plan does not own.
+    setSignalAggregate(
+      [manuscriptRow("m-2-1", 1, "Der Ausfall")],
+      [planRow("c2", { id: "s-2-1", title: "Plan ohne Szene" })],
+    );
+    const dock = await openSignalDock();
+    const plannedOnly = (await within(dock).findAllByTestId("drill-in-scene"))[0];
+    expect(within(plannedOnly).getByText(de["planning.storyboard.plannedOnly"])).toBeTruthy();
+
+    fireEvent.click(within(plannedOnly).getByTestId("link-scene-s-2-1"));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText(de["planning.storyboard.linkSceneTitle"])).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Der Ausfall" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+    // The linked row takes the manuscript title at once, and focus lands on
+    // its persistent edit control — not on the link door that just unmounted.
+    expect(within(plannedOnly).getByText(/Szene 2\.1: Der Ausfall/)).toBeTruthy();
+    expect(within(plannedOnly).queryByText(/Plan ohne Szene/)).toBeNull();
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        within(plannedOnly).getByRole("button", { name: de["planning.storyboard.editScene"] }),
+      ),
+    );
+
+    // The pick dirties the copy; the save is what writes the link.
+    fireEvent.click(within(dock).getByRole("button", { name: de["planning.storyboard.saveAggregate"] }));
+    await waitFor(() => expect(api.PUT).toHaveBeenCalled());
+    expect(savedScenes()[0].id).toBe("s-2-1");
+    expect(savedScenes()[0].scene_id).toBe("m-2-1");
+    // Decision #11 is a display rule: the linked row showed the manuscript
+    // title, while the payload keeps the plan's own title for an unlink.
+    expect(savedScenes()[0].title).toBe("Plan ohne Szene");
+  });
+
+  it("the drill-in links an unplanned scene to an existing plan", async () => {
+    setSignalAggregate(
+      [manuscriptRow("m-2-1", 1, "Der Ausfall")],
+      [planRow("c2", { id: "s-2-1", title: "Der geplante Ausfall" })],
+    );
+    const dock = await openSignalDock();
+    const unplanned = await within(dock).findByTestId("drill-in-unplanned-m-2-1");
+
+    fireEvent.click(within(unplanned).getByTestId("link-plan-m-2-1"));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText(de["planning.storyboard.linkPlanTitle"])).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Der geplante Ausfall" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+    // The unplanned row is gone; focus returns to the picked plan's own edit
+    // control, which persists where the opener could not.
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        within(dock).getByRole("button", { name: de["planning.storyboard.editScene"] }),
+      ),
+    );
+
+    fireEvent.click(within(dock).getByRole("button", { name: de["planning.storyboard.saveAggregate"] }));
+    await waitFor(() => expect(api.PUT).toHaveBeenCalled());
+    expect(savedScenes()[0].id).toBe("s-2-1");
+    expect(savedScenes()[0].scene_id).toBe("m-2-1");
+    // The row displays the manuscript title; the plan's own title survives
+    // in the payload, so an unlink can fall back to it.
+    expect(savedScenes()[0].title).toBe("Der geplante Ausfall");
+  });
+
+  it("confirming a backfill link clears the badge", async () => {
+    setSignalAggregate(
+      [manuscriptRow("m-2-1", 1, "Der Ausfall")],
+      [
+        planRow("c2", {
+          id: "s-2-1",
+          title: "Der Ausfall",
+          scene_id: "m-2-1",
+          link_source: "backfill",
+        }),
+      ],
+    );
+    const dock = await openSignalDock();
+    const row = (await within(dock).findAllByTestId("drill-in-scene"))[0];
+    expect(within(row).getByText(de["planning.storyboard.autoLinked"])).toBeTruthy();
+    expect(within(row).getByText(de["planning.storyboard.autoLinkedNote"])).toBeTruthy();
+
+    fireEvent.click(within(row).getByTestId("confirm-link-s-2-1"));
+    fireEvent.click(within(dock).getByRole("button", { name: de["planning.storyboard.saveAggregate"] }));
+    await waitFor(() => expect(api.PUT).toHaveBeenCalled());
+    expect(savedScenes()[0].scene_id).toBe("m-2-1");
+    expect(savedScenes()[0].confirm_link).toBe(true);
+
+    // The save made the link the writer's own — the badge folds with it.
+    await waitFor(() =>
+      expect(within(dock).queryByText(de["planning.storyboard.autoLinked"])).toBeNull(),
+    );
+  });
+
+  it("unlinking restores the planned-only marker", async () => {
+    setSignalAggregate(
+      [manuscriptRow("m-2-1", 1, "Der Ausfall")],
+      [
+        planRow("c2", {
+          id: "s-2-1",
+          title: "Der Ausfall",
+          scene_id: "m-2-1",
+          link_source: "backfill",
+        }),
+      ],
+    );
+    const dock = await openSignalDock();
+    const row = (await within(dock).findAllByTestId("drill-in-scene"))[0];
+    expect(within(row).getByText(de["planning.storyboard.autoLinked"])).toBeTruthy();
+    expect(within(row).getByTestId("confirm-link-s-2-1")).toBeTruthy();
+
+    fireEvent.click(within(row).getByTestId("unlink-scene-s-2-1"));
+    // The migration's pairing is gone from the working copy at once: the
+    // badge and its confirm door fold with the unsaved unlink.
+    expect(within(dock).queryByText(de["planning.storyboard.autoLinked"])).toBeNull();
+    expect(within(dock).queryByTestId("confirm-link-s-2-1")).toBeNull();
+    // The released scene stands unplanned again, before any write.
+    const unplanned = await within(dock).findByTestId("drill-in-unplanned-m-2-1");
+    expect(within(unplanned).getByText("Der Ausfall")).toBeTruthy();
+
+    fireEvent.click(within(dock).getByRole("button", { name: de["planning.storyboard.saveAggregate"] }));
+    await waitFor(() => expect(api.PUT).toHaveBeenCalled());
+    expect(savedScenes()[0].scene_id).toBeNull();
+
+    // The saved row is a plan without a scene — the marker names it.
+    await waitFor(() =>
+      expect(within(dock).getByText(de["planning.storyboard.plannedOnly"])).toBeTruthy(),
+    );
+  });
+
+  it("an ordinary content save keeps a backfill badge", async () => {
+    setSignalAggregate(
+      [manuscriptRow("m-2-1", 1, "Der Ausfall")],
+      [
+        planRow("c2", {
+          id: "s-2-1",
+          title: "Der Ausfall",
+          scene_id: "m-2-1",
+          link_source: "backfill",
+        }),
+      ],
+    );
+    const dock = await openSignalDock();
+    const row = (await within(dock).findAllByTestId("drill-in-scene"))[0];
+    fireEvent.click(within(row).getByRole("button", { name: de["planning.storyboard.editScene"] }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText(de["planning.storyboard.purpose"]), {
+      target: { value: "Nur Inhalt." },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: de["planning.crud.saveChanges"] }));
+    fireEvent.click(within(dock).getByRole("button", { name: de["planning.storyboard.saveAggregate"] }));
+    await waitFor(() => expect(api.PUT).toHaveBeenCalled());
+    expect(savedScenes()[0].scene_id).toBe("m-2-1");
+    expect(savedScenes()[0].confirm_link).not.toBe(true);
+
+    // The pairing was not confirmed and the link did not move: it is still
+    // the migration's, badge and all.
+    await waitFor(() =>
+      expect(
+        within(dock).queryByRole("button", { name: de["planning.storyboard.saveAggregate"] }),
+      ).toBeNull(),
+    );
+    expect(within(dock).getByText(de["planning.storyboard.autoLinked"])).toBeTruthy();
+  });
+
+  it("orders a written scene before a linked row created from a later scene", async () => {
+    setSignalAggregate(
+      [
+        manuscriptRow("m-2-1", 1, "Zuerst geschrieben"),
+        manuscriptRow("m-2-2", 2, "Danach geschrieben"),
+      ],
+      [planRow("c2", { id: "s-2-2", title: "Danach geschrieben", scene_id: "m-2-2" })],
+    );
+    const dock = await openSignalDock();
+    const entries = dock.querySelectorAll(
+      '[data-testid="drill-in-scene"], [data-testid^="drill-in-unplanned-"]',
+    );
+    expect(entries).toHaveLength(2);
+    // The manuscript leads: A (unplanned) before B (its linked plan).
+    expect(entries[0].getAttribute("data-testid")).toBe("drill-in-unplanned-m-2-1");
+    expect(entries[0].textContent).toContain("Zuerst geschrieben");
+    expect(entries[1].getAttribute("data-testid")).toBe("drill-in-scene");
+    expect(entries[1].textContent).toContain("Danach geschrieben");
+  });
+
+  it("puts a planned-only row after every written scene, whatever its plan position", async () => {
+    setSignalAggregate(
+      [
+        manuscriptRow("m-2-1", 1, "Zuerst geschrieben"),
+        manuscriptRow("m-2-2", 2, "Danach geschrieben"),
+      ],
+      [
+        // The plan list leads with the unlinked plan — its plan position must
+        // not put it before the written scenes.
+        planRow("c2", { id: "s-early", position: 1, title: "Frueher Plan" }),
+        planRow("c2", {
+          id: "s-2-2",
+          position: 2,
+          title: "Danach geschrieben",
+          scene_id: "m-2-2",
+        }),
+      ],
+    );
+    const dock = await openSignalDock();
+    const entries = dock.querySelectorAll(
+      '[data-testid="drill-in-scene"], [data-testid^="drill-in-unplanned-"]',
+    );
+    expect(entries).toHaveLength(3);
+    expect(entries[0].getAttribute("data-testid")).toBe("drill-in-unplanned-m-2-1");
+    expect(entries[1].textContent).toContain("Danach geschrieben");
+    expect(entries[2].textContent).toContain("Frueher Plan");
+  });
+
+  it("keeps the reorder doors on planned-only rows only, moving that subset", async () => {
+    setSignalAggregate(
+      [manuscriptRow("m-2-1", 1, "Die geschriebene Szene")],
+      [
+        planRow("c2", { id: "s-earlier", position: 1, title: "Frueher Plan" }),
+        planRow("c2", { id: "s-later", position: 2, title: "Spaeter Plan" }),
+      ],
+    );
+    const dock = await openSignalDock();
+    const written = await within(dock).findByTestId("drill-in-unplanned-m-2-1");
+    expect(
+      within(written).queryByRole("button", { name: de["planning.storyboard.moveUp"] }),
+    ).toBeNull();
+    expect(
+      within(written).queryByRole("button", { name: de["planning.storyboard.moveDown"] }),
+    ).toBeNull();
+
+    const entries = () =>
+      Array.from(
+        dock.querySelectorAll(
+          '[data-testid="drill-in-scene"], [data-testid^="drill-in-unplanned-"]',
+        ),
+      );
+    expect(entries()).toHaveLength(3);
+    expect(entries()[1].textContent).toContain("Frueher Plan");
+    expect(entries()[2].textContent).toContain("Spaeter Plan");
+
+    const plans = await within(dock).findAllByTestId("drill-in-scene");
+    // The subset's ends are held; its middle moves.
+    expect(
+      (within(plans[0]).getByRole("button", { name: de["planning.storyboard.moveUp"] }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(true);
+    expect(
+      (within(plans[1]).getByRole("button", { name: de["planning.storyboard.moveDown"] }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(true);
+
+    fireEvent.click(within(plans[0]).getByRole("button", { name: de["planning.storyboard.moveDown"] }));
+    // The planned-only append order visibly moved before any write.
+    expect(entries()[1].textContent).toContain("Spaeter Plan");
+    expect(entries()[2].textContent).toContain("Frueher Plan");
+    expect(api.PUT).not.toHaveBeenCalled();
+
+    fireEvent.click(within(dock).getByRole("button", { name: de["planning.storyboard.saveAggregate"] }));
+    await waitFor(() => expect(api.PUT).toHaveBeenCalled());
+    expect(savedScenes().map((scene) => scene.id)).toEqual(["s-later", "s-earlier"]);
+  });
+
+  it("names a chapter with neither written scenes nor plans", async () => {
+    setSignalAggregate([], []);
+    const dock = await openSignalDock();
+    expect(within(dock).getByTestId("drill-in-empty").textContent).toBe(
+      de["planning.storyboard.drillInEmpty"],
+    );
+    expect(
+      dock.querySelectorAll(
+        '[data-testid="drill-in-scene"], [data-testid^="drill-in-unplanned-"]',
+      ),
+    ).toHaveLength(0);
+  });
+
+  it("a linked plan shows the manuscript title and locks the title field", async () => {
+    setSignalAggregate(
+      [manuscriptRow("m-2-1", 1, "Der Ausfall am Relais")],
+      [planRow("c2", { id: "s-2-1", title: "Plan aus der Struktur", scene_id: "m-2-1" })],
+    );
+    const dock = await openSignalDock();
+    const row = (await within(dock).findAllByTestId("drill-in-scene"))[0];
+    // The written scene's title is the entry's title; the plan's own title
+    // never shows for a linked row.
+    expect(within(row).getByText(/Szene 2\.1: Der Ausfall am Relais/)).toBeTruthy();
+    expect(within(row).queryByText(/Plan aus der Struktur/)).toBeNull();
+
+    fireEvent.click(within(row).getByRole("button", { name: de["planning.storyboard.editScene"] }));
+    const dialog = await screen.findByRole("dialog");
+    // The title belongs to the manuscript: the form shows it, no input.
+    expect(within(dialog).queryByLabelText(de["planning.storyboard.sceneTitleField"])).toBeNull();
+    expect(within(dialog).getByText("Der Ausfall am Relais")).toBeTruthy();
+  });
+
+  it("keeps the plan's own title through a linked save and falls back to it on unlink", async () => {
+    setSignalAggregate(
+      [manuscriptRow("m-2-1", 1, "Der Ausfall am Relais")],
+      [planRow("c2", { id: "s-2-1", title: "Plan aus der Struktur", scene_id: "m-2-1" })],
+    );
+    const dock = await openSignalDock();
+    const linkedRow = (await within(dock).findAllByTestId("drill-in-scene"))[0];
+    expect(within(linkedRow).getByText(/Szene 2\.1: Der Ausfall am Relais/)).toBeTruthy();
+
+    // An ordinary content edit on the linked row: the PUT must keep the
+    // plan's title, not write the displayed manuscript title back.
+    fireEvent.click(within(linkedRow).getByRole("button", { name: de["planning.storyboard.editScene"] }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText(de["planning.storyboard.purpose"]), {
+      target: { value: "Nur Inhalt." },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: de["planning.crud.saveChanges"] }));
+    fireEvent.click(within(dock).getByRole("button", { name: de["planning.storyboard.saveAggregate"] }));
+    await waitFor(() => expect(api.PUT).toHaveBeenCalled());
+    expect(savedScenes()[0].title).toBe("Plan aus der Struktur");
+    expect(savedScenes()[0].scene_id).toBe("m-2-1");
+
+    // After the save settles, unlink: the display falls back to the plan's
+    // preserved title (the manuscript row stands unplanned beside it).
+    await waitFor(() =>
+      expect(
+        within(dock).queryByRole("button", { name: de["planning.storyboard.saveAggregate"] }),
+      ).toBeNull(),
+    );
+    const relinked = (await within(dock).findAllByTestId("drill-in-scene"))[0];
+    fireEvent.click(within(relinked).getByTestId("unlink-scene-s-2-1"));
+    const plannedOnly = (await within(dock).findAllByTestId("drill-in-scene"))[0];
+    expect(within(plannedOnly).getByText(/Plan aus der Struktur/)).toBeTruthy();
+
+    fireEvent.click(within(dock).getByRole("button", { name: de["planning.storyboard.saveAggregate"] }));
+    await waitFor(() => expect(api.PUT).toHaveBeenCalledTimes(2));
+    const calls = api.PUT.mock.calls.filter(
+      ([path, init]) =>
+        path === "/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes" &&
+        (init as { params?: { path?: { chapter_id?: string } } })?.params?.path?.chapter_id === "c2",
+    );
+    const last = (calls.at(-1)?.[1] as { body: { scenes: { title: string; scene_id?: string | null }[] } })
+      .body.scenes;
+    expect(last[0].title).toBe("Plan aus der Struktur");
+    expect(last[0].scene_id).toBeNull();
+  });
+});
+
 describe("the catalogs", () => {
   it("carry the storyboard's keys in parity, sorted, in the du register", () => {
     const deKeys = Object.keys(de).filter((key) => key.startsWith("planning.storyboard") || key.startsWith("planning.sync") || key.startsWith("planning.sceneStatus") || key.startsWith("storyboard."));
@@ -1666,8 +2238,10 @@ describe("the scene save's 409 guard", () => {
       api.GET.mockResolvedValueOnce(
         reply.get("/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes", 200, {
           chapter_id: "c2",
-          version_updated_at: "2026-11-19T10:00:00Z",
+          manuscript_scenes: [],
           scenes: [],
+          counts: { written: 0, planned: 0, unplanned: 0, planned_only: 0, backfill: 0 },
+          version_updated_at: "2026-11-19T10:00:00Z",
         }),
       );
       // The malformed body is the subject: reply builds the typed 409

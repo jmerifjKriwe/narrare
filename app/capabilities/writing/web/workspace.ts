@@ -39,7 +39,11 @@ import type { components } from "@shell/lib/api/schema";
 import { readAnswer } from "@shell/lib/api/sse";
 import { catalogs } from "@shell/lib/generated/catalogs";
 import type { MessageKey } from "@shell/lib/i18n";
-import { queryClient, refused as refusedRequest } from "@shell/lib/query";
+import {
+  invalidateManuscriptPlanningReads,
+  queryClient,
+  refused as refusedRequest,
+} from "@shell/lib/query";
 import { countWords } from "@shell/lib/words";
 
 // Type-only: the autosave's flush vocabulary, erased at runtime (the
@@ -197,10 +201,14 @@ export function useChapterScenes(chapters: readonly Chapter[]): UseQueryResult<S
  * rename or a delete moves these on the server, so they ask again. Success
  * only — a refused write changed nothing and asks for nothing.
  */
-export function invalidateStructureReads(novelId: string): void {
+export function invalidateStructureReads(novelId: string, chapterId?: string): void {
   void queryClient.invalidateQueries({ queryKey: ["chapters", novelId] });
   void queryClient.invalidateQueries({ queryKey: ["novels"] });
   void queryClient.invalidateQueries({ queryKey: ["activity"] });
+  // Planning reads the same manuscript: a chapter shape change is visible on
+  // the board, and a named chapter's aggregate moves with it. The shell seam
+  // owns those keys (rule 1), so the write never reaches into planning.
+  invalidateManuscriptPlanningReads(novelId, chapterId);
 }
 
 /**
@@ -218,7 +226,7 @@ export function invalidateStructureReads(novelId: string): void {
  */
 export function invalidateSceneReads(chapterId: string, novelId: string): void {
   void queryClient.invalidateQueries({ queryKey: ["scenes", chapterId] });
-  invalidateStructureReads(novelId);
+  invalidateStructureReads(novelId, chapterId);
 }
 
 /**
@@ -388,7 +396,7 @@ export function useUpdateChapter(
       if (!response.ok || !data) throw refused("chapter update refused", response.status);
       return data;
     },
-    onSuccess: () => invalidateStructureReads(novelId),
+    onSuccess: (_data, { chapterId }) => invalidateStructureReads(novelId, chapterId),
   });
 }
 
@@ -435,7 +443,7 @@ export function useDeleteChapter(novelId: string): UseMutationResult<void, Error
       if (!response.ok) throw refused("chapter delete refused", response.status);
     },
     onSuccess: (_data, chapterId) => {
-      invalidateStructureReads(novelId);
+      invalidateStructureReads(novelId, chapterId);
       queryClient.removeQueries({ queryKey: ["scenes", chapterId] });
     },
   });
@@ -521,7 +529,7 @@ export function useSplitScene(
       }
       return data;
     },
-    onSuccess: () => invalidateStructureReads(novelId),
+    onSuccess: (_data, input) => invalidateStructureReads(novelId, input.chapterId),
   });
 }
 
@@ -560,7 +568,7 @@ export function useUndoSplit(
       }
       return data;
     },
-    onSuccess: () => invalidateStructureReads(novelId),
+    onSuccess: (_data, input) => invalidateStructureReads(novelId, input.chapterId),
   });
 }
 
@@ -613,9 +621,12 @@ function storedIdsFrom(error: unknown, field: "chapter_ids" | "scene_ids"): stri
  *  small extra GET (the shelf's one-seam discipline). NEVER the ordered
  *  lists: the optimistic order is what the 204 acknowledged, and a refetch
  *  mid-unsaved-body is the state the save-side rule guards against. */
-function invalidateArrangement(): void {
+function invalidateArrangement(novelId: string, chapterId?: string): void {
   void queryClient.invalidateQueries({ queryKey: ["novels"] });
   void queryClient.invalidateQueries({ queryKey: ["activity"] });
+  // The planning surface orders by the same positions: a chapter order move
+  // moves the board, a scene order move the chapter's aggregate as well.
+  invalidateManuscriptPlanningReads(novelId, chapterId);
 }
 
 /** Reordering the chapters: the PUT chapter-order write, the whole rail in
@@ -635,7 +646,7 @@ export function useReorderChapters(novelId: string): UseMutationResult<void, Err
         });
       }
     },
-    onSuccess: () => invalidateArrangement(),
+    onSuccess: () => invalidateArrangement(novelId),
   });
 }
 
@@ -656,7 +667,7 @@ export function useReorderScenes(
         });
       }
     },
-    onSuccess: () => invalidateArrangement(),
+    onSuccess: (_data, { chapterId }) => invalidateArrangement(novelId, chapterId),
   });
 }
 

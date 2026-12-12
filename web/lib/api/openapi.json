@@ -3018,6 +3018,36 @@
         "title": "LlmNotConfiguredDetail",
         "type": "object"
       },
+      "ManuscriptSceneRead": {
+        "description": "One written scene of the chapter, as the planning views list it: the\nmanuscript's own order and title, with its derived word count. Planning\nreads this row; it never writes it.",
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "position": {
+            "title": "Position",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "word_count": {
+            "title": "Word Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "position",
+          "word_count"
+        ],
+        "title": "ManuscriptSceneRead",
+        "type": "object"
+      },
       "ModelCreate": {
         "description": "One new model under one of the user's providers.\n\nThe provider is named, not repeated: kind, endpoint and key live there.\nThe service's gate refuses a ``provider_id`` that is not the user's —\nthe schema cannot know ownership, only shape.",
         "properties": {
@@ -5302,12 +5332,22 @@
         "type": "object"
       },
       "SceneAggregateRead": {
-        "description": "The chapter's scenes in position order, with the version the dock\ncompares its snapshot against: the chapter's own stamp, touched by\nevery aggregate write.",
+        "description": "The chapter's scenes in position order, with the version the dock\ncompares its snapshot against: the chapter's own stamp, touched by\nevery aggregate write.\n\nTwo sources, one shape: ``manuscript_scenes`` lists the written scenes\nin manuscript order and ``scenes`` the plans (a linked one carries its\n``scene_id``; an unlinked one is planned-only). ``counts`` names both\nsources so the views never derive them.",
         "properties": {
           "chapter_id": {
             "format": "uuid",
             "title": "Chapter Id",
             "type": "string"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/SceneCountsRead"
+          },
+          "manuscript_scenes": {
+            "items": {
+              "$ref": "#/components/schemas/ManuscriptSceneRead"
+            },
+            "title": "Manuscript Scenes",
+            "type": "array"
           },
           "scenes": {
             "items": {
@@ -5324,7 +5364,9 @@
         },
         "required": [
           "chapter_id",
+          "manuscript_scenes",
           "scenes",
+          "counts",
           "version_updated_at"
         ],
         "title": "SceneAggregateRead",
@@ -5403,6 +5445,40 @@
           }
         },
         "title": "SceneContinue",
+        "type": "object"
+      },
+      "SceneCountsRead": {
+        "description": "The aggregate's counts, so the views never derive them.\n\n``written`` is the manuscript's scenes; ``planned`` the plans that link\none; ``unplanned`` the written scenes no plan links; ``planned_only``\nthe plans without a link; ``backfill`` the links the one-time migration\npaired and the writer has not confirmed.",
+        "properties": {
+          "backfill": {
+            "title": "Backfill",
+            "type": "integer"
+          },
+          "planned": {
+            "title": "Planned",
+            "type": "integer"
+          },
+          "planned_only": {
+            "title": "Planned Only",
+            "type": "integer"
+          },
+          "unplanned": {
+            "title": "Unplanned",
+            "type": "integer"
+          },
+          "written": {
+            "title": "Written",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "written",
+          "planned",
+          "unplanned",
+          "planned_only",
+          "backfill"
+        ],
+        "title": "SceneCountsRead",
         "type": "object"
       },
       "SceneCreate": {
@@ -5670,6 +5746,11 @@
             "title": "Beats",
             "type": "array"
           },
+          "confirm_link": {
+            "default": false,
+            "title": "Confirm Link",
+            "type": "boolean"
+          },
           "conflict": {
             "default": "",
             "title": "Conflict",
@@ -5689,6 +5770,18 @@
             "default": "",
             "title": "Resolution",
             "type": "string"
+          },
+          "scene_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scene Id"
           },
           "status": {
             "default": "planned",
@@ -7067,7 +7160,7 @@
         "type": "object"
       },
       "StoryboardChapterRead": {
-        "description": "One chapter in its storyboard column: the effective stage, where the\nstage came from, and how closely the writing follows the plan.\n\n``assignment_source`` is ``assigned`` when the writer set the stage by\nhand, ``suggested`` when the column is the position-ratio suggestion —\na suggestion is computed, never persisted. ``sync_status`` is one of\n``empty | planned | deviated | completed | on_track``.",
+        "description": "One chapter in its storyboard column: the effective stage, where the\nstage came from, and how closely the writing follows the plan.\n\n``assignment_source`` is ``assigned`` when the writer set the stage by\nhand, ``suggested`` when the column is the position-ratio suggestion —\na suggestion is computed, never persisted. ``sync_status`` is one of\n``empty | planned | unplanned | deviated | completed | on_track``.",
         "properties": {
           "assignment_source": {
             "title": "Assignment Source",
@@ -7976,6 +8069,10 @@
             "title": "Id",
             "type": "string"
           },
+          "link_source": {
+            "title": "Link Source",
+            "type": "string"
+          },
           "position": {
             "title": "Position",
             "type": "integer"
@@ -7987,6 +8084,18 @@
           "resolution": {
             "title": "Resolution",
             "type": "string"
+          },
+          "scene_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scene Id"
           },
           "status": {
             "title": "Status",
@@ -8005,6 +8114,8 @@
         "required": [
           "id",
           "chapter_id",
+          "scene_id",
+          "link_source",
           "position",
           "title",
           "purpose",
@@ -10306,7 +10417,7 @@
     },
     "/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes": {
       "get": {
-        "description": "Read the chapter's scenes in position order, with the version stamp.\n\nNo auto-create: a chapter without plans answers with an empty list.\nRaise HTTP 404 for an absent or unowned chapter — a foreign novel reads\nas missing, never as an oracle.",
+        "description": "Read the chapter's scenes in position order, with the version stamp.\n\nNo auto-create: a chapter without plans still lists its written scenes\nin `manuscript_scenes`, with an empty `scenes` list. Raise HTTP 404 for\nan absent or unowned chapter — a foreign novel reads as missing, never\nas an oracle.",
         "operationId": "read_scenes_api_planning_novels__novel_id__chapters__chapter_id__scenes_get",
         "parameters": [
           {

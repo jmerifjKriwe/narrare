@@ -15,9 +15,10 @@ The structure switcher offers the shapes Narrare knows: **Three-Act (Default)**,
 
 ### Scenes
 
-- Each chapter card ("Chapter {position}") lists its scenes and word counts. **Add a scene to chapter {position}** plans a scene that does not exist yet.
-- A scene's stage assignment is saved as you set it. Scene status runs **Planned**, **In progress**, **Written**; against the plan, scenes read **On track**, **Completed** or **Deviated**.
-- The scene drill-in opens one scene in full: its **Conflict**, its position in the chain, and its status. **Beats** collects the scene's beats — one beat per entry, committed with Enter or a comma.
+- Each chapter card ("Chapter {position}") counts the chapter's written scenes (and its words) and shows how many of them have a plan (**{planned} of {written} planned**); plans that link no written scene are counted as **{count} plans without a scene**. **Add a scene to chapter {position}** plans a scene that does not exist yet.
+- A scene's stage assignment is saved as you set it. The card's status names the chapter's planning state: **No scenes**, **Planned** (plans but no written scene), **No plan** (written scenes, none linked to a plan), **On track**, **Completed**, or **Deviated** when the chapter sits off its suggested stage.
+- The scene drill-in lists the chapter's written scenes in the manuscript's order, each with its plan. A written scene without a plan stands as **Not planned** and can be turned into a plan or linked to an existing planned-only plan; planned-only plans follow the written scenes marked **Planned, not yet written**. Opening one scene shows it in full: its **Conflict**, its position in the chain, and its status. **Beats** collects the scene's beats — one beat per entry, committed with Enter or a comma.
+- A linked scene can be unlinked; a link the one-time migration paired is badged **Linked automatically**, and **Confirm the link** makes it the writer's own.
 - Editing a scene's title or notes is a dialog of its own; removing a planned scene asks before “{title}” disappears from the chapter.
 
 ### When a chapter changed elsewhere
