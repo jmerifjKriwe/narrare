@@ -31,29 +31,35 @@ import { ApiError } from "./api/errors";
 import {
   queryClient,
   sameNovelPlaceholder,
-  useActivityQuery,
-  useArchiveNovel,
   useAssistantSessionsQuery,
   useChaptersQuery,
-  useCreateTimelineEvent,
-  useDeleteDocument,
-  useDeleteTimelineEvent,
   useDocumentsQuery,
   useNovelQuery,
-  useNovelScenes,
   useNovelsQuery,
-  usePassageSearch,
-  useScenePassagesQuery,
   useSettings,
   useSettingsQuery,
-  useSourceSearch,
   useTheme,
-  useTimelineEvents,
-  useUpdateSettings,
-  useUpdateTimelineEvent,
-  useUploadDocument,
   invalidateChapterScenes,
 } from "./query";
+import {
+  useActivityQuery,
+  useArchiveNovel,
+  usePassageSearch,
+  useScenePassagesQuery,
+} from "../../app/capabilities/writing/web/writingQuery";
+import {
+  useCreateTimelineEvent,
+  useDeleteTimelineEvent,
+  useNovelScenes,
+  useTimelineEvents,
+  useUpdateTimelineEvent,
+} from "../../app/capabilities/planning/web/planningQuery";
+import {
+  useDeleteDocument,
+  useSourceSearch,
+  useUploadDocument,
+} from "../../app/capabilities/knowledge/web/knowledgeQuery";
+import { useUpdateSettings } from "../../app/capabilities/settings/web/settingsQuery";
 import { apiMock, reply } from "./test/api";
 import { novel, settings } from "./test/fixtures";
 

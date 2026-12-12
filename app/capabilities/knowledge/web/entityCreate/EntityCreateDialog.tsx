@@ -10,7 +10,7 @@ import { useId, useMemo, useRef, useState } from "react";
 import type { Entity } from "@shell/lib/api/client";
 import { isNetworkFailure, type ApiError } from "@shell/lib/api/errors";
 import { useTranslation } from "@shell/lib/i18n";
-import { useCreateEntity } from "@shell/lib/query";
+import { useCreateEntity } from "../knowledgeQuery";
 import { FOCUS } from "@shell/ui/card";
 import { Icon } from "@shell/ui/icons";
 import { useEscapeRefusal } from "@shell/ui/modalKeys";

@@ -50,7 +50,7 @@ import { forwardRef, useEffect, useId, useLayoutEffect, useRef, useState } from 
 import type { Novel } from "@shell/lib/api/client";
 import { formatDate } from "@shell/lib/format";
 import { useTranslation } from "@shell/lib/i18n";
-import { useArchiveNovel, useDuplicateNovel, useExportNovel } from "@shell/lib/query";
+import { useArchiveNovel, useDuplicateNovel, useExportNovel } from "./writingQuery";
 import { Icon, type IconName } from "@shell/ui/icons";
 
 /** The shell's focus ring on every control the menu offers. */

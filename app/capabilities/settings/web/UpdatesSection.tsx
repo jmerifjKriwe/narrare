@@ -14,7 +14,8 @@
 import { useState } from "react";
 
 import { useTranslation } from "@shell/lib/i18n";
-import { queryClient, useUpdateSettings } from "@shell/lib/query";
+import { queryClient } from "@shell/lib/query";
+import { useUpdateSettings } from "./settingsQuery";
 
 import {
   UPDATE_INTERVAL_DEFAULT,
