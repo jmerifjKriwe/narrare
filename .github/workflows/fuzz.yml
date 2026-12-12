@@ -68,3 +68,35 @@ jobs:
           name: fuzz-crash
           path: fuzz/crash-*
           if-no-files-found: ignore
+
+  # A crash must not be discoverable only by scrolling through Actions: one open
+  # issue labeled `ci/fuzz` carries the failed run and points at the reproducer
+  # artefact above, gains a comment for each further crash while it stays open,
+  # and is closed when a later run finds nothing. A manual dispatch reports to
+  # no one but its own run log.
+  notify-failure:
+    needs: [fuzz]
+    if: always() && !cancelled() && (github.event_name == 'push' || github.event_name == 'schedule')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Open, update or close the ci/fuzz issue
+        uses: ./.github/actions/failure-issue # zizmor: ignore[self-repository]
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          label: ci/fuzz
+          label-color: D93F0B
+          label-description: A fuzz run failed
+          title: Fuzz failed
+          body: |
+            Fuzz not green: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+            Not green jobs: fuzz (${{ needs.fuzz.result }})
+          close-comment: "Fuzz green: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          failed: ${{ needs.fuzz.result != 'success' }}
