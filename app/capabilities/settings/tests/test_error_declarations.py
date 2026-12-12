@@ -9,6 +9,7 @@ from uuid import uuid4
 import pytest
 from cryptography.fernet import Fernet
 from httpx import ASGITransport, AsyncClient
+from sqlalchemy import text
 
 from app.api.main import app
 from app.capabilities.settings.schemas import (
@@ -343,6 +344,47 @@ async def test_provider_delete_and_models_404_are_the_declared_shapes() -> None:
         assert response.status_code == 404, (method, path, response.text)
         assert response.json()["detail"] == "provider not found"
         _assert_declared(path, method, 404, response.json(), SettingsErrorRead)
+
+
+async def test_provider_models_discovery_502_is_the_declared_shape() -> None:
+    """GET /api/settings/providers/{provider_id}/models 502 matches SettingsErrorRead."""
+    async with _client() as client:
+        provider = await _create_provider(client)
+        response = await client.get(f"/api/settings/providers/{provider['id']}/models")
+
+    assert response.status_code == 502, response.text
+    _assert_declared(
+        "/api/settings/providers/{provider_id}/models",
+        "get",
+        502,
+        response.json(),
+        SettingsErrorRead,
+    )
+
+
+async def test_provider_models_lost_key_503_is_the_declared_shape() -> None:
+    """GET /api/settings/providers/{provider_id}/models 503 matches KeyUnavailableBody."""
+    async with _client() as client:
+        provider = await _create_provider(client, base_url=REMOTE, api_key=SECRET)
+        provider_id = provider["id"]
+    async with Session() as session:
+        await session.execute(
+            text("UPDATE llm_providers SET api_key = 'gAAAAA-not-ciphertext' WHERE id = :id"),
+            {"id": provider_id},
+        )
+        await session.commit()
+    async with _client() as client:
+        response = await client.get(f"/api/settings/providers/{provider_id}/models")
+
+    assert response.status_code == 503, response.text
+    assert response.json()["detail"]["code"] == "key-unavailable"
+    _assert_declared(
+        "/api/settings/providers/{provider_id}/models",
+        "get",
+        503,
+        response.json(),
+        KeyUnavailableBody,
+    )
 
 
 async def test_assignment_put_404_is_the_declared_shape() -> None:

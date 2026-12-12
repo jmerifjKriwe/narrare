@@ -31,7 +31,14 @@ from app.kernel.llm import catalog
 from app.kernel.llm.anthropic_messages import AnthropicMessagesProvider
 from app.kernel.llm.audit import audited_stream
 from app.kernel.llm.catalog import ModelInfo
-from app.kernel.llm.contract import DONE, CompletionEvent, CompletionRequest, Delta, Usage
+from app.kernel.llm.contract import (
+    DONE,
+    CompletionEvent,
+    CompletionRequest,
+    Delta,
+    UnknownProviderKindError,
+    Usage,
+)
 from app.kernel.llm.fake import FakeProvider
 from app.kernel.llm.models import (
     CUSTOM_OUTPUT_PROFILE,
@@ -48,6 +55,7 @@ from app.kernel.llm.resolution import (
     AiDisabled,
     ResolvedProvider,
     environment_provider,
+    from_profile,
     require_provider,
     resolve_provider,
 )
@@ -773,6 +781,20 @@ async def test_a_provider_whose_key_is_lost_refuses_by_name(
 
     with pytest.raises(KeyUnavailableError, match=str(provider.id)):
         await _resolve(OWNER, "chat.ask")
+
+
+@pytest.mark.usefixtures("two_users")
+async def test_from_profile_refuses_an_unknown_provider_kind() -> None:
+    """A provider row carrying an unknown kind refuses by name in from_profile."""
+    async with Session() as session:
+        provider = await ProviderRepository(session, OWNER).create(
+            name="Mistral", kind="mistral", base_url=REMOTE
+        )
+        profile = await ProfileRepository(session, OWNER).create(
+            name="Mistral model", provider_id=provider.id, model="mistral-large"
+        )
+        with pytest.raises(UnknownProviderKindError, match="unknown kind"):
+            from_profile(profile, provider)
 
 
 @pytest.mark.usefixtures("two_users")

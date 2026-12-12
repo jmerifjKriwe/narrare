@@ -301,12 +301,20 @@ def _translation_violations(
 
 
 def test_no_router_translates_a_domain_error() -> None:
+    capability_routers = sorted((_APP_DIR / "capabilities").glob("*/router.py"))
+    assert capability_routers, "the anti-regression gate scanned no capability routers"
     scanned = _scanned_routers()
     assert scanned, "the anti-regression gate scanned no routers - its scope is broken"
     for path in scanned:
         assert path.is_file(), f"scanned router missing from the tree: {path}"
     domain_names = _domain_error_names()
-    assert {"DomainError", "CodedError", "NotConfiguredError"} <= domain_names
+    assert {
+        "DomainError",
+        "CodedError",
+        "NotConfiguredError",
+        "NotFoundError",
+        "KeyUnavailableError",
+    } <= domain_names
     violations: list[str] = []
     for path in scanned:
         tree = ast.parse(path.read_text(encoding="utf-8"))

@@ -1093,11 +1093,11 @@ class KnowledgeService:
         back with it. Duplicate names are allowed (the graph can merge them);
         the dialog warns without blocking.
 
-        Commit and return the entity. Raise NotFoundError for an absent or
-        unowned novel — including one deleted between the ownership check and
-        the row's flush — InvalidEntityUpdateError for an invalid name, type,
-        alias or tag, RelationLimitError for more than MAX_RELATIONS lines,
-        InvalidRelationError for a blank or over-long relation type,
+        Commit and return the entity. Raise NovelNotFoundError for an absent
+        or unowned novel — including one deleted between the ownership check
+        and the row's flush — InvalidEntityUpdateError for an invalid name,
+        type, alias or tag, RelationLimitError for more than MAX_RELATIONS
+        lines, InvalidRelationError for a blank or over-long relation type,
         RelationTargetInvalidError for a line outside the novel, or
         DuplicateRelationRowError for a duplicate line.
         """
