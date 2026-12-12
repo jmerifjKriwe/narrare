@@ -20,44 +20,66 @@ const DOORS_OPEN: SinkDoorsInput = {
 };
 
 describe("captureAnchor", () => {
-  it("a caret freezes from == to at the caret, inside the identity", () => {
-    expect(captureAnchor({ from: 7, to: 7, head: 7 }, IDENTITY, "insert")).toEqual({
+  it("a caret freezes from == to == anchor == head at the caret, inside the identity", () => {
+    expect(captureAnchor({ from: 7, to: 7, head: 7, anchor: 7 }, IDENTITY, "insert")).toEqual({
       ...IDENTITY,
       from: 7,
       to: 7,
+      anchor: 7,
+      head: 7,
     });
   });
 
-  it("a range freezes both ends, inside the identity", () => {
-    expect(captureAnchor({ from: 3, to: 9, head: 9 }, IDENTITY, "replace")).toEqual({
+  it("a range freezes both ends and its direction, inside the identity", () => {
+    // Forward: anchor at from, head at to.
+    expect(captureAnchor({ from: 3, to: 9, head: 9, anchor: 3 }, IDENTITY, "replace")).toEqual({
       ...IDENTITY,
       from: 3,
       to: 9,
+      anchor: 3,
+      head: 9,
+    });
+    // Backward: anchor at to, head at from — the direction is kept,
+    // never flipped to forward.
+    expect(captureAnchor({ from: 3, to: 9, head: 3, anchor: 9 }, IDENTITY, "replace")).toEqual({
+      ...IDENTITY,
+      from: 3,
+      to: 9,
+      anchor: 9,
+      head: 3,
     });
   });
   it("insert over a selection collapses to its head — the caret end, either direction", () => {
-    expect(captureAnchor({ from: 3, to: 9, head: 9 }, IDENTITY, "insert")).toEqual({
+    expect(captureAnchor({ from: 3, to: 9, head: 9, anchor: 3 }, IDENTITY, "insert")).toEqual({
       ...IDENTITY,
       from: 9,
       to: 9,
+      anchor: 9,
+      head: 9,
     });
-    expect(captureAnchor({ from: 3, to: 9, head: 3 }, IDENTITY, "insert")).toEqual({
+    expect(captureAnchor({ from: 3, to: 9, head: 3, anchor: 9 }, IDENTITY, "insert")).toEqual({
       ...IDENTITY,
       from: 3,
       to: 3,
+      anchor: 3,
+      head: 3,
     });
   });
 
-  it("replace over a selection keeps the full range at either head", () => {
-    expect(captureAnchor({ from: 3, to: 9, head: 9 }, IDENTITY, "replace")).toEqual({
+  it("replace over a selection keeps the full range and direction at either head", () => {
+    expect(captureAnchor({ from: 3, to: 9, head: 9, anchor: 3 }, IDENTITY, "replace")).toEqual({
       ...IDENTITY,
       from: 3,
       to: 9,
+      anchor: 3,
+      head: 9,
     });
-    expect(captureAnchor({ from: 3, to: 9, head: 3 }, IDENTITY, "replace")).toEqual({
+    expect(captureAnchor({ from: 3, to: 9, head: 3, anchor: 9 }, IDENTITY, "replace")).toEqual({
       ...IDENTITY,
       from: 3,
       to: 9,
+      anchor: 9,
+      head: 3,
     });
   });});
 

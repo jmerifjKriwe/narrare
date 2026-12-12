@@ -20,10 +20,14 @@ export interface SinkIdentity {
 }
 
 /** The captured range inside its identity: insert freezes a caret
- *  (from == to); replace freezes the selection's both ends. */
+ *  (from == to == anchor == head); replace freezes the selection's both
+ *  ends AND its original direction (anchor/head), so a backward
+ *  selection (anchor > head) is restored backward, never flipped. */
 export interface SinkAnchor extends SinkIdentity {
   from: number;
   to: number;
+  anchor: number;
+  head: number;
 }
 
 /** A standing proposal: the frozen anchor plus the door and the finished
@@ -35,19 +39,25 @@ export interface SinkProposal extends SinkAnchor {
 }
 
 /** Freeze the live selection inside its identity (spec 8.2.3): insert
- *  collapses to the caret — the selection's head, from == to == head,
- *  even while prose is selected; replace freezes the full range. */
+ *  collapses to the caret — the selection's head, from == to == anchor
+ *  == head, even while prose is selected; replace freezes the full
+ *  range with its original anchor/head direction. The anchor fallback
+ *  (selection.from) only serves selection-shaped stubs that carry no
+ *  anchor; a real ProseMirror TextSelection always has one. */
 export function captureAnchor(
-  selection: { from: number; to: number; head: number },
+  selection: { from: number; to: number; head: number; anchor?: number },
   identity: SinkIdentity,
   kind: SinkKind,
 ): SinkAnchor {
+  const anchor = selection.anchor ?? selection.from;
   return {
     sceneId: identity.sceneId,
     epoch: identity.epoch,
     novelId: identity.novelId,
     from: kind === "insert" ? selection.head : selection.from,
     to: kind === "insert" ? selection.head : selection.to,
+    anchor: kind === "insert" ? selection.head : anchor,
+    head: selection.head,
   };
 }
 

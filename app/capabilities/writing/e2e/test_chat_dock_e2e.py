@@ -100,18 +100,28 @@ def _bubble(page: Page, text: str) -> Locator:
     return page.get_by_test_id(LOG).locator("[role='status']", has_text=text).last
 
 
+def _box(locator: Locator):
+    # A synchronous bounding_box() read races the re-render that lands
+    # a stream's finish (the node is replaced mid-flight and reads
+    # box-less under whole-file load): wait natively until the locator
+    # stands visible with a layout box, then hand that box to the
+    # order assertion. The bounded retry covers a replacement landing
+    # between the wait and the read.
+    expect(locator).to_be_visible(timeout=15_000)
+    for _ in range(50):
+        box = locator.bounding_box()
+        if box is not None:
+            return box
+        expect(locator).to_be_visible(timeout=15_000)
+    raise AssertionError("locator never gained a layout box")
+
+
 def _above(upper: Locator, lower: Locator) -> None:
-    upper_box = upper.bounding_box()
-    lower_box = lower.bounding_box()
-    assert upper_box is not None and lower_box is not None
-    assert upper_box["y"] < lower_box["y"]
+    assert _box(upper)["y"] < _box(lower)["y"]
 
 
 def _below(upper: Locator, lower: Locator) -> None:
-    upper_box = upper.bounding_box()
-    lower_box = lower.bounding_box()
-    assert upper_box is not None and lower_box is not None
-    assert upper_box["y"] > lower_box["y"]
+    assert _box(upper)["y"] > _box(lower)["y"]
 
 
 def _question_count(page: Page, question: str) -> int:
@@ -719,7 +729,36 @@ def test_the_sink_preview_ghosts_and_rejects_exactly(page: Page, installed: Stac
     assert _scene_body(scene_id) == body
     expect(page.get_by_test_id("chat-regenerate")).to_be_visible(timeout=15_000)
 
+    # --- Backward-selection reject: the direction restores exactly. ---
+    _caret_after(page, 9)
+    for _ in range(5):
+        page.keyboard.press("Shift+ArrowLeft")
+    page.wait_for_function("() => window.getSelection()?.toString() === 'Nebel'", timeout=15_000)
+    expect(page.get_by_test_id("chat-replace-selection")).to_be_enabled(timeout=15_000)
+    writes.clear()
+    page.get_by_test_id("chat-replace-selection").click()
+    expect(prose.get_by_test_id("sink-ghost")).to_be_visible(timeout=15_000)
+    page.get_by_test_id("sink-reject").click()
+    expect(page.get_by_test_id("sink-ghost")).to_have_count(0)
+    expect(page.get_by_test_id("sink-bar")).to_have_count(0)
+    # Backward means the DOM anchor stands past the focus (the writer
+    # selected right-to-left); a flipped restore would read forward.
+    backward = page.evaluate(
+        "() => { const s = window.getSelection();"
+        " const box = document.querySelector('[role=\"textbox\"]');"
+        " return !!(s && s.anchorNode && s.focusNode && box && box.contains(s.anchorNode)"
+        " && s.anchorOffset > s.focusOffset && s.toString() === 'Nebel'); }"
+    )
+    assert backward
+    _prose_focused()
+    page.wait_for_timeout(1200)
+    assert writes == []
+    assert _scene_body(scene_id) == body
+
     # --- Typing dismisses: only the typed character lands. ---
+    # The restored backward selection's head stands before "Nebel";
+    # re-seat the caret after it, the spot the typing leg types at.
+    _caret_after(page, 9)
     page.get_by_test_id("chat-insert-at-cursor").click()
     expect(prose.get_by_test_id("sink-ghost")).to_be_visible(timeout=15_000)
     _prose_focused()

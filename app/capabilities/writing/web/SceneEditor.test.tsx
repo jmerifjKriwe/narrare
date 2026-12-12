@@ -2492,8 +2492,19 @@ function sinkProposal(
   to: number,
   kind: "insert" | "replace",
   text = SINK_TEXT,
+  direction?: { anchor: number; head: number },
 ): SinkProposal {
-  return { sceneId: "scene-1", epoch: "1", novelId: "novel-1", from, to, kind, text };
+  return {
+    sceneId: "scene-1",
+    epoch: "1",
+    novelId: "novel-1",
+    from,
+    to,
+    anchor: direction?.anchor ?? from,
+    head: direction?.head ?? to,
+    kind,
+    text,
+  };
 }
 
 /** The sink as a stateful stand-in (GhostHarness's shape): dismiss rests
@@ -2654,6 +2665,67 @@ describe("the sink proposal preview — doc-untouched ghost, exact reject (stage
     expect(sceneTextFromDoc(editor.getJSON())).toBe(SINK_BODY);
   });
 
+  it("a multi-paragraph insert previews a block paragraph boundary, not a collapsed break", async () => {
+    let instance: Editor | null = null;
+    let stand: ((proposal: SinkProposal | null) => void) | undefined;
+    render(
+      <SinkHarness
+        onStand={(set) => {
+          stand = set;
+        }}
+        onReady={(editor) => {
+          instance = editor;
+        }}
+      />,
+    );
+    await screen.findByRole("textbox");
+    const editor = await editorOf(() => instance);
+    const caret = textPosition(editor, "Nebel") - 1;
+    act(() => {
+      stand?.(sinkProposal(caret, caret, "insert", "One.\n\nTwo."));
+    });
+    const ghost = await screen.findByTestId("sink-ghost");
+    // The acceptance creates a real paragraph gap; the preview shows a
+    // block-level paragraph boundary for it (never <br>-only).
+    const block = ghost.querySelector("p");
+    expect(block?.textContent).toBe("Two.");
+    expect(ghost.querySelectorAll("br")).toHaveLength(0);
+    expect(ghost.textContent).toContain("One.");
+    expect(sceneTextFromDoc(editor.getJSON())).toBe(SINK_BODY);
+  });
+
+  it("a hard break inside one paragraph still previews as a break; a lone paragraph stays inline", async () => {
+    let instance: Editor | null = null;
+    let stand: ((proposal: SinkProposal | null) => void) | undefined;
+    render(
+      <SinkHarness
+        onStand={(set) => {
+          stand = set;
+        }}
+        onReady={(editor) => {
+          instance = editor;
+        }}
+      />,
+    );
+    await screen.findByRole("textbox");
+    const editor = await editorOf(() => instance);
+    const caret = textPosition(editor, "Nebel") - 1;
+    act(() => {
+      stand?.(sinkProposal(caret, caret, "insert", "One.\nTwo."));
+    });
+    const ghost = await screen.findByTestId("sink-ghost");
+    expect(ghost.querySelector("p")).toBeNull();
+    expect(ghost.querySelectorAll("br")).toHaveLength(1);
+    act(() => {
+      stand?.(sinkProposal(caret, caret, "insert", "One."));
+    });
+    const single = await screen.findByTestId("sink-ghost");
+    expect(single.querySelector("p")).toBeNull();
+    expect(single.querySelectorAll("br")).toHaveLength(0);
+    expect(single.textContent).toBe("One.");
+    expect(sceneTextFromDoc(editor.getJSON())).toBe(SINK_BODY);
+  });
+
   it("the bar renders both buttons with labels, keycaps and the accept aria-keyshortcuts", async () => {
     let instance: Editor | null = null;
     let stand: ((proposal: SinkProposal | null) => void) | undefined;
@@ -2778,6 +2850,49 @@ describe("the sink proposal preview — doc-untouched ghost, exact reject (stage
     });
     fireEvent.click(screen.getByTestId("sink-reject"));
     expect(onDismiss).toHaveBeenCalledTimes(1);
+    expect(editor.state.selection.from).toBe(from);
+    expect(editor.state.selection.to).toBe(to);
+    expect(screen.queryByTestId("sink-ghost")).toBeNull();
+  });
+
+  it("a backward selection is restored backward — creation focus and reject keep anchor/head", async () => {
+    const onDismiss = vi.fn();
+    let instance: Editor | null = null;
+    let stand: ((proposal: SinkProposal | null) => void) | undefined;
+    render(
+      <SinkHarness
+        onDismiss={onDismiss}
+        onStand={(set) => {
+          stand = set;
+        }}
+        onReady={(editor) => {
+          instance = editor;
+        }}
+      />,
+    );
+    await screen.findByRole("textbox");
+    const editor = await editorOf(() => instance);
+    const from = textPosition(editor, "Nebel") - 1;
+    const to = from + "Nebel".length;
+    // The writer selected backward: anchor at to, head at from.
+    act(() => {
+      stand?.(sinkProposal(from, to, "replace", SINK_TEXT, { anchor: to, head: from }));
+    });
+    await screen.findByTestId("sink-ghost");
+    // Creation focus seats the captured selection with its direction.
+    expect(editor.state.selection.anchor).toBe(to);
+    expect(editor.state.selection.head).toBe(from);
+    expect(editor.state.selection.from).toBe(from);
+    expect(editor.state.selection.to).toBe(to);
+    act(() => {
+      editor.commands.setTextSelection({ from: 1, to: 1 });
+    });
+    fireEvent.click(screen.getByTestId("sink-reject"));
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+    // Reject restores anchor/head exactly — still backward, so the
+    // next Shift+Arrow adjusts the head end the writer moved.
+    expect(editor.state.selection.anchor).toBe(to);
+    expect(editor.state.selection.head).toBe(from);
     expect(editor.state.selection.from).toBe(from);
     expect(editor.state.selection.to).toBe(to);
     expect(screen.queryByTestId("sink-ghost")).toBeNull();
@@ -2929,6 +3044,46 @@ describe("the sink proposal preview — doc-untouched ghost, exact reject (stage
       $pos.parent.textBetween($pos.parentOffset, $pos.parent.content.size).startsWith("Nebel"),
     ).toBe(true);
     await waitFor(() => expect(screen.queryByTestId("sink-ghost")).toBeNull());
+  });
+
+  it("an accept whose transaction cannot build leaves the proposal standing, nothing dispatched", async () => {
+    const onChange = vi.fn();
+    const onDismiss = vi.fn();
+    let instance: Editor | null = null;
+    let stand: ((proposal: SinkProposal | null) => void) | undefined;
+    render(
+      <SinkHarness
+        onChange={onChange}
+        onDismiss={onDismiss}
+        onStand={(set) => {
+          stand = set;
+        }}
+        onReady={(editor) => {
+          instance = editor;
+        }}
+      />,
+    );
+    const box = await screen.findByRole("textbox");
+    const editor = await editorOf(() => instance);
+    const caret = textPosition(editor, "Nebel") - 1;
+    act(() => {
+      stand?.(sinkProposal(caret, caret, "insert"));
+    });
+    await screen.findByTestId("sink-ghost");
+    // The document shrinks under the standing proposal (the harness
+    // keeps it standing): the anchor is now out of document, so the
+    // builder throws — before the dismiss, so nothing is dispatched
+    // and the proposal is never dropped.
+    act(() => {
+      editor.commands.setContent("");
+    });
+    expect(sceneTextFromDoc(editor.getJSON())).toBe("");
+    onChange.mockClear();
+    onDismiss.mockClear();
+    fireEvent.keyDown(box, { key: "Tab" });
+    expect(onDismiss).not.toHaveBeenCalled();
+    expect(onChange).not.toHaveBeenCalled();
+    expect(sceneTextFromDoc(editor.getJSON())).toBe("");
   });
 });
 
@@ -3298,6 +3453,95 @@ describe("the sink acceptance transaction — one open-slice splice, one undo st
       expected: "Der\n\n- eins\n- zwei\n\nkam von See.",
       caretBefore: "",
       caretAfter: "kam von See.",
+      undoRestores: true,
+    },
+    {
+      // Document-boundary anchors (HeyDeer fix 1): Select All freezes
+      // 0..size; no split may run at either document edge, and the
+      // whole captured range is replaced in the one transaction.
+      name: "whole-document replace with a list answer (Select All)",
+      body: DER,
+      answer: "- eins\n- zwei",
+      kind: "replace",
+      anchor: (editor) => [0, editor.state.doc.content.size],
+      expected: "- eins\n- zwei",
+      caretBefore: "",
+      caretAfter: "",
+      undoRestores: true,
+    },
+    {
+      name: "whole-document replace with a thematic-break answer (Select All)",
+      body: DER,
+      answer: "---",
+      kind: "replace",
+      anchor: (editor) => [0, editor.state.doc.content.size],
+      expected: "---",
+      caretBefore: "",
+      caretAfter: "",
+      undoRestores: true,
+    },
+    {
+      name: "whole-document replace with a paragraph answer (Select All, regression pin)",
+      body: DER,
+      answer: "Neuer Satz.",
+      kind: "replace",
+      anchor: (editor) => [0, editor.state.doc.content.size],
+      expected: "Neuer Satz.",
+      caretBefore: "",
+      caretAfter: "",
+      undoRestores: true,
+    },
+    {
+      // from == 0 only: the leading partial block is replaced whole;
+      // the suffix remainder keeps its prose (leading space deleted
+      // in-transaction, the round-trip rule above).
+      name: "from-document-start partial replace with a list answer",
+      body: DER,
+      answer: "- eins\n- zwei",
+      kind: "replace",
+      anchor: (editor) => [0, textDocPos(editor, "Der", 3)],
+      expected: "- eins\n- zwei\n\nNebel kam von See.",
+      caretBefore: "",
+      caretAfter: "Nebel kam von See.",
+      undoRestores: true,
+    },
+    {
+      // to == size only: the trailing partial block is replaced whole.
+      name: "to-document-end partial replace with a list answer",
+      body: DER,
+      answer: "- eins\n- zwei",
+      kind: "replace",
+      anchor: (editor) => [textDocPos(editor, "von", 3), editor.state.doc.content.size],
+      expected: "Der Nebel kam von\n\n- eins\n- zwei",
+      caretBefore: "",
+      caretAfter: "",
+      undoRestores: true,
+    },
+    {
+      // Insert doors freeze the head: a backward Select All leaves the
+      // head at 0 (and a forward one at size) — neither may split.
+      name: "list insert at the document start (head 0)",
+      body: DER,
+      answer: "- eins\n- zwei",
+      kind: "insert",
+      anchor: () => [0, 0],
+      expected: "- eins\n- zwei\n\nDer Nebel kam von See.",
+      caretBefore: "",
+      caretAfter: "",
+      undoRestores: true,
+    },
+    {
+      name: "list insert at the document end (head size)",
+      body: DER,
+      answer: "- eins\n- zwei",
+      kind: "insert",
+      anchor: (editor) => {
+        const size = editor.state.doc.content.size;
+        return [size, size];
+      },
+      expected: "Der Nebel kam von See.\n\n- eins\n- zwei",
+      caretBefore: "",
+      caretAfter: "",
       undoRestores: true,
     },
   ];

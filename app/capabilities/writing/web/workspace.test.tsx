@@ -1356,7 +1356,7 @@ describe("useSessionWords — the live delta since zen entry", () => {
 describe("useProseSink — the page-owned sink (stage 2, spec 8.2/8.5)", () => {
   interface StubEditor {
     isEditable: boolean;
-    state: { selection: { from: number; to: number; head: number; empty: boolean } };
+    state: { selection: { from: number; to: number; head: number; anchor: number; empty: boolean } };
     on: (event: string, listener: () => void) => void;
     off: (event: string, listener: () => void) => void;
     emit: (event: string) => void;
@@ -1367,7 +1367,7 @@ describe("useProseSink — the page-owned sink (stage 2, spec 8.2/8.5)", () => {
     const listeners = new Map<string, Set<() => void>>();
     return {
       isEditable: editable,
-      state: { selection: { from, to, head: to, empty: from === to } },
+      state: { selection: { from, to, head: to, anchor: from, empty: from === to } },
       on(event, listener) {
         const set = listeners.get(event) ?? new Set<() => void>();
         set.add(listener);
@@ -1403,10 +1403,12 @@ describe("useProseSink — the page-owned sink (stage 2, spec 8.2/8.5)", () => {
       novelId: "novel-1",
       from: 7,
       to: 7,
+      anchor: 7,
+      head: 7,
       kind: "insert",
       text: "Antworttext",
     });
-    stub.state.selection = { from: 3, to: 9, head: 9, empty: false };
+    stub.state.selection = { from: 3, to: 9, head: 9, anchor: 3, empty: false };
     act(() => result.current.propose("replace", "Ersatz"));
     expect(result.current.proposal).toEqual({
       sceneId: "scene-1",
@@ -1414,6 +1416,8 @@ describe("useProseSink — the page-owned sink (stage 2, spec 8.2/8.5)", () => {
       novelId: "novel-1",
       from: 3,
       to: 9,
+      anchor: 3,
+      head: 9,
       kind: "replace",
       text: "Ersatz",
     });
@@ -1427,10 +1431,12 @@ describe("useProseSink — the page-owned sink (stage 2, spec 8.2/8.5)", () => {
       novelId: "novel-1",
       from: 9,
       to: 9,
+      anchor: 9,
+      head: 9,
       kind: "insert",
       text: "Dazwischen",
     });
-    stub.state.selection = { from: 3, to: 9, head: 3, empty: false };
+    stub.state.selection = { from: 3, to: 9, head: 3, anchor: 9, empty: false };
     act(() => result.current.propose("insert", "Davor"));
     expect(result.current.proposal).toEqual({
       sceneId: "scene-1",
@@ -1438,6 +1444,8 @@ describe("useProseSink — the page-owned sink (stage 2, spec 8.2/8.5)", () => {
       novelId: "novel-1",
       from: 3,
       to: 3,
+      anchor: 3,
+      head: 3,
       kind: "insert",
       text: "Davor",
     });
@@ -1448,9 +1456,45 @@ describe("useProseSink — the page-owned sink (stage 2, spec 8.2/8.5)", () => {
       novelId: "novel-1",
       from: 3,
       to: 9,
+      anchor: 9,
+      head: 3,
       kind: "replace",
       text: "Ersatz",
     });  });
+
+  it("propose keeps a backward selection's anchor/head direction for replace", () => {
+    const stub = stubEditor(3, 9);
+    stub.state.selection = { from: 3, to: 9, head: 3, anchor: 9, empty: false };
+    const { result } = renderHook(
+      ({ editor }: { editor: Editor | null }) =>
+        useProseSink({ sceneId: "scene-1", epoch: 3, novelId: "novel-1", editor, splitLocked: false, zenBusy: false }),
+      { initialProps: { editor: asEditor(stub) } },
+    );
+    act(() => result.current.propose("replace", "Ersatz"));
+    expect(result.current.proposal).toEqual({
+      sceneId: "scene-1",
+      epoch: "3",
+      novelId: "novel-1",
+      from: 3,
+      to: 9,
+      anchor: 9,
+      head: 3,
+      kind: "replace",
+      text: "Ersatz",
+    });
+    act(() => result.current.propose("insert", "Davor"));
+    expect(result.current.proposal).toEqual({
+      sceneId: "scene-1",
+      epoch: "3",
+      novelId: "novel-1",
+      from: 3,
+      to: 3,
+      anchor: 3,
+      head: 3,
+      kind: "insert",
+      text: "Davor",
+    });
+  });
 
   it("a scene, epoch or novel change dismisses the standing proposal", () => {
     const stub = stubEditor(5, 5);
@@ -1528,11 +1572,11 @@ describe("useProseSink — the page-owned sink (stage 2, spec 8.2/8.5)", () => {
     expect(result.current.canInsert).toBe(true);
     expect(result.current.canReplace).toBe(false);
 
-    first.state.selection = { from: 2, to: 6, head: 6, empty: false };
+    first.state.selection = { from: 2, to: 6, head: 6, anchor: 2, empty: false };
     act(() => first.emit("selectionUpdate"));
     expect(result.current.canReplace).toBe(true);
 
-    first.state.selection = { from: 6, to: 6, head: 6, empty: true };
+    first.state.selection = { from: 6, to: 6, head: 6, anchor: 6, empty: true };
     act(() => first.emit("transaction"));
     expect(result.current.canReplace).toBe(false);
 
@@ -1543,7 +1587,7 @@ describe("useProseSink — the page-owned sink (stage 2, spec 8.2/8.5)", () => {
     expect(first.listenerCount("transaction")).toBe(0);
     expect(second.listenerCount("selectionUpdate")).toBe(1);
 
-    second.state.selection = { from: 4, to: 4, head: 4, empty: true };
+    second.state.selection = { from: 4, to: 4, head: 4, anchor: 4, empty: true };
     act(() => second.emit("selectionUpdate"));
     expect(result.current.canReplace).toBe(false);
   });

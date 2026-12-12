@@ -265,6 +265,8 @@ function sinkProposalKey(proposal: SinkProposal | null): string | null {
     proposal.kind,
     proposal.from,
     proposal.to,
+    proposal.anchor,
+    proposal.head,
     proposal.text,
   ]);
 }
@@ -297,8 +299,23 @@ function buildSinkGhostDOM(view: EditorView, proposal: SinkProposal): HTMLElemen
     wrap.className = `${GHOST_PROSE} scene-ghost-prose rounded bg-area-writing/5 px-1 py-0.5`;
     wrap.setAttribute("data-testid", "sink-ghost");
     wrap.setAttribute("contenteditable", "false");
-    blocks.forEach((block, index) => {
-      if (index > 0) wrap.appendChild(doc.createElement("br"));
+    if (blocks.length > 1) {
+      // Preview-only (acceptance bytes unchanged): interior paragraph
+      // boundaries stand as block paragraphs with the prose gap, never
+      // the collapsed <br> a single-paragraph hard break uses — the
+      // first block still joins the surrounding prose inline at the
+      // caret. A lone paragraph keeps the inline join below.
+      wrap.className += " [&_p]:mt-6";
+      blocks.forEach((block, index) => {
+        if (index === 0) {
+          serializer.serializeFragment(block.content, { document: doc }, wrap);
+        } else {
+          wrap.appendChild(serializer.serializeNode(block, { document: doc }));
+        }
+      });
+      return wrap;
+    }
+    blocks.forEach((block) => {
       serializer.serializeFragment(block.content, { document: doc }, wrap);
     });
     return wrap;
@@ -418,13 +435,33 @@ export function buildSinkAccept(editor: Editor, proposal: SinkProposal): Transac
       }
     }
     if (blockEdge) {
+      // Document-level endpoints (from == 0 / to == size — Select All,
+      // or a selection touching either boundary) are already block
+      // boundaries: ProseMirror rejects a split there, so each split
+      // runs only at an interior position and the full captured range
+      // is preserved across the skipped split(s). One split shifts
+      // positions past it by 2 (close + open) — after split(to) the
+      // mapped end already carries its shift, after split(from) the
+      // end moves by 2 more; with neither split the range is the whole
+      // document as-is.
       let mappedTo = to;
+      let splitFrom = false;
       if (to > from) {
-        tr.split(to, 1);
-        mappedTo = tr.mapping.map(to);
+        if (to > 0 && to < size) {
+          tr.split(to, 1);
+          mappedTo = tr.mapping.map(to);
+        }
+        if (from > 0 && from < size) {
+          tr.split(from, 1);
+          splitFrom = true;
+        }
+        tr.replace(from, mappedTo + (splitFrom ? 2 : 0), slice);
+      } else {
+        if (from > 0 && from < size) {
+          tr.split(from, 1);
+        }
+        tr.replace(from, from, slice);
       }
-      tr.split(from, 1);
-      tr.replace(from, to > from ? mappedTo + 2 : from, slice);
     } else {
       tr.replace(from, to, slice);
     }
@@ -1277,7 +1314,14 @@ export function SceneEditor({
     prevSinkProposal.current = sinkProposal;
     if (was !== null || sinkProposal === null || editor === null) return;
     if (sinkCreationFocusBlocked(editor)) return;
-    editor.commands.setTextSelection({ from: sinkProposal.from, to: sinkProposal.to });
+    // Direction preserved (anchor/head, never from/to): a backward
+    // selection comes back backward, so the next Shift+Arrow adjusts
+    // the end the writer originally moved.
+    editor.view.dispatch(
+      editor.state.tr.setSelection(
+        TextSelection.create(editor.state.doc, sinkProposal.anchor, sinkProposal.head),
+      ),
+    );
     editor.commands.focus();
   }, [editor, sinkProposal]);
 
@@ -1434,26 +1478,39 @@ export function SceneEditor({
     sinkRef.current?.dismiss();
     const instance = editorRef.current;
     if (instance === null) return;
-    instance.commands.setTextSelection({ from: standing.from, to: standing.to });
+    instance.view.dispatch(
+      instance.state.tr.setSelection(
+        TextSelection.create(instance.state.doc, standing.anchor, standing.head),
+      ),
+    );
     instance.commands.focus();
   }, []);
   const rejectSinkRef = useRef(rejectSink);
   rejectSinkRef.current = rejectSink;
 
-  /** Acceptance (spec 8.4): the proposal dismisses FIRST — so the
-   *  emission's typing-dismissal finds nothing to drop and never eats the
-   *  acceptance — then the one open-slice transaction dispatches and the
-   *  editor refocuses WITHOUT a position argument (focus("end") would
-   *  teleport from a mid-document anchor). Refused while locked: the
-   *  proposal stands for the next face (the bar's disabled face and this
-   *  live check are the same lock read twice). */
+  /** Acceptance (spec 8.4): the transaction is BUILT first — a build
+   *  failure leaves the proposal standing, nothing dispatched — then
+   *  the proposal dismisses, so the emission's typing-dismissal finds
+   *  nothing to drop and never eats the acceptance, and only then does
+   *  the one open-slice transaction dispatch; the editor refocuses
+   *  WITHOUT a position argument (focus("end") would teleport from a
+   *  mid-document anchor). Refused while locked: the proposal stands
+   *  for the next face (the bar's disabled face and this live check are
+   *  the same lock read twice). */
   const acceptSink = useCallback(() => {
     const instance = editorRef.current;
     const standing = sinkRef.current?.proposal ?? null;
     if (instance === null || standing === null || !instance.isEditable) return;
+    let transaction: Transaction;
+    try {
+      transaction = buildSinkAccept(instance, standing);
+    } catch {
+      // Unbuildable anchor: the proposal stands, nothing dispatches.
+      return;
+    }
     sinkOutcome.current = "accepted";
     sinkRef.current?.dismiss();
-    instance.view.dispatch(buildSinkAccept(instance, standing));
+    instance.view.dispatch(transaction);
     instance.commands.focus();
   }, []);
   const acceptSinkRef = useRef(acceptSink);
