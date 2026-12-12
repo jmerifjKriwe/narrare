@@ -143,7 +143,7 @@ Expected: PASS. Note `test_interviews.py:1967-2001` (unknown-kind `ValueError` �
 
 - [ ] **Step 2: Migrate the tree and delete `_refusal`**
 
-Make `InterviewRefusalError` subclass `CodedError` (preserve its `__init__` signature and `status`/`code` storage exactly). Delete `_refusal` (router.py:77-79) and replace its 5 call sites (213-214, 226-227, 240-241, 274-275, 290-291) with bare propagation (remove `try/except` where the handler now answers). Keep every SSE catch in `ask` (`NotConfiguredError`, `KeyUnavailableError`, `EmbeddingMismatchError` pre-stream at 150-153 now propagates — verify: that catch raises centrally-handled 409 today and must be removed, while in-stream failures stay caught). `interviews.py:844-857` `except Exception` wrap stays.
+Make `InterviewRefusalError` subclass `CodedError` (preserve its `__init__` signature and `status`/`code` storage exactly). Delete `_refusal` (router.py:77-79) and replace its 5 call sites (213-214, 226-227, 240-241, 274-275, 290-291) with bare propagation (remove `try/except` where the handler now answers). Keep every SSE catch in `ask` and in `chat/freechat.py` (free-chat lane stays local per Spec §5.6) (`NotConfiguredError`, `KeyUnavailableError`, `EmbeddingMismatchError` pre-stream at 150-153 now propagates — verify: that catch raises centrally-handled 409 today and must be removed, while in-stream failures stay caught). `interviews.py:844-857` `except Exception` wrap stays.
 
 - [ ] **Step 3: Run tests to verify they pass**
 
@@ -186,7 +186,7 @@ Apply Interfaces. Delete `_coded` (203-205), `_errors` (110-116), `_refused` (94
 - [ ] **Step 4: Run tests to verify they pass**
 
 Run: `just test-file app/capabilities/prompts/tests/test_prompts_api.py app/capabilities/prompts/tests/test_prompts_preview_live.py && just check`
-Expected: PASS. If `PromptCodedError` or OpenAPI changed: also `just check-generated` PASS after regenerating.
+Expected: PASS. Also update any `responses=` declarations on the touched `live_test` routes and run `just check-generated` (PASS after regeneration if declarations moved).
 
 - [ ] **Step 5: Commit**
 
@@ -251,7 +251,7 @@ git commit -m "refactor(setup): setup errors answer through the central handler"
 
 - [ ] **Step 1: Update the deliberate-unification tests (Spec §5.5 #1)**
 
-`test_driver.py:217-233` and `test_tasks.py:301-310`: expect `503` and `response.json()["detail"]["code"] == "key-unavailable"` (rename `test_a_lost_provider_key_is_a_named_502` accordingly).
+`test_driver.py:217-233` and `test_tasks.py:301-310`: expect `503` and `response.json()["detail"]["code"] == "key-unavailable"` (rename `test_a_lost_provider_key_is_a_named_502` accordingly). Also update the declared 502 `SettingsErrorRead` responses for the three endpoints (`settings/router.py` `responses=`, `app/capabilities/settings/tests/test_error_declarations.py`) to the 503 coded shape and regenerate `web/lib/api/openapi.json` / `web/lib/api/schema.d.ts` in this task.
 
 - [ ] **Step 2: Run tests to verify they fail**
 
@@ -264,7 +264,7 @@ Apply Interfaces. FK backstops: catch SQLAlchemy `IntegrityError` inside `provid
 
 - [ ] **Step 4: Run tests to verify they pass**
 
-Run: `just test-file app/capabilities/settings/tests/test_models.py app/capabilities/settings/tests/test_providers.py app/capabilities/settings/tests/test_settings.py app/capabilities/settings/tests/test_embedding_catalog.py app/capabilities/settings/tests/test_driver.py app/capabilities/settings/tests/test_tasks.py && just check`
+Run: `just test-file app/capabilities/settings/tests/test_models.py app/capabilities/settings/tests/test_providers.py app/capabilities/settings/tests/test_settings.py app/capabilities/settings/tests/test_embedding_catalog.py app/capabilities/settings/tests/test_driver.py app/capabilities/settings/tests/test_tasks.py app/capabilities/settings/tests/test_error_declarations.py && just check && just check-generated`
 Expected: PASS (`test_settings.py:503-524` `ai_role` 422 unchanged).
 
 - [ ] **Step 5: Commit**
@@ -283,13 +283,15 @@ git commit -m "refactor(settings): settings errors answer through the central ha
 **Interfaces:**
 - Consumes: `DomainError`, `CodedError`, `field_refusal_detail` (Task 1).
 - Produces:
-  - `NotFoundError(DomainError)` 404, default message `"not found"`; all 16 service raise sites pass the exact resource sentence currently written by routers (`"novel not found"`, `"chapter not found"`, `"scene not found"`, … — copy from each router catch site)
+  - `NotFoundError(DomainError)` 404, default message `"not found"`; all 21 service raise sites pass the exact resource sentence currently written by routers (`"novel not found"`, `"chapter not found"`, `"scene not found"`, … — copy from each router catch site)
   - `FieldRefusedError(DomainError)` 422, detail via `field_refusal_detail(self.fields, lambda f: str(self))` shape — match `router.py:90-98` exactly (`msg` is `str(error)` for every field)
   - `TargetNotEmptyError(CodedError)` 409/`TARGET_NOT_EMPTY`, payload `coded(code, path=self.path)`
   - `OrderMismatchError(CodedError)` 409/`ORDER_MISMATCH`, new ctor kwarg `key: Literal["chapter_ids", "scene_ids"]`; payload `coded(code, **{self.key: [str(i) for i in self.current]})`; `reorder_chapters`/`reorder_scenes` in service pass `key`
   - `SceneConflictError(CodedError)` 409/`SCENE_CONFLICT`, payload `coded(code, scene=self.current.model_dump(mode="json"))` (verify `SceneRead` dump mode against `router.py:697-701` sites)
   - `ArchiveTooLargeError(DomainError)` 413; `ArchiveInvalidError(CodedError)` 422/`ARCHIVE_INVALID`, payload `coded(code, file=self.file, reason=self.reason)` (match attr names at service.py:104-115)
   - `DuplicateSeriesError(DomainError)` 409; `InvalidNovelUpdateError(DomainError)` 422 (in `metadata.py:16`)
+  - `PassageNotFoundError(NotFoundError)` (writing) 404 `"passage not found"` — subclass of the migrated writing `NotFoundError`; raises pass that sentence
+  - `PassageAlreadyAttachedError(DomainError)` 409 `"this passage is already attached to this scene"`
 
 - [ ] **Step 1: Run pinning tests (green before) and add the OrderMismatch key unit test**
 
@@ -303,7 +305,7 @@ Expected: FAIL (`key` attribute missing).
 
 - [ ] **Step 3: Migrate `writing` errors; delete `_refusal`**
 
-Apply Interfaces. Update all 16 `NotFoundError()` sites with their router sentences; delete `_refusal` (90-98), its call sites (363-364, 438-439), and the per-route catches at 153…883. Keep: SSE continuation handling (842-848) and the direct upload-size 413 at 421.
+Apply Interfaces. Update all 21 `NotFoundError()` sites (including the passage-subclass sites) with their router sentences and migrate `PassageAlreadyAttachedError`; delete `_refusal` (90-98), its call sites (363-364, 438-439), and the per-route catches at 153…883. Keep: SSE continuation handling (842-848) and the direct upload-size 413 at 421.
 
 - [ ] **Step 4: Run tests to verify they pass**
 
@@ -328,7 +330,7 @@ git commit -m "refactor(writing): writing errors answer through the central hand
 **Interfaces:**
 - Consumes: `DomainError`, `CodedError` (Task 1); `JobLaneBusyError`, `KeyUnavailableError` (Task 2).
 - Produces:
-  - `NotFoundError(DomainError)` 404 default `"not found"`; all 15 service raise sites pass the exact router sentences (`"document not found"`, `"entity not found"`, `"relation not found"`, `"suggestion not found"`, `"finding not found"`, `"novel or chapter not found"`, … — copy per catch site)
+  - `NotFoundError(DomainError)` 404 default `"not found"`; all 24 service raise sites pass the exact router sentences (`"document not found"`, `"entity not found"`, `"relation not found"`, `"suggestion not found"`, `"finding not found"`, `"novel or chapter not found"`, … — copy per catch site)
   - `RelationExistsError(DomainError)` 409, message `"this relation exists already"`
   - `DuplicateRelationRowError(CodedError)` 422/`RELATION_DUPLICATE`, carries `.row`, payload `coded_detail(code, str(self), row=self.row)`; raised by batch validation in `create_entity` instead of `RelationExistsError`
   - `InvalidEntityUpdateError(CodedError, ValueError)` 422/`ENTITY_INVALID`, carries `.field`, payload `coded_detail(code, str(self), field=self.field)`
@@ -344,7 +346,7 @@ Expected: existing tests PASS today; the new PATCH body assertion FAILS (plain s
 
 - [ ] **Step 2: Migrate `knowledge` errors; split `RelationExistsError`**
 
-Apply Interfaces. `create_entity` batch path raises `DuplicateRelationRowError(row=...)`; single-relation routes keep `RelationExistsError`. Delete all knowledge router catches except the direct title/filename guard (150-152). The 11+ `NotFoundError` catch sites become propagations once service sites carry sentences.
+Apply Interfaces. `create_entity` batch path raises `DuplicateRelationRowError(row=...)`; single-relation routes keep `RelationExistsError`. Delete all knowledge router catches except the direct title/filename guard (150-152). The 11+ `NotFoundError` catch sites become propagations once service sites carry sentences. Update the knowledge `responses=` declaration for the PATCH entity 422 and its `test_error_declarations` pins, and regenerate OpenAPI artifacts, in this task.
 
 - [ ] **Step 3: Run tests to verify they pass**
 
