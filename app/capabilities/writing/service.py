@@ -60,7 +60,7 @@ from app.kernel.contracts.models import (
     User,
 )
 from app.kernel.contracts.positions import lock_novel
-from app.kernel.db.sqlstate import UNIQUE_VIOLATION
+from app.kernel.db.sqlstate import FOREIGN_KEY_VIOLATION, UNIQUE_VIOLATION
 from app.kernel.evidence import content_hash
 from app.kernel.interchange import (
     ArchiveError,
@@ -159,6 +159,32 @@ cannot hand the points loop an unbounded window (CWE-606)."""
 
 _ARCHIVE = "<archive>"
 """The whole archive, when no single file is at fault — the engine's own word."""
+
+
+# The scene-passages table's two foreign keys, named as the migration names
+# them: a flush-time 23503 carries one of these in the driver's diagnostics,
+# and the name is what tells a vanished chunk from a vanished scene.
+_CHUNK_FK = "fk_scene_passages_chunk_id_chunks"
+_SCENE_FK = "fk_scene_passages_scene_id_scenes"
+
+
+def _fk_constraint_name(error: IntegrityError) -> str | None:
+    """The violated foreign key's constraint name, when the driver reports one.
+
+    asyncpg exposes the violated constraint on the error itself; SQLAlchemy's
+    adapter keeps the asyncpg error as the cause, and the diagnostic
+    namespace is the fallback. Anything unrecognized answers None, so the
+    caller keeps its existing behavior for it."""
+    for candidate in (error.orig, getattr(error.orig, "__cause__", None)):
+        if candidate is None:
+            continue
+        constraint = getattr(candidate, "constraint_name", None)
+        if constraint is None:
+            diag = getattr(candidate, "diag", None)
+            constraint = getattr(diag, "constraint_name", None)
+        if constraint is not None:
+            return constraint
+    return None
 
 
 def body_version(body: str) -> str:
@@ -1252,9 +1278,12 @@ class WritingService:
         absence, never a foreign-key fault. A chunk already on the scene
         is refused as the named duplicate (409 at the router); the table's
         unique key is the backstop for a race past the check, answered
-        with the same refusal. The new link takes the next attach
-        position (``max + 1``, 0 on an empty scene). Return the attached
-        passage as the list reads it, budget verdict included.
+        with the same refusal. A chunk or scene the other side deletes
+        between the checks and the flush trips the insert's foreign key
+        instead, and answers as the same scoped absence (404), never a 500.
+        The new link takes the next attach position (``max + 1``, 0 on an
+        empty scene). Return the attached passage as the list reads it,
+        budget verdict included.
         """
         scene = await self.get_scene(scene_id)
         if await self.passages.owned_chunk(chunk_id) is None:
@@ -1276,11 +1305,24 @@ class WritingService:
         except IntegrityError as error:
             # The failed flush aborts the transaction; roll back first and
             # leave the session usable. Only the unique violation is the
-            # duplicate verdict — anything else surfaces as itself.
+            # duplicate verdict. A foreign-key refusal names its constraint:
+            # the chunk's means the chunk vanished between the ownership read
+            # and the flush (a knowledge-side delete takes no novel lock),
+            # the scene's means the scene went the same way — both are the
+            # scoped absences the pre-checks would have raised (#1337).
+            # Anything else, including a 23503 whose constraint the driver
+            # does not name, surfaces as itself.
             await self.session.rollback()
-            if getattr(error.orig, "sqlstate", None) != UNIQUE_VIOLATION:
-                raise
-            raise PassageAlreadyAttachedError from None
+            sqlstate = getattr(error.orig, "sqlstate", None)
+            if sqlstate == UNIQUE_VIOLATION:
+                raise PassageAlreadyAttachedError from None
+            if sqlstate == FOREIGN_KEY_VIOLATION:
+                constraint = _fk_constraint_name(error)
+                if constraint == _CHUNK_FK:
+                    raise PassageNotFoundError from None
+                if constraint == _SCENE_FK:
+                    raise NotFoundError from None
+            raise
         await self.session.commit()
         for row in await self.list_scene_passages(scene_id):
             if row.id == passage.id:
