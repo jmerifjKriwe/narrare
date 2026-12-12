@@ -43,6 +43,7 @@ import {
   useNovelScenes,
   useNovelsQuery,
   usePassageSearch,
+  useScenePassagesQuery,
   useSettings,
   useSettingsQuery,
   useSourceSearch,
@@ -340,12 +341,22 @@ describe("the shared [\"knowledge\", \"passages\"] family — one cache, one ref
 describe("the document mutations' invalidation family — the archive and the corpus move together", () => {
   it("a settled delete refetches a standing passage query — a deleted document must not survive a same-string resubmit", async () => {
     api.POST.mockResolvedValue(reply.post("/api/knowledge/search", 200, []));
-    api.GET.mockResolvedValue(reply.get("/api/knowledge/documents", 200, []));
+    api.GET.mockImplementation((path: string) =>
+      path === "/api/writing/scenes/{scene_id}/passages"
+        ? Promise.resolve(reply.get("/api/writing/scenes/{scene_id}/passages", 200, []))
+        : Promise.resolve(reply.get("/api/knowledge/documents", 200, [])),
+    );
     api.DELETE.mockResolvedValue(reply.delete("/api/knowledge/documents/{document_id}", 204, undefined));
     const passages = renderHook(() => useSourceSearch("Echo"), { wrapper });
     await waitFor(() => expect(passages.result.current.isSuccess).toBe(true));
     const asks = () => api.POST.mock.calls.filter(([path]) => path === "/api/knowledge/search").length;
     expect(asks()).toBe(1);
+    // A dock's scene-passages list stands in the same cache: the chunk
+    // cascade empties it server-side, so the settle must invalidate it
+    // too — unmounted, the entry holds the invalidated state.
+    const scenePassages = renderHook(() => useScenePassagesQuery("s1"), { wrapper });
+    await waitFor(() => expect(scenePassages.result.current.isSuccess).toBe(true));
+    scenePassages.unmount();
 
     const del = renderHook(() => useDeleteDocument(), { wrapper });
     await del.result.current.mutateAsync("d1");
@@ -353,6 +364,7 @@ describe("the document mutations' invalidation family — the archive and the co
     // query asks the corpus again, so a just-deleted document's chunks are
     // not replayed from the cache.
     await waitFor(() => expect(asks()).toBeGreaterThan(1));
+    expect(queryClient.getQueryState(["writing", "scene-passages", "s1"])?.isInvalidated).toBe(true);
   });
 
   it("a settled upload invalidates the passages family beside the documents list", async () => {

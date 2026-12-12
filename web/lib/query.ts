@@ -1176,10 +1176,13 @@ export function useUploadDocument(): UseMutationResult<KnowledgeDocument, Error,
  * already gone (another tab's delete won the race), and the refetch is
  * what removes the row a second delete would have acted on. The passages
  * family rides the same settle — a just-deleted document's chunks must
- * not survive in a same-string resubmitted search. The sources archive's
- * `useDocumentsQuery` reads that same key, so the invalidation IS the
- * list's refetch. Documents are the library's, never canon (D8), so no
- * novel key may go stale on their account.
+ * not survive in a same-string resubmitted search. The writing
+ * scene-passages family settles beside them: the chunk cascade empties
+ * every dock list naming the document's passages, and a cached list
+ * would keep showing chips for rows the delete just took. The sources
+ * archive's `useDocumentsQuery` reads that same key, so the
+ * invalidation IS the list's refetch. Documents are the library's, never
+ * canon (D8), so no novel key may go stale on their account.
  */
 export function useDeleteDocument(): UseMutationResult<void, Error, string> {
   return useMutation({
@@ -1193,6 +1196,7 @@ export function useDeleteDocument(): UseMutationResult<void, Error, string> {
     onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: ["knowledge", "documents"] });
       void queryClient.invalidateQueries({ queryKey: ["knowledge", "passages"] });
+      void queryClient.invalidateQueries({ queryKey: ["writing", "scene-passages"] });
     },
   });
 }
