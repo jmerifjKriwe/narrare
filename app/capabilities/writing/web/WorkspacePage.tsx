@@ -439,17 +439,44 @@ export function WorkspacePage() {
     dismiss: sink.dismiss,
   };
   // Active-only derivation (stage 2, spec 8.5): the desk editor receives
-  // the sink only while the standing proposal's identity matches the live
+  // the standing proposal only while its identity matches the live
   // document — a fresh instance after any remount therefore receives a
   // matching proposal or none, never decorations at stale anchors in the
-  // render before the hook's dismissal effect runs.
-  const activeSink: SinkController | undefined =
-    sink.proposal !== null &&
-    sink.proposal.sceneId === (activeEntry?.scene.id ?? null) &&
-    sink.proposal.epoch === String(sceneEpoch) &&
-    sink.proposal.novelId === novelId
-      ? sink
-      : undefined;
+  // render before the hook's dismissal effect runs. The controller itself
+  // is always defined at the desk (proposal null when unmatched) so the
+  // editor's sink voice region stands mounted-empty from the first render
+  // (spec 8.6) — a region that mounts with the proposal would never speak.
+  const deskSink: SinkController = {
+    ...chatSink,
+    proposal:
+      sink.proposal !== null &&
+      sink.proposal.sceneId === (activeEntry?.scene.id ?? null) &&
+      sink.proposal.epoch === String(sceneEpoch) &&
+      sink.proposal.novelId === novelId &&
+      // One provisional at a time (spec 8.8): the render that begins a
+      // continuation stream never carries the sink beside the ghost — the
+      // dismissal effect below clears the state in the same beat.
+      continuation.phase !== "streaming"
+        ? sink.proposal
+        : null,
+  };
+  const sinkDismiss = sink.dismiss;
+  const continuationPhase = continuation.phase;
+  // One provisional at a time (spec 8.8): the sink dies when the
+  // continuation ENTERS streaming — not at the ask, so a failed save-first
+  // flush leaves the proposal standing untouched. (Accepting the sink
+  // inside that window emits a body change, whose handleBodyChange
+  // dismissal aborts the pending ask — the landed path, no seam needed.)
+  useEffect(() => {
+    if (continuationPhase === "streaming") sinkDismiss();
+  }, [continuationPhase, sinkDismiss]);
+  // Zen entry retires a standing proposal at the COMMIT that stands zen
+  // (spec 8.5.4) — never at requestZenEntry, whose flush can fail and
+  // leave the writer in the desk. During the zenBusy window the desk
+  // editor is locked, so acceptance is refused while the proposal waits.
+  useEffect(() => {
+    if (zen) sinkDismiss();
+  }, [zen, sinkDismiss]);
   // The blocker reads the live autosave through a ref, so its callbacks stay
   // stable (a fresh closure per render would re-register the history block).
   const autosaveRef = useRef(autosave);
@@ -1239,7 +1266,7 @@ export function WorkspacePage() {
                 if (instance === null) setSplitLocked(false);
               }}
               onSplitPanel={setSplitLocked}
-              sink={activeSink}
+              sink={deskSink}
             />
             <div
               id="workspace-dock-panel"

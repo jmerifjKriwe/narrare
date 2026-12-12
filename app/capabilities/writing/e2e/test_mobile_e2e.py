@@ -21,18 +21,21 @@ import re
 import time
 from collections.abc import Iterator  # noqa: TC003
 from typing import TYPE_CHECKING, Any, cast
+from uuid import uuid4
 
+import httpx
 import pytest
-from playwright.sync_api import Browser, FloatRect, Page, Route, expect
+from playwright.sync_api import Browser, FloatRect, Page, Request, Route, expect
 
 from app.capabilities.writing.e2e.helpers import (
     create_chapter,
     create_novel,
+    upload_passage,
     word_body,
     write_scene,
 )
 from app.kernel.testing.a11y import assert_accessible
-from app.kernel.testing.stack import WEB_URL
+from app.kernel.testing.stack import API_URL, WEB_URL
 from app.kernel.testing.texts import t
 from app.kernel.testing.viewport import assert_overlay, assert_page_fits
 
@@ -489,3 +492,115 @@ def test_the_statistics_page_fits_a_phone(page: Page, installed: Stack, width: i
     expect(page.locator("[data-day]")).to_have_count(365)
     assert_page_fits(page, document_scrolls=True)
     assert_accessible(page)
+
+
+def _mobile_passage(token: str) -> str:
+    """One corpus passage carrying the token the question shares with it
+    (the chat leg's shape — the fake answers the first source line)."""
+    base_text = (
+        "Der Leuchtturmwaerter zaehlte " + token + " Boote im Hafen und notierte "
+        "jede Ankunft sorgfaeltig im Logbuch der Station"
+    )
+    text = base_text
+    filler = " und pruefte die Liste gegen das Schichtbuch"
+    while len(text.split()) < 16:
+        text += filler
+    return text + "."
+
+
+def _mobile_scene_body(scene_id: str) -> str:
+    with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+        response = client.get(f"/api/writing/scenes/{scene_id}")
+    response.raise_for_status()
+    return str(response.json()["body"])
+
+
+def _watch_mobile_puts(page: Page) -> list[dict[str, Any]]:
+    """Every scene PUT the phone page sends — the zero-PUT oracle. Callers
+    clear the list only after the answer has settled."""
+    writes: list[dict[str, Any]] = []
+
+    def record(request: Request) -> None:
+        if request.method == "PUT" and "/api/writing/scenes/" in request.url:
+            try:
+                payload = request.post_data_json
+            except Exception:
+                payload = None
+            writes.append({"url": request.url, "payload": payload})
+
+    page.on("request", record)
+    return writes
+
+
+def test_the_sink_proposal_survives_the_phone_drawer_and_rejects_exactly(
+    phone: Page, installed: Stack
+) -> None:
+    """Stage 2 mobile leg (spec 8.11 item 9, ruling R9): inside the phone
+    drawer a door click stands the proposal WITHOUT stealing focus into
+    the inert editor beneath (the drawer keeps the floor — Task 2's focus
+    guard proven end to end); closing the drawer reveals ghost and bar
+    in the prose, and tapping «Verwerfen» restores the exact body with
+    zero scene PUTs."""
+    body = "Der Nebel kam von See."
+    novel = create_novel("Das Telefon-Sink-Buch")
+    chapter = create_chapter(str(novel["id"]), "Ankunft")
+    scene = write_scene(str(chapter["id"]), body, title="Die Szene")
+    novel_id, scene_id = str(novel["id"]), str(scene["id"])
+    token = uuid4().hex[:8]
+    passage = _mobile_passage(token)
+    upload_passage(f"Quelle-{token}.md", passage)
+    question = f"Wo zaehlte der Leuchtturmwaerter die {token} Boote?"
+
+    phone.goto(f"{BASE}/novels/{novel_id}")
+    prose = phone.get_by_role("textbox", name=PROSE)
+    expect(prose).to_be_visible()
+    writes = _watch_mobile_puts(phone)
+
+    phone.get_by_role("button", name=t("writing.workspace.mobile.inspector")).click()
+    expect(phone.locator(DOCK)).to_be_visible()
+    # The desktop door, verbatim: the foot chip navigates to the narratrix
+    # dock, mounting the chat face. By the time the composer exists the
+    # drawer stands closed again (observed on the phone context), so it
+    # reopens onto the mounted face before the question is sent.
+    phone.get_by_role("button", name=re.compile(t("writing.workspace.dock.assistant"))).click()
+    phone.wait_for_selector("#chat-composer-field", state="attached", timeout=15_000)
+    if not phone.locator(DOCK).is_visible():
+        phone.get_by_role("button", name=t("writing.workspace.mobile.inspector")).click()
+    expect(phone.locator(DOCK)).to_be_visible()
+    composer = phone.get_by_label(t("writing.chat.placeholder"), exact=True)
+    expect(composer).to_be_visible(timeout=15_000)
+    composer.fill(question)
+    phone.get_by_role("button", name=t("writing.chat.send")).click()
+    expect(phone.get_by_test_id("chat-insert-at-cursor")).to_be_visible(timeout=30_000)
+
+    writes.clear()
+    phone.get_by_test_id("chat-insert-at-cursor").click()
+    # The focus guard (spec 8.7): the proposal stands WITHOUT stealing
+    # focus into the inert editor beneath the drawer. The clicked door
+    # unmounts with the actions row, so the floor falls to <body> (or
+    # stays in the drawer) — never into the prose textbox.
+    focus_state = phone.evaluate(
+        "() => { const el = document.activeElement; "
+        "const closest = el && el.closest ? el.closest.bind(el) : () => null; "
+        "return { inEditor: !!closest('[role=\"textbox\"]'), "
+        "inDrawer: !!closest('#workspace-dock-panel') }; }"
+    )
+    assert not focus_state["inEditor"], focus_state
+    expect(prose.get_by_test_id("sink-ghost")).to_have_count(1)
+
+    phone.keyboard.press("Escape")
+    expect(phone.locator(DOCK)).to_be_hidden()
+    expect(prose.get_by_test_id("sink-ghost")).to_be_visible(timeout=15_000)
+    expect(phone.get_by_test_id("sink-accept")).to_be_visible()
+    expect(phone.get_by_test_id("sink-reject")).to_be_visible()
+    assert_accessible(phone)
+    phone.wait_for_timeout(1200)
+    assert writes == []
+    assert _mobile_scene_body(scene_id) == body
+
+    phone.get_by_test_id("sink-reject").tap()
+    expect(prose.get_by_test_id("sink-ghost")).to_have_count(0)
+    expect(phone.get_by_test_id("sink-bar")).to_have_count(0)
+    phone.wait_for_timeout(1200)
+    assert writes == []
+    assert _mobile_scene_body(scene_id) == body

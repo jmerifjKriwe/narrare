@@ -41,7 +41,7 @@ import { applyLocale } from "@shell/lib/locale";
 import { apiMock, reply } from "@shell/lib/test/api";
 import { de, merged } from "@shell/lib/test/catalogs";
 
-import { ghostTabAccepts, SceneEditor, sinkCreationFocusBlocked } from "./SceneEditor";
+import { buildSinkAccept, ghostTabAccepts, SceneEditor, sinkCreationFocusBlocked } from "./SceneEditor";
 import { isSplitAcceleratorInput, modShortcutKey, splitDraftFromEditor, splitShortcutLabel } from "./SceneSplit";
 import { sceneDocFromText, sceneTextFromDoc } from "./sceneDoc";
 import { LeaveGuardDialog } from "./WorkspaceStates";
@@ -2482,8 +2482,8 @@ describe("the confirmed split — the draft at the caret, the panel, the shortcu
  *  the doc-untouched widget preview, the React bar beneath the ghost,
  *  exact rejection by Esc and by button, the typing auto-clear, the
  *  locked accept face, the floating bar's stand-down, and the desktop-only
- *  focus-on-create guard. Acceptance itself is Task 3 — the accept button's
- *  inert stub is pinned here so the seam stays visible, never silent. */
+ *  focus-on-create guard. Acceptance behind the same bar (button splice
+ *  below; the full matrix and handling in the describes after this one). */
 const SINK_BODY = "Der Nebel kam von See.";
 const SINK_TEXT = "Die Sonne hob sich über den See.";
 
@@ -2510,6 +2510,7 @@ function SinkHarness({
   overlayOpen = false,
   inertWrap = false,
   onReady,
+  continuation,
 }: {
   body?: string;
   initialProposal?: SinkProposal | null;
@@ -2520,6 +2521,7 @@ function SinkHarness({
   overlayOpen?: boolean;
   inertWrap?: boolean;
   onReady?: (editor: Editor | null) => void;
+  continuation?: Continuation;
 }) {
   const [proposal, setProposal] = useState<SinkProposal | null>(initialProposal);
   useEffect(() => {
@@ -2544,6 +2546,7 @@ function SinkHarness({
       editable={editable}
       overlayOpen={overlayOpen}
       onReady={onReady}
+      continuation={continuation}
     />
   );
   if (!inertWrap) return face;
@@ -2887,15 +2890,18 @@ describe("the sink proposal preview — doc-untouched ghost, exact reject (stage
     expect(editor.state.selection.from).toBe(1);
   });
 
-  it("TASK3-STUB: the accept button performs no transaction yet — pinned inert until the accept lands", async () => {
-    const onChange = vi.fn();
-    const onDismiss = vi.fn();
+  it("the accept button splices the proposal, dismisses first, and lands the caret after it", async () => {
+    const order: string[] = [];
     let instance: Editor | null = null;
     let stand: ((proposal: SinkProposal | null) => void) | undefined;
     render(
       <SinkHarness
-        onChange={onChange}
-        onDismiss={onDismiss}
+        onChange={() => {
+          order.push("change");
+        }}
+        onDismiss={() => {
+          order.push("dismiss");
+        }}
         onStand={(set) => {
           stand = set;
         }}
@@ -2910,11 +2916,727 @@ describe("the sink proposal preview — doc-untouched ghost, exact reject (stage
     act(() => {
       stand?.(sinkProposal(caret, caret, "insert"));
     });
+    fireEvent.click(await screen.findByTestId("sink-accept"));
+    // Dismiss-first (spec 8.4): the emission already finds nothing standing.
+    expect(order).toEqual(["dismiss", "change"]);
+    expect(sceneTextFromDoc(editor.getJSON())).toBe(
+      "Der Die Sonne hob sich über den See.Nebel kam von See.",
+    );
+    expect(editor.state.selection.empty).toBe(true);
+    const $pos = editor.state.doc.resolve(editor.state.selection.from);
+    expect($pos.parent.textBetween(0, $pos.parentOffset).endsWith("über den See.")).toBe(true);
+    expect(
+      $pos.parent.textBetween($pos.parentOffset, $pos.parent.content.size).startsWith("Nebel"),
+    ).toBe(true);
+    await waitFor(() => expect(screen.queryByTestId("sink-ghost")).toBeNull());
+  });
+});
+
+describe("the sink acceptance transaction — one open-slice splice, one undo step (stage 2, spec 8.4)", () => {
+  /** Document position `offset` characters into the `occurrence`-th match. */
+  function textDocPos(editor: Editor, text: string, offset: number, occurrence = 0): number {
+    let seen = -1;
+    let found = -1;
+    editor.state.doc.descendants((node, at) => {
+      if (found !== -1) return false;
+      if (node.isText && node.text != null) {
+        let index = node.text.indexOf(text);
+        while (index !== -1) {
+          seen += 1;
+          if (seen === occurrence) {
+            found = at + index + offset;
+            return false;
+          }
+          index = node.text.indexOf(text, index + 1);
+        }
+      }
+      return true;
+    });
+    if (found === -1) throw new Error("text not found: " + text);
+    return found;
+  }
+
+  function caretContext(editor: Editor): { before: string; after: string; tail: string } {
+    const $pos = editor.state.doc.resolve(editor.state.selection.from);
+    const tail = editor.state.doc
+      .textBetween(editor.state.selection.from, editor.state.doc.content.size)
+      .slice(0, 40);
+    if ($pos.depth === 0) return { before: "", after: "", tail };
+    return {
+      before: $pos.parent.textBetween(Math.max(0, $pos.parentOffset - 40), $pos.parentOffset),
+      after: $pos.parent.textBetween(
+        $pos.parentOffset,
+        Math.min($pos.parent.content.size, $pos.parentOffset + 40),
+      ),
+      tail,
+    };
+  }
+
+  async function mountBareEditor(body: string): Promise<Editor> {
+    let instance: Editor | null = null;
+    render(
+      <SceneEditor
+        body={body}
+        onChange={() => {}}
+        label="Szenenprosa"
+        onReady={(editor) => {
+          instance = editor;
+        }}
+      />,
+    );
+    await screen.findByRole("textbox");
+    return editorOf(() => instance);
+  }
+
+  interface MatrixRow {
+    name: string;
+    body: string;
+    answer: string;
+    kind: "insert" | "replace";
+    anchor: (editor: Editor) => [number, number];
+    expected: string;
+    caretBefore: string;
+    caretAfter: string;
+    caretTail?: string;
+    caretInTrailingEmptyPara?: boolean;
+    undoRestores?: boolean;
+  }
+
+  const DER = "Der Nebel kam von See.";
+  const LIST_BODY = "- alpha beta gamma\n- delta";
+  const TWO_SATZ = "Satz eins hier.\n\nSatz zwei hier.";
+  const beforeNebel = (editor: Editor): [number, number] => {
+    const p = textDocPos(editor, "Nebel", 0);
+    return [p, p];
+  };
+  const atParaEnd = (editor: Editor): [number, number] => {
+    const p = textDocPos(editor, "See.", 4);
+    return [p, p];
+  };
+  const inBeta = (editor: Editor): [number, number] => {
+    const p = textDocPos(editor, "beta", 0);
+    return [p, p];
+  };
+  const spanAnchor = (editor: Editor): [number, number] => [
+    textDocPos(editor, "Alpha Satz.", 6),
+    textDocPos(editor, "Beta Satz.", 5),
+  ];
+  const wholeFirstPara = (editor: Editor): [number, number] => [
+    textDocPos(editor, "Satz eins hier.", 0),
+    textDocPos(editor, "Satz eins hier.", 15),
+  ];
+
+  const MATRIX: MatrixRow[] = [
+    {
+      name: "mid-paragraph insert merges into the paragraph (tile 3)",
+      body: DER,
+      answer: "Die Sonne hob sich.",
+      kind: "insert",
+      anchor: beforeNebel,
+      expected: "Der Die Sonne hob sich.Nebel kam von See.",
+      caretBefore: "Die Sonne hob sich.",
+      caretAfter: "Nebel",
+    },
+    {
+      name: "paragraph-end insert",
+      body: DER,
+      answer: "Mehr Text.",
+      kind: "insert",
+      anchor: atParaEnd,
+      expected: "Der Nebel kam von See.Mehr Text.",
+      caretBefore: "Mehr Text.",
+      caretAfter: "",
+    },
+    {
+      name: "mid-paragraph replace",
+      body: DER,
+      answer: "Sonne",
+      kind: "replace",
+      anchor: (editor) => {
+        const a = textDocPos(editor, "Nebel", 0);
+        return [a, a + 5];
+      },
+      expected: "Der Sonne kam von See.",
+      caretBefore: "Der Sonne",
+      caretAfter: " kam",
+    },
+    {
+      name: "whole-paragraph replace",
+      body: TWO_SATZ,
+      answer: "Neuer Satz.",
+      kind: "replace",
+      anchor: wholeFirstPara,
+      expected: "Neuer Satz.\n\nSatz zwei hier.",
+      caretBefore: "Neuer Satz.",
+      caretAfter: "",
+    },
+    {
+      name: "multi-paragraph answer at a mid-paragraph caret",
+      body: DER,
+      answer: "Eins.\n\nZwei.",
+      kind: "insert",
+      anchor: beforeNebel,
+      expected: "Der Eins.\n\nZwei.Nebel kam von See.",
+      caretBefore: "Zwei.",
+      caretAfter: "Nebel",
+    },
+    {
+      name: "list-bearing answer at a paragraph caret",
+      body: DER,
+      answer: "- eins\n- zwei",
+      kind: "insert",
+      anchor: beforeNebel,
+      expected: "Der\n\n- eins\n- zwei\n\nNebel kam von See.",
+      caretBefore: "",
+      caretAfter: "Nebel kam von See.",
+    },
+    {
+      name: "paragraph answer with the caret inside a list item",
+      body: LIST_BODY,
+      answer: "X Y.",
+      kind: "insert",
+      anchor: inBeta,
+      expected: "- alpha X Y.beta gamma\n- delta",
+      caretBefore: "alpha X Y.",
+      caretAfter: "beta gamma",
+    },
+    {
+      name: "list answer with the caret inside a list item",
+      body: LIST_BODY,
+      answer: "- eins\n- zwei",
+      kind: "insert",
+      anchor: inBeta,
+      expected: "- alpha\n\n    - eins\n    - zwei\n\n    beta gamma\n- delta",
+      caretBefore: "",
+      caretAfter: "beta gamma",
+    },
+    {
+      name: "thematic-break answer at a paragraph caret",
+      body: DER,
+      answer: "---",
+      kind: "insert",
+      anchor: beforeNebel,
+      expected: "Der\n\n---\n\nNebel kam von See.",
+      caretBefore: "",
+      caretAfter: "Nebel kam von See.",
+    },
+    {
+      name: "thematic-break answer inside a list item",
+      body: LIST_BODY,
+      answer: "---",
+      kind: "insert",
+      anchor: inBeta,
+      expected: "- alpha\n\n    ---\n\n    beta gamma\n- delta",
+      caretBefore: "",
+      caretAfter: "beta gamma",
+    },
+    {
+      name: "selection spanning two paragraphs, paragraph answer",
+      body: "Alpha Satz.\n\nBeta Satz.",
+      answer: "Mitte.",
+      kind: "replace",
+      anchor: spanAnchor,
+      expected: "Alpha Mitte.Satz.",
+      caretBefore: "Alpha Mitte.",
+      caretAfter: "Satz.",
+    },
+    {
+      name: "selection spanning two paragraphs, list answer",
+      body: "Alpha Satz.\n\nBeta Satz.",
+      answer: "- eins\n- zwei",
+      kind: "replace",
+      anchor: spanAnchor,
+      expected: "Alpha\n\n- eins\n- zwei\n\nSatz.",
+      caretBefore: "",
+      caretAfter: "Satz.",
+    },
+    {
+      name: "empty scene, paragraph answer",
+      body: "",
+      answer: "Text im Leeren.",
+      kind: "insert",
+      anchor: () => [1, 1],
+      expected: "Text im Leeren.",
+      caretBefore: "Text im Leeren.",
+      caretAfter: "",
+    },
+    {
+      name: "empty scene, list answer",
+      body: "",
+      answer: "- eins\n- zwei",
+      kind: "insert",
+      anchor: () => [1, 1],
+      expected: "- eins\n- zwei",
+      caretBefore: "",
+      caretAfter: "",
+      caretInTrailingEmptyPara: true,
+    },
+    {
+      name: "mixed answer (paragraph, list, paragraph) at a paragraph caret",
+      body: DER,
+      answer: "Anfang.\n\n- eins\n- zwei\n\nEnde.",
+      kind: "insert",
+      anchor: beforeNebel,
+      expected: "Der Anfang.\n\n- eins\n- zwei\n\nEnde.Nebel kam von See.",
+      caretBefore: "Ende.",
+      caretAfter: "Nebel",
+    },
+    {
+      name: "whole-paragraph replace with a list answer",
+      body: TWO_SATZ,
+      answer: "- eins\n- zwei",
+      kind: "replace",
+      anchor: wholeFirstPara,
+      expected: "- eins\n- zwei\n\nSatz zwei hier.",
+      caretBefore: "",
+      caretAfter: "",
+      caretTail: "Satz zwei hier.",
+    },
+    {
+      name: "paragraph-end list insert",
+      body: DER,
+      answer: "- eins\n- zwei",
+      kind: "insert",
+      anchor: atParaEnd,
+      expected: "Der Nebel kam von See.\n\n- eins\n- zwei",
+      caretBefore: "",
+      caretAfter: "",
+      caretInTrailingEmptyPara: true,
+    },
+    {
+      name: "list answer at the paragraph start",
+      body: DER,
+      answer: "- eins\n- zwei",
+      kind: "insert",
+      anchor: (editor) => {
+        const p = textDocPos(editor, "Der", 0);
+        return [p, p];
+      },
+      expected: "- eins\n- zwei\n\nDer Nebel kam von See.",
+      caretBefore: "",
+      caretAfter: "Der Nebel kam von See.",
+    },
+    {
+      name: "document-start paragraph insert",
+      body: DER,
+      answer: "Vorwort. ",
+      kind: "insert",
+      anchor: (editor) => {
+        const p = textDocPos(editor, "Der", 0);
+        return [p, p];
+      },
+      expected: "Vorwort.Der Nebel kam von See.",
+      caretBefore: "Vorwort.",
+      caretAfter: "Der Nebel",
+    },
+    {
+      name: "whitespace-only answer splices nothing",
+      body: DER,
+      answer: "   ",
+      kind: "insert",
+      anchor: beforeNebel,
+      expected: DER,
+      caretBefore: "Der ",
+      caretAfter: "Nebel",
+    },
+    {
+      name: "partial-range replace inside a list item, paragraph answer",
+      body: LIST_BODY,
+      answer: "X Y.",
+      kind: "replace",
+      anchor: (editor) => {
+        const a = textDocPos(editor, "beta", 0);
+        return [a, a + 4];
+      },
+      expected: "- alpha X Y. gamma\n- delta",
+      caretBefore: "alpha X Y.",
+      caretAfter: " gamma",
+      undoRestores: true,
+    },
+    {
+      name: "mixed-edge answer, paragraph first and list last, at a paragraph caret",
+      body: DER,
+      answer: "Anfang.\n\n- eins\n- zwei",
+      kind: "insert",
+      anchor: beforeNebel,
+      expected: "Der Anfang.\n\n- eins\n- zwei\n\nNebel kam von See.",
+      caretBefore: "",
+      caretAfter: "Nebel kam von See.",
+      undoRestores: true,
+    },
+    {
+      // Coordinator ruling (fix round 2): the builder's PM-fit bytes are
+      // the pin here — the ghost previews these blocks standing in the
+      // flow, and ReplaceStep fitting (the clipboard path's own) joins
+      // the open start into the left half at the split boundary but does
+      // not join the open end into the right suffix at a doc-level
+      // boundary, so "Ende." stands as its own paragraph.
+      name: "mixed-edge answer, list first and paragraph last, at a paragraph caret",
+      body: DER,
+      answer: "- eins\n- zwei\n\nEnde.",
+      kind: "insert",
+      anchor: beforeNebel,
+      expected: "Der\n\n- eins\n- zwei\n\nEnde.\n\nNebel kam von See.",
+      caretBefore: "",
+      caretAfter: "Nebel kam von See.",
+      undoRestores: true,
+    },
+    {
+      // Round-trip stability (fix round 2 ruling): the splice's suffix
+      // remainder would begin with a space as its own paragraph, which
+      // reparsing trims — buildSinkAccept deletes that leading run in
+      // the same transaction, so these bytes reparse to themselves
+      // (asserted for every row by the loop's round-trip check).
+      name: "mid-paragraph partial-range replace with a list answer",
+      body: DER,
+      answer: "- eins\n- zwei",
+      kind: "replace",
+      anchor: (editor) => {
+        const a = textDocPos(editor, "Nebel", 0);
+        return [a, a + 5];
+      },
+      expected: "Der\n\n- eins\n- zwei\n\nkam von See.",
+      caretBefore: "",
+      caretAfter: "kam von See.",
+      undoRestores: true,
+    },
+  ];
+
+  for (const row of MATRIX) {
+    it("accept matrix: " + row.name, async () => {
+      const editor = await mountBareEditor(row.body);
+      const [from, to] = row.anchor(editor);
+      act(() => {
+        editor.view.dispatch(buildSinkAccept(editor, sinkProposal(from, to, row.kind, row.answer)));
+      });
+      const bytes = sceneTextFromDoc(editor.getJSON());
+      expect(bytes).toBe(row.expected);
+      // Canonical stability: the accepted bytes reparse to themselves —
+      // a non-round-tripping splice would reload as different prose.
+      expect(sceneTextFromDoc(sceneDocFromText(bytes))).toBe(bytes);
+      expect(editor.state.selection.empty).toBe(true);
+      if (row.caretInTrailingEmptyPara === true) {
+        // The split path leaves its trailing half standing as an empty
+        // paragraph (invisible in the canonical bytes): the caret rests
+        // inside it, at the document's end.
+        expect(editor.state.selection.from).toBe(editor.state.doc.content.size - 1);
+        const $pos = editor.state.doc.resolve(editor.state.selection.from);
+        expect($pos.parent.content.size).toBe(0);
+      } else {
+        const ctx = caretContext(editor);
+        expect(ctx.before.endsWith(row.caretBefore)).toBe(true);
+        if (row.caretTail !== undefined) {
+          expect(ctx.tail.startsWith(row.caretTail)).toBe(true);
+        } else {
+          expect(ctx.after.startsWith(row.caretAfter)).toBe(true);
+        }
+        if (row.caretBefore === "") expect(ctx.before).toBe("");
+      }
+      if (row.undoRestores === true) {
+        // One history event: a single undo restores the prior body whole.
+        expect(editor.commands.undo()).toBe(true);
+        expect(sceneTextFromDoc(editor.getJSON())).toBe(row.body);
+      }
+    });
+  }
+});
+
+describe("the sink acceptance handling — dismiss-first, locks, keyboard, voice (stage 2, spec 8.4/8.6/8.8)", () => {
+  it("history grouping: type a character, accept within 500 ms — one undo reverts only the accept", async () => {
+    let instance: Editor | null = null;
+    let stand: ((proposal: SinkProposal | null) => void) | undefined;
+    render(
+      <SinkHarness
+        onStand={(set) => {
+          stand = set;
+        }}
+        onReady={(editor) => {
+          instance = editor;
+        }}
+      />,
+    );
+    await screen.findByRole("textbox");
+    const editor = await editorOf(() => instance);
+    act(() => {
+      editor.commands.focus("end");
+    });
+    act(() => {
+      editor.chain().insertContent("!").run();
+    });
+    const anchor = editor.state.selection.from;
+    act(() => {
+      stand?.(sinkProposal(anchor, anchor, "insert"));
+    });
+    await screen.findByTestId("sink-accept");
+    // The clock prosemirror-history reads (tr.time = Date.now()): hold the
+    // accept 100 ms after the typed character, inside its grouping window —
+    // closeHistory must still open the accept's own history event.
+    const now = Date.now();
+    const spy = vi.spyOn(Date, "now").mockImplementation(() => now + 100);
+    try {
+      fireEvent.click(screen.getByTestId("sink-accept"));
+      expect(sceneTextFromDoc(editor.getJSON())).toBe(SINK_BODY + "!" + SINK_TEXT);
+      expect(editor.commands.undo()).toBe(true);
+      expect(sceneTextFromDoc(editor.getJSON())).toBe(SINK_BODY + "!");
+      expect(editor.commands.undo()).toBe(true);
+      expect(sceneTextFromDoc(editor.getJSON())).toBe(SINK_BODY);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("locked refusal: button, Tab and Mod+Enter all perform nothing while the proposal stands", async () => {
+    const onChange = vi.fn();
+    const onDismiss = vi.fn();
+    let instance: Editor | null = null;
+    render(
+      <SinkHarness
+        editable={false}
+        initialProposal={sinkProposal(5, 5, "insert")}
+        onChange={onChange}
+        onDismiss={onDismiss}
+        onReady={(editor) => {
+          instance = editor;
+        }}
+      />,
+    );
+    const box = await screen.findByRole("textbox");
+    const editor = await editorOf(() => instance);
     const accept = await screen.findByTestId("sink-accept");
+    expect((accept as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(accept);
+    fireEvent.keyDown(box, { key: "Tab" });
+    fireEvent.keyDown(box, { key: "Enter", ctrlKey: true });
     expect(onDismiss).not.toHaveBeenCalled();
     expect(onChange).not.toHaveBeenCalled();
     expect(sceneTextFromDoc(editor.getJSON())).toBe(SINK_BODY);
     expect(screen.getByTestId("sink-ghost")).toBeTruthy();
+  });
+
+  it("Tab accepts while the proposal stands in the prose", async () => {
+    const onDismiss = vi.fn();
+    let instance: Editor | null = null;
+    let stand: ((proposal: SinkProposal | null) => void) | undefined;
+    render(
+      <SinkHarness
+        onDismiss={onDismiss}
+        onStand={(set) => {
+          stand = set;
+        }}
+        onReady={(editor) => {
+          instance = editor;
+        }}
+      />,
+    );
+    const box = await screen.findByRole("textbox");
+    const editor = await editorOf(() => instance);
+    const caret = textPosition(editor, "Nebel") - 1;
+    act(() => {
+      stand?.(sinkProposal(caret, caret, "insert"));
+    });
+    await screen.findByTestId("sink-ghost");
+    fireEvent.keyDown(box, { key: "Tab" });
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+    expect(sceneTextFromDoc(editor.getJSON())).toBe("Der " + SINK_TEXT + "Nebel kam von See.");
+  });
+
+  it("Mod+Enter accepts while the proposal stands in the prose", async () => {
+    const onDismiss = vi.fn();
+    let instance: Editor | null = null;
+    let stand: ((proposal: SinkProposal | null) => void) | undefined;
+    render(
+      <SinkHarness
+        onDismiss={onDismiss}
+        onStand={(set) => {
+          stand = set;
+        }}
+        onReady={(editor) => {
+          instance = editor;
+        }}
+      />,
+    );
+    const box = await screen.findByRole("textbox");
+    const editor = await editorOf(() => instance);
+    const caret = textPosition(editor, "Nebel") - 1;
+    act(() => {
+      stand?.(sinkProposal(caret, caret, "insert"));
+    });
+    await screen.findByTestId("sink-ghost");
+    fireEvent.keyDown(box, { key: "Enter", ctrlKey: true });
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+    expect(sceneTextFromDoc(editor.getJSON())).toBe("Der " + SINK_TEXT + "Nebel kam von See.");
+  });
+
+  it("Tab stands down while a foreground overlay owns the keyboard", async () => {
+    const onDismiss = vi.fn();
+    let instance: Editor | null = null;
+    render(
+      <SinkHarness
+        overlayOpen
+        initialProposal={sinkProposal(5, 5, "insert")}
+        onDismiss={onDismiss}
+        onReady={(editor) => {
+          instance = editor;
+        }}
+      />,
+    );
+    const box = await screen.findByRole("textbox");
+    const editor = await editorOf(() => instance);
+    fireEvent.keyDown(box, { key: "Tab" });
+    expect(onDismiss).not.toHaveBeenCalled();
+    expect(sceneTextFromDoc(editor.getJSON())).toBe(SINK_BODY);
+    expect(screen.getByTestId("sink-ghost")).toBeTruthy();
+  });
+
+  it("while a sink stands, Tab accepts the sink — the continuation ghost waits (spec 8.8)", async () => {
+    const ghostDismiss = vi.fn();
+    const continuation: Continuation = {
+      phase: "pending",
+      text: "Geisterwort.",
+      errorCode: null,
+      start: () => {},
+      dismiss: ghostDismiss,
+      retry: () => {},
+    };
+    let instance: Editor | null = null;
+    let stand: ((proposal: SinkProposal | null) => void) | undefined;
+    render(
+      <SinkHarness
+        continuation={continuation}
+        onStand={(set) => {
+          stand = set;
+        }}
+        onReady={(editor) => {
+          instance = editor;
+        }}
+      />,
+    );
+    const box = await screen.findByRole("textbox");
+    const editor = await editorOf(() => instance);
+    const caret = textPosition(editor, "Nebel") - 1;
+    act(() => {
+      stand?.(sinkProposal(caret, caret, "insert"));
+    });
+    await screen.findByTestId("sink-ghost");
+    fireEvent.keyDown(box, { key: "Tab" });
+    expect(sceneTextFromDoc(editor.getJSON())).toBe("Der " + SINK_TEXT + "Nebel kam von See.");
+    expect(ghostDismiss).not.toHaveBeenCalled();
+  });
+
+  it("while a sink stands, Esc rejects the sink — the ghost waits (spec 8.8)", async () => {
+    const ghostDismiss = vi.fn();
+    const sinkDismissSpy = vi.fn();
+    const continuation: Continuation = {
+      phase: "pending",
+      text: "Geisterwort.",
+      errorCode: null,
+      start: () => {},
+      dismiss: ghostDismiss,
+      retry: () => {},
+    };
+    let instance: Editor | null = null;
+    let stand: ((proposal: SinkProposal | null) => void) | undefined;
+    render(
+      <SinkHarness
+        continuation={continuation}
+        onDismiss={sinkDismissSpy}
+        onStand={(set) => {
+          stand = set;
+        }}
+        onReady={(editor) => {
+          instance = editor;
+        }}
+      />,
+    );
+    const box = await screen.findByRole("textbox");
+    const editor = await editorOf(() => instance);
+    const caret = textPosition(editor, "Nebel") - 1;
+    act(() => {
+      stand?.(sinkProposal(caret, caret, "insert"));
+    });
+    await screen.findByTestId("sink-ghost");
+    fireEvent.keyDown(box, { key: "Escape" });
+    expect(sinkDismissSpy).toHaveBeenCalledTimes(1);
+    expect(ghostDismiss).not.toHaveBeenCalled();
+    expect(sceneTextFromDoc(editor.getJSON())).toBe(SINK_BODY);
+    await waitFor(() => expect(screen.queryByTestId("sink-ghost")).toBeNull());
+  });
+
+  it("the sink voice: empty at mount, ready standing, rejected at Esc, ready again, accepted at accept", async () => {
+    let instance: Editor | null = null;
+    let stand: ((proposal: SinkProposal | null) => void) | undefined;
+    render(
+      <SinkHarness
+        onStand={(set) => {
+          stand = set;
+        }}
+        onReady={(editor) => {
+          instance = editor;
+        }}
+      />,
+    );
+    const voice = screen.getByTestId("sink-announcement");
+    expect(voice.textContent).toBe("");
+    const box = await screen.findByRole("textbox");
+    const editor = await editorOf(() => instance);
+    const caret = textPosition(editor, "Nebel") - 1;
+    act(() => {
+      stand?.(sinkProposal(caret, caret, "insert"));
+    });
+    await waitFor(() => {
+      expect(voice.textContent).toBe(de["writing.chat.sinkReady"]);
+    });
+    // The preview and the bar are not live regions (spec 8.6).
+    expect(screen.getByTestId("sink-ghost").getAttribute("role")).toBeNull();
+    expect(screen.getByTestId("sink-bar").getAttribute("aria-live")).toBeNull();
+    fireEvent.keyDown(box, { key: "Escape" });
+    await waitFor(() => {
+      expect(voice.textContent).toBe(de["writing.chat.sinkRejected"]);
+    });
+    act(() => {
+      stand?.(sinkProposal(caret, caret, "insert"));
+    });
+    await waitFor(() => {
+      expect(voice.textContent).toBe(de["writing.chat.sinkReady"]);
+    });
+    fireEvent.click(await screen.findByTestId("sink-accept"));
+    await waitFor(() => {
+      expect(voice.textContent).toBe(de["writing.chat.sinkAccepted"]);
+    });
+  });
+
+  it("a dismissal that is neither accept nor reject clears the voice silently", async () => {
+    let instance: Editor | null = null;
+    let stand: ((proposal: SinkProposal | null) => void) | undefined;
+    render(
+      <SinkHarness
+        onStand={(set) => {
+          stand = set;
+        }}
+        onReady={(editor) => {
+          instance = editor;
+        }}
+      />,
+    );
+    await screen.findByRole("textbox");
+    const editor = await editorOf(() => instance);
+    const caret = textPosition(editor, "Nebel") - 1;
+    act(() => {
+      stand?.(sinkProposal(caret, caret, "insert"));
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId("sink-announcement").textContent).toBe(
+        de["writing.chat.sinkReady"],
+      );
+    });
+    // The page dismissing without an outcome (typing/scene/zen/continuation
+    // retirement all land here) clears the words, so the next standing's
+    // identical sentence is a change again.
+    act(() => {
+      stand?.(null);
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId("sink-announcement").textContent).toBe("");
+    });
   });
 });
