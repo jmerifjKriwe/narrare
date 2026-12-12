@@ -23,6 +23,7 @@ from app.capabilities.planning.schemas import (
     ManuscriptSceneRead,
     RemapEntry,
     RemapRead,
+    SceneAggregateConflictRead,
     SceneAggregateRead,
     SceneAggregateUpdate,
     SceneCountsRead,
@@ -44,24 +45,42 @@ from app.capabilities.planning.structures import (
 )
 from app.kernel.auth import SetupRequiredError
 from app.kernel.contracts.models import Chapter, Novel, Scene, User
+from app.kernel.errors import DomainError
 
 
-class NotFoundError(Exception):
-    """The chapter is absent, foreign, or filed under another novel."""
+class NotFoundError(DomainError):
+    """The chapter, novel or event is absent, foreign, or filed under
+    another novel. The message is the resource sentence the surface
+    answers — ``chapter not found``, ``novel not found``, ``timeline event
+    not found``; the default keeps a bare raise honest."""
+
+    status = 404
+
+    def __init__(self, message: str = "not found") -> None:
+        super().__init__(message)
 
 
-class SceneRefusedError(ValueError):
+class SceneRefusedError(DomainError, ValueError):
     """A PUT the diff-sync law refuses: a doubled id, an id owned elsewhere,
     or a status outside the lifecycle."""
 
+    status = 422
 
-class SceneConflictError(Exception):
+
+class SceneConflictError(DomainError):
     """A conditional aggregate PUT whose stamp moved: the stale list is
     refused, and the server's current aggregate travels with the refusal."""
+
+    status = 409
 
     def __init__(self, aggregate: SceneAggregateRead) -> None:
         super().__init__("the chapter changed since it was read")
         self.aggregate = aggregate
+
+    def response_body(self) -> dict[str, object]:
+        return SceneAggregateConflictRead(detail=str(self), aggregate=self.aggregate).model_dump(
+            mode="json"
+        )
 
 
 def _is_scene_link_conflict(orig: object) -> bool:
@@ -84,16 +103,20 @@ def _is_scene_link_conflict(orig: object) -> bool:
     return False
 
 
-class TimelineRefusedError(ValueError):
+class TimelineRefusedError(DomainError, ValueError):
     """An event write the timeline law refuses: a blank title, or a chapter
     link that is absent, foreign, or filed under another novel."""
 
+    status = 422
 
-class StoryboardRefusedError(ValueError):
+
+class StoryboardRefusedError(DomainError, ValueError):
     """A storyboard write the refetch-compare law refuses: a chapter id the
     novel does not hold, a stage key outside the current structure, or a
     structure id outside the registry — each names its reason, and a refused
     write leaves the aggregate exactly as the refetch found it."""
+
+    status = 422
 
 
 class PlanningService:
@@ -121,7 +144,7 @@ class PlanningService:
         takes it, so guarded and overwrite writers share one lock order."""
         chapter = await self.scenes.require_chapter(novel_id, chapter_id, for_update=for_update)
         if chapter is None:
-            raise NotFoundError
+            raise NotFoundError("chapter not found")
         return chapter
 
     def _read(
@@ -329,21 +352,21 @@ class PlanningService:
             "position": position,
         }
 
-    async def _require_novel(self, novel_id: UUID) -> Novel:
+    async def _require_novel(self, novel_id: UUID, message: str = "novel not found") -> Novel:
         """The novel when it is ours; NotFoundError for an absent or unowned
         novel — a foreign novel reads as missing, never as an oracle."""
         novel = await self.events.require_novel(novel_id)
         if novel is None:
-            raise NotFoundError
+            raise NotFoundError(message)
         return novel
 
     async def _require_event(self, novel_id: UUID, event_id: UUID) -> TimelineEvent:
         """The event when it is ours and the novel's; NotFoundError for an
         absent id, a foreign novel, or an event filed under another novel."""
-        await self._require_novel(novel_id)
+        await self._require_novel(novel_id, message="timeline event not found")
         event = await self.events.get_for_novel(novel_id, event_id)
         if event is None:
-            raise NotFoundError
+            raise NotFoundError("timeline event not found")
         return event
 
     async def _chapter_or_refuse(self, novel_id: UUID, chapter_id: UUID | None) -> None:
@@ -447,7 +470,7 @@ class PlanningService:
         novel — a foreign novel reads as missing, never as an oracle."""
         novel = await self.storyboard.require_novel(novel_id)
         if novel is None:
-            raise NotFoundError
+            raise NotFoundError("novel not found")
         return novel
 
     async def _storyboard_structure(self, novel_id: UUID) -> tuple[str, tuple[StageDef, ...]]:
