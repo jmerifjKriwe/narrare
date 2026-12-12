@@ -141,6 +141,9 @@ async def test_a_patch_is_validated_like_the_parse_contract() -> None:
         for name in ("", "   ", "x" * 201):
             refused = await client.patch(f"/api/knowledge/entities/{mira.id}", json={"name": name})
             assert refused.status_code == 422, name
+            detail = refused.json()["detail"]
+            assert detail["code"] == "entity-invalid"
+            assert detail["field"]
         unknown_type = await client.patch(
             f"/api/knowledge/entities/{mira.id}", json={"type": "idea"}
         )

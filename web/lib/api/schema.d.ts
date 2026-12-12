@@ -6914,13 +6914,13 @@ export interface operations {
                     "application/json": components["schemas"]["KnowledgeErrorRead"];
                 };
             };
-            /** @description A framework field list or a refusal sentence */
+            /** @description A framework field list or a coded entity-invalid refusal */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["KnowledgeValidationBody"] | components["schemas"]["KnowledgeErrorRead"];
+                    "application/json": components["schemas"]["KnowledgeValidationBody"] | components["schemas"]["EntityInvalidRefusalBody"];
                 };
             };
             /** @description A server fault answers 500, with no body the client reads */
