@@ -144,7 +144,11 @@ jobs:
           # No `Screenshots: regenerate` footer: the merge back to main must not
           # retrigger this workflow.
           git commit -m "chore(screenshots): regenerate README images"
-          git push "https://x-access-token:${GITHUB_TOKEN}@github.com/${REPOSITORY}.git" "HEAD:refs/heads/${branch}"
+          # The token reaches git through the credential helper's environment
+          # (checkout runs with persist-credentials: false), never the URL
+          # or argv.
+          git config credential.helper '!f() { echo username=x-access-token; echo password="$GITHUB_TOKEN"; }; f'
+          git push "https://github.com/${REPOSITORY}.git" "HEAD:refs/heads/${branch}"
           gh pr create \
             --repo "$REPOSITORY" \
             --base main \

@@ -150,7 +150,7 @@ jobs:
           fi
           echo "bytes=$size" >> "$GITHUB_OUTPUT"
 
-      - uses: ./.github/actions/container-smoke # zizmor: ignore[self-repository] — actionlint 1.7.12 rejects `$/`
+      - uses: ./.github/actions/container-smoke # zizmor: ignore[self-repository] — actionlint 1.17.1 rejects `$/`
         with:
           image: narrare:candidate
 
@@ -179,7 +179,7 @@ jobs:
         with:
           ref: ${{ needs.resolve.outputs.tag }}
           persist-credentials: false
-      - uses: ./.github/actions/setup # zizmor: ignore[self-repository] — actionlint 1.7.12 rejects `$/`
+      - uses: ./.github/actions/setup # zizmor: ignore[self-repository] — actionlint 1.17.1 rejects `$/`
       # The bytes under test are the bytes the smoke passed, not a second
       # build: this job pulls the digest `container` pushed, so every gate
       # starts the same image the release will promote.
@@ -307,7 +307,7 @@ jobs:
           fi
           docker pull "$image"
           echo "image=$image" >> "$GITHUB_OUTPUT"
-      - uses: ./.github/actions/container-upgrade # zizmor: ignore[self-repository] — actionlint 1.7.12 rejects `$/`
+      - uses: ./.github/actions/container-upgrade # zizmor: ignore[self-repository] — actionlint 1.17.1 rejects `$/`
         with:
           previous-image: ${{ steps.previous.outputs.image }}
 

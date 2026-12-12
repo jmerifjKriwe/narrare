@@ -30,7 +30,7 @@ from scripts.screenshots_pr import main, pending_screenshot_pr
 
 ROOT = Path(__file__).resolve().parents[3]
 WORKFLOW = ROOT / ".github" / "workflows" / "screenshots.yml"
-PUSH_URL = "https://x-access-token:token-123@github.com/acme/narrare.git"
+PUSH_URL = "https://github.com/acme/narrare.git"
 BRANCH = "chore/screenshots-777"
 
 
@@ -276,6 +276,9 @@ def _assert_publish_script_order() -> None:
     assert pending_at < script.index("git checkout -b")
     assert pending_at < script.index('git push "https://')
     assert "--force" not in script
+    assert "${GITHUB_TOKEN}@" not in script, (
+        "the push token must ride the credential helper, not the URL"
+    )
 
 
 def _assert_no_branch(repo: Path, remote: Path) -> None:

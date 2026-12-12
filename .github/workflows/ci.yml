@@ -42,7 +42,7 @@ jobs:
   # reports is `lint-types / lint-types`.
   #
   # `./`, not `$/`: zizmor prefers the self-repository syntax, but the
-  # pinned actionlint image (1.7.12) does not know it yet — the two gate
+  # pinned actionlint image (1.17.1) does not know it yet — the two gate
   # probes must pass together. Flip to `$/` when the actionlint pin is
   # bumped past the version that understands `$/`, or when
   # `sha_pinning_required` rejects the `./` reference.
@@ -84,7 +84,7 @@ jobs:
           # Nothing below pushes; the token has no work to persist.
           persist-credentials: false
       - id: release
-        uses: ./.github/actions/release-pr # zizmor: ignore[self-repository] — actionlint 1.7.12 rejects $/
+        uses: ./.github/actions/release-pr # zizmor: ignore[self-repository] — actionlint 1.17.1 rejects $/
         with:
           event: ${{ github.event_name }}
           base_sha: ${{ github.event.pull_request.base.sha }}
@@ -198,7 +198,7 @@ jobs:
   # the report reads new_coverage as 0.0 and fails the gate on every PR.
   #
   # `./`, not `$/`: same trade as `_lint.yml`'s comment — the pinned
-  # actionlint image (1.7.12) does not know the self-repository syntax
+  # actionlint image (1.17.1) does not know the self-repository syntax
   # zizmor prefers. Flip to `$/` when the actionlint pin is bumped past
   # the version that understands `$/`, or when `sha_pinning_required`
   # rejects the `./` reference.
@@ -226,7 +226,7 @@ jobs:
   # `e2e-suites` check, never an unexpanded template.
   #
   # `./`, not `$/`: same trade as `_lint.yml`'s comment — the pinned
-  # actionlint image (1.7.12) does not know the self-repository syntax
+  # actionlint image (1.17.1) does not know the self-repository syntax
   # zizmor prefers. Flip to `$/` when the actionlint pin is bumped past
   # the version that understands `$/`, or when `sha_pinning_required`
   # rejects the `./` reference.
@@ -485,7 +485,7 @@ jobs:
         with:
           # Nothing below pushes; the token has no work to persist.
           persist-credentials: false
-      - uses: ./.github/actions/setup # zizmor: ignore[self-repository] — actionlint 1.7.12 rejects `$/`
+      - uses: ./.github/actions/setup # zizmor: ignore[self-repository] — actionlint 1.17.1 rejects `$/`
         with:
           python: "false"
       # One instrumented run on every event: the suite is the same, and the
@@ -504,6 +504,9 @@ jobs:
           retention-days: 1
 
   # SonarCloud analysis: single scan combining backend, frontend and video coverage.
+  # Advisory by design (ADR-104): this job is deliberately not in
+  # `ci-required`'s needs, so a failed quality gate never blocks a merge on
+  # its own — `ci-required` is the merge gate.
   # Runs on pull requests, pushes and manual dispatches — never on the
   # release PR, on a pull request authored by Dependabot, or on a pull
   # request whose head is a fork: GitHub withholds repository Actions secrets
@@ -569,7 +572,7 @@ jobs:
         with:
           # Nothing below pushes; the token has no work to persist.
           persist-credentials: false
-      - uses: ./.github/actions/setup # zizmor: ignore[self-repository] — actionlint 1.7.12 rejects `$/`
+      - uses: ./.github/actions/setup # zizmor: ignore[self-repository] — actionlint 1.17.1 rejects `$/`
         with:
           python: "false"
       - run: just build
@@ -595,7 +598,7 @@ jobs:
         with:
           # Nothing below pushes; the token has no work to persist.
           persist-credentials: false
-      - uses: ./.github/actions/setup # zizmor: ignore[self-repository] — actionlint 1.7.12 rejects `$/`
+      - uses: ./.github/actions/setup # zizmor: ignore[self-repository] — actionlint 1.17.1 rejects `$/`
         with:
           node: "true"
           python: "true"

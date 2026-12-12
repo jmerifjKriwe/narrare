@@ -52,7 +52,7 @@ jobs:
           # Nothing below pushes; the token has no work to persist.
           persist-credentials: false
       - id: release
-        uses: ./.github/actions/release-pr # zizmor: ignore[self-repository] — actionlint 1.7.12 rejects `$/`
+        uses: ./.github/actions/release-pr # zizmor: ignore[self-repository] — actionlint 1.17.1 rejects `$/`
         with:
           event: ${{ github.event_name }}
           base_sha: ${{ github.event.pull_request.base.sha }}
@@ -79,7 +79,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: ./.github/actions/setup # zizmor: ignore[self-repository] — actionlint 1.7.12 rejects `$/`
+      - uses: ./.github/actions/setup # zizmor: ignore[self-repository] — actionlint 1.17.1 rejects `$/`
         with:
           node: "true"
           python: "true"
@@ -126,7 +126,7 @@ jobs:
             echo "::error::image is $size bytes, over the 450 MB ceiling"
             exit 1
           fi
-      - uses: ./.github/actions/container-smoke # zizmor: ignore[self-repository] — actionlint 1.7.12 rejects `$/`
+      - uses: ./.github/actions/container-smoke # zizmor: ignore[self-repository] — actionlint 1.17.1 rejects `$/`
         with:
           image: narrare:candidate
       # Pushed only after the smoke: a tag in the registry always names an
@@ -158,7 +158,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: ./.github/actions/setup # zizmor: ignore[self-repository] — actionlint 1.7.12 rejects `$/`
+      - uses: ./.github/actions/setup # zizmor: ignore[self-repository] — actionlint 1.17.1 rejects `$/`
       # The bytes under test are the bytes the smoke passed, not a second
       # build: this job pulls the digest `container` pushed, so every gate
       # starts the same pre-merge candidate.
@@ -284,7 +284,7 @@ jobs:
           fi
           docker pull "$image"
           echo "image=$image" >> "$GITHUB_OUTPUT"
-      - uses: ./.github/actions/container-upgrade # zizmor: ignore[self-repository] — actionlint 1.7.12 rejects `$/`
+      - uses: ./.github/actions/container-upgrade # zizmor: ignore[self-repository] — actionlint 1.17.1 rejects `$/`
         with:
           previous-image: ${{ steps.previous.outputs.image }}
 

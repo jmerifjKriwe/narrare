@@ -49,7 +49,7 @@ jobs:
       # Python, uv and just only: the target imports nothing from the web tree.
       #
       # `./`, not `$/`: zizmor prefers the self-repository syntax, but the
-      # pinned actionlint image (1.7.12) does not know it yet — the two gate
+      # pinned actionlint image (1.17.1) does not know it yet — the two gate
       # probes must pass together. Flip to `$/` when the actionlint pin is
       # bumped past the version that understands `$/`.
       - uses: ./.github/actions/setup # zizmor: ignore[self-repository]
