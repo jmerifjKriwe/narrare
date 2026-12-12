@@ -85,6 +85,7 @@
  * the states sheet's skeleton, error in its honest retry card (#887's
  * fictional offline claim never ships).
  */
+import type { Editor } from "@tiptap/core";
 import { getRouteApi, useBlocker, useChildMatches, useNavigate } from "@tanstack/react-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 
@@ -130,6 +131,7 @@ import {
   useContinuation,
   useCreateChapter,
   useCreateScene,
+  useProseSink,
   useReorderChapters,
   useReorderScenes,
   useSplitScene,
@@ -137,6 +139,7 @@ import {
   useUndoSplit,
   sceneTitle,
   type SceneEntry,
+  type SinkController,
   type TreeNotice,
 } from "./workspace";
 import { LeaveGuardDialog, WorkspaceError, WorkspaceLoading } from "./WorkspaceStates";
@@ -252,6 +255,12 @@ export function WorkspacePage() {
   // re-captures the restored stamp. A selection that already names the
   // restored scene does not change the id, so the id alone cannot carry it.
   const [sceneEpoch, setSceneEpoch] = useState(0);
+  // Stage 2 (spec 8.2.1/8.7): the live desk editor instance as state —
+  // the sink hook subscribes per instance, so a per-scene remount must
+  // re-run it; the split panel's lock the editor reports up. A dying
+  // editor's lock dies with it (the onReady null below clears both).
+  const [editor, setEditor] = useState<Editor | null>(null);
+  const [splitLocked, setSplitLocked] = useState(false);
   // A menu split whose flush failed: the target waits with pendingSelect,
   // and the token opens once the guard's discard has selected the scene.
   const [pendingSplitSceneId, setPendingSplitSceneId] = useState<string | null>(null);
@@ -407,6 +416,67 @@ export function WorkspacePage() {
   // retry (the leave guard's own rule) — the server continues the SAVED
   // body, and a failed save keeps the ask home.
   const continuation = useContinuation(activeEntry?.scene.id ?? null, autosave.flush);
+  // The prose sink lives beside the continuation (stage 2, spec 8.2):
+  // page-owned, the editor instance and split lock fed up from below.
+  // The wrapper handed to the dock dismisses the continuation first
+  // (spec 8.8, direction 1) — a sink door-click is the newest intent.
+  const sink = useProseSink({
+    sceneId: activeEntry?.scene.id ?? null,
+    epoch: sceneEpoch,
+    novelId,
+    editor,
+    splitLocked,
+    zenBusy: zenTransition,
+  });
+  const chatSink: SinkController = {
+    proposal: sink.proposal,
+    canInsert: sink.canInsert,
+    canReplace: sink.canReplace,
+    propose: (kind, text) => {
+      continuation.dismiss();
+      sink.propose(kind, text);
+    },
+    dismiss: sink.dismiss,
+  };
+  // Active-only derivation (stage 2, spec 8.5): the desk editor receives
+  // the standing proposal only while its identity matches the live
+  // document — a fresh instance after any remount therefore receives a
+  // matching proposal or none, never decorations at stale anchors in the
+  // render before the hook's dismissal effect runs. The controller itself
+  // is always defined at the desk (proposal null when unmatched) so the
+  // editor's sink voice region stands mounted-empty from the first render
+  // (spec 8.6) — a region that mounts with the proposal would never speak.
+  const deskSink: SinkController = {
+    ...chatSink,
+    proposal:
+      sink.proposal !== null &&
+      sink.proposal.sceneId === (activeEntry?.scene.id ?? null) &&
+      sink.proposal.epoch === String(sceneEpoch) &&
+      sink.proposal.novelId === novelId &&
+      // One provisional at a time (spec 8.8): the render that begins a
+      // continuation stream never carries the sink beside the ghost — the
+      // dismissal effect below clears the state in the same beat.
+      continuation.phase !== "streaming"
+        ? sink.proposal
+        : null,
+  };
+  const sinkDismiss = sink.dismiss;
+  const continuationPhase = continuation.phase;
+  // One provisional at a time (spec 8.8): the sink dies when the
+  // continuation ENTERS streaming — not at the ask, so a failed save-first
+  // flush leaves the proposal standing untouched. (Accepting the sink
+  // inside that window emits a body change, whose handleBodyChange
+  // dismissal aborts the pending ask — the landed path, no seam needed.)
+  useEffect(() => {
+    if (continuationPhase === "streaming") sinkDismiss();
+  }, [continuationPhase, sinkDismiss]);
+  // Zen entry retires a standing proposal at the COMMIT that stands zen
+  // (spec 8.5.4) — never at requestZenEntry, whose flush can fail and
+  // leave the writer in the desk. During the zenBusy window the desk
+  // editor is locked, so acceptance is refused while the proposal waits.
+  useEffect(() => {
+    if (zen) sinkDismiss();
+  }, [zen, sinkDismiss]);
   // The blocker reads the live autosave through a ref, so its callbacks stay
   // stable (a fresh closure per render would re-register the history block).
   const autosaveRef = useRef(autosave);
@@ -1007,6 +1077,9 @@ export function WorkspacePage() {
   // the workspace's editor feed the same door.
   function handleBodyChange(body: string) {
     continuation.dismiss();
+    // The writer's own words win over a standing sink proposal too (§8.5.2
+    // — the plugin's docChanged auto-clear is the synchronous half).
+    sink.dismiss();
     // The writer's own words end the split's offer: an undo after fresh
     // typing would restore a body that no longer matches what they wrote.
     setSplitUndo(null);
@@ -1188,6 +1261,12 @@ export function WorkspacePage() {
               inert={mobilePanel !== null}
               onSplit={handleSplit}
               splitRequest={activeSplitRequest}
+              onReady={(instance) => {
+                setEditor(instance);
+                if (instance === null) setSplitLocked(false);
+              }}
+              onSplitPanel={setSplitLocked}
+              sink={deskSink}
             />
             <div
               id="workspace-dock-panel"
@@ -1218,7 +1297,7 @@ export function WorkspacePage() {
                 </button>
               </div>
               <div className="flex min-h-0 flex-1 lg:h-full">
-                <ChatHost key={novelId} novelId={novelId}>
+                <ChatHost key={novelId} novelId={novelId} sink={chatSink}>
                   <InspectorDock novel={novel.data} entry={activeEntry ?? undefined} />
                 </ChatHost>
               </div>
