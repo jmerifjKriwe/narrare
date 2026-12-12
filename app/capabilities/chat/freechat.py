@@ -40,7 +40,7 @@ from app.kernel.llm import ASSISTANT_PREFIX, USER_PREFIX
 from app.kernel.llm.audit import audited_stream
 from app.kernel.llm.contract import CompletionRequest
 from app.kernel.llm.resolution import resolve_provider
-from app.kernel.llm.streaming import DONE_FRAME, answer_events, error_events
+from app.kernel.llm.streaming import DONE_FRAME, answer_events, error_events, error_frame
 from app.kernel.prompts import PromptRenderError
 from app.kernel.secrets import KeyUnavailableError
 
@@ -57,6 +57,8 @@ class _TurnRead:
     session_id: UUID
     novel_id: UUID
     question: str
+    # Seq of the stored question a regenerate answers; None for a normal send.
+    question_seq: int | None
     regenerate: bool
     transcript: str
     novel_title: str
@@ -180,14 +182,15 @@ class FreeChatService:
         heading = await self.novels.heading(session.novel_id)
         title, genre = heading if heading is not None else ("", "")
         question = payload.text
+        question_seq: int | None = None
         if payload.regenerate:
-            stored = await self.sessions.last_completed_question(session_id)
-            if stored is None:
+            stored_turn = await self.sessions.last_completed_question_turn(session_id)
+            if stored_turn is None:
                 raise InterviewValidationError(
                     ErrorCode.NO_CONTEXT,
                     "there is no completed question to answer again",
                 )
-            question = stored
+            question_seq, question = stored_turn
         transcript = "\n".join(
             turn_line(ASSISTANT_PREFIX if turn.role == "assistant" else USER_PREFIX, turn.text)
             for turn in turns
@@ -196,6 +199,7 @@ class FreeChatService:
             session_id=session.id,
             novel_id=session.novel_id,
             question=question,
+            question_seq=question_seq,
             regenerate=payload.regenerate,
             transcript=transcript,
             novel_title=title,
@@ -212,17 +216,24 @@ class FreeChatService:
         Deltas accumulate as they pass. An error frame passes through
         unwritten. On the done frame the store runs first — shielded, in its
         own session — and only then is done yielded, so a reader who holds
-        the done frame holds a stored pair. A disconnect closes this
-        generator and the audited one inside it alike, and the store never
-        runs.
+        the done frame holds a stored pair. A regenerate superseded by a
+        newer question yields the order_mismatch error frame instead of
+        done (ORDER_MISMATCH's shared sentence is the generic
+        changed-elsewhere one), and writes nothing. A disconnect closes
+        this generator and the audited one inside it alike, and the store
+        never runs.
         """
         answer: list[str] = []
         try:
             async for frame in events:
                 if frame == DONE_FRAME:
+                    stored = True
                     with CancelScope(shield=True):
-                        await self._store_answer(state, "".join(answer))
-                    yield frame
+                        stored = await self._store_answer(state, "".join(answer))
+                    if stored:
+                        yield frame
+                    else:
+                        yield error_frame(ErrorCode.ORDER_MISMATCH)
                 elif frame.startswith("event: error"):
                     yield _provider_error(frame)
                 else:
@@ -240,11 +251,17 @@ class FreeChatService:
             with CancelScope(shield=True):
                 await events.aclose()
 
-    async def _store_answer(self, state: _TurnRead, answer: str) -> None:
+    async def _store_answer(self, state: _TurnRead, answer: str) -> bool:
         """The done-path write: pair or assistant-only, under the session's lock.
 
-        The session is re-read under the lock: absent-locked or closed means
-        the close that landed mid-stream wins, and nothing is written. The
+        Returns whether the done frame may go out. The session is re-read
+        under the lock: absent-locked or closed means the close that landed
+        mid-stream wins, and nothing is written (the done frame still goes
+        out, as the closed-mid-stream pin holds). A regenerate whose
+        question is no longer the newest user turn — a newer question pair
+        landed meanwhile, from another tab — writes nothing and returns
+        False, so the caller yields an error instead of done; appending
+        then would misassociate the answer under the newer question. The
         audit row stands either way — audited_stream committed it before
         this write ran, which is the call's own record, not a turn.
         """
@@ -253,7 +270,12 @@ class FreeChatService:
             locked = await sessions.lock(state.session_id)
             if locked is None or locked.closed_at is not None:
                 await session.rollback()
-                return
+                return True
+            if state.regenerate:
+                newest = await sessions.newest_user_turn(state.session_id)
+                if newest is None or newest[0] != state.question_seq:
+                    await session.rollback()
+                    return False
             seq = await sessions.next_seq(state.session_id)
             if state.regenerate:
                 await sessions.append_turn(state.session_id, seq, "assistant", answer)
@@ -261,3 +283,4 @@ class FreeChatService:
                 await sessions.append_turn(state.session_id, seq, "user", state.question)
                 await sessions.append_turn(state.session_id, seq + 1, "assistant", answer)
             await session.commit()
+            return True

@@ -202,13 +202,15 @@ class AssistantSessionRepository(ScopedRepository[AssistantSession]):
         )
         return list(reversed(result.all()))
 
-    async def last_completed_question(self, session_id: UUID) -> str | None:
-        """The newest question an assistant turn already answered, or None.
+    async def last_completed_question_turn(self, session_id: UUID) -> tuple[int, str] | None:
+        """The newest completed question's (seq, text), or None.
 
         The regenerate lookup, independent of any prompt window: the newest
         user turn older than the newest assistant turn. Scoped like
         :meth:`last_turns`, so another user's transcript answers None with
-        no completed pair to find.
+        no completed pair to find. The seq rides along so the done-path
+        write can prove under the lock that no newer question landed
+        while the regenerated answer streamed.
         """
         latest_assistant = await self.session.scalar(
             self._turns()
@@ -218,10 +220,9 @@ class AssistantSessionRepository(ScopedRepository[AssistantSession]):
         )
         if latest_assistant is None:
             return None
-        return await self.session.scalar(
-            select(AssistantTurn.text)
+        turn = await self.session.scalar(
+            self._turns()
             .where(
-                AssistantTurn.user_id == self.user_id,
                 AssistantTurn.session_id == session_id,
                 AssistantTurn.role == "user",
                 AssistantTurn.seq < latest_assistant.seq,
@@ -229,6 +230,30 @@ class AssistantSessionRepository(ScopedRepository[AssistantSession]):
             .order_by(AssistantTurn.seq.desc())
             .limit(1)
         )
+        if turn is None:
+            return None
+        return turn.seq, turn.text
+
+    async def last_completed_question(self, session_id: UUID) -> str | None:
+        """The newest question an assistant turn already answered, or None.
+
+        The text-only form of :meth:`last_completed_question_turn`, kept
+        for callers that need no seq.
+        """
+        turn = await self.last_completed_question_turn(session_id)
+        return turn[1] if turn is not None else None
+
+    async def newest_user_turn(self, session_id: UUID) -> tuple[int, str] | None:
+        """The newest user turn's (seq, text), or None, scoped to the user."""
+        turn = await self.session.scalar(
+            self._turns()
+            .where(AssistantTurn.session_id == session_id, AssistantTurn.role == "user")
+            .order_by(AssistantTurn.seq.desc())
+            .limit(1)
+        )
+        if turn is None:
+            return None
+        return turn.seq, turn.text
 
     async def next_seq(self, session_id: UUID) -> int:
         """The next free position, read inside the caller's locked transaction.

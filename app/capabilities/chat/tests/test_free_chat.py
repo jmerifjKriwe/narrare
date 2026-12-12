@@ -866,6 +866,66 @@ async def test_closing_mid_stream_then_finishing_writes_no_turns(
     assert turns == []
 
 
+async def test_regenerate_superseded_by_a_newer_question_writes_nothing_and_errors(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """(g) T0: a newer question pair landing mid-regenerate wins.
+
+    Q1A1 is stored; the regenerate provider blocks; a second lane writes
+    Q2A2 under the session lock meanwhile (another tab). On release the
+    regenerate must write nothing — appending then would misassociate its
+    answer under Q2 — and end with the order_mismatch error frame instead
+    of done. The provider call's audit row stands, as in the
+    closed-mid-stream case.
+    """
+    second_question = "Und wo war der Nebel?"
+    second_answer = "Der Nebel kam vom Meer."
+    await _seed_passage()
+    novel = await _seed_novel()
+    async with _client() as client:
+        session_id = await _open_free(client, novel.id)
+        first = await client.post(
+            f"/api/chat/sessions/{session_id}/turns/stream", json={"text": QUESTION}
+        )
+    assert first.status_code == 200
+    assert event_names(first.text)[-1] == "done"
+    provider = _BlockingProvider()
+    monkeypatch.setattr(freechat, "resolve_provider", _resolving(provider))
+    async with _client() as client:
+        task = asyncio.create_task(
+            client.post(f"/api/chat/sessions/{session_id}/turns/stream", json={"regenerate": True})
+        )
+        await asyncio.wait_for(provider.started.wait(), timeout=10)
+        async with Session() as session:
+            repo = AssistantSessionRepository(session, LOCAL_USER_ID)
+            locked = await repo.lock(session_id)
+            assert locked is not None
+            seq = await repo.next_seq(session_id)
+            await repo.append_turn(session_id, seq, "user", second_question)
+            await repo.append_turn(session_id, seq + 1, "assistant", second_answer)
+            await session.commit()
+        provider.release.set()
+        response = await asyncio.wait_for(task, timeout=10)
+        turns = await _stored_turns(client, session_id)
+
+    assert response.status_code == 200
+    names = event_names(response.text)
+    assert names[-1] == "error"
+    assert "done" not in names
+    assert _frames(response.text)[-1] == {"code": "order_mismatch"}
+    assert [(turn["seq"], turn["role"], turn["text"]) for turn in turns] == [
+        (1, "user", QUESTION),
+        (2, "assistant", PASSAGE),
+        (3, "user", second_question),
+        (4, "assistant", second_answer),
+    ]
+    rows = await _audit_rows()
+    assert [(row["prompt_key"], row["status"]) for row in rows] == [
+        ("chat.free-chat", "ok"),
+        ("chat.free-chat", "ok"),
+    ]
+
+
 async def test_an_empty_corpus_streams_with_empty_sources_and_stores() -> None:
     """(h) Review Focus 4: no passage — sources [], the answer still lands."""
     novel = await _seed_novel()
@@ -1075,14 +1135,16 @@ async def test_the_write_lane_passes_malformed_frames_through_and_stores_only_de
     stored: list[tuple[freechat._TurnRead, str]] = []  # pyright: ignore[reportPrivateUsage]
     service = FreeChatService.__new__(FreeChatService)
 
-    async def fake_store(state: freechat._TurnRead, answer: str) -> None:  # pyright: ignore[reportPrivateUsage]
+    async def fake_store(state: freechat._TurnRead, answer: str) -> bool:  # pyright: ignore[reportPrivateUsage]
         stored.append((state, answer))
+        return True
 
     monkeypatch.setattr(service, "_store_answer", fake_store)
     state = freechat._TurnRead(  # pyright: ignore[reportPrivateUsage]
         session_id=uuid4(),
         novel_id=uuid4(),
         question=QUESTION,
+        question_seq=None,
         regenerate=False,
         transcript="",
         novel_title="The Fog",
