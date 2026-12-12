@@ -213,40 +213,6 @@ def _require_small_gap(first: Locator, second: Locator, *, name: str, maximum: f
         raise SystemExit(f"{name}: {gap:.1f}px gap exceeds {maximum:.1f}px")
 
 
-def _require_unclipped(locator: Locator, *, name: str) -> None:
-    """Fail when an element's own content overflows its box.
-
-    A wrapped status badge is fine; a badge whose text runs past its padding
-    is not. The comparison is against the element's own scroll and client
-    boxes, so it catches truncation without reading the rendered pixels.
-    """
-    metrics = locator.evaluate(
-        """element => ({
-            scrollWidth: element.scrollWidth,
-            clientWidth: element.clientWidth,
-            scrollHeight: element.scrollHeight,
-            clientHeight: element.clientHeight,
-        })"""
-    )
-    if (
-        metrics["scrollWidth"] > metrics["clientWidth"] + 1
-        or metrics["scrollHeight"] > metrics["clientHeight"] + 1
-    ):
-        raise SystemExit(
-            f"{name}: content {metrics['scrollWidth']}x{metrics['scrollHeight']} overflows "
-            f"its {metrics['clientWidth']}x{metrics['clientHeight']} box"
-        )
-
-
-def _require_dock_badge(page: Page) -> None:
-    """The dock's status badge is painted, readable and not clipped."""
-    badge = page.get_by_test_id("dock-soon-badge")
-    expect(badge).to_be_visible()
-    expect(badge).to_have_text("Not available yet.")
-    _require_inside(badge, name="dock status badge")
-    _require_unclipped(badge, name="dock status badge")
-
-
 def _scroll_to_show_bottom(container: Locator, target: Locator, *, margin: float = 8) -> None:
     """Scroll a real container just enough that the target's bottom is inside."""
     box = target.bounding_box()
@@ -887,11 +853,11 @@ def _capture(
     # 20/21. The rebuilt workspace in the default light and the reader's
     #     stored dark: the same signal scene, so the pair is the same desk.
     open_chapter(writing_novel, signal_chapter, 2)
-    _require_dock_badge(page)
+    _require_inside(page.get_by_test_id("dock-cover"), name="dock cover card", top=TOP_BAR_HEIGHT)
     written.append(_shot(page, out, "20-workspace-rebuilt"))
     _set_theme(page, "dark")
     open_chapter(writing_novel, signal_chapter, 2)
-    _require_dock_badge(page)
+    _require_inside(page.get_by_test_id("dock-cover"), name="dock cover card", top=TOP_BAR_HEIGHT)
     written.append(_shot(page, out, "21-workspace-rebuilt-dark"))
 
     # 35. The short arrival scene with the continuation offered below the prose.
@@ -909,7 +875,6 @@ def _capture(
     expect(page.get_by_test_id("ghost-announcement")).not_to_be_empty()
     ghost = page.get_by_test_id("ghost-preview")
     ghost.scroll_into_view_if_needed()
-    _require_dock_badge(page)
     written.append(_shot(page, out, "35-workspace-continuation"))
 
     # 22. Zen: the prose alone. The clock pauses before the room mounts, so
@@ -991,17 +956,17 @@ def _capture(
     written.append(_shot(page, out, "28-settings-hub"))
 
     # 30. Prompts: the catalog and the selected prompt's editor. The page
-    #     scrolls its own main; the fifth card's bottom lands above the fold,
-    #     so all five cards stand complete rather than as a sliver.
+    #     scrolls its own main; the sixth card's bottom lands above the fold,
+    #     so the first and sixth cards stand complete rather than as a sliver.
     page.goto(f"{WEB}/settings/prompts")
     prompts = page.get_by_test_id("prompts-page")
     expect(prompts).to_be_visible()
     cards = page.get_by_test_id("prompt-card")
-    expect(cards).to_have_count(5)
+    expect(cards).to_have_count(6)
     expect(page.get_by_test_id("prompts-editor")).to_be_visible()
-    _scroll_to_show_bottom(prompts, cards.nth(4), margin=2)
+    _scroll_to_show_bottom(prompts, cards.nth(5), margin=2)
     _require_inside(cards.nth(0), name="first prompt card", top=TOP_BAR_HEIGHT)
-    _require_inside(cards.nth(4), name="fifth prompt card", top=TOP_BAR_HEIGHT)
+    _require_inside(cards.nth(5), name="sixth prompt card", top=TOP_BAR_HEIGHT)
     written.append(_shot(page, out, "30-prompts"))
 
     # 27. Causality: the seeded three-chapter chain with its one open gap,
