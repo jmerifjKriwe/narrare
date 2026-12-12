@@ -1065,11 +1065,7 @@ class WritingService:
         # delete, so the two writers queue on the chapter instead of each
         # holding a row the other needs — a delete's row lock against
         # planning's KEY SHARE is PostgreSQL's 40P01.
-        await self.session.execute(
-            select(Chapter.id)
-            .where(Chapter.id == chapter.id, Chapter.user_id == self.user_id)
-            .with_for_update()
-        )
+        await self.chapters.lock(chapter.id)
         old_body = await self.scenes.committed_body(scene_id)
         if old_body is None:
             raise NotFoundError
@@ -1156,11 +1152,7 @@ class WritingService:
         # SHARE, so a delete that locked the scene first and stamped the
         # chapter at commit would deadlock against it (40P01). With this lock
         # the delete waits at the chapter and lands after the save commits.
-        await self.session.execute(
-            select(Chapter.id)
-            .where(Chapter.id == chapter_id, Chapter.user_id == self.user_id)
-            .with_for_update()
-        )
+        await self.chapters.lock(chapter_id)
         removed_body = await self.scenes.committed_body(scene_id)
         (removed_words,) = await self.scenes.count_words(removed_body or "")
         result = await self.session.execute(

@@ -304,6 +304,17 @@ class ChapterRepository(ScopedRepository[Chapter]):
     async def get(self, chapter_id: UUID) -> Chapter | None:
         return await self.session.scalar(self.query().where(Chapter.id == chapter_id))
 
+    async def lock(self, chapter_id: UUID) -> None:
+        """Take one chapter row's ``FOR UPDATE`` lock for the transaction.
+
+        The scoped query keeps the owner predicate here rather than in the
+        service (rule 4). Callers take it after the book's lock and before any
+        scene row, the order planning's aggregate save holds — chapter first,
+        then the written scene's FK check — so the two writers queue instead
+        of deadlocking (40P01).
+        """
+        await self.session.scalar(self.query().where(Chapter.id == chapter_id).with_for_update())
+
     async def create(self, novel_id: UUID, title: str) -> Chapter:
         """Append a chapter at the next position and update its novel's timestamp.
 
