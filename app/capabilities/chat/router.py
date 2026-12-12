@@ -19,6 +19,7 @@ from app.capabilities.chat.schemas import (
     EmbeddingMismatchRead,
     FreeTurnCreate,
     InterviewNotConfiguredBody,
+    InterviewOpenRefusalBody,
     InterviewValidationBody,
     ProviderRefusalBody,
     SessionClosedBody,
@@ -216,7 +217,13 @@ async def ask(
     "/sessions",
     status_code=201,
     response_model=SessionRead,
-    responses={404: {"model": SessionNotFoundBody, "description": "Novel not found"}},
+    responses={
+        404: {"model": SessionNotFoundBody, "description": "Novel not found"},
+        422: {
+            "model": InterviewOpenRefusalBody | InterviewValidationBody,
+            "description": "A framework field list, or a coded mode/type refusal",
+        },
+    },
 )
 async def open_session(payload: SessionCreate, service: InterviewServiceDep) -> SessionRead:
     """Open an interview: mode, type, novel and any target decide; a coded 404 or 422."""
@@ -227,7 +234,17 @@ async def open_session(payload: SessionCreate, service: InterviewServiceDep) -> 
     return SessionRead.model_validate(session)
 
 
-@router.get("/sessions", response_model=SessionList)
+@router.get(
+    "/sessions",
+    response_model=SessionList,
+    responses={
+        404: {"model": SessionNotFoundBody, "description": "Novel not found"},
+        422: {
+            "model": InterviewOpenRefusalBody | InterviewValidationBody,
+            "description": "A framework field list, or a coded mode refusal",
+        },
+    },
+)
 async def list_sessions(
     novel_id: UUID, service: InterviewServiceDep, mode: str | None = None
 ) -> SessionList:

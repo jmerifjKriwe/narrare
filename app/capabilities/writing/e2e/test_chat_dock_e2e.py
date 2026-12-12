@@ -129,7 +129,7 @@ def test_the_door_streams_sources_above_then_lands_them_below(page: Page, instal
 
     _open_workspace(page, novel_id)
     expect(page.get_by_role("button", name=t("knowledge.dockTitle"))).to_be_visible()
-    expect(page.get_by_role("button", name=t("writing.dockTitle"))).to_be_visible()
+    expect(page.get_by_role("button", name=t("writing.narratrixDockTitle"))).to_be_visible()
     expect(page.get_by_test_id("dock-soon-badge")).to_have_count(0)
 
     log = _open_chat(page)
@@ -254,7 +254,7 @@ def test_background_tab_switch_and_hide_keep_the_stream_running(
 
     page.get_by_role("button", name=t("knowledge.dockTitle")).click()
     expect(page.get_by_test_id(LOG)).to_have_count(0)
-    page.get_by_role("button", name=t("writing.dockTitle")).click()
+    page.get_by_role("button", name=t("writing.narratrixDockTitle")).click()
     expect(page.get_by_test_id(LOG)).to_be_visible()
     expect(page.get_by_role("button", name=re.compile(t("writing.chat.stop")))).to_be_visible(
         timeout=15_000

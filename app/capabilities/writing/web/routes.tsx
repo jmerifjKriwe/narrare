@@ -19,6 +19,10 @@ const ChatDock = lazy(async () => {
   const face = await import("./chat/ChatDock");
   return { default: face.ChatDock };
 });
+const LoreGraphDock = lazy(async () => {
+  const panel = await import("./LoreGraphDock");
+  return { default: panel.LoreGraphDock };
+});
 
 /**
  * The one fact the shelf's door reads: whether this instance has been set
@@ -66,6 +70,34 @@ const novelRoute = createRoute({
   component: WorkspacePage,
 });
 
+// The dock convention (scripts/generate_capabilities.py): the host
+// capability may itself export a dock — factories, never an import of the
+// workspace route (rule 1); the generated table passes the workspace route
+// in, the one place the two sides meet. Path "lore" mounts the Lore &
+// Graph face in this workspace's own dock column (#870); path "narratrix"
+// mounts the free chat beside it. The generated dock registry picks one
+// row per factory up from this export alone, beside the knowledge
+// capability's own dock. The `entity` search param is the lore face's
+// selection — a neighbour chip rewrites it, nothing local does.
+export const dockRoutes = [
+  <Parent extends AnyRoute>(parent: Parent) =>
+    createRoute({
+      getParentRoute: () => parent,
+      path: "lore",
+      validateSearch: (search: Record<string, unknown>): { entity?: string } => {
+        const entity = search.entity;
+        return typeof entity === "string" && entity !== "" ? { entity } : {};
+      },
+      component: LoreGraphDock,
+    }),
+  <Parent extends AnyRoute>(parent: Parent) =>
+    createRoute({
+      getParentRoute: () => parent,
+      path: "narratrix",
+      component: ChatDock,
+    }),
+] as const;
+
 // The capability route contract: every route this capability mounts under the
 // shell root, as a const tuple. The generated table (web/lib/generated/
 // routes.ts) imports this array; a capability without this file mounts
@@ -75,19 +107,6 @@ const novelRoute = createRoute({
 // (a `Route[]` annotation or satisfies) degrades createRoute's inference to
 // `any` paths, and with it the router's checked `to=` props.
 export const routes = [homeRoute, novelRoute] as const;
-
-// The dock convention (mirror knowledge's export): the generated dock
-// registry reads exactly one path literal from this export and parents
-// the factory at the workspace route. Path "narratrix" under
-// /novels/$novelId mounts the free chat in the workspace's dock column.
-export const dockRoutes = [
-  <Parent extends AnyRoute>(parent: Parent) =>
-    createRoute({
-      getParentRoute: () => parent,
-      path: "narratrix",
-      component: ChatDock,
-    }),
-] as const;
 
 // The workspace convention (scripts/generate_capabilities.py): the shell's
 // chrome reads the route id from the generated leaf (web/lib/generated/

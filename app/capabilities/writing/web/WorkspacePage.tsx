@@ -552,7 +552,9 @@ export function WorkspacePage() {
   const childMatches = useChildMatches();
   const chatActiveRef = useRef(false);
   chatActiveRef.current = childMatches.some(
-    (match) => match.routeId === docks.find((dock) => dock.id === "writing")?.path,
+    (match) =>
+      match.routeId ===
+      docks.find((dock) => dock.titleKey === "writing.narratrixDockTitle")?.path,
   );
   useEffect(() => {
     function onChatKey(event: KeyboardEvent) {
@@ -565,13 +567,15 @@ export function WorkspacePage() {
         ? event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey
         : event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey;
       if (!chord || event.key.toLowerCase() !== "j") return;
-      const writingDock = docks.find((dock) => dock.id === "writing");
-      if (!writingDock) return;
+      const narratrixDock = docks.find(
+        (dock) => dock.titleKey === "writing.narratrixDockTitle",
+      );
+      if (!narratrixDock) return;
       event.preventDefault();
       void navigate(
         chatActiveRef.current
           ? { to: "/novels/$novelId", params: { novelId } }
-          : { to: writingDock.path, params: { novelId } },
+          : { to: narratrixDock.path, params: { novelId } },
       );
     }
     document.addEventListener("keydown", onChatKey);
@@ -1215,7 +1219,7 @@ export function WorkspacePage() {
               </div>
               <div className="flex min-h-0 flex-1 lg:h-full">
                 <ChatHost key={novelId} novelId={novelId}>
-                  <InspectorDock novel={novel.data} />
+                  <InspectorDock novel={novel.data} entry={activeEntry ?? undefined} />
                 </ChatHost>
               </div>
             </div>

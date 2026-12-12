@@ -220,7 +220,7 @@ export function ChatDockView({ controller, onHide }: { controller: ChatControlle
   return (
     <div data-testid="chat-dock" className="flex h-full min-h-0 flex-1 flex-col">
       <div className="flex h-11 shrink-0 items-center justify-between border-b border-rule px-3">
-        <h2 className="text-label font-semibold text-foreground">{t("writing.dockTitle")}</h2>
+        <h2 className="text-label font-semibold text-foreground">{t("writing.narratrixDockTitle")}</h2>
         <div className="flex items-center gap-1">
           <button
             type="button"
