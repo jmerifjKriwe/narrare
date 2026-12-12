@@ -485,6 +485,13 @@ export function useFreeChat(novelId: string): ChatController {
     sessionsFailed: sessions.isError && sessions.data === undefined,
     retrySessions,
     ended,
+    // The sink rides ChatHost's merge, never this hook (stage 2, spec
+    // 8.2.4): inert until a host binds the page-owned controller.
+    sinkStanding: false,
+    sinkCanInsert: false,
+    sinkCanReplace: false,
+    sinkInsertAtCursor: () => undefined,
+    sinkReplaceSelection: () => undefined,
   };
   return controller_value;
 }
