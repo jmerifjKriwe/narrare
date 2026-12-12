@@ -122,7 +122,7 @@ roadmap's design-debt section.
 | Sourced answer (CHAT-001) | One question, answered from the manuscript, with its passages | `backend` | `1` |
 | Entity interview (KB-002) | A guided conversation that proposes an entity, reviewed before saving | `live` | `1` |
 | Conversation with history | A running exchange that survives a reload, with stop and regenerate | `live` | `1` |
-| Chat in the workspace | The dock next to the prose, with the passages it used, and insert or replace | `designed` | `1` |
+| Chat in the workspace | The dock next to the prose, with the passages it used, and insert or replace | `live` | `1` |
 | Entity sparring | Talk to a character, in their voice, about the scene | `designed` | `3` |
 | Dialogue coach (ASSIST-004) | A session that sharpens subtext and flow in dialogue | `idea` | `3` |
 

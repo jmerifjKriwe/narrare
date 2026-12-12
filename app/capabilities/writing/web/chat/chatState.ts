@@ -84,6 +84,19 @@ export interface ChatController {
   sessionsFailed: boolean;
   retrySessions: () => void;
   ended: boolean;
+  /** A sink proposal stands somewhere in the prose (stage 2, spec 8.1):
+   *  the whole actions row stands down while one does — one proposal
+   *  ever, so no second door and no regenerate can strand it. */
+  sinkStanding: boolean;
+  /** The two drawn doors' faces (spec 8.7's predicate, read live): insert
+   *  needs a live editable editor outside both locks; replace needs a
+   *  non-empty selection besides. */
+  sinkCanInsert: boolean;
+  sinkCanReplace: boolean;
+  /** The sink doors (spec 8.2.4): the stored turn's text rides the click;
+   *  ChatHost binds them to the page-owned sink controller. */
+  sinkInsertAtCursor: (text: string) => void;
+  sinkReplaceSelection: (text: string) => void;
 }
 
 /** What one failure code draws (spec §8.8): its sentence, whether the
