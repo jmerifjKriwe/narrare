@@ -300,14 +300,28 @@ function buildSinkGhostDOM(view: EditorView, proposal: SinkProposal): HTMLElemen
     wrap.setAttribute("data-testid", "sink-ghost");
     wrap.setAttribute("contenteditable", "false");
     if (blocks.length > 1) {
-      // Preview-only (acceptance bytes unchanged): interior paragraph
-      // boundaries stand as block paragraphs with the prose gap, never
-      // the collapsed <br> a single-paragraph hard break uses — the
-      // first block still joins the surrounding prose inline at the
-      // caret. A lone paragraph keeps the inline join below.
+      // Preview-only (acceptance bytes unchanged), preview == accept
+      // shaping (spec 8.3/8.4): acceptance splices the answer open-slice
+      // (1,1), so the FIRST paragraph merges inline into the caret's
+      // paragraph and the LAST merges inline into the suffix paragraph
+      // ("Zwei.Nebel" in one paragraph) — the preview must end the same
+      // way or the suffix falls onto its own line. So: first block
+      // inline at the caret; interior blocks as block <p>s with the
+      // prose gap (never the collapsed <br> a single-paragraph hard
+      // break uses); the last block unwrapped inline like the first,
+      // preceded by an empty block spacer carrying the paragraph gap
+      // the accepted adjacent paragraphs carry. A lone paragraph keeps
+      // the inline join below.
       wrap.className += " [&_p]:mt-6";
       blocks.forEach((block, index) => {
         if (index === 0) {
+          serializer.serializeFragment(block.content, { document: doc }, wrap);
+        } else if (index === blocks.length - 1) {
+          const gap = doc.createElement("div");
+          gap.className = "mt-6 h-0";
+          gap.setAttribute("data-sink-ghost-gap", "");
+          gap.setAttribute("aria-hidden", "true");
+          wrap.appendChild(gap);
           serializer.serializeFragment(block.content, { document: doc }, wrap);
         } else {
           wrap.appendChild(serializer.serializeNode(block, { document: doc }));

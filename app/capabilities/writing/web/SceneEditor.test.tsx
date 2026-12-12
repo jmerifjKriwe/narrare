@@ -2665,7 +2665,7 @@ describe("the sink proposal preview — doc-untouched ghost, exact reject (stage
     expect(sceneTextFromDoc(editor.getJSON())).toBe(SINK_BODY);
   });
 
-  it("a multi-paragraph insert previews a block paragraph boundary, not a collapsed break", async () => {
+  it("a two-paragraph insert ends inline like acceptance — last segment unwrapped, gap spacer before it, no <br>", async () => {
     let instance: Editor | null = null;
     let stand: ((proposal: SinkProposal | null) => void) | undefined;
     render(
@@ -2682,15 +2682,89 @@ describe("the sink proposal preview — doc-untouched ghost, exact reject (stage
     const editor = await editorOf(() => instance);
     const caret = textPosition(editor, "Nebel") - 1;
     act(() => {
-      stand?.(sinkProposal(caret, caret, "insert", "One.\n\nTwo."));
+      stand?.(sinkProposal(caret, caret, "insert", "Eins.\n\nZwei."));
     });
     const ghost = await screen.findByTestId("sink-ghost");
-    // The acceptance creates a real paragraph gap; the preview shows a
-    // block-level paragraph boundary for it (never <br>-only).
-    const block = ghost.querySelector("p");
-    expect(block?.textContent).toBe("Two.");
+    // Preview == accept shaping (spec 8.3/8.4): the open-slice (1,1)
+    // accept merges the last answer paragraph INTO the suffix paragraph
+    // inline ("Zwei.Nebel" in one paragraph, pinned in the accept
+    // matrix), so the preview's last block is unwrapped inline — never
+    // a trailing <p>, which would push the suffix onto its own line —
+    // and the paragraph gap before it is a block-level spacer, not a
+    // <br> joining p1 to p2.
+    expect(ghost.querySelector("p")).toBeNull();
     expect(ghost.querySelectorAll("br")).toHaveLength(0);
-    expect(ghost.textContent).toContain("One.");
+    expect(ghost.textContent).toContain("Eins.");
+    expect(ghost.textContent).toContain("Zwei.");
+    const gap = ghost.querySelector("[data-sink-ghost-gap]");
+    expect(gap).not.toBeNull();
+    expect(gap?.tagName).toBe("DIV");
+    expect(gap?.className).toContain("mt-6");
+    // DOM order inside the ghost: p1 inline content, then the gap
+    // spacer, then p2's inline content ending the ghost — so the
+    // suffix scene text after the widget flows on p2's line.
+    const children = [...ghost.childNodes];
+    const gapIndex = children.indexOf(gap as ChildNode);
+    expect(gapIndex).toBeGreaterThan(0);
+    const textBeforeGap = children
+      .slice(0, gapIndex)
+      .map((node) => node.textContent ?? "")
+      .join("");
+    const textAfterGap = children
+      .slice(gapIndex + 1)
+      .map((node) => node.textContent ?? "")
+      .join("");
+    expect(textBeforeGap).toBe("Eins.");
+    expect(textAfterGap).toBe("Zwei.");
+    // The ghost ends with inline content (its last child is not a
+    // block wrapping p2): the suffix after the widget shares p2's line.
+    const lastChild = children[children.length - 1];
+    expect(lastChild.nodeName).not.toBe("P");
+    expect(lastChild.nodeName).not.toBe("DIV");
+    expect(sceneTextFromDoc(editor.getJSON())).toBe(SINK_BODY);
+  });
+
+  it("a three-paragraph insert previews the interior as <p> and the last block inline", async () => {
+    let instance: Editor | null = null;
+    let stand: ((proposal: SinkProposal | null) => void) | undefined;
+    render(
+      <SinkHarness
+        onStand={(set) => {
+          stand = set;
+        }}
+        onReady={(editor) => {
+          instance = editor;
+        }}
+      />,
+    );
+    await screen.findByRole("textbox");
+    const editor = await editorOf(() => instance);
+    const caret = textPosition(editor, "Nebel") - 1;
+    act(() => {
+      stand?.(sinkProposal(caret, caret, "insert", "Eins.\n\nMitte.\n\nZwei."));
+    });
+    const ghost = await screen.findByTestId("sink-ghost");
+    // Only the interior paragraph is a block <p>; the last paragraph
+    // stands unwrapped inline (it merges into the suffix on accept),
+    // with the block gap spacer between the interior <p> and it.
+    const paragraphs = ghost.querySelectorAll("p");
+    expect(paragraphs).toHaveLength(1);
+    expect(paragraphs[0].textContent).toBe("Mitte.");
+    expect(ghost.querySelectorAll("br")).toHaveLength(0);
+    const gap = ghost.querySelector("[data-sink-ghost-gap]");
+    expect(gap).not.toBeNull();
+    expect(gap?.tagName).toBe("DIV");
+    const children = [...ghost.childNodes];
+    const gapIndex = children.indexOf(gap as ChildNode);
+    const interiorIndex = children.indexOf(paragraphs[0]);
+    expect(interiorIndex).toBeGreaterThan(0);
+    expect(gapIndex).toBeGreaterThan(interiorIndex);
+    const textAfterGap = children
+      .slice(gapIndex + 1)
+      .map((node) => node.textContent ?? "")
+      .join("");
+    expect(textAfterGap).toBe("Zwei.");
+    expect(ghost.textContent).toContain("Eins.");
     expect(sceneTextFromDoc(editor.getJSON())).toBe(SINK_BODY);
   });
 
