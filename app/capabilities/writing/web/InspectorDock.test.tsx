@@ -27,6 +27,8 @@
  * path standing in for the capability face (the face itself is pinned
  * in its own capability's tests).
  */
+import { useEffect, useState } from "react";
+
 import { QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, configure, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 
@@ -168,11 +170,32 @@ let findingQueue: Finding[];
  *  badge's findings read (the shell's seam, the workspace's own). */
 const harnessRoot = createRootRoute({ component: () => <Outlet /> });
 
-async function renderDock(novel: Novel = novelRow(), entry?: string, sceneEntry?: SceneEntry) {
+/** A holder the entry-change test drives: mutate current, then rerender. */
+type EntryHolder = {
+  current: SceneEntry | undefined;
+  rerender: (() => void) | undefined;
+};
+
+async function renderDock(
+  novel: Novel = novelRow(),
+  entry?: string,
+  sceneEntry?: SceneEntry,
+  entryHolder?: EntryHolder,
+) {
   const workspace = createRoute({
     getParentRoute: () => harnessRoot,
     path: "/novels/$novelId",
-    component: () => <InspectorDock novel={novel} entry={sceneEntry} />,
+    component: () => {
+      const [liveEntry, setLiveEntry] = useState(entryHolder?.current ?? sceneEntry);
+      useEffect(() => {
+        if (entryHolder !== undefined) {
+          entryHolder.rerender = () => setLiveEntry(entryHolder.current);
+        }
+      });
+      return (
+        <InspectorDock novel={novel} entry={entryHolder !== undefined ? liveEntry : sceneEntry} />
+      );
+    },
   });
   const dockChildren = docks.map((dock) =>
     createRoute({
@@ -180,6 +203,16 @@ async function renderDock(novel: Novel = novelRow(), entry?: string, sceneEntry?
       // The registry's path is the full route id under the root; the
       // child's own segment is its last piece.
       path: dock.path.split("/").pop() as string,
+      // The lore child's own search (entity + scene), mirrored tolerantly
+      // the way the production route validates it.
+      validateSearch: (search: Record<string, unknown>): { entity?: string; scene?: string } => {
+        const entity = search.entity;
+        const scene = search.scene;
+        return {
+          ...(typeof entity === "string" && entity !== "" ? { entity } : {}),
+          ...(typeof scene === "string" && scene !== "" ? { scene } : {}),
+        };
+      },
       component: () => <div data-testid="dock-face-marker">{dock.id} face</div>,
     }),
   );
@@ -517,6 +550,32 @@ describe("the Lore & Graph tab — the registry's second row (#870)", () => {
     expect(tab.getAttribute("aria-pressed")).toBe("false");
   });
 
+  it("opening the Lore & Graph tab carries the active entry's scene in the search param", async () => {
+    const router = await renderDock(novelRow(), undefined, K1S2);
+    const group = screen.getByRole("group", { name: de["writing.workspace.dock.tabs"] });
+    fireEvent.click(within(group).getByRole("button", { name: de["writing.dockTitle"] }));
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe(`/novels/${novelRow().id}/lore`),
+    );
+    await waitFor(() => expect(router.state.location.search).toEqual({ scene: K1S2.scene.id }));
+  });
+
+  it("changing the active entry while lore is open rewrites the scene param, preserving entity", async () => {
+    const other: SceneEntry = { chapter: chapterRow(), scene: sceneRow({ id: "s3", position: 3 }) };
+    const holder: EntryHolder = { current: K1S2, rerender: undefined };
+    const router = await renderDock(
+      novelRow(),
+      `/novels/${novelRow().id}/lore?entity=e-station&scene=${K1S2.scene.id}`,
+      undefined,
+      holder,
+    );
+    expect(await screen.findByText("writing face")).toBeTruthy();
+    holder.current = other;
+    holder.rerender?.();
+    await waitFor(() =>
+      expect(router.state.location.search).toEqual({ entity: "e-station", scene: other.scene.id }),
+    );
+  });
   it("the shared context line names the active scene above the tabs — K1-S2 written out", async () => {
     await renderDock(novelRow(), undefined, K1S2);
     const line = screen.getByTestId("dock-context-line");

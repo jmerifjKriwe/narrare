@@ -36,6 +36,8 @@ export type RemapRead = components["schemas"]["RemapRead"];
 export type SceneUpsert = components["schemas"]["SceneUpsert"];
 export type KnowledgeDocument = components["schemas"]["DocumentRead"];
 export type Hit = components["schemas"]["SearchHit"];
+export type ScenePassage = components["schemas"]["ScenePassageRead"];
+export type Chunk = components["schemas"]["ChunkRead"];
 export type Job = components["schemas"]["JobRead"];
 /** One task's effective tier (the settings page's task face reads it):
  *  `kind` names the serving adapter — `fake` is the local driver, `audit`

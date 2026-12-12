@@ -79,9 +79,13 @@ export const dockRoutes = [
     createRoute({
       getParentRoute: () => parent,
       path: "lore",
-      validateSearch: (search: Record<string, unknown>): { entity?: string } => {
+      validateSearch: (search: Record<string, unknown>): { entity?: string; scene?: string } => {
         const entity = search.entity;
-        return typeof entity === "string" && entity !== "" ? { entity } : {};
+        const scene = search.scene;
+        return {
+          ...(typeof entity === "string" && entity !== "" ? { entity } : {}),
+          ...(typeof scene === "string" && scene !== "" ? { scene } : {}),
+        };
       },
       component: LoreGraphDock,
     }),
