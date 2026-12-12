@@ -16,10 +16,10 @@ The structure switcher offers the shapes Narrare knows: **Three-Act (Default)**,
 ### Scenes
 
 - Each chapter card ("Chapter {position}") counts the chapter's written scenes (and its words) and shows how many of them have a plan (**{planned} of {written} planned**); plans that link no written scene are counted as **{count} plans without a scene**. **Add a scene to chapter {position}** plans a scene that does not exist yet.
-- A scene's stage assignment is saved as you set it. The card's status names the chapter's planning state: **No scenes**, **Planned** (plans but no written scene), **No plan** (written scenes, none linked to a plan), **On track**, **Completed**, or **Deviated** when the chapter sits off its suggested stage.
+- A scene's stage assignment is saved as you set it. The card's status names the chapter's planning state, first match winning: **No scenes** (no written scenes and no plans), **Planned** (plans but no written scene), **No plan** (written scenes, none linked to a plan), **Deviated** (a hand-set stage off the suggestion), **Completed** (every plan complete and the chapter has words), otherwise **On track**. Because the first match wins, a chapter off its suggested stage whose written scenes have no linked plan reads **No plan**, not **Deviated**.
 - The scene drill-in lists the chapter's written scenes in the manuscript's order, each with its plan. A written scene without a plan stands as **Not planned** and can be turned into a plan or linked to an existing planned-only plan; planned-only plans follow the written scenes marked **Planned, not yet written**. Opening one scene shows it in full: its **Conflict**, its position in the chain, and its status. **Beats** collects the scene's beats — one beat per entry, committed with Enter or a comma.
 - A linked scene can be unlinked; a link the one-time migration paired is badged **Linked automatically**, and **Confirm the link** makes it the writer's own.
-- Editing a scene's title or notes is a dialog of its own; removing a planned scene asks before “{title}” disappears from the chapter.
+- Editing a scene is a dialog of its own: a linked scene shows the manuscript's title with the field locked, so the title is not editable here and saving never writes the manuscript title into the plan; an unlinked plan edits its own title and notes. Removing a linked plan asks before the plan row disappears from the chapter — the written scene stays in the chapter, now unplanned, because the link is removed, not the scene.
 
 ### When a chapter changed elsewhere
 
