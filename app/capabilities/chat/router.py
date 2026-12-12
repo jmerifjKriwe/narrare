@@ -6,14 +6,11 @@ from logging import getLogger
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.capabilities.chat.freechat import FreeChatService
-from app.capabilities.chat.interviews import (
-    InterviewRefusalError,
-    InterviewService,
-)
+from app.capabilities.chat.interviews import InterviewService
 from app.capabilities.chat.schemas import (
     ChatRequest,
     EmbeddingMismatchRead,
@@ -37,7 +34,7 @@ from app.capabilities.chat.service import ChatService
 from app.kernel.auth import current_user_id
 from app.kernel.db.session import get_session
 from app.kernel.embeddings import EmbeddingProvider, get_embedding_provider
-from app.kernel.errors import ErrorCode, NotConfiguredError, coded, coded_detail
+from app.kernel.errors import ErrorCode, NotConfiguredError
 from app.kernel.llm.audit import audited_stream
 from app.kernel.llm.contract import CompletionRequest
 from app.kernel.llm.resolution import AiDisabled, ResolvedProvider, resolve_provider
@@ -47,7 +44,7 @@ from app.kernel.llm.streaming import (
     error_events,
 )
 from app.kernel.prompts import PromptRenderError
-from app.kernel.retrieval import EmbeddingMismatchError, Passage
+from app.kernel.retrieval import Passage
 from app.kernel.secrets import KeyUnavailableError
 
 router = APIRouter(prefix="/api/chat", tags=["chat"])
@@ -85,11 +82,6 @@ def _free_chat_service(
 
 
 FreeChatServiceDep = Annotated[FreeChatService, Depends(_free_chat_service)]
-
-
-def _refusal(error: InterviewRefusalError) -> HTTPException:
-    """The coded refusal: a code the surfaces localize and its sentence."""
-    return HTTPException(status_code=error.status, detail=coded_detail(error.code, str(error)))
 
 
 def _events(
@@ -158,12 +150,6 @@ async def ask(
             media_type="text/event-stream",
             headers=SSE_HEADERS,
         )
-    except EmbeddingMismatchError as error:
-        # A dict, not a sentence: the UI localizes this error and needs a code.
-        raise HTTPException(
-            status_code=409,
-            detail=coded(ErrorCode.EMBEDDING_MISMATCH, stored=error.stored, found=error.found),
-        ) from None
     except PromptRenderError:
         # A prompt the effective chain refuses (an override that cannot render)
         # ends the stream the way the lost key below does: the one coded error
@@ -227,10 +213,7 @@ async def ask(
 )
 async def open_session(payload: SessionCreate, service: InterviewServiceDep) -> SessionRead:
     """Open an interview: mode, type, novel and any target decide; a coded 404 or 422."""
-    try:
-        session = await service.open_session(payload)
-    except InterviewRefusalError as error:
-        raise _refusal(error) from None
+    session = await service.open_session(payload)
     return SessionRead.model_validate(session)
 
 
@@ -255,10 +238,7 @@ async def list_sessions(
     conversations); no mode lists every mode's rows, and an unknown mode
     answers the coded 422.
     """
-    try:
-        sessions = await service.list_sessions(novel_id, mode)
-    except InterviewRefusalError as error:
-        raise _refusal(error) from None
+    sessions = await service.list_sessions(novel_id, mode)
     return SessionList(items=[SessionSummary.model_validate(session) for session in sessions])
 
 
@@ -269,10 +249,7 @@ async def list_sessions(
 )
 async def read_session(session_id: UUID, service: InterviewServiceDep) -> SessionDetail:
     """The session with its transcript, up to ``TRANSCRIPT_READ_LIMIT`` turns, oldest first."""
-    try:
-        session = await service.read_session(session_id)
-    except InterviewRefusalError as error:
-        raise _refusal(error) from None
+    session = await service.read_session(session_id)
     return SessionDetail.model_validate(session)
 
 
@@ -299,14 +276,7 @@ async def take_turn(
     session_id: UUID, payload: TurnCreate, service: InterviewServiceDep
 ) -> TurnReadback:
     """Take one turn; the refusal names why nothing (or only the marks) moved."""
-    try:
-        return await service.take_turn(session_id, payload)
-    except NotConfiguredError as error:
-        # No language model serves the turn: a 409 with the code the surface
-        # localizes, not the generic provider-unavailable 502.
-        raise HTTPException(status_code=409, detail=error.payload()) from None
-    except InterviewRefusalError as error:
-        raise _refusal(error) from None
+    return await service.take_turn(session_id, payload)
 
 
 @router.post(
@@ -340,15 +310,7 @@ async def stream_free_turn(
     session_id: UUID, payload: FreeTurnCreate, service: FreeChatServiceDep, user_id: UserDep
 ) -> FinalizingStreamingResponse:
     """Stream one free-chat turn; the refusals before the stream opens stay JSON."""
-    try:
-        events = await service.stream_turn(session_id, payload)
-    except EmbeddingMismatchError as error:
-        raise HTTPException(
-            status_code=409,
-            detail=coded(ErrorCode.EMBEDDING_MISMATCH, stored=error.stored, found=error.found),
-        ) from None
-    except InterviewRefusalError as error:
-        raise _refusal(error) from None
+    events = await service.stream_turn(session_id, payload)
     return FinalizingStreamingResponse(
         events,
         media_type="text/event-stream",
@@ -366,8 +328,5 @@ async def stream_free_turn(
 )
 async def close_session(session_id: UUID, service: InterviewServiceDep) -> SessionRead:
     """End the interview; closing an already closed session answers it unchanged."""
-    try:
-        session = await service.close_session(session_id)
-    except InterviewRefusalError as error:
-        raise _refusal(error) from None
+    session = await service.close_session(session_id)
     return SessionRead.model_validate(session)

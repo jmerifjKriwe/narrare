@@ -2,12 +2,17 @@
 
 The wire's failures carry ``{"detail": {"code": …, "detail": …}}`` — a code
 the UI names in its own words and a sentence for the log and the curious.
-The kernel owns the shape and the one closed list of codes; every router
-raises its own ``HTTPException`` with it, so the kernel imports no web
-framework.
+The kernel owns the error base classes (``DomainError``/``CodedError``),
+the wire-shape builders and the one closed list of codes, and imports no
+web framework: ``app/api/error_handlers.py`` turns any ``DomainError``
+into a ``JSONResponse``.
 """
 
 from enum import StrEnum
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Sequence
 
 
 class ErrorCode(StrEnum):
@@ -55,7 +60,42 @@ class ErrorCode(StrEnum):
     UNKNOWN = "unknown"
 
 
-class NotConfiguredError(Exception):
+class DomainError(Exception):
+    """Base class for domain failures that map directly to an HTTP response.
+
+    Subclasses declare ``status`` as an int class attribute (or override it as
+    a property when the status depends on instance state, e.g. 404 vs. 422).
+    """
+
+    status: int = 500  # concrete subclasses must declare an explicit 4xx/5xx status
+
+    @property
+    def headers(self) -> dict[str, str] | None:
+        return None
+
+    def response_detail(self) -> object:
+        return str(self)
+
+    def response_body(self) -> dict[str, object]:
+        return {"detail": self.response_detail()}
+
+
+class CodedError(DomainError):
+    """A DomainError whose wire detail carries a closed ErrorCode."""
+
+    code: ErrorCode
+
+    def payload(self) -> dict[str, object]:
+        detail = str(self)
+        if detail:
+            return coded_detail(self.code, detail)
+        return coded(self.code)
+
+    def response_detail(self) -> dict[str, object]:
+        return self.payload()
+
+
+class NotConfiguredError(CodedError):
     """No provider serves this task's surface: the missing model, by name.
 
     ``code`` is the wire code the surface answers with —
@@ -68,6 +108,8 @@ class NotConfiguredError(Exception):
     as the 409 payload does; a job lane that records the handler's failure
     still carries the name it renders, not a traceback sentence.
     """
+
+    status = 409
 
     def __init__(self, code: ErrorCode, detail: str = "") -> None:
         self.code = code
@@ -111,6 +153,22 @@ def coded_detail(
         payload["field"] = field
     payload.update(facts)
     return payload
+
+
+def field_refusal_detail(
+    fields: Sequence[str],
+    message_for: Callable[[str], str],
+    type_for: Callable[[str], str] | None = None,
+) -> list[dict[str, object]]:
+    """Build the FastAPI-shaped 422 field-error list shared by refusal errors."""
+    return [
+        {
+            "loc": ["body", field],
+            "msg": message_for(field),
+            "type": type_for(field) if type_for is not None else "value_error",
+        }
+        for field in fields
+    ]
 
 
 CLEARTEXT_REFUSAL_TYPE = "value_error.cleartext_refused"

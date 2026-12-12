@@ -126,9 +126,15 @@ async def _entities(novel_id: UUID, count: int) -> None:
         await session.commit()
 
 
-async def _passage(title: str, passage: str) -> None:
-    """One document and chunk in the user's knowledge base, chat's own seed."""
-    [vector] = await FakeEmbeddingProvider().embed([passage])
+async def _passage(title: str, passage: str, *, width: int | None = None) -> None:
+    """One document and chunk in the user's knowledge base, chat's own seed.
+
+    ``width`` seeds the corpus at another model's width instead of the
+    configured fake's, for the width-switch refusal below."""
+    if width is None:
+        [vector] = await FakeEmbeddingProvider().embed([passage])
+    else:
+        vector = [0.25] * width
     async with Session() as session:
         document = Document(user_id=LOCAL_USER_ID, title=title, embedding_width=len(vector))
         session.add(document)
@@ -828,8 +834,12 @@ async def test_no_manuscript_context_is_a_named_409() -> None:
     async with _client() as client:
         response = await client.post(f"/api/prompts/{CONTINUATION}/live-test")
         assert response.status_code == 409, response.text
-        body = response.json()["detail"]
-        assert body["code"] == "no-context"
+        assert response.json() == {
+            "detail": {
+                "code": "no-context",
+                "detail": "no scene to continue yet — write a scene first",
+            }
+        }
         assert await _audit_rows() == []
 
         # The refused call consumed no rate-limit window either.
@@ -838,6 +848,21 @@ async def test_no_manuscript_context_is_a_named_409() -> None:
         await _scene(chapter, "Der Hafen lag im Dunkel.")
         allowed = await client.post(f"/api/prompts/{CONTINUATION}/live-test")
         assert allowed.status_code == 200, allowed.text
+
+
+async def test_a_live_test_with_a_width_switch_is_the_coded_409() -> None:
+    """Chat's assembly embeds against a corpus seeded at another width: the
+    configured fake answers at 384, the corpus sits at 768, and the 409
+    carries the canonical stored/found facts, no sentence."""
+    await _passage("Notizen", PASSAGE, width=768)
+    async with _client() as client:
+        response = await client.post(f"/api/prompts/{CHAT}/live-test")
+
+    assert response.status_code == 409, response.text
+    assert response.json() == {
+        "detail": {"code": "embedding-mismatch", "stored": 768, "found": 384}
+    }
+    assert await _audit_rows() == []
 
 
 async def test_the_second_immediate_call_is_refused_with_the_wait() -> None:
@@ -906,7 +931,7 @@ async def test_a_live_test_without_a_provider_is_a_named_409(
         response = await client.post(f"/api/prompts/{CONTINUATION}/live-test")
 
     assert response.status_code == 409
-    assert response.json()["detail"]["code"] == "llm-not-configured"
+    assert response.json() == {"detail": {"code": "llm-not-configured"}}
     assert await _audit_rows() == []
 
 
@@ -924,7 +949,7 @@ async def test_a_live_test_for_a_disabled_user_is_a_named_409() -> None:
         response = await client.post(f"/api/prompts/{CONTINUATION}/live-test")
 
     assert response.status_code == 409
-    assert response.json()["detail"]["code"] == "ai-disabled"
+    assert response.json() == {"detail": {"code": "ai-disabled"}}
     assert await _audit_rows() == []
 
 
@@ -939,7 +964,7 @@ async def test_a_live_test_without_an_embedding_provider_is_a_named_409() -> Non
         app.dependency_overrides.clear()
 
     assert response.status_code == 409
-    assert response.json()["detail"]["code"] == "embedding-not-configured"
+    assert response.json() == {"detail": {"code": "embedding-not-configured"}}
     assert await _audit_rows() == []
 
 

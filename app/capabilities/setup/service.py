@@ -28,11 +28,13 @@ from app.capabilities.setup.schemas import (
 from app.kernel.auth import LOCAL_USER_ID
 from app.kernel.contracts.models import Novel, User
 from app.kernel.embeddings.provision import (
+    EmbeddingProbeFailedError,
     probe_catalog_entry,
     probe_endpoint,
     provision_catalog_profile,
     provision_endpoint_profile,
 )
+from app.kernel.errors import DomainError
 from app.kernel.interchange.demos import demo_tree
 from app.kernel.interchange.engine import import_archive
 from app.kernel.llm.presets import PRESETS
@@ -66,18 +68,26 @@ def _bounded_name(value: str) -> str:
     return value[:NAME_COLUMN_WIDTH]
 
 
-class AlreadySetUpError(Exception):
+class AlreadySetUpError(DomainError):
     """The instance has a local user; setup runs once."""
 
+    status = 409
 
-class ConnectionRefusedError(Exception):
+    def __init__(self, message: str = "setup already complete") -> None:
+        super().__init__(message)
+
+
+class ConnectionRefusedError(DomainError):
     """The connection's re-prove failed: the sentence names what answered.
 
-    The kernel gate refusals travel as their own classes (the field lists
-    the router translates); this one carries everything the by-value checks
-    answer as data — a red endpoint, a red language model, an unknown
-    preset — so the surface answers 422 with one sentence.
+    The kernel gate refusals travel as their own classes (their field lists
+    answer centrally); this one carries the by-value checks' language-model
+    and preset refusals — a red language model, an unknown preset — so the
+    surface answers 422 with one sentence. The embedding endpoint's red
+    answer is the kernel probe's own :class:`EmbeddingProbeFailedError`.
     """
+
+    status = 422
 
 
 class SetupService:
@@ -156,7 +166,7 @@ class SetupService:
             dimensions=embedding.dimensions,
         )
         if problem is not None:
-            raise ConnectionRefusedError(problem)
+            raise EmbeddingProbeFailedError(problem)
 
     async def complete(
         self,

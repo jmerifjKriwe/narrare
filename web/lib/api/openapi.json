@@ -4083,20 +4083,48 @@
         "type": "object"
       },
       "PromptCodedDetail": {
-        "description": "The live test's coded face: the code the surfaces localize, the detail\nbehind it — the chat frames' vocabulary, one spelling for both routers.",
+        "description": "The live test's coded face: the code the surfaces localize, then the\nface's own fact — its sentence (``detail``) on the sentence faces, the\ntwo widths (``stored``/``found``) on the embedding mismatch, and neither\non a code-only face (a missing model with no sentence, no context).",
         "properties": {
           "code": {
             "title": "Code",
             "type": "string"
           },
           "detail": {
-            "title": "Detail",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          },
+          "found": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Found"
+          },
+          "stored": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stored"
           }
         },
         "required": [
-          "code",
-          "detail"
+          "code"
         ],
         "title": "PromptCodedDetail",
         "type": "object"

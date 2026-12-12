@@ -26,6 +26,7 @@ from app.kernel.contracts.models import User
 from app.kernel.db.session import Session
 from app.kernel.db.testsupport import seed_user
 from app.kernel.errors import CLEARTEXT_REFUSAL_TYPE
+from app.kernel.llm.contract import UnknownProviderKindError
 from app.kernel.llm.models import LlmCall, LLMProvider, ProviderProfile
 from app.kernel.llm.openai_chat import OpenAIChatProvider
 from app.kernel.llm.provision import (
@@ -494,7 +495,7 @@ async def test_value_built_and_profile_built_adapters_are_one_construction(
 
 async def test_adapter_for_refuses_an_unknown_kind() -> None:
     """An unknown kind has no adapter: the construction refuses by name."""
-    with pytest.raises(ValueError, match="unknown kind"):
+    with pytest.raises(UnknownProviderKindError, match="unknown kind"):
         adapter_for(kind="mistral", base_url=REMOTE, api_key=SECRET, model="m")
 
 

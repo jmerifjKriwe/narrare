@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING
 
 from fastapi import FastAPI
 
-from app.api import static_delivery
+from app.api import error_handlers, static_delivery
 from app.api.origin_guard import OriginGuard
 from app.generated.capabilities import CAPABILITIES as REGISTERED
 from app.kernel.configuration import allowed_origins, validate_configuration
@@ -198,6 +198,7 @@ def create_app(dist: Path | None = None) -> FastAPI:
     # The CSRF boundary comes before every router: an unsafe request with a
     # foreign Origin is refused before a route, dependency or session runs.
     app.add_middleware(OriginGuard, allowed_origins=allowed_origins())
+    error_handlers.register(app)
 
     for folder in sorted(path for path in CAPABILITIES.iterdir() if (path / "router.py").exists()):
         # nosemgrep
