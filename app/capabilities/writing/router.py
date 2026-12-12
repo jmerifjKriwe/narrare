@@ -9,7 +9,6 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Respon
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.capabilities.writing.metadata import InvalidNovelUpdateError
 from app.capabilities.writing.schemas import (
     ActivityRead,
     ChapterCreate,
@@ -45,23 +44,13 @@ from app.capabilities.writing.service import (
     MAX_ACTIVITY_DAYS,
     MAX_ARCHIVE_BYTES,
     MIN_ACTIVITY_DAYS,
-    ArchiveInvalidError,
-    ArchiveTooLargeError,
-    DuplicateSeriesError,
-    FieldRefusedError,
-    NotFoundError,
-    OrderMismatchError,
-    PassageAlreadyAttachedError,
-    PassageNotFoundError,
-    SceneConflictError,
-    TargetNotEmptyError,
     WritingService,
 )
-from app.kernel.auth import SetupRequiredError, current_user_id
+from app.kernel.auth import current_user_id
 from app.kernel.context import BudgetImpossibleError
 from app.kernel.contracts.models import Chapter, Scene
 from app.kernel.db.session import get_session
-from app.kernel.errors import ErrorCode, coded
+from app.kernel.errors import ErrorCode
 from app.kernel.llm.audit import audited_stream
 from app.kernel.llm.contract import CompletionRequest, Message
 from app.kernel.llm.resolution import AiDisabled, ResolvedProvider, resolve_provider
@@ -89,18 +78,6 @@ def _service(session: SessionDep, user_id: UserDep) -> WritingService:
 
 
 ServiceDep = Annotated[WritingService, Depends(_service)]
-
-
-def _refusal(error: FieldRefusedError) -> HTTPException:
-    """A refused field contract as a 422 naming each field — the settings
-    router's answer, so the client learns exactly which input was refused."""
-    return HTTPException(
-        status_code=422,
-        detail=[
-            {"loc": ["body", field], "msg": str(error), "type": "value_error"}
-            for field in error.fields
-        ],
-    )
 
 
 def _continuation_events(
@@ -151,11 +128,7 @@ async def list_novels(service: ServiceDep, include_archived: bool = False) -> li
 )
 async def get_novel(novel_id: UUID, service: ServiceDep) -> NovelRead:
     """Return an owned novel; respond with HTTP 404 when it is not found."""
-    try:
-        novel = await service.get_novel(novel_id)
-    except NotFoundError:
-        raise HTTPException(status_code=404, detail="novel not found") from None
-    return novel
+    return await service.get_novel(novel_id)
 
 
 @router.post(
@@ -169,15 +142,12 @@ async def get_novel(novel_id: UUID, service: ServiceDep) -> NovelRead:
 )
 async def create_novel(payload: NovelCreate, service: ServiceDep) -> NovelRead:
     """Create and return a novel; respond with HTTP 409 if setup is required."""
-    try:
-        novel = await service.create_novel(
-            payload.title,
-            genre=payload.genre,
-            blurb=payload.blurb,
-            target_words=payload.target_words,
-        )
-    except SetupRequiredError:
-        raise HTTPException(status_code=409, detail="setup required") from None
+    novel = await service.create_novel(
+        payload.title,
+        genre=payload.genre,
+        blurb=payload.blurb,
+        target_words=payload.target_words,
+    )
     return NovelRead.model_validate(novel)
 
 
@@ -201,13 +171,7 @@ async def update_novel(novel_id: UUID, payload: NovelUpdate, service: ServiceDep
     (dramatic form), a series link that names no series of the user, or a
     volume without a series.
     """
-    try:
-        novel = await service.update_novel(novel_id, payload)
-    except NotFoundError:
-        raise HTTPException(status_code=404, detail="novel not found") from None
-    except InvalidNovelUpdateError as error:
-        raise HTTPException(status_code=422, detail=str(error)) from None
-    return novel
+    return await service.update_novel(novel_id, payload)
 
 
 @router.delete(
@@ -222,10 +186,7 @@ async def delete_novel(novel_id: UUID, service: ServiceDep) -> None:
 
     Raise HTTP 404 for an absent or unowned novel.
     """
-    try:
-        await service.delete_novel(novel_id)
-    except NotFoundError:
-        raise HTTPException(status_code=404, detail="novel not found") from None
+    await service.delete_novel(novel_id)
 
 
 @router.post(
@@ -246,12 +207,7 @@ async def duplicate_novel(novel_id: UUID, service: ServiceDep) -> NovelRead:
     with HTTP 404 for an absent or unowned novel, or HTTP 409 if setup is
     required.
     """
-    try:
-        return await service.duplicate_novel(novel_id)
-    except NotFoundError:
-        raise HTTPException(status_code=404, detail="novel not found") from None
-    except SetupRequiredError:
-        raise HTTPException(status_code=409, detail="setup required") from None
+    return await service.duplicate_novel(novel_id)
 
 
 @router.get("/series", response_model=list[SeriesRead])
@@ -285,14 +241,7 @@ async def create_series(payload: SeriesCreate, service: ServiceDep) -> SeriesRea
     owns a series with this name, case-insensitively (one atelier, one
     series per name), or HTTP 422 naming the field for a whitespace-only
     title (the schema refuses an empty or over-long one)."""
-    try:
-        series = await service.create_series(payload.title)
-    except SetupRequiredError:
-        raise HTTPException(status_code=409, detail="setup required") from None
-    except DuplicateSeriesError:
-        raise HTTPException(status_code=409, detail="series title already exists") from None
-    except FieldRefusedError as error:
-        raise _refusal(error) from None
+    series = await service.create_series(payload.title)
     return SeriesRead.model_validate(series)
 
 
@@ -355,16 +304,7 @@ async def export_novel(
     target exists and is non-empty, or HTTP 422 naming the field for a
     missing, unwritable or file target path.
     """
-    try:
-        result = await service.export_novel(novel_id, payload.mode, payload.path)
-    except NotFoundError:
-        raise HTTPException(status_code=404, detail="novel not found") from None
-    except TargetNotEmptyError as error:
-        raise HTTPException(
-            status_code=409, detail=coded(ErrorCode.TARGET_NOT_EMPTY, path=error.path)
-        ) from None
-    except FieldRefusedError as error:
-        raise _refusal(error) from None
+    result = await service.export_novel(novel_id, payload.mode, payload.path)
     if isinstance(result, tuple):
         slug, data = result
         return Response(
@@ -424,23 +364,7 @@ async def import_novel(
     if archive is not None and archive.size is not None and archive.size > MAX_ARCHIVE_BYTES:
         raise HTTPException(status_code=413, detail="archive too large")
     data = await archive.read() if archive is not None else None
-    try:
-        report = await service.import_novel(archive=data, path=path, novel_id=novel_id)
-    except NotFoundError:
-        raise HTTPException(status_code=404, detail="novel not found") from None
-    except SetupRequiredError:
-        raise HTTPException(status_code=409, detail="setup required") from None
-    except ArchiveTooLargeError:
-        raise HTTPException(status_code=413, detail="archive too large") from None
-    except ArchiveInvalidError as error:
-        # A dict, not a sentence: the UI localizes this error and needs a code,
-        # and `file` carries the archive-supplied path as a plain string.
-        raise HTTPException(
-            status_code=422,
-            detail=coded(ErrorCode.ARCHIVE_INVALID, file=error.file, reason=error.reason),
-        ) from None
-    except FieldRefusedError as error:
-        raise _refusal(error) from None
+    report = await service.import_novel(archive=data, path=path, novel_id=novel_id)
     return ImportReportRead.model_validate(report, from_attributes=True)
 
 
@@ -454,10 +378,7 @@ async def import_novel(
 )
 async def list_chapters(novel_id: UUID, service: ServiceDep) -> list[ChapterRead]:
     """List chapters of an owned novel; respond with HTTP 404 when it is not found."""
-    try:
-        chapters = await service.list_chapters(novel_id)
-    except NotFoundError:
-        raise HTTPException(status_code=404, detail="novel not found") from None
+    chapters = await service.list_chapters(novel_id)
     return list(chapters)
 
 
@@ -474,12 +395,7 @@ async def create_chapter(
     novel_id: UUID, payload: ChapterCreate, service: ServiceDep
 ) -> ChapterRead:
     """Create a chapter; return HTTP 404 for a missing novel or HTTP 409 if setup is required."""
-    try:
-        chapter = await service.create_chapter(novel_id, payload.title)
-    except NotFoundError:
-        raise HTTPException(status_code=404, detail="novel not found") from None
-    except SetupRequiredError:
-        raise HTTPException(status_code=409, detail="setup required") from None
+    chapter = await service.create_chapter(novel_id, payload.title)
     return ChapterRead.model_validate(chapter)
 
 
@@ -506,20 +422,7 @@ async def reorder_chapters(
     ``detail.chapter_ids`` holding the stored ids in their position order:
     the arrangement the client reverts to.
     """
-    try:
-        await service.reorder_chapters(novel_id, payload.chapter_ids)
-    except NotFoundError:
-        raise HTTPException(status_code=404, detail="novel not found") from None
-    except OrderMismatchError as error:
-        # A dict, not a sentence: the client reverts to the order these ids
-        # name, and `code` is the stable key it localizes.
-        raise HTTPException(
-            status_code=409,
-            detail=coded(
-                ErrorCode.ORDER_MISMATCH,
-                chapter_ids=[str(chapter_id) for chapter_id in error.current],
-            ),
-        ) from None
+    await service.reorder_chapters(novel_id, payload.chapter_ids)
 
 
 @router.get(
@@ -530,11 +433,7 @@ async def reorder_chapters(
 async def get_chapter(chapter_id: UUID, service: ServiceDep) -> ChapterRead:
     """Return an owned chapter with its scene-derived counts; respond with
     HTTP 404 when it is not found."""
-    try:
-        chapter = await service.read_chapter(chapter_id)
-    except NotFoundError:
-        raise HTTPException(status_code=404, detail="chapter not found") from None
-    return chapter
+    return await service.read_chapter(chapter_id)
 
 
 @router.put(
@@ -551,13 +450,7 @@ async def update_chapter(
     """Update an owned chapter's title and word goal (its prose lives on
     scenes now); respond with HTTP 404 when it is not found, or HTTP 422
     naming the field for a goal outside the shared word-goal bounds."""
-    try:
-        chapter = await service.update_chapter(chapter_id, payload)
-    except NotFoundError:
-        raise HTTPException(status_code=404, detail="chapter not found") from None
-    except InvalidNovelUpdateError as error:
-        raise HTTPException(status_code=422, detail=str(error)) from None
-    return chapter
+    return await service.update_chapter(chapter_id, payload)
 
 
 @router.delete(
@@ -573,10 +466,7 @@ async def delete_chapter(chapter_id: UUID, service: ServiceDep) -> None:
 
     Raise HTTP 404 for an absent or unowned chapter.
     """
-    try:
-        await service.delete_chapter(chapter_id)
-    except NotFoundError:
-        raise HTTPException(status_code=404, detail="chapter not found") from None
+    await service.delete_chapter(chapter_id)
 
 
 @router.get(
@@ -590,10 +480,7 @@ async def delete_chapter(chapter_id: UUID, service: ServiceDep) -> None:
 async def list_scenes(chapter_id: UUID, service: ServiceDep) -> list[SceneRead]:
     """List an owned chapter's scenes in position order, each with its derived
     word count; respond with HTTP 404 when the chapter is not found."""
-    try:
-        scenes = await service.list_scenes(chapter_id)
-    except NotFoundError:
-        raise HTTPException(status_code=404, detail="chapter not found") from None
+    scenes = await service.list_scenes(chapter_id)
     return list(scenes)
 
 
@@ -609,13 +496,7 @@ async def list_scenes(chapter_id: UUID, service: ServiceDep) -> list[SceneRead]:
 async def create_scene(chapter_id: UUID, payload: SceneCreate, service: ServiceDep) -> SceneRead:
     """Create a scene under an owned chapter; return HTTP 404 for a missing
     chapter or HTTP 409 if setup is required."""
-    try:
-        scene = await service.create_scene(chapter_id, payload)
-    except NotFoundError:
-        raise HTTPException(status_code=404, detail="chapter not found") from None
-    except SetupRequiredError:
-        raise HTTPException(status_code=409, detail="setup required") from None
-    return scene
+    return await service.create_scene(chapter_id, payload)
 
 
 @router.put(
@@ -639,20 +520,7 @@ async def reorder_scenes(chapter_id: UUID, payload: SceneOrderUpdate, service: S
     holding the stored ids in their position order: the arrangement the
     client reverts to.
     """
-    try:
-        await service.reorder_scenes(chapter_id, payload.ids)
-    except NotFoundError:
-        raise HTTPException(status_code=404, detail="chapter not found") from None
-    except OrderMismatchError as error:
-        # A dict, not a sentence: the client reverts to the order these ids
-        # name, and `code` is the stable key it localizes.
-        raise HTTPException(
-            status_code=409,
-            detail=coded(
-                ErrorCode.ORDER_MISMATCH,
-                scene_ids=[str(scene_id) for scene_id in error.current],
-            ),
-        ) from None
+    await service.reorder_scenes(chapter_id, payload.ids)
 
 
 @router.get(
@@ -663,11 +531,7 @@ async def reorder_scenes(chapter_id: UUID, payload: SceneOrderUpdate, service: S
 async def get_scene(scene_id: UUID, service: ServiceDep) -> SceneRead:
     """Return an owned scene with its derived word count; respond with HTTP
     404 when it is not found."""
-    try:
-        scene = await service.read_scene(scene_id)
-    except NotFoundError:
-        raise HTTPException(status_code=404, detail="scene not found") from None
-    return scene
+    return await service.read_scene(scene_id)
 
 
 @router.put(
@@ -694,16 +558,7 @@ async def update_scene(scene_id: UUID, payload: SceneUpdate, service: ServiceDep
     body write is refused, never silently landed. A metadata write ignores
     the stamp. Absent is the explicit overwrite.
     """
-    try:
-        scene = await service.update_scene(scene_id, payload)
-    except NotFoundError:
-        raise HTTPException(status_code=404, detail="scene not found") from None
-    except SceneConflictError as error:
-        raise HTTPException(
-            status_code=409,
-            detail=coded(ErrorCode.SCENE_CONFLICT, scene=error.current.model_dump(mode="json")),
-        ) from None
-    return scene
+    return await service.update_scene(scene_id, payload)
 
 
 @router.post(
@@ -733,15 +588,7 @@ async def split_scene(
     with the stored scene (``detail.scene``) when a carried
     ``expected_version`` moved — the stale split writes nothing.
     """
-    try:
-        scene, created = await service.split_scene(scene_id, payload)
-    except NotFoundError:
-        raise HTTPException(status_code=404, detail="scene not found") from None
-    except SceneConflictError as error:
-        raise HTTPException(
-            status_code=409,
-            detail=coded(ErrorCode.SCENE_CONFLICT, scene=error.current.model_dump(mode="json")),
-        ) from None
+    scene, created = await service.split_scene(scene_id, payload)
     return SceneSplitRead(scene=scene, created=created)
 
 
@@ -770,15 +617,7 @@ async def undo_scene_split(
     or HTTP 409 with the stored scene (``detail.scene``) when either carried
     stamp moved or the next scene is no longer adjacent — nothing is written.
     """
-    try:
-        return await service.undo_scene_split(scene_id, payload)
-    except NotFoundError:
-        raise HTTPException(status_code=404, detail="scene not found") from None
-    except SceneConflictError as error:
-        raise HTTPException(
-            status_code=409,
-            detail=coded(ErrorCode.SCENE_CONFLICT, scene=error.current.model_dump(mode="json")),
-        ) from None
+    return await service.undo_scene_split(scene_id, payload)
 
 
 @router.delete(
@@ -793,10 +632,7 @@ async def delete_scene(scene_id: UUID, service: ServiceDep) -> None:
 
     Raise HTTP 404 for an absent or unowned scene.
     """
-    try:
-        await service.delete_scene(scene_id)
-    except NotFoundError:
-        raise HTTPException(status_code=404, detail="scene not found") from None
+    await service.delete_scene(scene_id)
 
 
 @router.get(
@@ -810,10 +646,7 @@ async def delete_scene(scene_id: UUID, service: ServiceDep) -> None:
 async def list_scene_passages(scene_id: UUID, service: ServiceDep) -> list[ScenePassageRead]:
     """Return an owned scene's attached passages in attach order, each with
     its budget verdict; respond with HTTP 404 when the scene is not found."""
-    try:
-        return await service.list_scene_passages(scene_id)
-    except NotFoundError:
-        raise HTTPException(status_code=404, detail="scene not found") from None
+    return await service.list_scene_passages(scene_id)
 
 
 @router.post(
@@ -838,16 +671,7 @@ async def attach_scene_passage(
     scene, HTTP 404 ``passage not found`` for an absent or unowned chunk,
     or HTTP 409 when the chunk is already attached to this scene.
     """
-    try:
-        return await service.attach_scene_passage(scene_id, payload.chunk_id)
-    except PassageNotFoundError:
-        raise HTTPException(status_code=404, detail="passage not found") from None
-    except PassageAlreadyAttachedError:
-        raise HTTPException(
-            status_code=409, detail="this passage is already attached to this scene"
-        ) from None
-    except NotFoundError:
-        raise HTTPException(status_code=404, detail="scene not found") from None
+    return await service.attach_scene_passage(scene_id, payload.chunk_id)
 
 
 @router.delete(
@@ -866,12 +690,7 @@ async def detach_scene_passage(scene_id: UUID, passage_id: UUID, service: Servic
     scene, or HTTP 404 ``passage not found`` for a link that is absent,
     foreign, or belongs to another scene.
     """
-    try:
-        await service.detach_scene_passage(scene_id, passage_id)
-    except PassageNotFoundError:
-        raise HTTPException(status_code=404, detail="passage not found") from None
-    except NotFoundError:
-        raise HTTPException(status_code=404, detail="scene not found") from None
+    await service.detach_scene_passage(scene_id, passage_id)
 
 
 @router.post(
@@ -958,8 +777,6 @@ async def continue_scene(
             model=resolved.model,
             prompt=payload.prompt if payload is not None else None,
         )
-    except NotFoundError:
-        raise HTTPException(status_code=404, detail="scene not found") from None
     except BudgetImpossibleError:
         logger.exception("continuation budget refused")
         return FinalizingStreamingResponse(

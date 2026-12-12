@@ -12067,7 +12067,7 @@
     },
     "/api/settings/driver": {
       "get": {
-        "description": "The instance's driver kind as one word, and whether fakes are allowed:\n``unconfigured`` while nothing serves, ``fake`` while every serving tier\nis the fake adapter, ``disabled`` while the user's own AI switch stands,\nelse ``configured``.\n\nThe offline card's one-word truth, the tasks read's own resolution\nreduced — so its failure is the tasks read's failure: a provider whose\nkey its tier can no longer produce fails the read by name (502, the\nsame mapping as the tasks read), and the card claims nothing. The\nswitch's own answer rides beside the word.",
+        "description": "The instance's driver kind as one word, and whether fakes are allowed:\n``unconfigured`` while nothing serves, ``fake`` while every serving tier\nis the fake adapter, ``disabled`` while the user's own AI switch stands,\nelse ``configured``.\n\nThe offline card's one-word truth, the tasks read's own resolution\nreduced — so its failure is the tasks read's failure: a provider whose\nkey its tier can no longer produce fails the read by name (the coded\n503, the same mapping as the tasks read), and the card claims nothing.\nThe switch's own answer rides beside the word.",
         "operationId": "get_driver_api_settings_driver_get",
         "responses": {
           "200": {
@@ -12080,11 +12080,11 @@
             },
             "description": "Successful Response"
           },
-          "502": {
+          "503": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/SettingsErrorRead"
+                  "$ref": "#/components/schemas/KeyUnavailableBody"
                 }
               }
             },
@@ -13303,7 +13303,17 @@
                 }
               }
             },
-            "description": "The endpoint did not answer, or its key is gone"
+            "description": "The endpoint did not answer with a usable model list"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KeyUnavailableBody"
+                }
+              }
+            },
+            "description": "The provider's key its tier cannot produce"
           }
         },
         "summary": "List Provider Models",
@@ -13314,7 +13324,7 @@
     },
     "/api/settings/tasks": {
       "get": {
-        "description": "The effective provider per known task key, for the page's task list.\n\nReads only: each row is the resolution cascade's answer, never a write\nand never an audit row. A provider whose key its tier can no longer\nproduce fails the read by name — 502, as discovery maps the same class —\nso a lost key is never a bare 500.",
+        "description": "The effective provider per known task key, for the page's task list.\n\nReads only: each row is the resolution cascade's answer, never a write\nand never an audit row. A provider whose key its tier can no longer\nproduce fails the read by name — the coded 503, as discovery answers\nthe same class — so a lost key is never a bare 500.",
         "operationId": "list_tasks_api_settings_tasks_get",
         "responses": {
           "200": {
@@ -13331,11 +13341,11 @@
             },
             "description": "Successful Response"
           },
-          "502": {
+          "503": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/SettingsErrorRead"
+                  "$ref": "#/components/schemas/KeyUnavailableBody"
                 }
               }
             },

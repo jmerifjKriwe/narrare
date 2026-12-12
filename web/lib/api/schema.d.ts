@@ -1076,9 +1076,9 @@ export interface paths {
          *
          *     The offline card's one-word truth, the tasks read's own resolution
          *     reduced — so its failure is the tasks read's failure: a provider whose
-         *     key its tier can no longer produce fails the read by name (502, the
-         *     same mapping as the tasks read), and the card claims nothing. The
-         *     switch's own answer rides beside the word.
+         *     key its tier can no longer produce fails the read by name (the coded
+         *     503, the same mapping as the tasks read), and the card claims nothing.
+         *     The switch's own answer rides beside the word.
          */
         get: operations["get_driver_api_settings_driver_get"];
         put?: never;
@@ -1501,8 +1501,8 @@ export interface paths {
          *
          *     Reads only: each row is the resolution cascade's answer, never a write
          *     and never an audit row. A provider whose key its tier can no longer
-         *     produce fails the read by name — 502, as discovery maps the same class —
-         *     so a lost key is never a bare 500.
+         *     produce fails the read by name — the coded 503, as discovery answers
+         *     the same class — so a lost key is never a bare 500.
          */
         get: operations["list_tasks_api_settings_tasks_get"];
         put?: never;
@@ -8682,12 +8682,12 @@ export interface operations {
                 };
             };
             /** @description A provider key its tier cannot produce fails the read by name */
-            502: {
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SettingsErrorRead"];
+                    "application/json": components["schemas"]["KeyUnavailableBody"];
                 };
             };
         };
@@ -9597,13 +9597,22 @@ export interface operations {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
-            /** @description The endpoint did not answer, or its key is gone */
+            /** @description The endpoint did not answer with a usable model list */
             502: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["SettingsErrorRead"];
+                };
+            };
+            /** @description The provider's key its tier cannot produce */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KeyUnavailableBody"];
                 };
             };
         };
@@ -9627,12 +9636,12 @@ export interface operations {
                 };
             };
             /** @description A provider key its tier cannot produce fails the read by name */
-            502: {
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SettingsErrorRead"];
+                    "application/json": components["schemas"]["KeyUnavailableBody"];
                 };
             };
         };

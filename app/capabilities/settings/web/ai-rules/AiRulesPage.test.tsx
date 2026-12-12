@@ -183,7 +183,9 @@ function scriptReads() {
     if (path === "/api/settings/tasks") return reply.get("/api/settings/tasks", 200, tasks);
     if (path === "/api/settings/driver") {
       if (typeof driverKind === "object") {
-        return reply.get("/api/settings/driver", 502, { detail: "the stored key cannot be produced" });
+        return reply.get("/api/settings/driver", 503, {
+          detail: { code: "key-unavailable", detail: "the stored key cannot be produced" },
+        });
       }
       return reply.get("/api/settings/driver", 200, { kind: driverKind, fakeAllowed: driverKind !== "unconfigured" });
     }

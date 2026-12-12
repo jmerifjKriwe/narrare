@@ -261,6 +261,21 @@ class JobLaneBusyBody(BaseModel):
     detail: JobLaneBusyDetail
 
 
+class KeyUnavailableDetail(BaseModel):
+    """The lost-key facts: the code and the sentence naming the row
+    whose key its tier cannot produce."""
+
+    code: Literal["key-unavailable"]
+    detail: str
+
+
+class KeyUnavailableBody(BaseModel):
+    """The lost-key wire body: the facts nested under ``detail``, as
+    every ``HTTPException`` body is."""
+
+    detail: KeyUnavailableDetail
+
+
 class SettingsUpdate(BaseModel):
     # Partial like every sibling field: an absent locale keeps the stored
     # answer — the AI switch carries the flag alone, so another tab's language

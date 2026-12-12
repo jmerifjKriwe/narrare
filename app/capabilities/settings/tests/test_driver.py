@@ -214,10 +214,10 @@ async def test_the_read_writes_nothing_and_audits_nothing() -> None:
     assert calls == 0
 
 
-async def test_a_lost_provider_key_is_a_named_502(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_a_lost_provider_key_is_a_named_503(monkeypatch: pytest.MonkeyPatch) -> None:
     """A key its tier can no longer produce fails the read, as it fails the
-    tasks read: the same resolution, so the same failure shape — the 502
-    that names the row, and a card that claims nothing."""
+    tasks read: the same resolution, so the same failure shape — the coded
+    503 that names the row, and a card that claims nothing."""
     async with _client() as client:
         await _create_model(client, "Lost key", kind="openai-chat", model="vendor-mini")
 
@@ -229,5 +229,6 @@ async def test_a_lost_provider_key_is_a_named_502(monkeypatch: pytest.MonkeyPatc
         monkeypatch.setattr(resolution, "load_key", broken_key)
         response = await client.get("/api/settings/driver")
 
-    assert response.status_code == 502
-    assert "key" in response.json()["detail"]
+    assert response.status_code == 503
+    assert response.json()["detail"]["code"] == "key-unavailable"
+    assert "key" in response.json()["detail"]["detail"]

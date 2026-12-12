@@ -1311,7 +1311,7 @@ async def test_a_list_body_that_is_not_the_wires_shape_fails_as_a_502(
 async def test_a_provider_whose_key_is_lost_fails_discovery_by_name(
     client: AsyncClient,
 ) -> None:
-    """Undecryptable ciphertext is a 502 naming the provider, never a 500."""
+    """Undecryptable ciphertext is the coded 503 naming the provider, never a 500."""
     provider = await _create(client, base_url=REMOTE)
     provider_id = provider["id"]
     async with Session() as session:
@@ -1322,8 +1322,9 @@ async def test_a_provider_whose_key_is_lost_fails_discovery_by_name(
         await session.commit()
 
     response = await client.get(f"/api/settings/providers/{provider_id}/models")
-    assert response.status_code == 502
-    assert str(provider_id) in response.json()["detail"]
+    assert response.status_code == 503
+    assert response.json()["detail"]["code"] == "key-unavailable"
+    assert str(provider_id) in response.json()["detail"]["detail"]
 
 
 async def test_discovery_refuses_a_stored_cleartext_remote_models_url(

@@ -20,14 +20,17 @@ No side effect beyond the request's own transaction: each method commits once.
 
 import contextlib
 from collections.abc import Sequence  # noqa: TC003
+from logging import getLogger
 from typing import TYPE_CHECKING
 from uuid import UUID  # noqa: TC003  the service's parameter annotations name it
 
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession  # noqa: TC002
 
 from app.capabilities.settings.schemas import PresetRead
+from app.kernel.errors import CodedError, DomainError, ErrorCode, coded_detail
 from app.kernel.llm.catalog import snapshot_date, vendor_models
-from app.kernel.llm.contract import NoEndpointError
+from app.kernel.llm.contract import ModelDiscoveryError, NoEndpointError
 from app.kernel.llm.models import LLMProvider  # noqa: TC001
 from app.kernel.llm.presets import PRESETS
 from app.kernel.llm.provision import (
@@ -43,6 +46,8 @@ from app.kernel.llm.provision import (
 from app.kernel.llm.repositories import ProfileRepository, ProviderRepository
 from app.kernel.secrets import NoKeyStoreError, erase_key, load_key, save_key
 from app.kernel.vendor import needs_api_key
+
+logger = getLogger("narrare")
 
 if TYPE_CHECKING:
     from app.capabilities.settings.schemas import ProviderCreate, ProviderUpdate
@@ -66,16 +71,41 @@ def _preset_catalog() -> tuple[tuple[ProviderPreset, tuple[str, ...], str | None
     return _preset_cache
 
 
-class ProviderNotFoundError(LookupError):
-    """No provider of the user's carries the id."""
+class ProviderNotFoundError(DomainError, LookupError):
+    """No provider of the user's carries the id.
+
+    The wire sentence is the canonical ``provider not found``; the raised
+    message keeps the id for the log.
+    """
+
+    status = 404
+
+    def response_detail(self) -> str:
+        return "provider not found"
 
 
-class ProviderHasModelsError(RuntimeError):
-    """The provider still has models pointed at it; ``models`` names them."""
+class ProviderHasModelsError(CodedError, RuntimeError):
+    """The provider still has models pointed at it; ``models`` names them.
 
-    def __init__(self, models: Sequence[str], message: str) -> None:
+    ``models`` is ``None`` on the FK backstop's answer, which names no
+    model the guard could not see; the payload then omits the fact.
+    """
+
+    status = 409
+    code = ErrorCode.PROVIDER_HAS_MODELS
+
+    def __init__(
+        self,
+        models: Sequence[str] | None = None,
+        message: str = "the provider still has models pointed at it",
+    ) -> None:
         super().__init__(message)
-        self.models = tuple(models)
+        self.models = tuple(models) if models is not None else None
+
+    def payload(self) -> dict[str, object]:
+        if self.models is None:
+            return coded_detail(self.code, str(self))
+        return coded_detail(self.code, str(self), models=list(self.models))
 
 
 class ProviderService:
@@ -234,8 +264,8 @@ class ProviderService:
         database's own RESTRICT on the model-to-provider FK is the atomic
         backstop: a pointer the guard cannot see (written between the
         guard's read and the delete, or by a path the write gate does not
-        own) refuses the delete with an IntegrityError, which the router
-        maps to the same 409. Nothing cascades away silently.
+        own) refuses the delete with an IntegrityError, answered here
+        with the same 409 the guard gives. Nothing cascades away silently.
 
         The erase is the one non-transactional side effect, so the delete
         flushes before the keychain is touched: RESTRICT refuses at the
@@ -259,7 +289,11 @@ class ProviderService:
                 f" ({', '.join(names)}); point them at another provider or delete them first",
             )
         # The flush is the refusal point: before the keychain, never after.
-        await providers.delete(provider)
+        try:
+            await providers.delete(provider)
+        except IntegrityError:
+            await self.session.rollback()
+            raise ProviderHasModelsError(models=None) from None
         try:
             erase_key(provider.id)
         except NoKeyStoreError:
@@ -281,10 +315,12 @@ class ProviderService:
         exact origin — scheme AND host AND port — the refused redirect and
         the parse live behind :meth:`TextProvider.list_models`.
 
-        A transport, status, redirect or parse failure raises
-        :class:`ModelDiscoveryError` for the router's generic 502; the
-        endpoint rules' refusal over a stored ``models_url`` is the 409
-        this service has always answered a no-endpoint row with.
+        A transport, status, redirect or parse failure — any unexpected
+        non-domain adapter failure — is wrapped here as
+        :class:`ModelDiscoveryError`, the generic 502; domain failures
+        (a lost key, no endpoint) pass through unwrapped. The endpoint
+        rules' refusal over a stored ``models_url`` is the 409 this
+        service has always answered a no-endpoint row with.
         """
         provider = await self._providers().get(provider_id)
         if provider is None:
@@ -303,16 +339,25 @@ class ProviderService:
             )
             if problem is not None:
                 raise NoEndpointError(problem[0])
-        api_key = (
-            load_key(provider.id, provider.api_key)
-            if provider.api_key or provider.api_key_hint is not None or needs_api_key(endpoint)
-            else ""
-        )
-        adapter = adapter_for(
-            kind=provider.kind,
-            base_url=endpoint,
-            api_key=api_key,
-            model="",
-            models_url=provider.models_url,
-        )
-        return await adapter.list_models()
+        try:
+            api_key = (
+                load_key(provider.id, provider.api_key)
+                if provider.api_key or provider.api_key_hint is not None or needs_api_key(endpoint)
+                else ""
+            )
+            adapter = adapter_for(
+                kind=provider.kind,
+                base_url=endpoint,
+                api_key=api_key,
+                model="",
+                models_url=provider.models_url,
+            )
+            return await adapter.list_models()
+        except ModelDiscoveryError:
+            logger.exception("model discovery failed for provider %s", provider_id)
+            raise
+        except DomainError:
+            raise
+        except Exception as failure:
+            logger.exception("model discovery failed for provider %s", provider_id)
+            raise ModelDiscoveryError("model discovery failed") from failure

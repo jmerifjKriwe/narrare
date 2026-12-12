@@ -15,6 +15,7 @@ from app.capabilities.settings.schemas import (
     DefaultProfileBody,
     EmbeddingDeleteGuardBody,
     EmbeddingProfileSnapshotBody,
+    KeyUnavailableBody,
     SettingsErrorRead,
     SettingsValidationBody,
 )
@@ -103,10 +104,10 @@ async def _create_embedding_profile() -> EmbeddingProfile:
         return profile
 
 
-async def test_tasks_lost_key_502_is_the_declared_shape(
+async def test_tasks_lost_key_503_is_the_declared_shape(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """GET /api/settings/tasks 502 on an unreadable provider key matches the declared schema."""
+    """GET /api/settings/tasks 503 on an unreadable provider key matches the declared schema."""
     async with _client() as client:
         provider = await _create_provider(client)
         created = await client.post(
@@ -121,9 +122,9 @@ async def test_tasks_lost_key_502_is_the_declared_shape(
         monkeypatch.setenv("NARRE_SECRET_KEY", Fernet.generate_key().decode())
         response = await client.get("/api/settings/tasks")
 
-    assert response.status_code == 502, response.text
-    assert isinstance(response.json()["detail"], str)
-    _assert_declared("/api/settings/tasks", "get", 502, response.json(), SettingsErrorRead)
+    assert response.status_code == 503, response.text
+    assert response.json()["detail"]["code"] == "key-unavailable"
+    _assert_declared("/api/settings/tasks", "get", 503, response.json(), KeyUnavailableBody)
 
 
 async def test_provider_create_no_keystore_503_is_the_declared_shape(
