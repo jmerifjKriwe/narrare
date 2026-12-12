@@ -264,6 +264,19 @@ const promptsRoute = createRoute({
   ),
 });
 
+/** The statistics page (#1037): writing's second shelf surface — the
+ *  shelf door marks the writing area there, never a door of its own. */
+const statisticsRoute = createRoute({
+  getParentRoute: () => testRoot,
+  path: "/statistics",
+  component: () => (
+    <>
+      <p>statistics</p>
+      <IconRail />
+    </>
+  ),
+});
+
 function renderRail(path = "/rail-test") {
   const router = createRouter({
     routeTree: testRoot.addChildren([
@@ -279,6 +292,7 @@ function renderRail(path = "/rail-test") {
       settingsRoute,
       aiRulesRoute,
       promptsRoute,
+      statisticsRoute,
     ]),
     history: createMemoryHistory({ initialEntries: [path] }),
   });
@@ -582,6 +596,16 @@ describe("the rail — nav", () => {
       cleanup();
       queryClient.clear();
     }
+  });
+
+  it("the shelf door marks the statistics page as the writing area (#1037)", async () => {
+    renderRail("/statistics");
+    const current = await screen.findByRole("link", { name: de["shell.nav.shelf"] });
+    expect(current.getAttribute("aria-current")).toBe("page");
+    expect(current.getAttribute("href")).toBe("/");
+    expect(
+      screen.getByRole("link", { name: de["shell.nav.settings"] }).getAttribute("aria-current"),
+    ).toBeNull();
   });
 });
 

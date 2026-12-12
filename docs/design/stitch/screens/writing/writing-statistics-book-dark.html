@@ -1,0 +1,362 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="de"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Atelier / Statistiken — Narrare</title>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=EB+Garamond:ital,wght@0,400;0,500;0,600;0,700;1,400&amp;family=Plus+Jakarta+Sans:wght@400;500;600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "state-warning": "#E5A84B",
+            "text-foreground-dark": "#DFDEDA",
+            "surface-container-high": "#27241E",
+            "bg-soft-dark": "#2C2922",
+            "on-primary-container": "#1D140D",
+            "primary-container": "#D39562",
+            "area-settings": "#5A5549",
+            "secondary-container": "#2E2A23",
+            "surface-container": "#211F1A",
+            "rule-dark": "#302D28",
+            "area-chat": "#3A637B",
+            "surface": "#16140F",
+            "secondary-fixed-dim": "#89867F",
+            "primary": "#D39562",
+            "error": "#F27474",
+            "area-planning": "#834D7E",
+            "amber-focus": "#F2AD73",
+            "on-tertiary": "#1D140D",
+            "bg-canvas-dark": "#16140F",
+            "bg-card-light": "#211F1A",
+            "tertiary": "#D88D68",
+            "amber-focus-dark": "#F2AD73",
+            "on-secondary": "#DFDEDA",
+            "bg-panel-dark": "#1C1914",
+            "secondary": "#89867F",
+            "inverse-primary": "#D39562",
+            "on-tertiary-container": "#DFDEDA",
+            "text-muted-dark": "#89867F",
+            "bg-panel-light": "#1C1914",
+            "state-danger": "#F27474",
+            "error-container": "#331515",
+            "state-success": "#52D47E",
+            "border-dark": "#35332D",
+            "on-secondary-fixed-variant": "#DFDEDA",
+            "on-primary-fixed-variant": "#1D140D",
+            "tertiary-fixed": "#3A352C",
+            "on-secondary-fixed": "#DFDEDA",
+            "outline-variant": "#3D372E",
+            "cover-sepia": "#D39562",
+            "primary-fixed": "#D39562",
+            "text-muted-light": "#89867F",
+            "bg-canvas-light": "#16140F",
+            "on-background": "#DFDEDA",
+            "area-knowledge": "#606127",
+            "background": "#16140F",
+            "surface-container-lowest": "#100E0A",
+            "bg-soft-light": "#2C2922",
+            "surface-dim": "#100E0A",
+            "area-writing": "#D88D68",
+            "surface-container-low": "#191611",
+            "bg-card-dark": "#211F1A",
+            "rule-light": "#302D28",
+            "border-light": "#35332D",
+            "primary-fixed-dim": "#D39562",
+            "on-primary-fixed": "#1D140D",
+            "inverse-on-surface": "#16140F",
+            "tertiary-container": "#2E2A23",
+            "surface-container-highest": "#3A352C",
+            "on-secondary-container": "#DFDEDA",
+            "on-surface-variant": "#89867F",
+            "on-error-container": "#F27474",
+            "surface-variant": "#2E2A23",
+            "cover-pale": "#2C2922",
+            "secondary-fixed": "#2E2A23",
+            "on-error": "#1D140D",
+            "outline": "#564E43",
+            "inverse-surface": "#DFDEDA",
+            "cover-ink": "#DFDEDA",
+            "surface-bright": "#3A352C",
+            "surface-tint": "#D39562",
+            "on-primary": "#1D140D",
+            "on-tertiary-fixed": "#DFDEDA",
+            "on-surface": "#DFDEDA",
+            "on-tertiary-fixed-variant": "#DFDEDA",
+            "tertiary-fixed-dim": "#D88D68"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.125rem",
+            "lg": "0.25rem",
+            "xl": "0.5rem",
+            "full": "0.75rem"
+          },
+          "spacing": {
+            "space-lg": "1.5rem",
+            "rail-expanded": "10.5rem",
+            "prose-max-width": "34rem",
+            "rail-collapsed": "3rem",
+            "gutter": "1rem",
+            "dock-width": "21rem",
+            "space-sm": "0.5rem",
+            "space-xl": "2rem",
+            "container-max": "75rem",
+            "margin": "1.5rem",
+            "space-xs": "0.25rem",
+            "space-md": "1rem"
+          },
+          "fontFamily": {
+            "headline-emph": ["Plus Jakarta Sans"],
+            "body-default": ["Plus Jakarta Sans"],
+            "eyebrow-tracked": ["Plus Jakarta Sans"],
+            "label-default": ["Plus Jakarta Sans"],
+            "headline-title": ["Plus Jakarta Sans"],
+            "headline-hero": ["Plus Jakarta Sans"],
+            "prose-heading-1": ["EB Garamond"],
+            "meta-default": ["Plus Jakarta Sans"],
+            "prose-editorial": ["EB Garamond"],
+            "prose-heading-2": ["EB Garamond"]
+          },
+          "fontSize": {
+            "headline-emph": ["15px", { "lineHeight": "22px", "fontWeight": "600" }],
+            "body-default": ["14px", { "lineHeight": "22px", "fontWeight": "400" }],
+            "eyebrow-tracked": ["11px", { "lineHeight": "16px", "letterSpacing": "0.08em", "fontWeight": "600" }],
+            "label-default": ["13px", { "lineHeight": "18px", "fontWeight": "500" }],
+            "headline-title": ["20px", { "lineHeight": "26px", "letterSpacing": "-0.015em", "fontWeight": "600" }],
+            "headline-hero": ["28px", { "lineHeight": "32px", "letterSpacing": "-0.02em", "fontWeight": "700" }],
+            "prose-heading-1": ["26px", { "lineHeight": "34px", "letterSpacing": "-0.01em", "fontWeight": "600" }],
+            "meta-default": ["12px", { "lineHeight": "17px", "fontWeight": "400" }],
+            "prose-editorial": ["18px", { "lineHeight": "31.5px", "letterSpacing": "0.01em", "fontWeight": "400" }],
+            "prose-heading-2": ["21px", { "lineHeight": "28px", "fontWeight": "600" }]
+          }
+        }
+      }
+    }
+  </script>
+<style>
+    .material-symbols-outlined {
+      font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 20;
+      font-size: 20px;
+      line-height: 1;
+      user-select: none;
+    }
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+    .card-elevation {
+      box-shadow: 0 1px 3px 0 rgba(16, 14, 10, 0.35), 0 1px 2px -1px rgba(16, 14, 10, 0.25);
+    }
+    .rail-group:hover .rail-label {
+      opacity: 1;
+    }
+  </style>
+</head>
+<body class="bg-bg-canvas-dark text-text-foreground-dark font-body-default text-body-default antialiased selection:bg-[#D39562] selection:text-[#1D140D]">
+<aside class="rail-group group fixed top-0 left-0 h-screen z-40 flex flex-col justify-between py-space-md w-rail-collapsed hover:w-rail-expanded bg-bg-panel-dark border-r border-border-dark transition-all duration-200 overflow-hidden">
+<div class="flex flex-col gap-space-md">
+<div class="flex items-center gap-3 px-3 h-8">
+<div class="w-6 h-6 rounded-lg bg-[#D39562] text-[#1D140D] flex items-center justify-center shrink-0 font-prose-heading-1 text-sm font-semibold">
+          N
+        </div>
+<div class="rail-label opacity-0 group-hover:opacity-100 transition-opacity duration-200 whitespace-nowrap overflow-hidden">
+<div class="font-headline-title text-headline-title text-text-foreground-dark leading-tight">Atelier</div>
+</div>
+</div>
+<nav aria-label="Hauptnavigation" class="flex flex-col gap-1 px-1.5">
+<a class="flex items-center gap-3 px-2 py-2 rounded-lg text-amber-focus-dark font-semibold bg-bg-soft-dark hover:bg-bg-soft-dark transition-all duration-200" href="#">
+<span class="material-symbols-outlined shrink-0" data-icon="edit_note" style="font-variation-settings: 'FILL' 1;">edit_note</span>
+<span class="rail-label opacity-0 group-hover:opacity-100 transition-opacity duration-200 whitespace-nowrap font-label-default text-label-default">Atelier</span>
+</a>
+<a class="flex items-center gap-3 px-2 py-2 rounded-lg text-text-muted-dark hover:bg-bg-soft-dark hover:text-text-foreground-dark transition-all duration-200" href="#">
+<span class="material-symbols-outlined shrink-0" data-icon="account_tree">account_tree</span>
+<span class="rail-label opacity-0 group-hover:opacity-100 transition-opacity duration-200 whitespace-nowrap font-label-default text-label-default">Planung</span>
+</a>
+<a class="flex items-center gap-3 px-2 py-2 rounded-lg text-text-muted-dark hover:bg-bg-soft-dark hover:text-text-foreground-dark transition-all duration-200" href="#">
+<span class="material-symbols-outlined shrink-0" data-icon="hub">hub</span>
+<span class="rail-label opacity-0 group-hover:opacity-100 transition-opacity duration-200 whitespace-nowrap font-label-default text-label-default">Wissen</span>
+</a>
+<a class="flex items-center gap-3 px-2 py-2 rounded-lg text-text-muted-dark hover:bg-bg-soft-dark hover:text-text-foreground-dark transition-all duration-200" href="#">
+<span class="material-symbols-outlined shrink-0" data-icon="forum">forum</span>
+<span class="rail-label opacity-0 group-hover:opacity-100 transition-opacity duration-200 whitespace-nowrap font-label-default text-label-default">Assistent</span>
+</a>
+<a class="flex items-center gap-3 px-2 py-2 rounded-lg text-text-muted-dark hover:bg-bg-soft-dark hover:text-text-foreground-dark transition-all duration-200" href="#">
+<span class="material-symbols-outlined shrink-0" data-icon="settings">settings</span>
+<span class="rail-label opacity-0 group-hover:opacity-100 transition-opacity duration-200 whitespace-nowrap font-label-default text-label-default">Einstellungen</span>
+</a>
+</nav>
+</div>
+<div class="px-2.5 flex items-center gap-3">
+<div class="w-7 h-7 rounded-full bg-bg-soft-dark border border-border-dark flex items-center justify-center shrink-0 text-text-muted-dark font-label-default text-xs" title="Autorenprofil">
+        A
+      </div>
+<div class="rail-label opacity-0 group-hover:opacity-100 transition-opacity duration-200 whitespace-nowrap overflow-hidden">
+<div class="font-meta-default text-meta-default text-text-muted-dark">Lokal gespeichert</div>
+</div>
+</div>
+</aside>
+<div class="pl-rail-collapsed min-h-screen flex flex-col">
+<header class="sticky top-0 z-30 flex justify-between items-center w-full px-space-lg h-12 bg-bg-panel-dark border-b border-border-dark transition-colors duration-150">
+<div class="font-label-default text-label-default text-text-foreground-dark font-semibold tracking-tight">
+        Atelier / Statistiken
+      </div>
+<div class="flex items-center gap-space-xs">
+<button aria-label="Suchen" class="w-7 h-7 rounded-lg flex items-center justify-center text-text-muted-dark hover:bg-bg-soft-dark hover:text-text-foreground-dark transition-colors duration-150" type="button">
+<span class="material-symbols-outlined" data-icon="search">search</span>
+</button>
+<button aria-label="Erscheinungsbild wechseln" class="w-7 h-7 rounded-lg flex items-center justify-center text-text-muted-dark hover:bg-bg-soft-dark hover:text-text-foreground-dark transition-colors duration-150" type="button">
+<span class="material-symbols-outlined" data-icon="dark_mode">dark_mode</span>
+</button>
+</div>
+</header>
+<main class="flex-1 w-full max-w-container-max mx-auto px-space-lg py-space-xl flex flex-col gap-space-lg">
+<div class="flex flex-wrap items-center justify-between gap-space-md">
+<h1 class="font-prose-heading-1 text-prose-heading-1 text-text-foreground-dark">
+          Statistiken
+        </h1>
+<div aria-label="Zeitraum" class="inline-flex items-center p-0.5 rounded-lg bg-bg-soft-dark border border-border-dark" role="group">
+<button class="px-3 h-7 rounded-lg font-label-default text-label-default text-text-muted-dark hover:text-text-foreground-dark transition-colors" type="button">
+            7 Tage
+          </button>
+<button aria-pressed="true" class="px-3 h-7 rounded-lg font-label-default text-label-default bg-bg-card-dark text-amber-focus-dark font-semibold border border-border-dark card-elevation" type="button">
+            30 Tage
+          </button>
+<button class="px-3 h-7 rounded-lg font-label-default text-label-default text-text-muted-dark hover:text-text-foreground-dark transition-colors" type="button">
+            90 Tage
+          </button>
+<button class="px-3 h-7 rounded-lg font-label-default text-label-default text-text-muted-dark hover:text-text-foreground-dark transition-colors" type="button">
+            365 Tage
+          </button>
+</div>
+</div>
+<section aria-label="Atelier-Zusammenfassung" class="bg-bg-card-dark border border-border-dark rounded-xl card-elevation grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 divide-y sm:divide-y-0 sm:divide-x divide-rule-dark">
+<div class="px-space-md py-3.5 flex flex-col justify-between gap-1">
+<span class="font-meta-default text-meta-default text-text-muted-dark">Gesamt im Zeitraum</span>
+<span class="font-headline-emph text-headline-emph text-text-foreground-dark tabular-nums">3.480 Wörter</span>
+</div>
+<div class="px-space-md py-3.5 flex flex-col justify-between gap-1">
+<span class="font-meta-default text-meta-default text-text-muted-dark">Durchschnitt pro Tag</span>
+<span class="font-headline-emph text-headline-emph text-text-foreground-dark tabular-nums">116,0 W/Tag</span>
+</div>
+<div class="px-space-md py-3.5 flex flex-col justify-between gap-1">
+<span class="font-meta-default text-meta-default text-text-muted-dark">Bester Tag</span>
+<span class="font-headline-emph text-headline-emph text-text-foreground-dark tabular-nums">28. September</span>
+</div>
+<div class="px-space-md py-3.5 flex flex-col justify-between gap-1">
+<span class="font-meta-default text-meta-default text-text-muted-dark">Aktive Tage</span>
+<span class="font-headline-emph text-headline-emph text-text-foreground-dark tabular-nums">9</span>
+</div>
+<div class="px-space-md py-3.5 flex flex-col justify-between gap-1">
+<span class="font-meta-default text-meta-default text-text-muted-dark">Ziel erreicht an Tagen</span>
+<span class="font-headline-emph text-headline-emph text-text-foreground-dark tabular-nums">4</span>
+</div>
+<div class="px-space-md py-3.5 flex flex-col justify-between gap-1">
+<span class="font-meta-default text-meta-default text-text-muted-dark">Heute</span>
+<div class="flex flex-col">
+<span class="font-headline-emph text-headline-emph text-text-foreground-dark tabular-nums">640 Wörter</span>
+<span class="font-meta-default text-meta-default text-text-muted-dark">gegen Tagesziel 750 Wörter</span>
+</div>
+</div>
+<div class="px-space-md py-3.5 flex flex-col justify-between gap-1">
+<span class="font-meta-default text-meta-default text-text-muted-dark">Aktuelle Serie</span>
+<div class="flex flex-col">
+<span class="font-headline-emph text-headline-emph text-text-foreground-dark tabular-nums">3 Tage</span>
+<span class="font-meta-default text-meta-default text-text-muted-dark">unabhängig vom Zeitraum</span>
+</div>
+</div>
+</section>
+<div class="flex items-center justify-between">
+<div class="relative inline-block">
+<select aria-label="Buch auswählen" class="appearance-none h-7 pl-2.5 pr-8 rounded-lg border border-border-dark bg-bg-card-dark text-text-foreground-dark font-label-default text-label-default focus:outline-none focus:border-amber-focus-dark focus:ring-2 focus:ring-amber-focus-dark/20 cursor-pointer">
+<option selected="" value="dead-signal">Dead Signal</option>
+<option value="alle">Alle Bücher</option>
+</select>
+<span class="pointer-events-none absolute inset-y-0 right-2 flex items-center text-text-muted-dark">
+<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" viewbox="0 0 16 16">
+<path d="M4 6l4 4 4-4"></path>
+</svg>
+</span>
+</div>
+</div>
+<section class="bg-bg-card-dark border border-border-dark rounded-xl card-elevation p-space-lg flex flex-col gap-space-md">
+<div class="flex items-center justify-between">
+<h2 class="font-headline-emph text-headline-emph text-text-foreground-dark">
+            Tagesverlauf (30 Tage)
+          </h2>
+</div>
+<div class="relative pt-10 pb-6">
+<div class="h-52 flex items-end justify-between gap-1.5 border-b border-border-dark pb-1" id="chart-bars">
+</div>
+</div>
+</section>
+<section class="bg-bg-card-dark border border-border-dark rounded-xl card-elevation px-space-lg py-space-md flex flex-wrap items-center justify-between gap-space-md">
+<div class="flex items-center gap-3">
+<span class="w-2.5 h-2.5 rounded-full bg-[#D39562] shrink-0"></span>
+<span class="font-headline-emph text-headline-emph text-text-foreground-dark">Dead Signal</span>
+</div>
+<div class="flex flex-wrap items-center gap-x-space-xl gap-y-space-sm font-label-default text-label-default text-text-muted-dark tabular-nums">
+<span><strong class="font-semibold text-text-foreground-dark">1.900 Wörter</strong></span>
+<span>55 % Anteil</span>
+<span>6 aktive Tage</span>
+<span>Bester Tag: <strong class="font-semibold text-text-foreground-dark">28. September</strong></span>
+</div>
+</section>
+</main>
+</div>
+<script>
+    (function () {
+      const data = [
+        0, 0, 0, 180, 0, 0, 0, 0, 0, 290,
+        0, 0, 0, 0, 220, 0, 0, 0, 0, 0,
+        310, 0, 0, 0, 0, 640, 0, 0, 0, 260
+      ];
+      const maxVal = 640;
+      const container = document.getElementById("chart-bars");
+
+      data.forEach((val, idx) => {
+        const col = document.createElement("div");
+        col.className = "relative flex-1 h-full flex flex-col justify-end items-center group";
+
+        const isPeak = idx === 25;
+        const isToday = idx === 29;
+        const heightPct = val > 0 ? Math.max((val / maxVal) * 100, 4) : 0;
+
+        if (isPeak) {
+          const pill = document.createElement("div");
+          pill.className = "absolute -top-9 left-1/2 -translate-x-1/2 whitespace-nowrap px-2.5 py-1 rounded-lg bg-bg-panel-dark text-text-foreground-dark font-meta-default text-meta-default tabular-nums border border-border-dark z-10";
+          pill.textContent = "28. September · 640 Wörter";
+          col.appendChild(pill);
+        }
+
+        const bar = document.createElement("div");
+        if (val > 0) {
+          bar.style.height = heightPct + "%";
+          bar.className = isPeak
+            ? "w-full max-w-[16px] rounded-t-sm bg-[#D39562] transition-all duration-150"
+            : isToday
+              ? "w-full max-w-[16px] rounded-t-sm bg-[#D88D68] transition-all duration-150 ring-1 ring-[#F2AD73]/50"
+              : "w-full max-w-[16px] rounded-t-sm bg-[#D88D68]/75 hover:bg-[#D39562] transition-all duration-150";
+        } else {
+          bar.style.height = "2px";
+          bar.className = "w-full max-w-[16px] bg-rule-dark";
+        }
+        col.appendChild(bar);
+
+        if (isToday) {
+          const label = document.createElement("span");
+          label.className = "absolute -bottom-6 font-meta-default text-meta-default font-semibold text-amber-focus-dark whitespace-nowrap";
+          label.textContent = "Heute";
+          col.appendChild(label);
+        }
+
+        container.appendChild(col);
+      });
+    })();
+  </script>
+</body></html>

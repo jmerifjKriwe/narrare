@@ -45,6 +45,9 @@ vi.mock("./chat/ChatDock", () => ({
   ChatDock: () => <p>chat dock face</p>,
   ChatHost: ({ children }: { children?: ReactNode }) => <>{children}</>,
 }));
+// The statistics page's face, mocked for the same reason (Task 4):
+// this file pins the gate, StatisticsPage.test pins the page.
+vi.mock("./StatisticsPage", () => ({ StatisticsPage: () => <p>statistics placeholder</p> }));
 
 import { capabilityRoutes } from "@shell/lib/generated/routes";
 import { dockRoutes, workspaceRoute } from "./routes";
@@ -201,5 +204,24 @@ describe("the workspace dock factories", () => {
       </Suspense>,
     );
     expect(await screen.findByText("chat dock face")).toBeTruthy();
+  });
+});
+describe("the /statistics gate", () => {
+  it("redirects an unconfigured instance to the welcome at /setup", async () => {
+    scriptStatus(async () => reply.get("/api/setup/status", 200, { complete: false }));
+    const router = renderTree("/statistics");
+
+    expect(
+      await screen.findByRole("heading", { level: 1, name: t("setup.welcome.heroTitle") }),
+    ).toBeTruthy();
+    expect(router.state.location.pathname).toBe("/setup");
+    expect(screen.queryByText("statistics placeholder")).toBeNull();
+  });
+
+  it("shows the statistics page once setup is complete", async () => {
+    scriptStatus(async () => reply.get("/api/setup/status", 200, { complete: true }));
+    renderTree("/statistics");
+
+    expect(await screen.findByText("statistics placeholder")).toBeTruthy();
   });
 });

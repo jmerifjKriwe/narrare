@@ -192,7 +192,7 @@ roadmap's design-debt section.
 
 | Feature | What it is | State | Phase |
 |---|---|---|---|
-| Writing activity (STATS-001) | Words per day, streaks, against the goal | `backend` | `1` |
+| Writing activity (STATS-001) | Words per day and per book, streaks, against the goal — the statistics page | `live` | `1` |
 | AI cost and usage (STATS-002) | What the model calls cost, per task and model | `idea` | `2` |
 
 ## Mobile and sync

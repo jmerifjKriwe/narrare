@@ -170,9 +170,10 @@ def get_novel(novel_id: str) -> dict[str, Any]:
     return novel
 
 
-def get_activity() -> dict[str, Any]:
+def get_activity(days: int | None = None) -> dict[str, Any]:
     with _client() as client:
-        response = client.get("/api/writing/activity")
+        params = {"days": days} if days is not None else None
+        response = client.get("/api/writing/activity", params=params)
     response.raise_for_status()
     activity: dict[str, Any] = response.json()
     return activity
