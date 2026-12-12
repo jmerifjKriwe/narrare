@@ -1097,7 +1097,10 @@ class WritingService:
         ``next_expected_version``. A moved or non-adjacent row raises
         ``SceneConflictError`` carrying the stored scene, and nothing is
         written. A non-adjacent successor is a deleted, moved or replaced
-        row, never a row this undo removes.
+        row, never a row this undo removes. A successor carrying attached
+        passages refuses the same way, naming the successor: the undo
+        deletes that scene and would cascade its passage links, so the
+        writer detaches them first and undoes after.
 
         The activity's delta is the restored body's words minus what the two
         halves held together. Return the restored scene with its word count
@@ -1145,6 +1148,15 @@ class WritingService:
             raise error
         next_expected = payload.next_expected_version
         if next_expected is not None and next_expected != body_version(next_body):
+            error = await self._stored_scene_conflict(next_scene)
+            raise error
+        # The successor's attached passages refuse the undo: deleting the
+        # successor would cascade its links away silently. The check rides
+        # the book and chapter locks above, in this transaction, so a
+        # concurrent attach is read under the same locks the delete takes;
+        # the refusal is the house conflict carrying the successor, and
+        # nothing is written — detach first, then undo.
+        if await self.passages.list_for_scene(payload.next_scene_id):
             error = await self._stored_scene_conflict(next_scene)
             raise error
         restored = canonicalize(payload.body, SCENE_PROFILE_ID).text

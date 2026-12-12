@@ -15,15 +15,13 @@ from uuid import UUID, uuid4
 
 import pytest
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import select, text
+from sqlalchemy import text
+from sqlalchemy import text as sa_text
 
 from app.api.main import app
-from app.capabilities.knowledge.service import KnowledgeService
 from app.kernel.auth import LOCAL_USER_ID
-from app.kernel.contracts.models import Chunk
 from app.kernel.db.session import Session
 from app.kernel.db.testsupport import seed_user
-from app.kernel.embeddings import FakeEmbeddingProvider
 from app.kernel.interchange import ArchiveTree
 from app.kernel.interchange.engine import export_novel, import_archive
 
@@ -63,15 +61,36 @@ async def _scene(client: AsyncClient) -> dict[str, Any]:
 async def _ingest(
     text: str, title: str = "Notizen", user_id: UUID = LOCAL_USER_ID
 ) -> tuple[UUID, list[UUID]]:
-    """Ingest through the knowledge service; (document id, chunk ids in order)."""
-    async with Session() as session:
-        document = await KnowledgeService(session, user_id, FakeEmbeddingProvider()).ingest(
-            title, text
+    """Ingest through the knowledge capability's HTTP door (multipart upload
+    plus its public chunk list); (document id, chunk ids in order). Writing
+    tests never import knowledge's service — the door is the contract.
+
+    The HTTP door serves the local user, so a foreign-owner fixture flips
+    the ingested rows' owner in SQL afterwards — the same ownership the
+    service-level ingest stamped, re-stamped on the contract tables."""
+    async with _client() as client:
+        uploaded = await client.post(
+            "/api/knowledge/documents",
+            files={"file": (f"{title}.txt", text.encode("utf-8"), "text/plain")},
+            data={"title": title},
         )
-        chunks = await session.scalars(
-            select(Chunk.id).where(Chunk.document_id == document.id).order_by(Chunk.position)
-        )
-        return document.id, list(chunks.all())
+        assert uploaded.status_code == 201, uploaded.text
+        document_id = UUID(uploaded.json()["id"])
+        chunks = await client.get(f"/api/knowledge/documents/{document_id}/chunks")
+        assert chunks.status_code == 200, chunks.text
+        chunk_ids = [UUID(row["id"]) for row in chunks.json()]
+    if user_id != LOCAL_USER_ID:
+        async with Session() as session:
+            await session.execute(
+                sa_text("UPDATE documents SET user_id = :user WHERE id = :doc"),
+                {"user": user_id, "doc": document_id},
+            )
+            await session.execute(
+                sa_text("UPDATE chunks SET user_id = :user WHERE document_id = :doc"),
+                {"user": user_id, "doc": document_id},
+            )
+            await session.commit()
+    return document_id, chunk_ids
 
 
 def _two_chunks(first: str, second: str) -> str:
@@ -352,10 +371,9 @@ async def test_deleting_the_document_empties_the_scene_list() -> None:
         scene = await _scene(client)
         assert (await _attach(client, scene["id"], chunk_ids[0])).status_code == 201
 
-    async with Session() as session:
-        await KnowledgeService(session, LOCAL_USER_ID, FakeEmbeddingProvider()).delete_document(
-            document_id
-        )
+    async with _client() as client:
+        deleted = await client.delete(f"/api/knowledge/documents/{document_id}")
+        assert deleted.status_code == 204
 
     async with _client() as client:
         rows = await _passages(client, scene["id"])
@@ -394,6 +412,57 @@ async def test_a_split_keeps_passages_on_the_original_scene_only() -> None:
 
     assert [row["chunk_id"] for row in original_rows] == [str(chunk_ids[0])]
     assert created_rows == []
+
+
+async def test_undoing_a_split_refuses_while_the_successor_carries_passages() -> None:
+    """The successor's links are not the undo's to cascade: with a passage
+    attached to the split's new scene, the undo answers the house scene
+    conflict naming the successor and writes nothing — both scenes and the
+    link stand. Detaching the passage is the writer's own act; after it,
+    the same undo (same stamps: bodies never moved) succeeds."""
+    _, chunk_ids = await _ingest("Leuchtturm am Horizont.", "Recherche")
+    original = "Erste Hälfte.\n\nZweite Hälfte."
+    async with _client() as client:
+        chapter_id = await _create_chapter(client, await _create_novel(client))
+        scene = await _create_scene(client, chapter_id, title="Szene", body=original)
+        split = await client.post(
+            f"/api/writing/scenes/{scene['id']}/split",
+            json={"title": "Neu", "before": "Erste Hälfte.", "after": "Zweite Hälfte."},
+        )
+        assert split.status_code == 201
+        halves = split.json()
+        created = halves["created"]
+        assert (await _attach(client, created["id"], chunk_ids[0])).status_code == 201
+        link = (await _passages(client, created["id"]))[0]
+        undo_payload = {
+            "body": original,
+            "next_scene_id": created["id"],
+            "expected_version": halves["scene"]["body_version"],
+            "next_expected_version": created["body_version"],
+        }
+        refused = await client.post(
+            f"/api/writing/scenes/{scene['id']}/split/undo", json=undo_payload
+        )
+        detail = refused.json()["detail"]
+        assert refused.status_code == 409
+        assert detail["code"] == "scene_conflict"
+        assert detail["scene"]["id"] == created["id"]
+        # Nothing was written: both halves stand, the link intact.
+        listed = (await client.get(f"/api/writing/chapters/{chapter_id}/scenes")).json()
+        successor_rows = await _passages(client, created["id"])
+        detached = await client.delete(f"/api/writing/scenes/{created['id']}/passages/{link['id']}")
+        undone = await client.post(
+            f"/api/writing/scenes/{scene['id']}/split/undo", json=undo_payload
+        )
+        after = (await client.get(f"/api/writing/chapters/{chapter_id}/scenes")).json()
+
+    assert [row["id"] for row in listed] == [scene["id"], created["id"]]
+    assert listed[0]["body"] == "Erste Hälfte."
+    assert [row["id"] for row in successor_rows] == [link["id"]]
+    assert detached.status_code == 204
+    assert undone.status_code == 200
+    assert undone.json()["body"] == original
+    assert [row["id"] for row in after] == [scene["id"]]
 
 
 # --- lifecycle: duplicate and import ---------------------------------------

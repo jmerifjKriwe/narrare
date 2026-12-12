@@ -18,7 +18,7 @@ import pytest
 from anyio import Event
 from cryptography.fernet import Fernet
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import select, text
+from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession  # noqa: TC002
 
@@ -42,7 +42,7 @@ from app.kernel.auth import LOCAL_USER_ID
 from app.kernel.content import project_text
 from app.kernel.content.profiles import SCENE_PROFILE_ID
 from app.kernel.context import BudgetImpossibleError, ContextBudgets, allocate
-from app.kernel.contracts.models import Chunk, Entity, Novel, User
+from app.kernel.contracts.models import Entity, Novel, User
 from app.kernel.db.session import Session
 from app.kernel.db.testsupport import seed_user
 from app.kernel.llm.contract import (
@@ -1171,6 +1171,66 @@ def test_a_passage_larger_than_recent_chapters_is_financed_from_entities_next() 
     assert "Mira (character)" in with_passage
 
 
+def test_a_passage_past_both_donor_slices_is_financed_from_the_tail() -> None:
+    """Donor exhaustion, numerically: allocate(2048, 1024) allows 3584 chars
+    in all, recent+entities hold 1254 of them, and a 2000-char passage fits
+    the fixed 2400 ceiling while exceeding both donors. The excess over the
+    two donor slices is charged to immediate text, so the tail shrinks by
+    exactly that excess and the rendered prompt stays within the allowance
+    the profile allocated — the passage still rides whole (prefix intact)."""
+    budgets = allocate(context_window=2048, max_output_tokens=1024)
+    total = (
+        budgets.immediate_text
+        + budgets.referenced_entities
+        + budgets.recent_chapters
+        + budgets.style_hints
+    )
+    assert total == 3584
+    passage = "R" * 2000
+    section_len = len(PASSAGES_HEADING) + 2 + len(PASSAGES_INTRO) + 2 + len(passage) + 2
+    excess = section_len - budgets.recent_chapters - budgets.referenced_entities
+    assert excess > 0
+    body = "T" * 5000
+    without = continuation_prompt(
+        budgets=budgets, novel_title="Der Nebel", chapter_title="Ankunft", body=body
+    )
+    with_passage = continuation_prompt(
+        budgets=budgets,
+        novel_title="Der Nebel",
+        chapter_title="Ankunft",
+        body=body,
+        passages=[passage],
+    )
+    assert passage in with_passage
+    assert len(with_passage) <= total
+
+    # The tail pays the excess, character for character: the tail segment
+    # (between "Text so far:" and the blank line after it) is all T's.
+    def _tail(text: str) -> str:
+        return text.split("Text so far:\n", 1)[1].split("\n\n", 1)[0]
+
+    assert set(_tail(without)) == {"T"} == set(_tail(with_passage))
+    assert len(_tail(without)) - len(_tail(with_passage)) == excess
+
+
+def test_a_passage_block_larger_than_the_whole_allowance_is_refused() -> None:
+    """The passage section alone exceeds every slice together: refuse by
+    name (``budget``) before any provider call instead of rendering over
+    the allocated input allowance."""
+    budgets = ContextBudgets(
+        immediate_text=300, referenced_entities=100, recent_chapters=50, style_hints=0
+    )
+    with pytest.raises(PromptRenderError) as raised:
+        continuation_prompt(
+            budgets=budgets,
+            novel_title="Der Nebel",
+            chapter_title="Ankunft",
+            body="Der Nebel kam von See.",
+            passages=["R" * 2000],
+        )
+    assert raised.value.reason == "budget"
+
+
 async def _fixture_novel(session: AsyncSession) -> Novel:
     """A novel with style facts, two predecessor chapters (one scene each) and three entities."""
     service = WritingService(session, LOCAL_USER_ID)
@@ -1350,19 +1410,21 @@ async def test_the_tail_is_the_active_scene_not_the_whole_chapter() -> None:
 
 
 async def _ingest_one_chunk(text: str, title: str = "Recherche") -> UUID:
-    """One library chunk through the knowledge service — the attach source."""
-    from app.capabilities.knowledge.service import KnowledgeService
-    from app.kernel.embeddings import FakeEmbeddingProvider
-
-    async with Session() as session:
-        document = await KnowledgeService(session, LOCAL_USER_ID, FakeEmbeddingProvider()).ingest(
-            title, text
+    """One library chunk through the knowledge capability's HTTP door
+    (multipart upload plus its public chunk list) — the attach source.
+    Writing tests never import knowledge's service; the door is the
+    contract."""
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        uploaded = await client.post(
+            "/api/knowledge/documents",
+            files={"file": (f"{title}.txt", text.encode("utf-8"), "text/plain")},
+            data={"title": title},
         )
-        chunk_id = await session.scalar(
-            select(Chunk.id).where(Chunk.document_id == document.id).order_by(Chunk.position)
-        )
-    assert chunk_id is not None
-    return chunk_id
+        assert uploaded.status_code == 201, uploaded.text
+        chunks = await client.get(f"/api/knowledge/documents/{uploaded.json()['id']}/chunks")
+        assert chunks.status_code == 200, chunks.text
+    assert chunks.json()
+    return UUID(chunks.json()[0]["id"])
 
 
 async def test_the_service_continuation_carries_the_attached_passages() -> None:
