@@ -76,6 +76,15 @@
  * seam's pure splitter, the position mapping the document's own (a hard
  * break is whitespace to the splitter, never a decoratable span).
  *
+ * The prose sink's standing proposal (stage 2, spec 8.3/8.4): page-owned
+ * state rendered as a doc-untouched widget decoration (auto-cleared on any
+ * edit) plus a React accept/reject bar sibling outside the textbox, seated
+ * beneath the ghost. Esc rejects exactly (dismiss + selection restore);
+ * Tab, Mod+Enter and the bar accept through one raw open-slice transaction
+ * (buildSinkAccept below) riding the same onChange path as typing. The
+ * ghost's voice pattern carries the sink's transitions too: a hidden live
+ * region, empty at mount, speaks standing/accepted/rejected.
+ *
  * The editable seam (the Codacy swap-window fix): the page's zen transition
  * (flush → invalidate → refetch → swap) locks the live prose through the
  * `editable` prop — TipTap's setEditable, no update emission, no remount —
@@ -106,10 +115,11 @@
  */
 import { EditorContent, useEditor, useEditorState } from "@tiptap/react";
 import { Extension, type Editor } from "@tiptap/core";
-import { Plugin, PluginKey } from "@tiptap/pm/state";
-import type { Node } from "@tiptap/pm/model";
+import { Plugin, PluginKey, TextSelection, type Transaction } from "@tiptap/pm/state";
+import { DOMSerializer, Fragment, Slice, type Node, type Schema } from "@tiptap/pm/model";
+import { closeHistory } from "@tiptap/pm/history";
 import type { EditorState, Selection } from "@tiptap/pm/state";
-import { Decoration, DecorationSet } from "@tiptap/pm/view";
+import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 import StarterKit from "@tiptap/starter-kit";
 import { Toolbar } from "react-aria-components";
 import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState } from "react";
@@ -134,7 +144,8 @@ import {
   type SceneSplitRequest,
   type SceneSplitSource,
 } from "./SceneSplit";
-import { activeSentence, takeEditorFocus, type Continuation, type ZenFocusMode } from "./workspace";
+import { activeSentence, takeEditorFocus, type Continuation, type SinkController, type ZenFocusMode } from "./workspace";
+import type { SinkProposal } from "./chat/chatSinkState";
 
 /** The report's construct labels — every profile degradation the clipboard
  *  can produce, in the reader's language. */
@@ -219,6 +230,300 @@ function selectionAnchor(
   }
 }
 
+// --- The prose sink's preview (stage 2, spec 8.3) --------------------------
+//
+// The standing proposal renders doc-untouched: a widget decoration carries
+// the ghost (imperative DOM from the parsed nodes — static content, no
+// React inside the widget), and a replace additionally strikes the captured
+// range inline. The plugin auto-clears its decorations on any docChanged
+// transaction (spec 8.5.2's synchronous half); the page syncs the proposal
+// in by meta. The accept/reject bar is React below, outside the textbox.
+
+/** The plugin's meta key — the sink sync transaction's own door. */
+const SINK_PROPOSAL = new PluginKey("sinkProposal");
+
+interface SinkPluginState {
+  proposal: SinkProposal | null;
+  decorations: DecorationSet;
+}
+
+const EMPTY_SINK: SinkPluginState = {
+  proposal: null,
+  decorations: DecorationSet.empty,
+};
+
+/** The proposal snapshot's stable identity — the widget spec's key and the
+ *  sync effect's dedupe in one. The text rides the key: the same anchor
+ *  re-proposed with a different answer must not reuse the old ghost DOM
+ *  (the widget eq reads the key alone). */
+function sinkProposalKey(proposal: SinkProposal | null): string | null {
+  if (proposal === null) return null;
+  return JSON.stringify([
+    proposal.sceneId,
+    proposal.epoch,
+    proposal.novelId,
+    proposal.kind,
+    proposal.from,
+    proposal.to,
+    proposal.anchor,
+    proposal.head,
+    proposal.text,
+  ]);
+}
+
+/** The sink's parsed blocks (spec 8.3/8.4): ONE node construction serves
+ *  the ghost preview's DOM and the accept transaction — the shapes the
+ *  writer sees standing are the shapes acceptance splices. */
+function sinkBlocks(schema: Schema, text: string): Node[] {
+  const parsed = schema.nodeFromJSON(sceneDocFromText(text));
+  const blocks: Node[] = [];
+  parsed.content.forEach((child) => {
+    blocks.push(child);
+  });
+  return blocks;
+}
+
+/** The ghost's DOM (spec 8.3): the parsed answer serialized through the
+ *  editor's own schema. An insert of paragraph-only content unwraps to
+ *  inline flow at the caret (tile 1 — the paragraph continues around it);
+ *  block content, and every replace (tile 2 — ghost over the struck
+ *  original, left rule), renders as blocks. */
+function buildSinkGhostDOM(view: EditorView, proposal: SinkProposal): HTMLElement {
+  const schema = view.state.schema;
+  const serializer = DOMSerializer.fromSchema(schema);
+  const blocks = sinkBlocks(schema, proposal.text);
+  const doc = view.dom.ownerDocument;
+  const paragraphOnly = blocks.every((block) => block.type.name === "paragraph");
+  if (proposal.kind === "insert" && paragraphOnly) {
+    const wrap = doc.createElement("span");
+    wrap.className = `${GHOST_PROSE} scene-ghost-prose rounded bg-area-writing/5 px-1 py-0.5`;
+    wrap.setAttribute("data-testid", "sink-ghost");
+    wrap.setAttribute("contenteditable", "false");
+    if (blocks.length > 1) {
+      // Preview-only (acceptance bytes unchanged): interior paragraph
+      // boundaries stand as block paragraphs with the prose gap, never
+      // the collapsed <br> a single-paragraph hard break uses — the
+      // first block still joins the surrounding prose inline at the
+      // caret. A lone paragraph keeps the inline join below.
+      wrap.className += " [&_p]:mt-6";
+      blocks.forEach((block, index) => {
+        if (index === 0) {
+          serializer.serializeFragment(block.content, { document: doc }, wrap);
+        } else {
+          wrap.appendChild(serializer.serializeNode(block, { document: doc }));
+        }
+      });
+      return wrap;
+    }
+    blocks.forEach((block) => {
+      serializer.serializeFragment(block.content, { document: doc }, wrap);
+    });
+    return wrap;
+  }
+  const wrap = doc.createElement("div");
+  wrap.className =
+    `${GHOST_PROSE} scene-ghost-prose rounded bg-area-writing/5 px-2 py-0.5 [&_p+p]:mt-6` +
+    (proposal.kind === "replace" ? " border-l-2 border-area-writing/50 pl-2" : "");
+  wrap.setAttribute("data-testid", "sink-ghost");
+  wrap.setAttribute("contenteditable", "false");
+  for (const block of blocks) {
+    wrap.appendChild(serializer.serializeNode(block, { document: doc }));
+  }
+  return wrap;
+}
+
+/** The decoration set one standing proposal asks for on the current
+ *  document: the ghost widget at the anchor's start, plus the strike over
+ *  a replace's range. Out-of-document anchors draw nothing — a stale
+ *  capture must never throw into the view. */
+function sinkDecorations(proposal: SinkProposal, doc: Node): DecorationSet {
+  const size = doc.content.size;
+  if (proposal.from < 0 || proposal.to < proposal.from || proposal.to > size) {
+    return DecorationSet.empty;
+  }
+  const decos: Decoration[] = [
+    Decoration.widget(proposal.from, (view) => buildSinkGhostDOM(view, proposal), {
+      key: sinkProposalKey(proposal) ?? "",
+      stopEvent: () => true,
+      ignoreMutation: true,
+    }),
+  ];
+  if (proposal.kind === "replace" && proposal.to > proposal.from) {
+    decos.push(Decoration.inline(proposal.from, proposal.to, { class: "sink-struck" }));
+  }
+  return DecorationSet.create(doc, decos);
+}
+
+/** The sink preview plugin — one instance shared by every editor (the
+ *  plugin STATE is per-editor): the proposal arrives by meta, the
+ *  decorations auto-clear on any docChanged transaction so no ghost ever
+ *  stands at stale positions against a changed document. */
+const sinkExtension = Extension.create({
+  name: "sinkProposal",
+  addProseMirrorPlugins() {
+    return [
+      new Plugin<SinkPluginState>({
+        key: SINK_PROPOSAL,
+        state: {
+          init: () => EMPTY_SINK,
+          apply(tr, old) {
+            if (tr.docChanged) return EMPTY_SINK;
+            const meta = tr.getMeta(SINK_PROPOSAL) as SinkProposal | null | undefined;
+            if (meta === undefined) return old;
+            if (meta === null) return EMPTY_SINK;
+            return { proposal: meta, decorations: sinkDecorations(meta, tr.doc) };
+          },
+        },
+        props: {
+          decorations(state) {
+            return SINK_PROPOSAL.getState(state)?.decorations ?? DecorationSet.empty;
+          },
+        },
+      }),
+    ];
+  },
+});
+
+/** Acceptance (spec 8.4): ONE raw ProseMirror transaction splices the
+ *  parsed answer at the captured anchor and rides onChange like typing.
+ *  Paragraph edges open the slice (depth 1,1) so the edge paragraphs merge
+ *  inline (tile 3); a list/thematic-break answer edge first splits the
+ *  anchor's inner blocks inside the SAME transaction, then replaces the
+ *  resulting range — still one history event. `closeHistory` rides every
+ *  accept: prosemirror-history would otherwise merge an accept landing
+ *  <500 ms after adjacent typing into the typing's undo step. The
+ *  selection collapses at the inserted content's end (the changed range's
+ *  end, snapped into its text block) inside the same transaction. */
+export function buildSinkAccept(editor: Editor, proposal: SinkProposal): Transaction {
+  const { schema, doc } = editor.state;
+  const { from, to } = proposal;
+  const size = doc.content.size;
+  if (from < 0 || to < from || to > size) {
+    throw new RangeError(`sink anchor ${from}:${to} outside document of size ${size}`);
+  }
+  const tr = editor.state.tr;
+  const blocks = sinkBlocks(schema, proposal.text);
+  const emptyAnswer = blocks.every(
+    (block) => block.type.name === "paragraph" && block.content.size === 0,
+  );
+  if (!emptyAnswer) {
+    const opensAt = (block: Node | undefined): number =>
+      block !== undefined && block.type.name === "paragraph" ? 1 : 0;
+    const slice = new Slice(
+      Fragment.from(blocks),
+      opensAt(blocks[0]),
+      opensAt(blocks[blocks.length - 1]),
+    );
+    const blockEdge = opensAt(blocks[0]) === 0 || opensAt(blocks[blocks.length - 1]) === 0;
+    // The split path can strand the suffix remainder as a new paragraph
+    // beginning with whitespace (a mid-paragraph partial replace whose
+    // remainder starts with a space): reparsing would trim that run, so
+    // the accepted bytes would not be round-trip stable. When (and only
+    // when) the remainder after the anchor begins with spaces/tabs, the
+    // same transaction deletes exactly that leading run at the suffix
+    // paragraph the splice created — paragraph-initial whitespace is
+    // invisible, and no other paragraph is touched.
+    const $end = doc.resolve(to);
+    let leadRun = 0;
+    if ($end.depth > 0) {
+      const remainder = $end.parent.textBetween($end.parentOffset, $end.parent.content.size);
+      while (
+        leadRun < remainder.length &&
+        (remainder.charCodeAt(leadRun) === 32 || remainder.charCodeAt(leadRun) === 9)
+      ) {
+        leadRun += 1;
+      }
+    }
+    if (blockEdge) {
+      // Document-level endpoints (from == 0 / to == size — Select All,
+      // or a selection touching either boundary) are already block
+      // boundaries: ProseMirror rejects a split there, so each split
+      // runs only at an interior position and the full captured range
+      // is preserved across the skipped split(s). One split shifts
+      // positions past it by 2 (close + open) — after split(to) the
+      // mapped end already carries its shift, after split(from) the
+      // end moves by 2 more; with neither split the range is the whole
+      // document as-is.
+      let mappedTo = to;
+      let splitFrom = false;
+      if (to > from) {
+        if (to > 0 && to < size) {
+          tr.split(to, 1);
+          mappedTo = tr.mapping.map(to);
+        }
+        if (from > 0 && from < size) {
+          tr.split(from, 1);
+          splitFrom = true;
+        }
+        tr.replace(from, mappedTo + (splitFrom ? 2 : 0), slice);
+      } else {
+        if (from > 0 && from < size) {
+          tr.split(from, 1);
+        }
+        tr.replace(from, from, slice);
+      }
+    } else {
+      tr.replace(from, to, slice);
+    }
+    if (blockEdge && leadRun > 0) {
+      const changed = tr.changedRange();
+      if (changed !== null) {
+        let suffixStart: number | null = null;
+        tr.doc.nodesBetween(changed.to, tr.doc.content.size, (node, pos) => {
+          if (suffixStart !== null) return false;
+          if (node.isTextblock) suffixStart = pos + 1;
+          return suffixStart === null;
+        });
+        if (suffixStart !== null && suffixStart <= changed.to) {
+          tr.delete(suffixStart, suffixStart + leadRun);
+        }
+      }
+    }
+  }
+  const end = tr.changedRange()?.to ?? from;
+  tr.setSelection(TextSelection.create(tr.doc, Math.min(end, tr.doc.content.size)));
+  closeHistory(tr);
+  return tr;
+}
+
+/** The floating bar's twin seat, read from the proposal instead of the
+ *  selection (spec 8.3): the bar hangs directly beneath the ghost span's
+ *  end — for an insert that is the caret's line, for a replace the struck
+ *  range's foot. Null outside the prose's scroll region, or when the
+ *  measured face would overflow the region's bottom. */
+function sinkGhostAnchor(
+  instance: Editor,
+  proposal: SinkProposal,
+  barHeight: number | null,
+): { bottom: number; midX: number } | null {
+  try {
+    const start = instance.view.coordsAtPos(proposal.from);
+    const end = instance.view.coordsAtPos(proposal.to);
+    const top = Math.min(start.top, end.top);
+    const bottom = Math.max(start.bottom, end.bottom);
+    const region = proseScrollRegion(instance.view.dom);
+    const bounds = region.getBoundingClientRect();
+    if (bottom < bounds.top || top > bounds.bottom) return null;
+    if (barHeight !== null && bottom + BAR_GAP + barHeight > bounds.bottom) return null;
+    return { bottom, midX: (start.left + end.right) / 2 };
+  } catch {
+    return null;
+  }
+}
+
+/** The creation-focus guard (spec 8.6/R3, spec 8.7/R9): door-click focuses
+ *  the prose on the desktop, but while a mobile panel stands the editor is
+ *  inert beneath the drawer — focusing there would steal the floor from
+ *  the drawer the writer is looking at. Blocked also when focus stands
+ *  inside the mobile dock dialog itself. */
+export function sinkCreationFocusBlocked(instance: Editor): boolean {
+  if (instance.view.dom.closest("[inert]") !== null) return true;
+  const active = document.activeElement;
+  return (
+    active instanceof HTMLElement &&
+    active.closest('#workspace-dock-panel[role="dialog"]') !== null
+  );
+}
 // --- The zen focus dimming (W4 Task 18) -------------------------------------
 //
 // The draft's Absatz-/Satz-/Normal presets, frontend-real (D6): a decoration
@@ -387,6 +692,7 @@ const PROSE_EXTENSIONS = [
     underline: false,
   }),
   zenFocusExtension,
+  sinkExtension,
 ];
 
 /** KACHEL 7 — the streaming face: the pulsing Narratrix chip over the growing
@@ -632,6 +938,7 @@ export function SceneEditor({
   label,
   onReady,
   continuation,
+  sink,
   overlayOpen = false,
   focus,
   autoFocus,
@@ -640,6 +947,7 @@ export function SceneEditor({
   language = null,
   onSplit,
   splitRequest,
+  onSplitPanel,
 }: {
   /** The scene's plain body — initializes the document once (mount-only). */
   body: string;
@@ -654,6 +962,11 @@ export function SceneEditor({
    *  its faces and owns the keyboard contract; absent, the prose stands
    *  alone (the read-only faces, the tests of the editor itself). */
   continuation?: Continuation;
+  /** The prose sink's page-owned controller (stage 2, spec 8.3) — the
+   *  standing proposal renders as a doc-untouched ghost plus its bar;
+   *  absent (zen), the prose stands alone. Active-only is the page's
+   *  derivation, never re-checked here. */
+  sink?: SinkController;
   /** A foreground modal, drawer or other overlay owns the keyboard (the
    *  page's overlay state, the leave guard included): the ghost's
    *  capture-phase Esc stands down so the overlay answers first; the next
@@ -693,6 +1006,10 @@ export function SceneEditor({
    *  row menu's inactive scene asks for. The `sceneId` lets the page hand
    *  the request only to the editor that now owns it. */
   splitRequest?: { token: number; sceneId: string };
+  /** The split panel's open report (stage 2, spec 8.7): the lock is
+   *  editor-internal, so the page reads it here — fired beside the
+   *  splitOpenRef maintenance in openSplit/closeSplit, nothing else. */
+  onSplitPanel?: (open: boolean) => void;
 }) {
   const emit = useRef(onChange);
   emit.current = onChange;
@@ -700,6 +1017,18 @@ export function SceneEditor({
   ready.current = onReady;
   const ghost = useRef(continuation ?? null);
   ghost.current = continuation ?? null;
+  const sinkRef = useRef(sink ?? null);
+  sinkRef.current = sink ?? null;
+  const sinkProposal = sink?.proposal ?? null;
+  // The sink's voice (spec 8.6, the ghost pattern): a hidden live region
+  // empty from mount speaks standing/accepted/rejected at each transition.
+  // The outcome ref carries WHICH ending a null transition was, set by the
+  // accept/reject handlers before they dismiss; any other dismissal
+  // (typing, scene/zen/continuation retirement) clears the words silently
+  // so the next standing speaks again.
+  const [sinkAnnouncement, setSinkAnnouncement] = useState("");
+  const sinkOutcome = useRef<"accepted" | "rejected" | null>(null);
+  const sinkAnnouncePrev = useRef<SinkProposal | null>(null);
   // The overlay flag is read at event time, not from the listener's closure:
   // a foreground menu can open between two commits, and the capture listener
   // must yield in that same turn, before a passive re-subscription exists
@@ -723,6 +1052,8 @@ export function SceneEditor({
   const consumedSplitToken = useRef(0);
   const onSplitRef = useRef(onSplit);
   onSplitRef.current = onSplit;
+  const splitPanel = useRef(onSplitPanel);
+  splitPanel.current = onSplitPanel;
   // The panel's Escape and the ghost's capture listener must see the panel
   // as foreground: an open command owns the press, and the ghost waits.
   overlayOpenRef.current = overlayOpen || splitDraft !== null;
@@ -744,6 +1075,7 @@ export function SceneEditor({
     if (draft === null) return false;
     originalBodyRef.current = sceneTextFromDoc(instance.getJSON());
     splitOpenRef.current = true;
+    splitPanel.current?.(true);
     setSplitError(null);
     setSplitBusy(false);
     setSplitDraft(draft);
@@ -758,6 +1090,7 @@ export function SceneEditor({
    *  lock on the live instance first, then focus. */
   function closeSplit(returnFocus: boolean) {
     splitOpenRef.current = false;
+    splitPanel.current?.(false);
     setSplitDraft(null);
     setSplitError(null);
     setSplitBusy(false);
@@ -824,6 +1157,8 @@ export function SceneEditor({
   // seat once a real face has been measured. Null until then (jsdom's
   // zero-height mounts never write it).
   const barHeightRef = useRef<number | null>(null);
+  // The sink bar's measured height — the twin ref for the twin seat guard.
+  const sinkBarHeightRef = useRef<number | null>(null);
   const editor = useEditor({
     extensions: PROSE_EXTENSIONS,
     content: sceneDocFromText(body),
@@ -913,13 +1248,18 @@ export function SceneEditor({
       // chrome may show — independent of the seat below, so a selection
       // that scrolled out of the region nulls the anchor without retiring
       // the seat listener that must restore the bar on scrolling back.
-      selectionStands: showControl && instance != null && !instance.state.selection.empty,
+      selectionStands:
+        showControl && instance != null && !instance.state.selection.empty && sinkProposal === null,
       // The floating control's seat: the selection's viewport rectangle,
       // re-read on every selection move (the result's shape drives the
       // re-render, exactly as the pressed state already does).
       anchor:
-        showControl && instance != null && instance.view !== undefined
+        showControl && instance != null && instance.view !== undefined && sinkProposal === null
           ? selectionAnchor(instance, barHeightRef.current)
+          : null,
+      sinkAnchor:
+        sinkProposal !== null && instance != null && instance.view !== undefined
+          ? sinkGhostAnchor(instance, sinkProposal, sinkBarHeightRef.current)
           : null,
     }),
   }) ?? {
@@ -930,6 +1270,7 @@ export function SceneEditor({
     tabAccepts: false,
     selectionStands: false,
     anchor: null,
+    sinkAnchor: null,
   };
 
   useEffect(() => {
@@ -949,6 +1290,40 @@ export function SceneEditor({
       editor.view.dispatch(editor.state.tr.setMeta(ZEN_FOCUS, focusMode));
     }
   }, [editor, focusMode]);
+  // The sink sync (stage 2, spec 8.3): the standing proposal rides a meta
+  // transaction into the preview plugin — dispatched only on a real key
+  // change, so a re-render cannot spam the document. A null proposal
+  // clears; the plugin's own docChanged auto-clear already emptied the
+  // decorations on the typing path, and the dedupe keeps this a no-op there.
+  useEffect(() => {
+    if (editor === null) return;
+    const current = SINK_PROPOSAL.getState(editor.state)?.proposal ?? null;
+    if (sinkProposalKey(current) === sinkProposalKey(sinkProposal)) return;
+    editor.view.dispatch(editor.state.tr.setMeta(SINK_PROPOSAL, sinkProposal));
+  }, [editor, sinkProposal]);
+
+  // Creation focus (spec 8.6/R3): a null→standing transition seats the
+  // caret at the captured anchor and focuses the prose WITHOUT a position
+  // argument — focus() keeps the selection just set, focus("end") would
+  // teleport to the tail. Desktop only: the guard stands focus down while
+  // the mobile drawer covers the inert editor (spec 8.7/R9) — the ghost
+  // still previews there.
+  const prevSinkProposal = useRef<SinkProposal | null>(null);
+  useEffect(() => {
+    const was = prevSinkProposal.current;
+    prevSinkProposal.current = sinkProposal;
+    if (was !== null || sinkProposal === null || editor === null) return;
+    if (sinkCreationFocusBlocked(editor)) return;
+    // Direction preserved (anchor/head, never from/to): a backward
+    // selection comes back backward, so the next Shift+Arrow adjusts
+    // the end the writer originally moved.
+    editor.view.dispatch(
+      editor.state.tr.setSelection(
+        TextSelection.create(editor.state.doc, sinkProposal.anchor, sinkProposal.head),
+      ),
+    );
+    editor.commands.focus();
+  }, [editor, sinkProposal]);
 
   // The swap window's lock (the Codacy fix): editability rides TipTap's own
   // setEditable — the view's contenteditable flips and ProseMirror gates the
@@ -984,6 +1359,20 @@ export function SceneEditor({
     };
   }, [barEligible]);
 
+  // The sink bar's seat is viewport geometry too (spec 8.3): while a
+  // proposal stands, scrolling or resizing re-seats the bar beneath the
+  // ghost — the subscription rides the standing proposal, not the anchor.
+  const sinkStanding = sinkProposal !== null;
+  useEffect(() => {
+    if (!sinkStanding) return;
+    window.addEventListener("scroll", bumpViewport, { capture: true, passive: true });
+    window.addEventListener("resize", bumpViewport);
+    return () => {
+      window.removeEventListener("scroll", bumpViewport, { capture: true });
+      window.removeEventListener("resize", bumpViewport);
+    };
+  }, [sinkStanding]);
+
   // The bar's rendered bounds join the seat: the guard above can only use a
   // MEASURED height, so the mounted bar measures itself on every seat
   // re-render (layout effect — the correction lands before the paint). A
@@ -1000,6 +1389,16 @@ export function SceneEditor({
     barHeightRef.current = rect.height;
     const bounds = proseScrollRegion(editor.view.dom).getBoundingClientRect();
     if (rect.top < bounds.top) bumpViewport();
+  });
+  const sinkBarRef = useRef<HTMLDivElement | null>(null);
+  useLayoutEffect(() => {
+    const node = sinkBarRef.current;
+    if (node === null || editor === null) return;
+    const rect = node.getBoundingClientRect();
+    if (rect.height <= 0) return;
+    sinkBarHeightRef.current = rect.height;
+    const bounds = proseScrollRegion(editor.view.dom).getBoundingClientRect();
+    if (rect.bottom > bounds.bottom) bumpViewport();
   });
 
   // The manuscript's language rides the ProseMirror element itself, so the
@@ -1067,6 +1466,55 @@ export function SceneEditor({
   }, [editor]);
   const acceptRef = useRef(accept);
   acceptRef.current = accept;
+  /** Exact rejection (spec 8.4/8.6, finding 7): dismiss first, then seat
+   *  the selection back on the captured anchor and refocus WITHOUT a
+   *  position argument — focus() keeps the selection just set. Shared by
+   *  Esc and the bar's Verwerfen button; the button path is the one that
+   *  needs the refocus (the click moved DOM focus to chrome). */
+  const rejectSink = useCallback(() => {
+    const standing = sinkRef.current?.proposal ?? null;
+    if (standing === null) return;
+    sinkOutcome.current = "rejected";
+    sinkRef.current?.dismiss();
+    const instance = editorRef.current;
+    if (instance === null) return;
+    instance.view.dispatch(
+      instance.state.tr.setSelection(
+        TextSelection.create(instance.state.doc, standing.anchor, standing.head),
+      ),
+    );
+    instance.commands.focus();
+  }, []);
+  const rejectSinkRef = useRef(rejectSink);
+  rejectSinkRef.current = rejectSink;
+
+  /** Acceptance (spec 8.4): the transaction is BUILT first — a build
+   *  failure leaves the proposal standing, nothing dispatched — then
+   *  the proposal dismisses, so the emission's typing-dismissal finds
+   *  nothing to drop and never eats the acceptance, and only then does
+   *  the one open-slice transaction dispatch; the editor refocuses
+   *  WITHOUT a position argument (focus("end") would teleport from a
+   *  mid-document anchor). Refused while locked: the proposal stands
+   *  for the next face (the bar's disabled face and this live check are
+   *  the same lock read twice). */
+  const acceptSink = useCallback(() => {
+    const instance = editorRef.current;
+    const standing = sinkRef.current?.proposal ?? null;
+    if (instance === null || standing === null || !instance.isEditable) return;
+    let transaction: Transaction;
+    try {
+      transaction = buildSinkAccept(instance, standing);
+    } catch {
+      // Unbuildable anchor: the proposal stands, nothing dispatches.
+      return;
+    }
+    sinkOutcome.current = "accepted";
+    sinkRef.current?.dismiss();
+    instance.view.dispatch(transaction);
+    instance.commands.focus();
+  }, []);
+  const acceptSinkRef = useRef(acceptSink);
+  acceptSinkRef.current = acceptSink;
 
   // The ghost's keyboard contract, in the CAPTURE phase: while the prose
   // has the floor, Esc dismisses and the leave guard's bubble-phase handler
@@ -1081,6 +1529,38 @@ export function SceneEditor({
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
       if (overlayOpenRef.current) return;
+      // The sink proposal owns Esc first while it stands (spec 8.6): only
+      // inside the prose, where Tab/Esc mean accept/reject — outside, the
+      // press is the chrome's own and the proposal waits. Tab/Mod+Enter
+      // accept beside it below.
+      const standingSink = sinkRef.current?.proposal ?? null;
+      if (standingSink !== null && event.key === "Escape") {
+        const target = event.target;
+        if (target instanceof HTMLElement && target.closest(".workspace-prose-live") !== null) {
+          event.preventDefault();
+          event.stopPropagation();
+          rejectSinkRef.current();
+        }
+        return;
+      }
+      // Tab and Mod+Enter accept while a sink stands (spec 8.6, ruling
+      // R4: Tab anywhere in the prose — the drawn bar names it
+      // unconditionally). Beside the ghost branch below, whose seat rule
+      // is untouched when no sink stands; while one stands, the sink owns
+      // both keys and the ghost waits (spec 8.8).
+      if (
+        standingSink !== null &&
+        ((event.key === "Tab" && !event.shiftKey) ||
+          (event.key === "Enter" && (event.ctrlKey || event.metaKey) && !event.shiftKey))
+      ) {
+        const target = event.target;
+        if (target instanceof HTMLElement && target.closest(".workspace-prose-live") !== null) {
+          event.preventDefault();
+          event.stopPropagation();
+          acceptSinkRef.current();
+        }
+        return;
+      }
       const proposal = ghost.current;
       if (proposal == null || proposal.phase === "idle") return;
       if (event.key === "Escape") {
@@ -1174,6 +1654,28 @@ export function SceneEditor({
     }
     prevPhase.current = phase;
   }, [phase, t]);
+
+  // The sink's voice (spec 8.6): standing speaks readiness, an outcome
+  // dismissal speaks its ending, any other dismissal clears the words —
+  // the region itself stands mounted empty (below), so every flip is a
+  // change a live region can speak.
+  useEffect(() => {
+    const was = sinkAnnouncePrev.current;
+    sinkAnnouncePrev.current = sinkProposal;
+    if (was === null && sinkProposal !== null) {
+      sinkOutcome.current = null;
+      setSinkAnnouncement(t("writing.chat.sinkReady"));
+    } else if (was !== null && sinkProposal === null) {
+      if (sinkOutcome.current === "accepted") {
+        setSinkAnnouncement(t("writing.chat.sinkAccepted"));
+      } else if (sinkOutcome.current === "rejected") {
+        setSinkAnnouncement(t("writing.chat.sinkRejected"));
+      } else {
+        setSinkAnnouncement("");
+      }
+      sinkOutcome.current = null;
+    }
+  }, [sinkProposal, t]);
 
   return (
     <>
@@ -1363,7 +1865,54 @@ export function SceneEditor({
           </Toolbar>
         </div>
       )}
-      {/* The confirmed split — non-modal, under the prose it would cut.
+      {/* The sink proposal bar (stage 2, spec 8.3): a React sibling of the
+          textbox — never inside the widget — seated directly beneath the
+          ghost span's end (the seat above). Two real buttons with their
+          keycaps; accept disabled while the prose is locked (its handler
+          re-reads the same lock live before dispatching). */}
+      {editor !== null && sinkProposal !== null && format.sinkAnchor !== null && (
+        <div
+          ref={sinkBarRef}
+          data-testid="sink-bar"
+          // Above the floating prompt pill (z-30): a ghost seated low puts
+          // this bar over the pill's corner, and the proposal's own doors
+          // must stay clickable while it stands.
+          className="pointer-events-none fixed z-40"
+          style={{
+            left: format.sinkAnchor.midX,
+            top: format.sinkAnchor.bottom + BAR_GAP,
+            transform: "translate(-50%, 0)",
+          }}
+        >
+          <div className="pointer-events-auto flex items-center gap-2 font-sans">
+            <button
+              type="button"
+              data-testid="sink-accept"
+              onClick={acceptSink}
+              disabled={!canEdit}
+              aria-keyshortcuts={`Tab ${modShortcutKey()}+Enter`}
+              className={`inline-flex items-center gap-1.5 rounded-full bg-primary px-3 py-1 text-[11px] font-medium text-primary-foreground shadow-sm transition-all hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-60 ${FOCUS}`}
+            >
+              <kbd className="rounded border border-primary-foreground/40 px-1 font-mono text-[10px]">
+                Tab
+              </kbd>
+              <span>{t("writing.chat.acceptProposal")}</span>
+            </button>
+            <button
+              type="button"
+              data-testid="sink-reject"
+              onClick={rejectSink}
+              aria-keyshortcuts="Escape"
+              className={`inline-flex items-center gap-1.5 rounded-full border border-border bg-panel px-3 py-1 text-[11px] font-medium text-foreground shadow-sm transition-all hover:opacity-95 ${FOCUS}`}
+            >
+              <kbd className="rounded border border-border px-1 font-mono text-[10px]">
+                Esc
+              </kbd>
+              <span>{t("writing.workspace.ghost.discard")}</span>
+            </button>
+          </div>
+        </div>
+      )}      {/* The confirmed split — non-modal, under the prose it would cut.
           Nothing is written until its confirm; Cancel leaves the typed
           marker exactly where it stands. */}
       {splitDraft !== null && (
@@ -1379,6 +1928,16 @@ export function SceneEditor({
           phase transition (the effect above: the stream's start and the
           arrival). It stands whenever the ghost layer does, so the words
           are always a CHANGE. */}
+      {/* The sink's voice — the ghost region's twin: present wherever a
+          sink controller stands (the desk; zen mounts none), mounted
+          empty from that first render and filled at each
+          standing/accepted/rejected transition by the effect above. The
+          preview widget and the bar are NOT live regions (spec 8.6). */}
+      {sink != null && (
+        <p role="status" data-testid="sink-announcement" className="sr-only">
+          {sinkAnnouncement}
+        </p>
+      )}
       {continuation != null && (
         <p role="status" data-testid="ghost-announcement" className="sr-only">
           {arrival}

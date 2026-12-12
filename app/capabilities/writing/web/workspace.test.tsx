@@ -50,6 +50,7 @@ vi.mock("@shell/lib/api/sse", async (importOriginal) => {
   };
 });
 
+import type { Editor } from "@tiptap/core";
 import type { Chapter, Scene, Storyboard } from "@shell/lib/api/client";
 import { queryClient } from "@shell/lib/query";
 import { apiMock, reply } from "@shell/lib/test/api";
@@ -77,6 +78,7 @@ import {
   useCreateScene,
   useDeleteChapter,
   useDeleteScene,
+  useProseSink,
   useReorderChapters,
   useReorderScenes,
   useSessionWords,
@@ -1349,5 +1351,244 @@ describe("useSessionWords — the live delta since zen entry", () => {
     const { result } = renderHook(() => useSessionWords(""));
     act(() => result.current.track("  eins\u00a0zwei  "));
     expect(result.current.words).toBe(2);
+  });
+});
+describe("useProseSink — the page-owned sink (stage 2, spec 8.2/8.5)", () => {
+  interface StubEditor {
+    isEditable: boolean;
+    state: { selection: { from: number; to: number; head: number; anchor: number; empty: boolean } };
+    on: (event: string, listener: () => void) => void;
+    off: (event: string, listener: () => void) => void;
+    emit: (event: string) => void;
+    listenerCount: (event: string) => number;
+  }
+
+  function stubEditor(from: number, to: number, editable = true): StubEditor {
+    const listeners = new Map<string, Set<() => void>>();
+    return {
+      isEditable: editable,
+      state: { selection: { from, to, head: to, anchor: from, empty: from === to } },
+      on(event, listener) {
+        const set = listeners.get(event) ?? new Set<() => void>();
+        set.add(listener);
+        listeners.set(event, set);
+      },
+      off(event, listener) {
+        listeners.get(event)?.delete(listener);
+      },
+      emit(event) {
+        for (const listener of [...(listeners.get(event) ?? [])]) listener();
+      },
+      listenerCount(event) {
+        return listeners.get(event)?.size ?? 0;
+      },
+    };
+  }
+
+  function asEditor(stub: StubEditor): Editor {
+    return stub as unknown as Editor;
+  }
+
+  it("propose captures the live selection inside its scene/epoch/novel identity", () => {
+    const stub = stubEditor(7, 7);
+    const { result } = renderHook(
+      ({ editor }: { editor: Editor | null }) =>
+        useProseSink({ sceneId: "scene-1", epoch: 3, novelId: "novel-1", editor, splitLocked: false, zenBusy: false }),
+      { initialProps: { editor: asEditor(stub) } },
+    );
+    act(() => result.current.propose("insert", "Antworttext"));
+    expect(result.current.proposal).toEqual({
+      sceneId: "scene-1",
+      epoch: "3",
+      novelId: "novel-1",
+      from: 7,
+      to: 7,
+      anchor: 7,
+      head: 7,
+      kind: "insert",
+      text: "Antworttext",
+    });
+    stub.state.selection = { from: 3, to: 9, head: 9, anchor: 3, empty: false };
+    act(() => result.current.propose("replace", "Ersatz"));
+    expect(result.current.proposal).toEqual({
+      sceneId: "scene-1",
+      epoch: "3",
+      novelId: "novel-1",
+      from: 3,
+      to: 9,
+      anchor: 3,
+      head: 9,
+      kind: "replace",
+      text: "Ersatz",
+    });
+    // With prose selected both doors stand open, but the insert door still
+    // freezes the caret (the selection's head), never the range (spec 8.2.3);
+    // replace keeps the full range.
+    act(() => result.current.propose("insert", "Dazwischen"));
+    expect(result.current.proposal).toEqual({
+      sceneId: "scene-1",
+      epoch: "3",
+      novelId: "novel-1",
+      from: 9,
+      to: 9,
+      anchor: 9,
+      head: 9,
+      kind: "insert",
+      text: "Dazwischen",
+    });
+    stub.state.selection = { from: 3, to: 9, head: 3, anchor: 9, empty: false };
+    act(() => result.current.propose("insert", "Davor"));
+    expect(result.current.proposal).toEqual({
+      sceneId: "scene-1",
+      epoch: "3",
+      novelId: "novel-1",
+      from: 3,
+      to: 3,
+      anchor: 3,
+      head: 3,
+      kind: "insert",
+      text: "Davor",
+    });
+    act(() => result.current.propose("replace", "Ersatz"));
+    expect(result.current.proposal).toEqual({
+      sceneId: "scene-1",
+      epoch: "3",
+      novelId: "novel-1",
+      from: 3,
+      to: 9,
+      anchor: 9,
+      head: 3,
+      kind: "replace",
+      text: "Ersatz",
+    });  });
+
+  it("propose keeps a backward selection's anchor/head direction for replace", () => {
+    const stub = stubEditor(3, 9);
+    stub.state.selection = { from: 3, to: 9, head: 3, anchor: 9, empty: false };
+    const { result } = renderHook(
+      ({ editor }: { editor: Editor | null }) =>
+        useProseSink({ sceneId: "scene-1", epoch: 3, novelId: "novel-1", editor, splitLocked: false, zenBusy: false }),
+      { initialProps: { editor: asEditor(stub) } },
+    );
+    act(() => result.current.propose("replace", "Ersatz"));
+    expect(result.current.proposal).toEqual({
+      sceneId: "scene-1",
+      epoch: "3",
+      novelId: "novel-1",
+      from: 3,
+      to: 9,
+      anchor: 9,
+      head: 3,
+      kind: "replace",
+      text: "Ersatz",
+    });
+    act(() => result.current.propose("insert", "Davor"));
+    expect(result.current.proposal).toEqual({
+      sceneId: "scene-1",
+      epoch: "3",
+      novelId: "novel-1",
+      from: 3,
+      to: 3,
+      anchor: 3,
+      head: 3,
+      kind: "insert",
+      text: "Davor",
+    });
+  });
+
+  it("a scene, epoch or novel change dismisses the standing proposal", () => {
+    const stub = stubEditor(5, 5);
+    type SinkProps = Parameters<typeof useProseSink>[0];
+    const first: SinkProps = {
+      sceneId: "scene-1",
+      epoch: 3,
+      novelId: "novel-1",
+      editor: asEditor(stub),
+      splitLocked: false,
+      zenBusy: false,
+    };
+    const { result, rerender } = renderHook((props: SinkProps) => useProseSink(props), {
+      initialProps: first,
+    });
+    act(() => result.current.propose("insert", "Text"));
+    expect(result.current.proposal).not.toBeNull();
+    rerender({ ...first, sceneId: "scene-2" });
+    expect(result.current.proposal).toBeNull();
+
+    act(() => result.current.propose("insert", "Text"));
+    expect(result.current.proposal?.sceneId).toBe("scene-2");
+    rerender({ ...first, sceneId: "scene-2", epoch: 4 });
+    expect(result.current.proposal).toBeNull();
+
+    act(() => result.current.propose("insert", "Text"));
+    expect(result.current.proposal?.epoch).toBe("4");
+    rerender({ ...first, sceneId: "scene-2", epoch: 4, novelId: "novel-2" });
+    expect(result.current.proposal).toBeNull();
+  });
+
+  it("propose no-ops without an editor and while locked (split panel, zen swap)", () => {
+    const stub = stubEditor(5, 5);
+    type SinkProps = Parameters<typeof useProseSink>[0];
+    const first: SinkProps = {
+      sceneId: "scene-1",
+      epoch: 3,
+      novelId: "novel-1",
+      editor: null,
+      splitLocked: false,
+      zenBusy: false,
+    };
+    const { result, rerender } = renderHook((props: SinkProps) => useProseSink(props), {
+      initialProps: first,
+    });
+    expect(result.current.canInsert).toBe(false);
+    act(() => result.current.propose("insert", "Text"));
+    expect(result.current.proposal).toBeNull();
+
+    rerender({ ...first, editor: asEditor(stub), splitLocked: true });
+    expect(result.current.canInsert).toBe(false);
+    act(() => result.current.propose("insert", "Text"));
+    expect(result.current.proposal).toBeNull();
+
+    rerender({ ...first, editor: asEditor(stub), zenBusy: true });
+    expect(result.current.canInsert).toBe(false);
+    act(() => result.current.propose("insert", "Text"));
+    expect(result.current.proposal).toBeNull();
+  });
+
+  it("the selection mirror follows the live editor and resubscribes per instance", () => {
+    const first = stubEditor(5, 5);
+    type SinkProps = Parameters<typeof useProseSink>[0];
+    const base: SinkProps = {
+      sceneId: "scene-1",
+      epoch: 3,
+      novelId: "novel-1",
+      editor: asEditor(first),
+      splitLocked: false,
+      zenBusy: false,
+    };
+    const { result, rerender } = renderHook((props: SinkProps) => useProseSink(props), {
+      initialProps: base,
+    });
+    expect(result.current.canInsert).toBe(true);
+    expect(result.current.canReplace).toBe(false);
+
+    first.state.selection = { from: 2, to: 6, head: 6, anchor: 2, empty: false };
+    act(() => first.emit("selectionUpdate"));
+    expect(result.current.canReplace).toBe(true);
+
+    first.state.selection = { from: 6, to: 6, head: 6, anchor: 6, empty: true };
+    act(() => first.emit("transaction"));
+    expect(result.current.canReplace).toBe(false);
+
+    const second = stubEditor(1, 4);
+    rerender({ ...base, editor: asEditor(second) });
+    expect(result.current.canReplace).toBe(true);
+    expect(first.listenerCount("selectionUpdate")).toBe(0);
+    expect(first.listenerCount("transaction")).toBe(0);
+    expect(second.listenerCount("selectionUpdate")).toBe(1);
+
+    second.state.selection = { from: 4, to: 4, head: 4, anchor: 4, empty: true };
+    act(() => second.emit("selectionUpdate"));
+    expect(result.current.canReplace).toBe(false);
   });
 });
