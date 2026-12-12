@@ -20,7 +20,7 @@ import { queryClient, type SceneDraft } from "@shell/lib/query";
 import { apiMock } from "@shell/lib/test/api";
 import { de } from "@shell/lib/test/catalogs";
 
-import { LinkDialog, RemapDialog, SceneEditDialog } from "./storyboardDialogs";
+import { LinkDialog, RemapDialog, RemoveSceneDialog, SceneEditDialog } from "./storyboardDialogs";
 
 const api = apiMock();
 
@@ -41,6 +41,11 @@ const SCENE: SceneDraft = {
   resolution: "Mira findet den Fehler.",
   beats: ["Funk bricht ab", "Mira prüft die Konsole"],
   status: "planned",
+};
+
+const LINKED_SCENE: SceneDraft = {
+  ...SCENE,
+  scene_id: "55555555-5555-5555-5555-555555555555",
 };
 
 const CHAPTERS = [
@@ -117,6 +122,51 @@ describe("the remap — a running write's Escape names its hold (#1024)", () => 
     expect(onClose).not.toHaveBeenCalled();
     expect(screen.getByRole("dialog")).toBeTruthy();
     expect(screen.getByTestId("modal-hold").textContent).toBe(de["shell.modal.busyHold"]);
+  });
+});
+
+describe("the scene remove dialog", () => {
+  it("an unlinked plan keeps the scene copy", () => {
+    mount(
+      <RemoveSceneDialog
+        scene={SCENE}
+        openerId="opener"
+        onCancel={() => {}}
+        onRemoved={() => {}}
+      />,
+    );
+
+    expect(screen.getByText(de["planning.storyboard.deleteSceneTitle"])).toBeTruthy();
+    expect(
+      screen.getByText(
+        de["planning.storyboard.deleteSceneBody"].replace("{title}", SCENE.title),
+      ),
+    ).toBeTruthy();
+  });
+
+  it("a linked plan names the plan and promises the written scene stays", () => {
+    mount(
+      <RemoveSceneDialog
+        scene={LINKED_SCENE}
+        manuscriptTitle="Die Ausfallnacht"
+        openerId="opener"
+        onCancel={() => {}}
+        onRemoved={() => {}}
+      />,
+    );
+
+    expect(screen.getByText(de["planning.storyboard.deleteLinkedPlanTitle"])).toBeTruthy();
+    expect(
+      screen.getByText(
+        de["planning.storyboard.deleteLinkedPlanBody"].replace("{title}", "Die Ausfallnacht"),
+      ),
+    ).toBeTruthy();
+    // The confirm's title attribute follows the selected heading.
+    expect(
+      screen
+        .getByRole("button", { name: de["planning.storyboard.deleteSceneConfirm"] })
+        .getAttribute("title"),
+    ).toBe(de["planning.storyboard.deleteLinkedPlanTitle"]);
   });
 });
 
