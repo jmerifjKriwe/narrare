@@ -27,6 +27,8 @@ from app.kernel.db.testsupport import seed_user
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
+    from sqlalchemy.ext.asyncio import AsyncSession
+
 pytestmark = pytest.mark.timeout(60)
 
 OTHER_USER = uuid4()
@@ -492,6 +494,107 @@ async def test_an_overwrite_and_a_guarded_save_do_not_deadlock(
         assert sorted([overwrite_response.status_code, guarded_response.status_code]) == [200, 409]
         assert overwrite_response.json()["scenes"][0]["title"] == "Der Overwrite"
         assert guarded_response.json()["aggregate"] == overwrite_response.json()
+
+
+async def _lock_the_chapter(session: AsyncSession, chapter_id: str) -> None:
+    """Take the chapter row planning's save takes first, no scene touched."""
+    await session.execute(
+        select(Chapter.id).where(Chapter.id == UUID(chapter_id)).with_for_update()
+    )
+
+
+async def _link_a_plan_under_the_lock(
+    session: AsyncSession, chapter_id: str, scene_id: str, plan_id: UUID
+) -> None:
+    """Planning's write under its chapter lock: the INSERT's FK check takes
+    the written scene's KEY SHARE, the row a delete or undo removes."""
+    session.add(
+        ScenePlan(
+            id=plan_id,
+            user_id=LOCAL_USER_ID,
+            chapter_id=UUID(chapter_id),
+            position=1,
+            title="Hafen",
+            scene_id=UUID(scene_id),
+        )
+    )
+    await session.flush()
+
+
+async def test_a_planning_write_racing_a_split_undo_does_not_deadlock() -> None:
+    """Planning takes the chapter row before the written scene its link names;
+    the undo stamps the chapter, so it must take that same row before deleting
+    the split's successor. The old order (scene first, chapter at commit) let
+    each writer hold the row the other needed and earn a PostgreSQL 40P01;
+    now the undo waits at the chapter, the save commits, and the undo proceeds
+    to delete the successor, whose FK unlinks the plan."""
+    async with _client() as client:
+        novel_id, chapter_id = await _novel_and_chapter(client)
+        original = "Der Nebel kam von See.\n\nDer Hafen lag still."
+        written = await _write_scene(client, chapter_id, title="Ankunft", body=original)
+        split = await client.post(
+            f"/api/writing/scenes/{written['id']}/split",
+            json={
+                "title": "Hafen",
+                "before": "Der Nebel kam von See.",
+                "after": "Der Hafen lag still.",
+            },
+        )
+        assert split.status_code == 201
+        successor = split.json()["created"]
+
+        async with Session() as blocker:
+            await _lock_the_chapter(blocker, chapter_id)
+            undo = asyncio.create_task(
+                client.post(
+                    f"/api/writing/scenes/{written['id']}/split/undo",
+                    json={"body": original, "next_scene_id": successor["id"]},
+                )
+            )
+            # The undo cannot pass the chapter row the save holds.
+            await _wait_for_a_lock_waiter()
+            blocked: BaseException | None = None
+            try:
+                await _link_a_plan_under_the_lock(blocker, chapter_id, successor["id"], uuid4())
+                await blocker.commit()
+            except BaseException as error:  # the 40P01 the old order earned
+                blocked = error
+                await blocker.rollback()
+            undone = await undo
+
+        assert blocked is None, blocked
+        assert undone.status_code == 200
+        body = (await client.get(_path(novel_id, chapter_id))).json()
+        assert body["scenes"][0]["scene_id"] is None
+        assert body["counts"]["planned_only"] == 1
+
+
+async def test_a_planning_write_racing_a_scene_delete_does_not_deadlock() -> None:
+    """The delete stamps the chapter too, so it takes the chapter lock before
+    the scene row: the save inverts no order against it and the delete lands
+    after the save commits, the FK leaving the plan planned-only."""
+    async with _client() as client:
+        novel_id, chapter_id = await _novel_and_chapter(client)
+        written = await _write_scene(client, chapter_id, title="Ankunft")
+
+        async with Session() as blocker:
+            await _lock_the_chapter(blocker, chapter_id)
+            deleted = asyncio.create_task(client.delete(f"/api/writing/scenes/{written['id']}"))
+            await _wait_for_a_lock_waiter()
+            blocked: BaseException | None = None
+            try:
+                await _link_a_plan_under_the_lock(blocker, chapter_id, written["id"], uuid4())
+                await blocker.commit()
+            except BaseException as error:  # the 40P01 the old order earned
+                blocked = error
+                await blocker.rollback()
+            response = await deleted
+
+        assert blocked is None, blocked
+        assert response.status_code == 204
+        body = (await client.get(_path(novel_id, chapter_id))).json()
+        assert body["scenes"][0]["scene_id"] is None
+        assert body["counts"]["planned_only"] == 1
 
 
 async def test_an_absent_expected_version_is_the_named_overwrite() -> None:

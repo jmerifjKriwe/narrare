@@ -1029,9 +1029,13 @@ class WritingService:
         )
 
     async def undo_scene_split(self, scene_id: UUID, payload: SceneSplitUndo) -> SceneRead:
-        """Undo one split, in one transaction under the book lock.
+        """Undo one split, in one transaction under the book lock, then the
+        chapter's.
 
-        ``body`` is the original prose restored to the old scene;
+        The chapter row is taken before any scene row — planning's own order,
+        its save locking the chapter first and the written scene's link next —
+        so a save and an undo queue instead of deadlocking. ``body`` is the
+        original prose restored to the old scene;
         ``next_scene_id`` must be that scene's immediate successor in the
         chapter — the split's own new row — because the undo deletes it and
         closes the gap by renumbering the survivors in the same transaction.
@@ -1054,6 +1058,18 @@ class WritingService:
         chapter = await self.get_chapter(scene.chapter_id)
         novel_id = chapter.novel_id
         await lock_novel(self.session, user_id=self.user_id, novel_id=novel_id)
+        # Planning's aggregate save locks this chapter row before it touches a
+        # written scene: its compare-and-swap reads the stamp under the lock,
+        # then its link's INSERT takes the scene's FK KEY SHARE. Take the same
+        # chapter row here, after the book lock and before the successor's
+        # delete, so the two writers queue on the chapter instead of each
+        # holding a row the other needs — a delete's row lock against
+        # planning's KEY SHARE is PostgreSQL's 40P01.
+        await self.session.execute(
+            select(Chapter.id)
+            .where(Chapter.id == chapter.id, Chapter.user_id == self.user_id)
+            .with_for_update()
+        )
         old_body = await self.scenes.committed_body(scene_id)
         if old_body is None:
             raise NotFoundError
@@ -1120,7 +1136,10 @@ class WritingService:
         scene may go and the chapter reads honestly at zero. The delete, the
         survivors' renumber, the chapter's stamp and the novel's timestamp
         bump are one transaction under the book's row lock, the one every
-        append takes. The renumber moves a position, never a "last written" —
+        append takes, then the chapter's: the chapter row is locked before the
+        scene row, planning's own order, so a planning save and this delete
+        queue instead of deadlocking (40P01). The renumber moves a position,
+        never a "last written" —
         ``renumber`` pins each survivor's ``updated_at`` to itself, while the
         chapter advances: the FK's SET NULL unlinks any plan, so planning's
         compare-and-swap must see the moved stamp and reload. The novel's row
@@ -1132,6 +1151,16 @@ class WritingService:
         chapter = await self.get_chapter(scene.chapter_id)
         chapter_id, novel_id = chapter.id, chapter.novel_id
         await lock_novel(self.session, user_id=self.user_id, novel_id=novel_id)
+        # The chapter row before the scene row, planning's order: its save
+        # locks the chapter first and then takes the written scene's FK KEY
+        # SHARE, so a delete that locked the scene first and stamped the
+        # chapter at commit would deadlock against it (40P01). With this lock
+        # the delete waits at the chapter and lands after the save commits.
+        await self.session.execute(
+            select(Chapter.id)
+            .where(Chapter.id == chapter_id, Chapter.user_id == self.user_id)
+            .with_for_update()
+        )
         removed_body = await self.scenes.committed_body(scene_id)
         (removed_words,) = await self.scenes.count_words(removed_body or "")
         result = await self.session.execute(
