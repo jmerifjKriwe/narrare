@@ -691,7 +691,7 @@ class ScenePassageRepository(ScopedRepository[ScenePassage]):
                 and_(Document.id == Chunk.document_id, Document.user_id == self.user_id),
             )
             .where(ScenePassage.scene_id == scene_id)
-            .order_by(ScenePassage.position)
+            .order_by(ScenePassage.position, ScenePassage.created_at, ScenePassage.id)
         )
         return [(link, chunk, document) for link, chunk, document in result.all()]
 
@@ -699,7 +699,9 @@ class ScenePassageRepository(ScopedRepository[ScenePassage]):
         """One scene's link rows alone, in attach order — the duplicate
         copy reads these to re-link the copied scene."""
         result = await self.session.scalars(
-            self.query().where(ScenePassage.scene_id == scene_id).order_by(ScenePassage.position)
+            self.query()
+            .where(ScenePassage.scene_id == scene_id)
+            .order_by(ScenePassage.position, ScenePassage.created_at, ScenePassage.id)
         )
         return result.all()
 
