@@ -216,6 +216,22 @@ def _packed_variables(
     return variables, excess
 
 
+def _placed_length(value: str, text: str) -> int:
+    """How much of a section the render carries: its length, stripped length, or 0.
+
+    A verbatim placement counts at its full length; a whitespace-trimmed
+    placement (``{{ section|trim }}``) counts at its stripped length. A
+    transform that does not preserve the stripped value is no placement — 0 —
+    so it is neither charged as room nor accepted as attached research.
+    """
+    if value and value in text:
+        return len(value)
+    stripped = value.strip()
+    if stripped and stripped in text:
+        return len(stripped)
+    return 0
+
+
 async def _fit_tail(
     render_one: Callable[[dict[str, str]], Awaitable[str]],
     budgets: ContextBudgets,
@@ -248,14 +264,15 @@ async def _fit_tail(
     rendered = await render_one(variables)
 
     def _rendered_sections(text: str) -> int:
-        # Count only the sections the template actually rendered, using their
-        # original (unwrapped) text, so an override that drops a section does
-        # not donate that section's length to the tail's room. No sentinel
-        # overhead is measured.
+        # Count each rendered section at its rendered length: a verbatim
+        # placement at its original length, a whitespace-trimmed one at its
+        # stripped length — so an override that drops or transforms a section
+        # does not donate that section's length to the tail's room. No
+        # sentinel overhead is measured.
         total = 0
         for key, value in variables.items():
-            if key.endswith("_section") and value and value in text:
-                total += len(value)
+            if key.endswith("_section") and value:
+                total += _placed_length(value, text)
         return total
 
     def frame(text: str) -> int:
@@ -424,8 +441,9 @@ async def render_continuation(
     charged. A block the slice cannot hold refuses like any frame too big.
 
     Attached passages are refused the same way when the source omits them:
-    a non-empty passages section the rendered text does not carry raises
-    PromptRenderError, so curated research is never dropped silently.
+    a non-empty passages section the rendered text does not carry — verbatim
+    or whitespace-trimmed — raises PromptRenderError, so curated research is
+    never dropped silently.
     """
 
     async def chain(variables: dict[str, str]) -> str:
@@ -449,7 +467,9 @@ async def render_continuation(
         chain, budgets, project_text(body, SCENE_PROFILE_ID), variables, passage_excess=excess
     )
     passages_section = variables.get("passages_section", "")
-    if passages_section and passages_section not in rendered:
+    # A whitespace-trimmed placement counts as placed; any other transform is
+    # still refused rather than dropping curated research silently.
+    if passages_section and _placed_length(passages_section, rendered) == 0:
         raise PromptRenderError(
             "runtime", "attached passages are not placed by the active prompt template"
         )
