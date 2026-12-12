@@ -30,13 +30,19 @@ export function StatisticsChart({
   const [focused, setFocused] = useState(series.length - 1);
   const [hovered, setHovered] = useState<number | null>(null);
   const scrollerRef = useRef<HTMLDivElement>(null);
-  const active = Math.min(hovered ?? focused, Math.max(0, series.length - 1));
+  // Defensive clamp: the page never renders an empty series, but a
+  // slider value must stay in range even then.
+  const active = Math.max(0, Math.min(hovered ?? focused, Math.max(0, series.length - 1)));
 
   const width = Math.max(730, series.length * 5);
   const box = { width, height: BOX_HEIGHT, gap: 2 };
   const cols = columns(series, box, goal);
   const s = scale(series, BOX_HEIGHT, goal);
   const activeColumn = cols[active];
+  const readoutText =
+    activeColumn === undefined
+      ? undefined
+      : `${formatDay(activeColumn.day, { day: "numeric", month: "long" })} · ${t("writing.statistics.chart.words", { count: activeColumn.words })}`;
   const focusedColumn = cols[focused];
   const focusedX = focusedColumn?.x;
   const focusedWidth = focusedColumn?.width;
@@ -66,6 +72,12 @@ export function StatisticsChart({
     } else if (event.key === "ArrowRight") {
       event.preventDefault();
       setFocused((index) => Math.min(series.length - 1, index + 1));
+    } else if (event.key === "ArrowUp") {
+      event.preventDefault();
+      setFocused((index) => Math.min(series.length - 1, index + 1));
+    } else if (event.key === "ArrowDown") {
+      event.preventDefault();
+      setFocused((index) => Math.max(0, index - 1));
     } else if (event.key === "Home") {
       event.preventDefault();
       setFocused(0);
@@ -85,21 +97,23 @@ export function StatisticsChart({
           {activeColumn !== undefined && (
             <p
               data-readout
-              aria-live="polite"
               className="pointer-events-none absolute top-0 z-10 -translate-x-1/2 rounded-md border border-border bg-surface-container-lowest px-2 py-1 text-label whitespace-nowrap text-foreground shadow-sm"
               style={{
                 left: `min(max(${((activeColumn.x + activeColumn.width / 2) / width) * 100}%, 90px), calc(100% - 90px))`,
               }}
             >
-              {formatDay(activeColumn.day, { day: "numeric", month: "long" })} ·{" "}
-              {t("writing.statistics.chart.words", { count: activeColumn.words })}
+              {readoutText}
             </p>
           )}
           <div
-            role="img"
+            role="slider"
             data-statistics-chart
             tabIndex={0}
             aria-label={t("writing.statistics.chart.label", { days })}
+            aria-valuemin={0}
+            aria-valuemax={Math.max(0, series.length - 1)}
+            aria-valuenow={active}
+            aria-valuetext={readoutText}
             onKeyDown={onKeyDown}
             className={`rounded-md ${FOCUS}`}
           >
