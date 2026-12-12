@@ -1,7 +1,7 @@
 """HTTP surface for the settings. Parses, delegates, returns; no logic here.
 
-The model routes translate the service's closed error vocabulary into the
-HTTP one: a missing model is 404, the gate's refusals are 422s naming their
+The services' closed error vocabulary answers through the central error
+handler: a missing model is 404, the gate's refusals are 422s naming their
 fields (a ``provider_id`` that is not the user's among them), the default
 guard and a create or default swap that lost the race are 409s, and a failed
 connection *test* is none of these — it is the 200 that carries the failure,
@@ -32,38 +32,17 @@ it is the 200 that carries the failure, because the test ran — and it still
 stamps the row (A6), where the by-value probe stores nothing.
 """
 
-from logging import getLogger
 from time import monotonic
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Path
-from sqlalchemy.exc import IntegrityError
+from fastapi import APIRouter, Depends, Path
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.capabilities.settings.catalog_service import CatalogService
-from app.capabilities.settings.embedding_service import (
-    EmbeddingProfileActiveError,
-    EmbeddingProfileInUseError,
-    EmbeddingProfileNotFoundError,
-    EmbeddingService,
-    EmbeddingSnapshotRefusedError,
-)
-from app.capabilities.settings.models_service import (
-    DefaultProfileError,
-    DefaultProfileRaceError,
-    ModelService,
-    ModelState,
-    OutputProfileRefusedError,
-    ProfileNotFoundError,
-    ProfileRefusedError,
-)
-from app.capabilities.settings.providers_service import (
-    NoEndpointError,
-    ProviderHasModelsError,
-    ProviderNotFoundError,
-    ProviderService,
-)
+from app.capabilities.settings.embedding_service import EmbeddingService
+from app.capabilities.settings.models_service import ModelService, ModelState
+from app.capabilities.settings.providers_service import ProviderService
 from app.capabilities.settings.schemas import (
     AssignmentRead,
     AssignmentRefusalsRead,
@@ -88,6 +67,7 @@ from app.capabilities.settings.schemas import (
     EmbeddingProfileUpdate,
     EmbeddingTestResult,
     JobLaneBusyBody,
+    KeyUnavailableBody,
     ModelCreate,
     ModelRead,
     ModelTestResult,
@@ -110,34 +90,20 @@ from app.capabilities.settings.schemas import (
     TaskEffectiveRead,
 )
 from app.capabilities.settings.service import SettingsService
-from app.kernel.auth import SetupRequiredError, current_user_id
+from app.kernel.auth import current_user_id
 from app.kernel.configuration import fakes_allowed
 from app.kernel.contracts.models import User
 from app.kernel.db.session import get_session
-from app.kernel.embeddings.download import DownloadRefusedError
 from app.kernel.embeddings.models import EmbeddingProfile
-from app.kernel.embeddings.provision import (
-    EmbeddingEntryRefusedError,
-    EmbeddingLicenseMissingError,
-    EmbeddingModelNotReadyError,
-    EmbeddingProbeFailedError,
-    EmbeddingProvisionRefusedError,
-    probe_catalog_entry,
-)
-from app.kernel.errors import ErrorCode, coded, coded_detail
-from app.kernel.jobs import JobLaneBusyError
-from app.kernel.llm.contract import ModelDiscoveryError
+from app.kernel.embeddings.provision import probe_catalog_entry
 from app.kernel.llm.models import (
     DEFAULT_OUTPUT_PROFILE,
     LLMProvider,
     ProviderProfile,
 )
-from app.kernel.llm.provision import ProviderProvisionRefusedError, probe_provider
-from app.kernel.secrets import KeyUnavailableError, NoKeyStoreError
+from app.kernel.llm.provision import probe_provider
 
 router = APIRouter(prefix="/api/settings", tags=["settings"])
-
-logger = getLogger("narrare")
 
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
 UserDep = Annotated[UUID, Depends(current_user_id)]
@@ -246,77 +212,6 @@ def _settings(user: User | None) -> SettingsRead:
     )
 
 
-def _refusal(error: ProfileRefusedError | ProviderProvisionRefusedError) -> HTTPException:
-    """The gate's refusal as a 422 naming each missing or refused field.
-
-    An assignment's output choice is the one refusal a surface must explain:
-    the coded detail carries the field and the known ceiling the choice
-    missed, so the task editor can name the number and the choices that fit.
-    Every other refusal keeps the field-list shape the forms mark."""
-    if isinstance(error, OutputProfileRefusedError):
-        return HTTPException(
-            status_code=422,
-            detail=coded_detail(
-                ErrorCode.OUTPUT_PROFILE,
-                str(error),
-                field="output_profile",
-                limit=error.limit,
-            ),
-        )
-    return HTTPException(
-        status_code=422,
-        detail=[
-            {
-                "loc": ["body", field],
-                "msg": (
-                    error.message_for(field)
-                    if isinstance(error, ProviderProvisionRefusedError)
-                    else str(error)
-                ),
-                "type": (
-                    error.type_for(field)
-                    if isinstance(error, ProviderProvisionRefusedError)
-                    else "value_error"
-                ),
-            }
-            for field in error.fields
-        ],
-    )
-
-
-def _profile_errors(error: Exception) -> HTTPException:
-    """The service vocabulary's mapping, shared by every model route."""
-    if isinstance(error, ProfileNotFoundError):
-        return HTTPException(status_code=404, detail="profile not found")
-    if isinstance(error, ProfileRefusedError):
-        return _refusal(error)
-    if isinstance(error, DefaultProfileError | DefaultProfileRaceError):
-        return HTTPException(
-            status_code=409, detail=coded_detail(ErrorCode.DEFAULT_PROFILE, str(error))
-        )
-    return HTTPException(status_code=500, detail=str(error))
-
-
-def _provider_errors(error: Exception) -> HTTPException:
-    """The provider service vocabulary's mapping, shared by every provider route."""
-    if isinstance(error, ProviderNotFoundError):
-        return HTTPException(status_code=404, detail="provider not found")
-    if isinstance(error, ProviderProvisionRefusedError):
-        return _refusal(error)
-    if isinstance(error, ProviderHasModelsError):
-        return HTTPException(
-            status_code=409,
-            detail=coded_detail(
-                ErrorCode.PROVIDER_HAS_MODELS, str(error), models=list(error.models)
-            ),
-        )
-    if isinstance(error, NoEndpointError):
-        return HTTPException(status_code=409, detail=str(error))
-    if isinstance(error, NoKeyStoreError):
-        return HTTPException(status_code=503, detail=str(error))
-    return HTTPException(status_code=500, detail=str(error))
-
-
 def _embedding_masked(profile: EmbeddingProfile, embedded_documents: int) -> EmbeddingProfileRead:
     """The profile as every read shows it: the snapshot, no key anywhere —
     ``has_key`` and the four-character hint are all a read carries."""
@@ -339,66 +234,6 @@ def _embedding_masked(profile: EmbeddingProfile, embedded_documents: int) -> Emb
         has_key=bool(profile.api_key) or profile.api_key_hint is not None,
         api_key_hint=profile.api_key_hint,
     )
-
-
-def _embedding_refusal(error: EmbeddingProvisionRefusedError) -> HTTPException:
-    """The gate's refusal as a 422 naming each missing or refused field, the
-    provider field-list's shape — the cleartext rule keeps its machine
-    readable type, so no client needs a new schema."""
-    return HTTPException(
-        status_code=422,
-        detail=[
-            {
-                "loc": ["body", field],
-                "msg": error.message_for(field),
-                "type": error.type_for(field),
-            }
-            for field in error.fields
-        ],
-    )
-
-
-def _embedding_errors(error: Exception) -> HTTPException:
-    """The embedding service vocabulary's mapping, shared by every profile route.
-
-    The snapshot's refusal is the one single-field shape: the 422 names the
-    hashed column alone. The guards' 409s carry their facts beside the
-    sentence — the document count, the entry's state and its missing files —
-    so a face names numbers, not a printed string it would have to parse.
-    """
-    if isinstance(error, EmbeddingProfileNotFoundError):
-        return HTTPException(status_code=404, detail="profile not found")
-    if isinstance(error, EmbeddingEntryRefusedError):
-        if error.reason == "unknown":
-            return HTTPException(status_code=404, detail=error.message)
-        return HTTPException(status_code=422, detail=error.message)
-    if isinstance(error, EmbeddingProvisionRefusedError):
-        return _embedding_refusal(error)
-    if isinstance(error, EmbeddingSnapshotRefusedError):
-        return HTTPException(status_code=422, detail={"detail": str(error), "field": error.field})
-    if isinstance(error, EmbeddingProfileInUseError):
-        return HTTPException(status_code=409, detail={"detail": str(error), "count": error.count})
-    if isinstance(error, EmbeddingProfileActiveError):
-        return HTTPException(status_code=409, detail=str(error))
-    if isinstance(error, EmbeddingModelNotReadyError):
-        return HTTPException(
-            status_code=409,
-            detail={
-                "detail": str(error),
-                "state": error.state,
-                "problems": list(error.problems),
-            },
-        )
-    if isinstance(error, EmbeddingLicenseMissingError):
-        return HTTPException(
-            status_code=422,
-            detail={"detail": str(error), "license_id": error.license_id},
-        )
-    if isinstance(error, EmbeddingProbeFailedError):
-        return HTTPException(status_code=422, detail=str(error))
-    if isinstance(error, NoKeyStoreError):
-        return HTTPException(status_code=503, detail=str(error))
-    return HTTPException(status_code=500, detail=str(error))
 
 
 @router.get(
@@ -425,10 +260,7 @@ async def update_settings(payload: SettingsUpdate, service: ServiceDep) -> Setti
     boolean sets it, an absent field keeps it, and a carried ``null`` is the
     schema's refusal — a switch has no third state. A body naming no field is
     refused: ``{}`` is a client bug, never a silent no-op."""
-    try:
-        user = await service.write(payload)
-    except SetupRequiredError:
-        raise HTTPException(status_code=409, detail="setup required") from None
+    user = await service.write(payload)
     return _settings(user)
 
 
@@ -438,10 +270,7 @@ async def update_settings(payload: SettingsUpdate, service: ServiceDep) -> Setti
     responses={409: {"model": SettingsErrorRead, "description": "Setup required"}},
 )
 async def update_theme(payload: SettingsThemeUpdate, service: ServiceDep) -> SettingsThemeRead:
-    try:
-        theme = await service.write_theme(payload.theme)
-    except SetupRequiredError:
-        raise HTTPException(status_code=409, detail="setup required") from None
+    theme = await service.write_theme(payload.theme)
     return SettingsThemeRead(theme=theme)
 
 
@@ -467,10 +296,7 @@ async def list_models(service: ModelServiceDep) -> list[ModelRead]:
 )
 async def create_model(payload: ModelCreate, service: ModelServiceDep) -> ModelRead:
     """Store one model under one of the user's providers; the first is the default."""
-    try:
-        profile, provider = await service.create(payload)
-    except (ProfileRefusedError, DefaultProfileRaceError) as error:
-        raise _profile_errors(error) from None
+    profile, provider = await service.create(payload)
     return _masked(profile, provider.name, await service.state(profile, provider))
 
 
@@ -484,10 +310,7 @@ async def create_model(payload: ModelCreate, service: ModelServiceDep) -> ModelR
 )
 async def update_model(model_id: UUID, payload: ModelUpdate, service: ModelServiceDep) -> ModelRead:
     """Apply the patch; the provider and the model string can both move."""
-    try:
-        profile, provider = await service.update(model_id, payload)
-    except (ProfileNotFoundError, ProfileRefusedError, DefaultProfileRaceError) as error:
-        raise _profile_errors(error) from None
+    profile, provider = await service.update(model_id, payload)
     return _masked(profile, provider.name, await service.state(profile, provider))
 
 
@@ -502,10 +325,7 @@ async def update_model(model_id: UUID, payload: ModelUpdate, service: ModelServi
 )
 async def delete_model(model_id: UUID, service: ModelServiceDep) -> None:
     """Delete a non-default model; its assignments cascade with it."""
-    try:
-        await service.delete(model_id)
-    except (ProfileNotFoundError, DefaultProfileError) as error:
-        raise _profile_errors(error) from None
+    await service.delete(model_id)
 
 
 @router.post(
@@ -515,10 +335,7 @@ async def delete_model(model_id: UUID, service: ModelServiceDep) -> None:
 )
 async def test_model(model_id: UUID, service: ModelServiceDep) -> ModelTestResult:
     """One cheap completion through the model's provider, audited as settings.test."""
-    try:
-        result = await service.test(model_id)
-    except ProfileNotFoundError:
-        raise HTTPException(status_code=404, detail="profile not found") from None
+    result = await service.test(model_id)
     return ModelTestResult(ok=result.ok, error=result.error, latency_ms=result.latency_ms)
 
 
@@ -558,12 +375,7 @@ async def list_presets(service: ProviderServiceDep) -> list[PresetRead]:
 )
 async def create_provider(payload: ProviderCreate, service: ProviderServiceDep) -> ProviderCreated:
     """Store one provider endpoint; the full key returns once."""
-    try:
-        provider, api_key = await service.create(payload)
-    except ProviderProvisionRefusedError as error:
-        raise _refusal(error) from None
-    except NoKeyStoreError as error:
-        raise HTTPException(status_code=503, detail=str(error)) from None
+    provider, api_key = await service.create(payload)
     return ProviderCreated(**_provider_masked(provider).model_dump(), api_key=api_key)
 
 
@@ -586,15 +398,12 @@ async def probe_provider_endpoint(
     guard); the probe's own failure is the 200 that carries it, because the
     probe ran.
     """
-    try:
-        outcome = await probe_provider(
-            kind=payload.kind,
-            base_url=payload.base_url,
-            api_key=payload.api_key,
-            model=payload.model,
-        )
-    except ProviderProvisionRefusedError as error:
-        raise _refusal(error) from None
+    outcome = await probe_provider(
+        kind=payload.kind,
+        base_url=payload.base_url,
+        api_key=payload.api_key,
+        model=payload.model,
+    )
     return ProviderProbeResult(ok=outcome.ok, latency_ms=outcome.latency_ms, error=outcome.error)
 
 
@@ -613,10 +422,7 @@ async def update_provider(
     provider_id: UUID, payload: ProviderUpdate, service: ProviderServiceDep
 ) -> ProviderRead:
     """Apply the patch; an empty ``api_key`` keeps the stored one."""
-    try:
-        provider = await service.update(provider_id, payload)
-    except (ProviderNotFoundError, ProviderProvisionRefusedError, NoKeyStoreError) as error:
-        raise _provider_errors(error) from None
+    provider = await service.update(provider_id, payload)
     return _provider_masked(provider)
 
 
@@ -637,22 +443,7 @@ async def update_provider(
 )
 async def delete_provider(provider_id: UUID, service: ProviderServiceDep) -> None:
     """Delete a provider no model points at; the guard names the models otherwise."""
-    try:
-        await service.delete(provider_id)
-    except (ProviderNotFoundError, ProviderHasModelsError, NoKeyStoreError) as error:
-        raise _provider_errors(error) from None
-    except IntegrityError:
-        # The FK's RESTRICT is the guard's atomic backstop: a model pointer
-        # the guard could not see refused the delete at the database. The
-        # answer is the same 409 the guard gives — no cascade ever drops a
-        # task's model behind a 204.
-        raise HTTPException(
-            status_code=409,
-            detail=coded_detail(
-                ErrorCode.PROVIDER_HAS_MODELS,
-                "the provider still has models pointed at it",
-            ),
-        ) from None
+    await service.delete(provider_id)
 
 
 @router.get(
@@ -666,26 +457,17 @@ async def delete_provider(provider_id: UUID, service: ProviderServiceDep) -> Non
         },
         502: {
             "model": SettingsErrorRead,
-            "description": "The endpoint did not answer, or its key is gone",
+            "description": "The endpoint did not answer with a usable model list",
+        },
+        503: {
+            "model": KeyUnavailableBody,
+            "description": "The provider's key its tier cannot produce",
         },
     },
 )
 async def list_provider_models(provider_id: UUID, service: ProviderServiceDep) -> list[str]:
     """Model discovery against the provider's endpoint."""
-    try:
-        return await service.discover(provider_id)
-    except ProviderNotFoundError:
-        raise HTTPException(status_code=404, detail="provider not found") from None
-    except NoEndpointError as error:
-        raise HTTPException(status_code=409, detail=str(error)) from None
-    except KeyUnavailableError as error:
-        raise HTTPException(status_code=502, detail=str(error)) from None
-    except ModelDiscoveryError:
-        logger.exception("model discovery failed for provider %s", provider_id)
-        raise HTTPException(status_code=502, detail="model discovery failed") from None
-    except Exception:
-        logger.exception("model discovery failed for provider %s", provider_id)
-        raise HTTPException(status_code=502, detail="model discovery failed") from None
+    return await service.discover(provider_id)
 
 
 @router.get("/assignments", response_model=list[AssignmentRead])
@@ -728,10 +510,7 @@ async def put_assignment(
     The output profile rides the save; a body that omits it states
     ``balanced`` (the profile column has no two-state semantics, W8).
     """
-    try:
-        assignment = await service.assign(task_key, payload.profile_id, payload.output_choice())
-    except (ProfileNotFoundError, ProfileRefusedError) as error:
-        raise _profile_errors(error) from None
+    assignment = await service.assign(task_key, payload.profile_id, payload.output_choice())
     return AssignmentRead(
         task_key=task_key,
         profile_id=assignment.profile_id if assignment else None,
@@ -745,8 +524,8 @@ async def put_assignment(
     "/tasks",
     response_model=list[TaskEffectiveRead],
     responses={
-        502: {
-            "model": SettingsErrorRead,
+        503: {
+            "model": KeyUnavailableBody,
             "description": "A provider key its tier cannot produce fails the read by name",
         }
     },
@@ -756,13 +535,10 @@ async def list_tasks(service: ModelServiceDep) -> list[TaskEffectiveRead]:
 
     Reads only: each row is the resolution cascade's answer, never a write
     and never an audit row. A provider whose key its tier can no longer
-    produce fails the read by name — 502, as discovery maps the same class —
-    so a lost key is never a bare 500.
+    produce fails the read by name — the coded 503, as discovery answers
+    the same class — so a lost key is never a bare 500.
     """
-    try:
-        rows = await service.tasks()
-    except KeyUnavailableError as error:
-        raise HTTPException(status_code=502, detail=str(error)) from None
+    rows = await service.tasks()
     return [
         TaskEffectiveRead(
             task_key=row.task_key,
@@ -781,8 +557,8 @@ async def list_tasks(service: ModelServiceDep) -> list[TaskEffectiveRead]:
     "/driver",
     response_model=DriverRead,
     responses={
-        502: {
-            "model": SettingsErrorRead,
+        503: {
+            "model": KeyUnavailableBody,
             "description": "A provider key its tier cannot produce fails the read by name",
         }
     },
@@ -795,14 +571,11 @@ async def get_driver(service: ModelServiceDep) -> DriverRead:
 
     The offline card's one-word truth, the tasks read's own resolution
     reduced — so its failure is the tasks read's failure: a provider whose
-    key its tier can no longer produce fails the read by name (502, the
-    same mapping as the tasks read), and the card claims nothing. The
-    switch's own answer rides beside the word.
+    key its tier can no longer produce fails the read by name (the coded
+    503, the same mapping as the tasks read), and the card claims nothing.
+    The switch's own answer rides beside the word.
     """
-    try:
-        kind = await service.driver()
-    except KeyUnavailableError as error:
-        raise HTTPException(status_code=502, detail=str(error)) from None
+    kind = await service.driver()
     return DriverRead(kind=kind, fakeAllowed=fakes_allowed())
 
 
@@ -875,17 +648,7 @@ async def download_embedding_model(
     already held by an active download of the same entry is the coded 409
     naming that job.
     """
-    try:
-        job = await service.enqueue_download(entry_id, payload.accept_license)
-    except DownloadRefusedError as refusal:
-        if refusal.reason == "unknown":
-            raise HTTPException(status_code=404, detail=str(refusal)) from None
-        raise HTTPException(status_code=422, detail=str(refusal)) from None
-    except JobLaneBusyError as busy:
-        raise HTTPException(
-            status_code=409,
-            detail=coded(ErrorCode.JOB_LANE_BUSY, job_id=str(busy.job.id)),
-        ) from None
+    job = await service.enqueue_download(entry_id, payload.accept_license)
     return DownloadAccepted(job_id=job.id)
 
 
@@ -922,10 +685,7 @@ async def create_embedding_profile(
     The gate's refusals are 422s naming their fields, a key store that
     cannot take a key is the 503, and the mask is all any read carries.
     """
-    try:
-        profile = await service.create(payload)
-    except (EmbeddingProvisionRefusedError, NoKeyStoreError) as error:
-        raise _embedding_errors(error) from None
+    profile = await service.create(payload)
     return _embedding_masked(profile, 0)
 
 
@@ -961,25 +721,14 @@ async def probe_embedding_endpoint(
     """
     if isinstance(payload, EmbeddingCatalogProbeRequest):
         started = monotonic()
-        try:
-            entry = await probe_catalog_entry(payload.catalog_id)
-        except (
-            EmbeddingEntryRefusedError,
-            EmbeddingLicenseMissingError,
-            EmbeddingModelNotReadyError,
-            EmbeddingProbeFailedError,
-        ) as error:
-            raise _embedding_errors(error) from None
+        entry = await probe_catalog_entry(payload.catalog_id)
         return EmbeddingTestResult(
             ok=True,
             dimension=entry.dimensions,
             latency_ms=round((monotonic() - started) * 1000),
             error=None,
         )
-    try:
-        outcome = await service.probe(payload)
-    except EmbeddingProvisionRefusedError as error:
-        raise _embedding_refusal(error) from None
+    outcome = await service.probe(payload)
     return EmbeddingTestResult(
         ok=outcome.ok,
         dimension=outcome.dimension,
@@ -1018,16 +767,7 @@ async def update_embedding_profile(
     ``false`` is refused with the document count while documents embed with
     the profile, else the environment generation serves again.
     """
-    try:
-        profile, embedded = await service.update(profile_id, payload)
-    except (
-        EmbeddingProfileNotFoundError,
-        EmbeddingProvisionRefusedError,
-        EmbeddingSnapshotRefusedError,
-        EmbeddingProfileInUseError,
-        NoKeyStoreError,
-    ) as error:
-        raise _embedding_errors(error) from None
+    profile, embedded = await service.update(profile_id, payload)
     return _embedding_masked(profile, embedded)
 
 
@@ -1055,26 +795,7 @@ async def delete_embedding_profile(profile_id: UUID, service: EmbeddingServiceDe
     database, and the answer is the same 409. Nothing cascades away
     silently.
     """
-    try:
-        await service.delete(profile_id)
-    except (
-        EmbeddingProfileNotFoundError,
-        EmbeddingProfileActiveError,
-        EmbeddingProfileInUseError,
-        NoKeyStoreError,
-    ) as error:
-        raise _embedding_errors(error) from None
-    except IntegrityError:
-        # The FK's RESTRICT is the guard's atomic backstop: a document
-        # pointer the count could not see refused the delete at the
-        # database. The answer is the same 409 the guard gives — no
-        # generation is ever deleted behind a 204.
-        raise HTTPException(
-            status_code=409,
-            detail={
-                "detail": "the profile still embeds documents (the database refused the delete)"
-            },
-        ) from None
+    await service.delete(profile_id)
 
 
 @router.post(
@@ -1092,10 +813,7 @@ async def test_embedding_profile(
     the answer's transaction — a failure overwrites an older success (A6),
     because the stamp is one check's truth, not a health claim.
     """
-    try:
-        outcome = await service.test(profile_id)
-    except EmbeddingProfileNotFoundError as error:
-        raise _embedding_errors(error) from None
+    outcome = await service.test(profile_id)
     return EmbeddingTestResult(
         ok=outcome.ok,
         dimension=outcome.dimension,
@@ -1136,15 +854,7 @@ async def activate_embedding_entry(
     The call never starts a job: ``stale_documents`` is the answer, the
     re-embed is the user's next click (A5).
     """
-    try:
-        result = await service.activate_entry(entry_id, payload.name)
-    except (
-        EmbeddingEntryRefusedError,
-        EmbeddingLicenseMissingError,
-        EmbeddingModelNotReadyError,
-        EmbeddingProbeFailedError,
-    ) as error:
-        raise _embedding_errors(error) from None
+    result = await service.activate_entry(entry_id, payload.name)
     return EmbeddingActivationResult(
         profile=_embedding_masked(result.profile, result.embedded_documents),
         stale_documents=result.stale_documents,

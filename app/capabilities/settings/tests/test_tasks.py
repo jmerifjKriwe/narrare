@@ -268,11 +268,11 @@ async def test_task_rows_carry_the_profile_and_the_resolved_number() -> None:
     )
 
 
-async def test_a_lost_provider_key_is_a_named_502(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_a_lost_provider_key_is_a_named_503(monkeypatch: pytest.MonkeyPatch) -> None:
     """A key its tier can no longer produce fails the read, not the whole page.
 
     The list resolves every routable key, so a lost key is the read's failure:
-    the router names it as a 502 (as discovery already does), and the client
+    the coded 503 names it (as discovery answers a lost key), and the client
     can keep the models it did receive.
     """
     monkeypatch.setenv("NARRE_KEYRING", "off")
@@ -306,5 +306,6 @@ async def test_a_lost_provider_key_is_a_named_502(monkeypatch: pytest.MonkeyPatc
         monkeypatch.setattr(resolution, "load_key", broken_key)
         response = await client.get("/api/settings/tasks")
 
-    assert response.status_code == 502
-    assert "key" in response.json()["detail"]
+    assert response.status_code == 503
+    assert response.json()["detail"]["code"] == "key-unavailable"
+    assert "key" in response.json()["detail"]["detail"]

@@ -876,7 +876,9 @@ describe("the offline card — the driver read's word, not a printed claim", () 
   it("no answer, no claim — a failed driver read hides the card", async () => {
     api.GET.mockImplementation(async (path: string) => {
       if (path === "/api/settings/driver") {
-        return reply.get("/api/settings/driver", 502, { detail: "the stored key cannot be produced" });
+        return reply.get("/api/settings/driver", 503, {
+          detail: { code: "key-unavailable", detail: "the stored key cannot be produced" },
+        });
       }
       if (path === "/api/settings") return reply.get("/api/settings", 200, { ...settingsRow });
       throw new Error(`unexpected request: ${path}`);
