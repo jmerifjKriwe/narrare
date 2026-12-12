@@ -19,20 +19,36 @@
  * pattern); the graph page stays the place for full graph work — this
  * card is an orientation glance, never a second canvas.
  *
- * The context-sources card is honest empty geometry: no scene-attached
- * source data exists on any model today, so the attach door stands
- * disabled over the neutral placeholder — no example chip is invented and
- * no count is claimed (the real feature is filed separately; its trigger
- * is a scene that can attach sources).
+ * The context-sources card carries the scene's attached passages
+ * (#1312): chips with the document title and a truncated excerpt, the
+ * budget-overflow hint when the server marks a passage excluded, a
+ * picker (library search or document browse) and a detach confirm that
+ * removes only the link. The target is the route's scene search param —
+ * the graph's entity focus never retargets attachments, and with no
+ * scene param the door stands disabled over the target-unavailable
+ * state; no query fires and no chip or count is invented.
  */
 import { useNavigate, useParams, useSearch } from "@tanstack/react-router";
-import { useMemo } from "react";
+import { useId, useMemo, useState } from "react";
 
-import type { Entity } from "@shell/lib/api/client";
+import type { Entity, ScenePassage } from "@shell/lib/api/client";
 import { useTranslation } from "@shell/lib/i18n";
-import { useEntitiesQuery, useNovelRelationsQuery } from "@shell/lib/query";
+import {
+  useChaptersQuery,
+  useEntitiesQuery,
+  useNovelRelationsQuery,
+  useScenePassagesQuery,
+} from "@shell/lib/query";
 import { FOCUS } from "@shell/ui/card";
 import { Icon } from "@shell/ui/icons";
+
+import { DetachPassageDialog, PassagePickerDialog, passageExcerpt } from "./passageDialogs";
+import {
+  orderedSceneEntries,
+  sceneCodeNumbers,
+  scenesByChapterFrom,
+  useChapterScenes,
+} from "./workspace";
 
 const LORE_PATH = "/novels/$novelId/lore";
 const GRAPH_PATH = "/novels/$novelId/knowledge/graph";
@@ -143,9 +159,45 @@ export function LoreGraphDock() {
   // The novel is the workspace route's own param — the dock reads the book
   // it stands beside, never a parsed pathname (the knowledge dock's rule).
   const { novelId } = useParams({ from: "/novels/$novelId" });
-  const { entity: selectedId } = useSearch({ from: LORE_PATH });
+  const { entity: selectedId, scene: sceneId } = useSearch({ from: LORE_PATH });
   const entities = useEntitiesQuery(novelId);
   const relations = useNovelRelationsQuery(novelId);
+  const passages = useScenePassagesQuery(sceneId);
+  const passageList = passages.data ?? [];
+  // #1312 honest states: only a missing scene param or a 404 list (a
+  // scene the server no longer holds) names the target unavailable. Any
+  // other failure is an outage with a retry — never a claim about the
+  // target — and while the ask is pending the card shows loading, not
+  // the empty-scene placeholder.
+  const passageErrorStatus = (passages.error as { status?: number } | null)?.status;
+  const targetUnavailable = sceneId === undefined || passageErrorStatus === 404;
+  const passagesFailed = passages.isError && !targetUnavailable;
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [detachTarget, setDetachTarget] = useState<ScenePassage | null>(null);
+  const attachOpenerId = useId();
+  const detachOpenerBase = useId();
+  // The target scene's written-out label for the detach confirm
+  // (#1312 fix round): resolved through the chapters/scenes reads the
+  // workspace already caches, only asked while a detach stands. The
+  // fallback speaks only when those reads have not answered — the raw
+  // scene id never reaches dialog copy.
+  const chapters = useChaptersQuery(novelId);
+  const chapterScenes = useChapterScenes(
+    detachTarget !== null ? (chapters.data ?? []) : [],
+  );
+  const targetEntry = orderedSceneEntries(
+    chapters.data ?? [],
+    scenesByChapterFrom(chapters.data ?? [], chapterScenes),
+  ).find((entry) => entry.scene.id === sceneId);
+  const targetCodes = targetEntry !== undefined ? sceneCodeNumbers(targetEntry) : null;
+  const sceneLabel =
+    targetCodes !== null
+      ? t("writing.workspace.sceneCode", targetCodes) +
+        " · " +
+        t("writing.workspace.tree.chapterLabel", { number: targetCodes.chapter }) +
+        ", " +
+        t("writing.workspace.tree.sceneWord", { number: targetCodes.scene })
+      : t("writing.loreDock.passageDetachSceneFallback");
 
   const entityList = entities.data ?? [];
   const centre: Entity | undefined = useMemo(() => {
@@ -313,7 +365,7 @@ export function LoreGraphDock() {
                         void navigate({
                           to: LORE_PATH,
                           params: { novelId },
-                          search: { entity: neighbour.id },
+                          search: (prev) => ({ ...prev, entity: neighbour.id }),
                         })
                       }
                       className={`flex min-w-0 max-w-full items-center rounded-full bg-surface-container-high px-2 py-0.5 text-[11px] transition-colors hover:bg-surface-container-highest ${FOCUS}`}
@@ -347,9 +399,16 @@ export function LoreGraphDock() {
         </button>
       </section>
 
-      {/* The context-sources card — honest empty geometry (#870): the
-          attach door disabled, the neutral placeholder standing. No
-          scene-attached source exists to chip or count; see the docblock. */}
+      {/* The context-sources card (#1312): the scene's attached passages
+          as chips under the attach door. The target is the route's scene
+          param alone — the graph's entity focus never retargets it. With
+          no scene param, or a 404 list, the card stands in its
+          target-unavailable state with the door disabled; any other
+          list failure stands in the outage face with its retry; while
+          the list is pending the loading line stands; with a scene and
+          no passages the neutral placeholder stands and no chip is
+          invented. A passage the budget packing excludes stays
+          chipped and the overflow hint says so openly. */}
       <section
         data-testid="lore-contexts"
         aria-label={t("writing.loreDock.contexts")}
@@ -360,14 +419,82 @@ export function LoreGraphDock() {
         </span>
         <button
           type="button"
-          disabled
-          className="w-full cursor-not-allowed rounded border border-border bg-surface-container-low px-2 py-1.5 text-meta text-muted opacity-70"
+          id={attachOpenerId}
+          disabled={targetUnavailable || passages.isPending || passagesFailed}
+          onClick={() => setPickerOpen(true)}
+          className={`w-full rounded border border-border bg-surface-container-low px-2 py-1.5 text-meta text-foreground transition-colors hover:bg-surface-container disabled:cursor-not-allowed disabled:opacity-60 ${FOCUS}`}
         >
           {t("writing.loreDock.attachSource")}
         </button>
-        <div className="flex items-center justify-center rounded border border-dashed border-border py-6 text-meta text-muted">
-          —
-        </div>
+        {targetUnavailable ? (
+          <div className="rounded border border-dashed border-border px-3 py-4 text-center text-meta text-muted">
+            {t("writing.loreDock.passageTargetUnavailable")}
+          </div>
+        ) : passages.isPending ? (
+          <p role="status" className="py-1 text-center text-meta text-muted">
+            {t("writing.loreDock.loading")}
+          </p>
+        ) : passagesFailed ? (
+          <OutageFace
+            message={t("writing.loreDock.passageFailed")}
+            onRetry={() => void passages.refetch()}
+          />
+        ) : passageList.length > 0 ? (
+          <ul aria-label={t("writing.loreDock.contexts")} className="flex flex-wrap gap-1.5">
+            {passageList.map((passage) => {
+              const label = passage.document_title + " — " + passage.text;
+              return (
+                <li key={passage.id} className="min-w-0 max-w-full">
+                  <span
+                    data-testid="lore-passage-chip"
+                    title={label}
+                    className={`inline-flex max-w-full items-center gap-1 rounded-full bg-surface-container-high py-0.5 pl-2 pr-1 text-[11px] ${passage.included ? "" : "opacity-60"}`}
+                  >
+                    <span className="min-w-0 truncate font-medium text-foreground">
+                      {passage.document_title} — {passageExcerpt(passage.text)}
+                    </span>
+                    <button
+                      type="button"
+                      id={detachOpenerBase + "-" + passage.id}
+                      data-testid="lore-passage-detach"
+                      aria-label={label}
+                      onClick={() => setDetachTarget(passage)}
+                      className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-muted transition-colors hover:text-foreground ${FOCUS}`}
+                    >
+                      <Icon name="cross" size={10} />
+                    </button>
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        ) : (
+          <div className="flex items-center justify-center rounded border border-dashed border-border py-6 text-meta text-muted">
+            —
+          </div>
+        )}
+        {!targetUnavailable && !passagesFailed && passageList.some((passage) => !passage.included) && (
+          <p className="text-[11px] leading-snug text-muted">
+            {t("writing.loreDock.passageOverflowHint")}
+          </p>
+        )}
+        {pickerOpen && sceneId !== undefined && (
+          <PassagePickerDialog
+            sceneId={sceneId}
+            attachedChunkIds={passageList.map((passage) => passage.chunk_id)}
+            openerId={attachOpenerId}
+            onClose={() => setPickerOpen(false)}
+          />
+        )}
+        {detachTarget !== null && sceneId !== undefined && (
+          <DetachPassageDialog
+            sceneId={sceneId}
+            sceneLabel={sceneLabel}
+            passage={detachTarget}
+            openerId={detachOpenerBase + "-" + detachTarget.id}
+            onClose={() => setDetachTarget(null)}
+          />
+        )}
       </section>
     </div>
   );

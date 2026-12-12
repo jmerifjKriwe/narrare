@@ -43,9 +43,15 @@
  * (writing's dockRoutes, the host beside knowledge's) — and the shared
  * scene-context line above the tabs: the active scene's code and its
  * written-out chapter/scene, standing only while a scene is active.
+ *
+ * #1312: the lore tab also carries the active scene in its search param
+ * (the passages card's attachment target), and while lore is open an
+ * entry change rewrites that param in place — the URL stays the dock's
+ * whole truth, and the graph's entity focus rides along untouched.
  */
 
-import { Outlet, useChildMatches, useNavigate } from "@tanstack/react-router";
+import { Outlet, useChildMatches, useLocation, useNavigate, useSearch } from "@tanstack/react-router";
+import { useEffect } from "react";
 
 import type { Novel } from "@shell/lib/api/client";
 import { BookCover } from "@shell/lib/cover/BookCover";
@@ -91,6 +97,36 @@ export function InspectorDock({
   // its written-out chapter and scene — the editor ribbon's own words, one
   // line above the tabs. No active scene, no line: never an invented one.
   const sceneCode = entry !== undefined ? sceneCodeNumbers(entry) : null;
+  const entryId = entry?.scene.id;
+  const pathname = useLocation().pathname;
+  const currentScene = (useSearch({ strict: false }) as { scene?: unknown }).scene;
+  // #1312: while the lore route is active the scene param is the active
+  // entry's own id (replace, function-form like the setup wizard) so the
+  // passages card always targets the active scene; entity rides along.
+  // With no active entry a stale scene param is stripped instead — the
+  // card must never list or attach to a scene the workspace is not
+  // showing — and the already-absent case stands down so the strip
+  // cannot loop; a resolving entry sets the param again.
+  useEffect(() => {
+    if (!pathname.endsWith("/lore")) return;
+    if (entryId === undefined) {
+      if (currentScene === undefined) return;
+      void navigate({
+        to: "/novels/$novelId/lore",
+        params: { novelId: novel.id },
+        search: (prev) => ({ ...prev, scene: undefined }),
+        replace: true,
+      });
+      return;
+    }
+    if (currentScene === entryId) return;
+    void navigate({
+      to: "/novels/$novelId/lore",
+      params: { novelId: novel.id },
+      search: (prev) => ({ ...prev, scene: entryId }),
+      replace: true,
+    });
+  }, [entryId, pathname, currentScene, navigate, novel.id]);
   // The assistant chip's modifier follows the platform (#1023): Linux and
   // Windows keyboards have no ⌘; the cap and its name spell Ctrl there.
   const mac = isMac();
@@ -157,13 +193,21 @@ export function InspectorDock({
                 key={dock.id}
                 type="button"
                 aria-pressed={active}
-                onClick={() =>
-                  void navigate(
-                    active
-                      ? { to: "/novels/$novelId", params: { novelId: novel.id } }
-                      : { to: dock.path, params: { novelId: novel.id } },
-                  )
-                }
+                onClick={() => {
+                  if (active) {
+                    void navigate({ to: "/novels/$novelId", params: { novelId: novel.id } });
+                    return;
+                  }
+                  if (dock.id === "writing.lore") {
+                    void navigate({
+                      to: dock.path,
+                      params: { novelId: novel.id },
+                      search: { scene: entry?.scene.id },
+                    });
+                    return;
+                  }
+                  void navigate({ to: dock.path, params: { novelId: novel.id } });
+                }}
                 className={`flex flex-1 items-center justify-center gap-1.5 rounded-md px-2 py-1.5 text-meta font-medium transition-all ${FOCUS} ${
                   active
                     ? "bg-surface text-primary shadow-sm"
