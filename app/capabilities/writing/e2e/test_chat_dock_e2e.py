@@ -482,3 +482,80 @@ def test_the_long_answer_scrolls_under_a_pinned_composer(page: Page, installed: 
     )
     assert scrolled
     assert_accessible(page)
+
+
+def test_the_finished_answer_offers_the_sink_doors(page: Page, installed: Stack) -> None:
+    """Stage 2, Task 1 leg: the finished answer offers the two drawn sink
+    doors beside Neu generieren; replace stands disabled at an empty caret
+    (tile 5) and enables once prose is selected; after a regenerate only
+    the newest answer carries doors; clicking insert hides the whole
+    actions row while the proposal stands, and a reload (the proposal is
+    in-memory) brings the doors back. Light and dark clear axe."""
+    novel_id = _seed()
+    token = uuid4().hex[:8]
+    passage = _passage(token)
+    upload_passage(f"Quelle-{token}.md", passage)
+    question = _question(token)
+
+    _open_workspace(page, novel_id)
+    _open_chat(page)
+    _send(page, question)
+    expect(page.get_by_test_id("chat-regenerate")).to_be_visible(timeout=30_000)
+
+    insert = page.get_by_test_id("chat-insert-at-cursor")
+    replace = page.get_by_test_id("chat-replace-selection")
+    regenerate = page.get_by_test_id("chat-regenerate")
+    expect(insert).to_be_visible()
+    expect(replace).to_be_visible()
+    expect(insert).to_contain_text(t("writing.chat.insertAtCursor"))
+    expect(replace).to_contain_text(t("writing.chat.replaceSelection"))
+    expect(regenerate).to_contain_text(t("writing.chat.regenerate"))
+    # Drawn order in the row: insert, replace, regenerate (spec 8.1).
+    transcript = page.get_by_test_id(LOG).inner_text()
+    insert_at = transcript.index(t("writing.chat.insertAtCursor"))
+    replace_at = transcript.index(t("writing.chat.replaceSelection"))
+    regenerate_at = transcript.index(t("writing.chat.regenerate"))
+    assert insert_at < replace_at < regenerate_at
+    # Tile 5: an empty caret disables replace and leaves insert live.
+    expect(replace).to_be_disabled()
+    expect(insert).to_be_enabled()
+    assert_accessible(page)
+
+    # Selecting scene prose enables replace; collapsing the selection
+    # closes it again — the mirror follows the live editor selection.
+    prose = page.get_by_role("textbox", name=PROSE)
+    prose.click()
+    page.keyboard.press("Home")
+    page.keyboard.press("Shift+End")
+    expect(replace).to_be_enabled(timeout=15_000)
+    page.keyboard.press("ArrowRight")
+    expect(replace).to_be_disabled(timeout=15_000)
+    assert_accessible(page)
+
+    # A regenerate leaves the doors on the newest answer only.
+    regenerate.click()
+    expect(page.get_by_test_id("chat-regenerate")).to_be_visible(timeout=60_000)
+    expect(page.get_by_test_id("chat-insert-at-cursor")).to_have_count(1)
+    expect(page.get_by_test_id("chat-replace-selection")).to_have_count(1)
+
+    # Clicking a door stands the proposal: the whole row (regenerate
+    # included) stands down while it stands (spec 8.1).
+    page.get_by_test_id("chat-insert-at-cursor").click()
+    expect(page.get_by_test_id("chat-regenerate")).to_have_count(0)
+    expect(page.get_by_test_id("chat-insert-at-cursor")).to_have_count(0)
+    expect(page.get_by_test_id("chat-replace-selection")).to_have_count(0)
+
+    # The proposal is in-memory: a reload brings the doors back.
+    page.reload()
+    expect(page.get_by_test_id(LOG)).to_contain_text(passage, timeout=15_000)
+    expect(page.get_by_test_id("chat-regenerate")).to_be_visible(timeout=30_000)
+    expect(page.get_by_test_id("chat-insert-at-cursor")).to_be_visible()
+    assert_accessible(page)
+
+    # The dark face carries the same doors and clears the same floor.
+    set_theme("dark")
+    page.reload()
+    expect(page.locator("html")).to_have_attribute("data-theme", "dark", timeout=15_000)
+    expect(page.get_by_test_id("chat-insert-at-cursor")).to_be_visible(timeout=15_000)
+    expect(page.get_by_test_id("chat-replace-selection")).to_be_visible()
+    assert_accessible(page)

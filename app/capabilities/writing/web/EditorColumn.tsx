@@ -43,6 +43,7 @@
  * experience (D16), and „+ Szene 1 anlegen" starts it.
  */
 
+import type { Editor } from "@tiptap/core";
 import type { Chapter, Novel } from "@shell/lib/api/client";
 import { type MessageKey, useTranslation } from "@shell/lib/i18n";
 import { capitalizedWord } from "@shell/lib/numberWords";
@@ -305,6 +306,8 @@ function ScenePaper({
   zenBusy,
   onSplit,
   splitRequest,
+  onReady,
+  onSplitPanel,
 }: {
   novel: Novel;
   entry: SceneEntry;
@@ -318,6 +321,8 @@ function ScenePaper({
   zenBusy: boolean;
   onSplit?: (request: SceneSplitRequest) => Promise<MessageKey | null>;
   splitRequest?: { token: number; sceneId: string };
+  onReady?: (editor: Editor | null) => void;
+  onSplitPanel?: (open: boolean) => void;
 }) {
   const t = useTranslation();
   const code = sceneCodeNumbers(entry);
@@ -378,6 +383,8 @@ function ScenePaper({
             editable={!zenBusy}
             onSplit={onSplit}
             splitRequest={splitRequest}
+            onReady={onReady}
+            onSplitPanel={onSplitPanel}
             onChange={(body) => {
               setWords(countWords(body));
               onBodyChange(body);
@@ -430,6 +437,8 @@ export function EditorColumn({
   inert = false,
   onSplit,
   splitRequest,
+  onReady,
+  onSplitPanel,
 }: {
   novel: Novel;
   /** The active scene — null on the empty faces. */
@@ -476,6 +485,11 @@ export function EditorColumn({
   onSplit?: (request: SceneSplitRequest) => Promise<MessageKey | null>;
   /** A menu-originated split for this scene — the page's request token. */
   splitRequest?: { token: number; sceneId: string };
+  /** The live editor instance up to the page (stage 2, spec 8.2.1): the
+   *  sink controller subscribes to it; null on unmount clears it. */
+  onReady?: (editor: Editor | null) => void;
+  /** The split panel's open report up to the page (stage 2, spec 8.7). */
+  onSplitPanel?: (open: boolean) => void;
 }) {
   const t = useTranslation();
   // An absent door stays inert rather than falling back to a retry that
@@ -514,6 +528,8 @@ export function EditorColumn({
             zenBusy={zenBusy}
             onSplit={onSplit}
             splitRequest={splitRequest}
+            onReady={onReady}
+            onSplitPanel={onSplitPanel}
           />
         ) : emptyChapter ? (
           /* Kachel 4 — the empty chapter: the scene explained, the

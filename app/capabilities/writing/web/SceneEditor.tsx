@@ -640,6 +640,7 @@ export function SceneEditor({
   language = null,
   onSplit,
   splitRequest,
+  onSplitPanel,
 }: {
   /** The scene's plain body — initializes the document once (mount-only). */
   body: string;
@@ -693,6 +694,10 @@ export function SceneEditor({
    *  row menu's inactive scene asks for. The `sceneId` lets the page hand
    *  the request only to the editor that now owns it. */
   splitRequest?: { token: number; sceneId: string };
+  /** The split panel's open report (stage 2, spec 8.7): the lock is
+   *  editor-internal, so the page reads it here — fired beside the
+   *  splitOpenRef maintenance in openSplit/closeSplit, nothing else. */
+  onSplitPanel?: (open: boolean) => void;
 }) {
   const emit = useRef(onChange);
   emit.current = onChange;
@@ -723,6 +728,8 @@ export function SceneEditor({
   const consumedSplitToken = useRef(0);
   const onSplitRef = useRef(onSplit);
   onSplitRef.current = onSplit;
+  const splitPanel = useRef(onSplitPanel);
+  splitPanel.current = onSplitPanel;
   // The panel's Escape and the ghost's capture listener must see the panel
   // as foreground: an open command owns the press, and the ghost waits.
   overlayOpenRef.current = overlayOpen || splitDraft !== null;
@@ -744,6 +751,7 @@ export function SceneEditor({
     if (draft === null) return false;
     originalBodyRef.current = sceneTextFromDoc(instance.getJSON());
     splitOpenRef.current = true;
+    splitPanel.current?.(true);
     setSplitError(null);
     setSplitBusy(false);
     setSplitDraft(draft);
@@ -758,6 +766,7 @@ export function SceneEditor({
    *  lock on the live instance first, then focus. */
   function closeSplit(returnFocus: boolean) {
     splitOpenRef.current = false;
+    splitPanel.current?.(false);
     setSplitDraft(null);
     setSplitError(null);
     setSplitBusy(false);

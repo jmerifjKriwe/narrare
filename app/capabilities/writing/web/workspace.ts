@@ -23,8 +23,9 @@
  * stage title keys resolve against the merged catalog; a key the catalog
  * does not carry keeps the neutral, never a raw key on the page.
  */
+import type { Editor } from "@tiptap/core";
 import { useMutation, useQueries, useQuery, type UseMutationResult, type UseQueryResult } from "@tanstack/react-query";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 
 import {
   client,
@@ -49,6 +50,12 @@ import { countWords } from "@shell/lib/words";
 // Type-only: the autosave's flush vocabulary, erased at runtime (the
 // autosave imports this seam's invalidation door — no runtime cycle).
 import type { FlushOutcome } from "./useAutosave";
+import {
+  captureAnchor,
+  sinkDoorsEnabled,
+  type SinkKind,
+  type SinkProposal,
+} from "./chat/chatSinkState";
 
 /** A scene's or chapter's title as the page speaks it: the trimmed title,
  *  or the localized placeholder — the database stores no locale (the
@@ -802,6 +809,20 @@ export interface Continuation {
   retry: () => void;
 }
 
+/** The prose sink's page-owned face (stage 2, spec 8.2): the standing
+ *  proposal beside the continuation's ghost, the two doors' live faces,
+ *  and the propose/dismiss pair. `propose` captures the anchor from the
+ *  live editor state at the click and no-ops without an instance or
+ *  while the doors lock; the hook dismisses on a scene, epoch or novel
+ *  change itself. */
+export interface SinkController {
+  proposal: SinkProposal | null;
+  canInsert: boolean;
+  canReplace: boolean;
+  propose: (kind: SinkKind, text: string) => void;
+  dismiss: () => void;
+}
+
 /** The prompt bound's client mirror — the schema's own (SceneContinue, the
  *  chat question's precedent): 1–2000 characters of the RAW string, no
  *  trim. The count is CODE POINTS, the server's len(): JS .length counts
@@ -1003,6 +1024,92 @@ export function useContinuation(
   );
 
   return { phase, text, errorCode, start, dismiss, retry };
+}
+
+/**
+ * The prose-sink hook — one standing proposal for the active document,
+ * beside the continuation (stage 2, spec 8.2/8.5): page-owned, because
+ * props cannot cross the lazy dock route to the editor. The page feeds it
+ * the live editor instance as state (a per-scene remount swaps instances,
+ * so the selection mirror resubscribes per instance) and the split lock
+ * the editor reports up; the hook owns the proposal's life and the doors
+ * predicate. A scene switch, a same-scene epoch bump (a split-undo) or a
+ * novel switch dismisses, exactly as the ghost belongs to its scene.
+ * The selection mirror subscribes to the instance's transaction and
+ * selection events; the predicate then reads the live selection at
+ * render, the same read SceneEditor's floating bar makes.
+ */
+export function useProseSink(input: {
+  sceneId: string | null;
+  epoch: string | number;
+  novelId: string;
+  editor: Editor | null;
+  splitLocked: boolean;
+  zenBusy: boolean;
+}): SinkController {
+  const { sceneId, novelId, editor, splitLocked, zenBusy } = input;
+  // The proposal's epoch is a string (the autosave key's second half);
+  // the page's own epoch is a counter — normalize once here.
+  const epoch = String(input.epoch);
+  const [proposal, setProposal] = useState<SinkProposal | null>(null);
+  // The mirror's re-render tick: the subscription's only job is to make
+  // the predicate re-read below run on every selection move.
+  const [, bumpSelection] = useReducer((version: number) => version + 1, 0);
+
+  useEffect(() => {
+    if (editor === null) return;
+    const sync = () => bumpSelection();
+    editor.on("selectionUpdate", sync);
+    editor.on("transaction", sync);
+    return () => {
+      editor.off("selectionUpdate", sync);
+      editor.off("transaction", sync);
+    };
+  }, [editor]);
+
+  const dismiss = useCallback(() => {
+    setProposal(null);
+  }, []);
+
+  // A scene switch, a same-scene epoch bump or a novel switch retires the
+  // proposal: it belongs to the document it was captured against.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: sceneId/epoch/novelId are the deliberate re-run keys, not values the body reads — any of the three changing must retire the proposal (useContinuation's sceneId pattern, extended).
+  useEffect(() => {
+    setProposal(null);
+  }, [sceneId, epoch, novelId]);
+
+  const doors = sinkDoorsEnabled({
+    hasEditor: editor !== null,
+    editable: editor?.isEditable ?? false,
+    splitLocked,
+    zenBusy,
+    selectionEmpty: editor !== null ? editor.state.selection.empty : true,
+  });
+
+  const propose = useCallback(
+    (kind: SinkKind, text: string) => {
+      if (editor === null || sceneId === null) return;
+      // The capture reads the live state at the click, never the mirror:
+      // the door button's focus drops the DOM caret, but ProseMirror's
+      // state selection survives that blur (spec 8.2.3).
+      const live = sinkDoorsEnabled({
+        hasEditor: true,
+        editable: editor.isEditable,
+        splitLocked,
+        zenBusy,
+        selectionEmpty: editor.state.selection.empty,
+      });
+      if (kind === "insert" ? !live.canInsert : !live.canReplace) return;
+      setProposal({
+        ...captureAnchor(editor.state.selection, { sceneId, epoch, novelId }, kind),
+        kind,
+        text,
+      });
+    },
+    [editor, sceneId, epoch, novelId, splitLocked, zenBusy],
+  );
+
+  return { proposal, canInsert: doors.canInsert, canReplace: doors.canReplace, propose, dismiss };
 }
 
 // --- The zen seam (W4 Task 18) ----------------------------------------------
