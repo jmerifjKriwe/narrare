@@ -182,7 +182,7 @@ The palette is rooted in natural book pigments: bleached linen, warm parchment, 
 
 ### Functional Hues
 - **Primary:** Deep Terracotta Sepia (`#743B1F` in light, luminous Amber `#D39562` in dark). Dedicated strictly to the focal CTA per view.
-- **Area Navigation Tokens:** Area-specific hues (`area-writing`, `area-knowledge`, `area-chat`, `area-planning`) belong exclusively to left-rail icons and section badges to establish instant cognitive wayfinding. They never bleed into full button fills or body copy.
+- **Area Navigation Tokens:** Area-specific hues (`area-writing`, `area-knowledge`, `area-chat`, `area-planning`) belong exclusively to left-rail icons and section badges to establish instant cognitive wayfinding. They never bleed into full button fills or body copy. The one exception is a data mark: the writing sparkline and the statistics chart's columns carry `area-writing`.
 - **States:** Diagnostic state colors (`success`, `warning`, `danger`) are strictly reserved for consistency checks, diff comparisons, and validation alerts.
 
 ## Typography

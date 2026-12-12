@@ -26,6 +26,7 @@ from uuid import UUID
 
 import pytest
 from httpx import ASGITransport, AsyncClient
+from sqlalchemy import delete as sql_delete
 from sqlalchemy import func, select, update
 
 from app.api.main import app
@@ -42,7 +43,7 @@ from app.capabilities.writing.service import (
     WritingService,
 )
 from app.kernel.auth import LOCAL_USER_ID
-from app.kernel.contracts.models import User
+from app.kernel.contracts.models import Novel, User
 from app.kernel.db.session import Session
 from app.kernel.db.testsupport import seed_user
 
@@ -697,3 +698,142 @@ async def test_the_aggregate_never_reads_another_users_goal() -> None:
         body = await _activity(client)
         assert body["daily_goal_words"] == 300
         assert body["goal_remaining"] == 300
+
+
+async def test_the_breakdown_sums_to_the_atelier_point_on_every_day() -> None:
+    yesterday = _today() - timedelta(days=1)
+    async with _client() as client:
+        first = await _create_novel(client, "Erster Band")
+        second = await _create_novel(client, "Zweiter Band")
+        third = await _create_novel(client, "Dritter Band")
+        await _seed_words(first, _today(), 300)
+        await _seed_words(second, _today(), -100)
+        await _seed_words(second, yesterday, 450)
+        await _seed_words(third, yesterday, 50)
+        await _seed_words(third, _today() - timedelta(days=40), 999)
+        body = await _activity(client, days=30)
+    by_novel = {entry["novel_id"]: entry for entry in body["novels"]}
+    assert set(by_novel) == {first, second, third}
+    for offset in range(30):
+        assert (
+            sum(entry["points"][offset]["words"] for entry in by_novel.values())
+            == body["points"][offset]["words"]
+        )
+    assert [point["words"] for point in by_novel[second]["points"][-2:]] == [450, -100]
+    assert [point["words"] for point in body["points"][-2:]] == [500, 200]
+
+
+async def test_the_breakdown_is_dense_over_the_window_for_each_novel() -> None:
+    async with _client() as client:
+        novel = await _create_novel(client, "Ein Band")
+        await _seed_words(novel, _today() - timedelta(days=3), 120)
+        body = await _activity(client, days=7)
+    assert _point_dates(body["novels"][0]) == _point_dates(body)
+    assert [point["words"] for point in body["novels"][0]["points"]] == [0, 0, 0, 120, 0, 0, 0]
+
+
+async def test_a_novel_without_words_in_the_window_is_absent_from_the_breakdown() -> None:
+    async with _client() as client:
+        quiet = await _create_novel(client, "Stiller Band")
+        writing = await _create_novel(client, "Fleissiger Band")
+        await _seed_words(quiet, _today() - timedelta(days=60), 400)
+        await _seed_words(writing, _today(), 10)
+        body = await _activity(client, days=30)
+    assert [entry["novel_id"] for entry in body["novels"]] == [writing]
+    assert body["points"][-1]["words"] == 10
+
+
+async def test_an_archived_novel_stays_in_the_breakdown_and_the_atelier_point() -> None:
+    stamp = datetime.now(UTC)
+    async with _client() as client:
+        novel = await _create_novel(client, "Archivierter Band")
+        await _seed_words(novel, _today(), 250)
+        patched = await client.patch(
+            f"/api/writing/novels/{novel}", json={"archived_at": stamp.isoformat()}
+        )
+        assert patched.status_code == 200
+        body = await _activity(client, days=7)
+    assert body["points"][-1]["words"] == 250
+    assert [(entry["novel_id"], entry["title"]) for entry in body["novels"]] == [
+        (novel, "Archivierter Band")
+    ]
+
+
+async def test_a_deleted_book_leaves_the_breakdown_with_its_rows() -> None:
+    async with _client() as client:
+        novel = await _create_novel(client, "Geloeschter Band")
+        await _seed_words(novel, _today(), 250)
+        deleted = await client.delete(f"/api/writing/novels/{novel}")
+        assert deleted.status_code == 204
+        body = await _activity(client, days=7)
+    assert body["novels"] == []
+    assert body["points"][-1]["words"] == 0
+
+
+async def test_the_breakdown_keeps_negative_nets_per_novel() -> None:
+    async with _client() as client:
+        novel = await _create_novel(client, "Kuerzungen")
+        await _seed_words(novel, _today(), -120)
+        body = await _activity(client, days=1)
+    assert body["novels"][0]["points"] == [{"date": body["points"][0]["date"], "words": -120}]
+    assert body["points"][0]["words"] == -120
+
+
+async def test_the_breakdown_never_counts_another_users_rows() -> None:
+    await seed_user(OTHER_USER)
+    async with Session() as session:
+        foreign = await NovelRepository(session, OTHER_USER).create("Fremdes Buch")
+        await session.commit()
+        foreign_id = str(foreign.id)
+    await _seed_words(foreign_id, _today(), 1000, OTHER_USER)
+    async with _client() as client:
+        novel = await _create_novel(client, "Mein")
+        await _seed_words(novel, _today(), 80)
+        body = await _activity(client, days=7)
+    assert [(entry["novel_id"], entry["points"][-1]["words"]) for entry in body["novels"]] == [
+        (novel, 80)
+    ]
+
+
+async def test_the_breakdown_names_each_novel_by_its_current_title() -> None:
+    async with _client() as client:
+        novel = await _create_novel(client, "Alter Titel")
+        await _seed_words(novel, _today(), 20)
+        renamed = await client.patch(f"/api/writing/novels/{novel}", json={"title": "Neuer Titel"})
+        assert renamed.status_code == 200
+        body = await _activity(client, days=7)
+    assert [(entry["novel_id"], entry["title"]) for entry in body["novels"]] == [
+        (novel, "Neuer Titel")
+    ]
+
+
+@pytest.mark.parametrize("days", [1, 7, 365])
+async def test_the_breakdown_covers_the_requested_window(days: int) -> None:
+    async with _client() as client:
+        novel = await _create_novel(client, "Ein Band")
+        await _seed_words(novel, _today() - timedelta(days=days - 1), 5)
+        body = await _activity(client, days=days)
+    assert _point_dates(body["novels"][0]) == _point_dates(body)
+    assert sum(point["words"] for point in body["novels"][0]["points"]) == 5
+
+
+async def test_the_breakdown_survives_a_book_deleted_mid_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A book deleted between the breakdown read and the title read must not
+    fail the reading: the titles come from the same snapshot as the rows."""
+
+    async def gone(self: NovelRepository, *, include_archived: bool = False) -> list[Novel]:
+        async with Session() as session:
+            await session.execute(sql_delete(Novel).where(Novel.id == UUID(novel_id)))
+            await session.commit()
+        return []
+
+    async with _client() as client:
+        novel_id = await _create_novel(client, "Fluechtiger Band")
+        await _seed_words(novel_id, _today(), 250)
+        monkeypatch.setattr(NovelRepository, "list", gone)
+        body = await _activity(client, days=7)
+    assert [(entry["novel_id"], entry["points"][-1]["words"]) for entry in body["novels"]] == [
+        (novel_id, 250)
+    ]

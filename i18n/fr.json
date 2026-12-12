@@ -135,6 +135,7 @@
   "shell.topbar.search": "Rechercher",
   "shell.topbar.search.note": "La palette de commandes arrive plus tard",
   "shell.topbar.shelf": "La Bibliothèque",
+  "shell.topbar.statistics": "Statistiques",
   "shell.topbar.volume": "T. {volume}",
   "shell.topbar.words": "{count, number} mots",
   "shell.topbar.wordsTotal": "{count, number} mots au total",

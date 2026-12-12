@@ -35,6 +35,9 @@ vi.mock("./ShelfPage", () => ({ ShelfPage: () => <p>shelf placeholder</p> }));
 // The workspace's face, mocked for the same reason (W4 Task 11): this file
 // pins the gate, WorkspacePage.test pins the page.
 vi.mock("./WorkspacePage", () => ({ WorkspacePage: () => <p>workspace placeholder</p> }));
+// The statistics page's face, mocked for the same reason (Task 4):
+// this file pins the gate, StatisticsPage.test pins the page.
+vi.mock("./StatisticsPage", () => ({ StatisticsPage: () => <p>statistics placeholder</p> }));
 
 import { capabilityRoutes } from "@shell/lib/generated/routes";
 import { t } from "@shell/lib/i18n";
@@ -143,5 +146,24 @@ describe("the /novels/$novelId workspace gate (W4 Task 11)", () => {
     ).toBeTruthy();
     expect(router.state.location.pathname).toBe("/setup");
     expect(screen.queryByText("workspace placeholder")).toBeNull();
+  });
+});
+describe("the /statistics gate", () => {
+  it("redirects an unconfigured instance to the welcome at /setup", async () => {
+    scriptStatus(async () => reply.get("/api/setup/status", 200, { complete: false }));
+    const router = renderTree("/statistics");
+
+    expect(
+      await screen.findByRole("heading", { level: 1, name: t("setup.welcome.heroTitle") }),
+    ).toBeTruthy();
+    expect(router.state.location.pathname).toBe("/setup");
+    expect(screen.queryByText("statistics placeholder")).toBeNull();
+  });
+
+  it("shows the statistics page once setup is complete", async () => {
+    scriptStatus(async () => reply.get("/api/setup/status", 200, { complete: true }));
+    renderTree("/statistics");
+
+    expect(await screen.findByText("statistics placeholder")).toBeTruthy();
   });
 });

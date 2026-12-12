@@ -177,6 +177,7 @@ function activityRow(overrides: Partial<{ points: { date: string; words: number 
     daily_goal_words: null,
     goal_met: false,
     goal_remaining: 0,
+    novels: [],
     ...overrides,
   };
 }
@@ -574,12 +575,11 @@ describe("the shelf — every door honest about what is not built yet", () => {
     expect(screen.getAllByRole("button", { name: de["writing.shelf.card.options"] })).toHaveLength(4);
     // Task 10 made the banner live; W4 Task 9 gave it the atelier's daily
     // goal (row 25) — unset here, the honest neutral heading stands. The
-    // aggregate's weekly average; the statistics door stays disabled —
-    // no statistics surface exists to open yet.
+    // aggregate's weekly average; the statistics door opens the page (#1037).
     expect(screen.getByText(de["writing.shelf.banner.noGoal"])).toBeTruthy();
     expect(screen.getByText(de["writing.shelf.banner.weekly"])).toBeTruthy();
     expect(screen.getByText("840,0 W/Tag")).toBeTruthy();
-    expect(screen.getByRole("button", { name: de["writing.shelf.banner.stats"] }).hasAttribute("disabled")).toBe(true);
+    expect(screen.getByRole("link", { name: de["writing.shelf.banner.stats"] }).getAttribute("href")).toBe("/statistics");
   });
 
   it("names the tab and speaks the page's du-tone German", async () => {

@@ -1,4 +1,4 @@
-import { createRoute, redirect } from "@tanstack/react-router";
+import { createRoute, redirect, type AnyRoute } from "@tanstack/react-router";
 import { lazy } from "react";
 
 import { queryClient } from "@shell/lib/query";
@@ -14,6 +14,14 @@ const ShelfPage = lazy(async () => {
 const WorkspacePage = lazy(async () => {
   const page = await import("./WorkspacePage");
   return { default: page.WorkspacePage };
+});
+const StatisticsPage = lazy(async () => {
+  const page = await import("./StatisticsPage");
+  return { default: page.StatisticsPage };
+});
+const LoreGraphDock = lazy(async () => {
+  const panel = await import("./LoreGraphDock");
+  return { default: panel.LoreGraphDock };
 });
 
 /**
@@ -62,6 +70,45 @@ const novelRoute = createRoute({
   component: WorkspacePage,
 });
 
+/**
+ * The writing statistics page (#1037): the shelf banner's door opens here.
+ * The same setup gate as the shelf and the workspace — an unconfigured
+ * instance is handed to `/setup` before the page ever mounts; the page's
+ * own read (the activity aggregate) answers inside the page. A plain
+ * route under the root, never the workspace leaf: the chrome resolves no
+ * book from it.
+ */
+const statisticsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/statistics",
+  beforeLoad: async () => {
+    const complete = await queryClient.ensureQueryData(setupStatusQueryOptions);
+    if (!complete) throw redirect({ to: "/setup" });
+  },
+  component: StatisticsPage,
+});
+
+// The dock convention (scripts/generate_capabilities.py): the host
+// capability may itself export a dock — factories, never an import of the
+// workspace route (rule 1); the generated table passes the workspace route
+// in, the one place the two sides meet. Path "lore" mounts the Lore &
+// Graph face in this workspace's own dock column (#870); the generated
+// dock registry picks the row up from this export alone, beside the
+// knowledge capability's own dock. The `entity` search param is the
+// face's selection — a neighbour chip rewrites it, nothing local does.
+export const dockRoutes = [
+  <Parent extends AnyRoute>(parent: Parent) =>
+    createRoute({
+      getParentRoute: () => parent,
+      path: "lore",
+      validateSearch: (search: Record<string, unknown>): { entity?: string } => {
+        const entity = search.entity;
+        return typeof entity === "string" && entity !== "" ? { entity } : {};
+      },
+      component: LoreGraphDock,
+    }),
+] as const;
+
 // The capability route contract: every route this capability mounts under the
 // shell root, as a const tuple. The generated table (web/lib/generated/
 // routes.ts) imports this array; a capability without this file mounts
@@ -70,7 +117,7 @@ const novelRoute = createRoute({
 // The route consts stand on their own on purpose: a contextual type here
 // (a `Route[]` annotation or satisfies) degrades createRoute's inference to
 // `any` paths, and with it the router's checked `to=` props.
-export const routes = [homeRoute, novelRoute] as const;
+export const routes = [homeRoute, novelRoute, statisticsRoute] as const;
 
 // The workspace convention (scripts/generate_capabilities.py): the shell's
 // chrome reads the route id from the generated leaf (web/lib/generated/
