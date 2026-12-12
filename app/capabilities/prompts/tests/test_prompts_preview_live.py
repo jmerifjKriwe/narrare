@@ -44,7 +44,7 @@ from app.kernel.secrets import KeyUnavailableError
 from app.kernel.testing.streams import StreamProbeProvider, interrupt_response
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator
+    from collections.abc import AsyncIterator, Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -828,8 +828,7 @@ async def test_no_manuscript_context_is_a_named_409() -> None:
     async with _client() as client:
         response = await client.post(f"/api/prompts/{CONTINUATION}/live-test")
         assert response.status_code == 409, response.text
-        body = response.json()["detail"]
-        assert body["code"] == "no-context"
+        assert response.json() == {"detail": {"code": "no-context"}}
         assert await _audit_rows() == []
 
         # The refused call consumed no rate-limit window either.
@@ -838,6 +837,40 @@ async def test_no_manuscript_context_is_a_named_409() -> None:
         await _scene(chapter, "Der Hafen lag im Dunkel.")
         allowed = await client.post(f"/api/prompts/{CONTINUATION}/live-test")
         assert allowed.status_code == 200, allowed.text
+
+
+class _OtherWidthEmbeddings:
+    """A second model at another width: same contract, other answer."""
+
+    async def embed(self, texts: Sequence[str], role: str = "passage") -> list[list[float]]:
+        """Return vectors at a different width to exercise embedding mismatch detection."""
+        return [[0.25] * 768 for _ in texts]
+
+    def describe(self) -> str:
+        """Identify the alternate embedding model used by this test."""
+        return "test-other-width"
+
+    def configuration_problems(self) -> list[str]:
+        """Report that this deterministic embedding provider needs no configuration."""
+        return []
+
+
+async def test_a_live_test_with_a_width_switch_is_the_coded_409() -> None:
+    """Chat's assembly embeds against a corpus from another width: the 409
+    carries the canonical stored/found facts, no sentence."""
+    await _passage("Notizen", PASSAGE)
+    app.dependency_overrides[get_embedding_provider] = lambda: _OtherWidthEmbeddings()
+    try:
+        async with _client() as client:
+            response = await client.post(f"/api/prompts/{CHAT}/live-test")
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 409, response.text
+    assert response.json() == {
+        "detail": {"code": "embedding-mismatch", "stored": 384, "found": 768}
+    }
+    assert await _audit_rows() == []
 
 
 async def test_the_second_immediate_call_is_refused_with_the_wait() -> None:
@@ -906,7 +939,7 @@ async def test_a_live_test_without_a_provider_is_a_named_409(
         response = await client.post(f"/api/prompts/{CONTINUATION}/live-test")
 
     assert response.status_code == 409
-    assert response.json()["detail"]["code"] == "llm-not-configured"
+    assert response.json() == {"detail": {"code": "llm-not-configured"}}
     assert await _audit_rows() == []
 
 
@@ -924,7 +957,7 @@ async def test_a_live_test_for_a_disabled_user_is_a_named_409() -> None:
         response = await client.post(f"/api/prompts/{CONTINUATION}/live-test")
 
     assert response.status_code == 409
-    assert response.json()["detail"]["code"] == "ai-disabled"
+    assert response.json() == {"detail": {"code": "ai-disabled"}}
     assert await _audit_rows() == []
 
 
@@ -939,7 +972,7 @@ async def test_a_live_test_without_an_embedding_provider_is_a_named_409() -> Non
         app.dependency_overrides.clear()
 
     assert response.status_code == 409
-    assert response.json()["detail"]["code"] == "embedding-not-configured"
+    assert response.json() == {"detail": {"code": "embedding-not-configured"}}
     assert await _audit_rows() == []
 
 

@@ -42,7 +42,7 @@ from app.capabilities.prompts.schemas import (
 from app.kernel.context import BudgetImpossibleError
 from app.kernel.contracts.models import Novel
 from app.kernel.embeddings.contract import EmbeddingProvider  # noqa: TC001  the live test's param
-from app.kernel.errors import ErrorCode, NotConfiguredError
+from app.kernel.errors import CodedError, DomainError, ErrorCode, NotConfiguredError
 from app.kernel.llm import (
     ASSISTANT_PREFIX,
     PURPOSE_PREFIX,
@@ -86,12 +86,15 @@ _LIVE_TEST_LAST: dict[UUID, float] = {}
 """The ledger of claims: each user's monotonic time of their last live test."""
 
 
-class LiveTestRateLimitedError(RuntimeError):
+class LiveTestRateLimitedError(CodedError):
     """The user's last live test is still inside the window.
 
     ``retry_after`` carries the remaining seconds, whole — the Retry-After
     header's number.
     """
+
+    status = 429
+    code = ErrorCode.RATE_LIMITED
 
     def __init__(self, retry_after: float) -> None:
         super().__init__(
@@ -99,12 +102,18 @@ class LiveTestRateLimitedError(RuntimeError):
         )
         self.retry_after = max(1, round(retry_after))
 
+    @property
+    def headers(self) -> dict[str, str]:
+        return {"Retry-After": str(self.retry_after)}
 
-class PromptNotFoundError(LookupError):
+
+class PromptNotFoundError(DomainError, LookupError):
     """No bundled prompt carries the key."""
 
+    status = 404
 
-class PromptRefusedError(ValueError):
+
+class PromptRefusedError(DomainError):
     """The save-time gate refuses; ``reason`` names which refusal, the message says more.
 
     ``reason`` is one of :data:`REFUSAL_REASONS` or the render's own
@@ -114,6 +123,8 @@ class PromptRefusedError(ValueError):
     ``name`` for an undefined variable or an unresolved include; a cause that
     names nothing carries neither.
     """
+
+    status = 422
 
     def __init__(
         self,
@@ -131,6 +142,14 @@ class PromptRefusedError(ValueError):
         self.line = line
         self.name = name
         super().__init__(detail)
+
+    def response_detail(self) -> dict[str, object]:
+        body: dict[str, object] = {"reason": self.reason, "detail": str(self)}
+        if self.line is not None:
+            body["line"] = self.line
+        if self.name is not None:
+            body["name"] = self.name
+        return body
 
 
 def _bundled_include(name: str) -> str:

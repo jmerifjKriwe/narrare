@@ -4091,14 +4091,20 @@ export interface components {
         };
         /**
          * PromptCodedDetail
-         * @description The live test's coded face: the code the surfaces localize, the detail
-         *     behind it — the chat frames' vocabulary, one spelling for both routers.
+         * @description The live test's coded face: the code the surfaces localize, then the
+         *     face's own fact — its sentence (``detail``) on the sentence faces, the
+         *     two widths (``stored``/``found``) on the embedding mismatch, and neither
+         *     on a code-only face (a missing model with no sentence, no context).
          */
         PromptCodedDetail: {
             /** Code */
             code: string;
             /** Detail */
-            detail: string;
+            detail?: string | null;
+            /** Found */
+            found?: number | null;
+            /** Stored */
+            stored?: number | null;
         };
         /**
          * PromptCodedError
