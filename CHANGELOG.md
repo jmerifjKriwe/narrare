@@ -20,6 +20,63 @@ Commits follow [Conventional Commits](https://www.conventionalcommits.org/).
 
 ---
 
+## [0.10.0](https://github.com/jmerifjKriwe/narrare/compare/v0.9.0...v0.10.0) (2026-12-12)
+
+
+### ✨ Features
+
+* **chat:** session lists filter by mode and label a chat by its first question ([54339e6](https://github.com/jmerifjKriwe/narrare/commit/54339e6eb5cd53d25c20ea3ca079b4d9733c74e9))
+* **chat:** the free chat streams on the session substrate ([eced710](https://github.com/jmerifjKriwe/narrare/commit/eced710701a46aadb6c370e464d3d60a5fb3af36))
+* name the assistant Narratrix ([ccb78c9](https://github.com/jmerifjKriwe/narrare/commit/ccb78c9b49267b3003576100eb05eaa62f4832bf)), closes [#1308](https://github.com/jmerifjKriwe/narrare/issues/1308)
+* **planning:** show written scenes in the causality strip ([3f630fc](https://github.com/jmerifjKriwe/narrare/commit/3f630fc584751737373ecab347a2481ec8e15740)), closes [#1017](https://github.com/jmerifjKriwe/narrare/issues/1017)
+* **planning:** show written scenes in the storyboard ([25e3ac4](https://github.com/jmerifjKriwe/narrare/commit/25e3ac4a715d26d8699bff9a3a516de9468daddc))
+* **settings:** validate provider model-list URLs like provider addresses ([6e80c2c](https://github.com/jmerifjKriwe/narrare/commit/6e80c2c3260c2145fa846c7989cb6059d9270877))
+* **writing:** add Lore & Graph inspector tab ([db278a0](https://github.com/jmerifjKriwe/narrare/commit/db278a052e2e5389288e1a7d01ae31a88287a9f3)), closes [#870](https://github.com/jmerifjKriwe/narrare/issues/870)
+* **writing:** attach passages from the lore dock ([354d61a](https://github.com/jmerifjKriwe/narrare/commit/354d61a51bb00ee5ad31d642b1697fb5409f28bc))
+* **writing:** continuation uses attached scene passages ([9d52292](https://github.com/jmerifjKriwe/narrare/commit/9d52292222e1fca525351a3e4179052c9c4845f7))
+* **writing:** open the statistics door on a real statistics page ([c463067](https://github.com/jmerifjKriwe/narrare/commit/c4630678f0ce8f1d192cc30c4dfc2b6b628f5496)), closes [#1037](https://github.com/jmerifjKriwe/narrare/issues/1037)
+* **writing:** store passages attached to scenes ([25b819c](https://github.com/jmerifjKriwe/narrare/commit/25b819c6fe06b0d50318f8bfdc0d9b3c878d49e2))
+* **writing:** the free chat in the workspace dock ([0ae2525](https://github.com/jmerifjKriwe/narrare/commit/0ae252543991feea80441142a4e3edbef7ec070e))
+
+
+### 🐛 Bug Fixes
+
+* **chat:** declare the error responses the chat endpoints already send ([4d8e4bd](https://github.com/jmerifjKriwe/narrare/commit/4d8e4bdd6c96d1bcc6be47eaad510e695a8f4c1d)), closes [#1305](https://github.com/jmerifjKriwe/narrare/issues/1305)
+* **chat:** keep regenerated answers on their original question ([ade5eee](https://github.com/jmerifjKriwe/narrare/commit/ade5eeee124679c479fa52315f1f09051d3c7c19))
+* **knowledge:** declare the error responses the knowledge endpoints already send ([47133a5](https://github.com/jmerifjKriwe/narrare/commit/47133a5ff76f0e69b3234df058825b83c52ae4a8))
+* **knowledge:** declare the re-embed dependency's key-unavailable 503 ([3d9258b](https://github.com/jmerifjKriwe/narrare/commit/3d9258be15db6a7e56dfca51fcc8463cac50ef1b))
+* **planning:** correct the planning help copy and backfill notice ([e96b22c](https://github.com/jmerifjKriwe/narrare/commit/e96b22c017b30704c2098dba2d59e14a6a9e902d))
+* **planning:** keep planning views in sync with manuscript edits ([9d8223d](https://github.com/jmerifjKriwe/narrare/commit/9d8223db4d544a86c377df5d824b59dd3f5dc8a6))
+* **planning:** keep reorder doors only where order is the writer's ([b4d2ba8](https://github.com/jmerifjKriwe/narrare/commit/b4d2ba86554ee9b45062f336255273d31811be0f))
+* **planning:** order drill-in entries by the manuscript ([510b6d1](https://github.com/jmerifjKriwe/narrare/commit/510b6d1d1ae6a1fbc95692b0eef6ccec09b739bb))
+* **planning:** tidy causality entry keys and labels ([b164436](https://github.com/jmerifjKriwe/narrare/commit/b16443676ef4040d821dc3a12cda2d9956136403))
+* **settings:** declare the error responses the settings endpoints already send ([a2144b1](https://github.com/jmerifjKriwe/narrare/commit/a2144b1f87d7344c5e07d96cbf67e6859ffd1a70)), closes [#1309](https://github.com/jmerifjKriwe/narrare/issues/1309)
+* **settings:** declare the error responses the settings endpoints already send ([5b1bd38](https://github.com/jmerifjKriwe/narrare/commit/5b1bd385aa8c30e14e0d03f95198605fb8212fff))
+* **web:** make release notes scroll region keyboard-focusable ([b0c0d57](https://github.com/jmerifjKriwe/narrare/commit/b0c0d573446cd94314d37126cacd1799c68500dc))
+* **writing:** advance the chapter version when a split is undone ([448efec](https://github.com/jmerifjKriwe/narrare/commit/448efec1ff6c13c2e18a7e3afddb6331e97686bd))
+* **writing:** charge passage excess to the tail and refuse split undo with successor passages ([a67edac](https://github.com/jmerifjKriwe/narrare/commit/a67edac41f0344ab4dbf8b9456c6c1573c69e4a6))
+* **writing:** constrain glance chips and wide-glyph labels ([0e58d51](https://github.com/jmerifjKriwe/narrare/commit/0e58d5123fb1c54e57ff8c8572b5ac6c80944d95)), closes [#870](https://github.com/jmerifjKriwe/narrare/issues/870)
+* **writing:** expose the statistics chart as an accessible slider ([a439785](https://github.com/jmerifjKriwe/narrare/commit/a43978587e5b49e6d644c3fbe15fddb551040f03))
+* **writing:** keep dock passage states honest ([35ca73c](https://github.com/jmerifjKriwe/narrare/commit/35ca73c2b45bfaa5161e96b09ba24cdceafbe282))
+* **writing:** keep glance labels inside their seats ([5590bf4](https://github.com/jmerifjKriwe/narrare/commit/5590bf44792dc8d355a9045a9d79067a13c8a644)), closes [#870](https://github.com/jmerifjKriwe/narrare/issues/870)
+* **writing:** keep manual chart scrolling on hover and make the book table keyboard-scrollable ([3f1feb7](https://github.com/jmerifjKriwe/narrare/commit/3f1feb7fe64f563144c5e764cc3d4c104cd51491))
+* **writing:** keep the graph door open for an empty canon ([3d76577](https://github.com/jmerifjKriwe/narrare/commit/3d765770c8eb1b046b7bbe76d54c483038188994)), closes [#870](https://github.com/jmerifjKriwe/narrare/issues/870)
+* **writing:** keep the statistics page usable when a selected book vanishes ([39bdc61](https://github.com/jmerifjKriwe/narrare/commit/39bdc61ea1ac238045e3b5f51d738ce747903a9f))
+* **writing:** keep top glance labels from overlapping ([846a386](https://github.com/jmerifjKriwe/narrare/commit/846a386a09f28665aca58a5277007e2fecaa7931)), closes [#870](https://github.com/jmerifjKriwe/narrare/issues/870)
+* **writing:** let regeneration run beyond the displayed transcript window ([d7b5f21](https://github.com/jmerifjKriwe/narrare/commit/d7b5f21814d55a0c22ad88c91d57aeb6cd4cbf0c))
+* **writing:** lock the chapter before deleting a scene in split undo and scene delete ([08886e7](https://github.com/jmerifjKriwe/narrare/commit/08886e7f0753472d979e50f96f0d862640577743))
+* **writing:** name the scene in the passage detach dialog ([7f3e1f2](https://github.com/jmerifjKriwe/narrare/commit/7f3e1f2651a860c56620d5371f82924edc425b4c))
+* **writing:** price uppercase glyphs in the glance width estimate ([b1c4e4c](https://github.com/jmerifjKriwe/narrare/commit/b1c4e4cc4e735ca704b4410aad5e1ec6a8f49e74)), closes [#870](https://github.com/jmerifjKriwe/narrare/issues/870)
+* **writing:** protect chat composer input across entry, busy, clear and IME states ([7363a2b](https://github.com/jmerifjKriwe/narrare/commit/7363a2b75c7387047c8175bd670ca7a35ea8a66d))
+* **writing:** read the activity breakdown from one snapshot and keep chart focus visible ([be939c1](https://github.com/jmerifjKriwe/narrare/commit/be939c1997346e85dc3fc6476fdfa18512bd91b1))
+* **writing:** refresh scene passage lists when a document is deleted ([ef85b93](https://github.com/jmerifjKriwe/narrare/commit/ef85b9319f4aa3e1b03110636a7bf60b69585220))
+
+
+### 📚 Documentation
+
+* **user:** the roadmap, inventory and glossary record the free chat ([8e7ca6d](https://github.com/jmerifjKriwe/narrare/commit/8e7ca6d1664716459116653c3bea31373880707a))
+* **user:** word the glossary's free-chat sources clause to the streaming moment ([2e62cc0](https://github.com/jmerifjKriwe/narrare/commit/2e62cc07abca14d2a0319afcc4470ecc7a807ac3))
+
 ## [0.9.0](https://github.com/jmerifjKriwe/narrare/compare/v0.8.0...v0.9.0) (2026-12-11)
 
 
