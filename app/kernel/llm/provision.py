@@ -34,7 +34,7 @@ from uuid import UUID  # noqa: TC003  the functions' parameter annotations name 
 import httpx
 from sqlalchemy.ext.asyncio import AsyncSession  # noqa: TC002
 
-from app.kernel.errors import CLEARTEXT_REFUSAL_TYPE
+from app.kernel.errors import CLEARTEXT_REFUSAL_TYPE, DomainError, field_refusal_detail
 from app.kernel.llm.anthropic_messages import AnthropicMessagesProvider
 from app.kernel.llm.contract import CompletionRequest, TextProvider, UnknownProviderKindError
 from app.kernel.llm.fake import FakeProvider
@@ -135,15 +135,17 @@ def endpoint_url_problem(
     return None
 
 
-class ProviderProvisionRefusedError(ValueError):
+class ProviderProvisionRefusedError(DomainError, ValueError):
     """The gate refuses this configuration; ``fields`` names the columns.
 
     ``field_messages`` names a field's own reason when the shared sentence
     would be wrong for it — a present, syntactically valid ``base_url``
     refused for its scheme is not "missing or unusable". ``cleartext_fields``
-    marks the fields whose refusal is the cleartext scheme rule; the settings
-    router gives them the machine-readable detail type.
+    marks the fields whose refusal is the cleartext scheme rule, carried as
+    the machine-readable detail type.
     """
+
+    status = 422
 
     def __init__(
         self,
@@ -165,6 +167,9 @@ class ProviderProvisionRefusedError(ValueError):
     def type_for(self, field: str) -> str:
         """The 422 detail type for one field; the cleartext rule has its own."""
         return CLEARTEXT_REFUSAL_TYPE if field in self.cleartext_fields else "value_error"
+
+    def response_detail(self) -> list[dict[str, object]]:
+        return field_refusal_detail(self.fields, self.message_for, self.type_for)
 
 
 def gate_endpoint(
