@@ -2,8 +2,10 @@
 
 > For agentic workers: REQUIRED SUB-SKILL: use superpowers:subagent-driven-development
 > to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-> **This plan is not implementation approval.** Implementation starts only after the
-> owner approves decisions D1-D7 in the design (section 10). If a decision is refused,
+> **Decisions settled, no implementation release.** The owner settled D1-D7 in
+> the design (section 10) as recommended on 2026-12-12; that is not a release.
+> Implementation starts solely after the owner's separate explicit release for
+> 2.1. If a settled decision is revisited,
 > re-cut the affected task before dispatch — do not silently shrink scope.
 
 **Goal:** Contract 2.1 (`ROADMAP.md:121`) — a run is a job with stored results,

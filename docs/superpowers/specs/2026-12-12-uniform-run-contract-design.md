@@ -1,8 +1,9 @@
 # Uniform Run (contract 2.1) — runs read endpoint, extraction as a run, prompt history by run (design)
 
 > **Status:** Planning draft 2026-12-12 — design plus implementation plan, no
-> implementation. Implementation starts only after the owner's dedicated
-> approval of section 10 (decisions D1-D7).
+> implementation. Decisions D1-D7 (section 10) were settled by the owner on
+> 2026-12-12 as recommended; that settles the decisions only — implementation
+> starts solely after the owner's separate explicit release for 2.1.
 > **Date:** 2026-12-12.
 > **Type:** Planning for **Lane A** (`AGENTS.md`, Frontend & UI / two lanes):
 > a new API endpoint and a changed job contract owe a design doc, a plan, one
