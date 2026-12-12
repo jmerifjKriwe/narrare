@@ -94,6 +94,7 @@ const scrimRole = "presentation" as const;
  *  returns to the opener on unmount. */
 function Modal({
   openerId,
+  returnFocusId,
   role,
   headingId,
   bodyId,
@@ -106,6 +107,9 @@ function Modal({
   children,
 }: {
   openerId: string;
+  /** A stable target when the opener unmounts with the dialog (the link
+   *  picker's row changes shape on a pick); absent restores to the opener. */
+  returnFocusId?: () => string | null;
   role: "dialog" | "alertdialog";
   headingId: string;
   bodyId?: string;
@@ -121,13 +125,15 @@ function Modal({
   children: ReactNode;
 }) {
   const panelRef = useRef<HTMLDivElement | null>(null);
+  const returnFocusRef = useRef(returnFocusId);
+  returnFocusRef.current = returnFocusId;
   const escapeNotice = useModalKeys(panelRef, onDismiss, { enabled: true, refusal });
   useEffect(() => {
     focusRef.current?.focus();
   }, [focusRef]);
   useEffect(() => {
     return () => {
-      document.getElementById(openerId)?.focus();
+      document.getElementById(returnFocusRef.current?.() ?? openerId)?.focus();
     };
   }, [openerId]);
   return (
@@ -463,11 +469,20 @@ interface SceneFormState {
  */
 export function SceneEditDialog({
   scene,
+  titleLocked,
+  manuscriptTitle,
   openerId,
   onClose,
   onApply,
 }: {
   scene: SceneDraft;
+  /** A linked row's title is the manuscript scene's: it is shown, never
+   *  edited here — the plan's own title is not the entry's title. */
+  titleLocked: boolean;
+  /** The written scene's title the locked field displays. Display only: the
+   *  form's own title stays the plan's and is what `onApply` returns, so a
+   *  save never writes the manuscript title into the plan. */
+  manuscriptTitle?: string;
   openerId: string;
   onClose: () => void;
   /** The answers land in the dock's working copy. */
@@ -492,8 +507,14 @@ export function SceneEditDialog({
   const escapeRefusal = useEscapeRefusal(false, dirty);
 
   const titleRef = useRef<HTMLInputElement | null>(null);
+  const purposeRef = useRef<HTMLTextAreaElement | null>(null);
   const headingId = useId();
   const suffix = useId();
+  // The locked field reads the manuscript's title; `form.title` remains the
+  // plan's own and is what the apply hands back unchanged.
+  const shownLockedTitle = manuscriptTitle ?? scene.title;
+  const lockedTitle =
+    shownLockedTitle.trim() === "" ? t("planning.storyboard.untitledScene") : shownLockedTitle;
 
   return (
     <Modal
@@ -505,7 +526,7 @@ export function SceneEditDialog({
       }}
       refusal={escapeRefusal}
       scrimDismiss
-      focusRef={titleRef}
+      focusRef={titleLocked ? purposeRef : titleRef}
       panelClassName={FORM_PANEL}
       scrimTestId="modal-scrim-scene-edit"
     >
@@ -517,19 +538,37 @@ export function SceneEditDialog({
         onClose={onClose}
       />
       <div>
-        <label htmlFor={`scene-title-${suffix}`} className="mb-1 block text-meta font-medium text-foreground">
-          {t("planning.storyboard.sceneTitleField")}
-        </label>
-        <input
-          id={`scene-title-${suffix}`}
-          ref={titleRef}
-          type="text"
-          value={form.title}
-          maxLength={TITLE_MAX}
-          onChange={(event) => setForm((previous) => ({ ...previous, title: event.target.value }))}
-          className={`${INPUT} font-semibold ${FOCUS}`}
-        />
-        <p className="mt-0.5 text-[11px] leading-snug text-muted">{t("planning.storyboard.sceneTitleHint")}</p>
+        {titleLocked ? (
+          <>
+            <span className="mb-1 block text-meta font-medium text-foreground">
+              {t("planning.storyboard.sceneTitleField")}
+            </span>
+            <p
+              data-testid="scene-title-locked"
+              className="rounded border border-rule bg-surface-container-low px-2.5 py-1.5 text-body font-semibold text-foreground"
+            >
+              {lockedTitle}
+            </p>
+          </>
+        ) : (
+          <>
+            <label htmlFor={`scene-title-${suffix}`} className="mb-1 block text-meta font-medium text-foreground">
+              {t("planning.storyboard.sceneTitleField")}
+            </label>
+            <input
+              id={`scene-title-${suffix}`}
+              ref={titleRef}
+              type="text"
+              value={form.title}
+              maxLength={TITLE_MAX}
+              onChange={(event) => setForm((previous) => ({ ...previous, title: event.target.value }))}
+              className={`${INPUT} font-semibold ${FOCUS}`}
+            />
+          </>
+        )}
+        {!titleLocked && (
+          <p className="mt-0.5 text-[11px] leading-snug text-muted">{t("planning.storyboard.sceneTitleHint")}</p>
+        )}
       </div>
       <div>
         <label htmlFor={`scene-purpose-${suffix}`} className="mb-1 block text-meta font-medium text-foreground">
@@ -537,6 +576,7 @@ export function SceneEditDialog({
         </label>
         <textarea
           id={`scene-purpose-${suffix}`}
+          ref={purposeRef}
           rows={2}
           value={form.purpose}
           onChange={(event) => setForm((previous) => ({ ...previous, purpose: event.target.value }))}
@@ -605,6 +645,101 @@ export function SceneEditDialog({
           className={`inline-flex items-center gap-1.5 rounded bg-primary px-3 py-1.5 text-meta font-medium text-primary-foreground shadow-sm transition-all hover:opacity-95 ${FOCUS}`}
         >
           {t("planning.crud.saveChanges")}
+        </button>
+      </div>
+    </Modal>
+  );
+}
+
+// --- The link picker -------------------------------------------------------
+
+/** One pickable entry: the id the link writes and the label the writer
+ *  reads (a manuscript title for a scene, the plan's title for a plan). */
+export interface LinkDialogOption {
+  id: string;
+  label: string;
+}
+
+/**
+ * The drill-in's link picker, both directions: a planned-only entry picks a
+ * written scene, an unplanned scene picks a plan. It writes nothing — the
+ * pick lands in the dock's working copy and the aggregate PUT is the save.
+ * The dialog mirrors the scene edit's shell (focus on the safe door, Escape
+ * closes, focus returns to the opener); an empty chapter names itself
+ * instead of standing an empty list.
+ */
+export function LinkDialog({
+  titleKey,
+  emptyKey,
+  options,
+  onPick,
+  onClose,
+  openerId,
+  returnFocusId,
+}: {
+  titleKey: MessageKey;
+  emptyKey: MessageKey;
+  options: readonly LinkDialogOption[];
+  onPick: (id: string) => void;
+  onClose: () => void;
+  openerId: string;
+  /** The pick changes the row's shape and unmounts the opener; the caller
+   *  names a stable control behind it. `null` is the cancelled pick. */
+  returnFocusId?: (pickedId: string | null) => string | null;
+}) {
+  const t = useTranslation();
+  const closeRef = useRef<HTMLButtonElement | null>(null);
+  const pickedRef = useRef<string | null>(null);
+  const headingId = useId();
+
+  return (
+    <Modal
+      openerId={openerId}
+      role="dialog"
+      headingId={headingId}
+      onDismiss={onClose}
+      scrimDismiss
+      focusRef={closeRef}
+      panelClassName={FORM_PANEL}
+      scrimTestId="modal-scrim-link"
+      returnFocusId={() => returnFocusId?.(pickedRef.current) ?? openerId}
+    >
+      <FormHeader
+        headingId={headingId}
+        title={t(titleKey)}
+        busy={false}
+        dirty={false}
+        onClose={onClose}
+      />
+      {options.length === 0 ? (
+        <p className="text-meta leading-snug text-muted">{t(emptyKey)}</p>
+      ) : (
+        <ul className="flex max-h-64 flex-col gap-1 overflow-y-auto">
+          {options.map((option) => (
+            <li key={option.id}>
+              <button
+                type="button"
+                onClick={() => {
+                  pickedRef.current = option.id;
+                  onPick(option.id);
+                  onClose();
+                }}
+                className={`w-full rounded-[var(--radius-control)] border border-rule bg-card px-2.5 py-1.5 text-left text-meta font-medium text-foreground transition-colors hover:bg-surface-container ${FOCUS}`}
+              >
+                {option.label}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="flex items-center justify-end gap-2 border-t border-rule pt-3">
+        <button
+          type="button"
+          ref={closeRef}
+          onClick={onClose}
+          className={`rounded border border-border px-2.5 py-1.5 text-meta text-muted transition-colors hover:bg-surface-container-low ${FOCUS}`}
+        >
+          {t("planning.crud.cancel")}
         </button>
       </div>
     </Modal>
@@ -686,11 +821,18 @@ export function DiscardDraftDialog({
 
 // --- The scene remove -------------------------------------------------------
 
-/** The display title a scene carries on the dock: its own, or the
- *  placeholder an untitled scene reads — the confirm names the row it
- *  takes, never an empty string. */
-export function sceneDisplayTitle(t: ReturnType<typeof useTranslation>, scene: SceneDraft): string {
-  return scene.title.trim() === "" ? t("planning.storyboard.untitledScene") : scene.title;
+/** The display title a scene carries on the dock: a linked row's
+ *  manuscript title when the caller supplies it, else the plan's own — or
+ *  the placeholder an untitled scene reads. The confirm names the row it
+ *  takes, never an empty string. Display only; the draft keeps the plan's
+ *  title. */
+export function sceneDisplayTitle(
+  t: ReturnType<typeof useTranslation>,
+  scene: SceneDraft,
+  manuscriptTitle?: string,
+): string {
+  const title = manuscriptTitle ?? scene.title;
+  return title.trim() === "" ? t("planning.storyboard.untitledScene") : title;
 }
 
 /**
@@ -701,16 +843,20 @@ export function sceneDisplayTitle(t: ReturnType<typeof useTranslation>, scene: S
  */
 export function RemoveSceneDialog({
   scene,
+  manuscriptTitle,
   openerId,
   onCancel,
   onRemoved,
 }: {
   scene: SceneDraft;
+  /** The written scene's title a linked row displays; display only. */
+  manuscriptTitle?: string;
   openerId: string;
   onCancel: () => void;
   onRemoved: () => void;
 }) {
   const t = useTranslation();
+  const displayTitle = sceneDisplayTitle(t, scene, manuscriptTitle);
   const cancelRef = useRef<HTMLButtonElement | null>(null);
   const headingId = useId();
   const bodyId = useId();
@@ -735,7 +881,7 @@ export function RemoveSceneDialog({
           {t("planning.storyboard.deleteSceneTitle")}
         </h2>
         <p id={bodyId} className="mt-0.5 text-meta leading-snug text-muted">
-          {t("planning.storyboard.deleteSceneBody", { title: sceneDisplayTitle(t, scene) })}
+          {t("planning.storyboard.deleteSceneBody", { title: displayTitle })}
         </p>
       </div>
       <div className="flex items-center justify-center gap-2 pt-1">

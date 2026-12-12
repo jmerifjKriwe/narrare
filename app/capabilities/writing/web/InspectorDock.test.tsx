@@ -74,10 +74,7 @@ const FUTURE_PROMISE =
 describe("the dock status notes speak to the reader", () => {
   it("are status-only in every catalog, never a future promise", () => {
     for (const locale of ["en", "de", "fr"] as const) {
-      for (const key of [
-        "writing.workspace.dock.soon",
-        "writing.workspace.dock.layoutNote",
-      ] as const) {
+      for (const key of ["writing.workspace.dock.layoutNote"] as const) {
         const note = merged[locale][key];
         expect(note).toBe(STATUS_NOTE[locale]);
         expect(note).not.toMatch(FUTURE_PROMISE);
@@ -279,12 +276,26 @@ describe("the dock's geometry after the knowledge retirement", () => {
     expect(screen.queryByText("Permafrost Station 7")).toBeNull();
   });
 
-  it("the foot's assistant chip and layout tune stay disabled with their marks (#869, #881)", async () => {
-    await renderDock();
+  it("the foot's assistant chip is the real door; the layout tune stays disabled (#869, #881)", async () => {
+    const router = await renderDock();
     const foot = screen.getByTestId("dock-foot");
-    const assistant = within(foot).getByText(de["writing.workspace.dock.assistant"]);
-    expect(assistant.closest("[aria-disabled='true']")).not.toBeNull();
-    expect(within(foot).getByText(de["writing.workspace.dock.soon"])).toBeTruthy();
+    const chip = within(foot).getByRole("button", { name: /KI-Assistent/ });
+    expect(chip.hasAttribute("aria-disabled")).toBe(false);
+    expect(chip.hasAttribute("disabled")).toBe(false);
+    expect(screen.queryByTestId("dock-soon-badge")).toBeNull();
+    expect(chip.getAttribute("aria-keyshortcuts")).toBe("Control+J");
+    // The door navigates through the registry's narratrix row, found by
+    // its title key — never a literal path or the bare capability id.
+    const narratrixDock = docks.find(
+      (dock) => dock.titleKey === "writing.narratrixDockTitle",
+    );
+    expect(narratrixDock).toBeTruthy();
+    fireEvent.click(chip);
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe(
+        `/novels/${novelRow().id}/${narratrixDock?.path.split("/").pop() as string}`,
+      ),
+    );
     const layout = within(foot).getByRole("button", { name: de["writing.workspace.dock.layout"] });
     expect(layout.hasAttribute("disabled")).toBe(true);
     expect(layout.getAttribute("title")).toContain(de["writing.workspace.dock.layoutNote"]);
@@ -371,11 +382,12 @@ describe("the remaining interims speak their child issue's own language", () => 
     expect(layout.getAttribute("title")).toBe("Workspace-Layout (Noch nicht verfügbar.)");
   });
 
-  it("the assistant chip carries the status mark and the platform's real shortcut (#869, #1023)", async () => {
+  it("the assistant chip is the door and carries the platform's real shortcut (#869, #1023)", async () => {
     await renderDock();
     const foot = screen.getByTestId("dock-foot");
-    expect(within(foot).getByText("Noch nicht verfügbar.")).toBeTruthy();
+    expect(screen.queryByTestId("dock-soon-badge")).toBeNull();
     expect(within(foot).getByText("KI-Assistent")).toBeTruthy();
+    expect(within(foot).getByRole("button", { name: /KI-Assistent/ }).getAttribute("aria-keyshortcuts")).toBe("Control+J");
     // Off Apple platforms the cap names the Ctrl key it means — the visible
     // ink and the accessible name agree, and no U+2318 is rendered.
     const keycap = within(foot).getByRole("img", { name: "Ctrl+J" });
@@ -396,6 +408,7 @@ describe("the remaining interims speak their child issue's own language", () => 
     // The keycap's accessible name keeps the command modifier; the visible
     // ink is the app's SVG plus the bundled mono J, and no U+2318 text.
     const keycap = within(foot).getByRole("img", { name: "⌘J" });
+    expect(within(foot).getByRole("button", { name: /KI-Assistent/ }).getAttribute("aria-keyshortcuts")).toBe("Meta+J");
     expect(keycap.tagName).toBe("KBD");
     const command = keycap.querySelector("svg");
     expect(command).toBeTruthy();
@@ -507,15 +520,19 @@ describe("the dock registry composition (W5 Task 1)", () => {
 });
 
 describe("the Lore & Graph tab — the registry's second row (#870)", () => {
-  it("both registry tabs stand — Wissen named, Lore & Graph beside it, unpressed", async () => {
+  it("all three registry tabs stand — Wissen named, Lore & Graph and Narratrix beside it, unpressed", async () => {
     await renderDock();
-    const lore = docks.find((dock) => dock.id === "writing");
+    const lore = docks.find((dock) => dock.id === "writing.lore");
     expect(lore).toBeTruthy();
     expect(lore?.path).toBe(`/novels/$novelId/lore`);
     const group = screen.getByRole("group", { name: de["writing.workspace.dock.tabs"] });
-    expect(within(group).getAllByRole("button")).toHaveLength(2);
-    const tab = within(group).getByRole("button", { name: de["writing.dockTitle"] });
+    expect(within(group).getAllByRole("button")).toHaveLength(3);
+    const tab = within(group).getByRole("button", { name: de["writing.loreDockTitle"] });
     expect(tab.getAttribute("aria-pressed")).toBe("false");
+    const narratrix = within(group).getByRole("button", {
+      name: de["writing.narratrixDockTitle"],
+    });
+    expect(narratrix.getAttribute("aria-pressed")).toBe("false");
     // No chip count rides the lore tab — no source data exists to count
     // (the checker's warning circle is the knowledge tab's alone).
     expect(within(tab).queryByTestId("dock-tab-badge")).toBeNull();
@@ -524,11 +541,11 @@ describe("the Lore & Graph tab — the registry's second row (#870)", () => {
   it("opening the Lore & Graph tab navigates to its route — the URL is the open state", async () => {
     const router = await renderDock();
     const group = screen.getByRole("group", { name: de["writing.workspace.dock.tabs"] });
-    fireEvent.click(within(group).getByRole("button", { name: de["writing.dockTitle"] }));
-    expect(await screen.findByText("writing face")).toBeTruthy();
+    fireEvent.click(within(group).getByRole("button", { name: de["writing.loreDockTitle"] }));
+    expect(await screen.findByText("writing.lore face")).toBeTruthy();
     expect(router.state.location.pathname).toBe(`/novels/${novelRow().id}/lore`);
     expect(
-      within(group).getByRole("button", { name: de["writing.dockTitle"] }).getAttribute("aria-pressed"),
+      within(group).getByRole("button", { name: de["writing.loreDockTitle"] }).getAttribute("aria-pressed"),
     ).toBe("true");
     expect(
       within(group).getByRole("button", { name: de["knowledge.dockTitle"] }).getAttribute("aria-pressed"),
@@ -542,10 +559,10 @@ describe("the Lore & Graph tab — the registry's second row (#870)", () => {
   it("the pressed Lore & Graph tab closes its dock again", async () => {
     const router = await renderDock(novelRow(), `/novels/${novelRow().id}/lore`);
     const group = screen.getByRole("group", { name: de["writing.workspace.dock.tabs"] });
-    const tab = within(group).getByRole("button", { name: de["writing.dockTitle"] });
+    const tab = within(group).getByRole("button", { name: de["writing.loreDockTitle"] });
     expect(tab.getAttribute("aria-pressed")).toBe("true");
     fireEvent.click(tab);
-    await waitFor(() => expect(screen.queryByText("writing face")).toBeNull());
+    await waitFor(() => expect(screen.queryByText("writing.lore face")).toBeNull());
     expect(router.state.location.pathname).toBe(`/novels/${novelRow().id}`);
     expect(tab.getAttribute("aria-pressed")).toBe("false");
   });
@@ -553,7 +570,7 @@ describe("the Lore & Graph tab — the registry's second row (#870)", () => {
   it("opening the Lore & Graph tab carries the active entry's scene in the search param", async () => {
     const router = await renderDock(novelRow(), undefined, K1S2);
     const group = screen.getByRole("group", { name: de["writing.workspace.dock.tabs"] });
-    fireEvent.click(within(group).getByRole("button", { name: de["writing.dockTitle"] }));
+    fireEvent.click(within(group).getByRole("button", { name: de["writing.loreDockTitle"] }));
     await waitFor(() =>
       expect(router.state.location.pathname).toBe(`/novels/${novelRow().id}/lore`),
     );
@@ -569,7 +586,7 @@ describe("the Lore & Graph tab — the registry's second row (#870)", () => {
       undefined,
       holder,
     );
-    expect(await screen.findByText("writing face")).toBeTruthy();
+    expect(await screen.findByText("writing.lore face")).toBeTruthy();
     holder.current = other;
     holder.rerender?.();
     await waitFor(() =>
@@ -584,7 +601,7 @@ describe("the Lore & Graph tab — the registry's second row (#870)", () => {
       undefined,
       holder,
     );
-    expect(await screen.findByText("writing face")).toBeTruthy();
+    expect(await screen.findByText("writing.lore face")).toBeTruthy();
     await waitFor(() =>
       expect(router.state.location.search).toEqual({ entity: "e-station" }),
     );
@@ -612,7 +629,7 @@ describe("the Lore & Graph tab — the registry's second row (#870)", () => {
 
   it("the lore catalog family stands in parity, each language its own words", () => {
     const keys = [
-      "writing.dockTitle",
+      "writing.loreDockTitle",
       ...Object.keys(de).filter((key) => key.startsWith("writing.loreDock.")),
     ];
     expect(keys.length).toBeGreaterThan(1);
@@ -635,7 +652,8 @@ describe("the dock speaks du-tone in every catalog — no German fallback", () =
     const badge = await screen.findByTestId("dock-findings-badge");
     await waitFor(() => expect(badge.getAttribute("aria-label")).toBe("1 open finding"));
     const foot = screen.getByTestId("dock-foot");
-    expect(within(foot).getByText(en["writing.workspace.dock.soon"])).toBeTruthy();
+    expect(screen.queryByTestId("dock-soon-badge")).toBeNull();
+    expect(within(foot).getByRole("button", { name: /AI Assistant/ })).toBeTruthy();
     expect(within(foot).getByRole("button", { name: "Workspace layout" }).getAttribute("title")).toBe(
       "Workspace layout (Not available yet.)",
     );
@@ -657,7 +675,8 @@ describe("the dock speaks du-tone in every catalog — no German fallback", () =
     const badge = await screen.findByTestId("dock-findings-badge");
     await waitFor(() => expect(badge.getAttribute("aria-label")).toBe("1 constat ouvert"));
     const foot = screen.getByTestId("dock-foot");
-    expect(within(foot).getByText("Pas encore disponible.")).toBeTruthy();
+    expect(screen.queryByTestId("dock-soon-badge")).toBeNull();
+    expect(within(foot).getByRole("button", { name: /Assistant IA/ })).toBeTruthy();
     expect(
       within(foot).getByRole("button", { name: "Disposition de l'espace" }).getAttribute("title"),
     ).toBe("Disposition de l'espace (Pas encore disponible.)");

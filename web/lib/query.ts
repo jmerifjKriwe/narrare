@@ -1638,6 +1638,26 @@ export function invalidateChapterScenes(chapterId: string): void {
 }
 
 /**
+ * Invalidate the planning reads a manuscript edit moves: the touched
+ * chapter's scene aggregate and the novel's storyboard. Writing's workspace
+ * owns its own `["scenes", chapterId]` keys; the planning aggregate and the
+ * board live under the shell's planning keys (`["planning", "scenes",
+ * chapterId]`, `["planning", "storyboard", novelId]`), so this seam is the
+ * one place a capability may name them (rule 1: the key is the coordination,
+ * never an import). Every manuscript write that adds, removes, reorders or
+ * retitles a chapter or scene calls it, so returning to planning never serves
+ * an aggregate from before the edit. A chapter the write did not name (a new
+ * chapter, a chapter order move) refreshes the board alone.
+ */
+export function invalidateManuscriptPlanningReads(
+  novelId: string,
+  chapterId?: string,
+): void {
+  if (chapterId !== undefined) invalidateChapterScenes(chapterId);
+  void queryClient.invalidateQueries({ queryKey: ["planning", "storyboard", novelId] });
+}
+
+/**
  * The novel's scenes, one chapter at a time (W6's fan-out ruling): there
  * is no bulk endpoint and none is built, so the hook reads each chapter's
  * aggregate through the query seam — parallel `useQueries`, each cached
@@ -1812,8 +1832,9 @@ export type SceneDraft = Omit<SceneUpsert, "beats"> & { beats: string[] };
  * plan's named seam), the board (the sync statuses derive from the scenes)
  * and the chapters list (the save advances the chapter's stamp, and the
  * workspace's last-edited rule reads it). A refusal carries status and
- * detail — a 422 names the doubled id, the id owned elsewhere or the
- * status outside the lifecycle.
+ * detail — a 422 names the doubled id, the doubled scene link, the id owned
+ * elsewhere, the unknown written scene id, the scene already planned in
+ * another chapter, or the status outside the lifecycle.
  */
 export function useSaveChapterScenes(
   novelId: string,
@@ -1914,7 +1935,7 @@ function invalidateNovelShelf(): void {
 //
 // The knowledge graph page hosts the first assistant session; chat owns the
 // wire. The key prefix is `["chat", …]`, so every read and every write of the
-// substrate shares one family: the list (`["chat", "sessions", novelId]`), one
+// substrate shares one family: the list (`["chat", "sessions", novelId, mode]`), one
 // session's transcript and draft (`["chat", "session", sessionId]`), and the
 // three mutations, each invalidating both on settle so a panel that was hidden
 // while the model answered reads the reply when it returns.
@@ -1945,19 +1966,24 @@ function invalidateAssistantSessions(): void {
 }
 
 /**
- * The novel's interviews: open first, then closed, newest first in each state.
- * A row carries the draft's name, never the proposal — opening a session reads
- * the transcript and the draft. The graph's door counts the open rows here,
- * and the panel's list groups them by the same `closed_at`.
+ * The novel's sessions of one mode: open first, then closed, newest first in
+ * each state. The mode is required and rides the key and the wire alike, so
+ * the interview's consumers (`knowledge.entity`) and the conversations list
+ * (`chat.free`) never share a cache entry — the server filters, not the
+ * face. A row carries the draft's name, never the proposal — opening a
+ * session reads the transcript and the draft; a free conversation's row
+ * carries its first question instead. The graph's door counts the open rows
+ * here, and the panel's list groups them by the same `closed_at`.
  */
 export function useAssistantSessionsQuery(
   novelId: string,
+  mode: string,
 ): UseQueryResult<AssistantSessionSummary[]> {
   return useQuery({
-    queryKey: ["chat", "sessions", novelId],
+    queryKey: ["chat", "sessions", novelId, mode],
     queryFn: async () => {
       const { data, error, response } = await client.GET("/api/chat/sessions", {
-        params: { query: { novel_id: novelId } },
+        params: { query: { novel_id: novelId, mode } },
       });
       if (!response.ok || !data) throw assistantFailure({ response, error });
       return data.items;

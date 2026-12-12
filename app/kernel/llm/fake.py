@@ -17,6 +17,7 @@ from app.kernel.context import CHARS_PER_TOKEN
 from app.kernel.contracts.models import ENTITY_TYPES
 from app.kernel.llm.contract import (
     DONE,
+    PURPOSE_FREE_CHAT,
     PURPOSE_INTERVIEW,
     PURPOSE_PREFIX,
     RELATIONS_PREFIX,
@@ -652,6 +653,10 @@ class FakeProvider:
             answer = _findings_answer("\n".join(passages))
         elif purpose == PURPOSE_INTERVIEW:
             answer = _interview_answer(prompt)
+        elif purpose == PURPOSE_FREE_CHAT:
+            # The free chat takes the prose path below — its first source in
+            # pieces, chunk delay included — never a single-piece JSON shape.
+            answer = None
         else:
             answer = None
         if answer is not None:

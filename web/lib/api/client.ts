@@ -13,6 +13,7 @@ export type NovelChanges = components["schemas"]["NovelUpdate"];
 export type Series = components["schemas"]["SeriesRead"];
 export type Activity = components["schemas"]["ActivityRead"];
 export type ActivityPoint = components["schemas"]["ActivityPoint"];
+export type ActivityNovel = components["schemas"]["ActivityNovel"];
 export type SetupResult = components["schemas"]["SetupResult"];
 export type Chapter = components["schemas"]["ChapterRead"];
 /** Writing's prose scene (W4 §5). The generated schema prefixes both

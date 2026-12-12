@@ -71,7 +71,7 @@ def test_the_dock_saves_the_whole_list(page: Page, installed: Stack) -> None:
     save_scenes(novel_id, chapter_id, [first, second])
 
     dock = _open_with_dock(page, novel_id, "Notfall-Code")
-    expect(dock).to_contain_text("KAPITEL 1 · 2 SZENEN")
+    expect(dock).to_contain_text("KAPITEL 1 · 0 SZENEN")
     expect(dock).to_contain_text("Szene 1.1: Kalibrierung der Messsonde")
     expect(dock).to_contain_text(t("planning.sceneStatus.in_progress"))
 

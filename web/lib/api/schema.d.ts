@@ -33,9 +33,12 @@ export interface paths {
         };
         /**
          * List Sessions
-         * @description The novel's interviews for this user, open first then closed, newest first per state.
+         * @description The novel's sessions for this user, open first then closed, newest first per state.
          *
-         *     Up to ``SESSION_LIST_LIMIT`` per state.
+         *     Up to ``SESSION_LIST_LIMIT`` per state. ``mode`` narrows the list to one
+         *     mode's rows (``knowledge.entity`` for the interview, ``chat.free`` for the
+         *     conversations); no mode lists every mode's rows, and an unknown mode
+         *     answers the coded 422.
          */
         get: operations["list_sessions_api_chat_sessions_get"];
         put?: never;
@@ -104,6 +107,26 @@ export interface paths {
          * @description Take one turn; the refusal names why nothing (or only the marks) moved.
          */
         post: operations["take_turn_api_chat_sessions__session_id__turns_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/chat/sessions/{session_id}/turns/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Stream Free Turn
+         * @description Stream one free-chat turn; the refusals before the stream opens stay JSON.
+         */
+        post: operations["stream_free_turn_api_chat_sessions__session_id__turns_stream_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -672,9 +695,10 @@ export interface paths {
          * Read Scenes
          * @description Read the chapter's scenes in position order, with the version stamp.
          *
-         *     No auto-create: a chapter without plans answers with an empty list.
-         *     Raise HTTP 404 for an absent or unowned chapter — a foreign novel reads
-         *     as missing, never as an oracle.
+         *     No auto-create: a chapter without plans still lists its written scenes
+         *     in `manuscript_scenes`, with an empty `scenes` list. Raise HTTP 404 for
+         *     an absent or unowned chapter — a foreign novel reads as missing, never
+         *     as an oracle.
          */
         get: operations["read_scenes_api_planning_novels__novel_id__chapters__chapter_id__scenes_get"];
         /**
@@ -2167,6 +2191,24 @@ export interface components {
             skipped_relations: components["schemas"]["SkippedRelationRead"][];
         };
         /**
+         * ActivityNovel
+         * @description One book's series over the same window as ``ActivityRead.points``.
+         *
+         *     Dense and oldest-first, zero-days included, negative nets honest. On
+         *     every day the books' words sum to the atelier point of that day.
+         */
+        ActivityNovel: {
+            /**
+             * Novel Id
+             * Format: uuid
+             */
+            novel_id: string;
+            /** Points */
+            points: components["schemas"]["ActivityPoint"][];
+            /** Title */
+            title: string;
+        };
+        /**
          * ActivityPoint
          * @description One day of the activity window: the date and the atelier's net words.
          *
@@ -2199,6 +2241,8 @@ export interface components {
          *     reaches it; ``goal_remaining`` is what the day still owes,
          *     ``max(0, goal - today_words)`` — a negative day owes the goal plus
          *     the removal — and 0 when no goal is stored or the day is done.
+         *     ``novels`` carries one dense series per book with a row inside the
+         *     window, archived books included, ordered by ``novel_id``.
          */
         ActivityRead: {
             /** Daily Goal Words */
@@ -2207,6 +2251,8 @@ export interface components {
             goal_met: boolean;
             /** Goal Remaining */
             goal_remaining: number;
+            /** Novels */
+            novels: components["schemas"]["ActivityNovel"][];
             /** Points */
             points: components["schemas"]["ActivityPoint"][];
             /** Streak Days */
@@ -3400,6 +3446,25 @@ export interface components {
             /** Summary */
             summary: string;
         };
+        /**
+         * FreeTurnCreate
+         * @description One free-chat turn: what the writer sent, or a regenerate of the last answer.
+         *
+         *     ``text`` may be empty only when ``regenerate`` asks for a second answer to
+         *     the stored question; the two shapes never mix.
+         */
+        FreeTurnCreate: {
+            /**
+             * Regenerate
+             * @default false
+             */
+            regenerate: boolean;
+            /**
+             * Text
+             * @default
+             */
+            text: string;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -3630,6 +3695,25 @@ export interface components {
             code: "llm-not-configured" | "ai-disabled";
             /** Detail */
             detail?: string | null;
+        };
+        /**
+         * ManuscriptSceneRead
+         * @description One written scene of the chapter, as the planning views list it: the
+         *     manuscript's own order and title, with its derived word count. Planning
+         *     reads this row; it never writes it.
+         */
+        ManuscriptSceneRead: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Position */
+            position: number;
+            /** Title */
+            title: string;
+            /** Word Count */
+            word_count: number;
         };
         /**
          * ModelCreate
@@ -4635,6 +4719,11 @@ export interface components {
          * @description The chapter's scenes in position order, with the version the dock
          *     compares its snapshot against: the chapter's own stamp, touched by
          *     every aggregate write.
+         *
+         *     Two sources, one shape: ``manuscript_scenes`` lists the written scenes
+         *     in manuscript order and ``scenes`` the plans (a linked one carries its
+         *     ``scene_id``; an unlinked one is planned-only). ``counts`` names both
+         *     sources so the views never derive them.
          */
         SceneAggregateRead: {
             /**
@@ -4642,6 +4731,9 @@ export interface components {
              * Format: uuid
              */
             chapter_id: string;
+            counts: components["schemas"]["SceneCountsRead"];
+            /** Manuscript Scenes */
+            manuscript_scenes: components["schemas"]["ManuscriptSceneRead"][];
             /** Scenes */
             scenes: components["schemas"]["app__capabilities__planning__schemas__SceneRead"][];
             /**
@@ -4697,6 +4789,27 @@ export interface components {
         SceneContinue: {
             /** Prompt */
             prompt?: string | null;
+        };
+        /**
+         * SceneCountsRead
+         * @description The aggregate's counts, so the views never derive them.
+         *
+         *     ``written`` is the manuscript's scenes; ``planned`` the plans that link
+         *     one; ``unplanned`` the written scenes no plan links; ``planned_only``
+         *     the plans without a link; ``backfill`` the links the one-time migration
+         *     paired and the writer has not confirmed.
+         */
+        SceneCountsRead: {
+            /** Backfill */
+            backfill: number;
+            /** Planned */
+            planned: number;
+            /** Planned Only */
+            planned_only: number;
+            /** Unplanned */
+            unplanned: number;
+            /** Written */
+            written: number;
         };
         /** SceneCreate */
         SceneCreate: {
@@ -4891,6 +5004,11 @@ export interface components {
             /** Beats */
             beats?: string[];
             /**
+             * Confirm Link
+             * @default false
+             */
+            confirm_link: boolean;
+            /**
              * Conflict
              * @default
              */
@@ -4910,6 +5028,8 @@ export interface components {
              * @default
              */
             resolution: string;
+            /** Scene Id */
+            scene_id?: string | null;
             /**
              * Status
              * @default planned
@@ -5471,7 +5591,7 @@ export interface components {
          *     ``assignment_source`` is ``assigned`` when the writer set the stage by
          *     hand, ``suggested`` when the column is the position-ratio suggestion —
          *     a suggestion is computed, never persisted. ``sync_status`` is one of
-         *     ``empty | planned | deviated | completed | on_track``.
+         *     ``empty | planned | unplanned | deviated | completed | on_track``.
          */
         StoryboardChapterRead: {
             /** Assignment Source */
@@ -5899,12 +6019,16 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /** Link Source */
+            link_source: string;
             /** Position */
             position: number;
             /** Purpose */
             purpose: string;
             /** Resolution */
             resolution: string;
+            /** Scene Id */
+            scene_id: string | null;
             /** Status */
             status: string;
             /** Title */
@@ -6062,6 +6186,7 @@ export interface operations {
         parameters: {
             query: {
                 novel_id: string;
+                mode?: string | null;
             };
             header?: never;
             path?: never;
@@ -6087,13 +6212,13 @@ export interface operations {
                     "application/json": components["schemas"]["SessionNotFoundBody"];
                 };
             };
-            /** @description Validation Error */
+            /** @description A framework field list, or a coded mode refusal */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["InterviewOpenRefusalBody"] | components["schemas"]["InterviewValidationBody"];
                 };
             };
         };
@@ -6285,6 +6410,60 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProviderRefusalBody"];
+                };
+            };
+        };
+    };
+    stream_free_turn_api_chat_sessions__session_id__turns_stream_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FreeTurnCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /** @description Server-sent events: the sources prelude, the answer deltas, then one terminal event: done or error. */
+                    "text/event-stream": string;
+                };
+            };
+            /** @description Session not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionNotFoundBody"];
+                };
+            };
+            /** @description Incompatible source embeddings, or the session ended */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmbeddingMismatchRead"] | components["schemas"]["SessionClosedBody"];
+                };
+            };
+            /** @description A framework field list, or a coded mode/context refusal */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InterviewValidationBody"];
                 };
             };
         };

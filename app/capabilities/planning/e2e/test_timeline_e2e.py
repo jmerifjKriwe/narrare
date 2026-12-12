@@ -29,6 +29,7 @@ from app.capabilities.planning.e2e.helpers import (
     save_scenes,
     scene,
     set_theme,
+    write_scene,
 )
 from app.kernel.testing.a11y import assert_accessible
 from app.kernel.testing.texts import t
@@ -253,6 +254,22 @@ def test_the_filters_narrow_and_clear_honestly(page: Page, installed: Stack) -> 
     expect(cards).to_have_count(1)
     expect(cards.filter(has_text="Unglück auf Station 7")).to_be_visible()
     assert_accessible(page)
+
+
+def test_the_counters_name_a_scene_without_a_plan(page: Page, installed: Stack) -> None:
+    """A written scene no plan links is counted in its own unplanned bucket:
+    the chronology never dresses it as a planned scene."""
+    novel = create_novel("Das Signal")
+    novel_id = str(novel["id"])
+    chapter = create_chapter(novel_id, "Ankunft")
+    write_scene(str(chapter["id"]), "Der Schnee fiel seit Tagen.", title="Ankunft im Schnee")
+    create_event(novel_id, title="Der Große Bruch", date_label="2278", position=1)
+    _open(page, novel_id)
+
+    counters = page.get_by_test_id("timeline-counters")
+    expect(counters).to_contain_text("1 Szene ohne Plan")
+    # The unplanned scene is not folded into the plans' lifecycle count.
+    expect(counters).to_contain_text("0 geplante Szenen")
 
 
 def test_the_empty_chronology_keeps_the_sibling_doors(page: Page, installed: Stack) -> None:

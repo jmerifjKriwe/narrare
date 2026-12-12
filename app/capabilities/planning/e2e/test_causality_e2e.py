@@ -2,14 +2,15 @@
 # assert literally — intentional characters, not confusable typos.
 """The causality strip on the real stack (W6 Task 6): the wave's proof face.
 
-The chain renders the novel's real scenes — chapter-grouped, the „Erzwingt"
-connectors between a scene and its successor, the „Kapitel-Übergang" only
-where the immediately preceding rendered group carries scenes (an empty
-chapter between two scene-bearing ones breaks the chain, no arrow crosses
-it) — on the fields the server keeps: a missing conflict or resolution
-renders the honest „—" and names the gap count, a gapless chain reads as
-closed, an empty novel walks to the storyboard where scenes are planned.
-The sibling doors stand on every face.
+The chain renders the novel's two sources — the written scenes with their
+plans, then the planned-only plans — chapter-grouped, the „Erzwingt"
+connectors between an entry and its successor, the „Kapitel-Übergang" only
+where the immediately preceding rendered group carries entries (an empty
+chapter between two populated ones breaks the chain, no arrow crosses it).
+A missing conflict or resolution renders the honest „—" and names the gap
+count, a gapless chain reads as closed, a written scene without a plan stays
+visible as unplanned and is never a gap, and an empty novel walks to the
+storyboard where scenes are planned. The sibling doors stand on every face.
 """
 
 from typing import TYPE_CHECKING
@@ -24,6 +25,7 @@ from app.capabilities.planning.e2e.helpers import (
     save_scenes,
     scene,
     set_theme,
+    write_scene,
 )
 from app.kernel.testing.a11y import assert_accessible
 from app.kernel.testing.texts import t
@@ -174,9 +176,12 @@ def test_the_chain_renders_the_seeded_scenes(page: Page, installed: Stack) -> No
     _seed_chain(novel_id)
     goto_causality(page, novel_id)
 
+    # The seed writes plans without written scenes: the written total is
+    # honestly zero and the four plans are named separately as planned-only.
     counts = page.get_by_test_id("causality-counts")
     expect(counts).to_contain_text("4 Kapitel")
-    expect(counts).to_contain_text("4 Szenen gesamt")
+    expect(counts).to_contain_text("0 Szenen gesamt")
+    expect(counts).to_contain_text("4 Pläne ohne Szene")
     expect(page.get_by_test_id("causality-chain")).to_contain_text("Kausaler Faden: 1 offene Lücke")
 
     chapters = page.get_by_test_id("causality-chapter")
@@ -216,7 +221,7 @@ def test_the_chain_renders_the_seeded_scenes(page: Page, installed: Stack) -> No
             t("planning.causality.chapterTransition")
         )
     ).to_be_visible()
-    expect(chapters.filter(has_text="Der Nebel")).to_contain_text("0 Szenen")
+    expect(chapters.filter(has_text="Der Nebel")).to_contain_text("0 Einträge")
     expect(chapters.filter(has_text="Der Aufbruch")).to_contain_text("Szene 4.1: Der Marsch")
 
     # The methodology row counts the same truth.
@@ -306,6 +311,30 @@ def test_the_empty_novel_doors_to_the_storyboard(page: Page, installed: Stack) -
     expect(page.get_by_test_id("causality-empty")).to_be_visible()
     page.get_by_role("button", name=t("planning.causality.emptyDoor")).click()
     expect(page.get_by_test_id("storyboard-empty")).to_be_visible()
+
+
+def test_the_chain_marks_an_unplanned_scene_without_a_gap(page: Page, installed: Stack) -> None:
+    """A written scene without a plan stands in the chain — marked unplanned,
+    its honest note instead of conflict/resolution, and the chain reads
+    gapless because an unplanned scene is never a causality finding."""
+    novel = create_novel("Das Signal")
+    novel_id = str(novel["id"])
+    chapter = create_chapter(novel_id, "Ankunft")
+    write_scene(str(chapter["id"]), "Der Schnee fiel seit Tagen.", title="Ankunft im Schnee")
+    goto_causality(page, novel_id)
+
+    card = page.get_by_test_id("causality-scene").filter(has_text="Ankunft im Schnee")
+    expect(card).to_be_visible()
+    expect(card).to_contain_text(t("planning.causality.unplanned"))
+    expect(card).to_contain_text(t("planning.causality.unplannedNote"))
+    # No plan, no invented conflict/resolution slot.
+    expect(card.get_by_text(t("planning.storyboard.conflict"), exact=False)).to_have_count(0)
+    expect(card.get_by_text(t("planning.storyboard.resolutionField"), exact=False)).to_have_count(0)
+    expect(page.get_by_test_id("causality-chain")).to_contain_text(
+        t("planning.causality.chainWhole")
+    )
+    expect(page.get_by_test_id("causality-counts")).to_contain_text("1 Szene gesamt")
+    assert_accessible(page)
 
 
 def test_the_dark_chain_clears_the_axe_floor(page: Page, installed: Stack) -> None:

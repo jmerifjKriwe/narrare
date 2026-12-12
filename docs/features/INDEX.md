@@ -107,8 +107,8 @@ roadmap's design-debt section.
 | Feature | What it is | State | Phase |
 |---|---|---|---|
 | Chronology (PLAN-004) | Events on a timeline, linked to chapters | `live` | `0` |
-| Storyboard (PLAN-005) | Chapters in stages, five structures, remap, scene drill-in | `live` | `0` |
-| Causality strip | Each scene's conflict and resolution as a chain | `live` | `0` |
+| Storyboard (PLAN-005) | Chapters in stages, five structures, remap, written scenes and the scene drill-in | `live` | `0` |
+| Causality strip | Written scenes chained with their plans' conflict and resolution; unplanned scenes stay visible | `live` | `0` |
 | Scene planning (PLAN-001) | Goal, conflict, resolution and beats per scene, before writing | `live` | `0` |
 | Structure view (PLAN-003) | Acts and their share of the book, read from the storyboard | `backend` | `1` |
 | Narrative gap analysis (PLAN-002) | Missing transitions, dropped threads, unused entities | `idea` | `3` |
@@ -121,7 +121,7 @@ roadmap's design-debt section.
 |---|---|---|---|
 | Sourced answer (CHAT-001) | One question, answered from the manuscript, with its passages | `backend` | `1` |
 | Entity interview (KB-002) | A guided conversation that proposes an entity, reviewed before saving | `live` | `1` |
-| Conversation with history | A running exchange that survives a reload, with stop and regenerate | `designed` | `1` |
+| Conversation with history | A running exchange that survives a reload, with stop and regenerate | `live` | `1` |
 | Chat in the workspace | The dock next to the prose, with the passages it used, and insert or replace | `designed` | `1` |
 | Entity sparring | Talk to a character, in their voice, about the scene | `designed` | `3` |
 | Dialogue coach (ASSIST-004) | A session that sharpens subtext and flow in dialogue | `idea` | `3` |
@@ -192,7 +192,7 @@ roadmap's design-debt section.
 
 | Feature | What it is | State | Phase |
 |---|---|---|---|
-| Writing activity (STATS-001) | Words per day, streaks, against the goal | `backend` | `1` |
+| Writing activity (STATS-001) | Words per day and per book, streaks, against the goal — the statistics page | `live` | `1` |
 | AI cost and usage (STATS-002) | What the model calls cost, per task and model | `idea` | `2` |
 
 ## Mobile and sync

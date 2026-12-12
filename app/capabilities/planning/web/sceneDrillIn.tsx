@@ -33,7 +33,7 @@ import { SceneVersionConflict, useSaveChapterScenes, type SceneDraft } from "@sh
 import { FOCUS } from "@shell/ui/card";
 import { Icon } from "@shell/ui/icons";
 
-import { sceneDisplayTitle, SceneEditDialog, RemoveSceneDialog } from "./storyboardDialogs";
+import { LinkDialog, sceneDisplayTitle, SceneEditDialog, RemoveSceneDialog } from "./storyboardDialogs";
 
 /** The status chip's tone per real lifecycle state — the causality strip's
  *  own mapping: complete in the success tone, planned quiet in the muted
@@ -73,16 +73,25 @@ function mintSceneId(): string {
 function serialize(scenes: readonly SceneDraft[]): string {
   return scenes
     .map((scene) =>
-      [scene.id, scene.title, scene.purpose, scene.conflict, scene.resolution, scene.beats.join("\u0001"), scene.status].join("\u0002"),
+      [scene.id, scene.scene_id ?? "", scene.confirm_link ? "1" : "0", scene.title, scene.purpose, scene.conflict, scene.resolution, scene.beats.join("\u0001"), scene.status].join("\u0002"),
     )
     .join("\u0003");
 }
 
 /** The working copy from the server's rows: the PUT's own shape, position
- *  implied by the array (the server renumbers 1..N). */
+ *  implied by the array (the server renumbers 1..N). The draft title is
+ *  always the plan's own.
+ *
+ *  Design Decision #11 is a DISPLAY rule: a linked entry shows the written
+ *  scene's manuscript title (derived through `manuscriptById`), while the
+ *  plan's title stays with the plan. Substituting the manuscript title here
+ *  would write it back through the PUT and permanently erase the plan's
+ *  word — and an unlink would keep a title the writer never planned. */
 function draftFrom(aggregate: SceneAggregate): SceneDraft[] {
   return aggregate.scenes.map((scene) => ({
     id: scene.id,
+    scene_id: scene.scene_id ?? null,
+    confirm_link: false,
     title: scene.title,
     purpose: scene.purpose,
     conflict: scene.conflict,
@@ -91,6 +100,18 @@ function draftFrom(aggregate: SceneAggregate): SceneDraft[] {
     status: scene.status,
   }));
 }
+
+/** One written scene of the chapter — the aggregate's manuscript row. */
+type ManuscriptScene = SceneAggregate["manuscript_scenes"][number];
+
+/** What the dock displays, in manuscript order: a written scene with its
+ *  linked plan (or unplanned), then the planned-only plans. `planIndex` is
+ *  the row's place in the working copy the save PUTs; the display order is
+ *  the manuscript's, never the plan positions'. */
+type DisplayEntry =
+  | { kind: "linked"; scene: SceneDraft; planIndex: number; position: number }
+  | { kind: "plannedOnly"; scene: SceneDraft; planIndex: number; position: number }
+  | { kind: "unplanned"; manuscript: ManuscriptScene };
 
 export function SceneDrillIn({
   novelId,
@@ -119,6 +140,10 @@ export function SceneDrillIn({
   const [snapshot, setSnapshot] = useState<string | null>(null);
   const [editIndex, setEditIndex] = useState<number | null>(null);
   const [removeIndex, setRemoveIndex] = useState<number | null>(null);
+  // The link picker's two directions: a planned-only row choosing a written
+  // scene (the row's id), an unplanned scene choosing a plan (the scene's id).
+  const [linkSceneRowId, setLinkSceneRowId] = useState<string | null>(null);
+  const [linkPlanSceneId, setLinkPlanSceneId] = useState<string | null>(null);
   // The mode of the attempt the failed face would retry: a conflict's
   // overwrite must retry AS the overwrite — a bare retry would re-run the
   // version check against the stamp that already moved and bounce straight
@@ -139,6 +164,8 @@ export function SceneDrillIn({
     setSnapshot(null);
     setEditIndex(null);
     setRemoveIndex(null);
+    setLinkSceneRowId(null);
+    setLinkPlanSceneId(null);
     saveScenes.reset();
     lastOverwrite.current = false;
   }, [chapterId]);
@@ -162,6 +189,94 @@ export function SceneDrillIn({
     () => (aggregate !== undefined && chapter !== null && aggregate.chapter_id === chapter.chapter_id ? draftFrom(aggregate) : []),
     [aggregate, chapter],
   );
+  const manuscriptById = useMemo(
+    () => new Map((aggregate?.manuscript_scenes ?? []).map((scene) => [scene.id, scene])),
+    [aggregate],
+  );
+  /** The written scene's title for a linked row — undefined for a
+   *  planned-only row or a link the fan no longer lists. Display only. */
+  function manuscriptTitleOf(scene: SceneDraft): string | undefined {
+    if (scene.scene_id === null || scene.scene_id === undefined) return undefined;
+    return manuscriptById.get(scene.scene_id)?.title;
+  }
+  /** The title a row shows: a linked plan reads the written scene's title
+   *  (Decision #11 is a display rule), a planned-only row its own. The draft
+   *  keeps the plan's title throughout, so this never feeds the PUT. */
+  function displayTitleOf(scene: SceneDraft): string {
+    return sceneDisplayTitle(t, scene, manuscriptTitleOf(scene));
+  }
+  // The written scenes no plan links — the dock speaks them as unplanned
+  // rows, and their count never hides behind the plans.
+  const linkedSceneIds = useMemo(
+    () =>
+      new Set(
+        rows
+          .map((scene) => scene.scene_id)
+          .filter((sceneId): sceneId is string => sceneId !== null),
+      ),
+    [rows],
+  );
+  const unplannedScenes = useMemo(
+    () => (aggregate?.manuscript_scenes ?? []).filter((scene) => !linkedSceneIds.has(scene.id)),
+    [aggregate, linkedSceneIds],
+  );
+  // The one-time migration's live links, per plan and scene — the badge and
+  // its confirm door stand only while the working row still points at the
+  // scene the migration paired, so an unsaved unlink drops them at once.
+  const backfillLinks = useMemo(
+    () =>
+      new Map(
+        (aggregate?.scenes ?? [])
+          .filter((scene) => scene.scene_id !== null && scene.link_source === "backfill")
+          .map((scene) => [scene.id, scene.scene_id]),
+      ),
+    [aggregate],
+  );
+  const plannedOnlyRows = useMemo(
+    () =>
+      rows
+        .map((scene, index) => ({ scene, index }))
+        .filter(({ scene }) => scene.scene_id === null),
+    [rows],
+  );
+  // The planned-only subset's working-copy indexes, in order — the reorder
+  // doors move a plan among these only; a written scene's order is the
+  // manuscript's.
+  const plannedOnlyIndexes = useMemo(
+    () => plannedOnlyRows.map(({ index }) => index),
+    [plannedOnlyRows],
+  );
+  // The display order (design Decision #4): the manuscript leads in its own
+  // order — each written scene with its linked plan, or as an unplanned row
+  // — and the planned-only plans close the list in plan order. The working
+  // copy's order stays the save's order; only what stands where moves.
+  const displayEntries = useMemo<DisplayEntry[]>(() => {
+    const linkedByScene = new Map<string, { scene: SceneDraft; planIndex: number }>();
+    rows.forEach((scene, planIndex) => {
+      if (scene.scene_id != null) linkedByScene.set(scene.scene_id, { scene, planIndex });
+    });
+    const entries: DisplayEntry[] = [];
+    for (const manuscript of aggregate?.manuscript_scenes ?? []) {
+      const linked = linkedByScene.get(manuscript.id);
+      if (linked !== undefined) {
+        linkedByScene.delete(manuscript.id);
+        entries.push({ kind: "linked", ...linked, position: entries.length + 1 });
+      } else {
+        entries.push({ kind: "unplanned", manuscript });
+      }
+    }
+    // A linked plan whose scene the fan no longer lists stays visible behind
+    // the written scenes rather than vanishing from the dock.
+    for (const leftover of linkedByScene.values()) {
+      entries.push({ kind: "linked", ...leftover, position: entries.length + 1 });
+    }
+    rows.forEach((scene, planIndex) => {
+      if (scene.scene_id === null) {
+        entries.push({ kind: "plannedOnly", scene, planIndex, position: entries.length + 1 });
+      }
+    });
+    return entries;
+  }, [rows, aggregate]);
   const dirty = draft !== null && serialize(draft) !== serialize(serverRows);
   const conflict = saveScenes.error instanceof SceneVersionConflict;
   const busy = saveScenes.isPending;
@@ -180,6 +295,31 @@ export function SceneDrillIn({
   function beginDraft(): SceneDraft[] {
     const standing = draft ?? serverRows;
     return standing;
+  }
+
+  /** A link lands in the working copy; the aggregate PUT is its save. */
+  function setRowSceneId(rowId: string, sceneId: string | null) {
+    const standing = beginDraft();
+    setDraft(
+      standing.map((scene) =>
+        scene.id === rowId
+          ? {
+              ...scene,
+              scene_id: sceneId,
+              confirm_link: sceneId === null ? false : scene.confirm_link,
+              // The plan's own title is untouched: the linked row's display
+              // derives the manuscript title, and an unlink falls back to
+              // the plan's preserved word.
+            }
+          : scene,
+      ),
+    );
+  }
+
+  /** The two link doors both close the picker and hand back the pick. */
+  function closeLinkDialogs() {
+    setLinkSceneRowId(null);
+    setLinkPlanSceneId(null);
   }
 
   function save(overwrite = false) {
@@ -207,6 +347,253 @@ export function SceneDrillIn({
     );
   }
 
+  /** One plan row at the manuscript position its scene holds (or in the
+   *  planned-only tail). `planIndex` is the row's place in the working copy
+   *  — the reorder doors and the edit/remove dialogs read it; `position` is
+   *  what the writer sees. */
+  function planCard(scene: SceneDraft, planIndex: number, position: number) {
+    const plannedOnly = scene.scene_id === null;
+    const plannedAt = plannedOnlyIndexes.indexOf(planIndex);
+    const canMoveUp = plannedOnly && plannedAt > 0;
+    const canMoveDown =
+      plannedOnly && plannedAt >= 0 && plannedAt < plannedOnlyIndexes.length - 1;
+    return (
+  <article
+    key={scene.id}
+    data-testid="drill-in-scene"
+    className="flex flex-col gap-1.5 rounded-[var(--radius-control)] border border-rule bg-card p-3 shadow-sm"
+  >
+    <div className="flex items-center justify-between gap-2">
+      <span className="text-label font-semibold leading-snug text-foreground">
+        {t("planning.storyboard.sceneLabel", {
+          chapter: chapterNumber,
+          position,
+          title: displayTitleOf(scene),
+        })}
+      </span>
+      <span className={`shrink-0 rounded-[var(--radius-control)] px-1.5 py-0.5 font-mono text-[11px] font-medium ${STATUS_CHIP[scene.status] ?? STATUS_CHIP.planned}`}>
+        {t(`planning.sceneStatus.${scene.status}` as MessageKey)}
+      </span>
+    </div>
+    {scene.scene_id === null && (
+      <span className="w-fit rounded-[var(--radius-control)] bg-surface-container px-1.5 py-0.5 text-[11px] font-medium text-muted">
+        {t("planning.storyboard.plannedOnly")}
+      </span>
+    )}
+    {(scene.scene_id !== null && backfillLinks.get(scene.id) === scene.scene_id) && (
+      <div className="rounded-[var(--radius-control)] border border-rule bg-surface-container-low px-2 py-1.5">
+        <span className="flex items-center gap-1 text-[11px] font-semibold text-foreground">
+          <span aria-hidden="true" className="text-primary">
+            <Icon name="spark" size={12} />
+          </span>
+          {t("planning.storyboard.autoLinked")}
+        </span>
+        <p className="mt-0.5 text-[11px] leading-snug text-muted">
+          {t("planning.storyboard.autoLinkedNote")}
+        </p>
+      </div>
+    )}
+    <div className="flex flex-col gap-0.5 text-[13px] leading-snug text-muted">
+      <div>
+        <strong className="font-semibold text-primary">{t("planning.storyboard.purpose")}:</strong>{" "}
+        {scene.purpose.trim() === "" ? "—" : scene.purpose}
+      </div>
+      <div>
+        <strong className="font-semibold text-primary">{t("planning.storyboard.conflict")}:</strong>{" "}
+        {scene.conflict.trim() === "" ? "—" : scene.conflict}
+      </div>
+      <div>
+        <strong className="font-semibold text-primary">{t("planning.storyboard.resolutionField")}:</strong>{" "}
+        {scene.resolution.trim() === "" ? "—" : scene.resolution}
+      </div>
+    </div>
+    <div className="border-t border-rule/60 pt-1">
+      <span className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-muted">
+        {t("planning.storyboard.beats")}
+      </span>
+      <ul className="flex flex-col gap-0.5">
+        {scene.beats.map((beat, at) => (
+          <li key={`${at}-${beat}`} className="flex items-center gap-1.5 text-meta text-muted">
+            <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-primary/60" />
+            {beat}
+          </li>
+        ))}
+      </ul>
+    </div>
+    {/* The link doors: a planned-only entry picks the written
+        scene it belongs to, a linked entry its unlink and a backfill
+        link its confirm. All ride the working copy and the one save. */}
+    <div className="flex flex-wrap items-center gap-1 border-t border-rule/60 pt-1.5">
+      {scene.scene_id === null && (
+        <button
+          type="button"
+          id={`drill-link-scene-${scene.id}`}
+          data-testid={`link-scene-${scene.id}`}
+          disabled={busy}
+          onClick={() => setLinkSceneRowId(scene.id)}
+          className={`inline-flex items-center gap-1 rounded-[var(--radius-control)] border border-rule px-2 py-0.5 text-meta font-medium text-primary transition-colors hover:bg-surface-container ${FOCUS} ${busy ? "cursor-not-allowed opacity-60" : ""}`}
+        >
+          <Icon name="unfoldMore" size={12} /> {t("planning.storyboard.linkScene")}
+        </button>
+      )}
+      {(scene.scene_id !== null && backfillLinks.get(scene.id) === scene.scene_id) && (
+        <button
+          type="button"
+          data-testid={`confirm-link-${scene.id}`}
+          disabled={busy}
+          onClick={() => {
+            const standing = beginDraft();
+            setDraft(
+              standing.map((row) =>
+                row.id === scene.id ? { ...row, confirm_link: true } : row,
+              ),
+            );
+          }}
+          className={`inline-flex items-center gap-1 rounded-[var(--radius-control)] bg-secondary/20 px-2 py-0.5 text-meta font-medium text-foreground transition-colors hover:bg-secondary/30 ${FOCUS} ${busy ? "cursor-not-allowed opacity-60" : ""}`}
+        >
+          <Icon name="check" size={12} /> {t("planning.storyboard.confirmLink")}
+        </button>
+      )}
+      {scene.scene_id !== null && (
+        <button
+          type="button"
+          data-testid={`unlink-scene-${scene.id}`}
+          disabled={busy}
+          onClick={() => setRowSceneId(scene.id, null)}
+          className={`inline-flex items-center gap-1 rounded-[var(--radius-control)] border border-rule px-2 py-0.5 text-meta text-muted transition-colors hover:bg-surface-container ${FOCUS} ${busy ? "cursor-not-allowed opacity-60" : ""}`}
+        >
+          <Icon name="cross" size={12} /> {t("planning.storyboard.unlinkScene")}
+        </button>
+      )}
+    </div>
+    {/* The row's controls: order (planned-only rows only — a written
+        scene's order is the manuscript's), edit and remove, all held
+        while the save is in flight so no edit can slip into a copy the
+        PUT's success would fold away. */}
+    <div className="flex items-center justify-between gap-1 border-t border-rule/60 pt-1.5">
+      <div className="flex items-center gap-0.5">
+        {plannedOnly && (
+          <>
+            <button
+              type="button"
+              disabled={!canMoveUp || busy}
+              aria-label={t("planning.storyboard.moveUp")}
+              onClick={() => {
+                if (!canMoveUp) return;
+                const standing = beginDraft();
+                const neighbor = plannedOnlyIndexes[plannedAt - 1];
+                const moved = [...standing];
+                [moved[neighbor], moved[planIndex]] = [moved[planIndex], moved[neighbor]];
+                setDraft(moved);
+              }}
+              className={`rounded p-1 text-muted transition-colors hover:text-foreground ${FOCUS} ${!canMoveUp || busy ? "cursor-not-allowed opacity-40" : ""}`}
+            >
+              <Icon name="expandLess" size={14} />
+            </button>
+            <button
+              type="button"
+              disabled={!canMoveDown || busy}
+              aria-label={t("planning.storyboard.moveDown")}
+              onClick={() => {
+                if (!canMoveDown) return;
+                const standing = beginDraft();
+                const neighbor = plannedOnlyIndexes[plannedAt + 1];
+                const moved = [...standing];
+                [moved[planIndex], moved[neighbor]] = [moved[neighbor], moved[planIndex]];
+                setDraft(moved);
+              }}
+              className={`rounded p-1 text-muted transition-colors hover:text-foreground ${FOCUS} ${!canMoveDown || busy ? "cursor-not-allowed opacity-40" : ""}`}
+            >
+              <Icon name="chevronDown" size={14} />
+            </button>
+          </>
+        )}
+      </div>
+      <div className="flex items-center gap-1">
+        <button
+          type="button"
+          id={`drill-scene-${scene.id}-edit`}
+          disabled={busy}
+          onClick={() => setEditIndex(planIndex)}
+          className={`inline-flex items-center gap-1 rounded-[var(--radius-control)] border border-rule px-2 py-0.5 text-meta font-medium text-primary transition-colors hover:bg-surface-container ${FOCUS} ${busy ? "cursor-not-allowed opacity-60" : ""}`}
+        >
+          <Icon name="editNote" size={13} /> {t("planning.storyboard.editScene")}
+        </button>
+        <button
+          type="button"
+          id={`drill-scene-${scene.id}-remove`}
+          disabled={busy}
+          aria-label={t("planning.storyboard.removeScene")}
+          onClick={() => setRemoveIndex(planIndex)}
+          className={`rounded p-1 text-muted transition-colors hover:text-danger ${FOCUS} ${busy ? "cursor-not-allowed opacity-40" : ""}`}
+        >
+          <Icon name="trash" size={13} />
+        </button>
+      </div>
+    </div>
+  </article>
+    );
+  }
+
+  /** One written scene without a plan, at its manuscript position. */
+  function unplannedCard(scene: ManuscriptScene) {
+    return (
+  <article
+    key={scene.id}
+    data-testid={`drill-in-unplanned-${scene.id}`}
+    className="flex flex-col gap-1.5 rounded-[var(--radius-control)] border border-dashed border-rule bg-card p-3 shadow-sm"
+  >
+    <div className="flex items-start justify-between gap-2">
+      <span className="text-label font-semibold leading-snug text-foreground">
+        {scene.title.trim() === "" ? t("planning.storyboard.untitledScene") : scene.title}
+      </span>
+      <span className="shrink-0 rounded-[var(--radius-control)] bg-surface-container px-1.5 py-0.5 text-[11px] font-medium text-muted">
+        {t("planning.storyboard.unplannedScene")}
+      </span>
+    </div>
+    <div className="flex flex-wrap items-center gap-1 border-t border-rule/60 pt-1.5">
+      <button
+        type="button"
+        data-testid={`plan-from-scene-${scene.id}`}
+        disabled={busy}
+        onClick={() => {
+          const standing = beginDraft();
+          setDraft([
+            ...standing,
+            {
+              id: mintSceneId(),
+              scene_id: scene.id,
+              confirm_link: false,
+              title: scene.title,
+              purpose: "",
+              conflict: "",
+              resolution: "",
+              beats: [],
+              status: "planned",
+            },
+          ]);
+        }}
+        className={`inline-flex items-center gap-1 rounded-[var(--radius-control)] bg-primary px-2 py-0.5 text-meta font-medium text-primary-foreground shadow-sm transition-all hover:opacity-95 ${FOCUS} ${busy ? "cursor-not-allowed opacity-60" : ""}`}
+      >
+        <Icon name="plus" size={12} /> {t("planning.storyboard.addPlanForScene")}
+      </button>
+      {plannedOnlyRows.length > 0 && (
+        <button
+          type="button"
+          id={`drill-link-plan-${scene.id}`}
+          data-testid={`link-plan-${scene.id}`}
+          disabled={busy}
+          onClick={() => setLinkPlanSceneId(scene.id)}
+          className={`inline-flex items-center gap-1 rounded-[var(--radius-control)] border border-rule px-2 py-0.5 text-meta font-medium text-primary transition-colors hover:bg-surface-container ${FOCUS} ${busy ? "cursor-not-allowed opacity-60" : ""}`}
+        >
+          <Icon name="unfoldMore" size={12} /> {t("planning.storyboard.linkPlan")}
+        </button>
+      )}
+    </div>
+  </article>
+    );
+  }
+
   const chapterNumber = chapter.position + 1;
 
   return (
@@ -222,7 +609,7 @@ export function SceneDrillIn({
             {t("planning.storyboard.drillInTitle")}
           </span>
           <span className="rounded-full bg-secondary/15 px-2 py-0.5 font-mono text-[10px] font-bold text-foreground">
-            {t("planning.storyboard.drillInChip", { position: chapterNumber, count: rows.length })}
+            {t("planning.storyboard.drillInChip", { position: chapterNumber, count: aggregate?.counts.written ?? 0 })}
           </span>
         </div>
         <h3 className="[font-family:var(--font-serif)] text-body font-semibold text-primary">
@@ -257,111 +644,22 @@ export function SceneDrillIn({
         </p>
       ) : (
         <div className="flex flex-col gap-2.5">
-          {rows.map((scene, index) => (
-            <article
-              key={scene.id}
-              data-testid="drill-in-scene"
-              className="flex flex-col gap-1.5 rounded-[var(--radius-control)] border border-rule bg-card p-3 shadow-sm"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-label font-semibold leading-snug text-foreground">
-                  {t("planning.storyboard.sceneLabel", {
-                    chapter: chapterNumber,
-                    position: index + 1,
-                    title: sceneDisplayTitle(t, scene),
-                  })}
-                </span>
-                <span className={`shrink-0 rounded-[var(--radius-control)] px-1.5 py-0.5 font-mono text-[11px] font-medium ${STATUS_CHIP[scene.status] ?? STATUS_CHIP.planned}`}>
-                  {t(`planning.sceneStatus.${scene.status}` as MessageKey)}
-                </span>
-              </div>
-              <div className="flex flex-col gap-0.5 text-[13px] leading-snug text-muted">
-                <div>
-                  <strong className="font-semibold text-primary">{t("planning.storyboard.purpose")}:</strong>{" "}
-                  {scene.purpose.trim() === "" ? "—" : scene.purpose}
-                </div>
-                <div>
-                  <strong className="font-semibold text-primary">{t("planning.storyboard.conflict")}:</strong>{" "}
-                  {scene.conflict.trim() === "" ? "—" : scene.conflict}
-                </div>
-                <div>
-                  <strong className="font-semibold text-primary">{t("planning.storyboard.resolutionField")}:</strong>{" "}
-                  {scene.resolution.trim() === "" ? "—" : scene.resolution}
-                </div>
-              </div>
-              <div className="border-t border-rule/60 pt-1">
-                <span className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-muted">
-                  {t("planning.storyboard.beats")}
-                </span>
-                <ul className="flex flex-col gap-0.5">
-                  {scene.beats.map((beat, at) => (
-                    <li key={`${at}-${beat}`} className="flex items-center gap-1.5 text-meta text-muted">
-                      <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-primary/60" />
-                      {beat}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-              {/* The row's controls: order, edit, remove — all held while
-                  the save is in flight, so no edit can slip into a copy
-                  the PUT's success would fold away. */}
-              <div className="flex items-center justify-between gap-1 border-t border-rule/60 pt-1.5">
-                <div className="flex items-center gap-0.5">
-                  <button
-                    type="button"
-                    disabled={index === 0 || busy}
-                    aria-label={t("planning.storyboard.moveUp")}
-                    onClick={() => {
-                      const standing = beginDraft();
-                      if (index <= 0) return;
-                      const moved = [...standing];
-                      [moved[index - 1], moved[index]] = [moved[index], moved[index - 1]];
-                      setDraft(moved);
-                    }}
-                    className={`rounded p-1 text-muted transition-colors hover:text-foreground ${FOCUS} ${index === 0 || busy ? "cursor-not-allowed opacity-40" : ""}`}
-                  >
-                    <Icon name="expandLess" size={14} />
-                  </button>
-                  <button
-                    type="button"
-                    disabled={index === rows.length - 1 || busy}
-                    aria-label={t("planning.storyboard.moveDown")}
-                    onClick={() => {
-                      const standing = beginDraft();
-                      if (index >= standing.length - 1) return;
-                      const moved = [...standing];
-                      [moved[index], moved[index + 1]] = [moved[index + 1], moved[index]];
-                      setDraft(moved);
-                    }}
-                    className={`rounded p-1 text-muted transition-colors hover:text-foreground ${FOCUS} ${index === rows.length - 1 || busy ? "cursor-not-allowed opacity-40" : ""}`}
-                  >
-                    <Icon name="chevronDown" size={14} />
-                  </button>
-                </div>
-                <div className="flex items-center gap-1">
-                  <button
-                    type="button"
-                    id={`drill-scene-${scene.id}-edit`}
-                    disabled={busy}
-                    onClick={() => setEditIndex(index)}
-                    className={`inline-flex items-center gap-1 rounded-[var(--radius-control)] border border-rule px-2 py-0.5 text-meta font-medium text-primary transition-colors hover:bg-surface-container ${FOCUS} ${busy ? "cursor-not-allowed opacity-60" : ""}`}
-                  >
-                    <Icon name="editNote" size={13} /> {t("planning.storyboard.editScene")}
-                  </button>
-                  <button
-                    type="button"
-                    id={`drill-scene-${scene.id}-remove`}
-                    disabled={busy}
-                    aria-label={t("planning.storyboard.removeScene")}
-                    onClick={() => setRemoveIndex(index)}
-                    className={`rounded p-1 text-muted transition-colors hover:text-danger ${FOCUS} ${busy ? "cursor-not-allowed opacity-40" : ""}`}
-                  >
-                    <Icon name="trash" size={13} />
-                  </button>
-                </div>
-              </div>
-            </article>
-          ))}
+
+
+          {/* The entries — written scenes in manuscript order, then the
+              planned-only plans. */}
+          {displayEntries.map((entry) =>
+            entry.kind === "unplanned"
+              ? unplannedCard(entry.manuscript)
+              : planCard(entry.scene, entry.planIndex, entry.position),
+          )}
+
+
+          {rows.length === 0 && unplannedScenes.length === 0 && (
+            <p data-testid="drill-in-empty" className="text-meta leading-relaxed text-muted">
+              {t("planning.storyboard.drillInEmpty")}
+            </p>
+          )}
 
           {/* The add door — a scene is born in the copy, minted and
               untitled; the PUT is its create. Held while a save is in
@@ -373,7 +671,7 @@ export function SceneDrillIn({
               const standing = beginDraft();
               setDraft([
                 ...standing,
-                { id: mintSceneId(), title: "", purpose: "", conflict: "", resolution: "", beats: [], status: "planned" },
+                { id: mintSceneId(), scene_id: null, confirm_link: false, title: "", purpose: "", conflict: "", resolution: "", beats: [], status: "planned" },
               ]);
             }}
             className={`flex w-full items-center justify-center gap-1.5 rounded-[var(--radius-control)] border border-rule bg-card py-2 text-label text-primary shadow-sm transition-colors hover:bg-surface-container ${FOCUS} ${busy ? "cursor-not-allowed opacity-60" : ""}`}
@@ -471,9 +769,44 @@ export function SceneDrillIn({
       </Link>
 
       {/* The dialogs — one lead at a time. */}
+      {linkSceneRowId !== null && (
+        <LinkDialog
+          titleKey="planning.storyboard.linkSceneTitle"
+          emptyKey="planning.storyboard.linkEmpty"
+          options={unplannedScenes.map((scene) => ({
+            id: scene.id,
+            label:
+              scene.title.trim() === "" ? t("planning.storyboard.untitledScene") : scene.title,
+          }))}
+          onPick={(sceneId) => setRowSceneId(linkSceneRowId, sceneId)}
+          onClose={closeLinkDialogs}
+          openerId={`drill-link-scene-${linkSceneRowId}`}
+          returnFocusId={() => `drill-scene-${linkSceneRowId}-edit`}
+        />
+      )}
+      {linkPlanSceneId !== null && (
+        <LinkDialog
+          titleKey="planning.storyboard.linkPlanTitle"
+          emptyKey="planning.storyboard.linkEmpty"
+          options={plannedOnlyRows.map(({ scene }) => ({
+            id: scene.id,
+            label: displayTitleOf(scene),
+          }))}
+          onPick={(planId) => setRowSceneId(planId, linkPlanSceneId)}
+          onClose={closeLinkDialogs}
+          openerId={`drill-link-plan-${linkPlanSceneId}`}
+          returnFocusId={(pickedId) =>
+            pickedId !== null
+              ? `drill-scene-${pickedId}-edit`
+              : `drill-link-plan-${linkPlanSceneId}`
+          }
+        />
+      )}
       {editIndex !== null && rows[editIndex] !== undefined && (
         <SceneEditDialog
           scene={rows[editIndex]}
+          titleLocked={rows[editIndex].scene_id !== null}
+          manuscriptTitle={manuscriptTitleOf(rows[editIndex])}
           openerId={`drill-scene-${rows[editIndex].id}-edit`}
           onClose={() => setEditIndex(null)}
           onApply={(fields) => {
@@ -485,6 +818,7 @@ export function SceneDrillIn({
       {removeIndex !== null && rows[removeIndex] !== undefined && (
         <RemoveSceneDialog
           scene={rows[removeIndex]}
+          manuscriptTitle={manuscriptTitleOf(rows[removeIndex])}
           openerId={`drill-scene-${rows[removeIndex].id}-remove`}
           onCancel={() => setRemoveIndex(null)}
           onRemoved={() => {

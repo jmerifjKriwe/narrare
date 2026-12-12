@@ -1,0 +1,463 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="de"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Narrare — Atelier / Statistiken</title>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=EB+Garamond:ital,wght@0,400;0,500;0,600;0,700;1,400&amp;family=Plus+Jakarta+Sans:wght@400;500;600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "text-muted-dark": "#89867F",
+            "on-tertiary-fixed": "#2f1500",
+            "bg-card-light": "#FFFFFF",
+            "on-tertiary-fixed-variant": "#693c10",
+            "surface-container-lowest": "#100E0A",
+            "bg-soft-light": "#EFEBE2",
+            "area-writing": "#D88D68",
+            "text-muted-light": "#6E6B65",
+            "inverse-surface": "#33302b",
+            "state-success": "#52D47E",
+            "amber-focus": "#F2AD73",
+            "on-background": "#DFDEDA",
+            "tertiary-fixed-dim": "#fcb882",
+            "state-warning": "#E5A84B",
+            "error-container": "#331515",
+            "bg-panel-dark": "#1C1914",
+            "on-error": "#1D140D",
+            "secondary-fixed-dim": "#e3bfb2",
+            "tertiary": "#522900",
+            "area-planning": "#C686C0",
+            "surface-tint": "#D39562",
+            "tertiary-fixed": "#ffdcc3",
+            "surface": "#16140F",
+            "tertiary-container": "#6e3f14",
+            "on-secondary-fixed": "#2a170f",
+            "secondary-fixed": "#ffdbce",
+            "secondary-container": "#47291D",
+            "bg-canvas-light": "#F6F3ED",
+            "primary": "#D39562",
+            "on-secondary": "#3B1C10",
+            "cover-ink": "#24211C",
+            "bg-card-dark": "#211F1A",
+            "border-light": "#E0DEDA",
+            "inverse-on-surface": "#16140F",
+            "bg-canvas-dark": "#16140F",
+            "area-knowledge": "#B4B65B",
+            "on-primary-fixed-variant": "#6f371c",
+            "on-error-container": "#F27474",
+            "on-primary-fixed": "#1D140D",
+            "surface-bright": "#2E2A23",
+            "border-dark": "#35332D",
+            "on-secondary-fixed-variant": "#5a4137",
+            "surface-container-high": "#27241E",
+            "on-secondary-container": "#D7A892",
+            "on-primary-container": "#f8a884",
+            "error": "#F27474",
+            "surface-container": "#211F1A",
+            "on-primary": "#1D140D",
+            "state-danger": "#F27474",
+            "inverse-primary": "#D39562",
+            "surface-variant": "#3A352C",
+            "secondary": "#D7A892",
+            "cover-sepia": "#D39562",
+            "primary-container": "#47291D",
+            "bg-panel-light": "#FDFCF9",
+            "rule-dark": "#302D28",
+            "outline-variant": "#3D372E",
+            "on-surface-variant": "#89867F",
+            "primary-fixed-dim": "#D39562",
+            "on-tertiary-container": "#eead78",
+            "text-foreground-dark": "#DFDEDA",
+            "bg-soft-dark": "#2C2922",
+            "surface-container-low": "#191611",
+            "area-settings": "#ABA391",
+            "primary-fixed": "#ffdbcc",
+            "surface-container-highest": "#2E2A23",
+            "area-chat": "#72A5C3",
+            "surface-dim": "#16140F",
+            "rule-light": "#EEEBE5",
+            "on-surface": "#DFDEDA",
+            "outline": "#564E43",
+            "amber-focus-dark": "#F2AD73",
+            "background": "#16140F",
+            "cover-pale": "#EEEBE5",
+            "on-tertiary": "#ffffff"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.125rem",
+            "lg": "0.25rem",
+            "xl": "0.5rem",
+            "full": "0.75rem"
+          },
+          "spacing": {
+            "margin": "1.5rem",
+            "container-max": "75rem",
+            "prose-max-width": "34rem",
+            "space-xs": "0.25rem",
+            "dock-width": "21rem",
+            "space-sm": "0.5rem",
+            "space-lg": "1.5rem",
+            "rail-expanded": "10.5rem",
+            "rail-collapsed": "3rem",
+            "space-md": "1rem",
+            "space-xl": "2rem",
+            "gutter": "1rem"
+          },
+          "fontFamily": {
+            "headline-hero": ["Plus Jakarta Sans"],
+            "prose-editorial": ["EB Garamond"],
+            "meta-default": ["Plus Jakarta Sans"],
+            "eyebrow-tracked": ["Plus Jakarta Sans"],
+            "body-default": ["Plus Jakarta Sans"],
+            "headline-title": ["Plus Jakarta Sans"],
+            "prose-heading-1": ["EB Garamond"],
+            "headline-emph": ["Plus Jakarta Sans"],
+            "prose-heading-2": ["EB Garamond"],
+            "label-default": ["Plus Jakarta Sans"]
+          },
+          "fontSize": {
+            "headline-hero": ["28px", { "lineHeight": "32px", "letterSpacing": "-0.02em", "fontWeight": "700" }],
+            "prose-editorial": ["18px", { "lineHeight": "31.5px", "letterSpacing": "0.01em", "fontWeight": "400" }],
+            "meta-default": ["12px", { "lineHeight": "17px", "fontWeight": "400" }],
+            "eyebrow-tracked": ["11px", { "lineHeight": "16px", "letterSpacing": "0.08em", "fontWeight": "600" }],
+            "body-default": ["14px", { "lineHeight": "22px", "fontWeight": "400" }],
+            "headline-title": ["20px", { "lineHeight": "26px", "letterSpacing": "-0.015em", "fontWeight": "600" }],
+            "prose-heading-1": ["26px", { "lineHeight": "34px", "letterSpacing": "-0.01em", "fontWeight": "600" }],
+            "headline-emph": ["15px", { "lineHeight": "22px", "fontWeight": "600" }],
+            "prose-heading-2": ["21px", { "lineHeight": "28px", "fontWeight": "600" }],
+            "label-default": ["13px", { "lineHeight": "18px", "fontWeight": "500" }]
+          }
+        }
+      }
+    }
+  </script>
+<style>
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+    .card-elevation {
+      box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.35), 0 1px 2px -1px rgba(0, 0, 0, 0.25);
+    }
+    .tooltip-elevation {
+      box-shadow: 0 10px 18px -4px rgba(0, 0, 0, 0.45), 0 4px 6px -2px rgba(0, 0, 0, 0.3);
+    }
+  </style>
+</head>
+<body class="bg-bg-canvas-dark text-text-foreground-dark font-body-default text-body-default antialiased selection:bg-secondary-container selection:text-text-foreground-dark">
+<!-- Left Navigation Rail (SideNavBar) -->
+<aside class="group fixed top-0 left-0 h-screen z-40 flex flex-col justify-between py-space-md bg-bg-panel-dark border-r border-border-dark w-rail-collapsed hover:w-rail-expanded transition-all duration-200 overflow-hidden">
+<div class="flex flex-col gap-space-md">
+<!-- Brand / Header -->
+<div class="flex items-center gap-3 px-3 h-8 shrink-0">
+<div class="w-6 h-6 rounded bg-[#D39562] text-[#1D140D] flex items-center justify-center shrink-0 font-prose-heading-2 text-meta-default font-semibold">
+          N
+        </div>
+<div class="opacity-0 group-hover:opacity-100 transition-opacity duration-200 whitespace-nowrap overflow-hidden">
+<div class="font-headline-title text-headline-title text-text-foreground-dark leading-tight">Atelier</div>
+<div class="font-meta-default text-meta-default text-text-muted-dark">Lokal gespeichert</div>
+</div>
+</div>
+<!-- Navigation Items -->
+<nav aria-label="Hauptnavigation" class="flex flex-col gap-1 px-1.5 mt-2">
+<a aria-current="page" class="flex items-center gap-3 px-2.5 py-2 rounded bg-bg-soft-dark/70 text-[#D39562] font-semibold transition-all duration-200 whitespace-nowrap" href="#">
+<span class="material-symbols-outlined text-[20px] shrink-0" data-icon="edit_note">edit_note</span>
+<span class="font-label-default text-label-default opacity-0 group-hover:opacity-100 transition-opacity duration-200">Atelier</span>
+</a>
+<a class="flex items-center gap-3 px-2.5 py-2 rounded text-text-muted-dark hover:bg-bg-soft-dark hover:text-text-foreground-dark transition-all duration-200 whitespace-nowrap" href="#">
+<span class="material-symbols-outlined text-[20px] shrink-0" data-icon="account_tree">account_tree</span>
+<span class="font-label-default text-label-default opacity-0 group-hover:opacity-100 transition-opacity duration-200">Planung</span>
+</a>
+<a class="flex items-center gap-3 px-2.5 py-2 rounded text-text-muted-dark hover:bg-bg-soft-dark hover:text-text-foreground-dark transition-all duration-200 whitespace-nowrap" href="#">
+<span class="material-symbols-outlined text-[20px] shrink-0" data-icon="hub">hub</span>
+<span class="font-label-default text-label-default opacity-0 group-hover:opacity-100 transition-opacity duration-200">Wissen</span>
+</a>
+<a class="flex items-center gap-3 px-2.5 py-2 rounded text-text-muted-dark hover:bg-bg-soft-dark hover:text-text-foreground-dark transition-all duration-200 whitespace-nowrap" href="#">
+<span class="material-symbols-outlined text-[20px] shrink-0" data-icon="forum">forum</span>
+<span class="font-label-default text-label-default opacity-0 group-hover:opacity-100 transition-opacity duration-200">Assistent</span>
+</a>
+<a class="flex items-center gap-3 px-2.5 py-2 rounded text-text-muted-dark hover:bg-bg-soft-dark hover:text-text-foreground-dark transition-all duration-200 whitespace-nowrap" href="#">
+<span class="material-symbols-outlined text-[20px] shrink-0" data-icon="settings">settings</span>
+<span class="font-label-default text-label-default opacity-0 group-hover:opacity-100 transition-opacity duration-200">Einstellungen</span>
+</a>
+</nav>
+</div>
+<!-- Bottom Profile -->
+<div class="px-2.5 pt-2 border-t border-rule-dark">
+<div class="flex items-center gap-3 px-0.5 py-1.5 rounded text-text-muted-dark hover:bg-bg-soft-dark hover:text-text-foreground-dark transition-all duration-200 cursor-pointer whitespace-nowrap">
+<div class="w-6 h-6 rounded-full bg-surface-container-highest border border-border-dark flex items-center justify-center shrink-0 text-text-foreground-dark font-meta-default font-semibold" title="Autorenprofil">
+          A
+        </div>
+<span class="font-label-default text-label-default opacity-0 group-hover:opacity-100 transition-opacity duration-200">Autorenprofil</span>
+</div>
+</div>
+</aside>
+<!-- Main Shell -->
+<div class="pl-rail-collapsed min-h-screen flex flex-col">
+<!-- TopNavBar -->
+<header class="sticky top-0 z-30 bg-bg-panel-dark border-b border-border-dark flex justify-between items-center w-full px-space-lg h-12">
+<div class="flex items-center gap-2">
+<span class="font-label-default text-label-default text-text-foreground-dark">Atelier / Statistiken</span>
+</div>
+<div class="flex items-center gap-1">
+<button aria-label="Suchen" class="w-8 h-8 rounded flex items-center justify-center text-text-muted-dark hover:bg-bg-soft-dark hover:text-text-foreground-dark transition-colors duration-150" type="button">
+<span class="material-symbols-outlined text-[18px]" data-icon="search">search</span>
+</button>
+<button aria-label="Dunkelmodus" class="w-8 h-8 rounded flex items-center justify-center text-text-muted-dark hover:bg-bg-soft-dark hover:text-text-foreground-dark transition-colors duration-150" type="button">
+<span class="material-symbols-outlined text-[18px]" data-icon="dark_mode">dark_mode</span>
+</button>
+</div>
+</header>
+<!-- Wide Canvas Content -->
+<main class="flex-1 w-full max-w-container-max mx-auto px-space-xl py-space-xl flex flex-col gap-space-lg">
+<!-- Page Heading & Window Switch -->
+<div class="flex flex-wrap items-end justify-between gap-space-md pb-space-sm border-b border-rule-dark">
+<div>
+<h1 class="font-prose-heading-1 text-prose-heading-1 text-text-foreground-dark">Statistiken</h1>
+</div>
+<!-- Window Switch (Segmented Button Group) -->
+<div aria-label="Zeitraum wählen" class="inline-flex items-center bg-bg-panel-dark border border-border-dark rounded-lg p-0.5" role="group">
+<button class="window-btn px-3 h-7 rounded font-label-default text-label-default text-text-muted-dark hover:text-text-foreground-dark hover:bg-bg-soft-dark transition-colors duration-150" data-window="7" type="button">7 Tage</button>
+<button aria-pressed="true" class="window-btn px-3 h-7 rounded font-label-default text-label-default bg-bg-soft-dark text-[#D39562] font-semibold transition-colors duration-150" data-window="30" type="button">30 Tage</button>
+<button class="window-btn px-3 h-7 rounded font-label-default text-label-default text-text-muted-dark hover:text-text-foreground-dark hover:bg-bg-soft-dark transition-colors duration-150" data-window="90" type="button">90 Tage</button>
+<button class="window-btn px-3 h-7 rounded font-label-default text-label-default text-text-muted-dark hover:text-text-foreground-dark hover:bg-bg-soft-dark transition-colors duration-150" data-window="365" type="button">365 Tage</button>
+</div>
+</div>
+<!-- Atelier Summary Strip -->
+<section aria-label="Zusammenfassung" class="bg-bg-card-dark border border-border-dark rounded-lg card-elevation">
+<div class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 divide-y lg:divide-y-0 sm:divide-x divide-rule-dark">
+<div class="px-space-md py-3.5 flex flex-col justify-between gap-1">
+<span class="font-meta-default text-meta-default text-text-muted-dark">Gesamt im Zeitraum</span>
+<span class="font-headline-emph text-headline-emph text-text-foreground-dark tabular-nums">3.480 Wörter</span>
+</div>
+<div class="px-space-md py-3.5 flex flex-col justify-between gap-1">
+<span class="font-meta-default text-meta-default text-text-muted-dark">Durchschnitt pro Tag</span>
+<span class="font-headline-emph text-headline-emph text-text-foreground-dark tabular-nums">116,0 W/Tag</span>
+</div>
+<div class="px-space-md py-3.5 flex flex-col justify-between gap-1">
+<span class="font-meta-default text-meta-default text-text-muted-dark">Bester Tag</span>
+<span class="font-headline-emph text-headline-emph text-text-foreground-dark tabular-nums">28. September</span>
+</div>
+<div class="px-space-md py-3.5 flex flex-col justify-between gap-1">
+<span class="font-meta-default text-meta-default text-text-muted-dark">Aktive Tage</span>
+<span class="font-headline-emph text-headline-emph text-text-foreground-dark tabular-nums">9</span>
+</div>
+<div class="px-space-md py-3.5 flex flex-col justify-between gap-1">
+<span class="font-meta-default text-meta-default text-text-muted-dark">Ziel erreicht an Tagen</span>
+<span class="font-headline-emph text-headline-emph text-text-foreground-dark tabular-nums">4</span>
+</div>
+<div class="px-space-md py-3.5 flex flex-col justify-between gap-1">
+<span class="font-meta-default text-meta-default text-text-muted-dark">Heute</span>
+<div>
+<div class="font-headline-emph text-headline-emph text-[#D39562] tabular-nums">640 Wörter</div>
+<div class="font-meta-default text-meta-default text-text-muted-dark tabular-nums">gegen Tagesziel 750 Wörter</div>
+</div>
+</div>
+<div class="px-space-md py-3.5 flex flex-col justify-between gap-1">
+<span class="font-meta-default text-meta-default text-text-muted-dark">Aktuelle Serie</span>
+<div>
+<div class="font-headline-emph text-headline-emph text-text-foreground-dark tabular-nums">3 Tage</div>
+<div class="font-meta-default text-meta-default text-text-muted-dark">unabhängig vom Zeitraum</div>
+</div>
+</div>
+</div>
+</section>
+<!-- Daily Bar Chart -->
+<section aria-label="Tägliche Wortanzahl" class="bg-bg-card-dark border border-border-dark rounded-lg p-space-lg card-elevation">
+<div class="flex flex-wrap items-center justify-between gap-2 mb-space-md">
+<span class="font-label-default text-label-default text-text-foreground-dark">Tagesverlauf (30 Tage)</span>
+<div class="flex items-center gap-2 font-meta-default text-meta-default text-text-muted-dark">
+<span class="inline-block w-5 border-t border-dashed border-[#F2AD73]"></span>
+<span class="tabular-nums">Tagesziel 750 Wörter</span>
+</div>
+</div>
+<!-- Chart Plot Area -->
+<div class="relative pt-10 pb-7">
+<!-- Y-axis subtle labels & grid -->
+<div class="relative h-56 flex flex-col justify-end">
+<!-- Dashed Goal Line at 750 words (max scale 1000 words -> 75% from baseline) -->
+<!-- Baseline is at bottom-8 (32px) to leave room for negative bar -->
+<div class="absolute inset-x-0 bottom-8 top-0 pointer-events-none">
+<div class="absolute inset-x-0 border-t border-dashed border-[#F2AD73]/70" style="bottom: 75%;"></div>
+</div>
+<!-- Baseline (0 words) -->
+<div class="absolute inset-x-0 bottom-8 border-b border-border-dark pointer-events-none"></div>
+<!-- 30 Columns Container -->
+<div class="relative z-10 grid grid-cols-30 gap-1.5 h-full items-end px-1" id="daily-chart-bars" style="grid-template-columns: repeat(30, minmax(0, 1fr));">
+<!-- Bars injected by JS for exact 30-day precision -->
+</div>
+</div>
+</div>
+</section>
+<!-- Book Choice and Table -->
+<section aria-label="Statistik nach Buch" class="flex flex-col gap-space-md">
+<!-- Book Choice Selector -->
+<div class="flex items-center justify-between">
+<div class="relative inline-block">
+<label class="sr-only" for="book-select">Buch auswählen</label>
+<select class="appearance-none h-7 pl-2.5 pr-8 bg-bg-card-dark border border-border-dark rounded font-label-default text-label-default text-text-foreground-dark focus:outline-none focus:border-[#F2AD73] focus:ring-2 focus:ring-[#F2AD73]/20 cursor-pointer" id="book-select">
+<option selected="" value="all">Alle Bücher</option>
+<option value="dead-signal">Dead Signal</option>
+<option value="klang">Klang der Gezeiten</option>
+<option value="notizen">Notizenbuch</option>
+</select>
+<span class="material-symbols-outlined text-[16px] text-text-muted-dark pointer-events-none absolute right-2 top-1/2 -translate-y-1/2" data-icon="expand_more">expand_more</span>
+</div>
+</div>
+<!-- Editorial Table -->
+<div class="bg-bg-card-dark border border-border-dark rounded-lg card-elevation overflow-hidden">
+<table class="w-full text-left border-collapse">
+<tbody class="divide-y divide-rule-dark">
+<tr class="hover:bg-bg-soft-dark/40 transition-colors duration-150">
+<td class="px-space-lg py-3.5 font-headline-emph text-headline-emph text-text-foreground-dark">Dead Signal</td>
+<td class="px-space-md py-3.5 font-body-default text-body-default text-text-foreground-dark tabular-nums">1.900 Wörter</td>
+<td class="px-space-md py-3.5 font-body-default text-body-default text-text-muted-dark tabular-nums">55 %</td>
+<td class="px-space-md py-3.5 font-body-default text-body-default text-text-muted-dark tabular-nums">6 aktive Tage</td>
+<td class="px-space-lg py-3.5 font-body-default text-body-default text-text-muted-dark text-right tabular-nums">Bester Tag: 28. September</td>
+</tr>
+<tr class="hover:bg-bg-soft-dark/40 transition-colors duration-150">
+<td class="px-space-lg py-3.5 font-headline-emph text-headline-emph text-text-foreground-dark">Klang der Gezeiten</td>
+<td class="px-space-md py-3.5 font-body-default text-body-default text-text-foreground-dark tabular-nums">1.200 Wörter</td>
+<td class="px-space-md py-3.5 font-body-default text-body-default text-text-muted-dark tabular-nums">34 %</td>
+<td class="px-space-md py-3.5 font-body-default text-body-default text-text-muted-dark tabular-nums">4 aktive Tage</td>
+<td class="px-space-lg py-3.5 font-body-default text-body-default text-text-muted-dark text-right tabular-nums">Bester Tag: 21. September</td>
+</tr>
+<tr class="hover:bg-bg-soft-dark/40 transition-colors duration-150">
+<td class="px-space-lg py-3.5 font-headline-emph text-headline-emph text-text-foreground-dark">Notizenbuch</td>
+<td class="px-space-md py-3.5 font-body-default text-body-default text-text-foreground-dark tabular-nums">380 Wörter</td>
+<td class="px-space-md py-3.5 font-body-default text-body-default text-text-muted-dark tabular-nums">11 %</td>
+<td class="px-space-md py-3.5 font-body-default text-body-default text-text-muted-dark tabular-nums">2 aktive Tage</td>
+<td class="px-space-lg py-3.5 font-body-default text-body-default text-text-muted-dark text-right tabular-nums">Bester Tag: 3. September</td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+</main>
+</div>
+<script>
+    (function () {
+      // 30-day dataset: 9 active days, 4 days >= 750, 1 negative day, 28. September = 640 (and Heute = 640)
+      const days = [
+        { label: "30. August", words: 0 },
+        { label: "31. August", words: 0 },
+        { label: "1. September", words: 0 },
+        { label: "2. September", words: 0 },
+        { label: "3. September", words: 380 },
+        { label: "4. September", words: 0 },
+        { label: "5. September", words: 0 },
+        { label: "6. September", words: 0 },
+        { label: "7. September", words: 0 },
+        { label: "8. September", words: 810 },
+        { label: "9. September", words: 0 },
+        { label: "10. September", words: 0 },
+        { label: "11. September", words: 0 },
+        { label: "12. September", words: 0 },
+        { label: "13. September", words: -140 },
+        { label: "14. September", words: 0 },
+        { label: "15. September", words: 0 },
+        { label: "16. September", words: 790 },
+        { label: "17. September", words: 0 },
+        { label: "18. September", words: 0 },
+        { label: "19. September", words: 0 },
+        { label: "20. September", words: 0 },
+        { label: "21. September", words: 860 },
+        { label: "22. September", words: 0 },
+        { label: "23. September", words: 0 },
+        { label: "24. September", words: 0 },
+        { label: "25. September", words: 0 },
+        { label: "26. September", words: 820 },
+        { label: "27. September", words: 320 },
+        { label: "28. September", words: 640, isToday: true, hasTooltip: true }
+      ];
+
+      const container = document.getElementById("daily-chart-bars");
+      const maxWords = 1000;
+      const plotHeightPx = 192; // 224px total - 32px bottom negative zone
+
+      days.forEach((day) => {
+        const col = document.createElement("div");
+        col.className = "relative flex flex-col items-center justify-end h-full group";
+
+        // Positive area (above baseline, 192px) + Negative area (below baseline, 32px)
+        const posWrap = document.createElement("div");
+        posWrap.className = "w-full flex flex-col items-center justify-end";
+        posWrap.style.height = plotHeightPx + "px";
+
+        const negWrap = document.createElement("div");
+        negWrap.className = "w-full flex flex-col items-center justify-start";
+        negWrap.style.height = "32px";
+
+        if (day.words > 0) {
+          const barHeight = Math.max(4, Math.round((day.words / maxWords) * plotHeightPx));
+          const bar = document.createElement("div");
+          const isGoalMet = day.words >= 750;
+          bar.className = day.isToday
+            ? "w-full max-w-[14px] rounded-t bg-[#D39562] transition-colors duration-150"
+            : isGoalMet
+              ? "w-full max-w-[14px] rounded-t bg-[#D88D68]/85 hover:bg-[#D39562] transition-colors duration-150"
+              : "w-full max-w-[14px] rounded-t bg-[#D88D68]/55 hover:bg-[#D88D68] transition-colors duration-150";
+          bar.style.height = barHeight + "px";
+          bar.title = day.label + " · " + day.words.toLocaleString("de-DE") + " Wörter";
+          posWrap.appendChild(bar);
+        } else if (day.words < 0) {
+          const negHeight = Math.max(6, Math.round((Math.abs(day.words) / 300) * 28));
+          const negBar = document.createElement("div");
+          negBar.className = "w-full max-w-[14px] rounded-b bg-[#F27474]/80 hover:bg-[#F27474] transition-colors duration-150";
+          negBar.style.height = negHeight + "px";
+          negBar.title = day.label + " · " + day.words.toLocaleString("de-DE") + " Wörter";
+          negWrap.appendChild(negBar);
+        } else {
+          // Empty day: short visible tick on the baseline
+          const tick = document.createElement("div");
+          tick.className = "w-full max-w-[10px] h-[3px] rounded-t bg-border-dark";
+          tick.title = day.label + " · 0 Wörter";
+          posWrap.appendChild(tick);
+        }
+
+        // Readout card/tooltip on 28. September
+        if (day.hasTooltip) {
+          const tooltip = document.createElement("div");
+          tooltip.className = "absolute -top-9 right-0 whitespace-nowrap bg-bg-card-dark border border-border-dark rounded px-2.5 py-1 font-meta-default text-meta-default text-text-foreground-dark tabular-nums tooltip-elevation z-20";
+          tooltip.textContent = "28. September · 640 Wörter";
+          col.appendChild(tooltip);
+        }
+
+        // "Heute" label below the 30th column
+        if (day.isToday) {
+          const todayLabel = document.createElement("span");
+          todayLabel.className = "absolute -bottom-5 font-meta-default text-meta-default text-[#D39562] font-semibold whitespace-nowrap";
+          todayLabel.textContent = "Heute";
+          col.appendChild(todayLabel);
+        }
+
+        col.appendChild(posWrap);
+        col.appendChild(negWrap);
+        container.appendChild(col);
+      });
+
+      // Window switch active state toggle
+      const windowButtons = document.querySelectorAll(".window-btn");
+      windowButtons.forEach((btn) => {
+        btn.addEventListener("click", () => {
+          windowButtons.forEach((b) => {
+            b.classList.remove("bg-bg-soft-dark", "text-[#D39562]", "font-semibold");
+            b.classList.add("text-text-muted-dark");
+            b.setAttribute("aria-pressed", "false");
+          });
+          btn.classList.add("bg-bg-soft-dark", "text-[#D39562]", "font-semibold");
+          btn.classList.remove("text-text-muted-dark");
+          btn.setAttribute("aria-pressed", "true");
+        });
+      });
+    })();
+  </script>
+</body></html>

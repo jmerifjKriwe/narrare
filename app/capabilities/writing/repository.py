@@ -304,6 +304,17 @@ class ChapterRepository(ScopedRepository[Chapter]):
     async def get(self, chapter_id: UUID) -> Chapter | None:
         return await self.session.scalar(self.query().where(Chapter.id == chapter_id))
 
+    async def lock(self, chapter_id: UUID) -> None:
+        """Take one chapter row's ``FOR UPDATE`` lock for the transaction.
+
+        The scoped query keeps the owner predicate here rather than in the
+        service (rule 4). Callers take it after the book's lock and before any
+        scene row, the order planning's aggregate save holds — chapter first,
+        then the written scene's FK check — so the two writers queue instead
+        of deadlocking (40P01).
+        """
+        await self.session.scalar(self.query().where(Chapter.id == chapter_id).with_for_update())
+
     async def create(self, novel_id: UUID, title: str) -> Chapter:
         """Append a chapter at the next position and update its novel's timestamp.
 
@@ -627,20 +638,30 @@ class DailyWordsRepository(ScopedRepository[DailyWords]):
             )
         )
 
-    async def daily_totals(self, through: date) -> dict[date, int]:
-        """Net words per day across the user's novels, through ``through``.
+    async def daily_by_novel(self, through: date) -> dict[UUID, tuple[str, dict[date, int]]]:
+        """Net words per day per book, with titles, through ``through``.
 
-        One grouped query over the scoped rows — the user predicate rides
-        the activity row itself, no join through the novel. Days without
-        a row are the caller's zeros. The streak walks past the display
-        window, so the read is bounded by today, not by the window.
+        One grouped join over the scoped rows: the atelier totals and the
+        per-book series reading derive from this single read, so they can
+        never disagree across a concurrent write, and a book deleted
+        mid-read is simply absent — its title never comes from a second
+        lookup. The user predicate rides the activity row and the novel
+        join alike; archived books are present, as in the atelier totals.
+        The streak walks past the display window, so the read is bounded
+        by today, not by the window; days without a row are the caller's
+        zeros.
         """
         rows = await self.session.execute(
-            select(DailyWords.date, func.sum(DailyWords.words))
-            .where(self.owned(), DailyWords.date <= through)
-            .group_by(DailyWords.date)
+            select(DailyWords.novel_id, Novel.title, DailyWords.date, func.sum(DailyWords.words))
+            .join(Novel, Novel.id == DailyWords.novel_id)
+            .where(self.owned(), Novel.user_id == self.user_id, DailyWords.date <= through)
+            .group_by(DailyWords.novel_id, Novel.title, DailyWords.date)
         )
-        return {day: int(words) for day, words in rows}
+        by_novel: dict[UUID, tuple[str, dict[date, int]]] = {}
+        for novel_id, title, day, words in rows:
+            entry = by_novel.setdefault(novel_id, (title, {}))
+            entry[1][day] = int(words)
+        return by_novel
 
 
 class ScenePassageRepository(ScopedRepository[ScenePassage]):

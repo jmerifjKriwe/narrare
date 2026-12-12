@@ -22,6 +22,34 @@
         "title": "AcceptRead",
         "type": "object"
       },
+      "ActivityNovel": {
+        "description": "One book's series over the same window as ``ActivityRead.points``.\n\nDense and oldest-first, zero-days included, negative nets honest. On\nevery day the books' words sum to the atelier point of that day.",
+        "properties": {
+          "novel_id": {
+            "format": "uuid",
+            "title": "Novel Id",
+            "type": "string"
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/ActivityPoint"
+            },
+            "title": "Points",
+            "type": "array"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "novel_id",
+          "title",
+          "points"
+        ],
+        "title": "ActivityNovel",
+        "type": "object"
+      },
       "ActivityPoint": {
         "description": "One day of the activity window: the date and the atelier's net words.\n\nThe net is honest — a day that removed more text than it added carries\na negative count, and a day without a row carries zero.",
         "properties": {
@@ -43,7 +71,7 @@
         "type": "object"
       },
       "ActivityRead": {
-        "description": "The atelier's activity across all the user's novels (W3).\n\n``points`` cover the requested window oldest-first, zero-days\nincluded; ``streak_days`` counts consecutive days with a nonzero net\nending today — or yesterday, which keeps the streak alive until the\nday after tomorrow without writing; ``weekly_average`` is the mean\nnet words per day over ALL days of the window (zero-days in the\nbasis), one decimal; ``today_words`` is today's net across novels.\n\nThe daily goal (W4 row 25) is the user's own ``daily_goal_words`` —\natelier scope, never a book target; ``None`` is the honest unset.\n``goal_met`` is true exactly when a goal is stored and today's net\nreaches it; ``goal_remaining`` is what the day still owes,\n``max(0, goal - today_words)`` — a negative day owes the goal plus\nthe removal — and 0 when no goal is stored or the day is done.",
+        "description": "The atelier's activity across all the user's novels (W3).\n\n``points`` cover the requested window oldest-first, zero-days\nincluded; ``streak_days`` counts consecutive days with a nonzero net\nending today — or yesterday, which keeps the streak alive until the\nday after tomorrow without writing; ``weekly_average`` is the mean\nnet words per day over ALL days of the window (zero-days in the\nbasis), one decimal; ``today_words`` is today's net across novels.\n\nThe daily goal (W4 row 25) is the user's own ``daily_goal_words`` —\natelier scope, never a book target; ``None`` is the honest unset.\n``goal_met`` is true exactly when a goal is stored and today's net\nreaches it; ``goal_remaining`` is what the day still owes,\n``max(0, goal - today_words)`` — a negative day owes the goal plus\nthe removal — and 0 when no goal is stored or the day is done.\n``novels`` carries one dense series per book with a row inside the\nwindow, archived books included, ordered by ``novel_id``.",
         "properties": {
           "daily_goal_words": {
             "anyOf": [
@@ -63,6 +91,13 @@
           "goal_remaining": {
             "title": "Goal Remaining",
             "type": "integer"
+          },
+          "novels": {
+            "items": {
+              "$ref": "#/components/schemas/ActivityNovel"
+            },
+            "title": "Novels",
+            "type": "array"
           },
           "points": {
             "items": {
@@ -91,7 +126,8 @@
           "today_words",
           "daily_goal_words",
           "goal_met",
-          "goal_remaining"
+          "goal_remaining",
+          "novels"
         ],
         "title": "ActivityRead",
         "type": "object"
@@ -2534,6 +2570,24 @@
         "title": "FindingRead",
         "type": "object"
       },
+      "FreeTurnCreate": {
+        "description": "One free-chat turn: what the writer sent, or a regenerate of the last answer.\n\n``text`` may be empty only when ``regenerate`` asks for a second answer to\nthe stored question; the two shapes never mix.",
+        "properties": {
+          "regenerate": {
+            "default": false,
+            "title": "Regenerate",
+            "type": "boolean"
+          },
+          "text": {
+            "default": "",
+            "maxLength": 4000,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "title": "FreeTurnCreate",
+        "type": "object"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -2999,6 +3053,36 @@
           "code"
         ],
         "title": "LlmNotConfiguredDetail",
+        "type": "object"
+      },
+      "ManuscriptSceneRead": {
+        "description": "One written scene of the chapter, as the planning views list it: the\nmanuscript's own order and title, with its derived word count. Planning\nreads this row; it never writes it.",
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "position": {
+            "title": "Position",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "word_count": {
+            "title": "Word Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "position",
+          "word_count"
+        ],
+        "title": "ManuscriptSceneRead",
         "type": "object"
       },
       "ModelCreate": {
@@ -5285,12 +5369,22 @@
         "type": "object"
       },
       "SceneAggregateRead": {
-        "description": "The chapter's scenes in position order, with the version the dock\ncompares its snapshot against: the chapter's own stamp, touched by\nevery aggregate write.",
+        "description": "The chapter's scenes in position order, with the version the dock\ncompares its snapshot against: the chapter's own stamp, touched by\nevery aggregate write.\n\nTwo sources, one shape: ``manuscript_scenes`` lists the written scenes\nin manuscript order and ``scenes`` the plans (a linked one carries its\n``scene_id``; an unlinked one is planned-only). ``counts`` names both\nsources so the views never derive them.",
         "properties": {
           "chapter_id": {
             "format": "uuid",
             "title": "Chapter Id",
             "type": "string"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/SceneCountsRead"
+          },
+          "manuscript_scenes": {
+            "items": {
+              "$ref": "#/components/schemas/ManuscriptSceneRead"
+            },
+            "title": "Manuscript Scenes",
+            "type": "array"
           },
           "scenes": {
             "items": {
@@ -5307,7 +5401,9 @@
         },
         "required": [
           "chapter_id",
+          "manuscript_scenes",
           "scenes",
+          "counts",
           "version_updated_at"
         ],
         "title": "SceneAggregateRead",
@@ -5386,6 +5482,40 @@
           }
         },
         "title": "SceneContinue",
+        "type": "object"
+      },
+      "SceneCountsRead": {
+        "description": "The aggregate's counts, so the views never derive them.\n\n``written`` is the manuscript's scenes; ``planned`` the plans that link\none; ``unplanned`` the written scenes no plan links; ``planned_only``\nthe plans without a link; ``backfill`` the links the one-time migration\npaired and the writer has not confirmed.",
+        "properties": {
+          "backfill": {
+            "title": "Backfill",
+            "type": "integer"
+          },
+          "planned": {
+            "title": "Planned",
+            "type": "integer"
+          },
+          "planned_only": {
+            "title": "Planned Only",
+            "type": "integer"
+          },
+          "unplanned": {
+            "title": "Unplanned",
+            "type": "integer"
+          },
+          "written": {
+            "title": "Written",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "written",
+          "planned",
+          "unplanned",
+          "planned_only",
+          "backfill"
+        ],
+        "title": "SceneCountsRead",
         "type": "object"
       },
       "SceneCreate": {
@@ -5726,6 +5856,11 @@
             "title": "Beats",
             "type": "array"
           },
+          "confirm_link": {
+            "default": false,
+            "title": "Confirm Link",
+            "type": "boolean"
+          },
           "conflict": {
             "default": "",
             "title": "Conflict",
@@ -5745,6 +5880,18 @@
             "default": "",
             "title": "Resolution",
             "type": "string"
+          },
+          "scene_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scene Id"
           },
           "status": {
             "default": "planned",
@@ -7123,7 +7270,7 @@
         "type": "object"
       },
       "StoryboardChapterRead": {
-        "description": "One chapter in its storyboard column: the effective stage, where the\nstage came from, and how closely the writing follows the plan.\n\n``assignment_source`` is ``assigned`` when the writer set the stage by\nhand, ``suggested`` when the column is the position-ratio suggestion —\na suggestion is computed, never persisted. ``sync_status`` is one of\n``empty | planned | deviated | completed | on_track``.",
+        "description": "One chapter in its storyboard column: the effective stage, where the\nstage came from, and how closely the writing follows the plan.\n\n``assignment_source`` is ``assigned`` when the writer set the stage by\nhand, ``suggested`` when the column is the position-ratio suggestion —\na suggestion is computed, never persisted. ``sync_status`` is one of\n``empty | planned | unplanned | deviated | completed | on_track``.",
         "properties": {
           "assignment_source": {
             "title": "Assignment Source",
@@ -8032,6 +8179,10 @@
             "title": "Id",
             "type": "string"
           },
+          "link_source": {
+            "title": "Link Source",
+            "type": "string"
+          },
           "position": {
             "title": "Position",
             "type": "integer"
@@ -8043,6 +8194,18 @@
           "resolution": {
             "title": "Resolution",
             "type": "string"
+          },
+          "scene_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scene Id"
           },
           "status": {
             "title": "Status",
@@ -8061,6 +8224,8 @@
         "required": [
           "id",
           "chapter_id",
+          "scene_id",
+          "link_source",
           "position",
           "title",
           "purpose",
@@ -8282,7 +8447,7 @@
     },
     "/api/chat/sessions": {
       "get": {
-        "description": "The novel's interviews for this user, open first then closed, newest first per state.\n\nUp to ``SESSION_LIST_LIMIT`` per state.",
+        "description": "The novel's sessions for this user, open first then closed, newest first per state.\n\nUp to ``SESSION_LIST_LIMIT`` per state. ``mode`` narrows the list to one\nmode's rows (``knowledge.entity`` for the interview, ``chat.free`` for the\nconversations); no mode lists every mode's rows, and an unknown mode\nanswers the coded 422.",
         "operationId": "list_sessions_api_chat_sessions_get",
         "parameters": [
           {
@@ -8293,6 +8458,22 @@
               "format": "uuid",
               "title": "Novel Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "mode",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mode"
             }
           }
         ],
@@ -8321,11 +8502,19 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InterviewOpenRefusalBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InterviewValidationBody"
+                    }
+                  ],
+                  "title": "Response 422 List Sessions Api Chat Sessions Get"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "A framework field list, or a coded mode refusal"
           }
         },
         "summary": "List Sessions",
@@ -8598,6 +8787,89 @@
           }
         },
         "summary": "Take Turn",
+        "tags": [
+          "chat"
+        ]
+      }
+    },
+    "/api/chat/sessions/{session_id}/turns/stream": {
+      "post": {
+        "description": "Stream one free-chat turn; the refusals before the stream opens stay JSON.",
+        "operationId": "stream_free_turn_api_chat_sessions__session_id__turns_stream_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Session Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FreeTurnCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "description": "Server-sent events: the sources prelude, the answer deltas, then one terminal event: done or error.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionNotFoundBody"
+                }
+              }
+            },
+            "description": "Session not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/EmbeddingMismatchRead"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SessionClosedBody"
+                    }
+                  ],
+                  "title": "Response 409 Stream Free Turn Api Chat Sessions  Session Id  Turns Stream Post"
+                }
+              }
+            },
+            "description": "Incompatible source embeddings, or the session ended"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InterviewValidationBody"
+                }
+              }
+            },
+            "description": "A framework field list, or a coded mode/context refusal"
+          }
+        },
+        "summary": "Stream Free Turn",
         "tags": [
           "chat"
         ]
@@ -10316,7 +10588,7 @@
     },
     "/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes": {
       "get": {
-        "description": "Read the chapter's scenes in position order, with the version stamp.\n\nNo auto-create: a chapter without plans answers with an empty list.\nRaise HTTP 404 for an absent or unowned chapter — a foreign novel reads\nas missing, never as an oracle.",
+        "description": "Read the chapter's scenes in position order, with the version stamp.\n\nNo auto-create: a chapter without plans still lists its written scenes\nin `manuscript_scenes`, with an empty `scenes` list. Raise HTTP 404 for\nan absent or unowned chapter — a foreign novel reads as missing, never\nas an oracle.",
         "operationId": "read_scenes_api_planning_novels__novel_id__chapters__chapter_id__scenes_get",
         "parameters": [
           {

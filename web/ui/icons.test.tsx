@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
  * The icon set's contract, pinned as records rather than single samples:
- * `icons` carries exactly the seventy-one names (the wave's whole vocabulary
+ * `icons` carries exactly the seventy-two names (the wave's whole vocabulary
  * — a name that drifts in or out breaks a P9 consumer), and every one of
  * them renders through `Icon` as the same hidden 16×16 svg — stroked in
  * the ink around it, filled with nothing, sized by `size` alone. The
@@ -14,15 +14,17 @@ import { afterEach, describe, expect, it } from "vitest";
 import { Icon, icons, type IconName } from "./icons";
 
 /**
- * The seventy-one names, verbatim: the set is exactly this and no more.
+ * The seventy-two names, verbatim: the set is exactly this and no more.
  *
- * The first twenty-one are the app's own vocabulary (the library, the
+ * The first twenty-two are the app's own vocabulary (the library, the
  * editor, the knowledge base, the chat, the settings, the shell's
- * rails and their marks — plus planning's scene plan and writing's pen
- * nib. Of these, the workspace's two dock tabs wear knowledge's stack
- * and, since #870, writing's nib; planning's plan is workspace
- * vocabulary, not a tab — dock ids are the registry's: knowledge and
- * writing). The twenty-four that follow are the drafted
+ * rails and their marks — plus planning's scene plan and writing's two
+ * dock glyphs, the lore nib and the narratrix bubble. Of these, the
+ * workspace's dock tabs wear knowledge's stack, since #870 writing's
+ * nib beside the narratrix bubble; planning's plan is workspace
+ * vocabulary, not a tab — dock ids are the registry's: knowledge,
+ * writing.lore and writing.narratrix). The twenty-four that follow are
+ * the drafted
  * concepts the Literary Modernism screens introduce — deviation #1
  * (spec §6.9): the drafts speak in Material Symbols, the app keeps its
  * own hand-drawn faces, and a Material name pins only the *concept*.
@@ -48,6 +50,7 @@ const THE_SET = [
   "write",
   "knowledge",
   "chat",
+  "writing.narratrix",
   "settings",
   "focus",
   "railHide",
@@ -64,7 +67,7 @@ const THE_SET = [
   "expandLess",
   "selectChevron",
   "planning",
-  "writing",
+  "writing.lore",
   // The drafted concepts.
   "autoStories",
   "bookmarkCollection",
@@ -327,7 +330,7 @@ function geometryValues(svg: SVGSVGElement): number[] {
 afterEach(cleanup);
 
 describe("icons", () => {
-  it("carries exactly the seventy-one names of the set, verbatim", () => {
+  it("carries exactly the seventy-two names of the set, verbatim", () => {
     expect(Object.keys(icons).sort()).toEqual([...THE_SET].sort());
   });
 
@@ -362,10 +365,10 @@ describe("icons", () => {
     ).toEqual([]);
   });
 
-  it("keeps all seventy-one drawings distinct — cross dismisses, close folds a panel", () => {
+  it("keeps all seventy-two drawings distinct — cross dismisses, close folds a panel", () => {
     // cross and close must never converge on the same ✕: a dismissal drops
     // content, a close folds a panel away — and no two names may share a drawing.
-    expect(new Set(THE_SET.map((name) => JSON.stringify(icons[name]))).size).toBe(71);
+    expect(new Set(THE_SET.map((name) => JSON.stringify(icons[name]))).size).toBe(72);
     expect(icons.close).not.toEqual(icons.cross);
   });
 

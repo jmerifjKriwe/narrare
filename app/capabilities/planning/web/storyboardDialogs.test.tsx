@@ -20,7 +20,7 @@ import { queryClient, type SceneDraft } from "@shell/lib/query";
 import { apiMock } from "@shell/lib/test/api";
 import { de } from "@shell/lib/test/catalogs";
 
-import { RemapDialog, SceneEditDialog } from "./storyboardDialogs";
+import { LinkDialog, RemapDialog, SceneEditDialog } from "./storyboardDialogs";
 
 const api = apiMock();
 
@@ -33,6 +33,8 @@ const STRUCTURE_ID = "22222222-2222-2222-2222-222222222222";
 
 const SCENE: SceneDraft = {
   id: "33333333-3333-3333-3333-333333333333",
+  scene_id: null,
+  confirm_link: false,
   title: "Der Ausfall",
   purpose: "Die Station verliert den Kontakt.",
   conflict: "Die Crew streitet über den Kurs.",
@@ -71,7 +73,15 @@ afterEach(() => {
 describe("the scene edit — a dirty form's Escape names its hold (#1024)", () => {
   it("stays open, speaks the dirty sentence, and still discards by the named door", () => {
     const onClose = vi.fn();
-    mount(<SceneEditDialog scene={SCENE} openerId="opener" onClose={onClose} onApply={() => {}} />);
+    mount(
+      <SceneEditDialog
+        scene={SCENE}
+        titleLocked={false}
+        openerId="opener"
+        onClose={onClose}
+        onApply={() => {}}
+      />,
+    );
 
     const title = screen.getByLabelText(de["planning.storyboard.sceneTitleField"]);
     fireEvent.change(title, { target: { value: "Der Ausfall (neu)" } });
@@ -107,5 +117,46 @@ describe("the remap — a running write's Escape names its hold (#1024)", () => 
     expect(onClose).not.toHaveBeenCalled();
     expect(screen.getByRole("dialog")).toBeTruthy();
     expect(screen.getByTestId("modal-hold").textContent).toBe(de["shell.modal.busyHold"]);
+  });
+});
+
+describe("the link dialog", () => {
+  it("lists its options and names an empty chapter", () => {
+    const onPick = vi.fn();
+    const onClose = vi.fn();
+    mount(
+      <LinkDialog
+        titleKey="planning.storyboard.linkSceneTitle"
+        emptyKey="planning.storyboard.linkEmpty"
+        options={[
+          { id: "m-1", label: "Der Ausfall" },
+          { id: "m-2", label: "Die Rückkehr" },
+        ]}
+        onPick={onPick}
+        onClose={onClose}
+        openerId="opener"
+      />,
+    );
+
+    expect(screen.getByText(de["planning.storyboard.linkSceneTitle"])).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Die Rückkehr" }));
+    expect(onPick).toHaveBeenCalledWith("m-2");
+    expect(onClose).toHaveBeenCalledTimes(1);
+
+    cleanup();
+    mount(
+      <LinkDialog
+        titleKey="planning.storyboard.linkPlanTitle"
+        emptyKey="planning.storyboard.linkEmpty"
+        options={[]}
+        onPick={onPick}
+        onClose={onClose}
+        openerId="opener"
+      />,
+    );
+    expect(screen.getByText(de["planning.storyboard.linkPlanTitle"])).toBeTruthy();
+    expect(screen.getByText(de["planning.storyboard.linkEmpty"])).toBeTruthy();
+    // No option buttons stand, only the close and cancel doors.
+    expect(screen.queryByRole("button", { name: "Die Rückkehr" })).toBeNull();
   });
 });

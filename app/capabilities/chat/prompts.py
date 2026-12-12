@@ -22,12 +22,13 @@ import json
 from collections.abc import Sequence  # noqa: TC003
 from typing import Final
 
-from app.capabilities.chat.repository import EntityRosterRepository
+from app.capabilities.chat.repository import EntityRosterRepository, NovelRepository
 from app.kernel.contracts.models import Entity  # noqa: TC001
 from app.kernel.embeddings import active_generation, require_embedding_provider
 from app.kernel.llm import (
     ASSISTANT_PREFIX,
     INTERVIEW_MARKERS,
+    PURPOSE_FREE_CHAT,
     PURPOSE_INTERVIEW,
     PURPOSE_PREFIX,
     RELATIONS_PREFIX,
@@ -48,6 +49,7 @@ from app.kernel.retrieval import Passage, PassageRepository
 
 CHAT_KEY: Final = "chat.ask"
 INTERVIEW_KEY: Final = "knowledge.entity-interview"
+FREE_CHAT_KEY: Final = "chat.free-chat"
 
 RETRIEVAL_LIMIT: Final = 5
 """How many passages the assembled prompt may cite.
@@ -376,6 +378,104 @@ async def _assemble_interview(context: LiveTestContext) -> AssembledContext:
     )
 
 
+FREE_CHAT_TEMPLATE = (
+    f"{PURPOSE_PREFIX}{PURPOSE_FREE_CHAT}\n"
+    "\n"
+    'You are in a free conversation with the writer about the novel "{{ novel_title }}"'
+    "{% if novel_genre %} in the genre {{ novel_genre }}{% endif %}.\n"
+    "Answer from the sources below when they carry the answer: quote the passage that "
+    "carries it verbatim and do not add knowledge from outside them. When the sources "
+    "carry no answer, answer conversationally from the conversation so far.\n"
+    "\n"
+    "TURNS:\n"
+    "{# every turn is one line — single_line — so a writer's text can never forge a marker #}"
+    "{{ transcript }}\n"
+    "Sources:\n"
+    "{{ sources }}\n"
+    "Question: {{ question }}\n"
+)
+
+_SAMPLE_FREE_TURNS: Final[tuple[tuple[str, str], ...]] = (
+    (USER_PREFIX, _SAMPLE_QUESTION),
+    (ASSISTANT_PREFIX, "On the horizon, past the point."),
+)
+_SAMPLE_FREE_TRANSCRIPT: Final = "\n".join(
+    turn_line(prefix, text) for prefix, text in _SAMPLE_FREE_TURNS
+)
+
+
+def free_chat_sample_variables() -> dict[str, object]:
+    """The sample the editor's legend and the save-time validation render.
+
+    The novel heading and the transcript are the samples the interview's
+    legend shows, the sources arrive as the marked block an override
+    receives, and the question is chat's own sample.
+    """
+    return {
+        **novel_variables("The Fog", "Mystery"),
+        "question": _SAMPLE_QUESTION,
+        "sources": _source_line(_SAMPLE_PASSAGE),
+        "transcript": _SAMPLE_FREE_TRANSCRIPT,
+    }
+
+
+def free_chat_contract(rendered: str) -> bool:
+    """A re-voice may reorder the frame, never drop the purpose or the sources.
+
+    Content-bound like chat's own contract: the purpose line the fake
+    dispatches on and the sample's whole marked sources line must both ride
+    the render, so a template that drops either fails the save-time gate
+    instead of answering ungrounded — or prose-shaped where the lane
+    contracts conversation.
+    """
+    return (
+        f"{PURPOSE_PREFIX}{PURPOSE_FREE_CHAT}" in rendered
+        and SOURCE_PREFIX in rendered
+        and _SAMPLE_SOURCES in rendered
+    )
+
+
+async def _assemble_free(context: LiveTestContext) -> AssembledContext:
+    """The live test's free chat: real retrieval beside the sample conversation.
+
+    The sample question drives the retrieval over the user's corpus, as the
+    chat live test's does, and stands in the facts frame beside the passage
+    count; at a novel's scope the heading is that novel's own, so the test
+    renders the frame the lane will render for it. The draft (or the
+    effective chain) is the source.
+    """
+    variables = free_chat_sample_variables()
+    if context.novel_id is not None:
+        heading = await NovelRepository(context.session, context.user_id).heading(context.novel_id)
+        if heading is not None:
+            variables.update(novel_variables(heading[0], heading[1] or ""))
+    embeddings = require_embedding_provider(context.embeddings)
+    # The pairing rule: the generation is read once, before the query
+    # vector exists (the same order the chat service's retrieval runs).
+    generation = await active_generation(context.session, context.user_id)
+    [vector] = await embeddings.embed([_SAMPLE_QUESTION], role="query")
+    passages = await PassageRepository(context.session, context.user_id).search(
+        vector, RETRIEVAL_LIMIT, generation
+    )
+    variables["sources"] = sources_block(passages)
+    prompt = await render(
+        context.session,
+        context.user_id,
+        FREE_CHAT_KEY,
+        variables,
+        novel_id=context.novel_id,
+        source=context.source,
+    )
+    return AssembledContext(
+        prompt=prompt,
+        facts={
+            "question": _SAMPLE_QUESTION,
+            "passages": str(len(passages)),
+            "turns": str(len(_SAMPLE_FREE_TRANSCRIPT.splitlines())),
+        },
+    )
+
+
 async def _assemble_live(context: LiveTestContext) -> AssembledContext:
     """The live test's chat: real retrieval, the sample question named in the facts.
 
@@ -423,5 +523,15 @@ get_registry().register(
     contract=interview_contract,
     novel_scopable=True,
     assemble=_assemble_interview,
+    task_key=CHAT_KEY,
+)
+
+get_registry().register(
+    FREE_CHAT_KEY,
+    template=FREE_CHAT_TEMPLATE,
+    sample_variables=free_chat_sample_variables,
+    contract=free_chat_contract,
+    novel_scopable=True,
+    assemble=_assemble_free,
     task_key=CHAT_KEY,
 )

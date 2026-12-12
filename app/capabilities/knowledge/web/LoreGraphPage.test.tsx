@@ -1274,7 +1274,12 @@ describe("the subbar's CRUD doors (Task 4)", () => {
     await waitFor(() =>
       expect(
         queryClient
-          .getQueryData<{ id: string; closed_at: string | null }[]>(["chat", "sessions", NOVEL_ID])
+          .getQueryData<{ id: string; closed_at: string | null }[]>([
+            "chat",
+            "sessions",
+            NOVEL_ID,
+            "knowledge.entity",
+          ])
           ?.find((row) => row.id === "s1")?.closed_at,
       ).not.toBeNull(),
     );
