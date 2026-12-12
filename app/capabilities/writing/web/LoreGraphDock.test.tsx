@@ -1046,6 +1046,49 @@ describe("the passage picker attaches from search and from browse", () => {
     expect(alert.textContent).toContain(de["writing.loreDock.passageFailed"]);
     expect(alert.textContent).not.toContain(de["writing.loreDock.failed"]);
   });
+
+  it("a fresh 409 marks the row already-attached instead of crying outage", async () => {
+    passageQueue = [];
+    searchHits = [hitRow()];
+    await renderFace(`/novels/${NOVEL_ID}/lore?scene=${SCENE_ID}`);
+    const contexts = await screen.findByTestId("lore-contexts");
+    fireEvent.click(
+      await within(contexts).findByRole("button", {
+        name: de["writing.loreDock.attachSource"],
+      }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    const box = within(dialog).getByLabelText(de["writing.loreDock.passageSearchLabel"]);
+    fireEvent.change(box, { target: { value: "Gezeiten" } });
+    const hit = await within(dialog).findByTestId("passage-hit");
+    // The card does not carry this link: the row starts open, not marked.
+    expect(within(hit).queryByText(de["writing.loreDock.passageAlreadyAttached"])).toBeNull();
+    const hitAttach = within(hit).getByRole("button", {
+      name: de["writing.loreDock.attachSource"],
+    });
+    expect(hitAttach.hasAttribute("disabled")).toBe(false);
+    // The server names the duplicate the card had not seen yet.
+    api.POST.mockResolvedValueOnce(
+      reply.post("/api/writing/scenes/{scene_id}/passages", 409, {
+        detail: "this passage is already attached to this scene",
+      }),
+    );
+    fireEvent.click(hitAttach);
+    await waitFor(() =>
+      expect(
+        within(hit).getByText(de["writing.loreDock.passageAlreadyAttached"]),
+      ).toBeTruthy(),
+    );
+    expect(
+      within(hit)
+        .getByRole("button", { name: de["writing.loreDock.attachSource"] })
+        .hasAttribute("disabled"),
+    ).toBe(true);
+    // The duplicate is named; the generic outage line never takes its place.
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    expect(within(dialog).queryByRole("alert")).toBeNull();
+    expect(within(dialog).queryByText(de["writing.loreDock.passageFailed"])).toBeNull();
+  });
 });
 
 describe("the detach confirm removes only the link", () => {
@@ -1096,6 +1139,31 @@ describe("the detach confirm removes only the link", () => {
     await waitFor(() =>
       expect(within(contexts).queryByTestId("lore-passage-chip")).toBeNull(),
     );
+  });
+
+  it("focus lands on the safe answer — the cancel button", async () => {
+    passageQueue = [passageRow()];
+    await renderFace(`/novels/${NOVEL_ID}/lore?scene=${SCENE_ID}`);
+    const contexts = await screen.findByTestId("lore-contexts");
+    const chip = await within(contexts).findByTestId("lore-passage-chip");
+    fireEvent.click(within(chip).getByTestId("lore-passage-detach"));
+    const dialog = await screen.findByRole("alertdialog");
+    const cancel = within(dialog).getByRole("button", {
+      name: de["writing.workspace.crud.cancel"],
+    });
+    expect(document.activeElement).toBe(cancel);
+  });
+
+  it("the scrim mousedown does not dismiss and writes nothing", async () => {
+    passageQueue = [passageRow()];
+    await renderFace(`/novels/${NOVEL_ID}/lore?scene=${SCENE_ID}`);
+    const contexts = await screen.findByTestId("lore-contexts");
+    const chip = await within(contexts).findByTestId("lore-passage-chip");
+    fireEvent.click(within(chip).getByTestId("lore-passage-detach"));
+    const dialog = await screen.findByRole("alertdialog");
+    fireEvent.mouseDown(dialog.parentElement as Element);
+    expect(screen.getByRole("alertdialog")).toBeTruthy();
+    expect(api.DELETE).not.toHaveBeenCalled();
   });
 });
 

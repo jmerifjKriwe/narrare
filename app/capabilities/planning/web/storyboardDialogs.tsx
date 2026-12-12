@@ -857,6 +857,15 @@ export function RemoveSceneDialog({
 }) {
   const t = useTranslation();
   const displayTitle = sceneDisplayTitle(t, scene, manuscriptTitle);
+  // A linked plan sheds only its plan row; the written scene survives as
+  // unplanned, so the copy must not say the scene vanishes.
+  const linked = scene.scene_id !== null;
+  const titleKey = linked
+    ? "planning.storyboard.deleteLinkedPlanTitle"
+    : "planning.storyboard.deleteSceneTitle";
+  const bodyKey = linked
+    ? "planning.storyboard.deleteLinkedPlanBody"
+    : "planning.storyboard.deleteSceneBody";
   const cancelRef = useRef<HTMLButtonElement | null>(null);
   const headingId = useId();
   const bodyId = useId();
@@ -878,10 +887,10 @@ export function RemoveSceneDialog({
       </div>
       <div>
         <h2 id={headingId} className={`${SERIF} text-body font-semibold text-foreground`}>
-          {t("planning.storyboard.deleteSceneTitle")}
+          {t(titleKey)}
         </h2>
         <p id={bodyId} className="mt-0.5 text-meta leading-snug text-muted">
-          {t("planning.storyboard.deleteSceneBody", { title: displayTitle })}
+          {t(bodyKey, { title: displayTitle })}
         </p>
       </div>
       <div className="flex items-center justify-center gap-2 pt-1">
@@ -896,7 +905,7 @@ export function RemoveSceneDialog({
         <button
           type="button"
           onClick={onRemoved}
-          title={t("planning.storyboard.deleteSceneTitle")}
+          title={t(titleKey)}
           className={`rounded border border-danger/40 px-2.5 py-1.5 text-meta font-medium text-danger transition-colors hover:bg-danger/10 ${FOCUS}`}
         >
           {t("planning.storyboard.deleteSceneConfirm")}

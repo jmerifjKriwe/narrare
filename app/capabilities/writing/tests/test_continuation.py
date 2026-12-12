@@ -1213,6 +1213,68 @@ def test_a_passage_past_both_donor_slices_is_financed_from_the_tail() -> None:
     assert len(_tail(without)) - len(_tail(with_passage)) == excess
 
 
+def test_a_passage_past_both_nonempty_donors_displaces_them_and_rides_whole() -> None:
+    """#1325: donor exhaustion with both donors actually carrying content.
+
+    The charge exceeds the recent-chapters and referenced-entities slices
+    together, so neither donor gate can seat its section: the entity body,
+    its name line, the predecessor title separator and its body marker are
+    all absent, while the passage itself rides whole and the rendered prompt
+    stays within the whole allowance the profile allocated.
+    """
+    budgets = allocate(context_window=2048, max_output_tokens=1024)
+    total = (
+        budgets.immediate_text
+        + budgets.referenced_entities
+        + budgets.recent_chapters
+        + budgets.style_hints
+    )
+    entity = Entity(
+        name="Mira",
+        type="character",
+        content="ENTITY-CONTENT-MARKER " + "E" * 400,
+        aliases=[],
+    )
+    predecessor = _pred(
+        "PREDECESSOR-TITLE-MARKER",
+        "P" * 800 + " PREDECESSOR-BODY-MARKER",
+    )
+    passage = "R" * 2000
+    section_len = len(PASSAGES_HEADING) + 2 + len(PASSAGES_INTRO) + 2 + len(passage) + 2
+    assert section_len > budgets.recent_chapters + budgets.referenced_entities
+
+    body = "T" * 5000
+    without = continuation_prompt(
+        budgets=budgets,
+        novel_title="Der Nebel",
+        chapter_title="Ankunft",
+        body=body,
+        entities=[entity],
+        predecessors=[predecessor],
+    )
+    with_passage = continuation_prompt(
+        budgets=budgets,
+        novel_title="Der Nebel",
+        chapter_title="Ankunft",
+        body=body,
+        entities=[entity],
+        predecessors=[predecessor],
+        passages=[passage],
+    )
+
+    # The control proves the donors were carrying the markers before the
+    # passage pushed them wholly out.
+    assert "ENTITY-CONTENT-MARKER" in without
+    assert "PREDECESSOR-TITLE-MARKER" in without
+    assert "PREDECESSOR-BODY-MARKER" in without
+    assert passage in with_passage
+    assert "ENTITY-CONTENT-MARKER" not in with_passage
+    assert "Mira (character)" not in with_passage
+    assert "PREDECESSOR-TITLE-MARKER" not in with_passage
+    assert "PREDECESSOR-BODY-MARKER" not in with_passage
+    assert len(with_passage) <= total
+
+
 def test_a_passage_block_larger_than_the_whole_allowance_is_refused() -> None:
     """The passage section alone exceeds every slice together: refuse by
     name (``budget``) before any provider call instead of rendering over

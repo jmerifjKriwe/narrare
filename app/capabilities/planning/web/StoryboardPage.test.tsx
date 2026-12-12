@@ -973,7 +973,7 @@ describe("the scene drill-in", () => {
     expect(within(scenes[2]).getByText(/Ohne Titel/)).toBeTruthy();
 
     // Remove the first scene through its confirm.
-    fireEvent.click(within(scenes[0]).getByRole("button", { name: de["planning.storyboard.removeScene"] }));
+    fireEvent.click(within(scenes[0]).getByRole("button", { name: de["planning.storyboard.removeLinkedPlan"] }));
     const confirm = await screen.findByRole("alertdialog");
     fireEvent.click(within(confirm).getByRole("button", { name: de["planning.storyboard.deleteSceneConfirm"] }));
 
@@ -1100,7 +1100,7 @@ describe("the storyboard modal scrim", () => {
     fireEvent.click(within(cards[1]).getByText("Das Signal im Permafrost"));
     const dock = await screen.findByTestId("drill-in");
     const scenes = await within(dock).findAllByTestId("drill-in-scene");
-    fireEvent.click(within(scenes[0]).getByRole("button", { name: de["planning.storyboard.removeScene"] }));
+    fireEvent.click(within(scenes[0]).getByRole("button", { name: de["planning.storyboard.removeLinkedPlan"] }));
 
     const scrim = await screen.findByTestId("modal-scrim-scene-remove");
     expect(scrim.getAttribute("role")).toBe("presentation");
@@ -1437,7 +1437,7 @@ describe("the review fixes, second round", () => {
     fireEvent.click(within(edit).getByRole("button", { name: de["planning.crud.cancel"] }));
 
     // The scene remove's confirm panel (the discard guard shares it).
-    fireEvent.click(within(scenes[0]).getByRole("button", { name: de["planning.storyboard.removeScene"] }));
+    fireEvent.click(within(scenes[0]).getByRole("button", { name: de["planning.storyboard.removeLinkedPlan"] }));
     const remove = await screen.findByRole("alertdialog");
     expect(remove.className).toContain("max-h-[calc(100vh-2rem)]");
     expect(remove.className).toContain("overflow-y-auto");
@@ -1470,7 +1470,7 @@ describe("the review fixes, second round", () => {
         expect(
           within(scene).queryByRole("button", { name: de["planning.storyboard.moveDown"] }),
         ).toBeNull();
-        expect((within(scene).getByRole("button", { name: de["planning.storyboard.removeScene"] }) as HTMLButtonElement).disabled).toBe(true);
+        expect((within(scene).getByRole("button", { name: de["planning.storyboard.removeLinkedPlan"] }) as HTMLButtonElement).disabled).toBe(true);
       }
       expect(
         (within(dock).getByRole("button", { name: /Szene zu Kapitel 2 hinzufügen/ }) as HTMLButtonElement).disabled,

@@ -87,10 +87,14 @@ async def save_scenes(
 
     A known id updates, an id from another chapter is a 422, a doubled id is
     a 422 before any write, an absent id deletes, and positions renumber 1..N
-    by payload order. A carried `expected_version` makes the save a
-    compare-and-swap: a moved stamp answers 409 with the server's current
-    aggregate, and no row is written. Raise HTTP 404 for an absent or unowned
-    chapter, or HTTP 409 when setup has not created the owning user.
+    by payload order. A plan's scene link is refused as a 422 before any
+    write when one payload doubles a link, when its `scene_id` names no
+    written scene of this chapter and user, or when another plan already
+    links that written scene ("scene already planned"). A carried
+    `expected_version` makes the save a compare-and-swap: a moved stamp
+    answers 409 with the server's current aggregate, and no row is written.
+    Raise HTTP 404 for an absent or unowned chapter, or HTTP 409 when setup
+    has not created the owning user.
     """
     try:
         return await service.save_aggregate(novel_id, chapter_id, payload)

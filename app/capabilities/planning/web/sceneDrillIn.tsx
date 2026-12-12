@@ -523,7 +523,11 @@ export function SceneDrillIn({
           type="button"
           id={`drill-scene-${scene.id}-remove`}
           disabled={busy}
-          aria-label={t("planning.storyboard.removeScene")}
+          aria-label={t(
+            scene.scene_id !== null
+              ? "planning.storyboard.removeLinkedPlan"
+              : "planning.storyboard.removeScene",
+          )}
           onClick={() => setRemoveIndex(planIndex)}
           className={`rounded p-1 text-muted transition-colors hover:text-danger ${FOCUS} ${busy ? "cursor-not-allowed opacity-40" : ""}`}
         >
