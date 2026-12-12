@@ -356,17 +356,11 @@ export function useFreeChat(novelId: string): ChatController {
   const regenerate = useCallback(() => {
     if (sessionId === null || activeRef.current !== null || creatingRef.current) return;
     if (session.data?.closed_at != null) return;
-    const turns = session.data?.turns ?? [];
-    let question: string | null = null;
-    for (let i = turns.length - 1; i >= 0; i--) {
-      if (turns[i].role === "user") {
-        question = turns[i].text;
-        break;
-      }
-    }
-    if (question === null) return;
-    runStream(sessionId, question, true);
-  }, [runStream, session.data, sessionId]);
+    // The server resolves the last completed question itself, independent
+    // of the displayed (bounded) window; its no-context refusal reaches
+    // fail() — no client-side pre-scan of the shown turns.
+    runStream(sessionId, "", true);
+  }, [runStream, session.data?.closed_at, sessionId]);
 
   const retry = useCallback(() => {
     const failure = slot.failure;
