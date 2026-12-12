@@ -581,6 +581,12 @@ class WritingService:
         the tail shrinks by it, and a block the slice cannot hold refuses
         `BudgetImpossibleError` before any provider call. None is today's
         continuation, byte for byte.
+
+        The scene's attached passages ride as research material: their
+        texts load in attach order and pack whole-prefix within the fixed
+        passage budget, financed from the recent-chapters slice first. An
+        override that omits the passages section refuses by name
+        (`PromptRenderError`) instead of dropping them silently.
         """
         budgets = allocate(
             context_window=context_window, max_output_tokens=max_output_tokens, model=model
@@ -613,6 +619,7 @@ class WritingService:
                 ranked.append((min(positions), entity))
         ranked.sort(key=lambda pair: (pair[0], pair[1].name))
         predecessors = await self._continuation_predecessors(scene, chapter)
+        passages = await self._scene_passage_texts(scene.id)
         scope: UUID | None = (
             chapter.novel_id if isinstance(render_novel_id, str) else render_novel_id
         )
@@ -630,8 +637,20 @@ class WritingService:
             blurb=novel.blurb if novel else None,
             active_chapter_id=chapter.id,
             prompt=prompt,
+            passages=passages,
             source=source,
         )
+
+    async def _scene_passage_texts(self, scene_id: UUID) -> list[str]:
+        """One scene's attached passage texts, in attach order.
+
+        The scoped join the dock reads: chunk texts only, the same order
+        the list answers in. The caller has already proved the scene, so
+        no second ownership read rides here; the packer downstream decides
+        which leading texts fit the fixed passage budget.
+        """
+        rows = await self.passages.for_scene(scene_id)
+        return [chunk.text for _, chunk, _ in rows]
 
     async def latest_scene(self, novel_id: UUID | None) -> Scene | None:
         """The user's most recently touched scene, or ``None`` when none exists.
