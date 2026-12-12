@@ -435,10 +435,12 @@ def test_the_dark_crud_faces_clear_the_axe_floor(page: Page, installed: Stack) -
     assert_accessible(page)
     page.get_by_role("button", name=t("writing.workspace.emptyChapter.action")).click()
     box = page.get_by_role("textbox", name=PROSE)
+    expect(box).to_be_visible()
     with page.expect_response(
         lambda r: "/api/writing/scenes/" in r.url and r.request.method == "PUT"
     ):
         box.click()
+        expect(box).to_be_focused()
         page.keyboard.type("Im Dunkeln geschrieben.")
     expect(page.get_by_text(t("writing.workspace.foot.saved"))).to_be_visible()
     assert_accessible(page)

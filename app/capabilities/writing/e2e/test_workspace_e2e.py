@@ -297,9 +297,9 @@ def test_the_lore_graph_tab_centres_the_entity_and_opens_the_graph(
 
     # The context sources (#1312): a library document seeded through the
     # knowledge API with a unique phrase; the attach door stands open,
-    # the picker finds the passage by search, the chip lands in the
-    # card, and detach goes through its confirm (cancel keeps the chip,
-    # confirm removes only the link).
+    # the picker browses into the document's chunk list, the chip lands
+    # in the card, and detach goes through its confirm (cancel keeps the
+    # chip, confirm removes only the link).
     phrase = "Zorvikleuchten über dem Fjord bei Nacht"
     document_title = "Reisebericht Zorvik.txt"
     _seed_document(document_title, f"Notizen. {phrase}. Ende der Notizen.")
@@ -310,10 +310,12 @@ def test_the_lore_graph_tab_centres_the_entity_and_opens_the_graph(
     attach.click()
     picker = page.get_by_role("dialog")
     expect(picker.get_by_text(t("writing.loreDock.pickPassageTitle"))).to_be_visible()
-    picker.get_by_label(t("writing.loreDock.passageSearchLabel")).fill(phrase)
-    hit = picker.get_by_test_id("passage-hit")
-    expect(hit).to_be_visible()
-    hit.get_by_role("button", name=t("writing.loreDock.attachSource")).click()
+    document_button = picker.get_by_role("button", name=document_title)
+    expect(document_button).to_be_visible()
+    document_button.click()
+    chunk = picker.get_by_test_id("passage-chunk").filter(has_text=phrase)
+    expect(chunk).to_be_visible()
+    chunk.get_by_role("button", name=t("writing.loreDock.attachSource")).click()
     passage_chip = contexts.get_by_test_id("lore-passage-chip")
     expect(passage_chip).to_be_visible()
     expect(passage_chip).to_contain_text(document_title)
