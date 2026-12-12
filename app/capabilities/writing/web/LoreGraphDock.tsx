@@ -164,7 +164,14 @@ export function LoreGraphDock() {
   const relations = useNovelRelationsQuery(novelId);
   const passages = useScenePassagesQuery(sceneId);
   const passageList = passages.data ?? [];
-  const targetUnavailable = sceneId === undefined || passages.isError;
+  // #1312 honest states: only a missing scene param or a 404 list (a
+  // scene the server no longer holds) names the target unavailable. Any
+  // other failure is an outage with a retry — never a claim about the
+  // target — and while the ask is pending the card shows loading, not
+  // the empty-scene placeholder.
+  const passageErrorStatus = (passages.error as { status?: number } | null)?.status;
+  const targetUnavailable = sceneId === undefined || passageErrorStatus === 404;
+  const passagesFailed = passages.isError && !targetUnavailable;
   const [pickerOpen, setPickerOpen] = useState(false);
   const [detachTarget, setDetachTarget] = useState<ScenePassage | null>(null);
   const attachOpenerId = useId();
@@ -395,10 +402,12 @@ export function LoreGraphDock() {
       {/* The context-sources card (#1312): the scene's attached passages
           as chips under the attach door. The target is the route's scene
           param alone — the graph's entity focus never retargets it. With
-          no scene param, or a list the server refuses, the card stands in
-          its target-unavailable state with the door disabled; with a
-          scene and no passages the neutral placeholder stands and no
-          chip is invented. A passage the budget packing excludes stays
+          no scene param, or a 404 list, the card stands in its
+          target-unavailable state with the door disabled; any other
+          list failure stands in the outage face with its retry; while
+          the list is pending the loading line stands; with a scene and
+          no passages the neutral placeholder stands and no chip is
+          invented. A passage the budget packing excludes stays
           chipped and the overflow hint says so openly. */}
       <section
         data-testid="lore-contexts"
@@ -411,7 +420,7 @@ export function LoreGraphDock() {
         <button
           type="button"
           id={attachOpenerId}
-          disabled={targetUnavailable || passages.isPending}
+          disabled={targetUnavailable || passages.isPending || passagesFailed}
           onClick={() => setPickerOpen(true)}
           className={`w-full rounded border border-border bg-surface-container-low px-2 py-1.5 text-meta text-foreground transition-colors hover:bg-surface-container disabled:cursor-not-allowed disabled:opacity-60 ${FOCUS}`}
         >
@@ -421,6 +430,15 @@ export function LoreGraphDock() {
           <div className="rounded border border-dashed border-border px-3 py-4 text-center text-meta text-muted">
             {t("writing.loreDock.passageTargetUnavailable")}
           </div>
+        ) : passages.isPending ? (
+          <p role="status" className="py-1 text-center text-meta text-muted">
+            {t("writing.loreDock.loading")}
+          </p>
+        ) : passagesFailed ? (
+          <OutageFace
+            message={t("writing.loreDock.passageFailed")}
+            onRetry={() => void passages.refetch()}
+          />
         ) : passageList.length > 0 ? (
           <ul aria-label={t("writing.loreDock.contexts")} className="flex flex-wrap gap-1.5">
             {passageList.map((passage) => {
@@ -455,7 +473,7 @@ export function LoreGraphDock() {
             —
           </div>
         )}
-        {!targetUnavailable && passageList.some((passage) => !passage.included) && (
+        {!targetUnavailable && !passagesFailed && passageList.some((passage) => !passage.included) && (
           <p className="text-[11px] leading-snug text-muted">
             {t("writing.loreDock.passageOverflowHint")}
           </p>

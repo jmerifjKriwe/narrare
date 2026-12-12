@@ -299,7 +299,7 @@ export function PassagePickerDialog({
 
       {hits.isError && (
         <ErrorLine
-          message={t("writing.loreDock.failed")}
+          message={t("writing.loreDock.passageFailed")}
           onRetry={() => void hits.refetch()}
         />
       )}
@@ -329,7 +329,7 @@ export function PassagePickerDialog({
           </p>
         ) : documents.isError ? (
           <ErrorLine
-            message={t("writing.loreDock.failed")}
+            message={t("writing.loreDock.passageFailed")}
             onRetry={() => void documents.refetch()}
           />
         ) : (documents.data?.length ?? 0) === 0 ? (
@@ -361,7 +361,7 @@ export function PassagePickerDialog({
             </p>
           ) : chunks.isError ? (
             <ErrorLine
-              message={t("writing.loreDock.failed")}
+              message={t("writing.loreDock.passageFailed")}
               onRetry={() => void chunks.refetch()}
             />
           ) : (chunks.data?.length ?? 0) === 0 ? (
@@ -385,7 +385,7 @@ export function PassagePickerDialog({
 
       {error && (
         <ErrorLine
-          message={t("writing.loreDock.failed")}
+          message={t("writing.loreDock.passageFailed")}
           onRetry={() => {
             if (lastChunkId !== null) attachChunk(lastChunkId);
           }}
@@ -463,7 +463,7 @@ export function DetachPassageDialog({
         </p>
       </div>
       {error && (
-        <ErrorLine message={t("writing.loreDock.failed")} onRetry={confirm} />
+        <ErrorLine message={t("writing.loreDock.passageFailed")} onRetry={confirm} />
       )}
       <div className="flex items-center justify-center gap-2 pt-1">
         <button

@@ -576,6 +576,28 @@ describe("the Lore & Graph tab — the registry's second row (#870)", () => {
       expect(router.state.location.search).toEqual({ entity: "e-station", scene: other.scene.id }),
     );
   });
+  it("on the lore route with no active entry a stale scene param is stripped, and a resolving entry sets it again — entity preserved", async () => {
+    const holder: EntryHolder = { current: undefined, rerender: undefined };
+    const router = await renderDock(
+      novelRow(),
+      `/novels/${novelRow().id}/lore?entity=e-station&scene=${K1S2.scene.id}`,
+      undefined,
+      holder,
+    );
+    expect(await screen.findByText("writing face")).toBeTruthy();
+    await waitFor(() =>
+      expect(router.state.location.search).toEqual({ entity: "e-station" }),
+    );
+    holder.current = K1S2;
+    holder.rerender?.();
+    await waitFor(() =>
+      expect(router.state.location.search).toEqual({
+        entity: "e-station",
+        scene: K1S2.scene.id,
+      }),
+    );
+  });
+
   it("the shared context line names the active scene above the tabs — K1-S2 written out", async () => {
     await renderDock(novelRow(), undefined, K1S2);
     const line = screen.getByTestId("dock-context-line");

@@ -55,6 +55,7 @@
   "writing.loreDock.passageDetachConfirm": "Detach",
   "writing.loreDock.passageDetachSceneFallback": "this scene",
   "writing.loreDock.passageDetachTitle": "Detach passage?",
+  "writing.loreDock.passageFailed": "The passages are unavailable.",
   "writing.loreDock.passageNoChunks": "This document has no passages.",
   "writing.loreDock.passageNoDocuments": "No documents in the library yet.",
   "writing.loreDock.passageOverflowHint": "Some attached passages are beyond the continuation budget and are not included.",

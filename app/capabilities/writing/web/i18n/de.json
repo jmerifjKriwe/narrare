@@ -55,6 +55,7 @@
   "writing.loreDock.passageDetachConfirm": "Lösen",
   "writing.loreDock.passageDetachSceneFallback": "dieser Szene",
   "writing.loreDock.passageDetachTitle": "Passage lösen?",
+  "writing.loreDock.passageFailed": "Die Passagen sind nicht verfügbar.",
   "writing.loreDock.passageNoChunks": "Dieses Dokument hat keine Passagen.",
   "writing.loreDock.passageNoDocuments": "Noch keine Dokumente in der Bibliothek.",
   "writing.loreDock.passageOverflowHint": "Einige angehängte Passagen sind über dem Fortsetzungsbudget und werden nicht einbezogen.",

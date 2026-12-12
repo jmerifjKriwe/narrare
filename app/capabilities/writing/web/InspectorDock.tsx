@@ -101,12 +101,25 @@ export function InspectorDock({
   const entryId = entry?.scene.id;
   const pathname = useLocation().pathname;
   const currentScene = (useSearch({ strict: false }) as { scene?: unknown }).scene;
-  // #1312: while the lore route is active an entry change rewrites the
-  // scene param (replace, function-form like the setup wizard) so the
+  // #1312: while the lore route is active the scene param is the active
+  // entry's own id (replace, function-form like the setup wizard) so the
   // passages card always targets the active scene; entity rides along.
+  // With no active entry a stale scene param is stripped instead — the
+  // card must never list or attach to a scene the workspace is not
+  // showing — and the already-absent case stands down so the strip
+  // cannot loop; a resolving entry sets the param again.
   useEffect(() => {
-    if (entryId === undefined) return;
     if (!pathname.endsWith("/lore")) return;
+    if (entryId === undefined) {
+      if (currentScene === undefined) return;
+      void navigate({
+        to: "/novels/$novelId/lore",
+        params: { novelId: novel.id },
+        search: (prev) => ({ ...prev, scene: undefined }),
+        replace: true,
+      });
+      return;
+    }
     if (currentScene === entryId) return;
     void navigate({
       to: "/novels/$novelId/lore",

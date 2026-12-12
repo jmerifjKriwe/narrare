@@ -188,6 +188,9 @@ function hitRow(overrides: Partial<Hit> = {}): Hit {
 
 let passageQueue: ScenePassage[];
 let passageList404 = false;
+let passageListErrorStatus: 500 | undefined;
+let passageListPending = false;
+let failSearch = false;
 let documentQueue: KnowledgeDocument[];
 let chunkQueue: Chunk[];
 let searchHits: Hit[];
@@ -284,6 +287,9 @@ beforeEach(() => {
   sceneQueue = [sceneRow()];
   passageQueue = [];
   passageList404 = false;
+  passageListErrorStatus = undefined;
+  passageListPending = false;
+  failSearch = false;
   documentQueue = [documentRow()];
   chunkQueue = [chunkRow(), chunkRow({ id: "chunk-2", position: 1, text: "Das Signal antwortet im selben Takt wie die Gezeiten." })];
   searchHits = [];
@@ -307,8 +313,14 @@ beforeEach(() => {
         : reply.get("/api/knowledge/novels/{novel_id}/relations", 200, relationQueue);
     }
       if (path === "/api/writing/scenes/{scene_id}/passages") {
+        if (passageListPending) {
+          return new Promise(() => {});
+        }
         if (passageList404) {
           return reply.get(path, 404, { detail: "scene not found" });
+        }
+        if (passageListErrorStatus !== undefined) {
+          return reply.get(path, passageListErrorStatus, undefined);
         }
         const sceneId = init?.params?.path?.scene_id;
         return reply.get(
@@ -351,7 +363,9 @@ beforeEach(() => {
       },
     ) => {
       if (path === "/api/knowledge/search") {
-        return reply.post(path, 200, searchHits);
+        return failSearch
+          ? reply.post(path, 500, undefined)
+          : reply.post(path, 200, searchHits);
       }
       if (path === "/api/writing/scenes/{scene_id}/passages") {
         const sceneId = init?.params?.path?.scene_id ?? SCENE_ID;
@@ -872,6 +886,35 @@ describe("the context-sources card carries the scene's attached passages (#1312)
     expect(within(contexts).queryAllByTestId("lore-passage-chip")).toHaveLength(0);
   });
 
+  it("a 500 passages list shows the outage face with a retry that refetches — not target-unavailable", async () => {
+    passageListErrorStatus = 500;
+    await renderFace(`/novels/${NOVEL_ID}/lore?scene=${SCENE_ID}`);
+    const contexts = await screen.findByTestId("lore-contexts");
+    const alert = await within(contexts).findByRole("alert");
+    expect(alert.textContent).toContain(de["writing.loreDock.passageFailed"]);
+    expect(
+      within(contexts).queryByText(de["writing.loreDock.passageTargetUnavailable"]),
+    ).toBeNull();
+    const attach = within(contexts).getByRole("button", {
+      name: de["writing.loreDock.attachSource"],
+    });
+    expect(attach.hasAttribute("disabled")).toBe(true);
+    passageListErrorStatus = undefined;
+    fireEvent.click(within(alert).getByRole("button", { name: de["writing.loreDock.retry"] }));
+    expect(await within(contexts).findByText("—")).toBeTruthy();
+  });
+
+  it("while the passages query is pending the card shows loading, not the empty-scene placeholder", async () => {
+    passageListPending = true;
+    await renderFace(`/novels/${NOVEL_ID}/lore?scene=${SCENE_ID}`);
+    const contexts = await screen.findByTestId("lore-contexts");
+    expect(await within(contexts).findByText(de["writing.loreDock.loading"])).toBeTruthy();
+    expect(within(contexts).queryByText("—")).toBeNull();
+    expect(
+      within(contexts).queryByText(de["writing.loreDock.passageTargetUnavailable"]),
+    ).toBeNull();
+  });
+
   it("a neighbour chip recentres without retargeting the scene — the scene param survives", async () => {
     passageQueue = [];
     const router = await renderFace(
@@ -984,6 +1027,24 @@ describe("the passage picker attaches from search and from browse", () => {
       (call) => call[0] === "/api/writing/scenes/{scene_id}/passages",
     );
     expect(attachCalls).toHaveLength(0);
+  });
+
+  it("a failing search shows the generic passage failure copy, not the graph sentence", async () => {
+    failSearch = true;
+    passageQueue = [];
+    await renderFace(`/novels/${NOVEL_ID}/lore?scene=${SCENE_ID}`);
+    const contexts = await screen.findByTestId("lore-contexts");
+    fireEvent.click(
+      await within(contexts).findByRole("button", {
+        name: de["writing.loreDock.attachSource"],
+      }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    const box = within(dialog).getByLabelText(de["writing.loreDock.passageSearchLabel"]);
+    fireEvent.change(box, { target: { value: "Gezeiten" } });
+    const alert = await within(dialog).findByRole("alert");
+    expect(alert.textContent).toContain(de["writing.loreDock.passageFailed"]);
+    expect(alert.textContent).not.toContain(de["writing.loreDock.failed"]);
   });
 });
 
