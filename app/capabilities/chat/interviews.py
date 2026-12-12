@@ -47,7 +47,7 @@ from app.capabilities.chat.schemas import (
     TurnReadback,
 )
 from app.kernel.contracts.models import ENTITY_TYPES, MAX_RELATIONS, Entity
-from app.kernel.errors import ErrorCode, NotConfiguredError
+from app.kernel.errors import CodedError, ErrorCode, NotConfiguredError, coded_detail
 from app.kernel.llm import (
     ASSISTANT_PREFIX,
     USER_PREFIX,
@@ -132,11 +132,14 @@ INTERVIEW_SCHEMA: dict[str, object] = {
 """The one shape the answer must carry; the parse below checks the same fields."""
 
 
-class InterviewRefusalError(Exception):
-    """A refusal the router writes as ``{"detail": {"code": …, "detail": …}}``."""
+class InterviewRefusalError(CodedError):
+    """A refusal answered as ``{"detail": {"code": …, "detail": …}}``."""
 
     status: int = 400
     code: ErrorCode
+
+    def payload(self) -> dict[str, object]:
+        return coded_detail(self.code, str(self))
 
 
 class InterviewNotFoundError(InterviewRefusalError):
